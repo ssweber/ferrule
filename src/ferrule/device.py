@@ -42,6 +42,7 @@ from typing import (
     Generic,
     Literal,
     NoReturn,
+    Protocol,
     Self,
     TypeVar,
     overload,
@@ -515,6 +516,9 @@ class Device:
     (decisions #226).
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
+    A type sets `premade = True` when it is a pre-made cable, whose
+    connector fixes which core carries which pin. Its pieces may be in two
+    Locations (decisions #227).
     A type sets `moves` to say which part moves which others, such as
     `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
     part that moves, such as a coil, and its value lists the parts that it
@@ -609,6 +613,7 @@ class Device:
     parts_on_host: ClassVar[bool] = False
     positioned: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
+    premade: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
     _stated: ClassVar[Mapping[str, _Stated]] = {}
@@ -810,6 +815,7 @@ class Device:
             positioned=cls.positioned,
             family_symbols=dict(_family_symbols(cls)),
             contactor=cls.contactor,
+            premade=cls.premade,
             moves={
                 mover: tuple(part for part in moved if part in parts)
                 for mover, moved in cls.moves.items()
@@ -966,9 +972,33 @@ class Device:
             "unknown-part",
             where(),
             f"{type(self).__name__} has no part {name!r}",
-            f"use one of its parts: {_part_list(self, as_key=False)}",
+            self._no_part_hint(name),
             token=name,
         )
+
+    def _no_part_hint(self, name: str) -> str:
+        """Return the hint for *name* after a dot, which names no part of the device.
+
+        A screw, such as a lead of a cordset that takes this device's tag,
+        is no part: the hint names its owner and the ways to name a screw. A
+        device with no parts lists its screws.
+        """
+        parts = _part_list(self, as_key=False)
+        device = py_name(self._rec.tag)
+        screws = [name] if name in self._pins else []
+        screws = screws or [key for key, pin in self._pins.items() if pin.label == name]
+        if len(screws) == 1:
+            owner = self._owner(screws[0])[0]
+            hint = (
+                f'{name} is a screw of {owner.called}, not a part: write {device}["{name}"] in '
+                f'power() or ret=, or declare {device}.pin("{name}", point)'
+            )
+            if parts != "none":
+                hint += f", or name one of its parts in a row: {parts}"
+            return hint
+        if parts == "none" and self._pins:
+            return f"it has no parts; name one of its screws in brackets: {self._pin_list()}"
+        return f"use one of its parts: {parts}"
 
     def _ref(self, name: str | None) -> Ref | RefList | GroupRef:
         if name is None or "_parts" not in self.__dict__:
@@ -1089,68 +1119,7 @@ class Device:
         what ships with the part, and the BOM lists those devices as
         included with it (decisions #220).
         """
-        project = current()
-        at = where()
-        assembling = _ASSEMBLING.get()
-        ships = bool(assembling) and assembling[-1] is self
-        call = project._mount_calls
-        project._mount_calls += 1
-        places, keyed = _mount_places(project, len(devices), list(faces))
-        project._mounted[id(self._rec)] = self
-        seen: list[DeviceRec] = [self._rec]
-        given = [(item, place, None) for item, place in zip(devices, places, strict=True)]
-        given += [(item, keyed[face], face) for face, item in faces.items()]
-        for item, place, face in given:
-            stack = list(item) if isinstance(item, list | tuple) else [item]
-            # A list's items have places of their own when the call writes the list there.
-            item_places = place.items if len(place.items) == len(stack) else (place,) * len(stack)
-            on = self._rec
-            for index, (device, item_place) in enumerate(zip(stack, item_places, strict=True)):
-                spot = item_place.at or at
-                token = "" if item_place.at else _written(device)
-                if not isinstance(device, Device):
-                    project.report(
-                        "mount-item",
-                        site(spot, "not a device", token),
-                        hint="mount declared devices only, such as "
-                        f"{py_name(self._rec.tag)}.mount(OL1)",
-                    )
-                    break
-                rec = device._rec
-                if rec is self._rec:
-                    project.report(
-                        "mount-item",
-                        site(spot, "the device itself", token),
-                        hint=f"mount another device on {self._rec.tag}",
-                    )
-                    break
-                if any(rec is other for other in seen):
-                    project.report(
-                        "mount-twice",
-                        site(spot, f"{rec.tag} is listed twice", token),
-                        hint=f"list {rec.tag} once",
-                    )
-                    break
-                seen.append(rec)
-                if ships:
-                    rec.included_with = self._rec
-                    _declared_at(project, rec, self._rec.where)
-                project._mounted[id(rec)] = device
-                project.mounts.append(
-                    Request(
-                        receiver=self._rec,
-                        on=on,
-                        device=rec,
-                        face=face if index == 0 else None,
-                        alone=face is not None or index > 0,
-                        call=call,
-                        at=spot,
-                        call_at=at,
-                        token=token and py_name(rec.tag),
-                    )
-                )
-                on = rec
-        _report_late(project, _sockets(_name_mounted(project), call), at)
+        mount_on(self, devices, faces)
         return self
 
     def unused(self, *what: Any) -> Self:
@@ -1516,6 +1485,86 @@ def _arg_places(project: RecordedProject, name: str, count: int) -> list[Where |
         return [None] * count
     source, call = found
     return [node_where(source, frame.f_code.co_filename, arg) for arg in call.args]
+
+
+class Receiver(Protocol):
+    """What `.mount()` mounts devices on: a device, or a strip such as a ZIPLink module."""
+
+    _rec: DeviceRec
+
+
+def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any]) -> None:
+    """Record the `.mount()` call that mounts *devices* and *faces* on *receiver*.
+
+    `Device.mount` says how the call reads. A `Strip` with a face calls it
+    too (decisions #227).
+    """
+    project = current()
+    at = where()
+    assembling = _ASSEMBLING.get()
+    ships = bool(assembling) and assembling[-1] is receiver
+    call = project._mount_calls
+    project._mount_calls += 1
+    places, keyed = _mount_places(project, len(devices), list(faces))
+    own = receiver._rec
+    project._mounted[id(own)] = receiver
+    seen: list[DeviceRec] = [own]
+    given = [(item, place, None) for item, place in zip(devices, places, strict=True)]
+    given += [(item, keyed[face], face) for face, item in faces.items()]
+    for item, place, face in given:
+        stack = list(item) if isinstance(item, list | tuple) else [item]
+        # A list's items have places of their own when the call writes the list there.
+        item_places = place.items if len(place.items) == len(stack) else (place,) * len(stack)
+        on = own
+        for index, (device, item_place) in enumerate(zip(stack, item_places, strict=True)):
+            spot = item_place.at or at
+            token = "" if item_place.at else _written(device)
+            if not isinstance(device, Device):
+                project.report(
+                    "mount-item",
+                    site(spot, "not a device", token),
+                    hint=f"mount declared devices only, such as {py_name(own.tag)}.mount(OL1)",
+                )
+                break
+            rec = device._rec
+            if rec is own:
+                project.report(
+                    "mount-item",
+                    site(spot, "the device itself", token),
+                    hint=f"mount another device on {own.tag}",
+                )
+                break
+            if any(rec is other for other in seen):
+                project.report(
+                    "mount-twice",
+                    site(spot, f"{rec.tag} is listed twice", token),
+                    hint=f"list {rec.tag} once",
+                )
+                break
+            seen.append(rec)
+            if ships:
+                rec.included_with = own
+                _declared_at(project, rec, own.where)
+            project._mounted[id(rec)] = device
+            project.mounts.append(
+                Request(
+                    receiver=own,
+                    on=on,
+                    device=rec,
+                    face=face if index == 0 else None,
+                    alone=face is not None or index > 0,
+                    call=call,
+                    at=spot,
+                    call_at=at,
+                    token=token and py_name(rec.tag),
+                )
+            )
+            on = rec
+    _report_late(project, _sockets(_name_mounted(project), call), at)
+    # The call may complete the chain from a strip part to a card, such as a ZIPLink module's
+    # cable mounted on its CPU after the module, so each strip takes its card's labels here.
+    for strip in project.strips:
+        strip._take_card_labels(project)
 
 
 def _mount_places(
@@ -2063,13 +2112,22 @@ def _check_part_facts(cls: type[Device]) -> None:
     part number. `maker` is inherited, because a variant of a part usually
     has the same maker.
     """
-    annotated = inspect.get_annotations(cls)
     own = vars(cls)
     if "part" in own:
         # `_stated` is still the parent's here: __init_subclass__ sets the class's own later.
         for name in (*_PER_PART, *cls._stated):
             if name not in own:
                 setattr(cls, name, None)
+    check_fact_texts(cls)
+
+
+def check_fact_texts(cls: type) -> None:
+    """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
+
+    A device's part class and a cable's part class both state these facts
+    (decisions #209, #227).
+    """
+    annotated = inspect.get_annotations(cls)
     for name in _PART_FACTS:
         if name in annotated:
             raise TypeError(
@@ -3486,12 +3544,16 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     device's tag (`_lend`), and that device names its parts the same way.
     Return the pairs and mistakes of every call so far.
     """
-    devices = list(project._mounted.values())
-    for device in devices:
+    every = list(project._mounted.values())
+    for device in every:
         rec = device._rec
         rec.faces, rec.hosts, rec.mounted = {}, [], []
         rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
         rec.seats, rec.mates, rec.lender, rec.printed = {}, [], None, {}
+    # A strip, such as a ZIPLink module, takes a plug, and it has no parts to name.
+    devices: list[Device] = [d for d in every if isinstance(d, Device)]
+    for device in devices:
+        rec = device._rec
         if not rec.tagged:
             rec.tag = device.tag = _untagged(type(device))
         defined_parts, defined_pins = device._defined
@@ -3508,7 +3570,7 @@ def _name_mounted(project: RecordedProject) -> Mounting:
         found.plug.faces[found.plug_face] = found
         for socket_pin, plug_pin in found.pins():
             found.plug.seats[plug_pin] = (found.socket, socket_pin)
-    for device in devices:
+    for device in every:
         rec = device._rec
         for face, point in rec.attach.items():
             partner = rec.partner(face)
@@ -3625,11 +3687,16 @@ def _lend(devices: Sequence[Device], pairs: Sequence[Pair]) -> None:
 def _givers(rec: DeviceRec) -> list[DeviceRec]:
     """Return the devices that can lend *rec* a tag: its mates with a tag of their own.
 
-    When no mate has a tag of its own, return the mates that took one.
+    When no mate has a tag of its own, return the mates that took one. A
+    pre-made cable between two tagged mates takes the tag of the one that
+    its plug goes into, as a ZIPLink cable takes its module's (decisions
+    #227).
     """
-    return [mate for mate in rec.mates if mate.tagged] or [
-        mate for mate in rec.mates if mate.lender is not None
-    ]
+    tagged = [mate for mate in rec.mates if mate.tagged]
+    if rec.premade and len(tagged) > 1:
+        hosts = [mate for mate in tagged if any(mate is host for host in rec.hosts)]
+        tagged = hosts if len(hosts) == 1 else tagged
+    return tagged or [mate for mate in rec.mates if mate.lender is not None]
 
 
 def report_untagged(project: RecordedProject) -> None:

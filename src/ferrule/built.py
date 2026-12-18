@@ -621,7 +621,8 @@ class BuiltCable:
     the cores in order. A link has no cores. `shield` is the name of the
     location where the shield's drain is grounded, or None. It is None too
     when `shield=` is not one of the cable's locations. A finding reports
-    that.
+    that. `part`, `maker` and `catalog` are the part facts that the cable's
+    class states, or None (decisions #227).
     """
 
     tag: str
@@ -632,6 +633,9 @@ class BuiltCable:
     shield: str | None
     file: str
     line: int
+    part: str | None = None
+    maker: str | None = None
+    catalog: str | None = None
 
 
 @dataclass(frozen=True)
@@ -660,7 +664,9 @@ class BuiltStrip:
     `location` is the name of the location that the strip is mounted in.
     `terminals` lists every terminal, separate or in a bank, in the order
     of the strip's list. A strip declared with no list has none. `combs`
-    lists each pair of banks that a comb joins, by their names.
+    lists each pair of banks that a comb joins, by their names. `part`,
+    `maker` and `catalog` are the part facts that the strip's class states,
+    such as a ZIPLink module's, or None (decisions #227).
     """
 
     tag: str
@@ -669,6 +675,9 @@ class BuiltStrip:
     combs: tuple[tuple[str, str], ...]
     file: str
     line: int
+    part: str | None = None
+    maker: str | None = None
+    catalog: str | None = None
 
 
 @dataclass(frozen=True)
@@ -757,6 +766,9 @@ class BuiltDevice:
     `tagged` is False for a device declared with no tag that takes none,
     such as a module that fits no face. Its `tag` is then the name of its
     type in angle brackets, and the BOM counts it under no tag.
+
+    `premade` is True for a pre-made cable, such as a cordset (decisions
+    #227).
     """
 
     tag: str
@@ -785,6 +797,7 @@ class BuiltDevice:
     included_with: str | None = None
     settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
+    premade: bool = False
 
 
 @dataclass(frozen=True)
@@ -1056,6 +1069,12 @@ class BuiltProject:
     `nicknames` maps each I/O channel that the nickname file names, written
     as a row names it, such as "PLC1.x[1]", to its nickname
     (`ferrule.nicknames`). It is empty when the build read no nickname file.
+
+    `ties` lists the pairs of ends that mounting joins with no wire: a
+    socket's pin or terminal, then the pin of the plug in it. A pair whose
+    two ends have one id, such as a relay's pin in its socket under one
+    tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
+    ZL1:P1-2 and PLC1:X1 (decisions #227).
     """
 
     project: str
@@ -1079,6 +1098,7 @@ class BuiltProject:
     cables: list[BuiltCable] = field(default_factory=list)
     strips: list[BuiltStrip] = field(default_factory=list)
     nicknames: dict[str, str] = field(default_factory=dict)
+    ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     @property

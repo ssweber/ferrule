@@ -493,6 +493,9 @@ class Drawing:
             combs=tuple(strip._combs),
             file=strip.where.file,
             line=strip.where.line,
+            part=rec.part,
+            maker=rec.maker,
+            catalog=rec.catalog,
         )
 
 
@@ -622,6 +625,9 @@ def built_cables(cables: list[Cable]) -> list[BuiltCable]:
                 shield=None if cable.shield is None else cable.shield.name,
                 file=cable.where.file,
                 line=cable.where.line,
+                part=type(cable).part,
+                maker=type(cable).maker,
+                catalog=type(cable).catalog,
             )
         )
     return out

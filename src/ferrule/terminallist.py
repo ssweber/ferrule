@@ -27,6 +27,9 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     names its bars too.
 
     A terminal with no wire has one row, with "spare" for its far end.
+    A terminal that mounting ties to a pin, such as a terminal of a
+    ZIPLink module, carries that pin. With no wire, it is spare only when
+    the pin is, and its far end is empty otherwise (decisions #227).
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
     as one terminal with all their wires, because the build does not say
     which of them a wire is on. When a strip or a bank has no terminal
@@ -38,12 +41,13 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     """
     ends = Ends(built)
     rows: list[Row] = []
+    spares = set(built.spares)
     for strip in sorted(built.strips, key=lambda s: name_order(s.tag)):
-        rows += _strip_rows(strip, ends)
+        rows += _strip_rows(strip, ends, spares)
     return rows
 
 
-def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
+def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]:
     listed: list[NodeId] = list(
         dict.fromkeys(TerminalId(strip.tag, t.marking) for t in strip.terminals)
     )
@@ -78,7 +82,10 @@ def _strip_rows(strip: BuiltStrip, ends: Ends) -> list[Row]:
             for i, (far, number) in enumerate(landed)
         ]
         if not landed:
-            rows.append((strip.tag, strip.location, terminal, "", "spare", jumper))
+            tied = ends.tied(node)
+            spare = not tied or node in spares or any(pin in spares for pin in tied)
+            far = "spare" if spare else ""
+            rows.append((strip.tag, strip.location, terminal, "", far, jumper))
     if not rows:
         rows.append((strip.tag, strip.location, "", "", "", ""))
     return rows

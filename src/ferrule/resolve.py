@@ -1508,6 +1508,14 @@ class _Resolver:
             for n in self.nodes
             if n.index in unused or n.index in open_sides or self._spare_pin(n.index)
         }
+        # A separate terminal that `.unused()` marks is a spare for the pins mounted on it, such
+        # as the CPU pin that a ZIPLink cable ties to a module's terminal (decisions #227).
+        declared |= {
+            col.pin(strip._rec, part)
+            for strip in self.project.strips
+            for part, terminal in strip._spares
+            if terminal is None and (id(strip._rec), part) in col.pins
+        }
         touched = {n for c in standing for n in (c.a, c.b)} | col.ports
         open_pins = {
             n.index
@@ -1527,6 +1535,15 @@ class _Resolver:
         spare = {n for n in alone if mounted.find(n) in settled}
         plugged = {(uf.find(c.b), id(self.nodes[c.b].device)) for c in mounts}
         need = {n for n in alone - spare if (uf.find(n), id(self.nodes[n].device)) not in plugged}
+        # A group whose only socket is a strip's terminal, as under a ZIPLink cable, has no host
+        # pin. The pin at the top of its stack, such as the CPU's C1, needs the wire then.
+        hosted = {uf.find(n) for n in need if self.nodes[n].kind == "pin"}
+        sockets = {c.a for c in mounts}
+        need |= {
+            n
+            for n in alone - spare
+            if uf.find(n) not in hosted and self.nodes[n].kind == "pin" and n not in sockets
+        }
         reporting = {uf.find(n) for n in need}
         onward = [
             (uf.find(a), b)
@@ -1550,10 +1567,16 @@ class _Resolver:
         leads nowhere, because it is a load beside the host's part.
         """
         col, nodes = self.col, self.nodes
+        # A host may be a strip, such as a ZIPLink module, whose terminals have no device.
+        strips = {
+            col.pin(strip._rec, name): strip._rec
+            for strip in self.project.strips
+            for name in strip._rec.pins
+        }
         plugs: dict[int, DeviceRec] = {}
         hosts: dict[int, set[int]] = {}
         for c in mounts:
-            plug, host = nodes[c.b].device, nodes[c.a].device
+            plug, host = nodes[c.b].device, nodes[c.a].device or strips.get(c.a)
             assert plug is not None and host is not None
             plugs[id(plug)] = plug
             hosts.setdefault(id(plug), set()).update(uf.find(col.pin(host, n)) for n in host.pins)

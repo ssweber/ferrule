@@ -7,6 +7,7 @@ from collections.abc import Set
 from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, what_at
+from ferrule.checks.connectors import open_faces
 from ferrule.connect import Connection, groups, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
@@ -65,7 +66,9 @@ def unconnected_pins(model: Model) -> list[Finding]:
     """Report each pin that nothing connects and nothing declares spare or unused.
 
     The load side of a part that a row feeds and no `power()` starts from has
-    a `not-started` finding, which covers the parts mounted on it too.
+    a `not-started` finding, which covers the parts mounted on it too. The
+    pins of a pre-made cable's open end have `cable-open` or
+    `cordset-missing` (`ferrule.checks.connectors`).
     """
     spares = set(model.spares)
     not_started = {node for _, load in _not_started(model) for node in load.pins}
@@ -73,10 +76,12 @@ def unconnected_pins(model: Model) -> list[Finding]:
     for rec in model.project.devices:
         if not _checked(model, rec):
             continue
+        open_pins = {pin for face in open_faces(rec) for pin in rec.attach[face].pins}
         for name in rec.pins:
             node = model.collected.pin(rec, name)
             if (
-                node in model.connected
+                name in open_pins
+                or node in model.connected
                 or node in model.unresolved
                 or node in model.unused
                 or node in not_started
@@ -605,16 +610,26 @@ def mount_location(model: Model) -> list[Finding]:
 
     A device mounted on hosts in two locations is reported once, with a frame
     at each `.mount()` call that mounts it on a host. A device whose
-    mounting is in error has its own finding, so this check skips it.
+    mounting is in error has its own finding, so this check skips it. A
+    pre-made cable runs from one place to another. So the check skips it,
+    and it skips a host that is one (decisions #227).
     """
     found = []
     held = model.collected.fits
     for rec in model.project.devices:
-        hosts = rec.hosts if id(rec) in held else []
+        if rec.premade:
+            continue
+        hosts = [host for host in rec.hosts if not host.premade] if id(rec) in held else []
         places = list(dict.fromkeys(host.location_name for host in hosts))
         tags = joined([host.called for host in hosts])
         # The pair of each plug of the device, in the order of its faces, as `hosts` is.
-        plugs = [rec.faces[f] for f in rec.attach if f in rec.faces and rec.faces[f].plug is rec]
+        plugs = [
+            pair
+            for f in rec.attach
+            if (pair := rec.faces.get(f)) is not None
+            and pair.plug is rec
+            and not pair.socket.premade
+        ]
         if len(places) > 1:
             found.append(
                 finding(

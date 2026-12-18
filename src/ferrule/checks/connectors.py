@@ -12,6 +12,12 @@ checks walk each chain from the device:
   connectors.
 - `cordset-pin` reports each wire that lands on a pin of the device or of
   an extension, because no lead of the cordset carries that pin.
+
+`cable-open` reports a pre-made cable that a `.mount()` call joins at one
+end only, such as a ZIPLink cable on its module with no card (decisions
+#227). The pins of its open end are not `unconnected-pin` too, because a
+row can't name them. An extension whose far end waits for a cordset is
+`cordset-missing` alone.
 """
 
 from __future__ import annotations
@@ -35,6 +41,44 @@ def _faces(rec: DeviceRec, *, plug: bool) -> list[tuple[str, Attach]]:
 def _connector(rec: DeviceRec) -> object:
     """Return the value of option `connector` of *rec*, such as `M12_4`."""
     return rec.options.get("connector")
+
+
+def open_faces(rec: DeviceRec) -> list[str]:
+    """Return the faces of the pre-made cable *rec* that nothing is mounted on, when one is.
+
+    A cable that no `.mount()` call joins at all has no open face here,
+    because nothing uses it.
+    """
+    if not rec.premade or not rec.faces:
+        return []
+    return [face for face in rec.attach if rec.partner(face) is None]
+
+
+def _waits_for_cordset(rec: DeviceRec, face: str) -> bool:
+    """Say whether *face* of *rec* is the plug end of a sensor's chain, which `cordset-missing` covers."""
+    attach = rec.attach[face]
+    return attach.kind == "connector" and attach.plug
+
+
+def cable_open(model: Model) -> list[Finding]:
+    """Report each pre-made cable that a `.mount()` call joins at one end only."""
+    found: list[Finding] = []
+    for rec in model.project.devices:
+        faces = [f for f in open_faces(rec) if not _waits_for_cordset(rec, f)]
+        if not faces:
+            continue
+        pair = next(iter(rec.faces.values()))
+        ends = " and ".join(faces)
+        found.append(
+            finding(
+                "cable-open",
+                pair.request.site(f"{rec.called} has nothing mounted on its {ends} end"),
+                hint=f"mount the device for its {ends} end with .mount(), or remove the cable. "
+                "Until both ends are mounted, the build doesn't check the pins that the cable "
+                "joins, such as a card's unwired pins",
+            )
+        )
+    return found
 
 
 def connectors(model: Model) -> list[Finding]:

@@ -17,10 +17,17 @@ from types import MethodType
 from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
 
 from ferrule.context import current, where
-from ferrule.device import Device, Ref, _arg_places, to_element
+from ferrule.device import (
+    Device,
+    Ref,
+    _arg_places,
+    check_fact_texts,
+    mount_on,
+    to_element,
+)
 from ferrule.findings import RecordError, UnknownName, Where, site
 from ferrule.ids import TerminalId
-from ferrule.parts import Core, Pin, Terminal
+from ferrule.parts import Attach, Core, Pin, Terminal
 from ferrule.project import (
     NUMBERINGS,
     DeviceRec,
@@ -458,13 +465,17 @@ class Places:
         elif type(number) in (int, str):
             key = self._key_of(number)
             ref = self._find(key)
-            if ref is not None and key.startswith("["):
+            if ref is not None and (key.startswith("[") or self._names_place(number)):
                 return ref
         self._wrong(number)
 
     def _key_of(self, marking: int | str) -> str:
         """Return the part of the place marked *marking*, or an empty string when there is none."""
         return self._keys.get(marking, "")
+
+    def _names_place(self, number: object) -> bool:
+        """Say whether *number* names a place by where it is, apart from its marking."""
+        return False
 
     def _find(self, key: str) -> Ref | None:
         """Return the place that a row names as *key*, such as "[7]" or "BN", or None."""
@@ -611,7 +622,32 @@ class Strip(Places):
     of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire then lands on
     that terminal. The terminal is still on the bank's point. A strip with
     no list has a name and a location only.
+
+    A part class of a strip names a part that you buy, such as a ZIPLink
+    module. It states `part`, `maker` and `catalog` as a device's part class
+    does, and its terminals in `items`. A declaration with no list takes
+    those. A declaration may give its own list, such as the marks of a
+    label strip. That list must hold as many terminals as `items`. A class
+    attribute `Attach(kind=...)` is a socket face that holds every terminal,
+    numbered by its place on the strip from 1. A list that puts a terminal
+    of the face in a bank is `strip-item`, because the plug meets each
+    terminal on its own. `.mount()` puts a device's plug into the face, as
+    `Device.mount` does, and a wire to a pin of that plug lands on the
+    terminal under it. When a pre-made cable joins the face to a card, a
+    declaration with no list marks each terminal with the name of the card
+    pin that reaches it, as a ZIPLink label sheet does. A row may still
+    name a terminal of a strip part by its number, as `ZL1[12]` names the
+    terminal marked X1 (decisions #227).
     """
+
+    part: ClassVar[str | None] = None
+    maker: ClassVar[str | None] = None
+    catalog: ClassVar[str | None] = None
+    items: ClassVar[Sequence[Bank | Terminals | Comb]] = ()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        check_fact_texts(cls)
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
@@ -637,6 +673,46 @@ class Strip(Places):
                     hint="give each strip in a location its own tag",
                 )
                 break
+        self._clear()
+        # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
+        self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
+        # Whether the declaration gives a list of its own, which a card's labels never replace.
+        self._own_list = bool(items)
+        # Whether the strip took a card's labels (`_take_card_labels`).
+        self._labelled = False
+        stated = type(self).items
+        parts = self._read(project, items or stated)
+        if items and stated and _count(items) != _count(stated):
+            project.report(
+                "strip-item",
+                site(
+                    self.where,
+                    f"{type(self).__name__} has {_count(stated)} terminals, and the list "
+                    f"holds {_count(items)}",
+                ),
+                hint="mark each terminal of the part once, in order, or leave the list out",
+            )
+        self._rec = DeviceRec(
+            tag=tag,
+            type="Strip",
+            description=None,
+            part=type(self).part,
+            location=self.location,
+            options={},
+            pins={name: part.pins[0] for name, part in parts.items()},
+            parts=dict(parts),
+            leads={},
+            links=(),
+            drawn_as=None,
+            where=self.where,
+            maker=type(self).maker,
+            catalog=type(self).catalog,
+        )
+        self._fill_faces(project)
+        project.strips.append(self)
+
+    def _clear(self) -> None:
+        """Set what `_read` fills from the list of the strip to empty."""
         self._banks: list[BankRec] = []
         self._combs: list[tuple[str, str]] = []
         # The wire limit of each separate terminal.
@@ -650,24 +726,128 @@ class Strip(Places):
         self._spots: dict[str, tuple[str, str]] = {}
         # The names in brackets of the bank markings that would share a name after a dot.
         self._alike: dict[str, list[str]] = {}
-        # The terminals that `.unused()` marks, by their part and terminal (see `Spare`).
-        self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
-        parts = self._read(project, items)
-        self._rec = DeviceRec(
-            tag=tag,
-            type="Strip",
-            description=None,
-            part=None,
-            location=self.location,
-            options={},
-            pins={name: part.pins[0] for name, part in parts.items()},
-            parts=dict(parts),
-            leads={},
-            links=(),
-            drawn_as=None,
-            where=self.where,
-        )
-        project.strips.append(self)
+        # The part of each separate terminal, and the bank and the marking of each terminal in a
+        # bank, by place.
+        self._places: dict[int, str] = {}
+        self._banked: dict[int, str] = {}
+        self._bank_marks: dict[int, int | str] = {}
+        # The part of each card label that a row writes after a dot, such as "[14]" for X3.
+        self._dots: dict[str, str] = {}
+
+    def _names_place(self, number: object) -> bool:
+        """Say whether *number* names a terminal of a strip part by its place.
+
+        A number in brackets names the place of a strip part's terminal,
+        the number printed on the part, whatever its marking. So `ZL1[12]`
+        names the terminal marked X1, and a marking is named after a dot,
+        such as `ZL1.X1` (decisions #227).
+        """
+        return bool(type(self).items) and type(number) is int
+
+    def _take_card_labels(self, project: RecordedProject) -> None:
+        """Mark each terminal with the name of the card pin that a breakout cable takes to it.
+
+        A ZIPLink module marks its terminals as the label sheet of the card
+        does, such as C1, X1 and X2 for a C0-10DD2E-D, with no list in the
+        declaration. The names are the card's own pin names, which its part
+        class states. A terminal that no pin reaches keeps its number. A
+        list in the declaration wins (decisions #227).
+
+        Each `.mount()` call runs this on every strip, so the labels come
+        with the call that joins the strip to the card, whichever of the
+        calls that is. A label changes only what the terminal prints and
+        the name after a dot. Its part keeps the place in brackets, such
+        as "[14]" for X3, so a row that named `ZL1[14]` before the labels
+        still lands on that terminal.
+        """
+        stated = type(self).items
+        if self._own_list or len(stated) != 1 or not isinstance(stated[0], Terminals):
+            return
+        if self._labelled:
+            return
+        labels = self._card_labels()
+        if not labels:
+            return
+        self._labelled = True
+        marking = {key: mark for mark, key in self._keys.items()}
+        # A card pin named by a number, such as 5 on a 16-point card, marks its terminal with
+        # that number. A row names that terminal by its place, as it names any terminal of a
+        # strip part in brackets.
+        marks: dict[str, int | str] = {
+            key: marking[key] if label is None else int(label) if label.isdecimal() else label
+            for place, key in self._places.items()
+            for label in (labels.get(place),)
+        }
+        texts = Counter(str(mark) for mark in marks.values())
+        if clash := sorted(text for text, n in texts.items() if n > 1):
+            project.report(
+                "strip-item",
+                site(self.where, f"the card's labels and the strip's numbers both mark {clash[0]}"),
+                hint=f"give {self.tag} a list of its own with Terminals([...])",
+            )
+            return
+        self._keys = {mark: key for key, mark in marks.items()} | {
+            mark: key for mark, key in self._keys.items() if key not in marks
+        }
+        for key, mark in marks.items():
+            pin = Pin(key, label=str(mark))
+            self._rec.parts[key] = Terminal(pin)
+            self._rec.pins[key] = pin
+            name = dot_name(self, mark) if isinstance(mark, str) else None
+            if name is not None:
+                self._dots[name] = key
+
+    def _card_labels(self) -> dict[int, str]:
+        """Return the name of the card pin that reaches each place, through a pre-made cable."""
+        labels: dict[int, str] = {}
+        place_of = {key: place for place, key in self._places.items()}
+        for pair in self._rec.faces.values():
+            cable = pair.plug
+            if pair.socket is not self._rec or not cable.premade:
+                continue
+            for key, cable_pin in pair.pins():
+                for other in cable.faces.values():
+                    if other.socket is not cable or other.plug.premade:
+                        continue
+                    card = dict(other.pins()).get(cable_pin)
+                    if card is not None and key in place_of:
+                        labels[place_of[key]] = card
+        return labels
+
+    def _fill_faces(self, project: RecordedProject) -> None:
+        """Give the strip each face that its class declares, with a pin at each place.
+
+        A face numbers every terminal of the strip by its place on the
+        strip, counting banks too, because the part fixes which pin of a
+        plug meets which terminal. A terminal of a bank is not a point of
+        its own, so no pin of the face meets it, and the build reports
+        `strip-item` (decisions #227).
+        """
+        faces = _faces(type(self))
+        if not faces:
+            return
+        places = sorted(self._places)
+        for name, face in faces.items():
+            made = Attach(
+                *(self._places[p] for p in places),
+                kind=face.kind,
+                plug=face.plug,
+                numbers=[str(p) for p in places],
+            )
+            made.attr = name
+            self._rec.attach[name] = made
+        for bank, spots in _by_bank(self._banked).items():
+            numbers = ", ".join(map(str, spots))
+            project.report(
+                "strip-item",
+                site(
+                    self.where,
+                    f"{type(self).__name__} takes a plug on each terminal, and the list puts "
+                    f"terminals {numbers} in bank {bank}",
+                ),
+                hint="list the part's terminals with Terminals(...), and join them with wires "
+                "where they share a point",
+            )
 
     def _read(
         self, project: RecordedProject, items: Sequence[Bank | Terminals | Comb]
@@ -741,6 +921,9 @@ class Strip(Places):
                 )
             spots = range(number, number + len(marks))
             number += len(marks)
+            if isinstance(item, Bank):
+                self._banked |= dict.fromkeys(spots, item.name)
+                self._bank_marks |= dict(zip(spots, marks, strict=True))
             if isinstance(item, Terminals):
                 self._by_place &= list(marks) == list(spots)
                 for at, mark in enumerate(marks):
@@ -749,6 +932,7 @@ class Strip(Places):
                     if key is None:
                         continue
                     parts[key] = Terminal(Pin(key, label=str(mark)))
+                    self._places[spots[at]] = key
                     if counted:
                         self._wires[key] = item.wires
             elif any(part.bank and name == item.name for name, part in parts.items()):
@@ -818,17 +1002,31 @@ class Strip(Places):
             used |= marks.keys()
 
     def _key_of(self, marking: int | str) -> str:
+        if isinstance(marking, int) and self._names_place(marking):
+            if marking in self._bank_marks:
+                return self._marks.get(self._bank_marks[marking], "")
+            return self._places.get(marking, "")
+        if isinstance(marking, str) and marking in self._dots:
+            # A card's label is named after a dot, so brackets do not name it.
+            return marking
         return self._marks.get(marking) or super()._key_of(marking)
 
     def _find(self, key: str) -> Ref | None:
         if key in self._spots and key not in self._rec.parts:
             bank, text = self._spots[key]
             return BankTerminalRef(self, bank, key, text)
-        return super()._find(key)
+        return super()._find(self._dots.get(key, key))
 
     def _found(self) -> dict[str, str]:
         spots = {key: key for key in self._spots}
-        return super()._found() | spots | {str(m): key for m, key in self._marks.items()}
+        dots = {name: name for name in self._dots}
+        marks = {str(m): key for m, key in self._marks.items()}
+        return super()._found() | spots | marks | dots
+
+    def _row_name(self, key: str) -> str:
+        """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
+        names = [name for name, part in self._dots.items() if part == key]
+        return part_name(self.tag, names[0] if names else key)
 
     def _wrong_name(self, name: str) -> NoReturn:
         if name in self._alike:
@@ -842,7 +1040,28 @@ class Strip(Places):
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
                 f"write {' or '.join(part_name(self.tag, key) for key in keys)}",
             )
+        if _faces(type(self)) and not self._own_list and not self._labelled:
+            # The card's labels come with the mount that joins the strip to the card (#227).
+            first, last = sorted(self._places)[0], sorted(self._places)[-1]
+            tag = py_name(self.tag)
+            self._unknown(
+                f".{name}",
+                where(),
+                f"mount the cable and its card on {tag} before this row, so that its terminals "
+                f"take the card's labels, or name the terminal by its place, {tag}[{first}] "
+                f"to {tag}[{last}]",
+            )
         super()._wrong_name(name)
+
+    def mount(self, *devices: Any, **faces: Any) -> Self:
+        """Mount devices on a face of this strip, as `Device.mount` does: `ZL1.mount(...)`.
+
+        Only a strip whose class declares a face takes a device (decisions
+        #227). Mount the device before a row names the strip, because the
+        mount may mark the terminals with a card's labels.
+        """
+        mount_on(self, devices, faces)
+        return self
 
     def unused(self, *markings: int | str) -> Self:
         """Mark terminals that have one side empty on purpose: `TB.unused(6, "6.3")`.
@@ -899,7 +1118,7 @@ class Strip(Places):
             wrong("pin-what", "can't name a terminal", hint)
             return None
         parts = self._rec.parts
-        key = self._keys.get(marking)
+        key = self._key_of(marking) if self._names_place(marking) else self._keys.get(marking)
         if key is not None and key in self._rec.separate:
             return Spare(key, None, part_name(self.tag, key), at, token)
         if marking in self._marks:
@@ -974,6 +1193,32 @@ class Strip(Places):
         return f"Strip({self.tag!r})"
 
 
+def _count(items: Sequence[Bank | Terminals | Comb]) -> int:
+    """Return how many terminals *items* hold. An item with a mistake in its size counts none."""
+    listed = list(items) if isinstance(items, list | tuple) else [items]
+    sizes = [item.size for item in listed if isinstance(item, Bank | Terminals)]
+    return sum(
+        len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0
+        for size in sizes
+    )
+
+
+def _by_bank(banked: dict[int, str]) -> dict[str, list[int]]:
+    """Return the places of each bank in *banked*, which maps a place to its bank."""
+    found: dict[str, list[int]] = {}
+    for place, bank in sorted(banked.items()):
+        found.setdefault(bank, []).append(place)
+    return found
+
+
+def _faces(cls: type) -> dict[str, Attach]:
+    """Return the faces that the strip class *cls* and its bases declare, by name."""
+    found: dict[str, Attach] = {}
+    for base in reversed(cls.__mro__):
+        found |= {name: value for name, value in vars(base).items() if isinstance(value, Attach)}
+    return found
+
+
 def strip_method(item: object) -> tuple[str, str] | None:
     """Return the label and the hint for a method of a strip, such as `TB.unused`, in place of a terminal.
 
@@ -1035,9 +1280,35 @@ class Cable(Places):
     Any other value is a `cable-shield` finding, and the cable then has no
     shield. A `description` that is not text is a `text-value` finding, and
     the cable then has no description.
+
+    A cable that you buy is a subclass that states the part facts of #209
+    as plain class attributes: `part`, `maker` and `catalog`. It may state
+    `cores` too, in the same forms as the keyword. If a declaration of
+    such a class writes `cores=` as well, the build reports `cable-cores`
+    and keeps the class's cores. The BOM prints the part facts on the
+    cable's line (decisions #227).
+
+    A rule decides between a `Cable` and a Device that you mount. If a
+    connector fixes which core carries which pin, the piece is a Device
+    that you mount, such as a `Cordset`. If a row chooses the core, it is
+    a `Cable`.
     """
 
     _ref = CoreRef
+    part: ClassVar[str | None] = None
+    maker: ClassVar[str | None] = None
+    catalog: ClassVar[str | None] = None
+    cores: ClassVar[int | Sequence[int | str] | None] = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        check_fact_texts(cls)
+        stated = vars(cls).get("cores")
+        if stated is not None and not (type(stated) is int and stated > 0 or _is_list(stated)):
+            raise TypeError(
+                f"{cls.__name__}.cores: {stated!r} is not a number of cores or a list of them. "
+                'Write how many cores the cable has, or list their markings: cores = ("BN", "BU").'
+            )
 
     def __init__(
         self,
@@ -1049,9 +1320,16 @@ class Cable(Places):
         ends: tuple[Any, ...] = (),
         shield: Location | None = None,
     ) -> None:
-        self.cores = cores
         self.where = where()
         project = current()
+        stated = type(self).cores
+        self._cores = cores if stated is None else stated
+        if stated is not None and cores is not None:
+            project.report(
+                "cable-cores",
+                site(self.where, f"{type(self).__name__} states its cores", "cores="),
+                hint=f"remove cores=, or declare a Cable that states none: Cable({tag!r}, ...)",
+            )
         if isinstance(tag, str):
             project.report_colon(
                 tag, self.where, f'"{tag}"', f'Cable("{tag.replace(":", "")}", ...)'
@@ -1138,7 +1416,7 @@ class Cable(Places):
         def wrong(label: str, hint: str) -> None:
             project.report("cable-cores", site(self.where, label, "cores="), hint=hint)
 
-        cores = self.cores
+        cores = self._cores
         if cores is None:
             return {}
         if type(cores) is int and cores > 0:
@@ -1171,7 +1449,7 @@ class Cable(Places):
         names = [part_name(self.tag, key) for key in self._rec.pins]
         if not names:
             return "give the cable its cores, such as cores=4"
-        if isinstance(self.cores, int) and len(names) > 1:
+        if isinstance(self._cores, int) and len(names) > 1:
             return f"name one core{each}: {names[0]} to {names[-1]}"
         return f"name one core{each}: {', '.join(names)}"
 

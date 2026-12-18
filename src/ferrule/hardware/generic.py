@@ -79,6 +79,7 @@ __all__ = [
     "M12_4",
     "AuxBlock",
     "Breaker",
+    "BreakoutCable",
     "ContactBlock",
     "Contactor",
     "ControlRelay",
@@ -96,6 +97,7 @@ __all__ = [
     "PlcModule",
     "LoopTransmitter",
     "PowerSupply",
+    "PremadeCable",
     "Pushbutton",
     "RelayModule",
     "RelaySocket",
@@ -710,7 +712,20 @@ class Sensor(Device):
 
 
 @dataclass(kw_only=True)
-class Cordset(Device):
+class PremadeCable(Device):
+    """A pre-made cable: a piece with a connector that fixes which core carries which pin.
+
+    You mount it, as you mount a cordset on its sensor. Its two ends may be
+    in two Locations, so `mount-location` does not report it, and the field
+    list prints it in its Cable column. A cable whose rows choose the cores
+    is a `Cable` instead (decisions #227).
+    """
+
+    premade = True
+
+
+@dataclass(kw_only=True)
+class Cordset(PremadeCable):
     """A cordset: a cable with a socket for a sensor's connector on one end, and flying leads.
 
     A part class names its connector on its class line, `class
@@ -741,7 +756,10 @@ class Cordset(Device):
         connector: Connector = self.option("connector")
         colours = _colours(type(self), connector)
         # The leads come first, so a subclass that restates one keeps the order of the pins.
-        parts: dict[str, Decl] = {f"lead_{n}": Pin(colour) for n, colour in colours.items()}
+        # A flying lead lands once, so a second wire on it is `screw-full` (decisions #227).
+        parts: dict[str, Decl] = {
+            f"lead_{n}": Pin(colour, wires=1) for n, colour in colours.items()
+        }
         parts.update(super().define())
         parts["sensor"] = Attach(*colours.values(), kind="connector", numbers=tuple(colours))
         return parts
@@ -771,7 +789,7 @@ def _colours(cls: type[Cordset], connector: Connector) -> dict[str, str]:
 
 
 @dataclass(kw_only=True)
-class Extension(Device):
+class Extension(PremadeCable):
     """A double-ended cordset, such as an extension or a whip, between a sensor and its cordset.
 
     Its face `sensor` takes the sensor's connector, and its face `cord`
@@ -794,6 +812,18 @@ class Extension(Device):
         parts["sensor"] = Attach(*numbers, kind="connector", numbers=numbers)
         parts["cord"] = Attach(*numbers, kind="connector", plug=True, numbers=numbers)
         return parts
+
+
+@dataclass(kw_only=True)
+class BreakoutCable(PremadeCable):
+    """A pre-made cable from a PLC card's connector to a feed-through module, such as a ZIPLink cable.
+
+    A part class states its pins and two faces: one that takes the card's
+    connector, and a plug that goes into the module's face. You mount it
+    between the module and the card, and it takes the module's tag. A
+    wire to a pin of the card then lands on the module terminal under it
+    (decisions #227).
+    """
 
 
 @dataclass(kw_only=True)

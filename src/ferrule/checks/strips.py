@@ -19,7 +19,8 @@ def strip_tag(model: Model) -> list[Finding]:
 
     A cable whose cores are named counts as such a strip. The wire list would
     show two ends with one name. Two strips in one location, and two cables,
-    have a `duplicate-tag` finding from the recorder.
+    have a `duplicate-tag` finding from the recorder. A device that takes
+    its tag from the strip, such as a ZIPLink cable, shares it on purpose.
     """
     found = []
     strips = [strip._rec for strip in model.project.strips if strip._rec.parts]
@@ -29,7 +30,7 @@ def strip_tag(model: Model) -> list[Finding]:
     for i, rec in enumerate(recs):
         others = [s for s in recs[:i] if s.location is not rec.location]
         for other in [*model.project.devices, *others]:
-            if other.tag == rec.tag:
+            if other.tag == rec.tag and other.lender is not rec:
                 token = f'"{rec.tag}"'
                 kind, spots = ("cable", "cores") if rec in named else ("strip", "terminals")
                 found.append(
@@ -262,13 +263,28 @@ def _bank_full(full: Full) -> Finding:
 def strip_too_small(model: Model) -> list[Finding]:
     """Warn about each strip with too few separate terminals, and each bank with too little room."""
     found = []
-    for rec, short in model.picks.no_free:
+    for rec, short, tied, near in model.picks.no_free:
+        problem = f"{rec.tag} has no free terminal for {count(len(short), 'row')}."
+        hint = "add terminals to the strip's list with Terminals(...)"
+        if tied:
+            # Mounting ties a terminal to a pin, so a pick would join that pin to the row (#227).
+            problem = (
+                f"{rec.tag} has no free terminal for {count(len(short), 'row')}, because "
+                "mounting ties its terminals to pins."
+            )
+            hint = (
+                f"name the terminal that the row lands on, {near}"
+                if near is not None
+                else f"each terminal of {rec.tag} carries a pin that mounting ties to it, such as "
+                "a card's pin, so land the row on a terminal strip of its own, or name the "
+                "terminal of the pin that the row means"
+            )
         found.append(
             finding(
                 "strip-too-small",
                 *(el.where for el in short),
-                problem=f"{rec.tag} has no free terminal for {count(len(short), 'row')}.",
-                hint="add terminals to the strip's list with Terminals(...)",
+                problem=problem,
+                hint=hint,
                 level="warning",
             )
         )

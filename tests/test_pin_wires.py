@@ -328,6 +328,7 @@ DEFINED = {
     "Cordset": [("connector=M12_4", "BK")],
     "Extension": [("connector=M8_3", "4")],
     "ContactBlock": [('contacts="NO"', "3"), ('contacts="NC"', "2")],
+    "ZL_C0_CBL20": [("", "P1-1")],
 }
 
 
@@ -363,9 +364,18 @@ def test_the_list_holds_every_catalog_type_with_a_define() -> None:
     assert catalog_with_define() == set(DEFINED)
 
 
+# The types that fix the number of wires on the pin. A cordset's lead takes one (decisions #227).
+FIXED = {"Cordset"}
+
+
 @pytest.mark.parametrize(
     ("kind", "args", "pin"),
-    [(kind, args, pin) for kind, cases in DEFINED.items() for args, pin in cases],
+    [
+        (kind, args, pin)
+        for kind, cases in DEFINED.items()
+        if kind not in FIXED
+        for args, pin in cases
+    ],
 )
 def test_a_subclass_sets_the_number_on_a_catalog_type(
     tmp_path: Path, kind: str, args: str, pin: str
@@ -379,6 +389,15 @@ def test_a_subclass_sets_the_number_on_a_catalog_type(
     assert list(big.pins) == list(plain.pins)
     others = {name: p for name, p in big.pins.items() if name != pin}
     assert others == {name: p for name, p in plain.pins.items() if name != pin}
+
+
+@pytest.mark.parametrize("kind", sorted(FIXED))
+def test_a_subclass_cannot_change_a_number_that_the_type_fixes(tmp_path: Path, kind: str) -> None:
+    args, pin = DEFINED[kind][0]
+    path = tmp_path / "panel.py"
+    path.write_text(subclassed(kind, args, pin), encoding="utf-8")
+    with pytest.raises(TypeError, match=f"pin {pin} has two numbers of wires"):
+        ferrule.record(path)
 
 
 @pytest.mark.parametrize("kind", DEFINED)

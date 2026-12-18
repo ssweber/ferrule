@@ -253,9 +253,13 @@ def built_project(model: Model) -> BuiltProject:
             included_with=None if rec.included_with is None else rec.included_with.tag,
             settings=dict(rec.settings),
             tagged=rec.tagged or rec.lender is not None,
+            premade=rec.premade,
         )
 
-    devices = [device(rec) for rec in project.devices if rec.lender is None]
+    # A device that takes its tag from a strip, such as a ZIPLink cable, is listed on its own.
+    devices = [
+        device(rec) for rec in project.devices if rec.lender is None or rec.lender.type == "Strip"
+    ]
     rails = [
         BuiltRail(
             r.name,
@@ -343,6 +347,11 @@ def built_project(model: Model) -> BuiltProject:
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
         strips=drawing.strips(),
+        ties=[
+            (a, b)
+            for c in model.connections
+            if c.kind == "mount" and (a := model.id(c.a)) != (b := model.id(c.b))
+        ],
     )
     return replace(built, wires=[*built.wires, *_bars(built)])
 

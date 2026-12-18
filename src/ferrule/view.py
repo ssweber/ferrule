@@ -281,7 +281,8 @@ def device_views(model: Model) -> list[DeviceView]:
                 ratings=with_tolerances(rec.ratings),
                 values=with_tolerances(rec.values),
                 _index=index,
-                _hosts=tuple(indexes[id(host)] for host in rec.hosts)
+                # A strip that takes a plug, such as a ZIPLink module, has no view.
+                _hosts=tuple(indexes[id(host)] for host in rec.hosts if id(host) in indexes)
                 if id(rec) in col.fits
                 else (),
                 _mounted=tuple(indexes[id(m)] for m in rec.mounted if id(m) in col.fits),

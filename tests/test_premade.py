@@ -1,0 +1,714 @@
+"""Pre-made cables and ZIPLink (decisions #227).
+
+A pre-made piece whose connector fixes which core carries which pin is a
+Device that you mount: a cordset, an extension, a ZIPLink cable. A field
+cable whose rows choose the cores stays a `Cable`.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from test_build import build_all, caret_text
+from test_strips import wires
+
+import ferrule
+from ferrule.bom import bom
+from ferrule.built import BuiltProject
+from ferrule.fieldlist import field_list
+from ferrule.iolist import io_list
+from ferrule.terminallist import terminal_list
+
+# A card whose input X1 plugs into a feed-through, directly or through a cable with two
+# plugs. In ferrule, the plug is the side that hands its wire to its mate.
+TIED = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Card(Device):
+    x = Input("X1", symbol="plc_input")
+    c = Return("C1")
+    zl = Attach("X1", kind="zl1", plug=True)
+
+class Feed(Device):
+    path = Through("1", "2")
+    zl = Attach("2", kind="zl1")
+
+class Lead(Device):
+    a = Pin("A")
+    card = Attach("A", kind="zl1")
+    module = Attach("A", kind="zl1", plug=True)
+
+MAIN = Location("Main")
+P, N = Rail("P"), Rail("N")
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    D1 = Card("D1")
+    F1 = Feed("F1")
+"""
+
+
+def tied(mount: str, row: str) -> str:
+    """Return the drawing TIED with *mount* in Main and *row* on sheet S."""
+    return (
+        TIED
+        + f"    {mount}\n"
+        + 'with Sheet("S"):\n    with power(P, ret=N):\n'
+        + f"        {row}\n"
+        + '    D1.pin("C1", N)\n'
+    )
+
+
+def ends(built: BuiltProject) -> set[tuple[str, str]]:
+    return {w[:2] for w in wires(built)}
+
+
+# ── A row between two pins that mounting ties together ────────────────
+
+
+def test_a_step_between_two_tied_pins_builds_no_wire(tmp_path: Path) -> None:
+    # The row passes from F1:2 to D1:X1, and mounting ties the two. They are one point
+    # already, so the step lands no wire and the build reports nothing.
+    _, built = build_all(tmp_path, tied("D1.mount(F1)", "with wire(LS1, F1): sense(D1)"))
+    assert built.findings == []
+    assert ends(built) == {("P", "LS1:13"), ("LS1:14", "F1:1"), ("N", "D1:C1")}
+
+
+def test_a_step_through_a_piece_with_two_plugs_builds_no_wire(tmp_path: Path) -> None:
+    # L1 ties D1:X1 to F1:2 through its pin A, and the step from F1:2 to D1:X1 lands nothing.
+    _, built = build_all(
+        tmp_path, tied('L1 = Lead("L1")\n    D1.mount([L1, F1])', "with wire(LS1, F1): sense(D1)")
+    )
+    assert built.findings == []
+    assert ends(built) == {("P", "LS1:13"), ("LS1:14", "F1:1"), ("N", "D1:C1")}
+
+
+def test_a_wire_to_a_plug_pin_lands_on_the_last_socket_under_it(tmp_path: Path) -> None:
+    # D1:X1 sits in L1's socket, and L1:A sits in F1's. The wire lands on F1:2.
+    _, built = build_all(
+        tmp_path, tied('L1 = Lead("L1")\n    D1.mount([L1, F1])', "with wire(LS1): sense(D1)")
+    )
+    # Nothing passes through F1, so its pin 1 is the one finding.
+    assert [f.message for f in built.findings] == ["F1:1 is unconnected"]
+    assert ("LS1:14", "F1:2") in ends(built)
+
+
+# ── A field cable that you buy ────────────────────────────────────────
+
+FIELD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class Prox3(Cable):
+    part = "P3-22"
+    maker = "Cableco"
+    catalog = "3-core 22 AWG cable"
+    cores = ("BN", "BU", "BK")
+MAIN, MACH = Location("Main"), Location("Machine")
+P, N = Rail("P"), Rail("N")
+CBL3 = Prox3("CBL3", "Prox", ends=(MAIN, MACH){cores})
+with MAIN:
+    R1 = ControlRelay("R1").pin(Return, N).unused("contact")
+with MACH:
+    PRS1 = Sensor("PRS1").pin(Return, CBL3.BU)
+with Sheet("S"):
+    with power(N): feed(CBL3.BU)
+    with power(P):
+        with wire(CBL3.BN, PRS1, CBL3.BK): load(R1)
+"""
+
+
+def test_a_cable_class_states_its_part_and_cores(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, FIELD.format(cores=""))
+    assert built.findings == []
+    (cable,) = built.cables
+    assert (cable.part, cable.maker, cable.catalog) == ("P3-22", "Cableco", "3-core 22 AWG cable")
+    assert cable.cores == ("BN", "BU", "BK")
+    assert ("P3-22", "Cable", "Cableco", "3-core 22 AWG cable", "1", "CBL3") in bom(built)
+
+
+def test_cores_on_a_class_that_states_them_is_an_error(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, FIELD.format(cores=", cores=4"))
+    (found,) = built.findings
+    assert (found.code, found.frames[0].label) == ("cable-cores", "Prox3 states its cores")
+    assert caret_text(found) == "cores=4"
+    assert built.cables[0].cores == ("BN", "BU", "BK")
+
+
+def test_a_plain_cable_has_an_empty_bom_line(tmp_path: Path) -> None:
+    text = FIELD.replace("= Prox3(", "= Cable(").format(cores=', cores=["BN", "BU", "BK"]')
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert ("", "Cable", "", "", "1", "CBL3") in bom(built)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("part = 7", "Bad.part: 7 is not text"),
+        ('catalog = " "', "Bad.catalog: the text is blank"),
+        ("part: str = 'X'", "Bad.part: write it as a plain class attribute"),
+        ("cores = 0", "Bad.cores: 0 is not a number of cores or a list of them"),
+        ('cores = "BN"', "Bad.cores: 'BN' is not a number of cores"),
+    ],
+)
+def test_a_cable_class_with_a_fact_it_cannot_read_stops_the_class(body: str, message: str) -> None:
+    with pytest.raises(TypeError, match=re.escape(message)):
+        exec(f"class Bad(Cable):\n    {body}\n", {"Cable": ferrule.Cable})
+
+
+# ── Pre-made cables span Locations ────────────────────────────────────
+
+SPAN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class CylSwitch(Sensor, connector=M8_3):
+    part = "CPS9Q-AP-F"
+class M8Cord(Cordset, connector=M8_3):
+    part = "CD08-0A-020-A1"
+class Prox18(Sensor, connector=M12_4):
+    part = "PROX18"
+class M12Ext(Extension, connector=M12_4):
+    part = "EXT12"
+class M12Receptacle(Cordset, connector=M12_4):
+    part = "RCPT12"
+MAIN, MACH = Location("Main"), Location("Machine")
+P, N = Rail("P"), Rail("N")
+with MAIN:
+    R1 = ControlRelay("R1").unused("contact")
+{main}
+with MACH:
+{mach}
+with Sheet("S"):
+    with power(P, ret=N):
+{rows}
+"""
+
+
+def span(main: str, mach: str, rows: str) -> str:
+    """Return the drawing SPAN with *main* in Main, *mach* in Machine and *rows* on sheet S."""
+
+    def body(text: str) -> str:
+        return "\n".join(f"    {line}" for line in text.splitlines()) or "    pass"
+
+    rows = "\n".join(f"        {line}" for line in rows.splitlines())
+    return SPAN.format(main=body(main), mach=body(mach), rows=rows)
+
+
+def test_a_cordset_on_a_machine_sensor_is_in_the_cable_column(tmp_path: Path) -> None:
+    text = span("", 'LS1 = CylSwitch("LS1", "Clamp").mount(M8Cord())', "with wire(LS1): load(R1)")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    rows = {(r[0], r[1], r[3], r[4], r[5]) for r in field_list(built)}
+    assert ("Main", "R1:A1", "LS1:BK", "LS1:BK", "Machine") in rows
+    assert ("Machine", "LS1:BK", "LS1:BK", "R1:A1", "Main") in rows
+
+
+def test_a_cordset_lead_takes_one_wire_and_the_build_chains_the_next(tmp_path: Path) -> None:
+    # A flying lead lands once. The second load's wire leaves the first load instead.
+    text = span(
+        'R2 = ControlRelay("R2").unused("contact")',
+        'LS1 = CylSwitch("LS1").mount(M8Cord())',
+        "with wire(LS1):\n    load(R1)\n    load(R2)",
+    )
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.level, f.problem) for f in built.findings] == [
+        ("chained", "info", "LS1:BK is chained to R1:A1, R2:A1.")
+    ]
+    assert {("LS1:BK", "R1:A1"), ("R1:A1", "R2:A1")} <= ends(built)
+
+
+def test_a_double_ended_cable_runs_from_a_machine_to_a_panel(tmp_path: Path) -> None:
+    # The sensor and the extension are on the machine. The extension plugs into a panel
+    # receptacle with flying leads in Main, and the panel wires land on those leads.
+    text = span(
+        "RCPT = M12Receptacle()",
+        'LS2 = Prox18("LS2", "Part present").mount([M12Ext(), RCPT])',
+        "with wire(LS2): load(R1)",
+    )
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert ("LS2:BK", "R1:A1") in ends(built)
+    rows = {(r[0], r[1], r[3], r[4], r[5], r[6]) for r in field_list(built)}
+    assert ("Main", "R1:A1", "LS2:BK", "LS2:BK", "Machine", "LS2") in rows
+    lines = bom(built)
+    assert ("EXT12", "Extension", "", "", "1", "LS2") in lines
+    assert ("RCPT12", "Cordset", "", "", "1", "LS2") in lines
+
+
+# ── ZIPLink ────────────────────────────────────────────────────────────
+
+ZIP = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+MAIN, MACH = Location("Main"), Location("Machine")
+P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
+SPARE = ("X3", "X4", "C2", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
+with MAIN:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused("ETH", "24vdc", "0V", *SPARE)
+    PLC1.unused("Y5", "Y6", "C0")
+    ZL1 = {module}.mount([ZL_C0_CBL20(), PLC1])
+with MACH:
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1): sense(PLC1.x[1])
+        with wire(LS2, {second}): sense(PLC1.x[2])
+    PLC1.pin("C1", N)
+"""
+
+
+def zip_text(module: str = 'ZL_RTB20("ZL1")', second: str = "ZL1[13]") -> str:
+    """Return the drawing ZIP with *module* declared as ZL1 and *second* in LS2's header."""
+    return ZIP.format(module=module, second=second)
+
+
+# The module's marks for a C0-10DD2E-D on the ZL-C0-CBL20 label sheet, page 1: the upper row
+# is terminals 1-10, and the lower row 11-20. The sheet prints "--" on terminal 16, which no
+# pin of the card reaches, and the module keeps its number there.
+LABELS = "C2 X5 X6 X7 X8 Y4 V2 Y5 Y6 C0".split() + "C1 X1 X2 X3 X4 16 V1 Y1 Y2 Y3".split()
+
+
+def test_a_wire_to_a_ziplinked_input_lands_on_the_module(tmp_path: Path) -> None:
+    # X1 is position 2 of the CPU's connector, and the cable takes position 2 to terminal 12,
+    # which the card's label marks X1. The header may name the terminal by its number, as
+    # LS2's does. C1's .pin() lands on terminal 11, marked C1.
+    _, built = build_all(tmp_path, zip_text())
+    assert built.findings == []
+    assert ends(built) == {
+        ("P", "LS1:13"),
+        ("LS1:14", "ZL1:X1"),
+        ("P", "LS2:13"),
+        ("LS2:14", "ZL1:X2"),
+        ("N", "ZL1:C1"),
+        ("PE", "PLC1:GRD"),
+    }
+
+
+def test_the_module_takes_the_labels_of_its_card(tmp_path: Path) -> None:
+    # Sam: "Yes you apply the cards labels they give you like a sheet." A row names a marked
+    # terminal after a dot, and the terminal list prints the marks.
+    _, built = build_all(tmp_path, zip_text(second="ZL1.X2"))
+    assert built.findings == []
+    assert {("LS1:14", "ZL1:X1"), ("LS2:14", "ZL1:X2"), ("N", "ZL1:C1")} <= ends(built)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == LABELS
+    listed = [row[2] for row in terminal_list(built) if row[0] == "ZL1"]
+    assert listed == LABELS
+
+
+def test_a_list_in_the_declaration_wins_over_the_card_labels(tmp_path: Path) -> None:
+    marks = [f"T{n}" for n in range(1, 21)]
+    module = f'ZL_RTB20("ZL1", [Terminals({marks!r})])'
+    _, built = build_all(tmp_path, zip_text(module, "ZL1.T13"))
+    assert built.findings == []
+    assert {("LS1:14", "ZL1:T12"), ("LS2:14", "ZL1:T13"), ("N", "ZL1:T11")} <= ends(built)
+
+
+def test_a_module_with_no_card_keeps_its_numbers(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.automationdirect import *\n"
+        'MAIN = Location("Main")\nP = Rail("P")\nwith MAIN:\n    ZL1 = ZL_RTB20("ZL1")\n'
+        'with Sheet("S"):\n    with power(P):\n        feed(ZL1[12])\n'
+    )
+    _, built = build_all(tmp_path, text)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
+    assert ("P", "ZL1:12") in ends(built)
+
+
+def test_a_label_list_of_the_wrong_length_is_a_finding(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, zip_text('ZL_RTB20("ZL1", [Terminals(19)])', "ZL1[13]"))
+    found = [(f.code, f.message) for f in built.findings if f.code == "strip-item"]
+    assert found == [("strip-item", "ZL_RTB20 has 20 terminals, and the list holds 19")]
+
+
+def test_the_ziplink_cable_takes_the_module_tag_and_has_bom_lines(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, zip_text())
+    cable = next(d for d in built.devices if d.type == "ZL_C0_CBL20")
+    assert (cable.tag, cable.premade) == ("ZL1", True)
+    lines = bom(built)
+    assert (
+        "ZL-RTB20",
+        "Strip",
+        "AutomationDirect",
+        "ZIPLink feedthrough connector module, 20-pole",
+        "1",
+        "ZL1",
+    ) in lines
+    assert [line[:2] for line in lines if line[5] == "ZL1"] == [
+        ("ZL-RTB20", "Strip"),
+        ("ZL-C0-CBL20", "BreakoutCable"),
+    ]
+
+
+def test_an_unwired_ziplinked_pin_is_unconnected(tmp_path: Path) -> None:
+    # The module's terminal has no pin of its own, so the CPU's pin is reported, as it is
+    # without a ZIPLink.
+    text = zip_text().replace('    PLC1.pin("C1", N)\n', "")
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.message) for f in built.findings] == [
+        ("unconnected-pin", "PLC1:C1 is unconnected")
+    ]
+    # The terminal carries PLC1:C1, which is not spare, so the terminal list leaves its far end
+    # empty. Terminal 16 carries no pin, and it is spare.
+    rows = {row[2]: row[4] for row in terminal_list(built) if row[0] == "ZL1"}
+    assert (rows["C1"], rows["X3"], rows["16"]) == ("", "spare", "spare")
+
+
+def test_a_ziplink_to_a_module_in_another_box_is_no_mount_location(tmp_path: Path) -> None:
+    # Sam: "even zip links you might take from a click to another box, even if it's a short run."
+    old = '    ZL1 = ZL_RTB20("ZL1")'
+    text = zip_text().replace(old, f"    pass\nwith MACH:\n{old}")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert [(s.tag, s.location) for s in built.strips] == [("ZL1", "Machine")]
+
+
+def test_a_cpu_whose_connector_holds_no_cable_is_fine(tmp_path: Path) -> None:
+    # cordset-missing is for a sensor's connector only. The CPU's screws take the wires.
+    text = zip_text().replace('    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n', "")
+    text = text.replace("with wire(LS2, ZL1[13])", "with wire(LS2)")
+    assert "ZL1" not in text
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    assert {("LS1:14", "PLC1:X1"), ("N", "PLC1:C1")} <= ends(built)
+
+
+def test_a_device_mounted_on_a_strip_without_a_face_misfits(tmp_path: Path) -> None:
+    text = zip_text('Strip("ZL1", [Terminals(20)])')
+    _, built = build_all(tmp_path, text)
+    assert "mount-misfit" in {f.code for f in built.findings}
+
+
+# A stated list says how the user groups the module's terminals. The cable still meets each
+# terminal by its place, so a terminal in a bank has no pin of the cable on it.
+BANKED = "ZL_RTB20 takes a plug on each terminal, and the list puts terminals {} in bank {}"
+
+
+@pytest.mark.parametrize(
+    ("items", "banks", "landed"),
+    [
+        ('Bank("S", 2), Terminals(18)', [("1, 2", "S")], True),
+        ('Bank("N", 20)', [(", ".join(map(str, range(1, 21))), "N")], False),
+        ('Terminals(10), Bank("N", 10)', [(", ".join(map(str, range(11, 21))), "N")], False),
+        (
+            'Bank("A", 10), Comb(), Bank("B", 10)',
+            [(", ".join(map(str, range(1, 11))), "A"), (", ".join(map(str, range(11, 21))), "B")],
+            False,
+        ),
+    ],
+    ids=["bank-first", "all-bank", "terminals-bank", "bank-comb-bank"],
+)
+def test_a_list_with_a_bank_keeps_each_terminal_at_its_place(
+    tmp_path: Path, items: str, banks: list[tuple[str, str]], landed: bool
+) -> None:
+    _, built = build_all(tmp_path, zip_text(f'ZL_RTB20("ZL1", [{items}])', "ZL1[13]"))
+    found = [f.message for f in built.findings if f.code == "strip-item"]
+    assert found == [BANKED.format(places, bank) for places, bank in banks]
+    if landed:
+        assert {("LS1:14", "ZL1:12"), ("N", "ZL1:11")} <= ends(built)
+
+
+# ── Outputs that walk the ends cross the ZIPLink cable ─────────────────
+
+
+def test_the_io_list_reaches_the_device_on_a_ziplinked_terminal(tmp_path: Path) -> None:
+    text = zip_text().replace('LS1 = LimitSwitch("LS1")', 'LS1 = LimitSwitch("LS1", "Door closed")')
+    _, built = build_all(tmp_path, text)
+    rows = {r[1]: r for r in io_list(built)}
+    assert rows["x[1]"][3:] == ("Door closed", "X1", "1", "LS1", "Door closed")
+    assert rows["x[2]"][6] == "LS2"
+
+
+def test_the_field_list_reaches_the_cpu_through_the_ziplink(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, zip_text())
+    rows = {(r[0], r[1], r[4], r[5], r[6]) for r in field_list(built)}
+    assert ("Machine", "LS1:14", "ZL1:X1", "Main", "PLC1") in rows
+    assert ("Main", "ZL1:X1", "LS1:14", "Machine", "LS1") in rows
+
+
+def test_a_ziplink_to_a_module_in_another_box_is_in_the_field_list(tmp_path: Path) -> None:
+    # Sam: "even zip links you might take from a click to another box, even if it's a short run."
+    old = '    ZL1 = ZL_RTB20("ZL1")'
+    text = zip_text().replace(old, f"    pass\nwith MACH:\n{old}")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    rows = [r for r in field_list(built) if "ZL1:P1" in r[3]]
+    assert rows == [
+        ("Machine", "ZL1:C1", "N", "ZL1:P1-1", "PLC1:C1", "Main", "PLC1", ""),
+        ("Machine", "ZL1:X1", "1", "ZL1:P1-2", "PLC1:X1", "Main", "PLC1", ""),
+        ("Machine", "ZL1:X2", "2", "ZL1:P1-3", "PLC1:X2", "Main", "PLC1", ""),
+        ("Main", "PLC1:C1", "N", "ZL1:P1-1", "ZL1:C1", "Machine", "", ""),
+        ("Main", "PLC1:X1", "1", "ZL1:P1-2", "ZL1:X1", "Machine", "LS1", ""),
+        ("Main", "PLC1:X2", "2", "ZL1:P1-3", "ZL1:X2", "Machine", "LS2", ""),
+    ]
+
+
+@pytest.mark.parametrize("marking", ["14", '"X3"'])
+def test_a_spare_module_terminal_is_a_spare_cpu_pin(tmp_path: Path, marking: str) -> None:
+    # A spare on either side of the cable is one spare. Terminal 14 is marked X3.
+    text = zip_text().replace('SPARE = ("X3", ', "SPARE = (")
+    mounted = ".mount([ZL_C0_CBL20(), PLC1])"
+    text = text.replace(mounted, f"{mounted}.unused({marking})")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    rows = {r[1]: r for r in io_list(built)}
+    assert rows["x[3]"][6] == "spare"
+    assert ("ZL1", "Main", "X3", "", "spare", "") in terminal_list(built)
+
+
+NUMBERED = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+
+class Card(Device):
+    def define(self):
+        names = tuple(str(n) for n in range(1, 21))
+        parts = {f"p{n}": Pin(n) for n in names}
+        parts.update(super().define())
+        parts["io"] = Attach(*names, kind="click-20", plug=True, numbers=names)
+        return parts
+
+MAIN = Location("Main")
+P = Rail("P")
+with MAIN:
+    D1 = Card("D1")
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])
+with Sheet("S"):
+    with power(P):
+        feed(ZL1[2])
+"""
+
+
+def test_brackets_name_the_place_when_a_card_pin_is_a_number(tmp_path: Path) -> None:
+    # The cable takes position 2 to terminal 12, so terminal 12 is marked 2. Brackets name the
+    # place, so ZL1[2] names terminal 2, which position 7 reaches and which is marked 7.
+    _, built = build_all(tmp_path, NUMBERED)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    marks = [t.marking for t in strip.terminals]
+    assert (marks[1], marks[11]) == ("7", "2")
+    assert ("P", "ZL1:7") in ends(built)
+
+
+H1 = '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n'
+NO_FREE = "ZL1 has no free terminal for 1 row, because mounting ties its terminals to pins."
+
+
+def test_a_bare_module_picks_the_terminal_tied_to_no_pin_and_names_the_row_pins(
+    tmp_path: Path,
+) -> None:
+    # Each terminal of the module carries a pin of the CPU, so a pick would join that pin to the
+    # row. The build picks none, and the hint names the terminal on the row's own point.
+    text = zip_text(second="ZL1")
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
+    assert found == [
+        ("strip-too-small", NO_FREE, "name the terminal that the row lands on, ZL1.X2")
+    ]
+    tied = {f"ZL1:{mark}" for mark in LABELS}
+    assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
+
+
+def test_a_bare_module_on_a_row_to_a_load_suggests_no_tied_terminal(tmp_path: Path) -> None:
+    # No terminal of the module is on the horn's point, and each one carries another pin.
+    text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", "load(H1)")
+    text = text.replace('    LS2 = LimitSwitch("LS2")\n', H1)
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
+    assert found == [
+        (
+            "strip-too-small",
+            NO_FREE,
+            "each terminal of ZL1 carries a pin that mounting ties to it, such as a card's pin, "
+            "so land the row on a terminal strip of its own, or name the terminal of the pin "
+            "that the row means",
+        )
+    ]
+    tied = {f"ZL1:{mark}" for mark in LABELS}
+    assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
+
+
+# Three orders of the mounts and of a row that names terminal 14 by its place. Each joins the
+# module to the card in the end, so each gives the card's labels and the same wires.
+DECLARED = '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n'
+ORDERS = {
+    "card-then-module": (
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    PLC1.mount(CB)\n    ZL1.mount(CB)\n',
+        "",
+    ),
+    "module-then-card": (
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n    PLC1.mount(CB)\n',
+        "",
+    ),
+    "card-after-the-row": (
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n',
+        "PLC1.mount(CB)\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("order", list(ORDERS))
+def test_the_card_labels_come_with_whichever_mount_joins_the_module_to_the_card(
+    tmp_path: Path, order: str
+) -> None:
+    declared, after = ORDERS[order]
+    text = zip_text(second="ZL1[13]").replace(DECLARED, declared)
+    text = text.replace(
+        '    PLC1.pin("C1", N)\n',
+        '    PLC1.pin("C1", N)\n    with power(P):\n        with wire(ZL1[14]): sense(PLC1.x[3])\n'
+        + after,
+    )
+    text = text.replace('SPARE = ("X3", ', "SPARE = (")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == LABELS
+    assert {
+        ("LS1:14", "ZL1:X1"),
+        ("LS2:14", "ZL1:X2"),
+        ("N", "ZL1:C1"),
+        ("P", "ZL1:X3"),
+    } <= ends(built)
+
+
+def test_a_module_that_a_row_uses_before_its_mount_takes_the_labels_too(tmp_path: Path) -> None:
+    # The row names terminal 14 by its place before the mount. The mount is still mount-late
+    # (#219), and the terminal takes the label X3 and keeps the wire.
+    text = zip_text().replace(DECLARED, '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n')
+    text = text.replace(
+        '    PLC1.pin("C1", N)\n',
+        '    PLC1.pin("C1", N)\n    with power(P):\n        feed(ZL1[14])\nZL1.mount([CB, PLC1])\n',
+    )
+    _, built = build_all(tmp_path, text)
+    assert "mount-late" in {f.code for f in built.findings}
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == LABELS
+    assert ("P", "ZL1:X3") in ends(built)
+
+
+def test_a_label_named_before_the_card_is_mounted_is_unknown(tmp_path: Path) -> None:
+    text = zip_text(second="ZL1.X2").replace(
+        DECLARED, '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n'
+    )
+    text = text.replace('    PLC1.pin("C1", N)\n', '    PLC1.pin("C1", N)\nPLC1.mount(CB)\n')
+    with pytest.raises(ferrule.UnknownName) as caught:
+        build_all(tmp_path, text)
+    found = caught.value.finding
+    assert [(found.code, found.message, found.hint)] == [
+        (
+            "unknown-part",
+            "ZL1 has no ZL1.X2",
+            "mount the cable and its card on ZL1 before this row, so that its terminals take "
+            "the card's labels, or name the terminal by its place, ZL1[1] to ZL1[20]",
+        )
+    ]
+
+
+def test_brackets_do_not_name_a_card_label(tmp_path: Path) -> None:
+    with pytest.raises(ferrule.UnknownName) as caught:
+        build_all(tmp_path, zip_text(second='ZL1["X2"]'))
+    found = caught.value.finding
+    assert (found.code, found.hint) == ("unknown-part", "write ZL1.X2")
+
+
+def test_a_numbered_label_that_clashes_with_a_kept_number_is_a_finding(tmp_path: Path) -> None:
+    # With position 11 empty, terminal 16 keeps "16", and position 16 marks terminal 6 "16" too.
+    # The strip keeps its numbers, and ZL1[2] still names place 2.
+    text = NUMBERED.replace("range(1, 21))", "range(1, 21) if n != 11)")
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message) for f in built.findings if f.code == "strip-item"]
+    assert found == [("strip-item", "the card's labels and the strip's numbers both mark 16")]
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
+    assert ("P", "ZL1:2") in ends(built)
+
+
+def test_a_ziplink_cable_with_no_card_is_one_finding(tmp_path: Path) -> None:
+    # A row can't name the cable's pins, so they are no unconnected-pin findings.
+    text = NUMBERED.replace(
+        'ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])',
+        'ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())',
+    )
+    text = text.replace('    D1 = Card("D1")\n', "")
+    _, built = build_all(tmp_path, text)
+    line = text.splitlines().index('    ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())') + 1
+    found = [
+        (f.code, f.where.line, f.message, f.hint) for f in built.findings if f.level == "error"
+    ]
+    assert found == [
+        (
+            "cable-open",
+            line,
+            "ZL1's ZL_C0_CBL20 has nothing mounted on its card end",
+            "mount the device for its card end with .mount(), or remove the cable. Until both "
+            "ends are mounted, the build doesn't check the pins that the cable joins, such as a "
+            "card's unwired pins",
+        )
+    ]
+
+
+EXT_OPEN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+P, N = Rail("P"), Rail("N")
+class M12Ext(Extension, connector=M12_4): pass
+with MAIN:
+    PX1 = Sensor("PX1", connector=M12_4).mount(M12Ext())
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(PX1): load(R1)
+"""
+
+
+def test_an_extension_with_no_cordset_is_cordset_missing_alone(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, EXT_OPEN)
+    assert [f.code for f in built.findings] == ["cordset-missing"]
+
+
+CORD_OPEN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class M12Cord(Cordset, connector=M12_4): pass
+class M12Ext(Extension, connector=M12_4): pass
+MACH = Location("Machine")
+P, N = Rail("P"), Rail("N")
+with MACH:
+    E1 = M12Ext("E1").mount(M12Cord())
+"""
+
+
+def test_an_extension_on_a_cordset_with_no_sensor_is_open_and_its_leads_unconnected(
+    tmp_path: Path,
+) -> None:
+    # The open end is one finding. The leads are screws that a row can wire, so each is reported.
+    _, built = build_all(tmp_path, CORD_OPEN)
+    found = sorted((f.code, f.where.line, f.message) for f in built.findings)
+    assert found == [
+        ("cable-open", 8, "E1 has nothing mounted on its sensor end"),
+        ("unconnected-pin", 8, "E1:BK is unconnected"),
+        ("unconnected-pin", 8, "E1:BN is unconnected"),
+        ("unconnected-pin", 8, "E1:BU is unconnected"),
+        ("unconnected-pin", 8, "E1:WH is unconnected"),
+    ]
+
+
+def test_a_lead_after_a_dot_names_its_cordset_and_how_to_name_a_screw(tmp_path: Path) -> None:
+    text = (
+        CORD_OPEN
+        + 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(E1.BK): load(N)\n'
+    )
+    with pytest.raises(ferrule.UnknownName) as caught:
+        build_all(tmp_path, text)
+    found = caught.value.finding
+    assert (found.code, found.message, found.hint) == (
+        "unknown-part",
+        "M12Ext has no part 'BK'",
+        'BK is a screw of E1\'s M12Cord, not a part: write E1["BK"] in power() or ret=, or '
+        'declare E1.pin("BK", point)',
+    )

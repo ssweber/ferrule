@@ -27,12 +27,15 @@ def bom(built: BuiltProject) -> list[Row]:
     use it and their tags. A device with no part number has a line of its
     own with an empty part, so that the list shows what still needs one.
 
-    A strip, the jumper bars of each bank and a cable have no part number
-    in the drawing. Each has a line with an empty part, so that none of
-    them drops off the list. A strip's line counts the terminals that its
-    declaration lists, and is empty in that column when it lists none. A
-    bank's line is for one set of bars across the whole bank, such as
-    TB2:P. The lines come in the order of their first tag.
+    A strip and the jumper bars of each bank have no part number in the
+    drawing. Each has a line with an empty part, so that none of them drops
+    off the list. Each cable has a line of its own too, with the part facts
+    that its class states, or empty cells (decisions #227). A strip's line
+    counts the terminals that its declaration lists, and is empty in that
+    column when it lists none. A bank's line is for one set of bars across
+    the whole bank, such as TB2:P. A strip whose class states a part, such
+    as a ZIPLink module, is one part, with its facts and a quantity of 1.
+    The lines come in the order of their first tag.
 
     A device that ships with another, because the other's part class mounts
     it, is not ordered on its own (decisions #220). Its line comes after the
@@ -43,13 +46,19 @@ def bom(built: BuiltProject) -> list[Row]:
     rows: list[tuple[str, Row]] = []
     for strip in built.strips:
         count = str(len(strip.terminals)) if strip.terminals else ""
+        if strip.part is not None:
+            # A module bought whole is one part, such as a ZIPLink module (decisions #227).
+            facts = (strip.part, "Strip", strip.maker or "", strip.catalog or "", "1")
+            rows.append((strip.tag, (*facts, strip.tag)))
+            continue
         rows.append((strip.tag, ("", "Strip", "", "", count, strip.tag)))
         banks = [t.bank for t in strip.terminals if t.bank is not None]
         for bank in dict.fromkeys(b for b in banks if banks.count(b) > 1):
             tag = f"{strip.tag}:{bank}"
             rows.append((tag, ("", "Jumper bars", "", "", "1", tag)))
     for cable in built.cables:
-        rows.append((cable.tag, ("", "Cable", "", "", "1", cable.tag)))
+        part, maker, catalog = cable.part or "", cable.maker or "", cable.catalog or ""
+        rows.append((cable.tag, (part, "Cable", maker, catalog, "1", cable.tag)))
     every = _every(built.devices)
     for part, devices in _by_part([d for d in every if d.included_with is None]):
         # A device with no tag that takes none is counted, and its placeholder is not listed.
