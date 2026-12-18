@@ -343,9 +343,9 @@ class Track:
       (`close_tracks`, decisions #237).
 
     `pitch` is the least distance in points from a "close" track to the
-    track before it. `ferrule.grid.sheet.composed` reads it from the texts
-    of the whole sheet, so each page that a cut makes of the track keeps
-    it. It is 0 for a track of any other kind.
+    track before it. `ferrule.grid.place.pitched` sets it from the texts
+    of the whole sheet, and each page that a cut makes of the track keeps
+    it. It is 0 before that, and for a track of any other kind.
     """
 
     kind: TrackKind

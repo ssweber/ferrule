@@ -379,6 +379,13 @@ SHAPES = {
         "        with wire(LS2) as A: ...\n"
         '    PLC1.pin("C1", N1).pin("X2", A)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
+    # Only the return of a block uses the name (decisions #237).
+    "a row that only names its point, for the return of a block": (
+        "    with power(N1):\n"
+        "        with wire(LS2) as A: ...\n"
+        "    with power(P, ret=A):\n"
+        "        with wire(LS1): load(R1)\n"
+    ),
     # The row is wider than a sheet, so a cut puts the module's terminals on one page and the
     # cores on the next (decisions #237).
     "a row of twelve limit switches into an input on a ZIPLink": (

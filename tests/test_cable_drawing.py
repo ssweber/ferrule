@@ -40,7 +40,7 @@ import ferrule
 from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
 from ferrule.fonts import text_box
 from ferrule.grid import layers
-from ferrule.grid import sheet as sheet_steps
+from ferrule.grid import page as page_steps
 from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
 from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.nets import check
@@ -799,7 +799,7 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
     with monkeypatch.context() as patch:
         # Each page then takes its pitch from its own texts. In the us preset, the cores need as
         # much as the terminals do.
-        patch.setattr(sheet_steps, "pitched", lambda found, *_: found)
+        patch.setattr(page_steps, "pitched", lambda found, *_: found)
         faults = page_checks.pitch_faults(built, package(built, style))
         assert ["more than one pitch" in fault for fault in faults] == [True] * (preset == "iec")
 
@@ -809,6 +809,7 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
     [
         "a row that only names its point, for a free pin of a ZIPLink",
         "a row that only names its point, a sheet after the free pin of a ZIPLink",
+        "a row that only names its point, for the return of a block",
     ],
 )
 def test_the_check_finds_a_row_whose_line_ends_in_the_air(
@@ -821,10 +822,9 @@ def test_the_check_finds_a_row_whose_line_ends_in_the_air(
     goes_on = _Composer._goes_on
 
     def old(composer: _Composer, name: BuiltPointRef, row: BuiltRow) -> bool:
-        composer.pinned = set()
-        return goes_on(composer, name, row)
+        return bool(row.body) and goes_on(composer, name, row)
 
-    # Without the rule for free pins, nothing ends the row.
+    # Without the rule for a row with no body, nothing ends the row.
     monkeypatch.setattr(_Composer, "_goes_on", old)
     faults = check(grid(built, sheet), built, sheet)
     assert [(f.kind, f.text) for f in faults] == [

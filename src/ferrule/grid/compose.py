@@ -412,8 +412,6 @@ class _Composer:
             for block in other.blocks:
                 for name in _started(block):
                     self.starts[name] = self.starts.get(name, 0) + 1
-        # The points of the wires that only a free pin of a ZIPLink cable draws (decisions #235).
-        self.pinned = {p.point for each in built.free_pins for p in each.pins if p.alone}
         # The odd return of each Return pin that has one, by the pin (decisions #166).
         self.switched = odd_returns(built)
         # The pins that the loads, senses and feeds of the sheet draw, with the pins of the
@@ -1566,13 +1564,13 @@ class _Composer:
     def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
         """Say whether *row* ends at *name*, because its line goes on somewhere else.
 
-        A block outside the row that starts from the name is such a
-        place. So is a free pin that draws a wire of the name's point,
-        when the row has no body (decisions #237).
+        A row with no body always does, because only the name ends its line
+        (decisions #237). A row with a body does when a block outside it
+        starts from the name.
         """
         if name.name is None:
             return False
-        if not row.body and not self.pinned.isdisjoint(name.points):
+        if not row.body:
             return True
         inside = sum(found == name.name for item in row.body for found in _started(item))
         return self.starts.get(name.name, 0) > inside

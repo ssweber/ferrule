@@ -379,7 +379,7 @@ A tag ends the first line of each entry in T1 to T16:
   - Pins that no row draws stand closer together than rows do, each on a line of its own (Sam, #237). The pitch is the least one on the grid that keeps their texts clear of each other: 0.2 inch in the us preset and 0.3 inch in the iec preset. Sam chose both from a sheet that compared them with wider and closer ones. No setting changes the pitch, and a cable has one pitch on all the pages of its sheet.
   - The first of them on each page prints the tag of the module over its marking. The others print only their marking (#237).
   - When a wire ends at the terminal of such a pin, as `PLC1.pin("C1", N1)` asks, the line goes on to the name of the wire's point, "N1". Such a pin stands at the same pitch. It prints the module's tag only when it is the first on the page (#237).
-  - When such a wire comes from a row that only names its point, as `with wire(LS2) as A: ...`, the row's line ends at the name `A` (#237).
+  - A row with no body, as `with wire(LS2) as A: ...`, always ends at its name `A`, whatever uses the name (#237).
   - The cut can end a page between two such rows. A block whose own rows fit on a page gets no `block-split-between-rows` warning.
   - A pin that several lines of a block device share, such as a card's V1, has its cores on the line that draws its wire, once.
   - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives. The port of a pin whose wire lands elsewhere, such as the card's X1, names no wire. Neither does the port of the terminal after the core, where the wire leaves it.
