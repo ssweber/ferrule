@@ -581,7 +581,7 @@ def test_an_untagged_block_whose_pins_print_like_its_hosts_pins_is_a_pin_clash(
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
     finding = found(built.findings, "pin-clash", path, line_of(text, "M1 = "))
-    assert finding.message == "M1 and M1's SameNames both have pins M1:13 and M1:14"
+    assert finding.message == "M1 and M1's SameNames both print the ids M1:13 and M1:14"
     assert caret_text(finding) == "SameNames()"
     assert finding.hint == 'give the SameNames a tag of its own, such as SameNames("K1")'
 
@@ -602,8 +602,74 @@ def test_two_untagged_blocks_whose_pins_print_one_id_are_a_pin_clash(tmp_path: P
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
     finding = found(built.findings, "pin-clash", path, line_of(text, "PB1 = "))
-    assert finding.message == "PB1's NOBlock and PB1's Relabelled both have pins PB1:13 and PB1:14"
+    assert finding.message == "PB1's NOBlock and PB1's Relabelled both print the ids PB1:13 and PB1:14"
     assert caret_text(finding) == "Relabelled()"
+
+
+MIXED = TYPES + (
+    "\n\n@dataclass(kw_only=True)\n"
+    "class X13(Device):\n"
+    "    parts_on_host = True\n"
+    '    aux = Contact(no=(Pin("a", label="13"), Pin("b", label="14")))\n'
+    '    plug = Attach(kind="aux-block", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class Y83(X13):\n"
+    '    aux = Contact(no=(Pin("a", label="83"), Pin("b", label="84")))\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class TaggedA(Device):\n"
+    "    parts_on_host = True\n"
+    '    aux = Contact(no=("x1", "x2"))\n'
+    '    plug = Attach(kind="aux-block", plug=True)\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class TaggedB(TaggedA):\n"
+    '    aux = Contact(no=(Pin("x1", label="y1"), Pin("x2", label="y2")))\n'
+    "\n\nwith MAIN:\n"
+    '    M1 = AuxContactor("M1").mount(BLOCKS)\n'
+)
+
+
+def clashes(tmp_path: Path, blocks: str) -> list[tuple[str, str]]:
+    """Return the code and the message of each clash that *blocks* on M1 build."""
+    _, built = build_all(tmp_path, MIXED.replace("BLOCKS", blocks))
+    return [(f.code, f.message) for f in built.findings if f.code.endswith("-clash")]
+
+
+def test_a_block_whose_ids_clash_with_a_label_clashed_block_is_still_a_pin_clash(
+    tmp_path: Path,
+) -> None:
+    # X13 prints the labels 13 and 14 of M1's own pins, so `label-clash` reports it and it
+    # stands apart as M1:a and M1:b. Y83 prints other labels, and its pins print the same ids.
+    assert clashes(tmp_path, "X13(), Y83()") == [
+        ("label-clash", "M1 and M1's X13 both print 13 and 14"),
+        ("pin-clash", "M1's X13 and M1's Y83 both print the ids M1:a and M1:b"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("blocks", "expected"),
+    [
+        (
+            'TaggedA("AUXA"), TaggedB()',
+            [("pin-clash", "AUXA and M1's TaggedB both print the ids M1:x1 and M1:x2")],
+        ),
+        ('TaggedB(), TaggedA("AUXA")', []),
+    ],
+    ids=["tagged first", "untagged first"],
+)
+def test_a_tagged_and_an_untagged_block_with_one_set_of_pin_names(
+    tmp_path: Path, blocks: str, expected: list[tuple[str, str]]
+) -> None:
+    # The face order decides which block stands apart. Only the tagged block can stand apart
+    # under a tag that no other pin prints (#228 names this as a possible follow-up).
+    assert clashes(tmp_path, blocks) == expected
+
+
+def test_an_untagged_overload_is_a_label_clash_and_no_pin_clash(tmp_path: Path) -> None:
+    text = TYPES + '\n\nwith MAIN:\n    C1 = Contactor("C1").mount(Overload())\n'
+    _, built = build_all(tmp_path, text)
+    codes = [f.code for f in built.findings]
+    assert "label-clash" in codes
+    assert "pin-clash" not in codes
 
 
 def test_a_tagged_block_whose_pin_names_match_its_hosts_prints_under_its_own_tag(

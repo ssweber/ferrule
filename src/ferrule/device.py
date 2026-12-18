@@ -3612,7 +3612,10 @@ def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int
     name there, two screws would share one id (decisions #228). Each
     finding points at the mount of the block that borrows the tag. The
     blocks in *clashed* already have a `label-clash` finding with the same
-    fix, so they get no second one.
+    fix, so they get no second one. A block that clashes with them still
+    gets its own. A strip at the bottom of a stack, such as a ZIPLink
+    module, is not a device, so the pins of a cable that borrows its tag
+    are not compared with its terminals.
     """
     found: list[Finding] = []
     for rec in bottoms:
@@ -3626,19 +3629,19 @@ def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int
                 key, screw = owner.pin_text(name), owner.screw(name)
                 first, under = seen.setdefault(key, (owner, screw))
                 same_screw = under[0] is screw[0] and under[1] == screw[1]
-                # Two devices with their own tags share an id only when they share a tag,
-                # which `duplicate-tag` reports.
+                # A block with a tag of its own stands apart under that tag when one of its
+                # names is already shown (`_name_parts`), so two such devices never print one id.
                 if same_screw or (owner.lender is None and first.lender is None):
                     continue
                 # The block that borrows its tag is the one that a tag of its own would fix.
                 block, other = (first, owner) if owner.lender is None else (owner, first)
-                if id(block) in clashed or id(other) in clashed:
+                if id(block) in clashed:
                     continue
                 hits.setdefault(id(block), (block, {}))[1].setdefault(key, other)
         for block, ids in hits.values():
             others = list(dict.fromkeys(other.called for other in ids.values()))
             each = "both" if len(others) == 1 else "all"
-            label = f"{_and([*others, block.called])} {each} have pins {_and(list(ids))}"
+            label = f"{_and([*others, block.called])} {each} print the ids {_and(list(ids))}"
             hint = f'give the {block.type} a tag of its own, such as {block.type}("K1")'
             found.append(finding("pin-clash", mounts[id(block)].request.site(label), hint=hint))
     return found
