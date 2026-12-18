@@ -706,7 +706,11 @@ NESTED = TYPES + (
 
 @pytest.mark.parametrize(
     "blocks",
-    ['NOBlock("B2"), RelabNO()', 'RelabNO("B2"), NOBlock()', 'NOBlock("B2"), RelabNO(), EndBlock()'],
+    [
+        'NOBlock("B2"), RelabNO()',
+        'RelabNO("B2"), NOBlock()',
+        'NOBlock("B2"), RelabNO(), EndBlock()',
+    ],
 )
 def test_a_block_that_borrows_the_tag_of_a_tagged_block_does_not_set_it_apart(
     tmp_path: Path, blocks: str
