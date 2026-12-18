@@ -339,6 +339,7 @@ def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> Non
         'R7 = ControlRelay("R7", leads=R1.nope)',
         'R7 = ControlRelay("R7", R1.nope)',
         "R7 = ControlRelay(R1.nope)",
+        'C7 = Contactor("C7", aux=R1.nope)',
         "X = Rail(R1.nope)",
         "TB7 = Strip(R1.nope)",
     ],

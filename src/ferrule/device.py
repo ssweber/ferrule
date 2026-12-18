@@ -829,7 +829,8 @@ class Device:
             # and the finding about that device says why.
             self._dead = True
             return
-        if spoiled([getattr(self, f.name, None) for f in fields(self)]):
+        # `option()` reads a part option's value, where a dot would read the part.
+        if spoiled([self.option(f.name) for f in fields(self)]):
             # A value that a finding reports, such as `leads=R1.nope`, can't be read. The
             # device is left out, and that finding is its only one.
             self._dead = True
