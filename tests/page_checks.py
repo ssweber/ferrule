@@ -724,7 +724,8 @@ def chevron_faults(pages: Package) -> list[str]:
     a capsule or a body. The line that it stands on runs through it, so
     a level or upright line does not count. `ferrule.grid.place.overlaps()`
     compares texts with ink, and does not see ink on ink, nor a text on
-    the ink of its own glyph.
+    the ink of its own glyph. The check finds one chevron for each plug,
+    or it reports the glyph.
     """
     out: list[str] = []
     for page in pages.pages:
@@ -739,7 +740,7 @@ def chevron_faults(pages: Package) -> list[str]:
                 for name, line, count in glyph.plugs
                 if (pin := sym.pin(name, line)) is not None
             ]
-            if not tips:
+            if not glyph.plugs:
                 continue
             chevrons = [
                 shape
@@ -753,6 +754,13 @@ def chevron_faults(pages: Package) -> list[str]:
                     for px, py in shape.points[1:2]
                 )
             ]
+            # A change to how a chevron is drawn must fail here, not turn the check off.
+            want = sum(count for _, _, count in glyph.plugs)
+            if len(chevrons) != want:
+                out.append(
+                    f"{glyph.text} on page {page.label} has {want} plugs and"
+                    f" {len(chevrons)} chevrons that the check finds"
+                )
             others = [
                 shape
                 for shape in sym.shapes

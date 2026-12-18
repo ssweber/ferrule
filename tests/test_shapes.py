@@ -131,7 +131,11 @@ def drawing(rows: str) -> str:
         if "DC0" not in rows:
             text += 'PWS1.unused("-")\n'
         text += 'DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
-    return text + 'with Sheet("S"):\n' + rows
+    text += 'with Sheet("S"):\n' + rows
+    if "PLC1" in used and "PLC1.unused" not in rows:
+        # A row of the generator takes an output of the CPU, from the common V1.
+        text += unused("PLC1", PLC1_PINS, "V1 Y1")
+    return text
 
 
 # ── The generator ─────────────────────────────────────────────────────
@@ -204,6 +208,10 @@ ITEMS: dict[str, dict[int, str]] = {
     "a nested block with its own ret=": {1: ", ret=N2", 3: ", ret=N2"},
     "an off-page end": {1: "LS4", 3: "CB2"},
     "an off-page end after an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
+    # The pins of pre-made cables in each position: the outputs of a prox on a cordset, and
+    # an output of a CPU on a ZIPLink (decisions #235). A review asked for them.
+    "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], PX4.contact[2])"},
+    "an output of a CPU on a ZIPLink": {1: "PLC1.y[1]"},
 }
 
 POSITIONS = ("on the block", "first", "later", "only")
@@ -303,6 +311,11 @@ SHAPES = {
     ),
     # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
+    # A load of a contact leaves the output lead BK with no wire, so no core stands on its
+    # line, and BK stands as a spare of the cordset (decisions #235). A review found it twice.
+    "prox on a cordset into a contact, its output lead with no wire": (
+        "    with power(P, ret=N1):\n        with wire(PX3): load(R1.contact)\n"
+    ),
     # A field cable's cores in one capsule, so that a move of its marking shows in
     # `unbroken_pages.json` (decisions #229). A review asked for it.
     "four cores of a field cable on rows that follow each other": (

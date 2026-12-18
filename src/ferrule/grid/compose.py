@@ -370,6 +370,14 @@ class _Composer:
         # How many symbol columns each device keeps in front of each of its parts in a header,
         # the most that the pieces in front of a pin of it take. So its parts on rows that
         # follow each other stand in one column, and join one span (decisions #190, #235).
+        # Each end of a wire of this sheet. A line to a pin whose wire lands at none of them
+        # carries no wire, so it draws no pre-made cable (decisions #235).
+        self.landed: set[NodeId] = {
+            end
+            for wire in built.wires
+            if self.sheet.number in wire.sheets
+            for end in (wire.start, wire.end)
+        }
         self.depth: dict[str, int] = {}
         for d in built.devices:
             for cords in d.cords.values():
@@ -1407,9 +1415,12 @@ class _Composer:
         draws the wire into the pin has them (`_brings`), so a pin that
         several lines reach, such as the shared V1 of a PLC's outputs or
         the brown lead of a sensor with two outputs, has its cables once.
+        A line that carries no wire into the pin has none.
         """
         cords = self.cords.get(line[0].pin) if line else None
-        if cords is None or not self._brings(line, track):
+        if cords is None or line[0].wire is None or cords.lands not in self.landed:
+            return []
+        if not self._brings(line, track):
             return []
         pieces: list[_Piece] = list(reversed(cords.cords))
         lands = cords.lands
@@ -1425,9 +1436,11 @@ class _Composer:
         out. A terminal that the wire lands on stands last, even where a
         row of the sheet names it: the row's line then starts again at the
         terminal, and the port of the pin names no wire (`grid.nets`).
+        Where no wire of the sheet lands, such as on a sensor's output
+        that no row wires, nothing stands.
         """
         cords = self.cords.get(line[-1].pin) if len(line) > 1 else None
-        if cords is None:
+        if cords is None or cords.lands not in self.landed:
             return []
         pieces: list[_Piece] = list(cords.cords)
         if self.screws.terminal(cords.lands):
@@ -1824,7 +1837,11 @@ class _Composer:
         the pin's point and its name gives the screw that the wire lands
         on. When the wire lands on another terminal or core, the line draws
         it before the rail. That terminal stands once on a page, so a second
-        line joins the line into it. A line whose wire lands on a screw
+        line joins the line into it. The terminal where a wire lands past a
+        pin's pre-made cables, such as a ZIPLink module's, is the exception.
+        The pin's line draws it after the cable's core (`_pieces_out`), so it
+        stands twice when a row starts from it too. The build reports
+        `terminal-full` for such a terminal (decisions #235). A line whose wire lands on a screw
         that the page draws elsewhere, or on a pin of another part, ends at
         a name that gives the screw. So does a line on another point than
         the rail's.

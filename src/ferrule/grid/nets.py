@@ -44,9 +44,11 @@ A sheet asks its pages for each of these:
 - For each wire that the build brings into the first pin of a line of
   such a part, a W port of that pin whose `Port.wire` is that wire. No
   W port of the pin names another wire. A W port of the pin names no
-  wire only when the build brings none in, or when a pre-made cable
-  ties the pin (`BuiltProject.ties`), because the tie backs the line
-  into it (decisions #235). The composer draws a wire
+  wire only when the build brings none in, or when the pin is where a
+  wire lands past a pin's pre-made cables, such as a ZIPLink module's
+  terminal (`BuiltDevice.cords`). The page draws that terminal after
+  the cable's core, and the wire there leaves it (decisions #235).
+  The composer draws a wire
   into a shared pin of a block device once on the sheet. The other
   lines into that pin have no W port.
 - A cell for the pin that each line of a block starts at, or a name that
@@ -513,13 +515,21 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         found += [
             Fault("undrawn", f"{w} into {pin}") for w in sorted(wires) if (pin, w) not in carried
         ]
-    tied = {pin for tie in built.ties for pin in tie}
+    # Each place past a pin's pre-made cables where its wire lands, such as a ZIPLink module's
+    # terminal. The page draws it after the cable's core on the pin's line, whose wire leaves
+    # it, so its W port there names no wire even where a row brings one in (decisions #235).
+    landings = {
+        each.lands
+        for d in built.devices
+        for name, each in d.cords.items()
+        if each.lands != PinId(d.tag, name)
+    }
     for k, at, cell in every:
         port = cell.w
         if port is None or port.pin is None or port.pin not in asked.into:
             continue
         wires = asked.into[port.pin]
-        if port.wire in wires or (port.wire is None and (not wires or port.pin in tied)):
+        if port.wire in wires or (port.wire is None and (not wires or port.pin in landings)):
             continue
         text = f"{port.wire or 'no wire'} into {port.pin}"
         found.append(Fault("false", text, at, pages[k].label))
