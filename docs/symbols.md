@@ -143,7 +143,7 @@ These rules hold for what the grid of `ferrule.grid` reads from a symbol.
 
 ## The ANSI pushbutton
 
-The ANSI `pushbutton` and `estop` follow Table 1, "Push buttons – momentary contact", of Square D's Wiring Diagram Book (decisions #226). The table draws a bridge across the two posts. The bridge of a normally open button stands over the posts, and the bridge of a normally closed one runs under them. A push rod rises from the middle of the bridge. The rod ends at the same height in both forms. The e-stop is the table's "Mushroom Head": a shallow arc whose top is the end of the rod, so the arc hangs down to each side of the rod.
+The ANSI `pushbutton` and `mushroom` follow Table 1, "Push buttons – momentary contact", of Square D's Wiring Diagram Book (decisions #226). The table draws a bridge across the two posts. The bridge of a normally open button stands over the posts, and the bridge of a normally closed one runs under them. A push rod rises from the middle of the bridge. The rod ends at the same height in both forms. The `mushroom` is the table's "Mushroom Head", which the table lists among the momentary buttons. An `EStop` draws it, and so does a momentary mushroom button such as the GCX3221. Its head is a shallow arc whose top is the end of the rod, so the arc hangs down to each side of the rod.
 
 The table also draws an illuminated button. ferrule has no symbol for it. An illuminated button is a device with a `lamp` part, and the row that loads the lamp draws the `lamp` symbol (decisions #226).
 
@@ -165,7 +165,7 @@ No drawing copies the geometry of another library. Each one follows the look of 
 | `temp_switch` | The contact with the mark θ over its fixed lead, on the side of its blade | `thermostat_nc` |
 | `prox` | The contact with a dashed link to a diamond with two bars in it | `capteur_inductif_no`, `capteur_inductif_nc` |
 | `pushbutton` | The contact with a dashed link up from its blade to a bar with a tail at each end | `poussoir`, `poussoir_nf`, in `380_signaling_operating/20_push_buttons` |
-| `estop` | The pushbutton with a dome on its bar | `au`, in the same folder |
+| `mushroom` | The pushbutton with a dome on its bar | `au`, in the same folder |
 | `fuse` | A box with the line through it | `pojistka1p` |
 | `overload` | A box with a step in the line through it | `relais_mono` |
 | `terminal` | A circle | `borne_2`. OpenECraft's terminals of strip X2 |

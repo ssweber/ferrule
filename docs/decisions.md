@@ -123,10 +123,11 @@ A tag ends the first line of each entry in T1 to T16:
   - `EStop` is its own type, drawn with the mushroom (Sam, #226). Its default is one NC contact, which it has only while no block is mounted on it (#226).
   - `contacts=` lists one or two contacts in physical order. A button with more takes blocks (#226).
   - The contacts that `contacts=` writes, on the declaration or on a class line, always count, and the blocks number on after them (#226).
+  - A button's contacts are always indexed: `ES1.contact[1]` names the first contact whether the type, the declaration or a block brings it. A family that a host declares with `Each` keeps its index when one block is its only member (#226).
   - Each contact is marked by its position and its function, from AutomationDirect's selection guide, which cites EN 50013. A first NO contact is 13-14, and an NC contact in the second place is 21-22. A `ContactBlock` marks 3-4 or 1-2, and the build prints its position on the operator in front (#226).
   - `lamp=True` adds the part `lamp` on X1-X2, which a row loads with `load(PB3.lamp)` (Sam, #226). It draws the lamp symbol. The ANSI pilot-light look is a later step (Sam, #226).
   - A button with no contacts and no blocks is the warning `no-contacts` (#226).
-  - ferrule ships the blocks `ECX1030` (NC) and `ECX1040` (NO), and the illuminated mushrooms GCX3221 and GCX3226, from AutomationDirect's GCX sheet. Each mushroom writes `contacts="NC"` for the block in its box. A GCX stack deeper than the sheet's three blocks is the warning `stack-depth` (#226).
+  - ferrule ships the blocks `ECX1030` (NC) and `ECX1040` (NO), and the illuminated mushrooms GCX3221 and GCX3226, from AutomationDirect's GCX sheet. Each mushroom writes `contacts="NC"` for the block in its box. The momentary GCX3221 is a `Pushbutton` that draws the symbol `mushroom`, and the latching GCX3226 is an `EStop`. A GCX stack deeper than the sheet's three blocks is the warning `stack-depth` (#226).
   - `color` is free text until the pilot-light step. A lamp's voltage goes on a part class's `lamp` Load, not on a generic option. Blocks two wide are a later step (#226).
 - A part class lists a transformer's taps in `primaries` and `secondaries`, each a map from a voltage to a `Tap`. A tap's link is a `Jumper`, because the shop fits it (#215). [dsl]
 - The generic `Contactor` takes one maker's coil tolerance as its default. A part class restates its coil with `Load(tolerance=)`, from its maker's data sheet (#215). [engine]

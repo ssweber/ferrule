@@ -54,6 +54,7 @@ from ferrule.hardware.generic import (
     EStop,
     PlcModule,
     PowerSupply,
+    Pushbutton,
     RelayModule,
     RelaySocket,
     Suppressor,
@@ -506,8 +507,9 @@ class ECX1040(ContactBlock, contacts="NO"):
 # block." The Description cell of each part ends "one N.C. contact block", so each class fixes
 # contacts="NC" on its class line, and the build marks that contact 11-12. A block that you
 # mount on one adds a second contact, 21-22 or 23-24. The lamp is X1-X2, from "Typical
-# Wiring" on page tPIL-3 of the selection guide. Each part draws the mushroom head, and its
-# check is `_gcx_stack`.
+# Wiring" on page tPIL-3 of the selection guide. The GCX3221 is a "momentary pushbutton", so it
+# is a Pushbutton that draws the mushroom head. The GCX3226 is "twist-to-release", so it
+# latches and is an EStop. The check of each is `_gcx_stack`.
 # https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
 #
 # "Features" on PDF page 2 of the same sheet: "Any combination of contact blocks is allowed, up
@@ -517,7 +519,7 @@ _GCX_DEEP = 3
 
 
 def _gcx_stack(view: DeviceView) -> list[Finding]:
-    """Return the findings of an e-stop, and warn when the stack is deeper than the GCX sheet allows.
+    """Return the findings of a button, and warn when the stack is deeper than the GCX sheet allows.
 
     Each contact of the button's own stands for a block in the box.
     """
@@ -526,9 +528,9 @@ def _gcx_stack(view: DeviceView) -> list[Finding]:
     while (block := next((m for m in block.mounted if m.parts_on_host), None)) is not None:
         count += 1
     if count <= _GCX_DEEP:
-        return EStop.check(view)
+        return Pushbutton.check(view)
     return [
-        *EStop.check(view),
+        *Pushbutton.check(view),
         finding(
             "stack-depth",
             site(
@@ -543,24 +545,26 @@ def _gcx_stack(view: DeviceView) -> list[Finding]:
     ]
 
 
-class GCX3221_24(EStop, contacts="NC", lamp=True):
+class GCX3221_24(Pushbutton, contacts="NC", lamp=True):
     """An AutomationDirect GCX3221-24: a momentary illuminated 40 mm red mushroom, 24 V."""
 
     part = "GCX3221-24"
     maker = "AutomationDirect"
     check = staticmethod(_gcx_stack)
+    contact = Each(symbol="mushroom")
     catalog = (
         "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
         "actuator, 24 VDC/VAC, one N.C. contact block"
     )
 
 
-class GCX3221_120(EStop, contacts="NC", lamp=True):
+class GCX3221_120(Pushbutton, contacts="NC", lamp=True):
     """An AutomationDirect GCX3221-120: a momentary illuminated 40 mm red mushroom, 120 V."""
 
     part = "GCX3221-120"
     maker = "AutomationDirect"
     check = staticmethod(_gcx_stack)
+    contact = Each(symbol="mushroom")
     catalog = (
         "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
         "actuator, 120 VDC/VAC, one N.C. contact block"

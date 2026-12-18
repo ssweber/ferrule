@@ -992,7 +992,7 @@ class EStop(_Operator):
     unmounted_contacts: ClassVar[str | None] = "NC"
     contacts: _PushContacts | None = None
 
-    contact = Each(symbol="estop")
+    contact = Each(symbol="mushroom")
 
 
 @dataclass(kw_only=True)

@@ -1782,7 +1782,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "limit_switch": Entry(_poles_nc(_limit), per_line=True, nc=True),
         "temp_switch": Entry(_poles_nc(_temp), per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
-        "estop": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
+        "mushroom": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
         # The outside advisor of the ladder sheet found no mark for a speed switch on the
         # Tumbler drawings or on the published packages that it compared.
         "speed_switch": _CONTACT,
@@ -1845,7 +1845,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
         "temp_switch": Entry(_iec_temp_switch, per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
-        "estop": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
+        "mushroom": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
         "speed_switch": _IEC_CONTACT,
         "prox": Entry(
             _returned(_poles_nc(_iec_prox), lambda k, nc: _sensor_top(nc, k) + 2 * k.sensor_half),

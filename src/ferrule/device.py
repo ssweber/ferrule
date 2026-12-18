@@ -383,11 +383,14 @@ class Each:
     `PLC1.x[1]` is a reference.
 
     `symbol=` names the symbol that each part of the family draws on a
-    device of the type, such as `contact = Each(symbol="estop")` on an
+    device of the type, such as `contact = Each(symbol="mushroom")` on an
     e-stop. It covers the parts that `define()` builds and the parts of
     the blocks that join the family. So one `ContactBlock` draws a
     pushbutton on a pushbutton and a mushroom on an e-stop (decisions
     #226).
+
+    A family that a type declares with `Each` is always indexed on a device
+    of the type, even when one block brings its only part: `PB1.contact[1]`.
     """
 
     def __init__(self, symbol: str | None = None) -> None:
@@ -2385,6 +2388,23 @@ def _family_symbols(cls: type[Device]) -> dict[str, str]:
     return {name: symbol for name, symbol in found.items() if symbol is not None}
 
 
+@functools.cache
+def _each_families(cls: type[Device]) -> frozenset[str]:
+    """Return the families that *cls* declares with `Each`.
+
+    A class that declares the name again as a part drops the family of a
+    class above it.
+    """
+    found: dict[str, bool] = {}
+    for k in reversed(cls.__mro__):
+        for name, value in vars(k).items():
+            if isinstance(value, Each):
+                found[name] = True
+            elif name in found:
+                found[name] = False
+    return frozenset(name for name, each in found.items() if each)
+
+
 def _option_owner(cls: type[Device], name: str) -> type[Device]:
     """Return the class that gives option *name* of *cls* its value when a declaration leaves it out.
 
@@ -3742,7 +3762,10 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     `.mount()` call, and the build reports it in both cases.
 
     A part joins the host's family of the same name. A family with one
-    member keeps the plain name. A family with more is indexed: the host's
+    member keeps the plain name, unless the host's type declares the family
+    with `Each`: such a family is always indexed, as its own parts are, so
+    `ES1.contact[1]` names the first contact whether a block brings it or
+    not (decisions #226). A family with more is indexed: the host's
     own parts come first, then each block's parts, in the order of
     `_blocks`. A pin is shown under the host's tag with the name that the
     block's type gives it. A pin of a positioned block is shown with its
@@ -3824,7 +3847,8 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
         brec.shown_on = None if apart else rec
     parts: dict[str, Part] = {}
     rec.names = {}
-    for (key, part, owner), new in zip(entries, _family_keys(entries, rec), strict=True):
+    keys = _family_keys(entries, rec, _each_families(type(host)))
+    for (key, part, owner), new in zip(entries, keys, strict=True):
         parts[new] = part
         rec.names[new] = (owner, key)
         if owner is not rec:
@@ -3897,12 +3921,15 @@ def _index(key: str) -> int:
     return int(inside) if inside.isdigit() else 0
 
 
-def _family_keys(entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec) -> list[str]:
+def _family_keys(
+    entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec, indexed: frozenset[str]
+) -> list[str]:
     """Return the name that each part in *entries* has on *host*, in the same order.
 
     A family that no block adds to keeps its names. In a family that one
-    does, a lone part has the plain name. Otherwise the host's indexed parts
-    keep their index, and every other part takes the next one.
+    does, a lone part has the plain name, unless the family is in *indexed*.
+    Otherwise the host's indexed parts keep their index, and every other
+    part takes the next one.
     """
     grown = {_family(key) for key, _, owner in entries if owner is not host}
     count = Counter(_family(key) for key, _, _ in entries)
@@ -3915,7 +3942,7 @@ def _family_keys(entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec
         family = _family(key)
         if family not in grown or (owner is host and "[" in key):
             out.append(key)
-        elif count[family] == 1:
+        elif count[family] == 1 and family not in indexed:
             out.append(family)
         else:
             last[family] = last.get(family, 0) + 1

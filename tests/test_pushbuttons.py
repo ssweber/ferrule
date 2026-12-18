@@ -27,7 +27,7 @@ from ferrule.style import PRESETS
 HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule.hardware.automationdirect import ECX1030, ECX1040, GCX3226_24
+from ferrule.hardware.automationdirect import ECX1030, ECX1040, GCX3221_24, GCX3226_24
 MAIN = Location("Main")
 L1, N = Rail("L1"), Rail("N")
 """
@@ -75,8 +75,8 @@ def test_a_start_stop_seal_in_row_wires_the_generic_buttons(tmp_path: Path) -> N
     assert parts(built, "PB1") == {"contact[1]": (("13", "14"), "pushbutton")}
     assert parts(built, "PB2") == {"contact[1]": (("11", "12"), "pushbutton")}
     assert parts(built, "ES1") == {
-        "contact[1]": (("11", "12"), "estop"),
-        "contact[2]": (("21", "22"), "estop"),
+        "contact[1]": (("11", "12"), "mushroom"),
+        "contact[2]": (("21", "22"), "mushroom"),
     }
 
 
@@ -88,7 +88,7 @@ def test_an_estop_has_one_nc_contact_by_default_and_draws_the_mushroom(tmp_path:
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
     assert ("L1", "ES1:11", "L1") in wires(built)
-    assert parts(built, "ES1") == {"contact[1]": (("11", "12"), "estop")}
+    assert parts(built, "ES1") == {"contact[1]": (("11", "12"), "mushroom")}
 
 
 STACK = drawing(
@@ -158,7 +158,48 @@ def test_a_block_on_an_estop_replaces_its_default_contact_and_draws_the_mushroom
     )
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
-    assert parts(built, "ES1") == {"contact": (("11", "12"), "estop")}
+    assert parts(built, "ES1") == {"contact[1]": (("11", "12"), "mushroom")}
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [
+        'EStop("ES1")',
+        'EStop("ES1").mount(ECX1030())',
+        'EStop("ES1", contacts="NC")',
+        'Pushbutton("ES1", contacts="NC")',
+        'Pushbutton("ES1").mount(ECX1030())',
+    ],
+    ids=["default", "default-replaced", "written", "button", "button-block"],
+)
+def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
+    tmp_path: Path, declared: str
+) -> None:
+    text = drawing(
+        f'    R1 = ControlRelay("R1").unused("contact")\n    ES1 = {declared}\n',
+        "        with wire(~ES1.contact[1]): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert list(parts(built, "ES1")) == ["contact[1]"]
+
+
+def test_a_momentary_mushroom_is_a_pushbutton_that_draws_the_mushroom(tmp_path: Path) -> None:
+    # GCX3221: "22mm plastic momentary pushbutton with ... mushroom actuator" (tPIL-10). It does
+    # not latch, so it is no e-stop.
+    text = drawing(
+        '    R1 = ControlRelay("R1").unused("contact")\n'
+        '    PB1 = GCX3221_24("PB1").unused("lamp")\n',
+        "        with wire(~PB1): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert problems(built) == []
+    assert parts(built, "PB1") == {
+        "contact[1]": (("11", "12"), "mushroom"),
+        "lamp": (("X1", "X2"), "lamp"),
+    }
+    lines = [(part, kind) for part, kind, _, _, _, _ in bom(built)]
+    assert ("GCX3221-24", "Pushbutton") in lines
 
 
 def test_contacts_that_the_declaration_writes_count_and_the_blocks_number_on(
@@ -191,9 +232,9 @@ def test_a_part_class_that_fixes_contacts_keeps_them_and_an_extra_block_numbers_
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
     assert parts(built, "ES1") == {
-        "contact[1]": (("11", "12"), "estop"),
+        "contact[1]": (("11", "12"), "mushroom"),
         "lamp": (("X1", "X2"), "lamp"),
-        "contact[2]": (("23", "24"), "estop"),
+        "contact[2]": (("23", "24"), "mushroom"),
     }
     lines = [(part, kind, tags) for part, kind, _, _, _, tags in bom(built)]
     assert ("GCX3226-24", "EStop", "ES1") in lines
@@ -334,8 +375,8 @@ def test_the_ecx_blocks_follow_the_automationdirect_sheets() -> None:
 # ── Pages ─────────────────────────────────────────────────────────────
 
 
-def test_every_set_lists_the_pushbutton_and_the_estop() -> None:
-    assert {"pushbutton", "estop"} <= symbols.NAMES
+def test_every_set_lists_the_pushbutton_and_the_mushroom() -> None:
+    assert {"pushbutton", "mushroom"} <= symbols.NAMES
 
 
 @pytest.mark.parametrize("text", [SEAL_IN, STACK], ids=["seal-in", "stack"])

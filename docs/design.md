@@ -469,7 +469,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
   - `lamp=True` makes an illuminated button. The part `lamp` is a Load on X1 with its Return on X2, and a row lights it with `load(PB1.lamp)` (Sam, #226). It draws the lamp symbol. The ANSI pilot-light look, with rays and a colour letter, is a later step (Sam, #226).
   - `color=` is the colour of the button, as text. Nothing reads it yet.
   - The contacts that `contacts=` writes, on the declaration or on a class line, always count, and the blocks number on after them. So `Pushbutton("PB4", contacts="NO").mount(ECX1030())` has 13-14 and 21-22. A button with no contacts and no blocks is the warning `no-contacts`.
-  - AutomationDirect's GCX3221 and GCX3226 illuminated mushrooms ship with one NC block in the box, so each class writes `contacts="NC"` on its class line. The GCX sheet allows three blocks deep, and a fourth in the stack is the warning `stack-depth`. A generic button states no limit, so ferrule checks none.
+  - AutomationDirect's GCX3221 and GCX3226 illuminated mushrooms ship with one NC block in the box, so each class writes `contacts="NC"` on its class line. The GCX3221 is momentary, so it is a `Pushbutton` whose `contact = Each(symbol="mushroom")` draws the mushroom head. The GCX3226 latches until it is turned, so it is an `EStop`. The GCX sheet allows three blocks deep, and a fourth in the stack is the warning `stack-depth`. A generic button states no limit, so ferrule checks none.
 - **Switching on the return side.** When a contact sits between a coil and its return rail, start that wire from the rail, name its end, and pin the return there:
 
   ```python
@@ -667,7 +667,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
 
   `AuxBlock` and `AuxContactor` stand for types that you write, as the tests do. The block's type has a plug, and the contactor's type has a socket of the same kind.
 
-  A part named X on the block joins the host's family X. The host's own parts come first. Then come the parts of each block, in the order of the host's faces that hold them. The blocks of a stack come from front to back. Here the built-in aux is `M1.aux[1]` and the block's is `M1.aux[2]`. A family with one member keeps its plain name.
+  A part named X on the block joins the host's family X. The host's own parts come first. Then come the parts of each block, in the order of the host's faces that hold them. The blocks of a stack come from front to back. Here the built-in aux is `M1.aux[1]` and the block's is `M1.aux[2]`. A family with one member keeps its plain name, unless the host's type declares the family with `Each`. Such a family is always indexed, so a pushbutton's lone block contact is `PB1.contact[1]`, as its own contact would be (#226).
 
   The number counts the devices that are mounted, not the faces. So relays in sockets 2 and 4 of a `RelayModule`, and in no other socket, are `coil[1]` and `coil[2]`: `coil[1]` is the relay in socket 2, and `coil[2]` the relay in socket 4. A relay alone in a module keeps the plain name `coil` (#220).
 
