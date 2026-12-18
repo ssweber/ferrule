@@ -40,6 +40,7 @@ from ferrule.built import (
     BuiltTerminalPart,
     place_order,
 )
+from ferrule.cords import Mounted
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
 from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
@@ -145,6 +146,7 @@ class Drawing:
                 if not isinstance(item, ShownGroup):
                     self.first[id(item)] = self.numbers[id(sheet)]
         self.wire_ids = wire_ids(model)
+        self.mounted = Mounted(model)
         self.askers = askers(model)
         # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
@@ -320,10 +322,16 @@ class Drawing:
             # The part of a block is drawn as the part of its host (decisions #79),
             # unless its labels clash and it stays under its own tag.
             rec, part = rec.named_on, rec.named_as[part]
+        text = el.text
+        # A lead of a cordset is drawn at the sensor, so `CB["BK"]` is read as `PX1["BK"]` (#235).
+        leads: dict[NodeId, PinId] = {}
+        if id(rec) in self.mounted.flying:
+            rec, leads = self.mounted.users[id(rec)], self.mounted.leads
+            text = text.replace(el.device.tag, rec.tag, 1)
         return BuiltPartRef(
             device=rec.tag,
             part=part,
-            text=el.text,
+            text=text,
             written=el.written,
             nc=el.nc,
             labels=el.labels,
@@ -332,7 +340,9 @@ class Drawing:
             pins=tuple(
                 tuple(
                     BuiltPinAt(
-                        self.model.id(node) if el.terminal is None else el.terminal,
+                        leads.get(at := self.model.id(node), at)
+                        if el.terminal is None
+                        else el.terminal,
                         self.point_id(node),
                         self.wire_to(el, node, el.labels[i] if i < len(el.labels) else None),
                     )

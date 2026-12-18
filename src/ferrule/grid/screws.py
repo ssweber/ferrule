@@ -66,13 +66,21 @@ class Screws:
     def __init__(self, built: BuiltProject) -> None:
         self.built = built
         self.points = {p.id: p for p in built.points}
-        # The lead that a page prints for each pin on a cordset (decisions #235).
-        self.leads: dict[NodeId, str] = {
-            PinId(d.tag, name): cords.lead
-            for d in built.devices
-            for name, cords in d.cords.items()
-            if cords.lead is not None
-        }
+        # How a page writes each lead of a cordset, with the sensor's tag (decisions #235).
+        self.leads: dict[NodeId, str] = {}
+        # The sensor of each lead that no pin of the sensor is on, such as WH. The id of the
+        # lead can have a tag of the cordset's own.
+        self.spare_leads: dict[NodeId, str] = {}
+        for d in built.devices:
+            for name, cords in () if d.premade else d.cords.items():
+                if cords.flying:
+                    last = cords.cords[-1]
+                    self.leads[PinId(d.tag, name)] = f"{d.tag} {last.core}"
+                    used = {each.cords[-1].core for each in d.cords.values()}
+                    for core in (core for core in last.cores if core not in used):
+                        lead = PinId(last.tag, core)
+                        self.leads.setdefault(lead, f"{d.tag} {core}")
+                        self.spare_leads.setdefault(lead, d.tag)
         self.wires = {w.id: w for w in built.wires}
         self.cables = {c.tag for c in built.cables}
         self.strips = {s.tag for s in built.strips} | self.cables
@@ -176,7 +184,7 @@ class Screws:
             case TerminalId(tag, name) | BankId(tag, name) | CoreId(tag, name):
                 return f"{tag}-{name}"
             case PinId(tag, name):
-                return f"{tag} {self.leads.get(pin, name)}"
+                return self.leads.get(pin, f"{tag} {name}")
             case StripId() | RailId() | SupplyId():
                 return None
             case _:
@@ -218,12 +226,16 @@ class Screws:
         """Say whether a wire of the build starts or ends at *pin*."""
         return pin in self.ends
 
+    def tag(self, pin: NodeId) -> str | None:
+        """Return the tag that a page writes for *pin*: the sensor's for a spare lead of its cordset."""
+        return self.spare_leads.get(pin) or tag_of(pin)
+
     def on(self, tag: str, point: NodeId | None) -> set[NodeId]:
         """Return the screws of device, strip or cable *tag* that are on *point*."""
         found = self.points.get(point) if point is not None else None
         if found is None:
             return set()
-        screws = {p for p in found.pins if tag_of(p) == tag and self.text(p)}
+        screws = {p for p in found.pins if self.tag(p) == tag and self.text(p)}
         for terminal in self.terminals.get(tag, ()):
             if terminal.point == point:
                 screws.add(TerminalId(tag, terminal.marking))
@@ -252,7 +264,7 @@ class Screws:
                 if pin.point is None or pin.point != point:
                     continue
                 far = self.far(pin.wire or self.wire_to(pin.pin, point), pin.pin)
-                if far is not None and tag_of(far) == tag:
+                if far is not None and self.tag(far) == tag:
                     found.add(far)
         return found
 

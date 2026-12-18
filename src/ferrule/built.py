@@ -859,21 +859,24 @@ class BuiltCords:
     the place where a wire to the pin ends: a terminal of a ZIPLink
     module, or the lead of the last cordset. A cordset's lead has the tag
     of the sensor, such as LS1:BK, or a tag of its own, such as CB:BK.
+    `flying` is True when the last cable plugs into nothing, so its pins
+    are the ends of the chain, as the leads of a cordset are. It is False
+    when a strip or another device takes the last cable.
     """
 
     cords: tuple[BuiltCord, ...]
     lands: NodeId
+    flying: bool
 
     @property
     def cored(self) -> bool:
         """Whether a page draws the cables as cores.
 
-        It does when they end in the terminals of a strip, as a ZIPLink
-        cable does in its module. The page then draws the pin, the cores
-        and the terminal. The leads of a cordset end in no strip, whatever
-        tag the cordset has, so the page draws no core (decisions #235).
+        It does when they plug into a strip or another device, as a ZIPLink
+        cable plugs into its module. The flying leads of a cordset plug into
+        nothing, so the page draws no core for them (decisions #235).
         """
-        return not isinstance(self.lands, PinId)
+        return not self.flying
 
     @property
     def lead(self) -> str | None:
@@ -955,8 +958,8 @@ class BuiltDevice:
     as a cordset or a ZIPLink cable, to those cables and to the place
     where the wire lands, under the name that the page prints. A pin with
     no such cable is left out. The page draws a core of each cable on the
-    line of the pin only when the cables end in the terminals of a strip,
-    as a ZIPLink cable does (`BuiltCords.cored`, decisions #235).
+    line of the pin only when the cables plug into a strip or another
+    device, as a ZIPLink cable does (`BuiltCords.cored`, decisions #235).
 
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
@@ -1410,8 +1413,8 @@ class OddReturn:
 def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     """Return the pre-made cables that a page draws as cores, by the pin of the device, such as PLC1:X1.
 
-    A page draws the cables of a pin as cores only when they end in the
-    terminals of a strip, as a ZIPLink cable does in its module
+    A page draws the cables of a pin as cores only when they plug into a
+    strip or another device, as a ZIPLink cable plugs into its module
     (`BuiltCords.cored`). A cordset ends in leads, whether it has a tag of
     its own or not. Its molded connector leaves no doubt which lead is
     which, so the page draws it as chevrons at the device's pin

@@ -1110,7 +1110,9 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[PinId]:
             ]
         if (device.tag, "return") in on_page:
             pins += [pin for pin in device.returns if device.points.get(pin) is not None]
-        found += [each for pin in pins if (each := PinId(device.tag, pin)) not in drawn]
+        # A pin in a socket of the device's tag has the id of the socket's pin, as a port has.
+        shown = (PinId(device.tag, device.seated.get(pin, pin)) for pin in pins)
+        found += [each for each in shown if each not in drawn]
     return found
 
 
