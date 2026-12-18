@@ -192,6 +192,15 @@ def test_each_free_end_of_a_page_of_a_cut_sheet_stops_half_a_pen_short(
     _stopped(ferrule.build(shapes._record(text)), PRESETS[preset])
 
 
+@pytest.mark.parametrize("preset", sorted(PRESETS))
+def test_the_line_past_a_core_that_the_card_has_no_pin_for_stops_half_a_pen_short(
+    preset: str,
+) -> None:
+    """The line of ZL1:P1-11 ends free at the card's side, on a page of one sheet too (decisions #235)."""
+    name = "a row that only names its point, for a free pin of a ZIPLink"
+    assert _stopped(ferrule.build(shapes._record(unbroken.texts_by_id[name])), PRESETS[preset])
+
+
 def _stopped(built: BuiltProject, style: Style) -> int:
     """Assert the rule of the module docstring on each page of *built* in *style*, and return the lines that moved."""
     half = style.free_end
