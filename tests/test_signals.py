@@ -5,9 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import caret_text
-
 from refused import refused
+from test_build import caret_text
 
 import ferrule
 from ferrule.built import BuiltDevice

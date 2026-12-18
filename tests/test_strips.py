@@ -9,11 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_all, build_text, caret_text, codes, found, steady
 from test_ret import LS1, R1, R2, TS1, ends, panel
 from texts import printed
-
-from refused import refused
 
 import ferrule
 from ferrule.built import BuiltProject

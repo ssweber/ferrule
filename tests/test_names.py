@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import caret_text, codes, found
 from test_paths_meet import MEET_TEXTS
 from test_resolve import both_orders, shuffled
@@ -29,8 +30,6 @@ from test_strips import (
 )
 from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
-
-from refused import refused
 
 import ferrule
 from ferrule.wirelist import wire_list

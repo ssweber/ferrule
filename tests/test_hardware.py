@@ -7,10 +7,9 @@ import importlib
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_volts import build as volts_build
 from test_volts import mismatches, panel, three_phase
-
-from refused import refused
 
 import ferrule
 import ferrule.hardware

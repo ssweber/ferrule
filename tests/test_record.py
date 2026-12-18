@@ -9,9 +9,8 @@ from pathlib import Path
 from typing import Any, TypeVar, assert_type
 
 import pytest
-from test_build import caret_text
-
 from refused import refused
+from test_build import caret_text
 
 import ferrule
 from ferrule import Device, Load, Ref
@@ -254,7 +253,9 @@ def test_a_wire_number_or_a_tilde_on_a_family_is_a_finding(row: str, label: str,
 
 
 def test_unknown_pin_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(70, 'SailRelay")', 'SailRelay").pin("A3", AC_24V_B)')))
+    finding = refused(
+        ferrule.record(TUMBLER, source=edit(70, 'SailRelay")', 'SailRelay").pin("A3", AC_24V_B)'))
+    )
     assert (finding.code, finding.where.line) == ("unknown-pin", 70)
     assert "A1" in finding.hint and "A2" in finding.hint
     assert caret_text(finding) == '"A3"'
@@ -283,7 +284,9 @@ def test_strips_in_two_locations_can_share_a_tag(tumbler: ferrule.RecordedProjec
 
 
 def test_wire_without_power_is_a_finding() -> None:
-    finding = refused(ferrule.record(TUMBLER, source=edit(124, "...", "with wire(LS1): sense(PLC1.x[7])")))
+    finding = refused(
+        ferrule.record(TUMBLER, source=edit(124, "...", "with wire(LS1): sense(PLC1.x[7])"))
+    )
     assert (finding.code, finding.where.line) == ("wire-outside-power", 124)
     assert "with power(DC_24V):" in finding.hint
 

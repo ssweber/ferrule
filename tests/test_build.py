@@ -13,9 +13,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from texts import printed
-
 from refused import refused
+from texts import printed
 
 import ferrule
 from ferrule import BuiltProject, Finding
@@ -716,7 +715,9 @@ def test_check_reports_a_name_that_the_recorder_cant_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(rows(1, 2, 3).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8")
+    path.write_text(
+        rows(1, 2, 3).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8"
+    )
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "[unknown-pin] error"

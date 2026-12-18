@@ -11,10 +11,9 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_all, caret_text
 from test_strips import wires
-
-from refused import refused
 
 import ferrule
 from ferrule.bom import bom

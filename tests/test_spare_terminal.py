@@ -12,12 +12,11 @@ import itertools
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import caret_text, found
 from test_ret import LS1, R2, panel
 from test_strips import LS2, R1N, R2N, build_any
 from test_terminals import picks
-
-from refused import refused
 
 import ferrule
 from ferrule.wirelist import wire_list
@@ -500,9 +499,7 @@ def test_a_bank_cannot_be_called_unused(tmp_path: Path) -> None:
     strip = 'TB = Strip("TB", [Bank("unused", 2)])'
     caught = refused(build_any(tmp_path, spare("", "with power(P): load(R1)", strip=strip)))
     assert caught.frames[0].label == "a bank can't be called 'unused'"
-    assert caught.hint == (
-        "give the bank another name, because .unused() already uses that name"
-    )
+    assert caught.hint == ("give the bank another name, because .unused() already uses that name")
 
 
 UNUSED_MARKED = {

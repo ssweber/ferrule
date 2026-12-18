@@ -13,10 +13,9 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import caret_text
 from test_strips import build_any
-
-from refused import refused
 
 import ferrule
 from ferrule import HP, VA, Amps, Device, Load, Return, Through, Watts

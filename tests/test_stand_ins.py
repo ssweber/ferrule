@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 import ferrule
-from ferrule.cli import main
 from ferrule import Finding
+from ferrule.cli import main
 
 HEAD = """\
 from ferrule import *
@@ -76,7 +76,7 @@ CASES = {
     ),
     "a wire outside a power": (
         ROWS.replace(
-            '    with power(DC_24V, ret=DC_0V):\n        with wire(LS1):\n            load(R1)\n',
+            "    with power(DC_24V, ret=DC_0V):\n        with wire(LS1):\n            load(R1)\n",
             "    with wire(LS1):  # here\n        load(R1)\n    with power(DC_24V, ret=DC_0V):\n",
         ),
         "wire-outside-power",
@@ -117,8 +117,7 @@ CASES = {
         'declare it inside one: with MAIN: TB3 = Strip("TB3")',
     ),
     "a bank name that Python cannot use": (
-        "with MAIN:\n    TB2 = Strip('TB2', [Bank('2x', 3)])  # here\n"
-        + ROWS,
+        "with MAIN:\n    TB2 = Strip('TB2', [Bank('2x', 3)])  # here\n" + ROWS,
         "strip-item",
         "Strip('TB2', [Bank('2x', 3)])",
         'use a short Python name for the bank, such as Bank("P", 6)',
@@ -147,9 +146,7 @@ def underlined(finding: Finding) -> str:
 
 def test_the_drawing_with_only_the_other_mistake_has_one_finding(tmp_path: Path) -> None:
     path, findings = build(tmp_path, ROWS)
-    assert [(f.code, f.where.line) for f in findings] == [
-        ("wrong-verb", line_of(path, "# other"))
-    ]
+    assert [(f.code, f.where.line) for f in findings] == [("wrong-verb", line_of(path, "# other"))]
 
 
 @pytest.mark.parametrize(("body", "code", "token", "hint"), CASES.values(), ids=list(CASES))
@@ -203,10 +200,7 @@ def test_a_device_that_a_left_out_part_class_makes_has_no_finding_of_its_own(
     tmp_path: Path,
 ) -> None:
     # RS4N_DE mounts four RB105_DE relays in its __post_init__. They are left out with it.
-    body = (
-        "from ferrule.hardware.automationdirect import *\n"
-        "K = RS4N_DE('K')  # here\n" + ROWS
-    )
+    body = "from ferrule.hardware.automationdirect import *\nK = RS4N_DE('K')  # here\n" + ROWS
     path, findings = build(tmp_path, body)
     assert sorted((f.code, f.where.line) for f in findings) == sorted(
         [("outside-location", line_of(path, "# here")), ("wrong-verb", line_of(path, "# other"))]

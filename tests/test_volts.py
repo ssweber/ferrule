@@ -9,10 +9,9 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_resolve import reverse
 from texts import printed
-
-from refused import refused
 
 import ferrule
 from ferrule.built import BuiltLoad, BuiltProject

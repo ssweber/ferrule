@@ -11,10 +11,9 @@ from typing import Any
 
 import pytest
 import typed_parts
+from refused import refused
 from test_build import build_all, build_text
 from test_ret import R1, panel
-
-from refused import refused
 
 import ferrule
 from ferrule.device import REQUIRED, PartOption

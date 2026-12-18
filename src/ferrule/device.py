@@ -41,7 +41,6 @@ from typing import (
     ClassVar,
     Generic,
     Literal,
-    NoReturn,
     Protocol,
     Self,
     TypeVar,

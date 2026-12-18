@@ -6,10 +6,9 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_text, caret_text
 from test_ret import CARD, JUMPERED, panel
-
-from refused import refused
 
 import ferrule
 from ferrule import Finding

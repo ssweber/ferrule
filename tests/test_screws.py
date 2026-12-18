@@ -10,11 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from refused import refused
 from test_build import build_text, caret_text, codes, found
 from test_ret import LS1, R1, R2, R3, panel
 from test_strips import build_any, wires
-
-from refused import refused
 
 import ferrule
 from ferrule.built import BuiltProject

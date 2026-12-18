@@ -682,7 +682,10 @@ class Strip(Places):
             # The build leaves the strip out, and every statement that names it.
             project.report(
                 "outside-location",
-                site(self.where, "declared outside a Location block, so nothing says where it is mounted"),
+                site(
+                    self.where,
+                    "declared outside a Location block, so nothing says where it is mounted",
+                ),
                 hint=f'declare it inside one: with MAIN: {py_name(tag)} = Strip("{tag}")',
             )
             self._dead = True
@@ -968,7 +971,9 @@ class Strip(Places):
                     # names one of its terminals by number adds no second finding.
                     hint = 'use a short Python name for the bank, such as Bank("P", 6)'
                     if item.name == "unused":
-                        hint = "give the bank another name, because .unused() already uses that name"
+                        hint = (
+                            "give the bank another name, because .unused() already uses that name"
+                        )
                     wrong(f"a bank can't be called {item.name!r}", hint)
                 parts[item.name] = Terminal(item.name, bank=True)
                 if not marks:

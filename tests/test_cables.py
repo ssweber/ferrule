@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_all, build_text, caret_text, codes, found
 from test_strips import (
     AT_THE_COIL,
@@ -30,8 +31,6 @@ from test_strips import (
     build_any,
     wires,
 )
-
-from refused import refused
 
 from ferrule.built import BuiltProject
 from ferrule.lock import new_terminals
@@ -1326,7 +1325,9 @@ def test_the_core_that_a_hint_writes_builds(tmp_path: Path, item: str) -> None:
     rows = "with power(P): load(R1)\n" + MOTOR.replace("CBL2[1, 2, 3]", "{}")
     if not several:
         rows = "with power(P):\n    with wire({}): load(R1)\nwith power(L1, L2, L3): load(MTR1)"
-    caught = refused(build_all(tmp_path, drawing(devices, rows.format(item), CABLES + TEXT + BOARD)))
+    caught = refused(
+        build_all(tmp_path, drawing(devices, rows.format(item), CABLES + TEXT + BOARD))
+    )
     written = caught.hint.removeprefix("write ")
     _, built = build_any(tmp_path, drawing(devices, rows.format(written), CABLES + TEXT + BOARD))
     assert built.findings == []

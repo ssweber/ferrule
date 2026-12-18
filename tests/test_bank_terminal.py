@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_banks import loads
 from test_build import found
 from test_cables import drawing, pairs
@@ -16,8 +17,6 @@ from test_ret import LS1, R1, R2, panel
 from test_strips import M1, R1N, START, build_any, wires
 from test_terminals import again, lock_of, picks
 from texts import printed
-
-from refused import refused
 
 import ferrule
 from ferrule.wirelist import wire_list
