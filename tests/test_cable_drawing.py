@@ -27,8 +27,8 @@ from test_grid import ladders, problems
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import Glyph, Grid, cells_of
 from ferrule.grid.compose import grid
-from ferrule.grid.symbol import symbol
 from ferrule.grid.page import Package, draw, package
+from ferrule.grid.symbol import symbol
 from ferrule.scene import Group, Line, Polyline, Scene, Text
 from ferrule.style import PRESETS, Style
 

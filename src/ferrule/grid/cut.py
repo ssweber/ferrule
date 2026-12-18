@@ -189,6 +189,7 @@ from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import (
     BACK,
+    CAPSULES,
     STEP,
     Cell,
     Glyph,
@@ -686,9 +687,11 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     points over the rails of a block, is one piece too. A span splits
     into one piece for the lines between two cuts (decisions #190). A
     piece of two lines or more is a span, and a piece of one line is the
-    part of that line. Each piece prints the tag, and the page that holds
-    it prints its references. A split returns pieces of *glyph* only. It
-    changes no other glyph, no cell and no line.
+    part of that line. A piece of a cable's capsule is a capsule, even on
+    one line, and the last piece draws the spare cores (decisions #229).
+    Each piece prints the tag, and the page that holds it prints its
+    references. A split returns pieces of *glyph* only. It changes no
+    other glyph, no cell and no line.
 
     The value is None when a cut runs through a glyph of any other kind,
     or through a part that is not a span, such as a breaker of three
@@ -705,7 +708,7 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
         case "part" | "end" | "core" | "derived" if glyph.parts:
             # A piece of a cable's capsule stays a capsule on one line, and the last piece
             # draws the spares under its last line (decisions #229).
-            cable = glyph.kind in ("core", "derived")
+            cable = glyph.symbol in CAPSULES
             pieces: list[Glyph] = []
             ends = list(pairwise(t - glyph.track for t in inside))
             for first, last in ends:

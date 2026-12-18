@@ -70,6 +70,13 @@ side of its load.
 A header can stand below a line that starts at one of its pins, so one
 walk over the sheet cannot know every cell. `grid()` walks the sheet
 again until every such line starts at the cell that the walk put.
+
+When the walk is done, `grid()` joins the parts of a block device on
+rows that follow each other into one span (decisions #190). It then
+joins the cores of a cable on rows that follow each other into one
+capsule (decisions #229). Last, it copies to each glyph the molded
+plugs that each of its pins meets (`Glyph.plugs`). None of these adds
+or removes a line.
 """
 
 from __future__ import annotations
@@ -101,9 +108,9 @@ from ferrule.built import (
     odd_returns,
 )
 from ferrule.grid.cells import (
+    NAME_KINDS,
     Cell,
     Glyph,
-    NAME_KINDS,
     GlyphKind,
     Grid,
     PlugPin,
@@ -676,9 +683,7 @@ class _Composer:
         return replace(found, glyphs=glyphs)
 
     @staticmethod
-    def _merged(
-        found: Grid, runs: list[list[int]], make: Callable[[list[int]], Glyph]
-    ) -> Grid:
+    def _merged(found: Grid, runs: list[list[int]], make: Callable[[list[int]], Glyph]) -> Grid:
         """Return *found* with the glyphs of each run of *runs* as one span, which *make* returns.
 
         Each run lists glyphs of one line each, on tracks that follow each

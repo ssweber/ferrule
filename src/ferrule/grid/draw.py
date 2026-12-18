@@ -241,7 +241,9 @@ def _part_key(
         # The build gives each terminal or core of a row its own part, such as
         # each of TB[1, 2, 3], so the glyph of one draws one line (#136). The capsule
         # of a cable draws a core on each line, and its group names each (#229).
-        assert glyph.lines == 1 or tag in cables, f"{tag} draws {glyph.lines} terminals as one glyph"
+        assert glyph.lines == 1 or tag in cables, (
+            f"{tag} draws {glyph.lines} terminals as one glyph"
+        )
         names = []
         for track, column in cells_of(glyph):
             port = grid.cells[track, column].w

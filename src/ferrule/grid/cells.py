@@ -95,6 +95,8 @@ SIDES: tuple[Side, ...] = ("N", "E", "S", "W")
 NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return", "onward", "from"})
 # The kinds of glyph that a page cut puts where it goes through a line.
 CUT_KINDS: frozenset[GlyphKind] = frozenset({"onward", "from"})
+# The symbols of the capsule over the cores of a cable, a span that may have one line (#229).
+CAPSULES: frozenset[str] = frozenset({"cable", "shielded_cable"})
 # The neighbour on each side as (tracks down, columns right), and the side that faces back.
 STEP: dict[Side, tuple[int, int]] = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
 BACK: dict[Side, Side] = {"N": "S", "E": "W", "S": "N", "W": "E"}

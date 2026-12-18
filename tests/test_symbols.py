@@ -518,8 +518,17 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     if sym.names == "cable":
         # A cable's description stands between its tag and its capsule (decisions #229).
         (tag,), (description,) = tags, descriptions
-        assert (description.x, description.anchor, description.grow) == (sym.width / 2, "middle", "up")
-        assert (tag.x, tag.anchor, tag.grow, tag.after) == (sym.width / 2, "middle", "up", "description")
+        assert (description.x, description.anchor, description.grow) == (
+            sym.width / 2,
+            "middle",
+            "up",
+        )
+        assert (tag.x, tag.anchor, tag.grow, tag.after) == (
+            sym.width / 2,
+            "middle",
+            "up",
+            "description",
+        )
         assert description.y < box.y and refs.after is None
         return
     if sym.names != "outside":

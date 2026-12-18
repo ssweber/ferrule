@@ -38,7 +38,17 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
 )
-from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, cells_of, groups, parts_of
+from ferrule.grid.cells import (
+    CAPSULES,
+    CUT_KINDS,
+    Cell,
+    Glyph,
+    Grid,
+    Port,
+    cells_of,
+    groups,
+    parts_of,
+)
 from ferrule.grid.nets import Node, edges
 from ferrule.ids import NodeId, WireId
 
@@ -47,9 +57,6 @@ PARTS = ("part", "terminal", "core", "end")
 
 # The kinds of glyph that draw a core of a cable, alone or in its capsule (decisions #229).
 CABLE_KINDS = ("core", "derived", "end")
-
-# The symbols of a cable's capsule (decisions #229).
-CAPSULES = ("cable", "shielded_cable")
 
 
 @dataclass(frozen=True)
@@ -441,7 +448,7 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
             lines[glyph.device, glyph.kind, glyph.column].append((glyph.track + line, part or ""))
         at = (glyph.device, glyph.column, glyph.track, glyph.parts or (glyph.part or "",))
         (capsules if glyph.parts else lone).add(at)
-        if glyph.symbol not in (("cable", "shielded_cable") if glyph.parts else ("core",)):
+        if glyph.symbol not in (CAPSULES if glyph.parts else {"core"}):
             out.append(f"{glyph.text} at track {glyph.track} draws the symbol {glyph.symbol}")
         cores = set(cables[glyph.device].cores)
         drawn = {pin for line in glyph.pins for pin in line if pin}
