@@ -367,18 +367,18 @@ A tag ends the first line of each entry in T1 to T16:
   - Each core has a slash and its marking. The tag stands over the capsule, and the description between the tag and the capsule.
   - A cable on rows that do not follow each other has a capsule for each run, and each prints the tag. A capsule never crosses a row whose line is not a core of its cable.
   - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
-  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables, such as a cordset's and an extension's, share those tracks, each under its own capsule (#235). The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
+  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables share those tracks, each under its own capsule (#235). The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
-- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. An extension's plug has its chevron where it meets its receptacle at a bulkhead. The chevron stands at the left pin of the core right of the mate, clear of the slash and the marking. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229, #235). [engine]
-- A page draws a pre-made cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
-  - A core of each pre-made cable under a pin stands next to the pin on its line, from the pin outward, such as a cordset's oval beside its sensor. A ZIPLink cable's core stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
+- A pin has a chevron for each molded plug that its lead meets, such as one for a sensor on a cordset, and two for a sensor on an extension in a bulkhead's receptacle. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229, #235). [engine]
+- A cordset, an extension and a receptacle draw no oval and no core. Each lead prints its connector pin and its colour at the device's pin, such as "4 BK", the Return lead too. A spare lead prints in a note under the sensor, such as "WH spare". The page prints no tag of a cordset. A pigtail is not drawn yet (Sam, #235). [engine]
+- A page draws a ZIPLink cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
+  - A core of the cable stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
+  - Each pin of the cable that carries no wire stands on a track of its own under the capsule, on the first sheet whose wires land past the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "NC". The card's pins join the card's box above them.
   - A pin that several lines of a block device share, such as a card's V1, has its cores on the line that draws its wire, once.
   - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives. The port of a pin whose wire lands elsewhere, such as the card's X1, names no wire. Neither does the port of the terminal after the core, where the wire leaves it.
-  - A sensor's Return stub has no oval yet. Sam has not ruled on it (design.md §12).
-  - The cores of one pre-made cable join capsules and spares as a field cable's do. The capsule prints the cable's description or part.
-  - A pigtail is not drawn yet.
+  - The cores of one ZIPLink cable join capsules as a field cable's do. The capsule prints the cable's description or part.
 
 ## T12 Findings and checks
 
@@ -499,6 +499,6 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A project setting that limits jumper bars to the sizes that a shop stocks, and "never cut a bar" (#87, #232).
 - The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
 - The page draws a pigtail, with a capsule on its leads (#229, #235).
-- How a ZIPLink cable shows the pins that no wire uses, and whether its cores print their pin numbers. The page follows #229's spare rule for now, so a cable with 3 pins used draws 17 spares (#235).
+- The word on a module terminal that no field wire uses, and the final word of a cordset's spare lead, such as "cut WH" with `cut=True` (#235).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

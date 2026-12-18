@@ -568,23 +568,12 @@ def test_an_earth_mark_with_a_name_in_a_project_of_one_earth_rail_is_reported(
     assert page_checks.earth_faults(built, patched)
 
 
-def test_a_chevron_on_the_slash_and_the_marking_of_its_core_is_reported(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # An earlier build put the chevron of an extension's mate with a receptacle at the
-    # extension core's outer pin, after the device. The slash and the marking of that core
-    # stand right of its middle, so the chevron stood on them (decisions #235).
+def test_a_chevron_on_a_text_is_reported() -> None:
+    # A pin of a sensor on an extension in a receptacle draws two chevrons (decisions #235).
+    # Six at each pin reach the name of the Return stub's rail under the sensor.
     text = drawing(COMPOSED["prox on an extension in a receptacle"])
     built = ferrule.build(_record(text))
     assert page_checks.chevron_faults(package(built)) == []
-
-    def outer(
-        chain: Sequence[object], k: int, way: PlugPin
-    ) -> tuple[tuple[PlugPin, int, int], ...]:
-        """Put the chevron of a cable's own plug at its pin *way*, as the earlier build did."""
-        piece = chain[k]
-        return ((way, 0, 1),) if isinstance(piece, BuiltCord) and piece.plug else ()
-
-    monkeypatch.setattr(compose, "_mates", outer)
-    faults = page_checks.chevron_faults(package(built))
-    assert any("stands on 'BK'" in fault for fault in faults), faults
+    devices = tuple(replace(d, plugs=dict.fromkeys(d.plugs, 6)) for d in built.devices)
+    faults = page_checks.chevron_faults(package(replace(built, devices=devices)))
+    assert any("stands on 'N1'" in fault for fault in faults), faults

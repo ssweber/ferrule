@@ -605,7 +605,9 @@ class _Composer:
         such as on the second line of a row of several lines, are lone
         cores too, because no tag has room over them.
         The first sheet whose wires reach a core of the cable draws its
-        spares, on tracks of their own (`_spared`). A shielded cable's
+        spares, on tracks of their own (`_spared`). A ZIPLink cable has no
+        spares: the first sheet whose wires land past it draws each of its
+        free pins joined (`_connected`, decisions #235). A shielded cable's
         capsule is dashed. The capsule prints the cable's description, or
         its part when the cable has none.
         """
@@ -1665,11 +1667,6 @@ class _Composer:
 
     # ── Pre-made cables ────────────────────────────────────────────────
 
-    def _lands(self, pin: NodeId) -> NodeId:
-        """Return where a wire to *pin* lands: past the pre-made cables of the pin, or the pin itself."""
-        cords = self.cords.get(pin)
-        return pin if cords is None else cords.lands
-
     def _pieces_in(self, track: int, line: tuple[BuiltPinAt, ...], at: _At | None) -> list[_Piece]:
         """Return what stands in front of the pin that *line*, on *track*, enters, from the left (decisions #235).
 
@@ -1678,8 +1675,8 @@ class _Composer:
         module's terminal, and the line *at* feeds the pin and does not
         leave that terminal, the terminal stands first. Only the line that
         draws the wire into the pin has them (`_brings`), so a pin that
-        several lines reach, such as the shared V1 of a PLC's outputs or
-        the brown lead of a sensor with two outputs, has its cables once.
+        several lines reach, such as the shared V1 of a PLC's outputs, has
+        its cables once.
         A line that carries no wire into the pin has none.
         """
         cords = self.cords.get(line[0].pin) if line else None
@@ -1761,13 +1758,10 @@ class _Composer:
             first = line[0]
             at = found[i]
             at = at if at is not None and _same(at.point, first.point) else None
-            lands = self._lands(first.pin)
             fed = at is not None
             for k, piece in enumerate(chain):
                 g = column + (deep - len(chain) + k) * self.group
-                # The leads of cordsets in a row have one id, so each of them draws the end.
-                ends = k == 0 or (isinstance(piece, BuiltCord) and piece.pin == lands)
-                wire = first.wire if ends and fed else None
+                wire = first.wire if k == 0 and fed else None
                 number = self._number(first.point) if k == 0 and fed else None
                 at = self._piece(piece, first.point, track, g, at, wire, number)
             found[i] = at
@@ -1848,8 +1842,7 @@ class _Composer:
         line's cell. A line that ends in the part, such as a line of a
         motor, leaves nowhere. A line of *chained* comes in through the
         cores of pre-made cables (`_into`). The first of them prints the
-        number and draws the end of the wire, unless the wire ends at the
-        pin itself, as at the lead of a cordset.
+        number and draws the end of the wire.
         """
         symbol = self._symbol(ref)
         strip = self._terminal(ref)
@@ -1869,9 +1862,7 @@ class _Composer:
                 first = None
             fed = at is not None and first is not None and _same(at.point, first.point)
             chain = i in chained and first is not None
-            wire = (
-                first.wire if first and (not chain or self._lands(first.pin) == first.pin) else None
-            )
+            wire = first.wire if first and not chain else None
             w = Port(first.pin, first.point, wire=wire) if first else None
             e = Port(last.pin, last.point) if last else None
             number = self._number(first.point) if fed and first and not chain else None
