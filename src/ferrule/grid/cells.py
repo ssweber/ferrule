@@ -265,6 +265,13 @@ class Glyph:
     "return" or "earth" of a stub under the glyph. The symbol draws that
     many chevrons at the pin (`BuiltDevice.plugs`).
 
+    `cable` is the class of the pre-made cable whose core the glyph
+    draws, such as "M12Cord", on a core that the composer puts between a
+    pin and the place where its wire lands (`BuiltDevice.cords`,
+    decisions #235). Such a core has the tag that the cable prints under,
+    such as the sensor's tag for a cordset, and the tag and the class
+    together tell the cable. `cable` is None on every other glyph.
+
     `wire` is the id of the wire of the build that a name draws by itself,
     because the name lists both of its ends. Such a name stands where a
     block starts from the output of a supply, as "24vdc" for
@@ -289,6 +296,7 @@ class Glyph:
     wire: WireId | None = None
     spares: tuple[str, ...] = ()
     plugs: tuple[tuple[PlugPin, int, int], ...] = ()
+    cable: str | None = None
 
 
 @dataclass(frozen=True)

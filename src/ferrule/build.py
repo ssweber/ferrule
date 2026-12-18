@@ -183,6 +183,14 @@ def built_project(model: Model) -> BuiltProject:
         for load in worked.loads
     ]
     drawing = Drawing(model)
+    # Where a wire to each pin with a pre-made cable lands, by the pin's id (decisions #235).
+    lands: dict[NodeId, NodeId] = {}
+    for rec in project.devices:
+        for name in rec.pins:
+            cords: list[tuple[DeviceRec, str]] = []
+            end = _chain(rec, name, cords)
+            if cords:
+                lands[rec.pin_id(name)] = _land(model, *end)
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
@@ -194,7 +202,7 @@ def built_project(model: Model) -> BuiltProject:
             line=asker.where.line,
             point=model.points[w.point].id,
             chain=None if w.chain is None else model.id(w.chain),
-            drawn=_drawn(model, w),
+            drawn=_drawn(model, w, lands),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
         )
@@ -438,17 +446,27 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     return found
 
 
-def _drawn(model: Model, wire: ModelWire) -> tuple[NodeId, NodeId] | None:
-    """Return the ends of *wire* as the rows draw them, or None when they are its own ends.
+def _drawn(
+    model: Model, wire: ModelWire, lands: dict[NodeId, NodeId]
+) -> tuple[NodeId, NodeId] | None:
+    """Return the ends of *wire* as the page draws them, or None when they are its own ends.
 
     A plug pin that prints as the socket pin under it, such as a relay's pin
     in a base, has the socket pin's id. A row that draws a wire to it draws
-    the wire's own ends.
+    the wire's own ends. The page draws the pre-made cables of a pin to
+    where its wire lands (*lands*), so a wire that a row draws to such a
+    pin, such as a CLICK card's X1 in a ZIPLink cable, has its own end
+    there, the module's terminal (decisions #235).
     """
     if wire.drawn is None:
         return None
-    drawn = (model.id(wire.drawn.a), model.id(wire.drawn.b))
-    return None if wire.chain is None and drawn == model.end_ids(wire) else drawn
+    own = model.end_ids(wire)
+    a, b = model.id(wire.drawn.a), model.id(wire.drawn.b)
+    drawn = (
+        own[0] if lands.get(a) == own[0] else a,
+        own[1] if lands.get(b) == own[1] else b,
+    )
+    return None if wire.chain is None and drawn == own else drawn
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:

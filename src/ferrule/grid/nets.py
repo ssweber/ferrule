@@ -757,6 +757,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     }
     # The odd return of each Return pin that has one, by the pin (decisions #166).
     switched = odd_returns(built)
+    lands = {
+        PinId(d.tag, name): cords.lands for d in built.devices for name, cords in d.cords.items()
+    }
     found = _Asked()
 
     def returns(ref: BuiltRef) -> list[BuiltRef]:
@@ -818,7 +821,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             found.parts[key] = found.parts.get(key, 0) + 1
             for line in filter(None, ref.pins):
                 found.named.update(pin.pin for pin in (line[0], line[-1]))
-                wires = found.into.setdefault(line[0].pin, set())
+                # A wire to a pin with pre-made cables ends where it lands past them (#235).
+                into = lands.get(line[0].pin, line[0].pin) if line[0].wire else line[0].pin
+                wires = found.into.setdefault(into, set())
                 wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
             for each in item.body:
@@ -1028,6 +1033,7 @@ class _Reasons:
 
     def __init__(self, built: BuiltProject) -> None:
         self.links = built.links
+        self.ties = built.ties
         self.unwired = {p.id for p in built.points if not p.wired}
         # The point of each wire, and the other end of each wire by the end that it starts at.
         self.points = {wire.point for wire in built.wires if wire.point is not None}
@@ -1062,4 +1068,6 @@ class _Reasons:
         for link in self.links:
             if all(any(_on(p, PinId(link.device, pin)) for p in ports) for pin in link.pins):
                 return True
-        return False
+        # A plug pin in its socket needs no wire, such as a ZIPLink cable's pin in the card
+        # (`BuiltProject.ties`, decisions #235).
+        return any(all(any(_on(p, end) for p in ports) for end in tie) for tie in self.ties)

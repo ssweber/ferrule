@@ -81,7 +81,7 @@ or removes a line.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
@@ -91,6 +91,8 @@ from ferrule.built import (
     BuiltBankRef,
     BuiltBranches,
     BuiltCable,
+    BuiltCord,
+    BuiltCords,
     BuiltDevice,
     BuiltEnd,
     BuiltItem,
@@ -155,6 +157,9 @@ that holds "earth", "return", both or neither. `ferrule.symbols.stubs`
 answers this for the symbol set of a style.
 """
 _ANY = frozenset({"earth", "return"})
+# What stands between a pin and where its wire lands: a core of a pre-made cable, or the
+# terminal that the wire lands on (decisions #235).
+_Piece: TypeAlias = "BuiltCord | StripEnd"
 
 Spreads = Callable[[str], bool]
 """A function that says whether the symbol of a name can stand as one box over the rows of a span.
@@ -356,6 +361,10 @@ class _Composer:
         self.described = {d.tag: d.description for d in built.devices}
         self.cables = self.screws.cables
         self.strips = self.screws.strips
+        # The pre-made cables between each pin and where a wire to it lands (decisions #235).
+        self.cords: dict[NodeId, BuiltCords] = {
+            PinId(d.tag, name): cords for d in built.devices for name, cords in d.cords.items()
+        }
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
         # The `Group` of each part and each common pin of a device, by the tag and the name.
         # A common pin that several Groups name belongs to each of them.
@@ -468,6 +477,15 @@ class _Composer:
             if cell is not None:
                 self.places[pin] = cell
         end = self._symbol_column(max(self.cursor, self.group - 1))
+        # The pieces in front of a load, a sense or a feed stand left of the end column.
+        end += self.group * max(
+            (
+                self._deep(self._lines(waiting), waiting.ats)
+                for waiting in self.pending
+                if isinstance(waiting, _Ending)
+            ),
+            default=0,
+        )
         land, depth = self._ends(end)
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
@@ -844,11 +862,14 @@ class _Composer:
         tall = 0
         if parts:
             g = self._symbol_column(column)
+            column = g + 1
             for first, place in parts:
-                outs, _ = self._box(place, tuple([None] * place.lines), top + first, g, "source")
+                outs, right = self._box(
+                    place, tuple([None] * place.lines), top + first, g, "source"
+                )
                 tall = first + max(self._height(place), place.lines)
                 ats[first : first + len(outs)] = outs
-            column = g + 1
+                column = max(column, right)
         if block.ret is not None:
             text, given = self._ret_name(block.ret, block.body)
             ret = _Ret(self._point_of(block.ret), head, depth, given)
@@ -1063,16 +1084,25 @@ class _Composer:
         return screws.pop()
 
     def _screw(
-        self, pin: StripEnd, point: NodeId | None, track: int, column: int, at: _At | None
+        self,
+        pin: StripEnd,
+        point: NodeId | None,
+        track: int,
+        column: int,
+        at: _At | None,
+        wire: WireId | None = None,
+        number: str | None = None,
     ) -> None:
         """Put terminal or core *pin*, which no row names, and join the line at *at* to it.
 
         A full bank is such a screw too, and its text is the bank as the
-        wire list writes it, "TB:P" (decisions #197).
+        wire list writes it, "TB:P" (decisions #197). The port of the
+        screw draws the end of *wire*, and its cell prints *number*.
         """
         tag = pin.tag
         index = len(self.glyphs)
-        self.pen.put(track, column, Cell("screw", "", index, 0, Port(pin, point)))
+        port = Port(pin, point, wire=wire)
+        self.pen.put(track, column, Cell("screw", "", index, 0, port, number=number))
         self.glyphs.append(
             Glyph(
                 "derived",
@@ -1206,14 +1236,23 @@ class _Composer:
             case "part":
                 assert isinstance(found.item, BuiltPartRef | BuiltBankRef)
                 g = self._symbol_column(column)
-                return self._part(found.item, ats, top, g, kind), g + 1
+                lines = [(top + i, line) for i, line in enumerate(found.item.pins)]
+                ats, g, chained = self._into(lines, ats, g, kind)
+                outs = self._part(found.item, ats, top, g, kind, chained)
+                return self._onto(lines, outs, g)
             case "group":
                 g = self._symbol_column(column)
-                outs: list[_At | None] = []
-                for i, place in enumerate(found.boxes):
+                refs: list[BuiltPartRef | BuiltBankRef] = []
+                for place in found.boxes:
                     assert isinstance(place.item, BuiltPartRef | BuiltBankRef)
-                    outs += self._part(place.item, ats[i : i + 1], top + i, g, kind)[:1]
-                return outs, g + 1
+                    refs.append(place.item)
+                lines = [(top + i, ref.pins[0] if ref.pins else ()) for i, ref in enumerate(refs)]
+                ats, g, chained = self._into(lines, ats, g, kind)
+                outs: list[_At | None] = []
+                for i, ref in enumerate(refs):
+                    lined = frozenset({0}) if i in chained else frozenset()
+                    outs += self._part(ref, ats[i : i + 1], top + i, g, kind, lined)[:1]
+                return self._onto(lines, outs, g)
             case "name":
                 g = self._symbol_column(column)
                 assert isinstance(found.item, BuiltRailRef | BuiltPointRef)
@@ -1288,14 +1327,173 @@ class _Composer:
                 left.append(_At(point, top_track, lane, lane, pins=given))
         return left, self._symbol_column(base + n)
 
+    # ── Pre-made cables ────────────────────────────────────────────────
+
+    def _lands(self, pin: NodeId) -> NodeId:
+        """Return where a wire to *pin* lands: past the pre-made cables of the pin, or the pin itself."""
+        cords = self.cords.get(pin)
+        return pin if cords is None else cords.lands
+
+    def _pieces_in(self, line: tuple[BuiltPinAt, ...], at: _At | None) -> list[_Piece]:
+        """Return what stands in front of the pin that *line* enters, from the left (decisions #235).
+
+        That is the core of each pre-made cable under the pin, from the
+        outermost in. When the wire lands on a terminal, such as a ZIPLink
+        module's terminal, and the line *at* does not leave it, the terminal
+        stands first.
+        """
+        cords = self.cords.get(line[0].pin) if line else None
+        if cords is None:
+            return []
+        pieces: list[_Piece] = list(reversed(cords.cords))
+        lands = cords.lands
+        if at is not None and self.screws.terminal(lands) and lands not in at.pins:
+            pieces.insert(0, lands)
+        return pieces
+
+    def _pieces_out(self, line: tuple[BuiltPinAt, ...]) -> list[_Piece]:
+        """Return what stands after the pin that *line* leaves, from the left (decisions #235).
+
+        That is the core of each pre-made cable under the pin, from the pin
+        out. A terminal that the wire lands on stands last, unless a row of
+        the sheet names it.
+        """
+        cords = self.cords.get(line[-1].pin) if len(line) > 1 else None
+        if cords is None:
+            return []
+        pieces: list[_Piece] = list(cords.cords)
+        if self.screws.terminal(cords.lands) and cords.lands not in self.headed:
+            pieces.append(cords.lands)
+        return pieces
+
+    @staticmethod
+    def _lines(waiting: _Ending) -> list[tuple[int, tuple[BuiltPinAt, ...]]]:
+        """Return the track and the pins of each line of the load, sense or feed *waiting*."""
+        return [(waiting.track + i, line) for i, line in enumerate(waiting.item.pins)]
+
+    def _deep(self, lines: list[tuple[int, tuple[BuiltPinAt, ...]]], ats: Sequence[_At | None]) -> int:
+        """Return how many symbol columns the pieces in front of *lines* take (`_pieces_in`)."""
+        return max(
+            (len(self._pieces_in(line, ats[i] if i < len(ats) else None)) for i, (_, line) in enumerate(lines)),
+            default=0,
+        )
+
+    def _into(
+        self,
+        lines: list[tuple[int, tuple[BuiltPinAt, ...]]],
+        ats: tuple[_At | None, ...],
+        column: int,
+        kind: GlyphKind,
+    ) -> tuple[tuple[_At | None, ...], int, frozenset[int]]:
+        """Put the pieces in front of each of *lines*, a track and the pins of a line, from symbol column *column*.
+
+        The pieces of each line stand right-aligned, in the symbol columns
+        left of the part. Return the lines that leave them, the column
+        of the part, and the index of each line that has pieces. A source
+        has a line into it from nowhere, so nothing stands in front of it.
+        """
+        if kind == "source":
+            return ats, column, frozenset()
+        deep = self._deep(lines, ats)
+        if not deep:
+            return ats, column, frozenset()
+        found = [ats[i] if i < len(ats) else None for i in range(len(lines))]
+        chained: set[int] = set()
+        for i, (track, line) in enumerate(lines):
+            chain = self._pieces_in(line, found[i])
+            if not chain:
+                continue
+            chained.add(i)
+            first = line[0]
+            at = found[i] if found[i] is not None and _same(found[i].point, first.point) else None
+            lands = self._lands(first.pin)
+            fed = at is not None
+            for k, piece in enumerate(chain):
+                g = column + (deep - len(chain) + k) * self.group
+                # The leads of cordsets in a row have one id, so each of them draws the end.
+                ends = k == 0 or (isinstance(piece, BuiltCord) and piece.pin == lands)
+                wire = first.wire if ends and fed else None
+                number = self._number(first.point) if k == 0 and fed else None
+                at = self._piece(piece, first.point, track, g, at, wire, number)
+            found[i] = at
+        return tuple(found), column + deep * self.group, frozenset(chained)
+
+    def _onto(
+        self, lines: list[tuple[int, tuple[BuiltPinAt, ...]]], outs: list[_At | None], column: int
+    ) -> tuple[list[_At | None], int]:
+        """Put the pieces after each of *lines*, which leave a part in symbol column *column*.
+
+        Return the lines that leave them, and the first free column right
+        of them.
+        """
+        chains = [self._pieces_out(line) for _, line in lines]
+        deep = max((len(chain) for chain in chains), default=0)
+        for i, ((track, line), chain) in enumerate(zip(lines, chains, strict=True)):
+            at = outs[i] if i < len(outs) else None
+            for k, piece in enumerate(chain):
+                at = self._piece(piece, line[-1].point, track, column + (k + 1) * self.group, at)
+            if chain and i < len(outs):
+                outs[i] = at
+        return outs, column + deep * self.group + 1
+
+    def _piece(
+        self,
+        piece: _Piece,
+        point: NodeId | None,
+        track: int,
+        column: int,
+        at: _At | None,
+        wire: WireId | None = None,
+        number: str | None = None,
+    ) -> _At:
+        """Put *piece*, a core of a pre-made cable or a terminal, and join the line at *at* to it.
+
+        The port of the piece draws the end of *wire*, and its cell prints
+        *number*. Return the line that leaves it.
+        """
+        if isinstance(piece, BuiltCord):
+            index = len(self.glyphs)
+            port = Port(piece.pin, point, wire=wire)
+            self.pen.put(track, column, Cell("screw", "", index, 0, port, number=number))
+            self.glyphs.append(
+                Glyph(
+                    "derived",
+                    "core",
+                    track,
+                    column,
+                    1,
+                    piece.tag,
+                    pins=((piece.core, None),),
+                    device=piece.tag,
+                    part=piece.core,
+                    cable=piece.type,
+                )
+            )
+            pin = piece.pin
+        else:
+            self._screw(piece, point, track, column, None, wire, number)
+            pin = piece
+        if at is not None:
+            self._join(at, track, column)
+        return _At(point, track, column, pins=frozenset({pin}))
+
     def _part(
-        self, ref: BuiltRef, ats: tuple[_At | None, ...], top: int, column: int, kind: GlyphKind
+        self,
+        ref: BuiltRef,
+        ats: tuple[_At | None, ...],
+        top: int,
+        column: int,
+        kind: GlyphKind,
+        chained: frozenset[int] = frozenset(),
     ) -> list[_At | None]:
         """Put the cells of *ref* in *column* from track *top*, and join each line that feeds it.
 
         Return where each line leaves the part. That is the E side of the
         line's cell. A line that ends in the part, such as a line of a
-        motor, leaves nowhere.
+        motor, leaves nowhere. A line of *chained* comes in through the
+        cores of pre-made cables (`_into`). The first of them prints the
+        number and draws the end of the wire, unless the wire ends at the
+        pin itself, as at the lead of a cordset.
         """
         symbol = self._symbol(ref)
         strip = self._terminal(ref)
@@ -1317,9 +1515,11 @@ class _Composer:
                 assert line[0].wire is not None
                 self.brought.add((line[0].pin, line[0].wire))
             fed = at is not None and first is not None and _same(at.point, first.point)
-            w = Port(first.pin, first.point, wire=first.wire) if first else None
+            chain = i in chained and first is not None
+            wire = first.wire if first and (not chain or self._lands(first.pin) == first.pin) else None
+            w = Port(first.pin, first.point, wire=wire) if first else None
             e = Port(last.pin, last.point) if last else None
-            number = self._number(first.point) if fed and first else None
+            number = self._number(first.point) if fed and first and not chain else None
             token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
             if fed and at is not None and first is not None:
@@ -1481,7 +1681,10 @@ class _Composer:
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
                 continue
-            outs = self._part(waiting.item, waiting.ats, waiting.track, end, "end")
+            lines = self._lines(waiting)
+            column = end - self.group * self._deep(lines, waiting.ats)
+            ats, _, chained = self._into(lines, waiting.ats, column, "end")
+            outs = self._part(waiting.item, ats, waiting.track, end, "end", chained)
             if not waiting.load:
                 continue
             # The track of the first contact of each odd return of the load, by its pin.
