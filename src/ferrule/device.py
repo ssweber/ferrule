@@ -152,14 +152,14 @@ _Lookup = TypeVar("_Lookup", bound=Callable[..., Any])
 
 
 def stands_in(lookup: _Lookup) -> _Lookup:
-    """Return *lookup*, a name that a drawing writes after a device or a place, made safe to miss.
+    """Wrap *lookup*, a method that reads a name written after a dot or in brackets.
 
-    *lookup* is a method of a device, a strip, a cable or a reference. When
-    it raises RecordError, the wrapper reports the error and returns
-    `STAND_IN`. The build can't tell which pin the drawing meant, so it
-    counts every pin of the device as connected (`RecordedProject.cover`).
-    A device or place that a finding left out returns `STAND_IN` with no
-    finding of its own.
+    *lookup* is a method of a device, a strip, a cable or a reference. A
+    name that it does not know raises RecordError. The wrapper turns the
+    error into a finding and gives the drawing `STAND_IN`. The build can't
+    tell which pin the drawing meant, so it hides every pin of the device
+    from the checks (`leave_out`). A device or place that a finding left
+    out gives `STAND_IN` with no finding of its own.
     """
 
     @functools.wraps(lookup)
@@ -172,32 +172,92 @@ def stands_in(lookup: _Lookup) -> _Lookup:
         except RecordError as err:
             project = current()
             project.refuse(err)
-            _cover_all(project, owner)
+            leave_out(project, [owner])
             return STAND_IN
 
     return wrapper  # ty: ignore[invalid-explicit-return]
 
 
-def _cover_all(project: RecordedProject, owner: Any) -> None:
-    """Count every pin of *owner*, a device or a place, as connected, and *owner* as used."""
-    rec = owner._rec
-    # A block's pins are in the `_pins` of the device that names its parts.
-    pins = [owner._owner(n) for n in owner._pins] if isinstance(owner, Device) else []
-    pins = pins or [(rec, name) for name in rec.pins]
-    project.cover(pins, list(dict.fromkeys([rec, *(on for on, _ in pins)])))
+def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None = None) -> None:
+    """Hide what *items* name from the checks, because a finding left out the statement.
+
+    This is the one way that a left-out statement hides what it holds
+    (decisions #230). *items* are what the statement held, as the drawing
+    wrote them or as the recorder read them: devices, parts, screws,
+    terminals, cores, named points, and the `And`, `Or` and parentheses
+    around them. *verb* is the verb of the row, which says which part a
+    bare device names. With no verb, as for a `.mount()` list or a name
+    that a finding reports, a device or a place hides all of its pins.
+    `RecordedProject.left_out` says what the build then hides.
+    """
+    from ferrule.declare import Places
+    from ferrule.grammar import And, Or
+    from ferrule.project import Lines, Point
+
+    pins: list[tuple[DeviceRec, str]] = []
+    devices: list[DeviceRec] = []
+    points: list[Point] = []
+
+    def walk(item: Any) -> None:
+        if isinstance(item, tuple | list):
+            for one in item:
+                walk(one)
+        elif isinstance(item, And):
+            walk([*item.items, item.end, *(stray for stray, _ in item.strays)])
+        elif isinstance(item, Or):
+            walk(item.branches)
+        elif isinstance(item, Lines):
+            walk(item.places)
+        elif isinstance(item, Point):
+            points.append(item)
+        elif isinstance(item, Element):
+            rec = item.device
+            devices.append(rec)
+            if item.screw is not None:
+                pins.append((rec, item.screw))
+            elif item.part is not None and item.part in rec.parts:
+                pins.extend((rec, name) for name in rec.parts[item.part].pin_names)
+            else:
+                pins.extend((rec, name) for name in rec.pins)
+        elif spoiled(item):
+            # A stand-in, or a declaration that a finding left out, names no pin.
+            return
+        elif isinstance(item, Device | Places) and verb is None:
+            whole(item)
+        elif isinstance(item, Ref | Device):
+            try:
+                walk(_element_of(item, verb or "wire", None, None))
+            except RecordError:
+                whole(item.device if isinstance(item, Ref) else item)
+        elif isinstance(item, RefList | GroupRef):
+            whole(item.device)
+
+    def whole(owner: Device | Places) -> None:
+        rec = owner._rec
+        # A block's pins are in the `_pins` of the device that names its parts.
+        found = [owner._owner(n) for n in owner._pins] if isinstance(owner, Device) else []
+        found = found or [(rec, name) for name in rec.pins]
+        pins.extend(found)
+        devices.extend(dict.fromkeys([rec, *(on for on, _ in found)]))
+
+    walk(list(items))
+    project.cover(pins, devices, points)
 
 
 def spoiled(item: object) -> bool:
     """Say whether *item* is, or holds, something that a finding reports.
 
-    That is a `StandIn`, a device, strip or cable that a finding left out,
-    or an `And` or `Or` that holds one. A row, a `power()` or a declaration
-    that names it records nothing, and reports nothing more.
+    That is a `StandIn`, a device, rail, strip or cable that a finding left
+    out, an `And` or `Or` that holds one, or a list, tuple or dict that
+    holds one. A row, a `power()` or a declaration that names it records
+    nothing, and reports nothing more.
     """
     if isinstance(item, StandIn):
         return True
     if isinstance(item, tuple | list):
         return any(spoiled(one) for one in item)
+    if isinstance(item, dict):
+        return any(spoiled(one) for one in [*item.keys(), *item.values()])
     return bool(getattr(item, "__dict__", {}).get("_dead"))
 
 
@@ -769,6 +829,11 @@ class Device:
             # and the finding about that device says why.
             self._dead = True
             return
+        if spoiled([getattr(self, f.name, None) for f in fields(self)]):
+            # A value that a finding reports, such as `leads=R1.nope`, can't be read. The
+            # device is left out, and that finding is its only one.
+            self._dead = True
+            return
         try:
             self._declare()
         except RecordError as err:
@@ -1172,21 +1237,22 @@ class Device:
                 hint=f"remove {extra.text or _describe(point)}, or put it in the dict",
             )
         for (key, target), (what_at, arg) in zip(items, places, strict=True):
+            # A key or a target that a finding reports leaves the pair out.
             if spoiled(key):
-                _cover_all(project, self)
+                leave_out(project, [self, target])
                 continue
             try:
                 resolved = self._resolve(key, what_at or at)
             except RecordError as err:
                 project.refuse(err)
-                _cover_all(project, self)
+                leave_out(project, [self, target])
                 continue
             if resolved is None:
                 _report_bad_key(project, key, what_at or at)
                 continue
             if spoiled(target):
-                # The point is one that a finding reports, so the pins are left unconnected.
-                project.cover([self._owner(name) for name, _ in resolved], [])
+                project.cover([self._owner(name) for name, _ in resolved])
+                leave_out(project, [target])
                 continue
             point_of = _pin_target(project, target, arg.at or at, arg)
             via = {self._owner(n) for n, by_function in resolved if by_function}
@@ -1225,8 +1291,7 @@ class Device:
         what ships with the part, and the BOM lists those devices as
         included with it (decisions #220).
         """
-        if not spoiled(self):
-            mount_on(self, devices, faces)
+        mount_on(self, devices, faces)
         return self
 
     def unused(self, *what: Any) -> Self:
@@ -1247,13 +1312,13 @@ class Device:
             for key, key_at in zip(what, _arg_places(project, "unused", len(what)), strict=True):
                 key_at = key_at or at
                 if spoiled(key):
-                    _cover_all(project, self)
+                    leave_out(project, [self])
                     continue
                 try:
                     resolved = self._resolve(key, key_at)
                 except RecordError as err:
                     project.refuse(err)
-                    _cover_all(project, self)
+                    leave_out(project, [self])
                     continue
                 if resolved is None:
                     _report_bad_key(project, key, key_at)
@@ -1614,9 +1679,13 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     """Record the `.mount()` call that mounts *devices* and *faces* on *receiver*.
 
     `Device.mount` says how the call reads. A `Strip` with a face calls it
-    too (decisions #227).
+    too (decisions #227). A call that holds something a finding reports,
+    or that a left-out device makes, records nothing.
     """
     project = current()
+    if spoiled(receiver) or spoiled([*devices, *faces.values()]):
+        leave_out(project, [*devices, *faces.values()])
+        return
     at = where()
     assembling = _ASSEMBLING.get()
     ships = bool(assembling) and assembling[-1] is receiver
@@ -1636,9 +1705,6 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
         for index, (device, item_place) in enumerate(zip(stack, item_places, strict=True)):
             spot = item_place.at or at
             token = "" if item_place.at else _written(device)
-            if spoiled(device):
-                # A finding reports the device already, and the stack ends there.
-                break
             if not isinstance(device, Device):
                 project.report(
                     "mount-item",
@@ -3882,6 +3948,8 @@ def report_untagged(project: RecordedProject) -> None:
     finding (#80).
     """
     called = {id(request.device) for request in project.mounts}
+    # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
+    called |= {id(rec) for rec in project.left_out.devices}
     for rec in project.devices:
         if rec.tagged or rec.lender is not None or (not rec.mates and id(rec) in called):
             continue

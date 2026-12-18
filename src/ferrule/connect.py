@@ -704,7 +704,8 @@ class _Collector:
                 self._connect("comb", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
-        self.fed.update(self.out.pin(rec, name) for rec, name in project.covered)
+        covered = [*project.covered, *project.left_out.pins]
+        self.fed.update(self.out.pin(rec, name) for rec, name in covered)
         for sheet in project.sheets:
             self.sheet = sheet
             self._body(sheet.body, [])
@@ -733,8 +734,12 @@ class _Collector:
             for group in rec.joins:
                 for a, b in zip(group, group[1:], strict=False):
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
-        self.out.unresolved.update(self.out.pin(rec, name) for rec, name in project.covered)
-        self.out.used.update(id(rec) for rec in project.named)
+        self.out.unresolved.update(self.out.pin(rec, name) for rec, name in covered)
+        # The end of the wire of a point that only a left-out statement uses connects
+        # nothing that the build can tell.
+        for point in project.left_out.points:
+            self._unresolved(self.lines.get(id(point), []))
+        self.out.used.update(id(rec) for rec in [*project.named, *project.left_out.devices])
         # Rows name a block's parts on the bottom of its stack, so using one device of a
         # stack uses every device of it.
         used = {id(rec.named_on or rec) for rec in project.devices if id(rec) in self.out.used}

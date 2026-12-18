@@ -32,6 +32,7 @@ from ferrule.device import (
     family_hint,
     family_members,
     is_point,
+    leave_out,
     report_labels,
     report_untagged,
     spoiled,
@@ -388,6 +389,8 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         sources: list[_Item] = []
         for item, arg in zip(self._sources, self._args, strict=True):
             if spoiled(item):
+                # The live items that it holds, such as the other lines of a tuple, are hidden.
+                leave_out(project, [item])
                 continue
             if isinstance(item, tuple):
                 sources += _source_lines(project, item, self.where, arg)
@@ -398,7 +401,9 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         block = PowerBlock(
             sources, self.where, project.next_seq(), comment=_take_comment(project, parent)
         )
-        if self._ret is not None and not spoiled(self._ret):
+        if spoiled(self._ret):
+            leave_out(project, [self._ret])
+        elif self._ret is not None:
             block.ret_at = self._ret_arg.at or self.where
             block.ret = _ret(project, self._ret, self.where, self._ret_arg)
         spoils = spoiled([*self._sources, self._ret]) or parent in project._spoiled
@@ -466,6 +471,8 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         header: list[Element | Lines | Or | And] = []
         for item, arg in zip(self._items, self._args, strict=True):
             if spoiled(item):
+                # The live branches of a dead Or, or the live contacts of a dead And, are hidden.
+                leave_out(project, [item])
                 continue
             converted = _header_item(
                 project, item, "wire", allow_point=False, at=self.where, arg=arg
@@ -574,19 +581,17 @@ def _open(
 
 
 def _close(project: RecordedProject, block: PowerBlock | WireBlock) -> bool:
-    """Say whether a finding spoils *block*, after counting each pin that it names as connected.
+    """Say whether a finding spoils *block*, after hiding what it names from the checks.
 
-    The build can't tell what the block meant, so it reports none of these
-    pins as unconnected and none of their devices as unused. A spoiled block
-    inside it counts its own pins.
+    The build can't tell what the block meant (`leave_out`). A spoiled
+    block inside it hides what it names itself.
     """
     if block not in project._spoiled:
         return False
     items: list[Any] = (
         [*block.header] if isinstance(block, WireBlock) else [*block.sources, block.ret]
     )
-    items += [end.element for end in block.body if isinstance(end, Endpoint)]
-    _cover(project, items)
+    leave_out(project, [*items, *(end.element for end in block.body if isinstance(end, Endpoint))])
     return True
 
 
@@ -594,41 +599,15 @@ def _left_out(project: RecordedProject, parent: object) -> None:
     """Note that a finding left out a block or a row end in the body of *parent*.
 
     A row of *parent* tried to feed it, so *parent* reports no empty body.
-    The end of a wire's header then reaches nothing, so its pins count as
-    connected.
+    The end of a wire's header, or the start of a power block, may then
+    reach nothing, so the checks don't report it (`leave_out`).
     """
     if isinstance(parent, PowerBlock | WireBlock):
         project._tried.add(parent)
     if isinstance(parent, WireBlock) and parent not in project._spoiled:
-        _cover(project, parent.header)
-
-
-def _cover(project: RecordedProject, items: Sequence[Any]) -> None:
-    """Count each pin of the parts that *items* name as connected, and their devices as used."""
-    elements = _elements(items)
-    pins = [
-        (el.device, name)
-        for el in elements
-        for name in (
-            el.device.parts[el.part].pin_names if el.part in el.device.parts else el.device.pins
-        )
-    ]
-    project.cover(pins, [el.device for el in elements])
-
-
-def _elements(items: Sequence[Any]) -> list[Element]:
-    """Return the Elements in *items*, and in the Lines, And and Or among them."""
-    out: list[Element] = []
-    for item in items:
-        if isinstance(item, Element):
-            out.append(item)
-        elif isinstance(item, Lines):
-            out += item.places
-        elif isinstance(item, And):
-            out += _elements(item.items)
-        elif isinstance(item, Or):
-            out += _elements(item.branches)
-    return out
+        leave_out(project, parent.header)
+    if isinstance(parent, PowerBlock) and parent not in project._spoiled:
+        leave_out(project, [*parent.sources, parent.ret])
 
 
 def _unnamed(target: ast.expr, point: Any) -> Any:
@@ -913,6 +892,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         project._tried.add(parent)
     if spoiled(items):
         # A finding reports the item, and the row ends on nothing that the build can tell.
+        leave_out(project, items, verb)
         _left_out(project, parent)
         return
     if project._locations:
@@ -1487,7 +1467,8 @@ def _report_dangling(project: RecordedProject, pending: _Comment) -> None:
 
 
 def _used_points(project: RecordedProject) -> set[Point]:
-    used: set[Point] = set()
+    # A statement that a finding left out may use a point too.
+    used: set[Point] = set(project.left_out.points)
 
     def header(items: Sequence[Any]) -> None:
         for item in items:

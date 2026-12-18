@@ -189,6 +189,11 @@ class Rail:
             "line": 'Rail.supply("L1", "L2", volts="480vac")',
             "neutral": 'neutral="N"',
         }
+        if spoiled(given):
+            # A finding reports the name already. The rail is left out, with every row
+            # that names it.
+            self._written, self.name, self._dead = None, "<?>", True
+            return
         # The name as the file writes it, or None for a name that is not text. Two rails
         # whose names are not text share a stand-in, but they are not declared twice.
         self._written = given if isinstance(given, str) and given.strip() else None
@@ -675,6 +680,10 @@ class Strip(Places):
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
         project = current()
+        if spoiled([tag, items]):
+            # A finding reports the value, and the strip is left out with no finding of its own.
+            self._dead = True
+            return
         if isinstance(tag, str):
             project.report_colon(tag, self.where, f'"{tag}"', f'Strip("{tag.replace(":", "")}")')
         self.tag = tag = project.stated_name(tag, self.where, example='Strip("TB1")')
@@ -1089,8 +1098,7 @@ class Strip(Places):
         #227). Mount the device before a row names the strip, because the
         mount may mark the terminals with a card's labels.
         """
-        if not spoiled(self):
-            mount_on(self, devices, faces)
+        mount_on(self, devices, faces)
         return self
 
     def unused(self, *markings: int | str) -> Self:
@@ -1212,7 +1220,12 @@ class Strip(Places):
         if not self._rec.parts:
             return f'list its terminals: {name} = Strip("{self.tag}", [Terminals(10)])'
         numbers = self._rec.separate
-        runs = [f"{name}.{bank.name}" for bank in self._banks]
+        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
+        runs = [
+            f"{name}.{bank.name}"
+            for bank in self._banks
+            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
+        ]
         if not self._by_place:
             runs += [part_name(self.tag, key) for key in numbers]
         elif numbers:

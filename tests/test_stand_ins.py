@@ -214,3 +214,135 @@ def test_the_command_reports_a_stand_in_and_goes_on(tmp_path: Path, capsys) -> N
     out = capsys.readouterr().out
     assert "error[unknown-part]" in out
     assert "error[wrong-verb]" in out
+
+
+# Each case puts a live item next to a stand-in, in a statement that the recorder leaves out.
+# Nothing else uses the item. Each case gives the declarations inside `with MAIN:`, the rows
+# after ROWS, and the codes that the item gets once the statement is gone, which the left-out
+# statement must hide.
+POINT = "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3) as P: pass\n"
+LS3 = 'LS3 = LimitSwitch("LS3")'
+R5 = 'R5 = ControlRelay("R5").unused("13", "14")'
+TB1 = 'TB1 = Strip("TB1", [Terminals(2)])'
+FED = "    with power(DC_24V): feed(TB1[1])\n"
+BESIDE = {
+    "a part in an Or": (
+        ['R3 = ControlRelay("R3").unused("A1", "A2")', R5],
+        "    with power(DC_24V, ret=DC_0V):\n"
+        "        with wire(Or(R3.contact, R1.nope)): load(R5)  # here\n",
+        {"unconnected-pin"},
+    ),
+    "a device in an And": (
+        [LS3, R5],
+        "    with power(DC_24V, ret=DC_0V):\n"
+        "        with wire(And(LS3, R1.nope)): load(R5)  # here\n",
+        {"device-unused", "unconnected-pin"},
+    ),
+    "a device in a header": (
+        [LS3, R5],
+        "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3, R1.nope): load(R5)  # here\n",
+        {"device-unused", "unconnected-pin"},
+    ),
+    "a device in a row": (
+        [LS3, R5],
+        "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3): load(R5, R1.nope)  # here\n",
+        {"device-unused", "unconnected-pin"},
+    ),
+    "a point that starts a power block": (
+        [LS3, R5],
+        POINT + "    with power(P, ret=R1['Z9']): load(R5)  # here\n",
+        {"unused-point", "unconnected-pin"},
+    ),
+    "a point in ret=": (
+        [LS3, R5],
+        POINT + "    with power(R1.nope, ret=P): load(R5)  # here\n",
+        {"unused-point", "unconnected-pin"},
+    ),
+    "a point that starts a row's power block": (
+        [LS3],
+        POINT + "    with power(P, ret=DC_0V): load(R1.coyl)  # here\n",
+        {"unused-point", "unconnected-pin"},
+    ),
+    "a point that .pin() targets": (
+        [LS3, R5],
+        POINT + "R5.pin('Z1', P)  # here\n",
+        {"unused-point", "unconnected-pin"},
+    ),
+    "a terminal in the lines of a power block": (
+        [TB1, R5],
+        FED + "    with power((TB1[1], R1.nope), ret=DC_0V): load(R5)  # here\n",
+        {"not-started", "unconnected-pin"},
+    ),
+    "a terminal in the lines that .pin() targets": (
+        [TB1, R5],
+        FED + "R5.pin(('A1', 'A2'), (TB1[1], R1.nope))  # here\n",
+        {"not-started", "unconnected-pin"},
+    ),
+    "a block mounted on a left-out device": (
+        ['C9 = Contactor("C9", aux="N0")', 'AX1 = AuxBlock("AX1")', "C9.mount(AX1)  # here"],
+        "",
+        {"device-unused"},
+    ),
+    "a block with no tag mounted on a left-out device": (
+        ['C9 = Contactor("C9", aux="N0")', "AX1 = AuxBlock()", "C9.mount(AX1)  # here"],
+        "",
+        {"device-unused", "untagged"},
+    ),
+    "a block in a stack with a left-out device": (
+        [
+            'C1 = Contactor("C1")',
+            'AX2 = AuxBlock("AX2")',
+            "C1.mount([AuxBlock('AX3', leads=R1.nope), AX2])  # here",
+            "C1.unused()",
+        ],
+        "",
+        {"device-unused"},
+    ),
+}
+
+
+@pytest.mark.parametrize(("decls", "rows", "hidden"), BESIDE.values(), ids=list(BESIDE))
+def test_a_left_out_statement_hides_what_it_names_from_the_checks(
+    tmp_path: Path, decls: list[str], rows: str, hidden: set[str]
+) -> None:
+    text = "".join(f"    {d}\n" for d in decls) + ROWS + rows
+    path, findings = build(tmp_path, text)
+    recorder = [f for f in findings if f.code != "wrong-verb"]
+    # The one finding is the recorder's, or the finding of the device that it left out.
+    assert len(recorder) == 1, [str(f) for f in findings]
+    assert recorder[0].code in {"unknown-part", "unknown-pin", "option-value"}
+    assert [f.where.line for f in findings if f.code == "wrong-verb"] == [line_of(path, "# other")]
+    # Without the statement, the checks report the item.
+    alone = "\n".join(
+        line[: len(line) - len(line.lstrip())] + "pass" if "# here" in line else line
+        for line in text.splitlines()
+    )
+    _, findings = build(tmp_path, alone + "\n")
+    assert hidden <= {f.code for f in findings}
+
+
+def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> None:
+    body = "    TB2 = Strip('TB2', [Bank('2x', 3), Terminals(2)])\n" + ROWS + (
+        "    with power(DC_24V): feed(TB2.Q)  # here\n"
+    )
+    path, findings = build(tmp_path, body)
+    (unknown,) = [f for f in findings if f.code == "unknown-part"]
+    assert unknown.where.line == line_of(path, "# here")
+    assert unknown.hint == "name one terminal or bank: TB2[4] to TB2[5]"
+
+
+@pytest.mark.parametrize(
+    "decl",
+    [
+        'R7 = ControlRelay("R7", leads=R1.nope)',
+        'R7 = ControlRelay("R7", R1.nope)',
+        'R7 = ControlRelay(R1.nope)',
+        'X = Rail(R1.nope)',
+        'TB7 = Strip(R1.nope)',
+    ],
+)
+def test_a_stand_in_as_a_value_gives_no_second_finding(tmp_path: Path, decl: str) -> None:
+    path, findings = build(tmp_path, f"    {decl}  # here\n" + ROWS)
+    assert sorted((f.code, f.where.line) for f in findings) == sorted(
+        [("unknown-part", line_of(path, "# here")), ("wrong-verb", line_of(path, "# other"))]
+    )
