@@ -679,7 +679,7 @@
    "dfc3902f6750cfcd"
   ],
   "a name of three points in a header": [
-   "6f7200e71788f874"
+   "12368297664be69b"
   ],
   "a nested block whose row has an or with a named branch": [
    "0f006231e717ee8e"
@@ -708,6 +708,9 @@
   ],
   "a row that only names its point, for a free pin of a ZIPLink": [
    "7ba6fff68e7d6350"
+  ],
+  "a row that only names its point, for the return of a block": [
+   "2f8d5599f2004584"
   ],
   "a supply and terminals, rows of three lines": [
    "1d329ca47a7e79da"
@@ -3013,7 +3016,7 @@
    "dc3765e8743680d4"
   ],
   "a name of three points in a header": [
-   "2c1b6c1b64e8a528"
+   "b4db31e68efc6e38"
   ],
   "a nested block whose row has an or with a named branch": [
    "714d0a827c40811f"
@@ -3042,6 +3045,9 @@
   ],
   "a row that only names its point, for a free pin of a ZIPLink": [
    "93c99b1761d9787d"
+  ],
+  "a row that only names its point, for the return of a block": [
+   "62716c76bbc66d0b"
   ],
   "a supply and terminals, rows of three lines": [
    "aff9ec5577c995f3"
