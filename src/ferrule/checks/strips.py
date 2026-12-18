@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ferrule.bars import bars
 from ferrule.checks._common import connection_at
-from ferrule.connect import Collected, Connection, groups, side_name
+from ferrule.connect import groups, side_name
 from ferrule.declare import Spare, TerminalPart
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.ids import TerminalId
@@ -47,25 +47,6 @@ def strip_tag(model: Model) -> list[Finding]:
     return found
 
 
-def _links(col: Collected) -> list[Connection]:
-    """Return the connections of *col* that join two terminals, banks or cores."""
-    return [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
-
-
-def unfed_terminals(model: Model) -> set[int]:
-    """Return each terminal or bank that something starts from and that no circuit reaches.
-
-    `terminal_not_fed` reports them, and says when a terminal counts as fed.
-    """
-    col = model.collected
-    place = groups([(c.a, c.b) for c in _links(col)])
-    fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
-    fed |= {place(n) for n in col.unresolved & col.terminals}
-    marked = _marked(model)
-    fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
-    return {node for _, node in col.taps if place(node) not in fed}
-
-
 def terminal_not_fed(model: Model) -> list[Finding]:
     """Report each terminal or bank that something starts from and that no circuit reaches.
 
@@ -76,15 +57,18 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     does not show feeds that terminal.
     """
     col = model.collected
-    links = _links(col)
+    links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
     place = groups([(c.a, c.b) for c in links])
     comb = groups([(c.a, c.b) for c in links if c.kind == "comb"])
-    unfed = unfed_terminals(model)
+    fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
+    fed |= {place(n) for n in col.unresolved & col.terminals}
+    marked = _marked(model)
+    fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
     landed = {comb(node) for _, node, _ in col.lands}
     found: dict[int, Finding] = {}
     taps = sorted(col.taps, key=lambda tap: (comb(tap[1]) in landed, _spot(tap[0].where)))
     for el, node in taps:
-        if place(node) in found or node not in unfed:
+        if place(node) in found or place(node) in fed:
             continue
         found[place(node)] = finding(
             "not-fed",

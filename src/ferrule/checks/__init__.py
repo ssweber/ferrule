@@ -1,7 +1,8 @@
 """The checks: each one a function that reads the resolved model and returns findings.
 
-`CHECKS` lists every check, in the order their findings are reported for
-one line. A check reads the Model only, so a test can run one alone:
+`CHECKS` lists the checks, in the order their findings are reported for one
+line. `ADVICE` lists those that run only when the build has no error. A
+check reads the Model only, so a test can run one alone:
 
     findings = two_sources(resolve(project, collect(project), lock))
 
@@ -11,7 +12,7 @@ and returns the same findings for every model.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from ferrule.checks.capacity import capacity
 from ferrule.checks.connectors import cable_open, connectors
@@ -100,7 +101,6 @@ CHECKS: tuple[Check, ...] = (
     terminal_not_fed,
     screw_not_fed,
     terminal_not_started,
-    not_tapped,
     spare_wired,
     terminal_full,
     screw_full,
@@ -155,6 +155,18 @@ CHECKS: tuple[Check, ...] = (
 )
 
 
-def run_checks(model: Model) -> list[Finding]:
-    """Return the findings of every check in `CHECKS` on *model*."""
-    return [found for check in CHECKS for found in check(model)]
+# The checks that advise on a drawing that is otherwise right. They run only on a build with no
+# error (decisions #239).
+ADVICE: tuple[Check, ...] = (not_tapped,)
+
+
+def run_checks(model: Model, others: Sequence[Finding] = ()) -> list[Finding]:
+    """Return the findings of every check in `CHECKS` on *model*, and of `ADVICE` with no error.
+
+    *others* holds the findings of the recorder, the lock and the collector.
+    An error among them, or from a check in `CHECKS`, leaves out `ADVICE`.
+    """
+    found = [each for check in CHECKS for each in check(model)]
+    if any(each.level == "error" for each in (*others, *found)):
+        return found
+    return found + [each for check in ADVICE for each in check(model)]

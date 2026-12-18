@@ -604,7 +604,6 @@ def _left_out(project: RecordedProject, parent: object) -> None:
     """
     if isinstance(parent, PowerBlock | WireBlock):
         project._tried.add(parent)
-        project.lost_rows.add(parent)
     if isinstance(parent, WireBlock) and parent not in project._spoiled:
         leave_out(project, parent.header)
     if isinstance(parent, PowerBlock) and parent not in project._spoiled:
