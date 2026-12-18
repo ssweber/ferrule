@@ -204,6 +204,8 @@ with power(X1.P):
     with wire(PX1):  feed(X1["5.3"])    # block 5, level 3
 ```
 
+When a group of separate terminals holds one terminal, the group's name names it: `TB5.V24` for `V24=Terminals(1)`.
+
 A subclass, and a call, may add groups to those of the class. A group with the name of an inherited one replaces it, in the same place. Keep to one class under `Strip` and one subclass of it. A third class is the warning `strip-depth`. Start the name of a value that is no group with an underscore, such as `_COUNT = 16`.
 
 A list gives terminals the markings on the drawing:
@@ -1332,7 +1334,7 @@ TB2 = Strip(
 - **You write how many.** If there are too few, the build warns, and the extra wires have no terminal number. The wire list shows only the strip or the bank for them: `TB4` or `TB2:P`. The code is `strip-too-small`. A terminal with no wires is a spare, and there is no finding.
 - **You join banks yourself,** with a wire (`with power(TB2.P1): feed(TB2.P2)`) or with a `Comb()` between them, such as `J=Comb()`. Two banks side by side stay two points. The build adds neither. A joining wire and a comb each use a wire spot on both banks. A comb uses its spot on the two terminals beside it. A joining wire always has an end on each of its two banks. Any other wire on a full bank goes to another bank of the strip that combs or joining wires connect to it. A bank that is on the same point in another way does not count, because the moved wire could be the only one that connects the two banks (#94).
 - **New picks go left to right.** The build takes the rows in source order. It picks the first free terminal for each bare strip. It fills a bank's terminal with as many wires as the terminal accepts (below) before it uses the next one. The build places each wire on a terminal that a row names before it reads the lock and makes new picks. The order of the rows does not change this (#107).
-- **Each group has a name** (#238). It is the keyword of the call, or the attribute of the class. It is a Python name: `V24`, not `24V`. The names `part` and `color`, and the names of the strip's own attributes and methods, such as `pin`, `spare`, `tag` and `location`, are taken. A row names a bank by it. It names a separate terminal by its number, because `TB2.IN` is ten terminals. That is an error whose hint lists the numbers.
+- **Each group has a name** (#238). It is the keyword of the call, or the attribute of the class. It is a Python name: `V24`, not `24V`. The names `part` and `color`, and the names of the strip's own attributes and methods, such as `pin`, `spare`, `tag` and `location`, are taken. A row names a bank by it. It names a separate terminal by its number. A `Terminals` group that holds one terminal works by its name too (Sam): with `V24=Terminals(1)` as the first group, `TB5.V24` and `TB5[1]` are the same terminal. They give the same wires, numbers and lock, and the page prints the position. `Terminals(["24V"])` and `Terminals(KN_T12(1))` hold one terminal as well. `TB2.IN` on a group of ten is an error whose hint lists the numbers. If another terminal of the strip is marked V24, the name is `strip-item`, because `TB5.V24` would mean both.
 - **The terminals of a group can be a part that you buy** (#232). The part class of a terminal is a subclass of `Terminals` in a module of parts that you write, as a device's part class is (§5, "Part classes"):
 
   ```python

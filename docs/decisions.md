@@ -316,7 +316,7 @@ A tag ends the first line of each entry in T1 to T16:
 - Different circuits on one terminal are `rows-joined` (#88). [engine]
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.spare()` marks a terminal that has one side empty on purpose (#110). [dsl]
-- A strip names each group of terminals: by keyword in a call, or by attribute in a class body (Sam, #238). A group is a `Bank`, a `Terminals` or a `Comb`. There is no list and no name string. A row names a bank by its group's name, `TB2.P`, and a separate terminal by its number. [dsl]
+- A strip names each group of terminals: by keyword in a call, or by attribute in a class body (Sam, #238). A group is a `Bank`, a `Terminals` or a `Comb`. There is no list and no name string. A row names a bank by its group's name, `TB2.P`, and a separate terminal by its number. When a `Terminals` group holds one terminal, its name names that terminal too: `TB5.V24` is `TB5[1]` (Sam, #238). [dsl]
 
   ```python
   TB2 = Strip("TB2", part=KN_T12, P=Bank(10), J=Comb(), N=Bank(4), T=Terminals(8))

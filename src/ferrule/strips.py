@@ -661,16 +661,18 @@ class Strip(Places):
 
     Each keyword names a group of terminals: a `Bank`, `Terminals`, or a
     `Comb` between two banks. The name says what the group is for, such as
-    `V24=Terminals(1)`. Terminals are numbered left to right, in the order
-    of the groups. A list in `Terminals([12, "GND"])` or `Bank([3, 3])` gives
-    the terminals their own markings. Counted terminals are numbered by
-    their place on the strip. `TB2.P` is a bank, `TB2[7]` is one terminal,
-    and `TB2.GND` is the terminal marked GND. Each is one point. `TB2[7, 8]`
-    is short for the tuple `(TB2[7], TB2[8])`. In a row, the build picks the
-    terminal for a bare `TB2` and for a bank such as `TB2.P`. A row can also
-    name one terminal of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire
-    then lands on that terminal. The terminal is still on the bank's point.
-    A strip with no groups has a name and a location only.
+    `V24=Terminals(1)`. The name of a group of one terminal names that
+    terminal, so `TB2.V24` is `TB2[1]` when V24 is the first group.
+    Terminals are numbered left to right, in the order of the groups. A list
+    in `Terminals([12, "GND"])` or `Bank([3, 3])` gives the terminals their
+    own markings. Counted terminals are numbered by their place on the
+    strip. `TB2.P` is a bank, `TB2[7]` is one terminal, and `TB2.GND` is the
+    terminal marked GND. Each is one point. `TB2[7, 8]` is short for the
+    tuple `(TB2[7], TB2[8])`. In a row, the build picks the terminal for a
+    bare `TB2` and for a bank such as `TB2.P`. A row can also name one
+    terminal of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire then
+    lands on that terminal. The terminal is still on the bank's point. A
+    strip with no groups has a name and a location only.
 
     A strip that you use more than once is a class, with its groups as
     attributes (decisions #238):
@@ -877,6 +879,8 @@ class Strip(Places):
         self._seats: dict[str, Seat] = {}
         # The parts of the terminals of each group of separate terminals, by its name.
         self._loose: dict[str, list[str]] = {}
+        # The part of the terminal of each such group that holds one, by the group's name.
+        self._single: dict[str, str] = {}
         self._comb_names: set[str] = set()
         # On a strip with levels, the marking at each position, then at each level there.
         self._blocks: dict[int, dict[int, int | str]] = {}
@@ -1535,6 +1539,9 @@ class Strip(Places):
                     again = str(mark) in map(str, marks[:at])
                     blamed = lists.get(str(mark), g).wrong
                     key = self._mark(mark, blamed, "remove one of them" if again else clash)
+                    # A marking that another terminal has is a finding, and the name still works.
+                    if g.size == 1 and (named := key or self._keys.get(mark)):
+                        self._single[g.name] = named
                     if key is None:
                         continue
                     keys.append(key)
@@ -1569,7 +1576,16 @@ class Strip(Places):
         _check_blocks(placed)
         _check_levels(project, read)
         banked = {name for name, part in parts.items() if part.bank}
-        self._check_banks(banked, {g.name: g.wrong for g in read}, lists, clash)
+        wrongs = {g.name: g.wrong for g in read}
+        self._check_banks(banked, wrongs, lists, clash)
+        for name, key in self._single.items():
+            # The name after a dot would mean the group's terminal and another one.
+            taken = name in parts or name in self._spots or name in self._alike
+            if taken and name != key and not wrongs[name].used:
+                wrongs[name](
+                    f"the group {name} and another terminal would both be {py_name(self.tag)}.{name}",
+                    f"give the group {name} another name, or mark the terminal with something else",
+                )
         # A bank that has a mistake of its own is not in the list, and its comb joins nothing.
         banks = {bank.name for bank in self._banks}
         self._combs = [pair for pair in self._combs if set(pair) <= banks]
@@ -1746,13 +1762,15 @@ class Strip(Places):
         if key in self._spots and key not in self._rec.parts:
             bank, text = self._spots[key]
             return BankTerminalRef(self, bank, key, text)
-        return super()._find(self._dots.get(key, key))
+        key = self._dots.get(key, key)
+        return super()._find(key if key in self._rec.parts else self._single.get(key, key))
 
     def _found(self) -> dict[str, str]:
         spots = {key: key for key in self._spots}
         dots = {name: name for name in self._dots}
         marks = {str(m): key for m, key in self._marks.items()}
-        return super()._found() | spots | marks | dots
+        singles = {name: name for name in self._single}
+        return super()._found() | singles | spots | marks | dots
 
     def _row_name(self, key: str) -> str:
         """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
@@ -1831,6 +1849,8 @@ class Strip(Places):
         keys = self._loose.get(name, [])
         kind = "a comb" if name in self._comb_names else "a group of separate terminals"
         hint = f"name one of them: {self._run(keys)}" if keys else self._use()
+        if name in self._single:
+            kind, hint = "the name of a group", f"write {py_name(self.tag)}.{name}"
         label = f"{py_name(self.tag)}{written} is {kind}"
         raise UnknownName("unknown-part", where(), label, hint)
 

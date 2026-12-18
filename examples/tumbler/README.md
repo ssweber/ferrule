@@ -47,7 +47,7 @@ The rows name some of the terminals that the PDF shows. On the PDF, most marks o
 | Terminal | Wire | PDF |
 | --- | --- | --- |
 | `TB4[1]`, `TB4[2]`, `TB4[3]`, `TB4[4]` | 15, 24, 25, 26 | Sheet 8, marks 15, TB4 - 2, 25 and 26, and the TB4 table |
-| `TB5[1]`, `TB5[4]` | 24vdc, 16 | Sheet 7, marks 24vdc and 16, and the table of the HMI panel strip |
+| `TB5.V24` (TB5-1), `TB5.T16` (TB5-4) | 24vdc, 16 | Sheet 7, marks 24vdc and 16, and the table of the HMI panel strip |
 
 Sheet 8 draws three wires on TB4-2, from LS3, R4 and MTR2. Sam said on 2026-12-03 that TB4 is a barrier strip, and that each of its terminals accepts four wires.
 

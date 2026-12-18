@@ -14,6 +14,7 @@ from ferrule.built import BuiltProject
 from ferrule.device import Ref
 from ferrule.findings import Finding
 from ferrule.hardware.automationdirect import KN_T12, KN_TL14
+from ferrule.lock import new_chains, new_numbers, new_terminals
 from ferrule.markings import TerminalRef
 from ferrule.strips import Bank, Strip, Terminals
 from ferrule.terminallist import terminal_list
@@ -558,7 +559,7 @@ def test_a_row_on_a_strip_with_a_wrong_group_adds_no_finding(tmp_path: Path) -> 
     ("row", "label", "hint"),
     [
         ("feed(TB.T)", "TB.T is a group of separate terminals", "name one of them: TB[7] to TB[9]"),
-        ("feed(TB.V)", "TB.V is a group of separate terminals", "name one of them: TB[10]"),
+        ('feed(TB["V"])', 'TB["V"] is the name of a group', "write TB.V"),
         (
             'feed(TB["T"])',
             'TB["T"] is a group of separate terminals',
@@ -573,6 +574,82 @@ def test_the_name_of_a_group_that_is_no_bank(
     decl = 'TB = Strip("TB", P=Bank(3), J=Comb(), N=Bank(3), T=Terminals(3), V=Terminals(1))'
     (finding,) = mistakes(build(tmp_path, decl, row))
     assert (finding.code, finding.frames[0].label, finding.hint) == ("unknown-part", label, hint)
+
+
+ONE = [
+    # What the strip declares, after which classes, and the number of its terminal V.
+    ('TB = Strip("TB", V=Terminals(1), N=Bank(2))', "", "TB[1]"),
+    ('TB = Strip("TB", N=Bank(2), V=Terminals(["24V"]))', "", 'TB["24V"]'),
+    ('TB = Strip("TB", N=Bank(2), V=Terminals(KN_T12(1)))', "", "TB[3]"),
+    ('TB = One("TB")', "class One(Strip):\n    N = Bank(2)\n    V = Terminals(1)\n", "TB[3]"),
+    ('TB = Strip("TB", part=KN_TL14, N=Bank(2), V=Terminals(1, level=3))', "", 'TB["1.3"]'),
+    ('TB = ZL_RTB20("TB", A=Terminals(19), V=Terminals(1))', "", "TB[20]"),
+]
+PLACES = {
+    "wire": "with wire({}): load(R1)",
+    "feed": "feed({})",
+    "power": "feed({0})\n    with power({0}): load(R1)",
+    "or": "with wire(Or({}, {})): load(R1)",
+    "ret": "with power(P, ret={}): load(R2)",
+}
+
+
+@pytest.mark.parametrize("row", PLACES)
+@pytest.mark.parametrize(("decl", "cls", "number"), ONE)
+def test_the_name_of_a_group_of_one_names_its_terminal(
+    tmp_path: Path, decl: str, cls: str, number: str, row: str
+) -> None:
+    # Both spellings give the same wires, numbers, lists and lock (Sam, #238).
+    relay = '; R2 = ControlRelay("R2").spare("contact")'
+    made = []
+    for name in ("TB.V", number):
+        built = build(tmp_path, decl + relay, PLACES[row].format(name, name), cls)
+        made.append(
+            (
+                [(f.code, f.level) for f in built.findings],
+                [(str(w.start), str(w.end), w.number) for w in built.wires],
+                terminal_list(built),
+                (new_numbers(built), new_chains(built), new_terminals(built)),
+            )
+        )
+        assert "unknown-part" not in {f.code for f in built.findings}
+    assert made[0] == made[1]
+    assert any("TB:" in end for wire in made[0][1] for end in map(str, wire))
+
+
+def test_pin_takes_the_name_of_a_group_of_one(tmp_path: Path) -> None:
+    ends = []
+    for name in ("TB.V", "TB[1]"):
+        decl = (
+            'TB = Strip("TB", V=Terminals(1)); '
+            f'R2 = ControlRelay("R2").pin("A2", {name}).spare("contact")'
+        )
+        built = build(tmp_path, decl, "feed(TB[1])")
+        assert "unknown-part" not in {f.code for f in built.findings}
+        ends.append([(str(w.start), str(w.end), w.number) for w in built.wires])
+    assert ends[0] == ends[1]
+    assert any({"TB:1", "R2:A2"} == {start, end} for start, end, _ in ends[0])
+
+
+@pytest.mark.parametrize(
+    "other", ['X=Terminals(["V"])', 'X=Bank(["V", 9])'], ids=["a terminal", "a terminal in a bank"]
+)
+def test_a_group_of_one_with_the_marking_of_another_terminal(tmp_path: Path, other: str) -> None:
+    # TB.V would be two terminals, and a row never picks one of them in silence.
+    (finding,) = mistakes(
+        build(tmp_path, f'TB = Strip("TB", V=Terminals(1), {other})', "feed(TB.V)")
+    )
+    assert (finding.code, caret_text(finding)) == ("strip-item", "Terminals(1)")
+    assert finding.frames[0].label == "the group V and another terminal would both be TB.V"
+    assert finding.hint == (
+        "give the group V another name, or mark the terminal with something else"
+    )
+
+
+def test_a_row_on_a_group_of_one_with_a_marking_twice_adds_no_finding(tmp_path: Path) -> None:
+    decl = 'TB = Strip("TB", T=Terminals(3), V=Terminals([2]))'
+    (finding,) = mistakes(build(tmp_path, decl, "feed(TB.V)"))
+    assert finding.frames[0].label == "two terminals are marked 2"
 
 
 def test_spare_hints_the_terminals_of_a_group(tmp_path: Path) -> None:

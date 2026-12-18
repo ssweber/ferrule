@@ -152,9 +152,9 @@ with Sheet("Control"):
 
 with Sheet("HMI"):
     with power(DC_24V, ret=DC_0V):
-        with wire(TB5[1]):                  load(HMI1)
+        with wire(TB5.V24):                 load(HMI1)
     with power(HORN, ret=DC_0V):
-        with wire(TB5[4]):                  load(AS1)
+        with wire(TB5.T16):                 load(AS1)
 
 with Sheet("Burner Loop"):
     with power(CALL_HEAT, ret=AC_24V_B):
