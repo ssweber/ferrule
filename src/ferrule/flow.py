@@ -15,43 +15,59 @@ reads the same for both pages, and it never asks which page it is on.
          v
 ```
 
-A text reads from left to right on both pages. So where a label stands
-beside its line is no matter of x and y alone, and `ferrule.labels` has
-those rules.
+A text reads from left to right on both pages. So swapping x and y does not
+give the place of a label, and `ferrule.labels` has the rules for that.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from dataclasses import dataclass
 from typing import Literal
 
 from ferrule.scene import Box, Side
 
-Bands = Literal["columns", "tracks"]
+BandKind = Literal["columns", "tracks"]
 """The two kinds of bands that a grid cuts a page into: columns along the lines, and tracks across them."""
+
+# A step out of each side of a cell, along the lines and across them.
+_CELL: dict[str, tuple[float, float]] = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
+# The side of the page that each step in x and y goes to.
+_PAGE: dict[tuple[float, float], Side] = {
+    (0, -1): "top",
+    (1, 0): "right",
+    (0, 1): "bottom",
+    (-1, 0): "left",
+}
 
 
 @dataclass(frozen=True)
 class Flow:
     """The way that the lines of a page run: `LEVEL` or `UPRIGHT`.
 
-    `side_by_side` names the bands that stand side by side on the page. A
-    line of text runs across them, so it gets its width from them.
-    `stacked` names the bands that stand one under the other, which get
-    their height from the lines of text. The placement sizes the bands
-    that stand side by side first, because a text wraps to their width.
-
-    `angle` is the angle of a line, clockwise from the +x direction.
-    `faces` holds the side of the page that each side of a cell faces.
+    `angle` is the angle of a line, clockwise from the +x direction. It is
+    the one fact that the two values differ in, and every method reads it.
     """
 
-    name: Literal["level", "upright"]
-    side_by_side: Bands
-    stacked: Bands
-    angle: int
-    faces: Mapping[str, Side] = field(compare=False, repr=False)
+    angle: Literal[0, 90]
+
+    @property
+    def side_by_side(self) -> BandKind:
+        """The kind of band that stands side by side on the page.
+
+        A line of text runs across these bands, so it gets its width from
+        them. The placement sizes them first, because a text wraps to
+        their width.
+        """
+        return "columns" if self.angle == 0 else "tracks"
+
+    @property
+    def stacked(self) -> BandKind:
+        """The kind of band that stands one under the other. These bands get their height from the lines of text."""
+        return "tracks" if self.angle == 0 else "columns"
+
+    def face(self, side: str) -> Side:
+        """Return the side of the page that side *side* of a cell faces. *side* is "N", "E", "S" or "W"."""
+        return _PAGE[self.xy(*_CELL[side])]
 
     def xy(self, along: float, across: float) -> tuple[float, float]:
         """Return the x and the y of a place *along* the lines and *across* them."""
@@ -73,17 +89,5 @@ class Flow:
         return box.y, bottom, box.x, right
 
 
-LEVEL = Flow(
-    "level",
-    side_by_side="columns",
-    stacked="tracks",
-    angle=0,
-    faces=MappingProxyType({"N": "top", "E": "right", "S": "bottom", "W": "left"}),
-)
-UPRIGHT = Flow(
-    "upright",
-    side_by_side="tracks",
-    stacked="columns",
-    angle=90,
-    faces=MappingProxyType({"N": "left", "E": "bottom", "S": "right", "W": "top"}),
-)
+LEVEL = Flow(angle=0)
+UPRIGHT = Flow(angle=90)

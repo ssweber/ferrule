@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from ferrule import fonts
 from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.grid.cells import SIDES
 from ferrule.labels import LABELS
-from ferrule.scene import Box
+from ferrule.scene import Box, Text
 from ferrule.style import STYLE
 
 FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
-
-# A step out of each side of a cell, along the lines and across them, and a step out of each
-# side of the page, in x and y.
-CELL = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
-PAGE = {"top": (0, -1), "right": (1, 0), "bottom": (0, 1), "left": (-1, 0)}
 
 
 def test_a_level_line_runs_to_the_right_and_an_upright_line_runs_down() -> None:
@@ -34,11 +31,9 @@ def test_spans_returns_the_ends_of_a_box_along_the_lines_and_then_across_them(fl
     assert flow.spans(Box(x, y, w, h)) == (30, 40, 4, 6)
 
 
-@FLOWS
-def test_each_side_of_a_cell_faces_the_side_of_the_page_that_xy_puts_it_at(flow: Flow) -> None:
-    assert set(flow.faces) == set(CELL)
-    for side, step in CELL.items():
-        assert flow.xy(*step) == PAGE[flow.faces[side]], side
+def test_each_side_of_a_cell_faces_a_side_of_the_page() -> None:
+    assert [LEVEL.face(side) for side in SIDES] == ["top", "right", "bottom", "left"]
+    assert [UPRIGHT.face(side) for side in SIDES] == ["left", "bottom", "right", "top"]
 
 
 @FLOWS
@@ -65,3 +60,20 @@ def test_a_wire_number_stands_over_a_level_line_and_right_of_an_upright_one() ->
     beside = LABELS[UPRIGHT].number(30, 4, "12", STYLE)
     assert (beside.y, beside.anchor, beside.angle) == (30, "middle", -90)
     assert beside.x > 4
+
+
+def test_only_an_upright_page_needs_room_for_the_labels_before_a_symbol() -> None:
+    assert LABELS[LEVEL].room(STYLE) == 0
+    assert LABELS[UPRIGHT].room(STYLE) == STYLE.label_room
+
+
+def test_a_text_past_the_end_of_a_line_stands_clear_of_the_line() -> None:
+    """The text is level with a level line, and under the end of an upright one."""
+    for flow in (LEVEL, UPRIGHT):
+        x, y = LABELS[flow].end(30, 40, STYLE)
+        box = fonts.box(Text(x, y, "2.4", "note"), STYLE)
+        assert box.x > 30
+        if flow == LEVEL:
+            assert box.y < 40 < box.y + box.h
+        else:
+            assert box.y >= 40

@@ -185,18 +185,18 @@ Compose, cut and layers know tracks and columns, and the way of the page changes
 | `flow.along(x, y)`, `flow.across(x, y)` | how far a place is along the lines, or across them. For a width and a height, the length that way |
 | `flow.spans(box)` | where a box starts and ends along the lines, and then across them |
 | `flow.side_by_side`, `flow.stacked` | `"columns"` or `"tracks"`: the bands that stand side by side, and the bands that stand one under the other |
-| `flow.faces` | the side of the page that each side of a cell faces |
+| `flow.face(side)` | the side of the page that a side of a cell faces |
 | `flow.angle` | the angle of a line |
 
-A text reads from left to right on both pages, so a label of an upright page is no turned copy of a label of a level one. `LABELS` in `ferrule.labels` has a set of rules for each flow: where a wire number stands, the room that a symbol needs for the labels before its line, and where a text past the end of a line starts. The rules for the tag, the pin names and the other texts of a symbol are still in `ferrule.symbols`, which takes a flag. `grid.symbol` turns the flow into that flag.
+A text reads from left to right on both pages, so you can't turn a level page's labels to get an upright page's labels. `LABELS` in `ferrule.labels` has a set of rules for each flow: where a wire number stands, the room that a symbol needs for the labels before its line, and where a text past the end of a line starts. The rules for the tag, the pin names and the other texts of a symbol are still in `ferrule.symbols`, which takes a flag. `grid.symbol` turns the flow into that flag.
 
-**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`.
+**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`. `tests/test_layers.py` reads the source and fails when a module outside `ferrule.flow`, `ferrule.labels` and `ferrule.symbols` asks which way the lines run. `_upright()` in `grid.symbol` is its one exception.
 
 - A box such as a PLC's: take its size from the tracks and the columns that it covers, and its corner from `flow.xy()`.
-- A block of text such as a list at the end of a line: its lines stand one under the other on both pages. `flow.along(width, height)` is the room that the block needs along the line, and `flow.across(width, height)` the room across it.
+- A block of text such as a list at the end of a line: its lines stand one under the other on both pages. `flow.along(width, height)` is the room that the block needs along the line, and `flow.across(width, height)` the room across it. The placement reserves no room for an `AtEnd` entry, so a block there can run over the next track.
 - A label that stands in another place on an upright page: add a rule to `Labels`, with one function for each flow.
 
-One question about the way of the page is left, in `grid.page`. A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. So on a level page it names the line that a part stands on, and on an upright page the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines, and this question goes.
+A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. On a level page it names the line that a part stands on. An upright page has no such line, so the reference names the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines.
 
 The figures of block devices, the border and the title band stand in x and y on both pages.
 

@@ -325,9 +325,9 @@ def _refer(
                     # its box need not be on a line. A part of a span is at its own line.
                     mx, my = put.middle(glyph.track + line, glyph.column)
                     at = (mx, my) if glyph.parts else (cx, cy)
-                    # A reference by line names the line that the part stands on. Only a level
-                    # page has such a line, so this is the one question about the direction here.
-                    spot = xref.Spot(label, *at, my if put.flow == LEVEL else None)
+                    # The y that a reference by line counts from: the part, moved onto its line.
+                    _, line_y = put.flow.xy(put.flow.along(*at), put.flow.across(mx, my))
+                    spot = xref.Spot(label, *at, line_y)
                     parts.setdefault((glyph.device, part), []).append((spot, glyph.nc))
             if glyph.kind not in NAME_KINDS:
                 for track, column in cells_of(glyph):

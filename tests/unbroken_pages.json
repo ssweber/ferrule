@@ -7269,5 +7269,22 @@
   "wire numbers of the lines into one join at two xs, from a review": [
    "4c0f24a1f947f233"
   ]
+ },
+ "us-upright": {
+  "pump": [
+   "c20f8c14e1178a57",
+   "265d8080387724f4",
+   "feafdae06eddd4df"
+  ],
+  "tumbler": [
+   "1f0a764954372d81",
+   "9288574f9f3eaeda",
+   "b8c2b001c2909483",
+   "ca0991e442b156fd",
+   "6246e1f0bb358ac6",
+   "701362a03064f841",
+   "85eafc7a8f6f561d",
+   "3a58f03a32ff377b"
+  ]
  }
 }

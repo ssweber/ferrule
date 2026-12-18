@@ -1,11 +1,13 @@
 """Each page of the pinned drawings draws the SVG that it drew when the hashes were recorded.
 
 `unbroken_pages.json` holds a list of drawings for each way of `WAYS`: the
-level pages of each preset of `PRESETS`, and the upright pages of the iec
-preset. Each list holds Tumbler, the pump and the drawings of
-`tests/test_shapes.py`. The level lists leave out a drawing that has a
+level pages of each preset of `PRESETS`, the upright pages of the iec
+preset, and some upright pages of the us preset. Each list but the last
+holds Tumbler, the pump and the drawings of `tests/test_shapes.py`. The level lists leave out a drawing that has a
 sheet on several pages. The upright list holds those too, because the cut
-of an upright page differs most from the cut of a level one. The file
+of an upright page differs most from the cut of a level one. The last list
+holds only Tumbler and the pump. It is there for the hops, because the iec
+preset draws a crossing without one. The file
 holds the first 16 hex digits of the SHA-256 of each page's SVG. Each page
 is a page of the package that `ferrule.grid.page` draws.
 
@@ -43,8 +45,11 @@ from ferrule.svg import svg
 WAYS: dict[str, tuple[Style, Flow]] = {
     **{name: (style, LEVEL) for name, style in PRESETS.items()},
     "iec-upright": (PRESETS["iec"], UPRIGHT),
+    "us-upright": (PRESETS["us"], UPRIGHT),
 }
 """The style of each list of the file, and which way the lines of its pages run."""
+
+EXAMPLES = ("tumbler", "pump")
 
 PINNED = Path(__file__).with_name("unbroken_pages.json")
 
@@ -53,12 +58,16 @@ def texts() -> dict[str, str]:
     """Return the text of Tumbler, the pump and each drawing of `tests/test_shapes.py`, by name."""
     examples = Path(__file__).parent.parent / "examples"
     found = {
-        name: (examples / name / f"{name}.py").read_text(encoding="utf-8")
-        for name in ("tumbler", "pump")
+        name: (examples / name / f"{name}.py").read_text(encoding="utf-8") for name in EXAMPLES
     }
     for case in shapes._cases():
         found[case.id] = case.values[0]  # ty: ignore[missing-attribute]
     return found
+
+
+def names(way: str) -> list[str]:
+    """Return the names of the drawings that the list of *way* can hold."""
+    return list(EXAMPLES if way == "us-upright" else texts_by_id)
 
 
 def hashes(text: str, folder: Path, way: str) -> tuple[list[str], bool]:
@@ -91,8 +100,9 @@ def test_the_file_pins_each_way() -> None:
     assert sorted(PAGES) == sorted(WAYS)
 
 
-def test_the_upright_pages_hold_each_drawing() -> None:
-    assert sorted(PAGES["iec-upright"]) == sorted(texts_by_id)
+@pytest.mark.parametrize("way", ["iec-upright", "us-upright"])
+def test_an_upright_list_leaves_no_drawing_out(way: str) -> None:
+    assert sorted(PAGES[way]) == sorted(names(way))
 
 
 if __name__ == "__main__":
@@ -102,12 +112,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         for way, (_, flow) in WAYS.items():
             out[way] = {}
-            for name, text in texts_by_id.items():
-                found, plain = hashes(text, Path(folder), way)
+            for name in names(way):
+                found, plain = hashes(texts_by_id[name], Path(folder), way)
                 if plain or flow == UPRIGHT:
                     out[way][name] = found
     with PINNED.open("w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, indent=1, sort_keys=True)
         f.write("\n")
-    counts = ", ".join(f"{len(names)} in {way}" for way, names in out.items())
+    counts = ", ".join(f"{len(held)} in {way}" for way, held in out.items())
     print(f"wrote {counts} to {PINNED}", file=sys.stderr)

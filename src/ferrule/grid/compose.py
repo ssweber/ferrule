@@ -1437,7 +1437,7 @@ class _Composer:
                     text = self.screws.text(screw) or str(screw)
                     self._put_name(top + i, g, "rail", text, feed.point, (screw,))
                     if at is not None:
-                        self.pen.level(top + i, at.column, g, feed.point)
+                        self.pen.along(top + i, at.column, g, feed.point)
                 else:
                     self._screw(screw, feed.point, top + i, g, at)
                 starts.append(_At(feed.point, top + i, g, pins=frozenset({screw})))
@@ -1511,7 +1511,7 @@ class _Composer:
             )
         )
         if at is not None:
-            self.pen.level(track, at.column, column, point)
+            self.pen.along(track, at.column, column, point)
 
     def _under(
         self,
@@ -1724,8 +1724,8 @@ class _Composer:
                 # Each branch runs up the lane to the topmost. A step that two branches run
                 # up is one link.
                 for out in joined:
-                    self.pen.level(out.track, out.column, lane, point)
-                    self.pen.upright(lane, out.track, top_track, point)
+                    self.pen.along(out.track, out.column, lane, point)
+                    self.pen.across(lane, out.track, top_track, point)
                 given = frozenset(pin for out in joined for pin in out.pins)
                 left.append(_At(point, top_track, lane, lane, pins=given))
         return left, self._symbol_column(base + n)
@@ -2064,15 +2064,15 @@ class _Composer:
             return at
         if at.lane is None:
             return None
-        self.pen.level(at.track, at.column, at.lane, at.point)
-        self.pen.upright(at.lane, at.track, track, at.point)
+        self.pen.along(at.track, at.column, at.lane, at.point)
+        self.pen.across(at.lane, at.track, track, at.point)
         return _At(at.point, track, at.lane, pins=at.pins)
 
     def _join(self, at: _At, track: int, column: int) -> None:
         """Draw the line from *at* to the W side of the cell at (*track*, *column*)."""
         found = self._drop(at, track)
         if found is not None and found.point is not None:
-            self.pen.level(track, found.column, column, found.point)
+            self.pen.along(track, found.column, column, found.point)
 
     # ── The end column and the right rails ─────────────────────────────
 
@@ -2117,8 +2117,8 @@ class _Composer:
                     if at is not None:
                         first = switches[pin.pin]
                         beside = self.pen.tap(first, end + 1, "W", at.point)
-                        self.pen.level(track, end, beside, at.point)
-                        self.pen.upright(beside, first, track, at.point)
+                        self.pen.along(track, end, beside, at.point)
+                        self.pen.across(beside, first, track, at.point)
                     continue
                 contacts = self._contacts(line)
                 if contacts and contacts[0].pins and contacts[0].pins[0]:
@@ -2172,19 +2172,19 @@ class _Composer:
         if ret is not None and rail and _same(point, ret.point):
             lane = land + 1 + ret.depth
             if far is None or far in ret.names or self.screws.text(far) is None:
-                self.pen.level(track, at.column, lane, point)
-                self.pen.upright(lane, ret.head, track, point)
+                self.pen.along(track, at.column, lane, point)
+                self.pen.across(lane, ret.head, track, point)
                 return
             cell = self.pen.find(far, land)
             if cell is not None:
                 beside = self.pen.tap(cell[0], land, "W", point)
-                self.pen.level(track, at.column, beside, point)
-                self.pen.upright(beside, cell[0], track, point)
+                self.pen.along(track, at.column, beside, point)
+                self.pen.across(beside, cell[0], track, point)
                 return
             if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
                 self._screw(far, point, track, land, at)
-                self.pen.level(track, land, lane, point)
-                self.pen.upright(lane, ret.head, track, point)
+                self.pen.along(track, land, lane, point)
+                self.pen.across(lane, ret.head, track, point)
                 return
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or (str(point) if point is not None else "?")
@@ -2192,7 +2192,7 @@ class _Composer:
         self._put_name(
             track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
         )
-        self.pen.level(track, at.column, land, point)
+        self.pen.along(track, at.column, land, point)
 
     def _arrow(self, waiting: _Going, end: int) -> None:
         """Put the arrows of one name in column *end*, as one glyph with a line for each point."""

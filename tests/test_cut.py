@@ -960,7 +960,7 @@ def test_a_cut_under_a_name_of_several_points_leaves_it_whole() -> None:
 
 # Two blocks from a bank that Hypothesis found, each with the style that cut it the wrong way
 # when the composer decided from the pages of an earlier cut where each shared pin is drawn.
-# On the short "us" page, flow, a row of PLC1's outputs at the top of a page drew no line
+# On the short "us" page, upright, a row of PLC1's outputs at the top of a page drew no line
 # into V1, and the row below it drew V1. On the small page, a cut between two columns
 # made pages that the composer had not seen.
 SHORT_US = replace(PRESETS["us"], page_height=0.6 * PRESETS["us"].page_height)

@@ -1073,13 +1073,26 @@ def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
     items = (
         Entry("references", AtSlot(0, "refs"), "3.2", mark="nc"),
         Entry("labels", AtRoom(1), "a note under the row"),
+        Entry("labels", AtRoom(1), "a second note"),
         Entry("references", AtEnd(1), "2.4"),
+        Entry("references", AtEnd(1), "3.6"),
         Entry("links", AtCell(1, 1), to=AtCell(1, 1)),
     )
     found = place(held, items, flow)
-    reference, note, end, link = found.puts
+    reference, note, note2, end, end2, link = found.puts
     assert reference.shapes and reference.texts[0].text == "3.2"
-    assert note.texts and end.texts
+    # The notes stand past the line of their track and inside the track, and the texts at the
+    # end of the line stand past the last column.
+    row, last = found.tracks[1], found.columns[-1]
+    for put in (note, note2):
+        _, _, top, bottom = flow.spans(fonts.box(put.texts[0], STYLE))
+        assert row.at < top and bottom <= row.end, put
+    for put in (end, end2):
+        start, _, _, _ = flow.spans(fonts.box(put.texts[0], STYLE))
+        assert start >= last.end, put
+    # The entries of one anchor stand one under the other.
+    for first, second in ((note, note2), (end, end2)):
+        assert first.texts[0].y < second.texts[0].y
     assert [type(s) for s in link.shapes] == [Line]
     assert overlaps(found) == []
     bare = place(held, (), flow)

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -382,6 +383,129 @@ def test_a_module_of_the_grid_gets_each_symbol_from_the_grid_helper(path: Path) 
         for alias in node.names
     }
     assert not (called | taken) & DRAWN, f"{module_name(path)} calls ferrule.symbols directly"
+
+
+# The modules that may ask which way the lines of a page run (#240). The rules for the texts
+# of a symbol are still in `ferrule.symbols`.
+FLOW_HOMES = {"flow", "labels", "symbols"}
+
+# The functions of other modules that ask, by module. `_upright()` turns the flow into the flag
+# that `ferrule.symbols` takes. The branch that moves the rules of the symbols to
+# `ferrule.labels` removes the flag, and this list is then empty.
+FLOW_QUESTIONS = {"grid.symbol": {"_upright"}}
+
+
+def asks_the_flow(tree: ast.Module) -> set[str]:
+    """Return the name of each function of *tree* that asks which way the lines of a page run.
+
+    A function asks in one of two ways. It uses `LEVEL` or `UPRIGHT` for
+    anything but the default of a parameter or of a field. Or it compares
+    or branches on a flow, or on its `angle`, `side_by_side` or `stacked`,
+    and a local name for one of those counts too. Code outside a function
+    is "<module>".
+    """
+    defaults: set[ast.AST | None] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arguments):
+            defaults |= {*node.defaults, *node.kw_defaults}
+        elif isinstance(node, ast.AnnAssign):
+            defaults.add(node.value)
+
+    def is_flow(node: ast.AST, names: set[str]) -> bool:
+        if isinstance(node, ast.Attribute) and node.attr in ("angle", "side_by_side", "stacked"):
+            return is_flow(node.value, names)
+        if isinstance(node, ast.Attribute):
+            return node.attr == "flow"
+        return isinstance(node, ast.Name) and node.id in names
+
+    def asks(scope: ast.AST) -> bool:
+        names = {"flow"}
+        for node in ast.walk(scope):
+            if isinstance(node, ast.Assign) and is_flow(node.value, names):
+                names |= {target.id for target in node.targets if isinstance(target, ast.Name)}
+            elif isinstance(node, ast.NamedExpr) and is_flow(node.value, names):
+                names.add(node.target.id)
+        for node in ast.walk(scope):
+            asked: list[ast.expr] = []
+            match node:
+                case ast.Name(id="LEVEL" | "UPRIGHT") | ast.Attribute(attr="LEVEL" | "UPRIGHT"):
+                    if node not in defaults:
+                        return True
+                case ast.Compare():
+                    asked = [node.left, *node.comparators]
+                case ast.If() | ast.IfExp() | ast.While():
+                    asked = [node.test]
+                case ast.BoolOp():
+                    asked = node.values
+                case ast.UnaryOp(op=ast.Not()):
+                    asked = [node.operand]
+                case ast.Match():
+                    asked = [node.subject]
+                case _:
+                    pass
+            if any(is_flow(each, names) for each in asked):
+                return True
+        return False
+
+    def scopes(body: list[ast.stmt]) -> Iterator[tuple[str, ast.stmt]]:
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                yield from scopes(node.body)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                yield node.name, node
+            else:
+                yield "<module>", node
+
+    return {name for name, scope in scopes(tree.body) if asks(scope)}
+
+
+@pytest.mark.parametrize("path", FILES, ids=module_name)
+def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> None:
+    name = module_name(path)
+    if name in FLOW_HOMES:
+        return
+    found = asks_the_flow(ast.parse(path.read_text(encoding="utf-8")))
+    assert found == FLOW_QUESTIONS.get(name, set()), (
+        f"{name} asks which way the lines run. Count along the lines and across them, and let "
+        f"the flow return x and y. A rule about text goes in ferrule.labels"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return flow == LEVEL",
+        "return 1 if put.flow is not UPRIGHT else 2",
+        "return {LEVEL: 1, UPRIGHT: 2}[flow]",
+        "return flow == flows.UPRIGHT",
+        "return self.flow.angle == 0",
+        "if flow.angle:\n        return 1",
+        "return not placed.flow.angle",
+        "return flow.side_by_side == 'tracks'",
+        "beside = self.flow.side_by_side\n    return 1 if beside == 'columns' else 2",
+        "match flow.stacked:\n        case 'columns':\n            return 1",
+    ],
+)
+def test_a_question_about_the_flow_is_found(body: str) -> None:
+    assert asks_the_flow(ast.parse(f"def f(flow):\n    {body}")) == {"f"}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return flow.xy(1, 2)",
+        "return flow.along(w, h) > flow.along(a, b)",
+        "return flow.angle + 180",
+        "return found.bands(flow.side_by_side)",
+        "return kind == 'columns'",
+    ],
+)
+def test_a_use_of_the_flow_is_no_question(body: str) -> None:
+    assert asks_the_flow(ast.parse(f"def f(flow: Flow = LEVEL):\n    {body}")) == set()
+
+
+def test_a_question_outside_a_function_is_found() -> None:
+    assert asks_the_flow(ast.parse("TABLE = {LEVEL: 1}")) == {"<module>"}
 
 
 FORMS = {

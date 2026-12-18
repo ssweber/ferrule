@@ -436,7 +436,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - A crossing is the only cell with two nets, so a join of four lines is two tees (#192).
   - The grid draws a line only where the build joins both ends.
 - One module, `ferrule.flow`, knows which way the lines of a page run: to the right, or down. The layout counts places along the lines and across them, and a `Flow` turns them into x and y. No other code of the layout asks which page it draws (#240). [engine]
-  - One table, `ferrule.labels.LABELS`, says where a label stands beside its line on each page. The rules for the texts of a symbol are still in `ferrule.symbols`.
+  - One table, `ferrule.labels.LABELS`, says where a label stands beside its line on each page. The rules for the texts of a symbol are still in `ferrule.symbols`, which takes a flag.
   - A reference by line has no upright form. An upright style that cites lines is to be reported once the way of the page is a setting of the style.
 - Every row of a sheet shares its columns. An upright line runs only in a lane, and a symbol stands only in a symbol column (#187). [engine]
 - A row that a block outside it starts from ends at arrows. A row of one line keeps its arrow on its line when nothing else ends there. A row of several lines, or a row with a body, gets a track of its own under it for each arrow (#188). [engine]

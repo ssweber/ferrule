@@ -1,11 +1,11 @@
 """Give each column, each track and each layer entry of a grid a place on the page.
 
 `place(grid, entries, flow)` returns a `Placed`. It changes no cell. The
-sizes and the places of the bands count along the lines of the rows and
-across them. A column is a band along the lines, and a track is a band
-across them. The `Flow` of the page says which way the lines run
-(`ferrule.flow`). It turns a place along and across into x and y. The code
-here asks the flow for x and y, and it never asks which way the page runs.
+code measures the bands along the lines and across them. A column is a
+band along the lines, and a track is a band across them. The `Flow` of the
+page says which way the lines run (`ferrule.flow`). It turns a place along
+and across into x and y. The code here asks the flow for x and y, and it
+never asks which way the page runs.
 
 A text reads from left to right on every page. So two things about texts
 depend on the flow, and the code here looks both of them up:
@@ -105,7 +105,7 @@ from itertools import combinations
 from typing import assert_never
 
 from ferrule import fonts, symbols
-from ferrule.flow import LEVEL, Bands, Flow
+from ferrule.flow import LEVEL, BandKind, Flow
 from ferrule.frame import Frame
 from ferrule.grid.cells import (
     NAME_KINDS,
@@ -199,6 +199,10 @@ class Placed:
     def xy(self, along: float, across: float) -> tuple[float, float]:
         """Return the place on the page of a place counted along the rows and across them."""
         return self.flow.xy(along, across)
+
+    def bands(self, kind: BandKind) -> tuple[Band, ...]:
+        """Return the columns or the tracks."""
+        return self.columns if kind == "columns" else self.tracks
 
     def middle(self, track: int, column: int) -> tuple[float, float]:
         """Return the middle of a cell: where its track's line meets the middle of its column's body."""
@@ -562,9 +566,9 @@ def _tracks_of(glyph: Glyph) -> range:
     return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
 
 
-def _bands_of(glyph: Glyph, bands: Bands) -> range:
+def _bands_of(glyph: Glyph, kind: BandKind) -> range:
     """Return the columns, or the tracks, that *glyph* stands on."""
-    return _columns_of(glyph) if bands == "columns" else _tracks_of(glyph)
+    return _columns_of(glyph) if kind == "columns" else _tracks_of(glyph)
 
 
 def _slot(
@@ -736,7 +740,7 @@ class _Placer:
                 for i in range(glyph.lines)
             )
         sides = frozenset(
-            self.flow.faces[side] for at in cells_of(glyph) for side in self.grid.cells[at].sides
+            self.flow.face(side) for at in cells_of(glyph) for side in self.grid.cells[at].sides
         )
         ends = tuple(self.flow.xy(along, across) for along, across in offsets)
         return name_mark(glyph, sides, ends, st)
@@ -789,9 +793,9 @@ class _Placer:
         full = sum(self.above[t] + self.below[t] for t in rows)
         return self.above[rows[0]], full - self.above[rows[0]]
 
-    def _extent(self, index: int, bands: Bands) -> tuple[float, float]:
+    def _extent(self, index: int, kind: BandKind) -> tuple[float, float]:
         """Return how far glyph *index* may print before its first pin and after it, in its columns or its tracks."""
-        return self._reach(index) if bands == "columns" else self._span(index)
+        return self._reach(index) if kind == "columns" else self._span(index)
 
     def _run(self, index: int, line: int) -> float:
         """Return the length of the straight run of line into line *line* of glyph *index*.
@@ -996,9 +1000,13 @@ class _Placer:
                 boxes += found.boxes
         return [self.flow.spans(box) for box in boxes]
 
-    def _fit(self, bands: Bands, laid: dict[int, list[_Laid]]) -> None:
-        """Grow the columns, or the tracks, until everything that stands in them fits."""
-        if bands == "columns":
+    def _fit(self, kind: BandKind, laid: dict[int, list[_Laid]]) -> None:
+        """Grow the columns, or the tracks, until everything that stands in them fits.
+
+        The columns then also get a longer last run, so that the rows end
+        halfway along the page or further (`_stretch()`).
+        """
+        if kind == "columns":
             self._fit_columns(laid)
             self._fit_numbers(laid)
             self._stretch()
@@ -1150,11 +1158,10 @@ class _Placer:
                 found.setdefault(rows[last], []).append((glyph.column, a0, a1, 0.0, down))
         return found
 
-    def _starts(self, sizes: list[float], bands: Bands) -> list[float]:
+    def _starts(self, sizes: list[float], kind: BandKind) -> list[float]:
         """Return where each column, or each track, of *sizes* starts, from the corner of `Frame.rows`."""
-        rows = Frame(self.st).rows
-        first = self.flow.along if bands == "columns" else self.flow.across
-        at = first(rows.x, rows.y)
+        along, _, across, _ = self.flow.spans(Frame(self.st).rows)
+        at = along if kind == "columns" else across
         found = []
         for size in sizes:
             found.append(at)
@@ -1413,7 +1420,7 @@ class _Placer:
         if not wrapped:
             return {}
         beside = self.flow.side_by_side
-        bands = found.columns if beside == "columns" else found.tracks
+        bands = found.bands(beside)
 
         def own(index: int) -> tuple[float, float]:
             """Return where the bands of glyph *index* start and end, along a line of text."""

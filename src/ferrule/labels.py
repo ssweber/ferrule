@@ -1,8 +1,8 @@
 """Say where a label stands beside its line, on a level page and on an upright one.
 
-A text reads from left to right on both pages. So the labels of an upright
-page are no turned copy of the labels of a level one, and each `Flow` has
-rules of its own. `LABELS` is the one table of them. The placement looks up
+A text reads from left to right on both pages. So you can't turn a level
+page's labels to get an upright page's labels, and each `Flow` has rules of
+its own. `LABELS` is the one table of them. The placement looks up
 the rules of its page once, and it asks no other question about labels.
 
 The rules for the texts of a symbol, such as its tag and its pin names, are
