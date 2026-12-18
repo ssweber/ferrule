@@ -73,6 +73,8 @@ __all__ = [
     "C0_04AD_1",
     "C0_04THM",
     "C0_10DD2E_D",
+    "C0_16ND3",
+    "C0_16TD2",
     "ECX1030",
     "ECX1040",
     "GCX3221_24",
@@ -256,6 +258,107 @@ class C0_04THM(PlcModule):
                 for n in range(1, 5)
             },
         }
+
+
+def _click20(pins: tuple[str, ...]) -> Attach:
+    """Return the plug face of a CLICK 20-position I/O connector that holds *pins* in order.
+
+    A ZIPLink cable such as `ZL_C0_CBL20` takes the face. Position n holds
+    the nth pin.
+    """
+    return Attach(*pins, kind="click-20", plug=True, numbers=[str(n) for n in range(1, 21)])
+
+
+# The catalog text is quoted from the heading of the spec sheet, page tCLP-142, read on
+# 2026-12-17: https://cdn.automationdirect.com/static/specs/c016nd3.pdf
+class C0_16ND3(PlcModule):
+    """A CLICK 16-point sink/source DC input module (DI1). It names its CPU with `cpu=`.
+
+    The terminals print the inputs as 1 to 16, so rows name the input on
+    terminal 1 as `DI1.x[1]`. Nobody has read the faces of the module from
+    its spec sheet yet, so the figure draws every terminal down one face.
+    """
+
+    part = "C0-16ND3"
+    maker = "AutomationDirect"
+    catalog = "16-Point Sink/Source DC Input Module"
+    # Order from the wiring diagram on page tCLP-142, top to bottom: four groups of four
+    # inputs, each after its common.
+    terminals = (
+        "C1", "1", "2", "3", "4", "C2", "5", "6", "7", "8",
+        "C3", "9", "10", "11", "12", "C4", "13", "14", "15", "16",
+    )  # fmt: skip
+
+    x = Each()
+
+    def define(self) -> dict[str, Decl]:
+        # The inputs state no address=, because the module's slot decides its X addresses.
+        parts = super().define() | {
+            # The Input Specifications table on page tCLP-142 gives a bus power of 40 mA with
+            # all inputs on. The power budget table of "CLICK PLCs", page tCLP-20 of the same
+            # PDF, gives 40 mA from the bus and 0 mA from the external 24 VDC.
+            "logic": Bus("cpu", "logic", draw=Amps(0.04)),
+            **{f"x[{n}]": Input(str(n), symbol="plc_input") for n in range(1, 17)},
+        }
+        # The same table lists 4 isolated commons with 4 points each, and the wiring diagram
+        # puts 1-4 on C1, 5-8 on C2, 9-12 on C3 and 13-16 on C4.
+        for c in range(1, 5):
+            group = (f"x[{n}]" for n in range(4 * c - 3, 4 * c + 1))
+            parts[f"inputs{c}"] = Group(*group, common=f"C{c}")
+        # The connector takes a ZIPLink cable. Page tCLP-142 names ZL-C0-CBL20 and ZL-RTB20,
+        # and the cable's label sheet prints these terminals for the C0-16ND3 (see ZL_RTB20).
+        parts["io"] = _click20(type(self).terminals)
+        return parts
+
+
+# The catalog text is quoted from the heading of the spec sheet, page tCLP-149, read on
+# 2026-12-17: https://cdn.automationdirect.com/static/specs/c016td2.pdf
+class C0_16TD2(PlcModule):
+    """A CLICK 16-point sourcing DC output module (DO1). It names its CPU with `cpu=`.
+
+    The terminals print the outputs as 1 to 16, so rows name the output on
+    terminal 1 as `DO1.y[1]`. Nobody has read the faces of the module from
+    its spec sheet yet, so the figure draws every terminal down one face.
+    """
+
+    part = "C0-16TD2"
+    maker = "AutomationDirect"
+    catalog = "16-Point Sourcing DC Output Module"
+    # Order from the wiring diagram on page tCLP-149, top to bottom.
+    terminals = (
+        "V1", "1", "2", "3", "4", "C1", "5", "6", "7", "8",
+        "V2", "9", "10", "11", "12", "C2", "13", "14", "15", "16",
+    )  # fmt: skip
+
+    y = Each()
+
+    def define(self) -> dict[str, Decl]:
+        # The outputs state no address=, because the module's slot decides its Y addresses.
+        parts = super().define() | {
+            # The Output Specifications table on page tCLP-149 gives a bus power of 80 mA with
+            # all outputs on. The power budget table of "CLICK PLCs", page tCLP-20 of the same
+            # PDF, gives 80 mA from the bus and 0 mA from the external 24 VDC.
+            "logic": Bus("cpu", "logic", draw=Amps(0.08)),
+        }
+        # The wiring diagram puts the + of a 12-24 VDC supply on V1 and its - on C1, with the
+        # loads of 1-8 on that -. V2 and C2 do the same for 9-16. The same table lists
+        # 2 isolated commons with 8 points each, and rates each output at 0.1 A and each common
+        # at 0.8 A.
+        for c in (1, 2):
+            v, numbers = f"V{c}", range(8 * c - 7, 8 * c + 1)
+            for n in numbers:
+                parts[f"y[{n}]"] = Through(v, str(n), symbol="plc_output")
+            parts[f"outputs{c}"] = Group(
+                *(f"y[{n}]" for n in numbers),
+                common=v,
+                per_point=Amps(0.1),
+                per_common=Amps(0.8),
+            )
+            parts[f"outputs_v{c}"] = Reference(v, f"C{c}")
+        # The connector takes a ZIPLink cable. Page tCLP-149 names ZL-C0-CBL20 and ZL-RTB20,
+        # and the cable's label sheet prints these terminals for the C0-16TD2 (see ZL_RTB20).
+        parts["io"] = _click20(type(self).terminals)
+        return parts
 
 
 # The catalog text is quoted from the first sentence of the Description cell of the RB105-DE

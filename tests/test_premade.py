@@ -462,6 +462,78 @@ def test_a_spare_module_terminal_is_a_spare_cpu_pin(tmp_path: Path, marking: str
     assert ("ZL1", "Main", "X3", "", "spare", "") in terminal_list(built)
 
 
+# ── ZIPLinks for the 16-point CLICK cards ─────────────────────────────
+
+CARD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+MAIN = Location("Main")
+P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
+with MAIN:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused("C1..C2", "X1..X8", "Y1..Y6", "V1", "V2")
+    PLC1.unused("C0", "ETH", "24vdc", "0V")
+    D1 = {card}("D1", cpu=PLC1).unused({spares})
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])
+    {field}
+with Sheet("S", show=[PLC1]):
+    with power(P, ret=N):
+        {row}
+    D1.pin("C1", N)
+"""
+
+# The marks for each card on the ZL-C0-CBL20 label sheet, page 1, terminals 1-20: the upper
+# row, then the lower row.
+# https://cdn.automationdirect.com/static/manuals/ziplinks/labelsheets/ZL-C0-CBL20.pdf
+# The C0-16TD2's spares name the outputs by their pins, because the part y[2] holds V1 too.
+CARDS = {
+    "C0_16ND3": (
+        "C2 5 6 7 8 C4 13 14 15 16 C1 1 2 3 4 C3 9 10 11 12",
+        '"x[2..16]", "C2..C4"',
+        'LS1 = LimitSwitch("LS1")',
+        "with wire(LS1): sense(D1.x[1])",
+        ("LS1:14", "ZL1:1"),
+    ),
+    "C0_16TD2": (
+        "C1 5 6 7 8 C2 13 14 15 16 V1 1 2 3 4 V2 9 10 11 12",
+        ", ".join(f'"{n}"' for n in range(2, 17)) + ', "V2", "C2"',
+        'H1 = Horn("H1")',
+        "with wire(D1.y[1]): load(H1)",
+        ("ZL1:1", "H1:A1"),
+    ),
+}
+
+
+def card_text(card: str) -> str:
+    """Return the drawing CARD for *card*, with its spares, its field device and its row."""
+    _, spares, field, row, _ = CARDS[card]
+    return CARD.format(card=card, spares=spares, field=field, row=row)
+
+
+@pytest.mark.parametrize("card", list(CARDS))
+def test_a_16_point_card_lands_its_row_on_the_module_terminal_under_its_pin(
+    tmp_path: Path, card: str
+) -> None:
+    marks, *_, landed = CARDS[card]
+    _, built = build_all(tmp_path, card_text(card))
+    assert built.findings == []
+    assert landed in ends(built)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == marks.split()
+
+
+@pytest.mark.parametrize("card", list(CARDS))
+def test_a_16_point_card_has_its_bom_line_and_the_ziplink_lines(tmp_path: Path, card: str) -> None:
+    _, built = build_all(tmp_path, card_text(card))
+    lines = bom(built)
+    part = card.replace("_", "-")
+    assert [line[:2] for line in lines if line[5] in ("D1", "ZL1")] == [
+        (part, "PlcModule"),
+        ("ZL-RTB20", "Strip"),
+        ("ZL-C0-CBL20", "BreakoutCable"),
+    ]
+
+
 NUMBERED = """\
 from ferrule import *
 from ferrule.hardware.automationdirect import *
