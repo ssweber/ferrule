@@ -51,13 +51,14 @@ A sheet asks its pages for each of these:
   The composer draws a wire
   into a shared pin of a block device once on the sheet. The other
   lines into that pin have no W port.
-- A cell for each core of the pre-made cables of a pin that the sheet
-  names, when a wire of the sheet lands past them on a terminal, such as
-  a ZIPLink module's (`drawn_cords`, `_cores_undrawn`). A cordset draws
-  no core. The line through a core is a tie, so no wire asks for it.
+- A cell for each core of the ZIPLink cable of a card's pin that a row of
+  the sheet names (`drawn_cords`, `row_pins`, `_cores_undrawn`). A
+  cordset draws no core. The line through a core is a tie, so no wire
+  asks for it.
 - A cell for each free pin of such a cable, and for the module terminal
   and the card's pin that it is tied to, on the sheet that draws free
-  pins, when the pages draw a core of the cable (`free_pins`).
+  pins (`free_pins`). A free pin with a wire at its terminal needs a name
+  of its point too.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it, and so

@@ -1293,18 +1293,6 @@ class OddReturn:
     after: BuiltItem
 
 
-def sheet_ends(built: BuiltProject, sheet: int) -> frozenset[NodeId]:
-    """Return each end of a wire of *built* that sheet number *sheet* draws (`BuiltWire.sheets`).
-
-    A wire through pre-made cables ends where it lands past them, so a
-    pin whose landing is in this set has a wire on the sheet that runs
-    through its cables (decisions #235).
-    """
-    return frozenset(
-        end for wire in built.wires if sheet in wire.sheets for end in (wire.start, wire.end)
-    )
-
-
 def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     """Return the pre-made cables that a page draws as cores, by the pin of the device, such as PLC1:X1.
 
@@ -1324,33 +1312,38 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     }
 
 
-def row_pins(built: BuiltProject, sheet: BuiltSheet) -> frozenset[NodeId]:
-    """Return each pin that a row of *sheet* draws: the pins where a line enters or leaves a part that it names.
+def row_lines(built: BuiltProject, sheet: BuiltSheet) -> list[tuple[BuiltPinAt, ...]]:
+    """Return the pins of each line of each part that a row of *sheet* draws, as `BuiltRef.pins` holds them.
 
     The parts are the ones in the headers, in the loads, senses and feeds,
-    and in the odd return of a load. The pin where a block starts counts
-    too, when the line runs through the part that the block names.
+    and in the odd return of a load. A block that starts from a part gives
+    the pin that its line leaves, when the line runs through the part.
     """
     switched = odd_returns(built)
-    found: set[NodeId] = set()
+    found: list[tuple[BuiltPinAt, ...]] = []
 
     def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
         if isinstance(item, BuiltPower):
             for ref in (ref for source in item.sources for ref in part_refs(source)):
-                found.update(line[-1].pin for line in ref.pins if len(line) > 1)
+                found.extend(line[-1:] for line in ref.pins if len(line) > 1)
         else:
             heads = (item.item,) if isinstance(item, BuiltEnd) else item.items
             refs = [ref for head in heads for ref in part_refs(head)]
             if isinstance(item, BuiltEnd) and item.kind == "load":
                 ends = {line[-1].pin for ref in refs for line in ref.pins if len(line) > 1}
                 refs += [ref for pin in ends if (ret := switched.get(pin)) for ref in ret.contacts]
-            found.update(at.pin for ref in refs for line in ref.pins for at in line[:1] + line[-1:])
+            found.extend(line for ref in refs for line in ref.pins if line)
         for each in () if isinstance(item, BuiltEnd) else item.body:
             walk(each)
 
     for block in sheet.blocks:
         walk(block)
-    return frozenset(found)
+    return found
+
+
+def row_pins(built: BuiltProject, sheet: BuiltSheet) -> frozenset[NodeId]:
+    """Return each pin that a row of *sheet* draws: the pins where a line enters or leaves a part that it names."""
+    return frozenset(at.pin for line in row_lines(built, sheet) for at in (line[0], line[-1]))
 
 
 @dataclass(frozen=True)

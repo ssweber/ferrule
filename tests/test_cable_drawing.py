@@ -539,6 +539,11 @@ WIRED = {
     "a row from a terminal of the module only": (
         S + INPUT + "        with wire(ZL1.Y1): load(R1)\n" + '    PLC1.pin("V1", P)\n'
     ),
+    "rows that name the module's terminal and then the card": (
+        S
+        + "        with wire(LS1, ZL1.X2): sense(PLC1.x[2])\n"
+        + "        with wire(PLC1.y[1], ZL1.Y1): load(R1)\n"
+    ),
     "a sheet with a terminal only, then a sheet with cores": (
         S
         + "        with wire(ZL1.V1): load(R1)\n"
@@ -772,4 +777,3 @@ def test_a_lead_or_a_note_that_does_not_print_is_reported(tmp_path: Path) -> Non
         broken = replace(page, placed=replace(page.placed, entries=entries))
         faults = page_checks.lead_faults(built, replace(found, pages=(broken, *rest)))
         assert any(text in fault for fault in faults), (text, faults)
-

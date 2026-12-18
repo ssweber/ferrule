@@ -55,7 +55,17 @@ from __future__ import annotations
 from typing import Literal, TypeAlias
 
 from ferrule.built import BuiltProject
-from ferrule.grid.cells import NAME_KINDS, SIDES, Cell, Glyph, Grid, Side, cells_of, groups, lead_sides
+from ferrule.grid.cells import (
+    NAME_KINDS,
+    SIDES,
+    Cell,
+    Glyph,
+    Grid,
+    Side,
+    cells_of,
+    groups,
+    lead_sides,
+)
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, Entry
 from ferrule.grid.owners import Owners, owners
 from ferrule.grid.place import Placed

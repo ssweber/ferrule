@@ -93,7 +93,17 @@ from typing import assert_never
 
 from ferrule import fonts, symbols
 from ferrule.frame import Frame
-from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of, fixed_tracks, lead_sides
+from ferrule.grid.cells import (
+    NAME_KINDS,
+    SIDES,
+    Glyph,
+    Grid,
+    Problem,
+    Side,
+    cells_of,
+    fixed_tracks,
+    lead_sides,
+)
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
 from ferrule.grid.symbol import name_mark, spread, symbol
 from ferrule.scene import Anchor as TextAnchor

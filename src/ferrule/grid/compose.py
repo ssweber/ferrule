@@ -110,7 +110,7 @@ from ferrule.built import (
     drawn_cords,
     free_pins,
     odd_returns,
-    sheet_ends,
+    row_lines,
 )
 from ferrule.grid.cells import (
     CAPSULES,
@@ -373,9 +373,11 @@ class _Composer:
         # The pre-made cables that the page draws as cores, between each pin and the terminal
         # where a wire to it lands, as of a ZIPLink (decisions #235).
         self.cords = drawn_cords(built)
-        # Each end of a wire of this sheet. A line to a pin whose wire lands at none of them
-        # carries no wire, so it draws no pre-made cable (decisions #235).
-        self.landed = sheet_ends(built, self.sheet.number)
+        # Each pin that a line of this sheet draws a wire into. Only that line has the pin's
+        # cores, and not another line into the pin (`_pieces_in`, decisions #235).
+        self.entered = {
+            line[0].pin for line in row_lines(built, self.sheet) if line[0].wire is not None
+        }
         # How many symbol columns each device keeps in front of each of its parts in a header,
         # the most that the pieces in front of a pin of it take. So its parts on rows that
         # follow each other stand in one column, and join one span (decisions #190, #235).
@@ -607,7 +609,7 @@ class _Composer:
         cores too, because no tag has room over them.
         The first sheet whose wires reach a core of the cable draws its
         spares, on tracks of their own (`_spared`). A ZIPLink cable has no
-        spares: the first sheet whose wires land past it draws each of its
+        spares: the first sheet whose rows draw a pin of it draws each of its
         free pins joined (`_connected`, decisions #235). A shielded cable's
         capsule is dashed. The capsule prints the cable's description, or
         its part when the cable has none.
@@ -814,7 +816,13 @@ class _Composer:
         cards: list[int] = []
         card = next((p.card.tag for p in positions if p.card is not None), None)
         # The wires that a line of the sheet carries already.
-        carried = {w for cell in cells.values() for link in (cell.east, cell.south) if link for w in link.wires}
+        carried = {
+            w
+            for cell in cells.values()
+            for link in (cell.east, cell.south)
+            if link
+            for w in link.wires
+        }
         runs = dict(found.runs)
         way = 1 if left else -1
         terminal_at, card_at = column + way * self.group, column - way * self.group
@@ -1720,12 +1728,13 @@ class _Composer:
         draws the wire into the pin has them (`_brings`), so a pin that
         several lines reach, such as the shared V1 of a PLC's outputs, has
         its cables once.
-        Where no wire of the sheet lands past the cables, the first line
-        into the pin has them, because the pin is in the cable whether it
-        is wired or not.
+        Where no line of the sheet draws a wire into the pin, the first
+        line into it has them, because the pin is in the cable whether it
+        is wired or not. A row that names the terminal and then the pin is
+        such a line, because its wire ends at the terminal.
         """
         cords = self.cords.get(line[0].pin) if line else None
-        if cords is None or (line[0].wire is None and cords.lands in self.landed):
+        if cords is None or (line[0].wire is None and line[0].pin in self.entered):
             return []
         key = (line[0].pin, line[0].wire)
         if self.brought.setdefault(key, track) != track:

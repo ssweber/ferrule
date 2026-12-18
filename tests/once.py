@@ -692,9 +692,7 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
     out: list[str] = []
     for d in built.devices:
-        corded = {
-            name: cords for name, cords in d.cords.items() if PinId(d.tag, name) not in cored
-        }
+        corded = {name: cords for name, cords in d.cords.items() if PinId(d.tag, name) not in cored}
         if not corded:
             continue
         under = [cord for cords in corded.values() for cord in cords.cords]
