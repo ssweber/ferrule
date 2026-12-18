@@ -11,8 +11,8 @@ import ferrule
 from ferrule.bars import Bar, bars
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
-from ferrule.declare import TerminalPart, Terminals
 from ferrule.hardware.automationdirect import KN_T12
+from ferrule.strips import TerminalPart, Terminals
 
 # A part of one wire on each terminal, as a drawing's own module would state it.
 ONE_WIRE = (

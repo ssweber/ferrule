@@ -39,8 +39,8 @@ from ferrule.ids import BankId, NodeId, PinId, StripId, TerminalId
 from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
-    from ferrule.declare import BankRec, Strip
     from ferrule.resolve import Model, ModelWire
+    from ferrule.strips import BankRec, Strip
 
 
 @dataclass(frozen=True)

@@ -11,10 +11,11 @@ from pathlib import Path
 
 from ferrule.carets import place, reader
 from ferrule.context import _active
-from ferrule.declare import Cable, Location, Rail, Strip
+from ferrule.declare import Cable, Location, Rail
 from ferrule.device import Device
 from ferrule.grammar import finish
 from ferrule.project import RecordedProject
+from ferrule.strips import Strip
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 

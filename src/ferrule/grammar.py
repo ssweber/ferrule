@@ -21,7 +21,7 @@ from dataclasses import replace
 from typing import Any, Literal, Self
 
 from ferrule.context import _active, current, user_frame, where
-from ferrule.declare import Cable, Rail, Strip, TerminalRef, strip_method
+from ferrule.declare import Cable, Rail
 from ferrule.device import (
     ROLES,
     Device,
@@ -39,6 +39,7 @@ from ferrule.device import (
     to_element,
 )
 from ferrule.findings import STAND_IN, RecordError, Where, site
+from ferrule.markings import TerminalRef
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through
 from ferrule.project import (
@@ -60,6 +61,7 @@ from ferrule.project import (
     py_name,
 )
 from ferrule.quantities import shown
+from ferrule.strips import Strip, strip_method
 
 _Item = Element | Lines | Rail | Point
 

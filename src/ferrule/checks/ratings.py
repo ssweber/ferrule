@@ -10,11 +10,12 @@ from typing import Literal
 
 from ferrule.checks._common import amps_text, joined
 from ferrule.data import with_tolerances
-from ferrule.declare import Cable, Strip
+from ferrule.declare import Cable
 from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.project import DeviceRec, name_order
 from ferrule.quantities import HP, VA, Amps, Quantity, TableTolerance, Value, Watts
 from ferrule.resolve import Model
+from ferrule.strips import Strip
 from ferrule.volts import Across, current, voltages
 
 

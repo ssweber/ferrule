@@ -1,0 +1,347 @@
+"""The names of terminals and cores, which a strip and a cable read in the same way.
+
+A row writes such a name after a dot or in brackets.
+"""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from keyword import iskeyword
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    NoReturn,
+    Self,
+    TypeGuard,
+    overload,
+)
+
+from ferrule.carets import line_of
+from ferrule.context import where
+from ferrule.device import (
+    Ref,
+    class_key,
+    spoiled,
+    stands_in,
+)
+from ferrule.findings import UnknownName, Where
+from ferrule.ids import TerminalId
+from ferrule.project import (
+    DeviceRec,
+    RecordedProject,
+    lines_text,
+    misused_point,
+    part_name,
+    py_name,
+)
+
+if TYPE_CHECKING:
+    from ferrule.declare import Cable
+    from ferrule.strips import Strip
+
+
+@dataclass(frozen=True)
+class PartLine:
+    """The part number that a part class of a strip or a cable states, and where (decisions #210).
+
+    `part_class` is the key of the class that states it (`device.class_key`).
+    `part_at` is the `part = "..."` line, or None when it can't be found.
+    The check `part-twice` reads it.
+    """
+
+    part: str
+    part_class: str
+    part_at: Where | None
+
+
+def _note_part(cls: type[Strip | Cable]) -> None:
+    """Set `_part_line` of *cls* when its body states `part`. A subclass that keeps it inherits it.
+
+    The class's module is loaded while its body runs, so its file can be read here.
+    """
+    if "part" in vars(cls):
+        part = vars(cls)["part"]
+        cls._part_line = (
+            None if part is None else PartLine(part, class_key(cls), line_of(cls, "part"))
+        )
+
+
+class TerminalRef(Ref):
+    """One terminal or bank, as a row names it: `TB4[9]`, `TB4.GND` or `TB2.P`."""
+
+    __slots__ = ()
+    kind: ClassVar[str] = "terminal"
+
+    def __call__(self, *labels: object) -> Ref:
+        misused_point(self.text, self.kind, labels)
+        return self
+
+    def __invert__(self) -> Ref:
+        misused_point(self.text, self.kind, None)
+        return self
+
+
+class BankTerminalRef(TerminalRef):
+    """One terminal of a bank, as a row names it: `X1["1.1"]`, `X4[3]` or `TB2.N1`.
+
+    `part` is the bank. `key` is how the row names the terminal, and `mark`
+    is its marking. The wire lands on that terminal. The terminal is on the
+    bank's point.
+    """
+
+    __slots__ = ("key", "mark")
+
+    def __init__(self, strip: Places, bank: str, key: str, mark: str) -> None:
+        super().__init__(strip, bank)
+        self.key = key
+        self.mark = mark
+
+    @property
+    def text(self) -> str:
+        return part_name(self.device._rec.tag, self.key)
+
+    @property
+    def terminal(self) -> TerminalId | None:
+        return TerminalId(self.device._rec.tag, self.mark)
+
+
+NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of a Cable, or a lead of a cordset or a pigtail"
+"""The hint for a `note=` on something that is no conductor (`spare-note`, decisions #236)."""
+
+
+class Places:
+    """The names of terminals or cores, which a strip and a cable read in the same way.
+
+    `_keys` holds the part of each number, marking and bank. A row writes a
+    part such as "[7]" in brackets, and one such as "BN" after a dot.
+    """
+
+    tag: str
+    where: Where
+    _rec: DeviceRec
+    _keys: dict[int | str, str]
+    _ref: ClassVar[type[TerminalRef]] = TerminalRef
+
+    def __getattr__(self, name: str) -> Ref:
+        if name.startswith("_") or ("_rec" not in self.__dict__ and not spoiled(self)):
+            raise AttributeError(name)
+        return self._dotted(name)
+
+    @stands_in
+    def _dotted(self, name: str) -> Ref:
+        ref = self._find(name)
+        if ref is None:
+            self._wrong_name(name)
+        return ref
+
+    @overload
+    def __getitem__(self, number: int | str) -> Ref: ...
+    @overload
+    def __getitem__(self, number: tuple[int, ...]) -> tuple[Ref, ...]: ...
+    @stands_in
+    def __getitem__(self, number: Any) -> Any:
+        if isinstance(number, tuple) and all(type(n) is int for n in number):
+            refs = [self._find(self._key_of(n)) for n in number]
+            if all(ref is not None for ref in refs):
+                return tuple(refs)
+        elif type(number) in (int, str):
+            key = self._key_of(number)
+            ref = self._find(key)
+            if ref is not None and (key.startswith("[") or self._names_place(number)):
+                return ref
+        self._wrong(number)
+
+    def _key_of(self, marking: int | str) -> str:
+        """Return the part of the place marked *marking*, or an empty string when there is none."""
+        return self._keys.get(marking, "")
+
+    def _names_place(self, number: object) -> bool:
+        """Say whether *number* names a place by where it is, apart from its marking."""
+        return False
+
+    def _written(self, key: str) -> str:
+        """Return how a row writes the part *key*, such as `TB[7]` or `TB.BN`."""
+        return part_name(self.tag, key)
+
+    def _find(self, key: str) -> Ref | None:
+        """Return the place that a row names as *key*, such as "[7]" or "BN", or None."""
+        return self._ref(self, key) if key in self._rec.parts else None
+
+    def _found(self) -> dict[str, str]:
+        """Return the part of each name and marking, as text, for the hint after a mistake."""
+        parts = self._rec.parts
+        found = {key: key for key in parts}
+        return found | {str(marking): key for marking, key in self._keys.items() if key in parts}
+
+    def _mark(self, marking: object, wrong: Callable[[str, str], None], twice: str) -> str | None:
+        """Return the part of a place marked *marking*, or None after reporting a mistake in it.
+
+        *twice* is the hint when another place has the marking.
+        """
+        if not _is_marking(marking, wrong):
+            return None
+        return self._add(marking, self._key(marking), wrong, twice)
+
+    def _colon_mark(self, project: RecordedProject, mark: str) -> None:
+        """Add a `name-colon` warning when the marking *mark* of a terminal or a core has a colon."""
+        fixed = mark.replace(":", "")
+        first, _, last = mark.rpartition(":")
+        printed = f"{self.tag}:{mark}"
+        kind = self._ref.kind
+        project.report_colon(
+            mark,
+            self.where,
+            json.dumps(mark, ensure_ascii=False),
+            json.dumps(fixed, ensure_ascii=False),
+            label=f"the lock and the wire list print this {kind} as {printed}",
+            hint=f'mark the {kind} without a colon, such as "{fixed}". {printed} reads like '
+            f"the pin {last} of {self.tag}:{first}",
+        )
+
+    def _key(self, marking: int | str) -> str:
+        """Return how a row names a place marked *marking*: "GND" after a dot, "[7]" in brackets."""
+        name = dot_name(self, marking) if isinstance(marking, str) else None
+        return name or _bracket(marking)
+
+    def _add(
+        self, marking: int | str, key: str, wrong: Callable[[str, str], None], twice: str
+    ) -> str | None:
+        """Return *key*, the part of *marking*, or None after reporting that it is taken."""
+        taken = {part: other for other, part in self._keys.items()}
+        if str(marking) in map(str, self._keys):
+            wrong(f"two {self._ref.kind}s are marked {marking}", twice)
+        elif key in taken:
+            both = f"{taken[key]} and {marking}"
+            wrong(f"{both} would both be {part_name(self.tag, key)}", "change one marking")
+        else:
+            self._keys[marking] = key
+            return key
+        return None
+
+    def _wrong_name(self, name: str) -> NoReturn:
+        """Raise the error for *name*, which a row wrote after a dot."""
+        self._unknown(f".{name}", where())
+
+    def _wrong(self, item: object) -> NoReturn:
+        """Raise the error for *item*, which a row wrote in brackets."""
+        listed: list[object] = [item]
+        if isinstance(item, list | tuple | range | slice):
+            listed = [] if isinstance(item, slice) else list(item)
+        kind = self._ref.kind
+        # A name may be written in the wrong way, such as "18" for 18.
+        found = self._found()
+        keys = list(dict.fromkeys(found[str(i)] for i in listed if str(i) in found))
+        hint = self._use("" if len(listed) == 1 else " for each line, in parentheses")
+        if keys and len(keys) == len(listed):
+            hint = f"write {lines_text([self._written(key) for key in keys])}"
+        if isinstance(item, list | range | slice):
+            label = f"names several {kind}s in one item"
+            raise UnknownName("unknown-part", where(), label, hint)
+        missing = [i for i in listed if str(i) not in found]
+        shown = ", ".join(repr(i) for i in (missing[:1] or listed))
+        self._unknown(f"[{shown}]", where(), hint)
+
+    def _unknown(self, text: str, at: Where, hint: str = "") -> NoReturn:
+        label = f"{self.tag} has no {py_name(self.tag)}{text}"
+        raise UnknownName("unknown-part", at, label, hint or self._use())
+
+    def _use(self, each: str = "") -> str:
+        raise NotImplementedError
+
+    def __call__(self, *labels: object) -> Self:
+        misused_point(py_name(self.tag), self._ref.kind, labels)
+        return self
+
+    def __invert__(self) -> Self:
+        misused_point(py_name(self.tag), self._ref.kind, None)
+        return self
+
+
+def _is_list(value: object) -> TypeGuard[Sequence[int | str]]:
+    """Say whether *value* is a list of markings."""
+    return isinstance(value, Sequence) and not isinstance(value, str) and bool(value)
+
+
+def _is_marking(marking: object, wrong: Callable[[str, str], None]) -> TypeGuard[int | str]:
+    """Say whether *marking* is a number or a string that is not blank, and report it if not."""
+    if type(marking) is int or isinstance(marking, str) and marking.strip():
+        return True
+    hint = "write each marking as a number or a string"
+    if isinstance(marking, float):
+        hint = 'write a marking that has a dot in quotes, such as "1.10"'
+    wrong(f"{marking!r} is not a marking", hint)
+    return False
+
+
+def _bracket(marking: int | str) -> str:
+    """Return how a row names a place marked *marking* in brackets: "[7]" or '["1.1"]'.
+
+    A marking is written as a drawing file writes it, so that a hint can be pasted.
+    """
+    return f"[{json.dumps(marking, ensure_ascii=False)}]"
+
+
+def dot_name(owner: object, marking: str) -> str | None:
+    """Return the name that a row writes after a dot for *marking*, such as BU_WH for BU/WH.
+
+    It is None when Python cannot read that name from *owner*. A row then
+    writes the marking in brackets.
+    """
+    # Python normalizes the names in a file in this way.
+    text = unicodedata.normalize("NFKC", marking)
+    name = "".join(c if f"_{c}".isidentifier() else "_" for c in text)
+    if name.startswith("_") or not name.isidentifier() or iskeyword(name) or _reads(owner, name):
+        return None
+    return name
+
+
+def _reads(owner: object, name: str) -> bool:
+    """Say whether a dot after *owner* reads *name* already, as `hasattr()` would.
+
+    A dot that names nothing returns a stand-in with a finding
+    (`device.stands_in`), so `hasattr()` can't tell.
+    """
+    if hasattr(type(owner), name) or name in vars(owner):
+        return True
+    if not isinstance(owner, Places) or "_rec" not in vars(owner):
+        return False
+    try:
+        return owner._find(name) is not None
+    except AttributeError:
+        return False
+
+
+def _token(marking: object) -> str:
+    """Return how a drawing file writes *marking*: 6, or "6.3" with its quotes."""
+    if isinstance(marking, int | str) and not isinstance(marking, bool):
+        return json.dumps(marking, ensure_ascii=False)
+    return repr(marking)
+
+
+def _runs(markings: Sequence[int | str]) -> str:
+    """Return *markings* as a hint lists them, with "1 to 4" for three or more numbers in a row."""
+    out: list[str] = []
+    run: list[int] = []
+
+    def close() -> None:
+        if len(run) > 2:
+            out.append(f"{run[0]} to {run[-1]}")
+        else:
+            out.extend(map(str, run))
+        run.clear()
+
+    for marking in markings:
+        if type(marking) is int and run and marking == run[-1] + 1:
+            run.append(marking)
+            continue
+        close()
+        if type(marking) is int:
+            run.append(marking)
+        else:
+            out.append(_token(marking))
+    close()
+    return ", ".join(out)

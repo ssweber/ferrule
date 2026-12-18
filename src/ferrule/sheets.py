@@ -40,7 +40,7 @@ from ferrule.built import (
     BuiltTerminalPart,
     place_order,
 )
-from ferrule.declare import Location, Rail, Seat, TerminalPart
+from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
 from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
@@ -55,12 +55,14 @@ from ferrule.project import (
     Switched,
     WireBlock,
 )
+from ferrule.strips import Seat, TerminalPart
 
 if TYPE_CHECKING:
     from ferrule.connect import Connection, Place
-    from ferrule.declare import Cable, Strip
+    from ferrule.declare import Cable
     from ferrule.project import DeviceRec, SheetBlock
     from ferrule.resolve import Model, ModelWire
+    from ferrule.strips import Strip
 
 
 def sheet_numbers(

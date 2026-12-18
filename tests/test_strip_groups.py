@@ -11,10 +11,11 @@ from test_build import caret_text
 import ferrule
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
-from ferrule.declare import Bank, Strip, TerminalRef, Terminals
 from ferrule.device import Ref
 from ferrule.findings import Finding
 from ferrule.hardware.automationdirect import KN_T12, KN_TL14
+from ferrule.markings import TerminalRef
+from ferrule.strips import Bank, Strip, Terminals
 from ferrule.terminallist import terminal_list
 
 SENSORS = """\

@@ -5,13 +5,13 @@ from __future__ import annotations
 from ferrule.bars import bars
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
-from ferrule.declare import Spare, TerminalPart
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.ids import TerminalId
 from ferrule.parts import Through
 from ferrule.project import Element, part_name
 from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
+from ferrule.strips import Spare, TerminalPart
 from ferrule.terminals import Full
 
 
