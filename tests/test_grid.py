@@ -267,6 +267,17 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         if p.pin is not None
     ]
     asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin is not None]
+    # After a pin with pre-made cables, a line draws the terminal that its wire lands on, even
+    # where a row names that terminal too, so the terminal stands on each line (decisions #235).
+    lands = {
+        PinId(d.tag, name): each.lands for d in built.devices for name, each in d.cords.items()
+    }
+    asked += [
+        landing
+        for ref in refs
+        for line in filter(None, ref.pins)
+        if len(line) > 1 and isinstance(landing := lands.get(line[-1].pin), TerminalId)
+    ]
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue

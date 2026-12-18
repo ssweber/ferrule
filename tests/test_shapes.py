@@ -22,7 +22,7 @@ from __future__ import annotations
 import itertools
 import re
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import oracle
@@ -109,7 +109,7 @@ PLC1_PINS = "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0 24vdc 0V E
 DO1_PINS = [*"V1 C1 V2 C2".split(), *(str(n) for n in range(1, 17))]
 
 
-def unused(tag: str, pins: list[str], used: str) -> str:
+def unused(tag: str, pins: Sequence[str], used: str) -> str:
     """Return the row that leaves each of *pins* of *tag* unused, except the pins of *used*."""
     rest = [pin for pin in pins if pin not in used.split()]
     return f"    {tag}.unused({', '.join(repr(pin) for pin in rest)})\n"

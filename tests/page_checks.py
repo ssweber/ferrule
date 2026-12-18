@@ -35,7 +35,6 @@ from collections.abc import Iterable
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
 from ferrule import figures, fonts, symbols, xref
-from ferrule.scene import Box, Line, Polyline
 from ferrule.built import BuiltProject
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
@@ -45,6 +44,7 @@ from ferrule.grid.place import wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId
+from ferrule.scene import Box, Line, Polyline
 from ferrule.style import STYLE, Style
 
 # What a reference names: the name of each thing that stands at the place of its text.

@@ -371,9 +371,10 @@ class _Composer:
         # the most that the pieces in front of a pin of it take. So its parts on rows that
         # follow each other stand in one column, and join one span (decisions #190, #235).
         self.depth: dict[str, int] = {}
-        for pin, cords in self.cords.items():
-            n = len(cords.cords) + (1 if self.screws.terminal(cords.lands) else 0)
-            self.depth[pin.tag] = max(self.depth.get(pin.tag, 0), n)
+        for d in built.devices:
+            for cords in d.cords.values():
+                n = len(cords.cords) + (1 if self.screws.terminal(cords.lands) else 0)
+                self.depth[d.tag] = max(self.depth.get(d.tag, 0), n)
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
         # The `Group` of each part and each common pin of a device, by the tag and the name.
         # A common pin that several Groups name belongs to each of them.

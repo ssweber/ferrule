@@ -24,8 +24,8 @@ from page_drawings import TWO_SHEETS
 from test_build import build_text
 from test_grid import SHAPES, TUMBLER
 from test_ladder import DEFECT_HEAD
-from test_shapes import _record, check_grid, drawing
 from test_shapes import SHAPES as COMPOSED
+from test_shapes import _record, check_grid, drawing
 
 import ferrule
 from ferrule.built import BuiltCord, BuiltProject

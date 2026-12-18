@@ -1413,6 +1413,9 @@
   "an or whose line goes on to no part, before a block from another point": [
    "dfe4f5ab1ade00f1"
   ],
+  "an output on a ZIPLink and a row from its module terminal": [
+   "b12c88444f7c4bce"
+  ],
   "block from a supply output and terminals": [
    "ccc6cb5be5ee8b82"
   ],
@@ -1425,8 +1428,14 @@
   "first body item an or with a named branch, and rows": [
    "95f02a06a45a9a0a"
   ],
+  "four cores of a field cable on rows that follow each other": [
+   "b98f7f5408d0ae94"
+  ],
   "inner or with a named branch": [
    "a0563dc822cff9e3"
+  ],
+  "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": [
+   "c0ae8837393a8755"
   ],
   "multi-line or from screws": [
    "237eaf2706571855"
@@ -1497,14 +1506,23 @@
   "or with a named branch and rows": [
    "d9d4e9e67e95c356"
   ],
+  "outputs of a card on a ZIPLink from one V1": [
+   "03f3148c51c3e4b0"
+  ],
   "prox on a cordset": [
    "661aa7d48a6aa952"
+  ],
+  "prox on an extension in a receptacle": [
+   "f7850c5bd1ae6885"
   ],
   "prox under no ret": [
    "78509bfda4587c1c"
   ],
   "prox under ret": [
    "c6c73e47e0cb50fe"
+  ],
+  "prox with two outputs on a cordset": [
+   "3e8864a347e42dd9"
   ],
   "pump": [
    "2fcfa8223d64f9dd",
@@ -2111,6 +2129,9 @@
    "7e9bc343682c3453",
    "ffbabd2485c48e06",
    "be086a60f7d8fbcc"
+  ],
+  "two outputs of a prox on a cordset into inputs on a ZIPLink": [
+   "4ad4c01a511387d9"
   ],
   "two rows of an or, each with a ret= block": [
    "413d501b0ddb3c68"
@@ -3536,6 +3557,9 @@
   "an or whose line goes on to no part, before a block from another point": [
    "cc10d8a0c256422f"
   ],
+  "an output on a ZIPLink and a row from its module terminal": [
+   "b83cd9ba59f04262"
+  ],
   "block from a supply output and terminals": [
    "f244b0283cfcfafb"
   ],
@@ -3548,8 +3572,14 @@
   "first body item an or with a named branch, and rows": [
    "c92aa8ee97e47647"
   ],
+  "four cores of a field cable on rows that follow each other": [
+   "865ff1dbc9acfc55"
+  ],
   "inner or with a named branch": [
    "49ee416e791c8666"
+  ],
+  "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": [
+   "9fce9004dc1822c2"
   ],
   "multi-line or from screws": [
    "d6daf8fe61335099"
@@ -3620,14 +3650,23 @@
   "or with a named branch and rows": [
    "0015f4bd562c9d73"
   ],
+  "outputs of a card on a ZIPLink from one V1": [
+   "515816c1cee7cc90"
+  ],
   "prox on a cordset": [
    "a02be789771ef46d"
+  ],
+  "prox on an extension in a receptacle": [
+   "d5811cc2737cc19c"
   ],
   "prox under no ret": [
    "0a37fd25443c349c"
   ],
   "prox under ret": [
    "426d9334534fb615"
+  ],
+  "prox with two outputs on a cordset": [
+   "22c180ab24d995ed"
   ],
   "pump": [
    "e61e90b66995c986",
@@ -4234,6 +4273,9 @@
    "e33ee7df1fa7605b",
    "9269aef6e7d4a1ba",
    "3a58f03a32ff377b"
+  ],
+  "two outputs of a prox on a cordset into inputs on a ZIPLink": [
+   "b4a2f92530b25dfa"
   ],
   "two rows of an or, each with a ret= block": [
    "61e6778e0ebe790b"

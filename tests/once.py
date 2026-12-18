@@ -587,9 +587,11 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
         if cell.glyph is None or cell.w is None:
             continue
         held = found.glyphs[cell.glyph]
-        key = (held.device, held.cable, cell.w.pin)
-        if held.cable is not None and key in owner:
-            tracks[owner[key]].add(track)
+        if held.device is None or held.cable is None or cell.w.pin is None:
+            continue
+        pin = owner.get((held.device, held.cable, cell.w.pin))
+        if pin is not None:
+            tracks[pin].add(track)
     out: list[str] = []
     beside_a_line: set[NodeId] = set()
     for (track, column), cell in sorted(found.cells.items()):
