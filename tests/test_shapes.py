@@ -99,8 +99,7 @@ DEVICES = {
         '.mount([Extension("EX7", connector=M12_4), Cordset("CB7", connector=M12_4)])'
     ),
     "PX8": (
-        'Sensor("PX8", connector=M12_4)'
-        '.mount([Extension("EX8", connector=M12_4), OtherCord()])'
+        'Sensor("PX8", connector=M12_4).mount([Extension("EX8", connector=M12_4), OtherCord()])'
     ),
     # A CPU and an output card, each on a ZIPLink cable to a module of its own (decisions #235).
     # A drawing that uses one states the pins that it leaves unused.
