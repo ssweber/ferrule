@@ -146,11 +146,18 @@ def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]
 
 
 def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
-    """Assert that the lines of a cell end on its edge at the middle of each open side, and nowhere else."""
+    """Assert that the lines of a cell end on its edge at the middle of each open side, and nowhere else.
+
+    A core of a ZIPLink cable that the card has no pin for is open on one
+    side only. Its line runs to the other side too, past its marking
+    (decisions #235).
+    """
     held = found.grid.cells[track, column]
     box = found.box(track, column)
     ends = reached(found, track, column)
-    open_sides = [found.side(track, column, side) for side in SIDES if side in held.sides]
+    cabled = held.glyph is not None and found.grid.glyphs[held.glyph].cable is not None
+    sides = "EW" if cabled and held.sides in ("E", "W") else held.sides
+    open_sides = [found.side(track, column, side) for side in SIDES if side in sides]
     for end in ends:
         assert any(close(end, side) for side in open_sides), (track, column, held)
     if box.w > 0 and box.h > 0:

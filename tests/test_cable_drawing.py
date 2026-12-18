@@ -400,17 +400,20 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
 
     A chevron is a shape that the symbol draws with its plugs and not without them.
     """
-    ((page, index),) = [
+    held = [
         (page, i)
         for page in found.pages
         for i, g in enumerate(page.placed.grid.glyphs)
         if g.device == tag and g.cable is None
     ]
-    glyph = page.placed.grid.glyphs[index]
-    bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
-    shapes = page.placed.glyphs[index].shapes
-    added = len(shapes) - len(bare.shapes)
-    assert all(isinstance(s, Polyline) for s in shapes[len(bare.shapes) :])
+    assert held
+    added = 0
+    for page, index in held:
+        glyph = page.placed.grid.glyphs[index]
+        bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
+        more = page.placed.glyphs[index].shapes[len(bare.shapes) :]
+        assert all(isinstance(s, Polyline) for s in more)
+        added += len(more)
     return added
 
 

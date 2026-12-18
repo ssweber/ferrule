@@ -46,6 +46,7 @@ from once import (
     span_faults,
     spares_once,
     takes,
+    tied_pins,
     undrawn,
     unspanned,
 )
@@ -478,7 +479,9 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
     cut. No page ends after a heading alone or after a heading and a
     first row alone, unless no other end fits on the page (ruling 5).
     A page that ends among the spare cores of a cable needs the warning
-    `cable-spares-split` instead (decisions #229).
+    `cable-spares-split` instead (decisions #229). A page that ends before
+    a free pin of a ZIPLink cable gets no warning, because the author wrote
+    no row there (decisions #235).
     """
     bounds, orphans = rule_breaks(whole)
     count = len(whole.tracks)
@@ -503,6 +506,15 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
         )
 
     spares = spare_tracks(whole, built)
+    free = tied_pins(built)
+    tied = {
+        track
+        for (track, _), cell in whole.cells.items()
+        if cell.glyph is not None
+        and whole.glyphs[cell.glyph].cable is not None
+        and cell.w is not None
+        and cell.w.pin in free
+    }
     for k, track in enumerate(found.tracks, start=1):
         top = tops[k - 1]
         if track in spares:
@@ -541,7 +553,12 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
                     f"a page ends at track {track} inside the piece from track {first} up to"
                     f" {stop}, which fits on a page"
                 )
-            if level is None:
+            if level is None and track in tied:
+                goes = f"from sheet {labels[k - 1]} to sheet {labels[k]}"
+                assert not any(f.code == SPLIT[0] and goes in f.problem for f in found.findings), (
+                    f"a page ends before a free pin at track {track} with a warning"
+                )
+            elif level is None:
                 holder = innermost(whole, track)
                 key = (holder.file, holder.line)
                 assert key in warnings, f"a page ends between rows at track {track} with no warning"
