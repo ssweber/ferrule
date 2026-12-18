@@ -33,7 +33,16 @@ from crossed import HYPOTHESIS, covering
 from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
+from once import (
+    drawn_twice,
+    shared_faults,
+    span_faults,
+    spare_faults,
+    spares_once,
+    uncabled,
+    undrawn,
+    unspanned,
+)
 from random_shapes import drawings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
@@ -70,6 +79,7 @@ from ferrule.grid.cells import (
     Link,
     Port,
     cells_of,
+    parts_of,
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.layers import AtSlot, layers
@@ -179,6 +189,9 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - The parts of a block device on rows that follow each other are one
       span, which draws each of them on a line of its own (decisions
       #190, `span_faults`, `unspanned`).
+    - The cores of a cable on rows that follow each other are one
+      capsule, and its spare cores stand on tracks of their own, where
+      no line runs (decisions #229, `uncabled`, `spare_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
     """
@@ -234,6 +247,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += undrawn([found], built, sheet)
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
+    out += uncabled(found, built)
+    out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
@@ -305,10 +320,13 @@ def joined(found: Grid) -> set[frozenset[NodeId]]:
 
 
 def _drawn(found: Grid, glyph: Glyph) -> list[tuple[str | None, list[Cell]]]:
-    """Return each part that *glyph* draws, with its cells: one line of a span, or every line."""
+    """Return each part that *glyph* draws, with its cells: one line of a span, or every line.
+
+    A spare core of a cable's capsule is no part that a row names (`parts_of`).
+    """
     cells = [found.cells[at] for at in cells_of(glyph)]
     if glyph.parts:
-        return [(part, [cells[line]]) for line, part in enumerate(glyph.parts)]
+        return [(part, [cells[line]]) for line, part in parts_of(glyph)]
     return [(glyph.part, cells)]
 
 
@@ -365,6 +383,10 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
         for index, glyph in enumerate(found.glyphs):
             if chosen is not None and (sheet.number, index) not in chosen:
                 continue
+            if glyph.spares and not parts_of(glyph):
+                # A capsule of spare cores only joins nothing, so the check cannot miss it.
+                # `spares_once()` asks that each spare be drawn once.
+                continue
             fewer = without(found, index)
             if check(fewer, built, sheet):
                 continue
@@ -405,6 +427,7 @@ def problems(built: BuiltProject, removals: bool = True, sample: int | None = No
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
     out += sheet_faults(built, sheets)
+    out += spares_once(list(sheets.values()), built)
     return out + silent(built, sample)[0] if removals else out
 
 

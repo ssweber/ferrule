@@ -75,24 +75,31 @@ from ferrule.scene import (
     Polyline,
     Rect,
     Shape,
+    Stroke,
     Text,
     inked,
 )
 from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes, Texts
 
 Side = Literal["left", "right", "top", "bottom"]
-PinName = Literal["in", "out", "earth", "return"]
+PinName = Literal["in", "out", "earth", "return", "spare"]
 StubName = Literal["earth", "return"]
 """A stub that a sheet can draw from a pin on the bottom of a symbol, by the name of that pin."""
 SlotName = Literal["tag", "description", "refs", "pin", "strip", "screw", "rail"]
-Names = Literal["outside", "inside", "marking"]
+Names = Literal["outside", "inside", "marking", "cable"]
 """Where a symbol prints the names of its pins.
 
 - "outside": by each pin, outside the symbol.
 - "inside": inside the symbol, by each pin, as on a box.
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
+- "cable": the symbol is the capsule of a cable. It prints the marking of
+  each core, such as its colour, by the core's slash, and "NC" at the end
+  of a spare.
 """
+
+Plugs = tuple[tuple[PinName, int, int], ...]
+"""How many molded plugs each pin of a symbol goes through, as (pin, line, count)."""
 
 FONTS: dict[SlotName, Font] = {
     "tag": "tag",
@@ -124,7 +131,9 @@ class Pin:
     level symbol, on line 0. No row's line meets it. The stub to an earth
     mark leaves it when the device has an earth pin on an earth rail. Pin
     "return" is on the bottom of a sensor too. The stub to the name of the
-    device's return leaves it (decisions #175). On an upright path, "in" is
+    device's return leaves it (decisions #175). Pin "spare" is the free
+    end of the stub of a spare core, on a line of its own under the cores
+    of a cable (decisions #229). No line meets it. On an upright path, "in" is
     on the top, "out" on the bottom, and "earth" and "return" on the right.
 
     `bare` is True when the symbol draws no ink at the pin, as a name
@@ -409,8 +418,12 @@ class Symbol:
 Draw = Callable[[int, bool, Style], Symbol]
 """A function that returns a level symbol, from its number of lines, whether it is normally closed, and the style."""
 
-Spread = Callable[[Sequence[float], Style], Symbol]
-"""A function that returns a level symbol over lines at the given ys, which may stand any distance apart."""
+Spread = Callable[[Sequence[float], Style, Sequence[str]], Symbol]
+"""A function that returns a level symbol over lines at the given ys, which may stand any distance apart.
+
+Its third argument holds the marking of each spare core of a cable, which
+stands on one of the last lines, in order. Every other symbol takes none.
+"""
 
 
 @dataclass(frozen=True)
@@ -444,12 +457,15 @@ def symbol(
     style: Style = STYLE,
     upright: bool = False,
     texts: Texts = STYLE.texts,
+    plugs: Plugs = (),
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
     *nc* is True for the normally closed form of a contact or a switch. A
     name that the set does not list returns the set's symbol "box". With
-    *upright*, the symbol stands on an upright path.
+    *upright*, the symbol stands on an upright path. *plugs* puts a
+    chevron at a pin for each molded plug that it goes through
+    (`plugged()`).
 
     The slots stand where *texts* says, whatever `style.texts` holds.
     `ferrule.grid` passes `style.texts`.
@@ -458,7 +474,8 @@ def symbol(
         style = replace(style, texts=texts)
     found = entry(name, style.symbol_set)
     level = found.draw(max(lines, 1), nc and found.nc, style)
-    return _upright(level, style) if upright else level
+    drawn = _upright(level, style) if upright else level
+    return plugged(drawn, plugs, style) if plugs else drawn
 
 
 @cache
@@ -468,20 +485,23 @@ def spread(
     style: Style = STYLE,
     upright: bool = False,
     texts: Texts = STYLE.texts,
+    spares: tuple[str, ...] = (),
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
     That is the box of a span, whose lines are rows of their own heights
-    (decisions #190). *ys* holds how far each line stands below the first,
-    or right of it on an upright path. Raise `LookupError` when the entry
-    of *name* in the set has no `Entry.spread`.
+    (decisions #190), or the capsule of a cable over its cores (#229).
+    *ys* holds how far each line stands below the first, or right of it on
+    an upright path. A cable draws a spare core with each marking of
+    *spares* on its last lines, one on each. Raise `LookupError` when the
+    entry of *name* in the set has no `Entry.spread`.
     """
     if style.texts != texts:
         style = replace(style, texts=texts)
     draw = entry(name, style.symbol_set).spread
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
-    level = draw(ys, style)
+    level = draw(ys, style, spares)
     return _upright(level, style) if upright else level
 
 
@@ -1042,7 +1062,12 @@ def _level_slots(box: Box, w: float, pins: list[Pin], style: Style, names: Names
     references go under the ink. When `Style.texts.terminals` is "split",
     the strip prints over the terminal and the screw under it, and the
     references start under the screw.
+
+    With *names* "cable", the slots are those of a cable's capsule
+    (`_cable_slots`).
     """
+    if names == "cable":
+        return _cable_slots(box, pins, style, upright=False)
     pin_size = style.types["pin"].size
     split = names == "marking" and style.texts.terminals == "split"
     mark = box.y - style.pin_gap
@@ -1107,7 +1132,11 @@ def _upright_slots(
     as "TB4-1", on the side of the pin names. When `Style.texts.terminals`
     is "split", its strip stands left of it and its screw right of it, such
     as "TB4 o 1". The stack of a terminal starts under the text on its left.
+
+    A cable's capsule has slots of its own (`_cable_slots`).
     """
+    if names == "cable":
+        return _cable_slots(box, pins, style, upright=True)
     pin_size = style.types["pin"].size
     on_left = style.texts.upright_pins == "left"
     split = style.texts.terminals == "split"
@@ -1273,15 +1302,19 @@ def _evenly(spread: Spread) -> Draw:
     """Return a symbol that *spread* draws over lines one line gap apart."""
 
     def draw(lines: int, nc: bool, style: Style) -> Symbol:
-        return spread(_ys(lines, style), style)
+        return spread(_ys(lines, style), style, ())
 
     return draw
 
 
 def _spread(body: Span, names: Names = "outside") -> Spread:
-    """Return a symbol whose *body* spans lines at any ys, with a pin at each end of each line."""
+    """Return a symbol whose *body* spans lines at any ys, with a pin at each end of each line.
 
-    def spread(ys: Sequence[float], style: Style) -> Symbol:
+    It draws no spare core, so it takes none.
+    """
+
+    def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Symbol:
+        assert not spares, "only a cable draws spare cores"
         w = _snap(style.sizes.width, style)
         shapes = body(list(ys), w, style)
         return _finish(shapes, w, _pins(len(ys), w, style, ys=ys), style, names)
@@ -1454,6 +1487,189 @@ def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shap
         # The grid made the terminal wider than its circle.
         shapes += _leads(y, w, c - r, c + r)
     return shapes
+
+
+# ── Cables ─────────────────────────────────────────────────────────────
+
+
+def _capsule_x(style: Style) -> tuple[float, float, float]:
+    """Return the width of a cable's capsule, and where its middle and each core's slash stand, along the row.
+
+    The capsule stands in the middle of the width, so that the tag over it
+    and the references under it are centred as on every symbol. Each
+    slash stands `slash_offset` past the middle.
+    """
+    k = style.sizes
+    w = _snap(2 * (k.slash_offset + k.core_slash_half), style)
+    return w, w / 2, w / 2 + k.slash_offset
+
+
+def _marking_x(style: Style) -> float:
+    """Return where the marking of a core starts along a level row: just past the core's slash."""
+    _, _, sx = _capsule_x(style)
+    return sx + style.sizes.core_slash_half + style.pin_gap
+
+
+def _core_slash(x: float, y: float, k: SymbolSizes) -> Line:
+    """Return the slash of a core, with its middle at (x, y)."""
+    half, rise = k.core_slash_half, k.core_slash_rise
+    return Line(x - half, y + rise, x + half, y - rise)
+
+
+def _core(y: float, w: float, style: Style) -> list[Shape]:
+    """Return a core drawn alone: the line through, with a slash in the middle."""
+    return [Line(0, y, w, y), _core_slash(w / 2, y, style.sizes)]
+
+
+def _capsule(cx: float, first: float, last: float, dashed: bool, k: SymbolSizes) -> list[Shape]:
+    """Return a capsule with its middle at x = *cx*, from `capsule_reach` over *first* to as far under *last*.
+
+    A dashed capsule is a shielded cable. It takes the pen of the dashed
+    link (`Stroke` "link").
+    """
+    half = k.capsule_half
+    role: Stroke = "link" if dashed else "symbol"
+    top, bottom = first - k.capsule_reach + half, last + k.capsule_reach - half
+    return [
+        Line(cx - half, top, cx - half, bottom, role),
+        Line(cx + half, top, cx + half, bottom, role),
+        Arc(cx, top, half, 180, 360, role),
+        Arc(cx, bottom, half, 0, 180, role),
+    ]
+
+
+def _cable(dashed: bool) -> Spread:
+    """Return the capsule of a cable over its cores at any ys, dashed for a shielded cable.
+
+    Each core runs straight through, with a pin at each end, and has a
+    slash. The last lines are the spare cores, one for each marking of
+    the spares. A spare is a stub with a slash. It starts a capsule's
+    width before the capsule and ends at pin "spare", `spare_tail` past
+    its slash or past the widest marking of the spares, whichever is
+    further. So the marking over the stub ends before the stub does, and
+    "NC" stands past the end of the stub. The capsule reaches over every
+    line (decisions #229).
+    """
+
+    def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Symbol:
+        k = style.sizes
+        w, cx, sx = _capsule_x(style)
+        cores = len(ys) - len(spares)
+        shapes: list[Shape] = []
+        for y in ys[:cores]:
+            shapes += [Line(0, y, w, y), _core_slash(sx, y, k)]
+        pins = _pins(cores, w, style, ys=ys[:cores])
+        wide = max((fonts.text_width(s, "pin", style) for s in spares), default=0.0)
+        start = cx - 2 * k.capsule_half
+        end = _snap(max(sx + k.spare_tail, _marking_x(style) + wide + style.pin_gap), style)
+        for line in range(cores, len(ys)):
+            y = ys[line]
+            shapes += [Line(start, y, end, y), _core_slash(sx, y, k)]
+            pins.append(Pin("spare", line, end, y, "right"))
+        shapes += _capsule(cx, ys[0], ys[-1], dashed, k)
+        return _finish(shapes, w, pins, style, "cable")
+
+    return spread
+
+
+def _cable_slots(box: Box, pins: Sequence[Pin], style: Style, upright: bool) -> list[Slot]:
+    """Return the slots of a cable's capsule, from the box of its ink and its pins.
+
+    On a level path, the tag stands over the capsule and the description
+    between the tag and the capsule. The references stand under it. The
+    colour of each core, and of each spare, stands over its line, just past
+    its slash. "NC" stands past the end of each spare. On an upright path,
+    the tag, the description and the references stand in one stack left of
+    the ink, from its top down. The colour stands beside its line, by its
+    slash, on the side that `Style.texts.upright_pins` names, and the stack
+    stays clear of it. "NC" stands under the end of each spare.
+    """
+    k = style.sizes
+    pin_size = style.types["pin"].size
+    _, cx, sx = _capsule_x(style)
+    lines = sorted({(p.line, p.x if upright else p.y) for p in pins if p.name in ("in", "spare")})
+    spares = [p for p in pins if p.name == "spare"]
+    slots: list[Slot] = []
+    if upright:
+        left = box.x - style.label_gap
+        top = box.y
+        on_left = style.texts.upright_pins == "left"
+        clear: SlotName | None = "pin" if on_left else None
+        tag, description, xref = (style.types[f].size for f in ("tag", "description", "xref"))
+        slots += [
+            Slot("tag", left, top + tag, "end", clear=clear),
+            Slot("description", left, top + description, "end", after="tag", clear=clear),
+            Slot("refs", left, top + xref, "end", after="description", clear=clear),
+        ]
+        beside = k.core_slash_rise + style.pin_gap
+        anchor: Anchor = "end" if on_left else "start"
+        way = -1 if on_left else 1
+        slots += [
+            Slot("pin", x + way * beside, sx + pin_size / 3, anchor, None, line)
+            for line, x in lines
+        ]
+        under = style.pin_gap + pin_size
+        slots += [Slot("pin", p.x, p.y + under, "middle", "spare", p.line) for p in spares]
+        return slots
+    over = box.y - style.label_gap
+    refs = box.y + box.h + style.label_gap + style.types["xref"].size
+    slots += [
+        Slot("description", cx, over, "middle", grow="up"),
+        Slot("tag", cx, over, "middle", grow="up", after="description"),
+        Slot("refs", cx, refs, "middle"),
+    ]
+    past = _marking_x(style)
+    slots += [Slot("pin", past, y - style.pin_gap, "start", None, line) for line, y in lines]
+    slots += [
+        Slot("pin", p.x + style.pin_gap, p.y + pin_size / 3, "start", "spare", p.line)
+        for p in spares
+    ]
+    return slots
+
+
+def plugged(sym: Symbol, plugs: Plugs, style: Style = STYLE) -> Symbol:
+    """Return *sym* with a chevron at a pin for each molded plug that the pin goes through.
+
+    *plugs* holds (pin, line, count). The point of the first chevron is at
+    the pin, on the line, and the chevron opens away from the symbol. Each
+    next one stands `chevron_pitch` further out. The name of the pin moves
+    out past the chevrons, and so do the names beside a stub from the pin
+    (decisions #229).
+    """
+    k = style.sizes
+    h = k.chevron_half
+    marks: list[Shape] = []
+    slots = list(sym.slots)
+    earth, ret = sym.earth, sym.ret
+    for name, line, count in plugs:
+        pin = sym.pin(name, line)
+        if pin is None or count < 1:
+            continue
+        dx, dy = _WAY[pin.side]
+        for i in range(count):
+            ax, ay = pin.x + dx * i * k.chevron_pitch, pin.y + dy * i * k.chevron_pitch
+            bx, by = ax + dx * h, ay + dy * h
+            arms = ((bx - dy * h, by - dx * h), (ax, ay), (bx + dy * h, by + dx * h))
+            marks.append(Polyline(arms, "symbol"))
+        shift = h + (count - 1) * k.chevron_pitch
+        mx, my = dx * shift, dy * shift
+        slots = [
+            s.moved(mx, my) if s.name == "pin" and (s.pin, s.line) == (name, line) else s
+            for s in slots
+        ]
+        if name == "earth" and earth is not None and earth.pin is not None:
+            earth = replace(earth, pin=earth.pin.moved(mx, my))
+        if name == "return" and ret is not None and ret.pin is not None:
+            ret = replace(ret, pin=ret.pin.moved(mx, my))
+    if not marks:
+        return sym
+    more = ink(marks, style)
+    left, top = min(sym.box.x, more.x), min(sym.box.y, more.y)
+    right = max(sym.box.x + sym.box.w, more.x + more.w)
+    bottom = max(sym.box.y + sym.box.h, more.y + more.h)
+    box = Box(left, top, right - left, bottom - top)
+    shapes = (*sym.shapes, *marks)
+    return replace(sym, shapes=shapes, box=box, slots=tuple(slots), earth=earth, ret=ret)
 
 
 # ── Bodies ─────────────────────────────────────────────────────────────
@@ -1779,6 +1995,8 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Symbol:
 _BOX = _box(_rect)
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
+_CABLE = _cable(dashed=False)
+_SHIELDED_CABLE = _cable(dashed=True)
 
 ANSI: Mapping[str, Entry] = MappingProxyType(
     {
@@ -1802,6 +2020,15 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
             _poles(_terminal, link=False, width=lambda k: 2 * k.terminal_radius, names="marking"),
             per_line=True,
         ),
+        # A core of a cable that a sheet draws alone is a slash on its line. A run of cores
+        # is a capsule over them, with a slash on each, and a shielded cable's capsule is
+        # dashed. The IEC set draws them so too (decisions #229).
+        "core": Entry(
+            _poles(_core, link=False, width=lambda k: 2 * k.capsule_half, names="marking"),
+            per_line=True,
+        ),
+        "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),
+        "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         "coil": _COIL,
         "lamp": Entry(_round(lambda k: k.coil_radius, _lamp_rays), per_line=False),
         "motor": Entry(_round(lambda k: k.motor_radius, _motor_mark, right=False), per_line=False),

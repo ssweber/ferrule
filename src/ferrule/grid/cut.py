@@ -189,6 +189,7 @@ from ferrule.built import BuiltProject
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import (
     BACK,
+    CAPSULES,
     STEP,
     Cell,
     Glyph,
@@ -365,11 +366,17 @@ def _findings(
     if found.between:
         usable = {t for t, b in _breaks(grid).items() if b.boundary and not b.orphan}
         held: dict[Range, list[tuple[Run, int, str, str]]] = {}
+        spared: dict[str, list[tuple[int, str, str]]] = {}
+        spares = _spare_tracks(grid)
         for piece, track in found.between:
             band = bisect_right(found.cuts, track)
             here, there = (labels[min(p for p in labels if p[0] == k)] for k in (band - 1, band))
-            held.setdefault(_holder(grid, track), []).append((piece, track, here, there))
+            if track in spares:
+                spared.setdefault(spares[track], []).append((track, here, there))
+            else:
+                held.setdefault(_holder(grid, track), []).append((piece, track, here, there))
         findings += [_between(grid, holder, cuts, usable) for holder, cuts in held.items()]
+        findings += [_spares_split(grid, tag, cuts) for tag, cuts in spared.items()]
     for stretch, track, column in _wide(grid, columns):
         band = bisect_right(found.cuts, track)
         here = labels[band, bisect_right(columns, column - 1)]
@@ -411,6 +418,41 @@ def _too_tall(stretch: Range, label: str) -> Finding:
             "split the sources, or the load below them, into several power()"
             " blocks, so that each one fits on a sheet"
         ),
+    )
+
+
+def _spare_tracks(grid: Grid) -> dict[int, str]:
+    """Return the tag of the cable of each track of *grid* that holds a spare core (`Glyph.spares`)."""
+    return {
+        track: glyph.device or ""
+        for glyph in grid.glyphs
+        if glyph.spares
+        for track in range(glyph.track + glyph.lines - len(glyph.spares), glyph.track + glyph.lines)
+    }
+
+
+def _spares_split(grid: Grid, tag: str, cuts: Sequence[tuple[int, str, str]]) -> Finding:
+    """Return the warning for the spare cores of the cable *tag*, which go on between pages at *cuts* (decisions #229).
+
+    Each cut comes with the track that starts the page after it and the
+    pages on either side. The warning points at the row over the spares.
+    """
+    track = cuts[0][0]
+    at = min((s for s in grid.ranges if s.track == track), key=lambda s: s.depth)
+    goes = _listed(f"from sheet {here} to sheet {there}" for _, here, there in cuts)
+    return finding(
+        "cable-spares-split",
+        Where(at.file, at.line),
+        problem=(
+            f"the spare cores of {tag} stand under the capsule of {tag}, and there are more"
+            f" of them than a sheet has room for there, so they go on {goes}"
+        ),
+        hint=(
+            f"start the rows of {tag} nearer the top of a sheet, or on a sheet of their own,"
+            " so that its spare cores fit under its capsule. Spares that a whole sheet cannot"
+            " hold go on to the next sheet, and the sheets draw them either way"
+        ),
+        level="warning",
     )
 
 
@@ -686,9 +728,11 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     points over the rails of a block, is one piece too. A span splits
     into one piece for the lines between two cuts (decisions #190). A
     piece of two lines or more is a span, and a piece of one line is the
-    part of that line. Each piece prints the tag, and the page that holds
-    it prints its references. A split returns pieces of *glyph* only. It
-    changes no other glyph, no cell and no line.
+    part of that line. A piece of a cable's capsule is a capsule, even on
+    one line, and it draws the spare cores on its lines (decisions #229).
+    Each piece prints the tag, and the page that holds it prints its
+    references. A split returns pieces of *glyph* only. It changes no
+    other glyph, no cell and no line.
 
     The value is None when a cut runs through a glyph of any other kind,
     or through a part that is not a span, such as a breaker of three
@@ -702,7 +746,11 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     if len(inside) == 2:
         return (glyph,)
     match glyph.kind:
-        case "part" | "end" if glyph.parts:
+        case "part" | "end" | "core" | "derived" if glyph.parts:
+            # A piece of a cable's capsule stays a capsule on one line, and it keeps the
+            # spare cores on its lines (decisions #229).
+            cable = glyph.symbol in CAPSULES
+            cores = glyph.lines - len(glyph.spares)
             pieces: list[Glyph] = []
             for first, last in pairwise(t - glyph.track for t in inside):
                 pieces.append(
@@ -711,8 +759,9 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
                         track=glyph.track + first,
                         lines=last - first,
                         pins=glyph.pins[first:last],
-                        part=glyph.parts[first],
-                        parts=glyph.parts[first:last] if last - first > 1 else (),
+                        part=glyph.parts[first] if first < cores else None,
+                        parts=glyph.parts[first:last] if cable or last - first > 1 else (),
+                        spares=glyph.spares[max(first - cores, 0) : max(last - cores, 0)],
                     )
                 )
             return tuple(pieces)

@@ -185,6 +185,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     assert glyph.symbol is not None
     sym = symbol(glyph, style)
     found: list[Entry] = []
+    if sym.names == "cable":
+        return _capsule(index, glyph)
     if sym.slot("screw") is not None:
         names = ", ".join(w for w, _ in glyph.pins if w)
         if glyph.device is not None and screws.bank(BankId(glyph.device, names)):
@@ -221,6 +223,26 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
                 Entry("labels", AtSlot(index, "description"), glyph.description, wrap=True)
             )
     return _held(sym, found)
+
+
+def _capsule(index: int, glyph: Glyph) -> list[Entry]:
+    """Return what the capsule of a cable prints (decisions #229).
+
+    The tag and the description stand over the capsule. Each core prints
+    its marking, such as its colour, by its slash, and so does each spare,
+    which prints "NC" at the end of its stub.
+    """
+    found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
+    if glyph.description:
+        found.append(Entry("labels", AtSlot(index, "description"), glyph.description))
+    cores = glyph.lines - len(glyph.spares)
+    markings = [w or e for w, e in glyph.pins[:cores]]
+    for line, marking in enumerate((*markings, *glyph.spares)):
+        if marking:
+            found.append(Entry("pins", AtSlot(index, "pin", None, line), marking))
+    for line in range(cores, glyph.lines):
+        found.append(Entry("pins", AtSlot(index, "pin", "spare", line), "NC"))
+    return found
 
 
 _OPTIONAL: frozenset[symbols.SlotName] = frozenset({"tag", "description", "screw"})

@@ -1556,6 +1556,8 @@ PAGE_CASES = {
     # A reference under a box of a block lists each figure that draws its pins (#206).
     "a block on two sheets": pages.TWO_SHEETS,
     "a block whose groups run over pages and sheets": pages.card(20),
+    # A cable's capsule splits where a page ends, and its spares stand on the last page (#229).
+    "a cable of 32 cores on 30 rows": pages.long_cable(30),
 }
 DRAWINGS = SHAPES | {f"page case: {name}": text for name, text in PAGE_CASES.items()}
 # The drawings with a row whose header alone is taller than a page.

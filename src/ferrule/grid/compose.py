@@ -70,6 +70,13 @@ side of its load.
 A header can stand below a line that starts at one of its pins, so one
 walk over the sheet cannot know every cell. `grid()` walks the sheet
 again until every such line starts at the cell that the walk put.
+
+When the walk is done, `grid()` joins the parts of a block device on
+rows that follow each other into one span (decisions #190). It then
+joins the cores of a cable on rows that follow each other into one
+capsule (decisions #229). Last, it copies to each glyph the molded
+plugs that each of its pins meets (`Glyph.plugs`). None of these adds
+or removes a line.
 """
 
 from __future__ import annotations
@@ -83,6 +90,7 @@ from ferrule.built import (
     BOX,
     BuiltBankRef,
     BuiltBranches,
+    BuiltCable,
     BuiltDevice,
     BuiltEnd,
     BuiltItem,
@@ -100,16 +108,20 @@ from ferrule.built import (
     odd_returns,
 )
 from ferrule.grid.cells import (
+    CAPSULES,
+    NAME_KINDS,
     Cell,
     Glyph,
     GlyphKind,
     Grid,
+    PlugPin,
     Port,
     Range,
     Stub,
     Track,
     TrackKind,
     cells_of,
+    fixed_tracks,
 )
 from ferrule.grid.pen import Column, Pen
 from ferrule.grid.screws import Screws, StripEnd, pins
@@ -476,7 +488,7 @@ class _Composer:
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
             runs=runs,
         )
-        return self._spanned(found)
+        return self._plugged(self._cabled(self._spanned(found)))
 
     # ── Spans ──────────────────────────────────────────────────────────
 
@@ -529,40 +541,191 @@ class _Composer:
                 run = [index]
             merged.append(run)
         spans = [run for run in merged if len(run) > 1]
-        if not spans:
+
+        def span(run: list[int]) -> Glyph:
+            glyph = found.glyphs[run[0]]
+            n = len(run)
+            return replace(
+                glyph,
+                stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
+            )
+
+        return self._merged(found, spans, span)
+
+    # ── Cables ─────────────────────────────────────────────────────────
+
+    def _cabled(self, found: Grid) -> Grid:
+        """Return *found* with each run of cores of one cable as one capsule (decisions #229).
+
+        A run is the cores of one cable, of one kind, in one column, on
+        tracks that follow each other. A capsule reaches over its run only,
+        so it never crosses a row whose line is not a core of its cable.
+        A cable split over rows that do not follow each other has a capsule
+        for each run, and each prints the tag. A run of one core is a
+        capsule too. A core is a lone core, a slash and its marking such as
+        "W1-BK" with no capsule, when it is the only core of its cable that
+        the sheet draws and the sheet draws none of the cable's spares. The
+        cores of a run that starts one line gap under the line above it,
+        such as on the second line of a row of several lines, are lone
+        cores too, because no tag has room over them.
+        The first sheet whose wires reach a core of the cable draws its
+        spares, on tracks of their own (`_spared`). A shielded cable's
+        capsule is dashed. The capsule prints the cable's description, or
+        its part when the cable has none.
+        """
+        cables = {cable.tag: cable for cable in self.built.cables}
+        found_runs: dict[tuple[str, GlyphKind, int], list[int]] = {}
+        for index, glyph in enumerate(found.glyphs):
+            tag = glyph.device
+            if glyph.kind in ("core", "derived", "end") and tag in cables and glyph.lines == 1:
+                found_runs.setdefault((tag, glyph.kind, glyph.column), []).append(index)
+        if not found_runs:
             return found
-        # Each glyph of a span moves to the span, which takes the place of its first part.
-        where: dict[int, tuple[int, int]] = {}
+        runs: list[list[int]] = []
+        for members in found_runs.values():
+            members.sort(key=lambda index: found.glyphs[index].track)
+            run = [members[0]]
+            for index in members[1:]:
+                if found.glyphs[index].track == found.glyphs[run[-1]].track + 1:
+                    run.append(index)
+                    continue
+                runs.append(run)
+                run = [index]
+            runs.append(run)
+        runs.sort(key=lambda run: (found.glyphs[run[0]].track, found.glyphs[run[0]].column))
+        spares = self._spares(cables)
+        drawn: dict[str, int] = {}
+        for run in runs:
+            tag = found.glyphs[run[0]].device
+            assert tag is not None
+            drawn[tag] = drawn.get(tag, 0) + len(run)
+        fixed = fixed_tracks(found)
+        capsules: list[list[int]] = []
+        for run in runs:
+            tag = found.glyphs[run[0]].device
+            assert tag is not None
+            if (drawn[tag] == 1 and not spares.get(tag)) or fixed[found.glyphs[run[0]].track]:
+                continue
+            capsules.append(run)
+
+        def capsule(run: list[int]) -> Glyph:
+            glyph = found.glyphs[run[0]]
+            assert glyph.device is not None
+            cable = cables[glyph.device]
+            return replace(
+                glyph,
+                symbol="cable" if cable.shield is None else "shielded_cable",
+                parts=tuple(found.glyphs[i].part or "" for i in run),
+                description=cable.description or cable.part,
+            )
+
+        found = self._merged(found, capsules, capsule)
+        for tag in sorted(drawn):
+            if spares.get(tag):
+                found = _spared(found, cables[tag], spares[tag])
+        return found
+
+    def _spares(self, cables: dict[str, BuiltCable]) -> dict[str, tuple[str, ...]]:
+        """Return the spare cores of each cable that this sheet draws them for, by the cable's tag.
+
+        A spare core is a core that no wire of the build ends at. The
+        first sheet whose wires reach a core of the cable draws the spares.
+        """
+        used: dict[str, set[str]] = {}
+        first: dict[str, int] = {}
+        for wire in self.built.wires:
+            for end in (wire.start, wire.end):
+                if isinstance(end, CoreId) and end.tag in cables:
+                    used.setdefault(end.tag, set()).add(end.core)
+                    if wire.sheets:
+                        first[end.tag] = min(first.get(end.tag, wire.sheets[0]), wire.sheets[0])
+        return {
+            tag: tuple(core for core in cable.cores if core not in used.get(tag, set()))
+            for tag, cable in cables.items()
+            if first.get(tag) == self.sheet.number
+        }
+
+    # ── Plugs ──────────────────────────────────────────────────────────
+
+    def _plugged(self, found: Grid) -> Grid:
+        """Return *found* with the molded plugs that each pin of a part goes through (`Glyph.plugs`).
+
+        A pin counts at the cell of its line, and a pin of a stub at the
+        stub's pin. The count comes from the build (`BuiltDevice.plugs`).
+        """
+        plugs = {d.tag: d.plugs for d in self.built.devices if d.plugs}
+        if not plugs:
+            return found
+
+        def count(port: Port | None) -> int:
+            pin = None if port is None else port.pin
+            if not isinstance(pin, PinId):
+                return 0
+            return plugs.get(pin.tag, {}).get(pin.pin, 0)
+
+        held: dict[int, list[tuple[PlugPin, int, int]]] = {}
+        for index, glyph in enumerate(found.glyphs):
+            if glyph.device not in plugs or glyph.parts or glyph.kind in NAME_KINDS:
+                continue
+            for line, at in enumerate(cells_of(glyph)):
+                cell = found.cells[at]
+                for name, port in (("in", cell.w), ("out", cell.e)):
+                    if n := count(port):
+                        held.setdefault(index, []).append((name, line, n))
+        for stub in found.stubs:
+            if found.glyphs[stub.glyph].parts:
+                continue
+            n = max((count(port) for port in stub.pins), default=0)
+            if n:
+                held.setdefault(stub.glyph, []).append((stub.name, 0, n))
+        if not held:
+            return found
+        glyphs = tuple(
+            replace(glyph, plugs=tuple(held[index])) if index in held else glyph
+            for index, glyph in enumerate(found.glyphs)
+        )
+        return replace(found, glyphs=glyphs)
+
+    @staticmethod
+    def _merged(found: Grid, runs: list[list[int]], make: Callable[[list[int]], Glyph]) -> Grid:
+        """Return *found* with the glyphs of each run of *runs* as one span, which *make* returns.
+
+        Each run lists glyphs of one line each, on tracks that follow each
+        other. The span takes the place of the run's first glyph and has a
+        line for each glyph of the run, with its pins and its part.
+        """
+        if not runs:
+            return found
+        # Each glyph of a span moves to the span, which takes the place of its first part. Any
+        # other glyph keeps the lines of its cells (`None`).
+        where: dict[int, tuple[int, int | None]] = {}
         glyphs: list[Glyph] = []
-        firsts = {run[0]: run for run in spans}
-        joined = {index for run in spans for index in run[1:]}
+        firsts = {run[0]: run for run in runs}
+        joined = {index for run in runs for index in run[1:]}
         for index, glyph in enumerate(found.glyphs):
             if index in joined:
                 continue
             run = firsts.get(index)
             if run is None:
-                where[index] = (len(glyphs), 0)
+                where[index] = (len(glyphs), None)
                 glyphs.append(glyph)
                 continue
             members = [found.glyphs[i] for i in run]
             for line, member in enumerate(run):
                 where[member] = (len(glyphs), line)
-            n = len(members)
             glyphs.append(
                 replace(
-                    glyph,
-                    lines=n,
+                    make(run),
+                    lines=len(members),
                     pins=tuple(pin for member in members for pin in member.pins),
                     parts=tuple(member.part or "" for member in members),
-                    stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
                 )
             )
-        cells = {
-            at: cell
-            if cell.glyph is None
-            else replace(cell, glyph=where[cell.glyph][0], line=where[cell.glyph][1])
-            for at, cell in found.cells.items()
-        }
+        cells = dict(found.cells)
+        for at, cell in found.cells.items():
+            if cell.glyph is not None:
+                index, line = where[cell.glyph]
+                cells[at] = replace(cell, glyph=index, line=cell.line if line is None else line)
         stubs = tuple(replace(stub, glyph=where[stub.glyph][0]) for stub in found.stubs)
         return replace(found, cells=cells, glyphs=tuple(glyphs), stubs=stubs)
 
@@ -913,7 +1076,7 @@ class _Composer:
         self.glyphs.append(
             Glyph(
                 "derived",
-                "terminal",
+                "core" if tag in self.cables else "terminal",
                 track,
                 column,
                 1,
@@ -1602,6 +1765,8 @@ class _Composer:
         return self._sharing(ref, line) and (line[0].pin, line[0].wire) in self.brought
 
     def _symbol(self, ref: BuiltRef) -> str:
+        if ref.device in self.cables:
+            return "core"
         if self._terminal(ref):
             return "terminal"
         return self.symbols.get((ref.device, ref.part), BOX)
@@ -1643,6 +1808,167 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "sense": "end",
     "feed": "end",
 }
+
+
+# ── Spare cores ────────────────────────────────────────────────────────
+
+
+def _spared(found: Grid, cable: BuiltCable, spares: tuple[str, ...]) -> Grid:
+    """Return *found* with the spare cores *spares* of *cable*, each on a track that it adds (decisions #229).
+
+    The spares stand under the first capsule of the cable, from the top
+    down, whose last track the composer can add tracks under. No glyph
+    may have lines both on that track and on the track below, and no line
+    may go down from the capsule's cell. The spares then join the capsule
+    as its last lines. When no capsule has such a track, the spares stand
+    in a capsule of their own in the column of the topmost capsule or
+    lone core of the cable, under the first such track below it that ends
+    every row around it. That capsule prints the tag too. So a capsule
+    crosses no line, and no spare stands on a line.
+    """
+    tag = cable.tag
+    held = sorted(
+        (g.track, g.column, index)
+        for index, g in enumerate(found.glyphs)
+        if g.device == tag and g.symbol in CAPSULES
+    )
+    for track, column, index in held:
+        last = track + found.glyphs[index].lines - 1
+        if _room(found, last, column):
+            return _added(found, last, column, spares, index)
+    held += sorted(
+        (g.track, g.column, index)
+        for index, g in enumerate(found.glyphs)
+        if g.device == tag and g.symbol == "core"
+    )
+    if not held:
+        return found
+    track, column, index = min(held)
+    first = track + found.glyphs[index].lines - 1
+    after = next(
+        t
+        for t in range(first, len(found.tracks))
+        if _room(found, t, column) and _ends_rows(found, t)
+    )
+    like = replace(
+        found.glyphs[index],
+        symbol="cable" if cable.shield is None else "shielded_cable",
+        description=cable.description or cable.part,
+    )
+    return _added(found, after, column, spares, None, like)
+
+
+def _room(found: Grid, track: int, column: int) -> bool:
+    """Say whether tracks can be added under *track*, with nothing in *column* on them.
+
+    No glyph may have lines on *track* and on the track below, and no line
+    may go down from the cell of *track* in *column*.
+    """
+    if any(not g.across and g.track <= track < g.track + g.lines - 1 for g in found.glyphs):
+        return False
+    cell = found.cells.get((track, column))
+    return cell is None or cell.south is None
+
+
+def _ends_rows(found: Grid, track: int) -> bool:
+    """Say whether every row and end that holds *track* ends on it."""
+    return all(
+        r.stop == track + 1 for r in found.ranges if r.kind != "block" and r.track <= track < r.stop
+    )
+
+
+def _added(
+    found: Grid,
+    after: int,
+    column: int,
+    spares: tuple[str, ...],
+    index: int | None,
+    like: Glyph | None = None,
+) -> Grid:
+    """Return *found* with a track for each of *spares* under track *after*, in *column*.
+
+    Each line that goes down from a cell of *after* goes on through the
+    tracks, as an upright wire. With *index*, the spares join that
+    capsule as its last lines. Without it, they are a capsule of their
+    own, of the cable of *like*.
+
+    When every row and end that holds *after* ends on it, each spare is a
+    row of its own beside them, so that a page cut can end between two
+    spares (`ferrule.grid.cut`), and each piece prints the tag. Otherwise
+    the spares are part of the row that holds *after*, and so is each
+    block that holds it.
+    """
+    n = len(spares)
+
+    def at(track: int) -> int:
+        return track if track <= after else track + n
+
+    cells = {(at(t), c): cell for (t, c), cell in found.cells.items()}
+    runs = dict(found.runs)
+    for (t, c), cell in found.cells.items():
+        if t == after and cell.south is not None:
+            for k in range(1, n + 1):
+                cells[after + k, c] = Cell("wire", "NS", south=cell.south)
+            for wire in cell.south.wires:
+                runs[wire] = runs.get(wire, 0) + n
+    glyphs = [replace(g, track=at(g.track)) for g in found.glyphs]
+    if index is None:
+        assert like is not None
+        index = len(glyphs)
+        glyphs.append(
+            replace(
+                like,
+                kind="core",
+                track=after + 1,
+                lines=0,
+                pins=(),
+                part=None,
+                parts=(),
+                stubs=frozenset(),
+                plugs=(),
+            )
+        )
+    capsule = glyphs[index]
+    for k in range(n):
+        cells[after + 1 + k, column] = Cell("screw", "", glyph=index, line=capsule.lines + k)
+    glyphs[index] = replace(
+        capsule,
+        lines=capsule.lines + n,
+        pins=capsule.pins + ((None, None),) * n,
+        parts=capsule.parts + spares,
+        spares=spares,
+    )
+    apart = _ends_rows(found, after)
+    holds = [r for r in found.ranges if r.track <= after < r.stop]
+    ranges: list[Range] = []
+    for r in found.ranges:
+        if r.track > after:
+            ranges.append(replace(r, track=r.track + n, stop=r.stop + n))
+        elif r in holds and (r.kind == "block" or not apart):
+            ranges.append(replace(r, stop=r.stop + n))
+        else:
+            ranges.append(r)
+    if apart and holds:
+        rows = [r for r in holds if r.kind != "block"]
+        outer = min(rows or holds, key=lambda r: r.depth)
+        depth = outer.depth + (0 if rows else 1)
+        ranges += [
+            Range("row", after + 1 + k, after + 2 + k, depth, outer.file, outer.line)
+            for k in range(n)
+        ]
+    # The spares of a capsule of their own start a row, so the tag over them has room.
+    added = (Track("row" if like is not None else "line"), *(Track("line"),) * (n - 1))
+    tracks = (*found.tracks[: after + 1], *added, *found.tracks[after + 1 :])
+    problems = tuple(replace(p, track=at(p.track)) for p in found.problems)
+    return replace(
+        found,
+        tracks=tracks,
+        cells=cells,
+        glyphs=tuple(glyphs),
+        ranges=tuple(sorted(ranges, key=lambda r: (r.track, r.depth))),
+        problems=problems,
+        runs=runs,
+    )
 
 
 def _first(found: Box) -> BuiltRef | None:
