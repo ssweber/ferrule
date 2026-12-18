@@ -7,9 +7,13 @@ over rows that do not follow each other has a capsule for each run. A
 cable that a sheet draws once, with no spare, is a lone core. A shielded
 cable's capsule is dashed, and the page draws no drain that no row states.
 A spare core is a stub that ends "NC". A pin that a molded plug meets has
-a chevron for each plug. The rules that hold on every composed drawing,
-that each run is one capsule and that the cut splits a capsule only where
-a page ends, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`).
+a chevron for each plug. A pre-made cable, such as a cordset or a ZIPLink
+cable, draws as a field cable does, between a pin and the place where its
+wire lands (decisions #235). The rules that hold on every composed
+drawing, that each run is one capsule, that the cut splits a capsule only
+where a page ends, and that the cores of a pin's pre-made cables stand
+next to it, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`,
+`premade_faults`).
 """
 
 from __future__ import annotations
@@ -378,7 +382,7 @@ def test_the_cut_splits_a_capsule_where_a_page_ends_and_each_piece_prints_the_ta
 
 def plugs_of(built: BuiltProject, tag: str) -> tuple[tuple[str, int, int], ...]:
     """Return what the glyph of *tag* says about the plugs at its pins."""
-    (found,) = [g for g in sheet_grid(built).glyphs if g.device == tag]
+    (found,) = [g for g in sheet_grid(built).glyphs if g.device == tag and g.cable is None]
     return found.plugs
 
 
@@ -388,7 +392,8 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
     A chevron is a shape that the symbol draws with its plugs and not without them.
     """
     (page,) = found.pages
-    (index,) = [i for i, g in enumerate(page.placed.grid.glyphs) if g.device == tag]
+    glyphs = page.placed.grid.glyphs
+    (index,) = [i for i, g in enumerate(glyphs) if g.device == tag and g.cable is None]
     glyph = page.placed.grid.glyphs[index]
     bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
     shapes = page.placed.glyphs[index].shapes
@@ -403,8 +408,8 @@ def test_a_pin_has_a_chevron_where_it_meets_a_molded_plug(tmp_path: Path) -> Non
     assert problems(built, removals=False) == []
     # The cordset meets the sensor at one plug, and so does each lead, the return too.
     assert plugs_of(built, "PX1") == (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))
-    # The extension meets the sensor at one plug. The plug of the cordset meets the
-    # extension at the bulkhead, so its chevron is not at the sensor (decisions #229).
+    # The extension meets the sensor at one plug. Its own plug meets the receptacle at the
+    # bulkhead, so that chevron stands on the extension's core (test below, #235).
     assert plugs_of(built, "PX2") == (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))
     # The switch has no plug, and the card meets the ZIPLink cable at a terminal block.
     assert plugs_of(built, "LS1") == ()
@@ -416,3 +421,54 @@ def test_a_pin_has_a_chevron_where_it_meets_a_molded_plug(tmp_path: Path) -> Non
         # A chevron at each of the three pins of PX1, and of PX2.
         assert (chevrons(found, "PX1", style), chevrons(found, "PX2", style)) == (3, 3)
         assert (chevrons(found, "LS1", style), chevrons(found, "PLC1", style)) == (0, 0)
+
+
+def test_a_premade_cable_draws_between_a_pin_and_where_its_wire_lands(tmp_path: Path) -> None:
+    """A ZIPLink cable and a cordset draw as a field cable does (decisions #235).
+
+    A card's pin in a ZIPLink cable draws the cable's core, and then the
+    module's terminal that the wire lands on, with no chevron. A sensor's
+    pin in a cordset draws the cordset's core beside the sensor. An
+    extension's plug meets the receptacle at the bulkhead, so the core of
+    the extension has a chevron on the side of the receptacle.
+    """
+    built = build_text(tmp_path, PLUGS, "panel.py")[1]
+    found = sheet_grid(built)
+    (capsule,) = [g for g in found.glyphs if g.cable == "ZL_C0_CBL20" and g.track == 1]
+    assert (capsule.device, capsule.symbol, capsule.parts) == (
+        "ZL1",
+        "cable",
+        ("P1-2", "P1-3", "P1-4"),
+    )
+    assert (capsule.description, capsule.plugs) == ("ZL-C0-CBL20", ())
+    terminals = [
+        (g.track, g.column) for g in found.glyphs if g.device == "ZL1" and g.symbol == "terminal"
+    ]
+    assert terminals == [(1, capsule.column - 2), (2, capsule.column - 2), (3, capsule.column - 2)]
+
+    def beside(tag: str) -> list[tuple[str | None, str | None, tuple[object, ...]]]:
+        """Return the cable, the core and the plugs of each glyph of *tag* on its row, from the left."""
+        (own,) = [g for g in found.glyphs if g.device == tag and g.cable is None]
+        on = [g for g in found.glyphs if g.device == tag and g.track == own.track]
+        return [(g.cable, g.part, g.plugs) for g in sorted(on, key=lambda g: g.column)]
+
+    assert beside("PX1") == [
+        ("M12Cord", "BN", ()),
+        (None, "contact[1]", (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))),
+        ("M12Cord", "BK", ()),
+    ]
+    assert beside("PX2") == [
+        ("M12Receptacle", "BN", ()),
+        ("M12Ext", "BN", (("in", 0, 1),)),
+        (None, "contact[1]", (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))),
+        ("M12Ext", "BK", (("out", 0, 1),)),
+        ("M12Receptacle", "BK", ()),
+    ]
+    style = PRESETS["us"]
+    (page,) = package(built, style).pages
+    for index, glyph in enumerate(page.placed.grid.glyphs):
+        if glyph.cable is None:
+            continue
+        bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
+        added = len(page.placed.glyphs[index].shapes) - len(bare.shapes)
+        assert added == len(glyph.plugs), glyph

@@ -34,6 +34,7 @@ from hypothesis import HealthCheck, given, settings
 from once import (
     drawn_twice,
     pieces,
+    premade_faults,
     shared_faults,
     span_faults,
     spare_faults,
@@ -836,7 +837,9 @@ def check_grid(text: str) -> None:
     decisions #190). The cores of a cable on rows that follow each other
     are one capsule, and each spare core of a cable stands once, on a
     track where no line runs (`uncabled`, `spare_faults`, `spares_once`,
-    decisions #229). A span splits only where a page ends (`pieces`).
+    decisions #229). The cores of the pre-made cables of a pin stand next
+    to it on its line (`premade_faults`, decisions #235). A span splits
+    only where a page ends (`pieces`).
     When the build finds no error, each reference stands by the glyph
     that prints it (`astray`). No text of a page stands on a text or on
     ink where the page had room to keep them apart. Each line that a cell
@@ -873,6 +876,7 @@ def check_grid(text: str) -> None:
                 assert leg_faults(each, built, whole) == [], each.label
             assert unspanned(whole, built, sheet, lambda name: spreads(name, STYLE)) == []
             assert uncabled(whole, built) == []
+            assert premade_faults(whole, built) == []
             assert pieces(grids, whole) == [], labels
     assert spares_once([page.placed.grid for page in found.pages], built) == []
     for page in found.pages:

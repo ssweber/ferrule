@@ -35,6 +35,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from once import (
     drawn_twice,
+    premade_faults,
     shared_faults,
     span_faults,
     spare_faults,
@@ -192,6 +193,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - The cores of a cable on rows that follow each other are one
       capsule, and its spare cores stand on tracks of their own, where
       no line runs (decisions #229, `uncabled`, `spare_faults`).
+    - The cores of the pre-made cables of a pin stand next to it on its
+      line (decisions #235, `premade_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
     """
@@ -248,10 +251,19 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
     out += uncabled(found, built)
+    out += premade_faults(found, built)
     out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
-    drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
+    # A lead of a cordset has the id of the device's pin that it carries, so the core of a
+    # pre-made cable counts apart (`premade_faults`, decisions #235).
+    drawn = [
+        p.pin
+        for cell in found.cells.values()
+        if cell.glyph is None or found.glyphs[cell.glyph].cable is None
+        for p in cell.ports
+        if p.pin is not None
+    ]
     asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin is not None]
     for pin in sorted(set(drawn)):
         if pin in shared:

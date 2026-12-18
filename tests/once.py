@@ -41,6 +41,7 @@ from ferrule.built import (
 from ferrule.grid.cells import (
     CAPSULES,
     CUT_KINDS,
+    NAME_KINDS,
     Cell,
     Glyph,
     Grid,
@@ -51,7 +52,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.nets import Node, edges
-from ferrule.ids import CoreId, NodeId, WireId
+from ferrule.ids import CoreId, NodeId, PinId, WireId
 
 # The kinds of glyph that draw a part reference of a row.
 PARTS = ("part", "terminal", "core", "end")
@@ -550,6 +551,49 @@ def spare_faults(found: Grid) -> list[str]:
             )
             if level:
                 out.append(f"{name} shares its track with the lines of the columns {level}")
+    return out
+
+
+def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
+    """Return each pin whose pre-made cables do not stand beside it on its line, as a sentence (#235).
+
+    The wire of a pin with pre-made cables (`BuiltDevice.cords`) runs
+    through a core of each of them. Where a part draws such a pin, the
+    glyphs next to it on its track, on the side of the pin, are those
+    cores, from the pin outward: the cable's tag, its class and the pin
+    of its core. A source draws no cores in front of it.
+    """
+    cords = {
+        PinId(d.tag, name): each.cords for d in built.devices for name, each in d.cords.items()
+    }
+    out: list[str] = []
+    for (track, column), cell in sorted(found.cells.items()):
+        if cell.glyph is None:
+            continue
+        glyph = found.glyphs[cell.glyph]
+        if glyph.cable is not None or glyph.kind in NAME_KINDS:
+            continue
+        sides = [] if glyph.kind == "source" else [(cell.w, -1)]
+        sides += [(cell.e, 1)] if cell.token == "part" else []
+        for port, way in sides:
+            chain = cords.get(port.pin) if port is not None else None
+            if not chain:
+                continue
+            beside: list[tuple[str | None, str | None, NodeId | None]] = []
+            at = column + way
+            while len(beside) < len(chain) and (track, at) in found.cells:
+                other = found.cells[track, at]
+                if other.glyph is not None and other.glyph != cell.glyph:
+                    held = found.glyphs[other.glyph]
+                    pin = other.w.pin if other.w is not None else None
+                    beside.append((held.device, held.cable, pin))
+                at += way
+            want = [(cord.tag, cord.type, cord.pin) for cord in chain]
+            if beside != want:
+                out.append(
+                    f"{port.pin} at track {track} of page {found.label} has {beside}"
+                    f" beside it, not the cores {want}"
+                )
     return out
 
 
