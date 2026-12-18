@@ -602,7 +602,9 @@ def test_two_untagged_blocks_whose_pins_print_one_id_are_a_pin_clash(tmp_path: P
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
     finding = found(built.findings, "pin-clash", path, line_of(text, "PB1 = "))
-    assert finding.message == "PB1's NOBlock and PB1's Relabelled both print the ids PB1:13 and PB1:14"
+    assert (
+        finding.message == "PB1's NOBlock and PB1's Relabelled both print the ids PB1:13 and PB1:14"
+    )
     assert caret_text(finding) == "Relabelled()"
 
 
