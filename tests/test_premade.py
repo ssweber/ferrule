@@ -631,14 +631,18 @@ def test_a_ziplink_cable_with_no_card_is_one_finding(tmp_path: Path) -> None:
     # A row can't name the cable's pins, so they are no unconnected-pin findings.
     text = NUMBERED.replace(
         'ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])',
-        ('ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())'),
+        'ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())',
     )
     text = text.replace('    D1 = Card("D1")\n', "")
     _, built = build_all(tmp_path, text)
-    found = [(f.code, f.message, f.hint) for f in built.findings if f.level == "error"]
+    line = text.splitlines().index('    ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())') + 1
+    found = [
+        (f.code, f.where.line, f.message, f.hint) for f in built.findings if f.level == "error"
+    ]
     assert found == [
         (
             "cable-open",
+            line,
             "ZL1's ZL_C0_CBL20 has nothing mounted on its card end",
             "mount the device for its card end with .mount(), so that each pin of the cable "
             "reaches one, or remove the cable",
