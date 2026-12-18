@@ -533,8 +533,8 @@ def _plugs(rec: DeviceRec) -> dict[str, int]:
     of kind "connector", the kind of a `Connector`'s pin table. So a
     sensor's lead on a cordset counts 1, and on an extension and then a
     cordset 1 too. The chevron of each further plug goes where that plug
-    meets its receptacle, such as at a bulkhead, which the page does not
-    draw yet. A plug of any other kind, such as a CLICK card's connector in
+    meets its receptacle, such as at a bulkhead (`BuiltCord.plug`,
+    decisions #235). A plug of any other kind, such as a CLICK card's connector in
     a ZIPLink cable, counts nothing. A pin with no such plug is left out
     (decisions #229).
     """
@@ -578,9 +578,7 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
         for k, (cord, pin) in enumerate(cords):
             outer = cords[k + 1][0] if k + 1 < len(cords) else cord.seats.get(pin, (None, ""))[0]
             pins = tuple(cord.pins)
-            spares = tuple(
-                each for each in pins if _land(model, *_end(cord, each)) not in landed
-            )
+            spares = tuple(each for each in pins if _land(model, *_end(cord, each)) not in landed)
             built.append(
                 BuiltCord(
                     tag=(cord.shown_on or cord).tag,

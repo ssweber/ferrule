@@ -1045,9 +1045,11 @@ class _Reasons:
     def wired(self, ports: list[Port]) -> bool:
         """Say whether the build has a reason for a line between two of *ports*.
 
-        The reason is a wire or a link between two of their pins, or a point
-        that the build gave no wire, such as an overload mounted on its
-        contactor. A name or an arrow stands for every pin of its point. A
+        The reason is a wire or a link between two of their pins, a tie of
+        mounting between them, such as a ZIPLink cable's pin in the card
+        (decisions #235), or a point that the build gave no wire, such as an
+        overload mounted on its contactor. A name or an arrow stands for
+        every pin of its point. A
         line between two cells of one pin needs no wire: a header that names
         a contact twice draws it twice.
         """

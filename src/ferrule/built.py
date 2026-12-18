@@ -832,7 +832,8 @@ class BuiltDevice:
     `plugs` maps each pin that meets a molded plug at the device to 1,
     under the name that the page prints, such as a sensor's lead on a
     cordset. A further plug, such as of an extension at a bulkhead, adds
-    nothing here: its chevron goes where it meets its receptacle. A plug
+    nothing here: its chevron goes where it meets its receptacle
+    (`BuiltCord.plug`, decisions #235). A plug
     counts when its face is of kind "connector", so a CLICK card in a
     ZIPLink cable counts none. The page draws a chevron at the pin
     (decisions #229).

@@ -577,7 +577,7 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
         sides += [(cell.e, 1)] if cell.token == "part" else []
         for port, way in sides:
             chain = cords.get(port.pin) if port is not None else None
-            if not chain:
+            if port is None or not chain:
                 continue
             beside: list[tuple[str | None, str | None, NodeId | None]] = []
             at = column + way

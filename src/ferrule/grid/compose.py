@@ -1424,10 +1424,15 @@ class _Composer:
         """Return the track and the pins of each line of the load, sense or feed *waiting*."""
         return [(waiting.track + i, line) for i, line in enumerate(waiting.item.pins)]
 
-    def _deep(self, lines: list[tuple[int, tuple[BuiltPinAt, ...]]], ats: Sequence[_At | None]) -> int:
+    def _deep(
+        self, lines: list[tuple[int, tuple[BuiltPinAt, ...]]], ats: Sequence[_At | None]
+    ) -> int:
         """Return how many symbol columns the pieces in front of *lines* take (`_pieces_in`)."""
         return max(
-            (len(self._pieces_in(line, ats[i] if i < len(ats) else None)) for i, (_, line) in enumerate(lines)),
+            (
+                len(self._pieces_in(line, ats[i] if i < len(ats) else None))
+                for i, (_, line) in enumerate(lines)
+            ),
             default=0,
         )
 
@@ -1458,7 +1463,8 @@ class _Composer:
                 continue
             chained.add(i)
             first = line[0]
-            at = found[i] if found[i] is not None and _same(found[i].point, first.point) else None
+            at = found[i]
+            at = at if at is not None and _same(at.point, first.point) else None
             lands = self._lands(first.pin)
             fed = at is not None
             for k, piece in enumerate(chain):
@@ -1575,7 +1581,9 @@ class _Composer:
                 self.brought.add((line[0].pin, line[0].wire))
             fed = at is not None and first is not None and _same(at.point, first.point)
             chain = i in chained and first is not None
-            wire = first.wire if first and (not chain or self._lands(first.pin) == first.pin) else None
+            wire = (
+                first.wire if first and (not chain or self._lands(first.pin) == first.pin) else None
+            )
             w = Port(first.pin, first.point, wire=wire) if first else None
             e = Port(last.pin, last.point) if last else None
             number = self._number(first.point) if fed and first and not chain else None

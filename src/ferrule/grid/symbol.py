@@ -47,9 +47,7 @@ def spread(
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(
-        glyph.symbol, ys, style, upright, style.texts, glyph.spares, glyph.plugs
-    )
+    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, glyph.spares, glyph.plugs)
 
 
 def spreads(name: str, style: Style) -> bool:
