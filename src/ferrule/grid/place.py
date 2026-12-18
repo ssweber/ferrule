@@ -73,6 +73,12 @@ each overlap on lines that stand one line gap apart, and for each glyph
 that starts on such a line under another line. Any other overlap is a bug
 in the placement, and the tests fail on it.
 
+The free pins of a ZIPLink cable stand close under each other, on tracks
+of kind "close". Their pitch is the least one on the grid that keeps the
+texts and the symbols of two such tracks `Style.line_clear` apart
+(`_fit_close`, decisions #237). The first of them and the last have the
+room of any row on their other side.
+
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
 lead, a cell, the room after a track or the end of a track, which this
@@ -1103,27 +1109,25 @@ class _Placer:
         gap = self.st.line_gap
         for index, glyph in enumerate(self.grid.glyphs):
             rows = _tracks_of(glyph)
-
             end = len(rows) - 1
-
-            def put(box: Box, first: int, last: int) -> None:
+            # Each box, with the first and the last line that it stands at.
+            boxes: list[tuple[Box, int, int]] = []
+            for shape in self.syms[index].shapes:
+                box = symbols.ink([shape], self.st)
+                _, _, c0, c1 = self._aa(box)
+                lines = [i for i in range(end + 1) if c0 <= i * gap <= c1]
+                boxes.append((box, min(lines, default=0), max(lines, default=end)))
+            for each in laid.get(index, ()):
+                at = self.entries[each.entry].at
+                lined = isinstance(at, AtLead) or (isinstance(at, AtSlot) and at.name == "pin")
+                ends = (at.line, at.line) if lined and not glyph.across else (0, end)
+                boxes += [(box, *ends) for box in each.boxes]
+            for box, first, last in boxes:
                 a0, a1, c0, c1 = self._aa(box)
                 a0, a1 = a0 + self.off[index], a1 + self.off[index]
                 up, down = first * gap - c0, c1 - last * gap
                 found.setdefault(rows[first], []).append((glyph.column, a0, a1, up, 0.0))
                 found.setdefault(rows[last], []).append((glyph.column, a0, a1, 0.0, down))
-
-            for shape in self.syms[index].shapes:
-                box = symbols.ink([shape], self.st)
-                _, _, c0, c1 = self._aa(box)
-                lines = [i for i in range(end + 1) if c0 <= i * gap <= c1]
-                put(box, min(lines, default=0), max(lines, default=end))
-            for each in laid.get(index, ()):
-                at = self.entries[each.entry].at
-                lined = isinstance(at, AtLead) or (isinstance(at, AtSlot) and at.name == "pin")
-                ends = (at.line, at.line) if lined and not glyph.across else (0, end)
-                for box in each.boxes:
-                    put(box, *ends)
         return found
 
     def _starts(self, sizes: list[float], along: bool) -> list[float]:

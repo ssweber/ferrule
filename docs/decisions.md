@@ -376,7 +376,10 @@ A tag ends the first line of each entry in T1 to T16:
 - A page draws a ZIPLink cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
   - A core of the cable stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
   - Each pin of a drawn cable is on a page. A pin that no row draws stands on a row of its own under the capsule, on the first sheet, by number, whose rows draw a pin of the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "NC". The card's pins join the card's box above them.
-  - When a wire ends at the terminal of such a pin, as `PLC1.pin("C1", N1)` asks, the line goes on to the name of the wire's point, "N1".
+  - Pins that no row draws stand closer together than rows do, each on a line of its own (Sam, #237). The pitch is the least one on the grid that keeps their texts clear of each other: 0.2 inch in the us preset and 0.3 inch in the iec preset. No setting changes it.
+  - The first of them on each page prints the tag of the module over its marking. The others print only their marking (#237).
+  - When a wire ends at the terminal of such a pin, as `PLC1.pin("C1", N1)` asks, the line goes on to the name of the wire's point, "N1". Such a pin keeps the same pitch and needs no tag of its own (#237).
+  - When such a wire comes from a row that only names its point, as `with wire(LS2) as A: ...`, the row's line ends at the name `A` (#237).
   - The cut can end a page between two such rows. A block whose own rows fit on a page gets no `block-split-between-rows` warning.
   - A pin that several lines of a block device share, such as a card's V1, has its cores on the line that draws its wire, once.
   - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives. The port of a pin whose wire lands elsewhere, such as the card's X1, names no wire. Neither does the port of the terminal after the core, where the wire leaves it.

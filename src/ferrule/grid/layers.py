@@ -21,7 +21,8 @@ The layers:
 - "labels": the tag, the rating and the description of a part, and the
   words of a name.
 - "pins": the name of each pin, and the strip and the screw of a
-  terminal.
+  terminal. Only the first terminal of a run of free pins prints its
+  strip (`_run_tags`, decisions #237).
 - "numbers": the wire number of the line into a glyph.
 - "references": the cross-references under a part and after a name.
   `layers()` returns only the page that an arrow of a page cut goes on

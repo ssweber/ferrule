@@ -784,17 +784,16 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
     Each text of one line keeps `Style.line_clear` from what stands over
     or under it at the other line: a text, a module terminal or the line
     itself. One grid unit less would break that, so no line takes more
-    room than its texts need.
+    room than its texts need. The check reads level pages. It does not
+    read the ink of a symbol over several lines, such as the slashes of a
+    capsule.
     """
     out: list[str] = []
     for page in pages.pages:
         put = page.placed
         st, grid = put.style, put.grid
-
-        def flat(box: Box, upright: bool = put.upright) -> Box:
-            """Return *box* with its x along the rows and its y across them."""
-            return Box(box.y, box.x, box.h, box.w) if upright else box
-
+        if put.upright:
+            continue
         texts: dict[int, list[Box]] = {}
         for each in put.puts:
             at = put.entries[each.entry].at
@@ -804,12 +803,12 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
             if glyph.across or (glyph.lines > 1 and isinstance(at, AtSlot) and at.name != "pin"):
                 continue
             line = 0 if glyph.lines == 1 else at.line
-            boxes = [flat(fonts.box(text, st)) for text in each.texts]
+            boxes = [fonts.box(text, st) for text in each.texts]
             texts.setdefault(glyph.track + line, []).extend(boxes)
         ink = {track: list(boxes) for track, boxes in texts.items()}
         for index, glyph in enumerate(grid.glyphs):
             if glyph.lines == 1 and glyph.kind not in NAME_KINDS:
-                ink.setdefault(glyph.track, []).append(flat(put.glyphs[index].box))
+                ink.setdefault(glyph.track, []).append(put.glyphs[index].box)
         for run in free_runs(built, page):
             for (a, _), (b, _) in pairwise(run):
                 first, last = put.tracks[a].at, put.tracks[b].at

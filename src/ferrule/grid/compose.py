@@ -775,8 +775,8 @@ class _Composer:
             new = replace(glyph, symbol=look[0], description=look[1])
             found = _added(found, last, column, markings, None, new)
             index = len(found.glyphs) - 1
-        # The first of these rows needs the room that a row has. The others stand close under
-        # it, because no text of theirs stands over another (decisions #237).
+        # The first of these rows stands as any row does, and the others stand close under it
+        # (decisions #237).
         rows = range(last + 1, last + 1 + len(positions))
         kinds = (Track("row"), *(Track("close"),) * (len(rows) - 1))
         tracks = (*found.tracks[: rows.start], *kinds, *found.tracks[rows.stop :])

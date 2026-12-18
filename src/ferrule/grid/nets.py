@@ -832,11 +832,14 @@ def _cores_undrawn(
             ]
             if each.wires and (each.core, each.point) not in given:
                 found.append(Fault("undrawn", f"the name of the point that {each.terminal} is on"))
-            for wire in each.alone if each.terminal is not None else ():
+            if each.terminal is None:
+                continue
+            for wire in each.alone:
                 far = screws.far(wire, each.terminal)
                 # A name never lists a strip or a supply, which `Screws.text` gives no text.
-                named = isinstance(far, RailId) or (far is not None and screws.text(far))
-                if named and (each.core, far) not in listed:
+                if far is None or not (isinstance(far, RailId) or screws.text(far)):
+                    continue
+                if (each.core, far) not in listed:
                     found.append(Fault("undrawn", f"{far} in the name at {each.terminal}"))
     return found
 
