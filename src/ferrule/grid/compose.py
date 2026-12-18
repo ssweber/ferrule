@@ -107,7 +107,9 @@ from ferrule.built import (
     BuiltRef,
     BuiltRow,
     BuiltSheet,
+    FreePin,
     drawn_cords,
+    free_pins,
     odd_returns,
     sheet_ends,
 )
@@ -165,20 +167,6 @@ _ANY = frozenset({"earth", "return"})
 _Piece: TypeAlias = "BuiltCord | StripEnd"
 # A cable on a page: its tag, and the class of a pre-made cable or None for a field cable.
 _Cable = tuple[str, str | None]
-
-
-@dataclass(frozen=True)
-class _Position:
-    """A pin of a pre-made cable that carries no wire, and what its ends are tied to (decisions #235).
-
-    `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
-    terminal and `card` the card's pin that the build ties it to
-    (`BuiltProject.ties`), or None where it is tied to none.
-    """
-
-    core: PinId
-    terminal: TerminalId | None
-    card: PinId | None
 
 Spreads = Callable[[str], bool]
 """A function that says whether the symbol of a name can stand as one box over the rows of a span.
@@ -717,52 +705,20 @@ class _Composer:
             if first.get(tag) == self.sheet.number
         }
 
-    def _positions(self) -> dict[_Cable, tuple[_Position, ...]]:
-        """Return the pins of each pre-made cable that carry no wire, for the sheet that draws them (decisions #235).
-
-        Such a pin leads to a place where no wire of the build ends
-        (`BuiltCord.spares`). A ZIPLink cable is plugged in at both ends,
-        so each such pin is drawn joined to its module terminal and to the
-        card's pin, as the build ties them. The first sheet whose wires
-        land past the cable draws them.
-        """
-        through: dict[NodeId, list[BuiltCord]] = {}
-        for cords in self.cords.values():
-            through.setdefault(cords.lands, []).extend(cords.cords)
-        first: dict[_Cable, int] = {}
-        spares: dict[_Cable, tuple[str, ...]] = {}
-        for wire in self.built.wires:
-            for end in (wire.start, wire.end) if wire.sheets else ():
-                for cord in through.get(end, ()):
-                    key = (cord.tag, cord.type)
-                    first[key] = min(first.get(key, wire.sheets[0]), wire.sheets[0])
-                    spares[key] = cord.spares
-        tied: dict[NodeId, list[NodeId]] = {}
-        for a, b in self.built.ties:
-            tied.setdefault(a, []).append(b)
-            tied.setdefault(b, []).append(a)
-        found: dict[_Cable, tuple[_Position, ...]] = {}
-        for key, sheet in first.items():
-            if sheet != self.sheet.number or not spares[key]:
-                continue
-            positions: list[_Position] = []
-            for marking in spares[key]:
-                core = PinId(key[0], marking)
-                ends = tied.get(core, [])
-                terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
-                card = next(
-                    (end for end in ends if isinstance(end, PinId) and end.tag != key[0]), None
-                )
-                positions.append(_Position(core, terminal, card))
-            found[key] = tuple(positions)
-        return found
+    def _positions(self) -> dict[_Cable, tuple[FreePin, ...]]:
+        """Return the free pins of each pre-made cable that this sheet draws them for (`free_pins`)."""
+        return {
+            key: pins
+            for key, (sheet, pins) in free_pins(self.built).items()
+            if sheet == self.sheet.number
+        }
 
     def _connected(
         self,
         found: Grid,
         cable: _Cable,
         look: tuple[str, str | None],
-        positions: tuple[_Position, ...],
+        positions: tuple[FreePin, ...],
     ) -> Grid:
         """Return *found* with each of *positions* of *cable* drawn joined, on a track of its own (decisions #235).
 
@@ -823,7 +779,7 @@ class _Composer:
         return self._joined(found, last, column, index, positions, left)
 
     def _card_left(
-        self, found: Grid, track: int, column: int, positions: tuple[_Position, ...]
+        self, found: Grid, track: int, column: int, positions: tuple[FreePin, ...]
     ) -> bool:
         """Say whether the card stands left of the core in *column* on *track*, as the row there draws it."""
         cards = {p.card.tag for p in positions if p.card is not None}
@@ -840,7 +796,7 @@ class _Composer:
         last: int,
         column: int,
         index: int,
-        positions: tuple[_Position, ...],
+        positions: tuple[FreePin, ...],
         left: bool,
     ) -> Grid:
         """Return *found* with the spare cores of capsule *index* under track *last* as *positions*, each joined.
@@ -964,6 +920,12 @@ class _Composer:
                 and all(away not in found.cells[at].sides for at in cells_of(glyph))
             ):
                 runs[0].insert(0, above.glyph)
+            elif found.glyphs[runs[0][0]].track == last + 1:
+                # A text under the glyph above, such as the reference to its figure, needs the
+                # room that a row leaves over its first line.
+                tracks = list(found.tracks)
+                tracks[last + 1] = Track("row")
+                found = replace(found, tracks=tuple(tracks))
         runs = [
             run
             for run in runs

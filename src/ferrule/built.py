@@ -1319,6 +1319,60 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     }
 
 
+@dataclass(frozen=True)
+class FreePin:
+    """A pin of a pre-made cable that carries no wire, and what the build ties it to (decisions #235).
+
+    `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
+    terminal and `card` the card's pin that `BuiltProject.ties` ties it
+    to, or None where it is tied to none.
+    """
+
+    core: PinId
+    terminal: TerminalId | None
+    card: PinId | None
+
+
+def free_pins(built: BuiltProject) -> dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]]:
+    """Return the free pins of each cable of `drawn_cords`, with the sheet that draws them, by its tag and class.
+
+    A free pin leads to a place where no wire of the build ends
+    (`BuiltCord.spares`). A ZIPLink cable is plugged in at both ends, so
+    the page draws each free pin joined to its module terminal and to the
+    card's pin. Sam ruled this on 2026-12-18: "we need to show them WIRED
+    to the click, not not connected. They are connected." The first sheet
+    whose wires land past the cable draws them. A cable with no free pin,
+    or whose wires no sheet draws, is left out.
+    """
+    through: dict[NodeId, list[BuiltCord]] = {}
+    for cords in drawn_cords(built).values():
+        through.setdefault(cords.lands, []).extend(cords.cords)
+    first: dict[tuple[str, str], int] = {}
+    spares: dict[tuple[str, str], tuple[str, ...]] = {}
+    for wire in built.wires:
+        for end in (wire.start, wire.end) if wire.sheets else ():
+            for cord in through.get(end, ()):
+                key = (cord.tag, cord.type)
+                first[key] = min(first.get(key, wire.sheets[0]), wire.sheets[0])
+                spares[key] = cord.spares
+    tied: dict[NodeId, list[NodeId]] = {}
+    for a, b in built.ties:
+        tied.setdefault(a, []).append(b)
+        tied.setdefault(b, []).append(a)
+    found: dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]] = {}
+    for key, sheet in sorted(first.items()):
+        free: list[FreePin] = []
+        for marking in spares[key]:
+            core = PinId(key[0], marking)
+            ends = tied.get(core, [])
+            terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
+            card = next((end for end in ends if isinstance(end, PinId) and end.tag != key[0]), None)
+            free.append(FreePin(core, terminal, card))
+        if free:
+            found[key] = (sheet, tuple(free))
+    return found
+
+
 def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
     """Return the odd return of each Return pin of *built* that has one, by the pin, such as LT1:X2.
 

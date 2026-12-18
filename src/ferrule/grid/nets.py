@@ -54,8 +54,10 @@ A sheet asks its pages for each of these:
 - A cell for each core of the pre-made cables of a pin that the sheet
   names, when a wire of the sheet lands past them on a terminal, such as
   a ZIPLink module's (`drawn_cords`, `_cores_undrawn`). A cordset draws
-  no core.
-  The line through a core is a tie, so no wire asks for it.
+  no core. The line through a core is a tie, so no wire asks for it.
+- A cell for each free pin of such a cable, and for the module terminal
+  and the card's pin that it is tied to, on the sheet that draws free
+  pins, when the pages draw a core of the cable (`free_pins`).
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it, and so
@@ -166,6 +168,7 @@ from ferrule.built import (
     BuiltWire,
     odd_returns,
     drawn_cords,
+    free_pins,
     sheet_ends,
 )
 from ferrule.grid.cells import (
@@ -769,9 +772,11 @@ def _cores_undrawn(
     """Return a fault for each core of a pre-made cable that *pages* leave out (decisions #235).
 
     A pin that the sheet names (*named*) has a core of each pre-made cable
-    that its wire runs through to a terminal (`drawn_cords`), when a wire of the
-    sheet lands past them. The line through a core is a tie of mounting
-    and no wire, so no other rule asks for it.
+    that its wire runs through to a terminal (`drawn_cords`), when a wire
+    of the sheet lands past them. Each free pin of such a cable stands
+    with what it is tied to, on the sheet that draws free pins
+    (`free_pins`). The line through a core is a tie of mounting and no
+    wire, so no other rule asks for it.
     """
     ends = sheet_ends(built, sheet.number)
     drawn: set[tuple[str | None, str, NodeId | None]] = set()
@@ -790,6 +795,21 @@ def _cores_undrawn(
             for cord in cords.cords
             if (cord.tag, cord.type, cord.pin) not in drawn
         ]
+    # Each free pin of a cable whose cores the pages draw, on the sheet that draws free pins,
+    # stands with the module terminal and the card's pin that it is tied to (`free_pins`).
+    ported = {p.pin for _, _, cell in every for p in cell.ports}
+    cables = {(tag, cable) for tag, cable, _ in drawn}
+    for (tag, cable), (number, free) in free_pins(built).items():
+        if number != sheet.number or (tag, cable) not in cables:
+            continue
+        for each in free:
+            if (tag, cable, each.core) not in drawn:
+                found.append(Fault("undrawn", f"the free pin {each.core} of {tag}'s {cable}"))
+            found += [
+                Fault("undrawn", f"{end}, tied to the free pin {each.core}")
+                for end in (each.terminal, each.card)
+                if end is not None and end not in ported
+            ]
     return found
 
 

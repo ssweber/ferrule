@@ -43,6 +43,7 @@ from once import (
     pieces,
     shared_faults,
     span_faults,
+    premade_rules,
     spares_once,
     takes,
     undrawn,
@@ -437,18 +438,14 @@ def innermost(whole: Grid, track: int) -> Range:
 def spare_tracks(whole: Grid, built: BuiltProject) -> dict[int, str]:
     """Return the tag of the cable of each track of *whole* that holds a spare core of the build.
 
-    The spares of a field cable are its cores that no wire ends at, and
-    the spares of a pre-made cable are its `BuiltCord.spares`. A capsule
-    draws them on its last lines (decisions #229, #235), so each capsule
+    The spares of a field cable are its cores that no wire ends at. A
+    capsule draws them on its last lines (decisions #229), so each capsule
     that draws spares draws the spares of its cable that the build names.
+    A pre-made cable draws no spare (decisions #235, `premade_rules`).
     """
     known: dict[tuple[str, str | None], set[str]] = {
         (tag, None): set(cores) for tag, cores in _spare_cores(built).items()
     }
-    for device in built.devices:
-        for cords in device.cords.values():
-            for each in cords.cords:
-                known[each.tag, each.type] = set(each.spares)
     out: dict[int, str] = {}
     for glyph in whole.glyphs:
         if not glyph.spares:
@@ -693,6 +690,7 @@ def cut_clean(
     rulings(found, whole, built, over)
     assert uncut(found, whole) == sheet_cells(whole)
     assert spares_once(found.pages, built) == []
+    assert premade_rules(found.pages, built) == []
     assert spares_of(found.pages) == spares_of([whole])
     assert paired(found) == []
     # A page ends only where a block, a row or an end starts.

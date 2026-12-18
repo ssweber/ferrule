@@ -7,13 +7,16 @@ over rows that do not follow each other has a capsule for each run. A
 cable that a sheet draws once, with no spare, is a lone core. A shielded
 cable's capsule is dashed, and the page draws no drain that no row states.
 A spare core is a stub that ends "NC". A pin that a molded plug meets has
-a chevron for each plug. A pre-made cable, such as a cordset or a ZIPLink
-cable, draws as a field cable does, between a pin and the place where its
-wire lands (decisions #235). The rules that hold on every composed
-drawing, that each run is one capsule, that the cut splits a capsule only
-where a page ends, and that the cores of a pin's pre-made cables stand
-next to it, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`,
-`premade_faults`).
+a chevron for each plug. A cordset, an extension and a receptacle draw no
+core: their molded plugs draw chevrons at the device's pin. A ZIPLink
+cable draws as a field cable does, between a pin and the module terminal
+where its wire lands, and each of its pins that carries no wire stands
+joined to its terminal and to the card's pin (decisions #235). The rules
+that hold on every composed drawing, that each run is one capsule, that
+the cut splits a capsule only where a page ends, that the cores of a
+pin's pre-made cables stand next to it, and Sam's ruling on pre-made
+cables, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`,
+`premade_faults`, `premade_rules`).
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from test_grid import ladders, problems
 
 from ferrule.built import BuiltProject
 from ferrule.fonts import text_box
-from ferrule.grid.cells import Cell, Glyph, Grid, cells_of
+from ferrule.grid.cells import Cell, Glyph, Grid, Link, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.symbol import symbol
@@ -402,80 +405,74 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
     return added
 
 
-def test_a_pin_has_a_chevron_where_it_meets_a_molded_plug(tmp_path: Path) -> None:
+def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: Path) -> None:
+    """A lead through cordsets draws chevrons at the device's pin, and no core (decisions #235).
+
+    Sam ruled on 2026-12-18 that the molded connector leaves no doubt
+    which lead is which. So a cordset, an extension and a receptacle draw
+    no capsule. Each lead prints its connector pin and its colour, such as
+    "4 BK", the Return lead too. A spare lead of a cordset prints in a note
+    under the sensor, "WH spare".
+    """
     built = build_text(tmp_path, PLUGS, "panel.py")[1]
     assert [f.code for f in built.findings if f.level == "error"] == []
     assert problems(built, removals=False) == []
+    found = sheet_grid(built)
+    assert [g for g in found.glyphs if g.cable in ("M12Cord", "M12Ext", "M12Receptacle")] == []
     # The cordset meets the sensor at one plug, and so does each lead, the return too.
     assert plugs_of(built, "PX1") == (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))
-    # The extension meets the sensor at one plug. Its own plug meets the receptacle at the
-    # bulkhead, so that chevron stands on the extension's core (test below, #235).
-    assert plugs_of(built, "PX2") == (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))
+    # The extension meets the sensor, and its own plug meets the receptacle at the bulkhead.
+    assert plugs_of(built, "PX2") == (("in", 0, 2), ("out", 0, 2), ("return", 0, 2))
     # The switch has no plug, and the card meets the ZIPLink cable at a terminal block.
     assert plugs_of(built, "LS1") == ()
     assert plugs_of(built, "PLC1") == ()
+    notes = {g.device: g.note for g in found.glyphs if g.note}
+    assert notes == {"PX1": "WH spare", "PX2": "WH spare"}
     for preset in ("us", "iec"):
         style = PRESETS[preset]
-        found = package(built, style)
-        assert page_checks.package_faults(built, found, style) == []
-        # A chevron at each of the three pins of PX1, and of PX2.
-        assert (chevrons(found, "PX1", style), chevrons(found, "PX2", style)) == (3, 3)
-        assert (chevrons(found, "LS1", style), chevrons(found, "PLC1", style)) == (0, 0)
+        drawn_pages = package(built, style)
+        assert page_checks.package_faults(built, drawn_pages, style) == []
+        # A chevron at each of the three pins of PX1, and two at each pin of PX2.
+        assert (chevrons(drawn_pages, "PX1", style), chevrons(drawn_pages, "PX2", style)) == (3, 6)
+        assert (chevrons(drawn_pages, "LS1", style), chevrons(drawn_pages, "PLC1", style)) == (0, 0)
+        texts = printed(drawn_pages)
+        assert {"1 BN", "4 BK", "3 BU", "WH spare"} <= set(texts)
 
 
-def test_a_premade_cable_draws_between_a_pin_and_where_its_wire_lands(tmp_path: Path) -> None:
-    """A ZIPLink cable and a cordset draw as a field cable does (decisions #235).
+def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
+    """A ZIPLink cable draws as a field cable does, with every pin joined (decisions #235).
 
     A card's pin in a ZIPLink cable draws the cable's core, and then the
-    module's terminal that the wire lands on, with no chevron. A sensor's
-    pin in a cordset draws the cordset's core beside the sensor. An
-    extension's plug meets the receptacle at the bulkhead. The chevron of
-    that mate stands at the left pin of the core right of it, clear of the
-    slash and the marking of the core left of it (`chevron_faults`).
+    module's terminal that the wire lands on, with no chevron. Sam ruled on
+    2026-12-18 that a ZIPLink cable is plugged in at both ends. So each pin
+    of the cable that carries no wire stands on a track of its own, under
+    the capsule, joined to its module terminal and to the card's pin, with
+    no "NC" stub. The card's pins join the box of the card above them.
     """
     built = build_text(tmp_path, PLUGS, "panel.py")[1]
     found = sheet_grid(built)
-    (capsule,) = [g for g in found.glyphs if g.cable == "ZL_C0_CBL20" and g.track == 1]
-    # The cable's other pins lead to no wire, so they stand as spares under the capsule,
-    # beside the spares of the cordsets (decisions #229, #235).
-    spares = tuple(f"P1-{n}" for n in range(5, 21))
+    (capsule,) = [g for g in found.glyphs if g.cable == "ZL_C0_CBL20"]
+    pins = tuple(f"P1-{n}" for n in range(2, 21))
     assert (capsule.device, capsule.symbol, capsule.parts, capsule.spares) == (
         "ZL1",
         "cable",
-        ("P1-2", "P1-3", "P1-4", *spares),
-        spares,
+        pins,
+        (),
     )
     assert (capsule.description, capsule.plugs) == ("ZL-C0-CBL20", ())
     terminals = [
         (g.track, g.column) for g in found.glyphs if g.device == "ZL1" and g.symbol == "terminal"
     ]
-    assert terminals == [(1, capsule.column - 2), (2, capsule.column - 2), (3, capsule.column - 2)]
-
-    def beside(tag: str) -> list[tuple[str | None, str | None, tuple[object, ...]]]:
-        """Return the cable, the core and the plugs of each glyph of *tag* on its row, from the left."""
-        (own,) = [g for g in found.glyphs if g.device == tag and g.cable is None]
-        on = [g for g in found.glyphs if g.device == tag and g.track == own.track]
-        return [(g.cable, g.part, g.plugs) for g in sorted(on, key=lambda g: g.column)]
-
-    assert beside("PX1") == [
-        ("M12Cord", "BN", ()),
-        (None, "contact[1]", (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))),
-        ("M12Cord", "BK", ()),
-    ]
-    assert beside("PX2") == [
-        ("M12Receptacle", "BN", ()),
-        ("M12Ext", "BN", (("in", 0, 1),)),
-        (None, "contact[1]", (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))),
-        ("M12Ext", "BK", ()),
-        ("M12Receptacle", "BK", (("in", 0, 1),)),
-    ]
-    style = PRESETS["us"]
-    drawn = package(built, style)
-    assert page_checks.chevron_faults(drawn) == []
-    (page,) = drawn.pages
-    for index, glyph in enumerate(page.placed.grid.glyphs):
-        if glyph.cable is None:
-            continue
-        bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
-        added = len(page.placed.glyphs[index].shapes) - len(bare.shapes)
-        assert added == len(glyph.plugs), glyph
+    assert terminals == [(track, capsule.column - 2) for track in range(1, 20)]
+    (card,) = [g for g in found.glyphs if g.device == "PLC1"]
+    # P1-11 leads to the module's terminal 16, and the card leaves it free.
+    assert [w for w, _ in card.pins] == [
+        "X1", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8", None,
+        "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0",
+    ]  # fmt: skip
+    assert (card.track, card.column) == (1, capsule.column + 2)
+    # A free pin's line is a tie of mounting, and no wire runs on it.
+    for track in range(4, 20):
+        stop = capsule.column if track == 10 else capsule.column + 2
+        links = [found.cells[track, c].east for c in range(capsule.column - 2, stop)]
+        assert links == [Link(None)] * len(links), track

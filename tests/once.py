@@ -37,6 +37,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
+    drawn_cords,
 )
 from ferrule.grid.cells import (
     CAPSULES,
@@ -320,6 +321,8 @@ def span_faults(found: Grid) -> list[str]:
 
     - A span has a line for each of its parts, two or more, and no part
       appears twice. A cable's capsule can have one line (decisions #229).
+      A line of a card's pin that is a part of none, such as C2, names
+      the part "" (decisions #235).
     - Each of its cells is on the page, so no span reaches past a page.
     - No line enters a cell of a span from above or below.
     """
@@ -331,7 +334,8 @@ def span_faults(found: Grid) -> list[str]:
         least = 1 if glyph.symbol in CAPSULES else 2
         if glyph.lines != len(glyph.parts) or glyph.lines < least:
             out.append(f"{name} has {glyph.lines} lines and the parts {glyph.parts}")
-        if len(set(glyph.parts)) != len(glyph.parts):
+        named = [part for part in glyph.parts if part]
+        if len(set(named)) != len(named):
             out.append(f"{name} draws a part twice: {glyph.parts}")
         for line, at in enumerate(cells_of(glyph)):
             cell = found.cells.get(at)
@@ -413,10 +417,15 @@ def unspanned(
             for run in found_runs
             if len(run) > 1
         }
+    # A span may go on over the lines of the pins of pre-made cables that carry no wire, which
+    # no row names (decisions #235). Only the lines that rows name make the run.
+    tied = tied_pins(built)
     spans = {
-        (g.device, g.column, g.track, g.parts)
+        (g.device, g.column, g.track, parts)
         for g in found.glyphs
         if g.parts and g.device and g.symbol not in CAPSULES
+        for parts in (g.parts[: g.lines - tied_lines(found, g, tied)],)
+        if len(parts) > 1
     }
     out = [
         f"{device}.{parts[0]} to {device}.{parts[-1]} from track {track} of page {found.label}"
@@ -439,6 +448,131 @@ def _spare_cores(built: BuiltProject) -> dict[str, tuple[str, ...]]:
             if isinstance(end, CoreId):
                 used[end.tag].add(end.core)
     return {c.tag: tuple(core for core in c.cores if core not in used[c.tag]) for c in built.cables}
+
+
+def tied_pins(built: BuiltProject) -> frozenset[NodeId]:
+    """Return each pin of a pre-made cable that carries no wire, and the pins tied to it (decisions #235).
+
+    A page draws such a pin of a ZIPLink cable joined to its module
+    terminal and to the card's pin, as the build ties them
+    (`BuiltProject.ties`). No row names any of them.
+    """
+    tied: defaultdict[NodeId, set[NodeId]] = defaultdict(set)
+    for a, b in built.ties:
+        tied[a].add(b)
+        tied[b].add(a)
+    found: set[NodeId] = set()
+    for cords in drawn_cords(built).values():
+        for cord in cords.cords:
+            for marking in cord.spares:
+                core = PinId(cord.tag, marking)
+                found |= {core, *tied[core]}
+    return frozenset(found)
+
+
+def tied_lines(found: Grid, glyph: Glyph, tied: frozenset[NodeId]) -> int:
+    """Return how many of the last lines of *glyph* draw only pins of *tied* (`tied_pins`).
+
+    A line with no port counts too: a card's box keeps a line where the
+    card leaves a pin of the cable free.
+    """
+    n = 0
+    for at in reversed(cells_of(glyph)):
+        cell = found.cells.get(at)
+        if cell is None or any(p.pin not in tied for p in cell.ports):
+            break
+        n += 1
+    return n
+
+
+def _positions(built: BuiltProject) -> dict[PinId, tuple[NodeId, ...]]:
+    """Return what each pin of a pre-made cable that carries no wire is tied to, by the pin (#235)."""
+    tied: defaultdict[NodeId, set[NodeId]] = defaultdict(set)
+    for a, b in built.ties:
+        tied[a].add(b)
+        tied[b].add(a)
+    return {
+        core: tuple(sorted(tied[core], key=str))
+        for cords in drawn_cords(built).values()
+        for cord in cords.cords
+        for marking in cord.spares
+        for core in (PinId(cord.tag, marking),)
+    }
+
+
+def _reach(found: Grid, track: int, column: int, way: int) -> set[NodeId]:
+    """Return the pins of the first glyph that the level line from cell (*track*, *column*) meets going *way*."""
+    side = "E" if way > 0 else "W"
+    at = column
+    while side in found.cells[track, at].sides:
+        at += way
+        cell = found.cells.get((track, at))
+        if cell is None:
+            return set()
+        if cell.glyph is not None:
+            return {p.pin for p in cell.ports if p.pin is not None}
+    return set()
+
+
+def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+    """Return each place where *pages* break Sam's ruling on pre-made cables, as a sentence (#235).
+
+    *pages* are the pages of every sheet of *built*. Sam ruled on 2026-12-18:
+
+    - No core and no capsule stands for a cordset, an extension or a
+      receptacle. Its molded connector draws chevrons at the device's pin.
+    - No spare core with an "NC" stub belongs to a pre-made cable.
+    - A ZIPLink cable is plugged in at both ends. On the first sheet
+      whose wires land past the cable, when its pages draw a core of the
+      cable, each pin of the cable that carries no wire stands once. Its
+      line runs to the module terminal and to the card's pin that the
+      build ties it to, and to nothing else.
+    """
+    drawn = {(c.tag, c.type) for each in drawn_cords(built).values() for c in each.cords}
+    out: list[str] = []
+    shown: defaultdict[tuple[str, str], set[int]] = defaultdict(set)
+    seen: Counter[PinId] = Counter()
+    positions = _positions(built)
+    for page in pages:
+        sheet = int(page.label.split(".")[0])
+        for index, glyph in enumerate(page.glyphs):
+            if glyph.cable is None or glyph.device is None:
+                continue
+            where = f"{glyph.device}'s {glyph.cable} at track {glyph.track} of page {page.label}"
+            if (glyph.device, glyph.cable) not in drawn:
+                out.append(f"a core of {where} stands for a cable whose wire ends at its lead")
+            if glyph.spares:
+                out.append(f"{where} has the spares {glyph.spares}")
+            shown[glyph.device, glyph.cable].add(sheet)
+            for track, column in cells_of(glyph):
+                cell = page.cells[track, column]
+                core = cell.w.pin if cell.w is not None else None
+                if cell.glyph != index or not isinstance(core, PinId) or core not in positions:
+                    continue
+                seen[core] += 1
+                ends = _reach(page, track, column, -1) | _reach(page, track, column, 1)
+                if ends != set(positions[core]):
+                    out.append(
+                        f"the free pin {core} at track {track} of page {page.label} reaches"
+                        f" {sorted(map(str, ends))}, and the build ties it to"
+                        f" {sorted(map(str, positions[core]))}"
+                    )
+    first: dict[NodeId, int] = {}
+    for wire in built.wires:
+        for end in (wire.start, wire.end) if wire.sheets else ():
+            first[end] = min(first.get(end, wire.sheets[0]), wire.sheets[0])
+    sheets: defaultdict[tuple[str, str], set[int]] = defaultdict(set)
+    for each in drawn_cords(built).values():
+        for c in each.cords:
+            if each.lands in first:
+                sheets[c.tag, c.type].add(first[each.lands])
+    for core in sorted(positions, key=str):
+        key = next((k for k in drawn if k[0] == core.tag), None)
+        if key is None or not sheets[key] or min(sheets[key]) not in shown[key]:
+            continue
+        if seen[core] != 1:
+            out.append(f"the pages draw the free pin {core} {seen[core]} times")
+    return out
 
 
 def uncabled(found: Grid, built: BuiltProject) -> list[str]:
@@ -595,7 +729,7 @@ def spare_faults(found: Grid) -> list[str]:
 def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
     """Return each pin of *found* whose pre-made cores stand wrong, as a sentence (#235).
 
-    The wire of a pin with pre-made cables (`BuiltDevice.cords`) runs
+    The wire of a pin with pre-made cables that a page draws as cores (`drawn_cords`) runs
     through a core of each of them. A core is the cable's tag, its class
     and the pin of the core. These must hold of a grid of one sheet:
 
@@ -608,9 +742,15 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
     - The cores of a pin stand on one track at least, when a part draws
       the pin beside a line and the sheet has a wire that lands there.
     """
-    cords = {PinId(d.tag, name): each for d in built.devices for name, each in d.cords.items()}
-    # The pin of a device that each core is a core of, by the core.
-    owner = {(c.tag, c.type, c.pin): pin for pin, each in cords.items() for c in each.cords}
+    cords = drawn_cords(built)
+    # The pin of a device that each core is a core of, by the core. A pin of a cable that
+    # carries no wire stands on a track of its own, which `premade_rules` checks.
+    owner = {
+        (c.tag, c.type, c.pin): pin
+        for pin, each in cords.items()
+        for c in each.cords
+        if not isinstance(c.pin, PinId) or c.pin.pin not in c.spares
+    }
     sheet = int(found.label.split(".")[0])
     ends = Counter(
         end for wire in built.wires if sheet in wire.sheets for end in {wire.start, wire.end}
@@ -626,6 +766,7 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
         if pin is not None:
             tracks[pin].add(track)
     out: list[str] = []
+    tied = tied_pins(built)
     beside_a_line: set[NodeId] = set()
     for (track, column), cell in sorted(found.cells.items()):
         if cell.glyph is None:
@@ -637,7 +778,7 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
         sides += [(cell.e, 1, "E")] if cell.token == "part" else []
         for port, way, side in sides:
             each = cords.get(port.pin) if port is not None else None
-            if port is None or port.pin is None or each is None:
+            if port is None or port.pin is None or each is None or port.pin in tied:
                 continue
             if side in cell.sides:
                 beside_a_line.add(port.pin)

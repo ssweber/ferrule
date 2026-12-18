@@ -36,10 +36,12 @@ from hypothesis import strategies as st
 from once import (
     drawn_twice,
     premade_faults,
+    premade_rules,
     shared_faults,
     span_faults,
     spare_faults,
     spares_once,
+    tied_pins,
     uncabled,
     undrawn,
     unspanned,
@@ -228,6 +230,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     def bare(pins: tuple[tuple[NodeId | None, NodeId | None], ...]) -> tuple[object, ...]:
         return tuple((None if w in shared else w, e) for w, e in pins)
 
+    tied = tied_pins(built)
     named = sorted(
         (ref.device, ref.part or "", isinstance(ref, BuiltPartRef) and ref.nc, bare(_cells(ref)))
         for ref in refs
@@ -242,6 +245,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         for g in found.glyphs
         if g.kind in ("part", "terminal", "core", "end")
         for part, cells in _drawn(found, g)
+        # A line of a card's box that draws a free pin of a ZIPLink cable is named by no row.
+        if not (g.parts and all(p.pin in tied for c in cells for p in c.ports))
     )
     if placed != named:
         out.append(f"the rows name {named}, and the glyphs are {placed}")
@@ -453,6 +458,7 @@ def problems(built: BuiltProject, removals: bool = True, sample: int | None = No
         out += flaws(found, built, sheet)
     out += sheet_faults(built, sheets)
     out += spares_once(list(sheets.values()), built)
+    out += premade_rules(list(sheets.values()), built)
     return out + silent(built, sample)[0] if removals else out
 
 
