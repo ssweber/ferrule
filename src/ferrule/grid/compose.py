@@ -83,6 +83,7 @@ from ferrule.built import (
     BOX,
     BuiltBankRef,
     BuiltBranches,
+    BuiltCable,
     BuiltDevice,
     BuiltEnd,
     BuiltItem,
@@ -102,8 +103,10 @@ from ferrule.built import (
 from ferrule.grid.cells import (
     Cell,
     Glyph,
+    NAME_KINDS,
     GlyphKind,
     Grid,
+    PlugPin,
     Port,
     Range,
     Stub,
@@ -476,7 +479,7 @@ class _Composer:
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
             runs=runs,
         )
-        return self._spanned(found)
+        return self._plugged(self._cabled(self._spanned(found)))
 
     # ── Spans ──────────────────────────────────────────────────────────
 
@@ -529,13 +532,166 @@ class _Composer:
                 run = [index]
             merged.append(run)
         spans = [run for run in merged if len(run) > 1]
-        if not spans:
+
+        def span(run: list[int]) -> Glyph:
+            glyph = found.glyphs[run[0]]
+            n = len(run)
+            return replace(
+                glyph,
+                stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
+            )
+
+        return self._merged(found, spans, span)
+
+    # ── Cables ─────────────────────────────────────────────────────────
+
+    def _cabled(self, found: Grid) -> Grid:
+        """Return *found* with each run of cores of one cable as one capsule (decisions #229).
+
+        A run is the cores of one cable, of one kind, in one column, on
+        tracks that follow each other. A capsule reaches over its run only,
+        so it never crosses a row whose line is not a core of its cable.
+        A cable split over rows that do not follow each other has a capsule
+        for each run, and each prints the tag. A run of one core is a
+        capsule too. A cable that the sheet draws once, with no spare, is
+        a lone core: a slash and its marking, such as "W1-BK", with no
+        capsule. The first run of a cable on the first sheet that draws one
+        of its cores draws its spares. A shielded cable's capsule is
+        dashed. The capsule prints the cable's description, or its part
+        when the cable has none.
+        """
+        cables = {cable.tag: cable for cable in self.built.cables}
+        found_runs: dict[tuple[str, GlyphKind, int], list[int]] = {}
+        for index, glyph in enumerate(found.glyphs):
+            tag = glyph.device
+            if glyph.kind in ("core", "derived") and tag in cables and glyph.lines == 1:
+                found_runs.setdefault((tag, glyph.kind, glyph.column), []).append(index)
+        if not found_runs:
+            return found
+        runs: list[list[int]] = []
+        for members in found_runs.values():
+            members.sort(key=lambda index: found.glyphs[index].track)
+            run = [members[0]]
+            for index in members[1:]:
+                if found.glyphs[index].track == found.glyphs[run[-1]].track + 1:
+                    run.append(index)
+                    continue
+                runs.append(run)
+                run = [index]
+            runs.append(run)
+        runs.sort(key=lambda run: (found.glyphs[run[0]].track, found.glyphs[run[0]].column))
+        spares = self._spares(cables)
+        drawn: dict[str, int] = {}
+        for run in runs:
+            tag = found.glyphs[run[0]].device
+            assert tag is not None
+            drawn[tag] = drawn.get(tag, 0) + len(run)
+        given: set[str] = set()
+        capsules: list[list[int]] = []
+        extra: dict[int, tuple[str, ...]] = {}
+        for run in runs:
+            tag = found.glyphs[run[0]].device
+            assert tag is not None
+            left = spares.get(tag, ())
+            if left and tag not in given:
+                given.add(tag)
+                extra[run[0]] = left
+            elif drawn[tag] == 1 and not left:
+                continue
+            capsules.append(run)
+
+        def capsule(run: list[int]) -> Glyph:
+            glyph = found.glyphs[run[0]]
+            assert glyph.device is not None
+            cable = cables[glyph.device]
+            return replace(
+                glyph,
+                symbol="core" if cable.shield is None else "shielded_core",
+                parts=tuple(found.glyphs[i].part or "" for i in run),
+                description=cable.description or cable.part,
+                spares=extra.get(run[0], ()),
+            )
+
+        return self._merged(found, capsules, capsule)
+
+    def _spares(self, cables: dict[str, BuiltCable]) -> dict[str, tuple[str, ...]]:
+        """Return the spare cores of each cable that this sheet draws them for, by the cable's tag.
+
+        A spare core is a core that no wire of the build ends at. The
+        first sheet whose wires reach a core of the cable draws the spares.
+        """
+        used: dict[str, set[str]] = {}
+        first: dict[str, int] = {}
+        for wire in self.built.wires:
+            for end in (wire.start, wire.end):
+                if isinstance(end, CoreId) and end.tag in cables:
+                    used.setdefault(end.tag, set()).add(end.core)
+                    if wire.sheets:
+                        first[end.tag] = min(first.get(end.tag, wire.sheets[0]), wire.sheets[0])
+        return {
+            tag: tuple(core for core in cable.cores if core not in used.get(tag, set()))
+            for tag, cable in cables.items()
+            if first.get(tag) == self.sheet.number
+        }
+
+    # ── Plugs ──────────────────────────────────────────────────────────
+
+    def _plugged(self, found: Grid) -> Grid:
+        """Return *found* with the molded plugs that each pin of a part goes through (`Glyph.plugs`).
+
+        A pin counts at the cell of its line, and a pin of a stub at the
+        stub's pin. The count comes from the build (`BuiltDevice.plugs`).
+        """
+        plugs = {d.tag: d.plugs for d in self.built.devices if d.plugs}
+        if not plugs:
+            return found
+
+        def count(port: Port | None) -> int:
+            pin = None if port is None else port.pin
+            if not isinstance(pin, PinId):
+                return 0
+            return plugs.get(pin.tag, {}).get(pin.pin, 0)
+
+        held: dict[int, list[tuple[PlugPin, int, int]]] = {}
+        for index, glyph in enumerate(found.glyphs):
+            if glyph.device not in plugs or glyph.parts or glyph.kind in NAME_KINDS:
+                continue
+            for line, at in enumerate(cells_of(glyph)):
+                cell = found.cells[at]
+                for name, port in (("in", cell.w), ("out", cell.e)):
+                    if n := count(port):
+                        held.setdefault(index, []).append((name, line, n))
+        for stub in found.stubs:
+            if found.glyphs[stub.glyph].parts:
+                continue
+            n = max((count(port) for port in stub.pins), default=0)
+            if n:
+                held.setdefault(stub.glyph, []).append((stub.name, 0, n))
+        if not held:
+            return found
+        glyphs = tuple(
+            replace(glyph, plugs=tuple(held[index])) if index in held else glyph
+            for index, glyph in enumerate(found.glyphs)
+        )
+        return replace(found, glyphs=glyphs)
+
+    @staticmethod
+    def _merged(
+        found: Grid, runs: list[list[int]], make: Callable[[list[int]], Glyph]
+    ) -> Grid:
+        """Return *found* with the glyphs of each run of *runs* as one span, which *make* returns.
+
+        Each run lists glyphs of one line each, on tracks that follow each
+        other. The span takes the place of the run's first glyph and has a
+        line for each glyph of the run, with its pins and its part.
+        """
+        if not runs:
             return found
         # Each glyph of a span moves to the span, which takes the place of its first part.
         where: dict[int, tuple[int, int]] = {}
         glyphs: list[Glyph] = []
-        firsts = {run[0]: run for run in spans}
-        joined = {index for run in spans for index in run[1:]}
+        firsts = {run[0]: run for run in runs}
+        joined = {index for run in runs for index in run[1:]}
         for index, glyph in enumerate(found.glyphs):
             if index in joined:
                 continue
@@ -547,14 +703,12 @@ class _Composer:
             members = [found.glyphs[i] for i in run]
             for line, member in enumerate(run):
                 where[member] = (len(glyphs), line)
-            n = len(members)
             glyphs.append(
                 replace(
-                    glyph,
-                    lines=n,
+                    make(run),
+                    lines=len(members),
                     pins=tuple(pin for member in members for pin in member.pins),
                     parts=tuple(member.part or "" for member in members),
-                    stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
                 )
             )
         cells = {
@@ -913,7 +1067,7 @@ class _Composer:
         self.glyphs.append(
             Glyph(
                 "derived",
-                "terminal",
+                "core" if tag in self.cables else "terminal",
                 track,
                 column,
                 1,
@@ -1602,6 +1756,8 @@ class _Composer:
         return self._sharing(ref, line) and (line[0].pin, line[0].wire) in self.brought
 
     def _symbol(self, ref: BuiltRef) -> str:
+        if ref.device in self.cables:
+            return "core"
         if self._terminal(ref):
             return "terminal"
         return self.symbols.get((ref.device, ref.part), BOX)

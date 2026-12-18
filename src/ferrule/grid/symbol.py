@@ -26,18 +26,27 @@ def symbol(glyph: Glyph, style: Style, upright: bool = False) -> symbols.Symbol:
     """Return the symbol of *glyph* in *style*, with its slots where `style.texts` says.
 
     With *upright*, the symbol stands on an upright path. The glyph must
-    name a symbol: a name, an arrow or a join has none.
+    name a symbol: a name, an arrow or a join has none. A span's symbol
+    is its box over lines one line gap apart (`spread()`). Any other
+    symbol has a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, upright, style.texts)
+    if glyph.parts:
+        return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style, upright)
+    return symbols.symbol(
+        glyph.symbol, glyph.lines, glyph.nc, style, upright, style.texts, glyph.plugs
+    )
 
 
 def spread(
     glyph: Glyph, ys: tuple[float, ...], style: Style, upright: bool = False
 ) -> symbols.Symbol:
-    """Return the box of the span *glyph* in *style*, with its lines at *ys* (`symbols.spread`)."""
+    """Return the box of the span *glyph* in *style*, with its lines at *ys* (`symbols.spread`).
+
+    A cable's capsule draws the spare cores of `Glyph.spares` under its last line.
+    """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, upright, style.texts)
+    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, len(glyph.spares))
 
 
 def spreads(name: str, style: Style) -> bool:

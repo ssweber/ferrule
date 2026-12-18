@@ -181,6 +181,22 @@ class SymbolSizes:
     # A terminal: a circle, with a slash when the style has no look.
     terminal_radius: float = _units(3)
 
+    # A cable (decisions #229): a capsule across its cores, `capsule_half` to each side of its
+    # middle, reaching `capsule_reach` past the first and the last core. Each core has a slash
+    # `slash_offset` along the row from the middle of the capsule. The slash reaches
+    # `core_slash_half` along the row to each side and `core_slash_rise` across it. A spare
+    # core is a stub that ends `spare_tail` past its slash.
+    capsule_half: float = _units(3.6)
+    capsule_reach: float = _units(7.2)
+    slash_offset: float = _units(10.8)
+    core_slash_half: float = _units(1.8)
+    core_slash_rise: float = _units(3.6)
+    spare_tail: float = _units(10.8)
+    # A chevron where a molded plug mates: its arms reach `chevron_half` back from its point
+    # and to each side. The chevrons of one pin stand `chevron_pitch` apart.
+    chevron_half: float = _units(2.7)
+    chevron_pitch: float = _units(5.4)
+
     # A round symbol: a coil, a lamp or a motor. It grows to reach every line.
     coil_radius: float = _units(10.5)
     motor_radius: float = _units(13)
@@ -441,6 +457,14 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "breaker_rise": (1 / 2, "M"),
     "loop_radius": (1 / 2, "M"),
     "terminal_radius": (1 / 2, "O"),
+    "capsule_half": (2 / 3, "M"),
+    "capsule_reach": (4 / 3, "M"),
+    "slash_offset": (2, "M"),
+    "core_slash_half": (1 / 3, "M"),
+    "core_slash_rise": (2 / 3, "M"),
+    "spare_tail": (2, "M"),
+    "chevron_half": (1 / 2, "M"),
+    "chevron_pitch": (1, "M"),
     "coil_radius": (3 / 2, "M"),
     "motor_radius": (3, "M"),
     "round_margin": (1 / 2, "M"),

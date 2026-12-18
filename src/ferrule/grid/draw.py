@@ -239,11 +239,14 @@ def _part_key(
         return None
     if tag in strips or tag in cables:
         # The build gives each terminal or core of a row its own part, such as
-        # each of TB[1, 2, 3], so the glyph of one draws one line (#136).
-        assert glyph.lines == 1, f"{tag} draws {glyph.lines} terminals as one glyph"
-        port = grid.cells[glyph.track, glyph.column].w
-        name = str(port.pin) if port is not None and port.pin is not None else tag
-        return ("core" if tag in cables else "terminal", tag, name)
+        # each of TB[1, 2, 3], so the glyph of one draws one line (#136). The capsule
+        # of a cable draws a core on each line, and its group names each (#229).
+        assert glyph.lines == 1 or tag in cables, f"{tag} draws {glyph.lines} terminals as one glyph"
+        names = []
+        for track, column in cells_of(glyph):
+            port = grid.cells[track, column].w
+            names.append(str(port.pin) if port is not None and port.pin is not None else tag)
+        return ("core" if tag in cables else "terminal", tag, " ".join(names))
     if glyph.part is None:
         return ("part", tag, tag)
     # The box of a span draws several parts, and its group names each.

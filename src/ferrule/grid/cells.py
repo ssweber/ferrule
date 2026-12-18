@@ -85,6 +85,8 @@ GlyphKind = Literal[
     "onward",
     "from",
 ]
+PlugPin = Literal["in", "out", "earth", "return"]
+"""A pin of a glyph's symbol that a chevron can stand at (`Glyph.plugs`)."""
 TrackKind = Literal["head", "row", "line", "block", "names", "arrows"]
 Side = Literal["N", "E", "S", "W"]
 
@@ -243,6 +245,19 @@ class Glyph:
     #190). It then holds the part of each line, and `part` is the first
     of them. The tracks of a span are rows, each as tall as its row needs.
 
+    A span of kind "core" or "derived" is the capsule of a cable over a
+    run of its cores, in one column on tracks that follow each other
+    (decisions #229). Its `parts` holds the core of each line, and it may
+    have one line. `spares` holds the markings of the spare cores that it
+    draws under its last line, each a stub that ends "NC". The cable's
+    first run on the first sheet that draws one of its cores draws them.
+    `spares` is empty on every other glyph.
+
+    `plugs` holds a count for each pin of a part that goes through molded
+    plugs, as (pin, line, count): "in" or "out" of a line, or the pin
+    "return" or "earth" of a stub under the glyph. The symbol draws that
+    many chevrons at the pin (`BuiltDevice.plugs`).
+
     `wire` is the id of the wire of the build that a name draws by itself,
     because the name lists both of its ends. Such a name stands where a
     block starts from the output of a supply, as "24vdc" for
@@ -265,6 +280,8 @@ class Glyph:
     page: str | None = None
     parts: tuple[str, ...] = ()
     wire: WireId | None = None
+    spares: tuple[str, ...] = ()
+    plugs: tuple[tuple[PlugPin, int, int], ...] = ()
 
 
 @dataclass(frozen=True)

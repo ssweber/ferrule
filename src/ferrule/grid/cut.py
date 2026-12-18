@@ -702,9 +702,13 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     if len(inside) == 2:
         return (glyph,)
     match glyph.kind:
-        case "part" | "end" if glyph.parts:
+        case "part" | "end" | "core" | "derived" if glyph.parts:
+            # A piece of a cable's capsule stays a capsule on one line, and the last piece
+            # draws the spares under its last line (decisions #229).
+            cable = glyph.kind in ("core", "derived")
             pieces: list[Glyph] = []
-            for first, last in pairwise(t - glyph.track for t in inside):
+            ends = list(pairwise(t - glyph.track for t in inside))
+            for first, last in ends:
                 pieces.append(
                     replace(
                         glyph,
@@ -712,7 +716,8 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
                         lines=last - first,
                         pins=glyph.pins[first:last],
                         part=glyph.parts[first],
-                        parts=glyph.parts[first:last] if last - first > 1 else (),
+                        parts=glyph.parts[first:last] if cable or last - first > 1 else (),
+                        spares=glyph.spares if last == ends[-1][1] else (),
                     )
                 )
             return tuple(pieces)

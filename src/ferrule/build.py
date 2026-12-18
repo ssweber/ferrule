@@ -247,6 +247,7 @@ def built_project(model: Model) -> BuiltProject:
             pinned=drawing.pins(rec),
             numbers=_numbers(rec),
             seated=_seated(rec),
+            plugs=_plugs(rec),
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -499,6 +500,33 @@ def _seated(rec: DeviceRec) -> dict[str, str]:
     is left out.
     """
     return {name: found.pin for name in rec.pins if (found := rec.pin_id(name)).pin != name}
+
+
+def _plugs(rec: DeviceRec) -> dict[str, int]:
+    """Return how many molded plugs each pin of *rec* goes through, under the name that the page prints.
+
+    The walk follows the pin from socket to socket (`DeviceRec.seats`).
+    Each step out of a plug of kind "connector", the kind of a `Connector`'s
+    pin table, is one plug. So a sensor's lead on a cordset counts 1, and
+    on an extension and then a cordset 2. A plug of any other kind, such as
+    a CLICK card's connector in a ZIPLink cable, counts nothing. A pin with
+    no such plug is left out (decisions #229).
+    """
+    found: dict[str, int] = {}
+    for name in rec.pins:
+        count, at, pin, seen = 0, rec, name, {id(rec)}
+        while (seat := at.seats.get(pin)) is not None and id(seat[0]) not in seen:
+            socket = seat[0]
+            if any(
+                face.kind == "connector" and face.plug and at.partner(key) is socket
+                for key, face in at.attach.items()
+            ):
+                count += 1
+            at, pin = seat
+            seen.add(id(at))
+        if count:
+            found[rec.pin_id(name).pin] = count
+    return found
 
 
 def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:
