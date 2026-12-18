@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 
 from ferrule.connect import groups
 from ferrule.ids import BankId, NodeId, PinId, StripId, TerminalId
-from ferrule.project import DeviceRec, Element, part_name
+from ferrule.project import DeviceRec, Element
 
 if TYPE_CHECKING:
     from ferrule.declare import BankRec, Strip
@@ -104,9 +104,7 @@ class Picks:
 
     bare: dict[int, Pick] = field(default_factory=dict)
     banks: dict[tuple[ModelWire, int], Pick] = field(default_factory=dict)
-    no_free: list[tuple[DeviceRec, list[Element], bool, str | None]] = field(
-        default_factory=list
-    )
+    no_free: list[tuple[DeviceRec, list[Element], bool, str | None]] = field(default_factory=list)
     no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
     no_comb: list[tuple[DeviceRec, BankRec]] = field(default_factory=list)
     alike: list[list[Element]] = field(default_factory=list)
