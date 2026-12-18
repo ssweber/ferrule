@@ -57,7 +57,7 @@ A sheet asks its pages for each of these:
   asks for it.
 - A cell for each free pin of such a cable, and for the module terminal
   and the card's pin that it is tied to, on the sheet that draws free
-  pins (`free_pins`). A free pin with a wire at its terminal needs a name
+  pins (`BuiltFreePins`). A free pin with a wire at its terminal needs a name
   of its point too.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
@@ -84,7 +84,9 @@ A sheet asks its pages for each of these:
   `Port.wires`), a net of the port that holds both ends of the wire
   (decisions #198). A port of a stub counts too.
 - A net that holds both ends of each wire that the build draws on the
-  sheet (`BuiltWire.sheets`). The jumper bars of a bank are such wires
+  sheet: the rows of the sheet draw it (`BuiltWire.sheets`), or only a
+  free pin that the sheet draws does (`BuiltFreePin.alone`, decisions
+  #235). The jumper bars of a bank are such wires
   too, so the line between two terminals of a bank is asked for by its
   bar (decisions #198).
 - A cell or a stub for each earth pin and each Return pin of a device on
@@ -168,7 +170,6 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     drawn_cords,
-    free_pins,
     odd_returns,
 )
 from ferrule.grid.cells import (
@@ -584,9 +585,17 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if landed.get(name, 0) < count:
             found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
     holding = _Holding(whole, here)
+    # The wires that only a free pin of a ZIPLink cable draws, on this sheet.
+    alone = {
+        wire
+        for cable in built.free_pins
+        if cable.sheet == sheet.number
+        for each in cable.pins
+        for wire in each.alone
+    }
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        asks = sheet.number in wire.sheets
+        asks = sheet.number in wire.sheets or wire.id in alone
         if asks and not holding.of(wire, start) & holding.of(wire, end):
             found.append(Fault("undrawn", str(wire.id)))
     found += [Fault("undrawn", str(pin)) for pin in _unstubbed(pages, built)]
@@ -774,7 +783,7 @@ def _cores_undrawn(
     A pin that the sheet names (*named*) has a core of each pre-made cable
     under it (`drawn_cords`). Each pin of such a cable that no row of the
     drawing draws stands with what it is tied to, on the sheet that
-    `free_pins` gives, and with a name of its point when a wire ends at its
+    `BuiltProject.free_pins` gives, and with a name of its point when a wire ends at its
     terminal. The line through a core is a tie of mounting and no wire, so
     no other rule asks for it.
     """
@@ -796,18 +805,19 @@ def _cores_undrawn(
         ]
     ported = {p.pin for _, _, cell in every for p in cell.ports}
     given = {p.point for _, _, cell in every for p in cell.ports if p.pin is None}
-    for (tag, cable), (number, free) in free_pins(built).items():
-        if number != sheet.number:
+    for cable in built.free_pins:
+        if cable.sheet != sheet.number:
             continue
-        for each in free:
-            if (tag, cable, each.core) not in drawn:
-                found.append(Fault("undrawn", f"the free pin {each.core} of {tag}'s {cable}"))
+        for each in cable.pins:
+            if (cable.tag, cable.type, each.core) not in drawn:
+                text = f"the free pin {each.core} of {cable.tag}'s {cable.type}"
+                found.append(Fault("undrawn", text))
             found += [
                 Fault("undrawn", f"{end}, tied to the free pin {each.core}")
                 for end in (each.terminal, each.card)
                 if end is not None and end not in ported
             ]
-            if each.wired and each.point not in given:
+            if each.wires and each.point not in given:
                 found.append(Fault("undrawn", f"the name of the point that {each.terminal} is on"))
     return found
 

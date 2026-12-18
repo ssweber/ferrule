@@ -91,10 +91,13 @@ the rulings of decisions #195. No page is balanced against another.
    innermost block or row that holds both sides of a break gets
    the warning `block-split-between-rows`, one for all its breaks. It
    lists the pages, speaks of the rows between boundaries when the
-   block or the row holds one, and names the child to split at. A break
-   before a row that draws a free pin of a ZIPLink cable (`Range.tied`)
-   gets no warning. The author wrote no such row, and each page draws its
-   part of the capsule with the cable's tag.
+   block or the row holds one, and names the child to split at. The
+   warning speaks only of the rows that the author wrote. The free pins
+   of a ZIPLink cable (`BuiltProject.free_pins`) stand on rows that
+   ferrule adds. So a block or a piece that would fit on a page without
+   them gets no warning (`_Tracks.padded`), and each page draws its part
+   of the capsule with the cable's tag. In any other, a page that starts
+   at a free pin counts as a break before the author's next row.
 4. No page ends after the heading of a block or a row alone, or after
    the heading of a block and its first row or end alone. A boundary or
    a row there is no place to end. Only a piece that fits on no page
@@ -182,8 +185,8 @@ No step reads the order of the cells or of the glyphs of the grid.
 
 from __future__ import annotations
 
-from bisect import bisect_right
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, assert_never
@@ -273,8 +276,11 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
     splicer = _Splicer(grid, built)
     stops = _stops(grid)
     columns: list[int] = []
+    free = _free_tracks(grid, built)
+    written = _without(grid, free) if free else None
     while True:
-        found = _Tracker(grid, _Pager(grid, splicer, over, columns)).tracks()
+        author = _Pager(written, _Splicer(written, built), over, columns) if written else None
+        found = _Tracker(grid, _Pager(grid, splicer, over, columns), free, author).tracks()
         pages = _splice(splicer, found.cuts, columns) if found.cuts or columns else (grid,)
         wide = {page.piece[1] for page in pages if over(page).along}
         more = _columns(grid, splicer, over, stops, found.cuts, columns, wide)
@@ -283,7 +289,7 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
         # Each pass adds a cut between two columns, and a sheet has only so many places for one.
         assert set(more) > set(columns), f"the cut of sheet {grid.label} makes no progress"
         columns = more
-    findings = _findings(grid, pages, over, found, columns)
+    findings = _findings(grid, pages, over, found, columns, free)
     return Cut(pages, findings, tuple(found.cuts), tuple(columns), tuple(found.refused))
 
 
@@ -329,9 +335,19 @@ def kept(over: Measure) -> Measure:
 
 
 def _findings(
-    grid: Grid, pages: Sequence[Grid], over: Measure, found: _Tracks, columns: Sequence[int]
+    grid: Grid,
+    pages: Sequence[Grid],
+    over: Measure,
+    found: _Tracks,
+    columns: Sequence[int],
+    free: Set[int],
 ) -> tuple[Finding, ...]:
-    """Return the finding for each page of *pages* that reaches past its frame, and for each row that a cut between two columns goes through."""
+    """Return the finding for each page of *pages* that reaches past its frame, and for each row that a cut between two columns goes through.
+
+    *free* holds the tracks of the free pins of ZIPLink cables. A warning
+    about a split names only the pages and the lines of the author's rows
+    around it.
+    """
     labels = _labels(grid, found.cuts, columns)
     findings: list[Finding] = []
     hint = (
@@ -371,16 +387,29 @@ def _findings(
         held: dict[Range, list[tuple[Run, int, str, str]]] = {}
         spared: dict[str, list[tuple[int, str, str]]] = {}
         spares = _spare_tracks(grid)
-        tied = {r.track for r in grid.ranges if r.tied}
+        added = free | spares.keys()
         for piece, track in found.between:
-            if track in tied:
-                continue
-            band = bisect_right(found.cuts, track)
-            here, there = (labels[min(p for p in labels if p[0] == k)] for k in (band - 1, band))
+            before, after = track - 1, track
+            if track not in spares:
+                if piece in found.padded:
+                    continue
+                # The author's rows around the break, past the rows that ferrule added.
+                while before in added:
+                    before -= 1
+                while after in added:
+                    after += 1
+                if after >= piece.stop:
+                    continue
+            here, there = (
+                labels[min(p for p in labels if p[0] == bisect_right(found.cuts, t))]
+                for t in (before, after)
+            )
             if track in spares:
                 spared.setdefault(spares[track], []).append((track, here, there))
-            else:
-                held.setdefault(_holder(grid, track), []).append((piece, track, here, there))
+            elif (cut := (piece, after, here, there)) not in (
+                cuts := held.setdefault(_holder(grid, after), [])
+            ):
+                cuts.append(cut)
         findings += [_between(grid, holder, cuts, usable) for holder, cuts in held.items()]
         findings += [_spares_split(grid, tag, cuts) for tag, cuts in spared.items()]
     for stretch, track, column in _wide(grid, columns):
@@ -435,6 +464,65 @@ def _spare_tracks(grid: Grid) -> dict[int, str]:
         if glyph.spares
         for track in range(glyph.track + glyph.lines - len(glyph.spares), glyph.track + glyph.lines)
     }
+
+
+def _free_tracks(grid: Grid, built: BuiltProject) -> frozenset[int]:
+    """Return each track of *grid* that draws a free pin of a ZIPLink cable (`BuiltProject.free_pins`)."""
+    cores = {each.core for cable in built.free_pins for each in cable.pins}
+    return frozenset(
+        track
+        for (track, _), cell in grid.cells.items()
+        if cell.glyph is not None
+        and grid.glyphs[cell.glyph].cable is not None
+        and cell.w is not None
+        and cell.w.pin in cores
+    )
+
+
+def _without(grid: Grid, free: Set[int]) -> Grid:
+    """Return *grid* without the tracks *free*, as the sheet would be if it held only the author's rows.
+
+    The free pins of a cable stand on rows of their own, so each line
+    that crosses their tracks goes straight down. A capsule or a card's
+    box that goes on over them keeps its lines on the other tracks.
+    """
+    kept = [track for track in range(len(grid.tracks)) if track not in free]
+    at = {track: k for k, track in enumerate(kept)}
+
+    def above(track: int) -> int:
+        return bisect_left(kept, track)
+
+    glyphs: list[Glyph] = []
+    moved: dict[int, int] = {}
+    for index, glyph in enumerate(grid.glyphs):
+        under = {track for track, _ in cells_of(glyph)} & free
+        if glyph.track in free:
+            continue
+        if under:
+            # The free pins are the last lines of a capsule or a box that they join.
+            pieces = split(glyph, (min(under),))
+            assert pieces is not None, f"a free pin stands inside {glyph.kind} {glyph.text}"
+            glyph = pieces[0]
+        moved[index] = len(glyphs)
+        glyphs.append(replace(glyph, track=at[glyph.track]))
+    cells = {
+        (at[track], column): cell if cell.glyph is None else replace(cell, glyph=moved[cell.glyph])
+        for (track, column), cell in grid.cells.items()
+        if track in at
+    }
+    return replace(
+        grid,
+        tracks=tuple(grid.tracks[track] for track in kept),
+        cells=cells,
+        glyphs=tuple(glyphs),
+        stubs=tuple(replace(s, glyph=moved[s.glyph]) for s in grid.stubs if s.glyph in moved),
+        ranges=tuple(
+            replace(r, track=above(r.track), stop=above(r.stop))
+            for r in grid.ranges
+            if above(r.track) < above(r.stop)
+        ),
+        problems=tuple(replace(p, track=at[p.track]) for p in grid.problems if p.track in at),
+    )
 
 
 def _spares_split(grid: Grid, tag: str, cuts: Sequence[tuple[int, str, str]]) -> Finding:
@@ -874,13 +962,16 @@ class _Tracks:
     holds each run that fits on no page. `between` holds each cut that
     breaks between rows (ruling 3), with the piece that it breaks: a
     block, or the tracks between two boundaries, that is taller than a
-    page and holds no boundary where the rules let it break.
+    page and holds no boundary where the rules let it break. `padded`
+    holds each piece of those that would fit on a page without the rows
+    that ferrule adds for the free pins of ZIPLink cables.
     """
 
     cuts: list[int]
     refused: list[int | None]
     tall: list[Run]
     between: list[tuple[Run, int]]
+    padded: set[Run]
 
 
 class _Pager:
@@ -1045,14 +1136,23 @@ def _breaks(grid: Grid) -> dict[int, _Break]:
 
 
 class _Tracker:
-    """Cuts the tracks of a sheet, by the rules of the module docstring."""
+    """Cuts the tracks of a sheet, by the rules of the module docstring.
 
-    def __init__(self, grid: Grid, pager: _Pager) -> None:
+    *free* holds the tracks of the free pins of ZIPLink cables, and
+    *author* tests the pages of the sheet without them. It is None when
+    the sheet has no such track.
+    """
+
+    def __init__(
+        self, grid: Grid, pager: _Pager, free: Set[int] = frozenset(), author: _Pager | None = None
+    ) -> None:
         self.grid, self.pager = grid, pager
+        self.free, self.author = free, author
         self.breaks = _breaks(grid)
         self.refused: list[int | None] = []
         self.tall: list[Run] = []
         self.between: list[tuple[Run, int]] = []
+        self.padded: set[Run] = set()
 
     def tracks(self) -> _Tracks:
         start = 0
@@ -1062,7 +1162,15 @@ class _Tracker:
         for group in self.grid.ranges:
             if group.depth == 0:
                 start = self._place(group.track, group.stop, start, outer=end)
-        return _Tracks(list(self.pager.cuts), self.refused, self.tall, self.between)
+        cuts = list(self.pager.cuts)
+        return _Tracks(cuts, self.refused, self.tall, self.between, self.padded)
+
+    def _pads(self, first: int, ends: Iterable[int]) -> bool:
+        """Say whether the tracks from *first* up to one of *ends* fit on a page without the free pins."""
+        if self.author is None:
+            return False
+        top, *stops = (t - sum(f < t for f in self.free) for t in (first, *ends))
+        return any(stop <= top or self.author.fits(top, stop) for stop in stops)
 
     def _cut(self, start: int, track: int, refused: int | None) -> int:
         """End the page from *start* before *track*. The page does not fit with the tracks up to *refused*.
@@ -1124,6 +1232,8 @@ class _Tracker:
                 start = self._place(first, stop, start, "rows", outer)
                 piece = Run(first, stop)
                 self.between += [(piece, t) for t in self.pager.cuts[count:] if t > first]
+                if self._pads(first, ends):
+                    self.padded.add(piece)
                 return start
             case "rows":
                 return self._place(first, stop, start, "orphans", outer)

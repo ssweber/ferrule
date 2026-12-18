@@ -28,12 +28,12 @@ from pathlib import Path
 import page_checks
 import page_drawings as pages
 import pytest
-from once import premade_rules
+from once import premade_faults, premade_rules, spares_once
 from test_build import build_text
 from test_cables import GOOD
 from test_cut import check_pages
 from test_grid import ladders, problems
-from test_shapes import SHAPES, _record, drawing
+from test_shapes import SHAPES, SHEETS, _record, drawing
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -605,6 +605,7 @@ def test_a_row_with_a_mistake_draws_its_pin_once() -> None:
     (found,) = grids_of(built)
     assert sorted(cores_on(found)) == sorted(f"P1-{n}" for n in range(1, 21))
     assert premade_rules([found], built) == []
+    assert premade_faults(found, built) == []
 
 
 def test_the_first_sheet_that_draws_a_core_draws_the_free_pins(tmp_path: Path) -> None:
@@ -653,6 +654,40 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
             found = package(built, PRESETS[preset])
             assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], name
             assert [each for page in found.pages for each in overlaps(page.placed)] == [], name
+
+
+@pytest.mark.parametrize("name", SHEETS)
+def test_what_stands_once_is_on_one_page_of_several_sheets(name: str) -> None:
+    """Each spare core, each spare note and each free pin is on one page (decisions #235)."""
+    built = ferrule.build(_record(drawing(SHEETS[name])))
+    assert problems(built) == []
+    for preset, style in PRESETS.items():
+        found = package(built, style)
+        pages = [page.placed.grid for page in found.pages]
+        assert page_checks.package_faults(built, found, style) == [], preset
+        assert premade_rules(pages, built) == [], preset
+        assert spares_once(pages, built) == [], preset
+        spares = [spare for page in pages for g in page.glyphs for spare in g.spares]
+        notes = [g.note for page in pages for g in page.glyphs if g.note]
+        assert spares == (["RD", "GN"] if "field cable" in name else []), preset
+        assert notes == (["WH spare"] if "cordset" in name else []), preset
+
+
+def test_the_sheets_of_a_wire_are_the_ones_whose_rows_draw_it() -> None:
+    """The sheet that draws a free pin is a fact of its own (`BuiltProject.free_pins`)."""
+    text = SHEETS["a limit switch to a ZIPLink's terminal, a sheet after the free pins"]
+    built = ferrule.build(_record(drawing(text)))
+    (cable,) = built.free_pins
+    assert (cable.tag, cable.type, cable.sheet, len(cable.pins)) == ("ZL1", "ZL_C0_CBL20", 2, 19)
+    pins = {pin.terminal.marking: pin for pin in cable.pins if pin.terminal is not None}
+    sheets = {wire.id: wire.sheets for wire in built.wires}
+    # A row of sheet 3 draws the wires at X2, and only the free pin draws the one at C1.
+    assert {sheets[wire] for wire in pins["X2"].wires} == {(3,)}
+    assert pins["X2"].alone == ()
+    assert len(pins["C1"].alone) == 1
+    assert pins["C1"].wires == pins["C1"].alone
+    assert sheets[pins["C1"].alone[0]] == ()
+    assert (pins["X3"].wires, pins["X3"].alone) == ((), ())
 
 
 def test_a_page_that_ends_between_two_free_pins_gives_no_warning(tmp_path: Path) -> None:

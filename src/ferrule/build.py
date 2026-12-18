@@ -31,6 +31,8 @@ from ferrule.built import (
     BuiltCord,
     BuiltCords,
     BuiltDevice,
+    BuiltFreePin,
+    BuiltFreePins,
     BuiltGroup,
     BuiltLimit,
     BuiltLink,
@@ -46,8 +48,9 @@ from ferrule.built import (
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
-    free_pins,
+    drawn_cords,
     place_order,
+    row_pins,
 )
 from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
@@ -370,31 +373,68 @@ def built_project(model: Model) -> BuiltProject:
             if c.kind == "mount" and (a := model.id(c.a)) != (b := model.id(c.b))
         ],
     )
-    built = replace(built, wires=_tied_places(built))
-    return replace(built, wires=[*built.wires, *_bars(built)])
+    built = replace(built, wires=[*built.wires, *_bars(built)])
+    return replace(built, free_pins=_free_pins(built))
 
 
-def _tied_places(built: BuiltProject) -> list[BuiltWire]:
-    """Return the wires of *built*, each with the sheets that draw it at a free pin of a ZIPLink cable (#235).
+def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
+    """Return the pins of each ZIPLink cable of *built* that no row draws, with the sheet that draws them (#235).
 
-    A sheet draws the pins of the cable that no row draws (`free_pins`),
-    and at each module terminal it draws a line to the name of the wire
-    that ends there. So both ends of the wire are on that sheet, at the
-    place that asks for the wire.
+    A row that names a pin of the card draws the pin of the cable that
+    the card's pin is in (`row_pins`, `drawn_cords`). Every other pin of
+    the cable is free, whether a wire ends at its module terminal or not.
+    The cable is plugged in at both ends, so a page draws each free pin
+    joined to its module terminal and to the card's pin. Sam ruled this
+    on 2026-12-18: "we need to show them WIRED to the click, not not
+    connected. They are connected."
+
+    The first sheet whose rows draw a pin of the cable draws all of its
+    free pins. So each pin of a drawn cable is on a page. A cable that no
+    row draws a pin of is left out, because no sheet draws the cable. The
+    build reports the card with `block-sheet` until a `show=` places it.
     """
-    at: dict[NodeId, int] = {
-        pin.terminal: sheet
-        for sheet, pins in free_pins(built).values()
-        for pin in pins
-        if pin.terminal is not None
-    }
-    out: list[BuiltWire] = []
+    cords = drawn_cords(built)
+    if not cords:
+        return []
+    every = {(cord.tag, cord.type): cord for each in cords.values() for cord in each.cords}
+    first: dict[tuple[str, str], int] = {}
+    drawn: set[NodeId] = set()
+    for sheet in sorted(built.sheets, key=lambda s: s.number):
+        for pin in row_pins(built, sheet) & cords.keys():
+            for cord in cords[pin].cords:
+                first.setdefault((cord.tag, cord.type), sheet.number)
+                drawn.add(cord.pin)
+    tied: dict[NodeId, list[NodeId]] = {}
+    for a, b in built.ties:
+        tied.setdefault(a, []).append(b)
+        tied.setdefault(b, []).append(a)
+    on = {pin: point.id for point in built.points for pin in point.pins}
+    ending: dict[NodeId, list[BuiltWire]] = {}
     for wire in built.wires:
-        add = {at[end] for end in (wire.start, wire.end) if end in at} - set(wire.sheets)
-        more = [BuiltPlace("pin", sheet, wire.file, wire.line) for sheet in add]
-        a, b = (tuple(sorted({*end, *more}, key=place_order)) for end in wire.places)
-        out.append(replace(wire, places=(a, b)) if more else wire)
-    return out
+        for end in set(wire.drawn or (wire.start, wire.end)):
+            ending.setdefault(end, []).append(wire)
+
+    def free(core: PinId) -> BuiltFreePin:
+        ends = tied.get(core, [])
+        terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
+        card = next((end for end in ends if isinstance(end, PinId) and end.tag != core.tag), None)
+        wires = ending.get(terminal, []) if terminal is not None else []
+        return BuiltFreePin(
+            core=core,
+            terminal=terminal,
+            card=card,
+            point=on.get(core),
+            wires=tuple(sorted(wire.id for wire in wires)),
+            alone=tuple(sorted(wire.id for wire in wires if not wire.sheets)),
+        )
+
+    found: list[BuiltFreePins] = []
+    for (tag, kind), number in sorted(first.items()):
+        cores = [PinId(tag, marking) for marking in every[tag, kind].cores]
+        pins = tuple(free(core) for core in cores if core not in drawn)
+        if pins:
+            found.append(BuiltFreePins(tag, kind, number, pins))
+    return found
 
 
 def _bars(built: BuiltProject) -> list[BuiltWire]:

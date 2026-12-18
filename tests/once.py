@@ -216,7 +216,8 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
 def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each wire of *sheet* that the pages of *pages* draw nowhere, as a sentence.
 
-    The wires of a sheet are those that it draws (`BuiltWire.sheets`). The pages draw a
+    The wires of a sheet are those that its rows draw (`BuiltWire.sheets`), and those that
+    only a free pin of a ZIPLink cable on it draws (`BuiltFreePin.alone`). The pages draw a
     wire when a reader can follow it from a port of one end to a port of
     the other. The reader follows lines, the names and the stubs of a
     point to the other names and stubs of that point on the page, and the
@@ -301,8 +302,15 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
         return False
 
     out = []
+    alone = {
+        wire
+        for cable in built.free_pins
+        if cable.sheet == sheet.number
+        for pin in cable.pins
+        for wire in pin.alone
+    }
     for wire in sorted(built.wires, key=lambda w: w.id):
-        if sheet.number not in wire.sheets:
+        if sheet.number not in wire.sheets and wire.id not in alone:
             continue
         start, end = wire.drawn or (wire.start, wire.end)
         if not reaches(ends(wire, start), ends(wire, end)):
@@ -687,11 +695,14 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     """Return each device on *pages* whose note does not list the spare leads of its cordsets, as a sentence.
 
     A lead is spare when the device has no pin on it and no wire ends at
-    it. The pages print the note once, when a sheet draws a wire to the
-    cordset.
+    it. The pages print the note once when a row of theirs draws the
+    device, on whichever sheet.
     """
     cored = drawn_cords(built)
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
+    shown = {
+        g.device for page in pages for g in page.glyphs if not g.cable and g.kind not in NAME_KINDS
+    }
     out: list[str] = []
     for d in built.devices:
         corded = {name: cords for name, cords in d.cords.items() if PinId(d.tag, name) not in cored}
@@ -701,13 +712,9 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
         taken = {cord.core for cord in under}
         leads = {lead for cord in under for lead in cord.cores} - taken
         spare = {lead for lead in leads if PinId(d.tag, lead) not in ends}
-        wired = any(
-            wire.sheets and {wire.start, wire.end} & {cords.lands for cords in corded.values()}
-            for wire in built.wires
-        )
         notes = [g.note for page in pages for g in page.glyphs if g.device == d.tag and g.note]
         listed = {lead for note in notes for lead in note.removesuffix(" spare").split(", ")}
-        if len(notes) != (1 if spare and wired else 0) or (notes and listed != spare):
+        if len(notes) != (1 if spare and d.tag in shown else 0) or (notes and listed != spare):
             out.append(f"the notes of {d.tag} are {notes}, and its spare leads are {sorted(spare)}")
     return out
 
@@ -875,7 +882,9 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
       core of its cables. A source draws no cores in front of it.
     - The cores of a pin stand on as many tracks as the sheet has wires
       that end where the pin's wire lands, or on fewer. So a core stands
-      once for each wire, and never on a line that carries no wire.
+      once for each wire, and never on a line that carries no wire. When no
+      wire ends there, as on a row with a mistake, the cores stand once on
+      the row that names the pin.
     - The cores of a pin stand on one track at least, when a part draws
       the pin beside a line and the sheet has a wire that lands there.
     """
@@ -890,6 +899,7 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
         if c.pin not in tied
     }
     sheet = int(found.label.split(".")[0])
+    rowed = {p for s in built.sheets if s.number == sheet for p in row_pins(built, s)}
     ends = Counter(
         end for wire in built.wires if sheet in wire.sheets for end in {wire.start, wire.end}
     )
@@ -939,7 +949,7 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
                 )
     for pin, each in sorted(cords.items(), key=str):
         wires, on = ends[each.lands], len(tracks[pin])
-        if on > wires:
+        if on > max(wires, 1 if pin in rowed else 0):
             out.append(
                 f"the cores of {pin} stand on {on} tracks of page {found.label},"
                 f" and the wires of the sheet that land at {each.lands} number {wires}"
@@ -953,27 +963,23 @@ def spares_once(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     """Return each spare core of a cable that *pages* do not draw once, as a sentence (decisions #229).
 
     When the pages draw a core of a cable, they draw each of its spare
-    cores once, on the first sheet whose wires reach the cable.
+    cores once, on the first sheet that draws a core of the cable.
     """
     drawn: Counter[tuple[str, str]] = Counter()
-    shown: set[str] = set()
+    first: dict[str, int] = {}
     sheets: defaultdict[str, set[str]] = defaultdict(set)
     for page in pages:
         for glyph in page.glyphs:
             if glyph.kind in CABLE_KINDS and glyph.device is not None:
                 if parts_of(glyph) and (glyph.parts or glyph.symbol == "core"):
-                    shown.add(glyph.device)
+                    number = int(page.label.split(".")[0])
+                    first[glyph.device] = min(first.get(glyph.device, number), number)
                 for marking in glyph.spares:
                     drawn[glyph.device, marking] += 1
                     sheets[glyph.device].add(page.label.split(".")[0])
-    first: dict[str, int] = {}
-    for wire in built.wires:
-        for end in (wire.start, wire.end):
-            if isinstance(end, CoreId) and wire.sheets:
-                first[end.tag] = min(first.get(end.tag, wire.sheets[0]), wire.sheets[0])
     out: list[str] = []
     for tag, cores in sorted(_spare_cores(built).items()):
-        if tag not in shown:
+        if tag not in first:
             continue
         for core in cores:
             if drawn[tag, core] != 1:

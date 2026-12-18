@@ -11,6 +11,7 @@ as LS1:2, and a rail prints its name, such as 24vdc or L1.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
@@ -89,9 +90,7 @@ class BuiltPlace:
     `"ret"` for a block's `ret=`, `"pin"` for a `.pin()`, and `"as"` for the
     `wire()` block whose `as` names the point that the end comes from.
     `sheet` is the number of the sheet that holds the place. A `.pin()` is
-    on no sheet, so it is None there. Where a sheet draws a wire at a pin
-    of a ZIPLink cable that no row draws (`free_pins`), a place of the kind
-    `"pin"` has the number of that sheet. `file` and `line` point at the place.
+    on no sheet, so it is None there. `file` and `line` point at the place.
     """
 
     kind: Literal["row", "ret", "pin", "as"]
@@ -167,8 +166,8 @@ class BuiltWire:
     sheets that draw the wire. An earth pin, a Return pin that no part
     holds and a pin of a block that only its figure draws are on no row,
     so a wire that only a `.pin()` asks for to such a pin is on no sheet.
-    A wire to a pin of a ZIPLink card that no row names is on the sheet
-    that draws the cable's free pins (`free_pins`, decisions #235).
+    A page can still draw such a wire at a free pin of a ZIPLink cable
+    (`BuiltFreePin.alone`, decisions #235).
 
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:
@@ -762,6 +761,47 @@ class BuiltCord:
 
 
 @dataclass(frozen=True)
+class BuiltFreePin:
+    """A pin of a ZIPLink cable that no row draws, and what the build ties it to (decisions #235).
+
+    `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
+    terminal and `card` the card's pin that `BuiltProject.ties` ties it
+    to, or None where it is tied to none. `point` is the id of the built
+    point that the core is on, or None when the build left it on no point.
+
+    `wires` holds the wires that a page draws to the terminal. A page names their
+    point beside the terminal. `alone` holds those of them that no row
+    draws, such as the one that `PLC1.pin("C1", N1)` asks for. Only the
+    free pin draws these. A row draws each of the others on a sheet of
+    `BuiltWire.sheets`.
+    """
+
+    core: PinId
+    terminal: TerminalId | None
+    card: PinId | None
+    point: NodeId | None = None
+    wires: tuple[WireId, ...] = ()
+    alone: tuple[WireId, ...] = ()
+
+
+@dataclass(frozen=True)
+class BuiltFreePins:
+    """The free pins of one ZIPLink cable, and the one sheet that draws them all (decisions #235).
+
+    `tag` and `type` name the cable, as `BuiltCord` does. `sheet` is the
+    number of the first sheet whose rows draw a pin of the cable. The
+    sheet that draws a free pin is not the same fact as the sheets whose
+    rows draw a wire at its terminal (`BuiltWire.sheets`). One can hold
+    without the other.
+    """
+
+    tag: str
+    type: str
+    sheet: int
+    pins: tuple[BuiltFreePin, ...]
+
+
+@dataclass(frozen=True)
 class BuiltCords:
     """The pre-made cables between a pin of a device and the place where a wire to the pin lands (decisions #235).
 
@@ -1216,6 +1256,7 @@ class BuiltProject:
     strips: list[BuiltStrip] = field(default_factory=list)
     nicknames: dict[str, str] = field(default_factory=dict)
     ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
+    free_pins: list[BuiltFreePins] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     @property
@@ -1312,27 +1353,24 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     }
 
 
-def row_lines(built: BuiltProject, sheet: BuiltSheet) -> list[tuple[BuiltPinAt, ...]]:
-    """Return the pins of each line of each part that a row of *sheet* draws, as `BuiltRef.pins` holds them.
+def row_refs(sheet: BuiltSheet, switched: Mapping[PinId, OddReturn]) -> list[tuple[BuiltRef, bool]]:
+    """Return each part that a row of *sheet* draws, and whether a block starts from it.
 
     The parts are the ones in the headers, in the loads, senses and feeds,
-    and in the odd return of a load. A block that starts from a part gives
-    the pin that its line leaves, when the line runs through the part.
+    and in the odd returns of the loads (*switched*, from `odd_returns`).
     """
-    switched = odd_returns(built)
-    found: list[tuple[BuiltPinAt, ...]] = []
+    found: list[tuple[BuiltRef, bool]] = []
 
     def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
         if isinstance(item, BuiltPower):
-            for ref in (ref for source in item.sources for ref in part_refs(source)):
-                found.extend(line[-1:] for line in ref.pins if len(line) > 1)
+            found.extend((ref, True) for source in item.sources for ref in part_refs(source))
         else:
             heads = (item.item,) if isinstance(item, BuiltEnd) else item.items
             refs = [ref for head in heads for ref in part_refs(head)]
             if isinstance(item, BuiltEnd) and item.kind == "load":
                 ends = {line[-1].pin for ref in refs for line in ref.pins if len(line) > 1}
                 refs += [ref for pin in ends if (ret := switched.get(pin)) for ref in ret.contacts]
-            found.extend(line for ref in refs for line in ref.pins if line)
+            found.extend((ref, False) for ref in refs)
         for each in () if isinstance(item, BuiltEnd) else item.body:
             walk(each)
 
@@ -1341,78 +1379,40 @@ def row_lines(built: BuiltProject, sheet: BuiltSheet) -> list[tuple[BuiltPinAt, 
     return found
 
 
+def row_lines(built: BuiltProject, sheet: BuiltSheet) -> list[tuple[BuiltPinAt, ...]]:
+    """Return the pins of each line of each part that a row of *sheet* draws, as `BuiltRef.pins` holds them.
+
+    A block that starts from a part gives the pin that its line leaves,
+    when the line runs through the part.
+    """
+    found: list[tuple[BuiltPinAt, ...]] = []
+    for ref, starts in row_refs(sheet, odd_returns(built)):
+        if starts:
+            found.extend(line[-1:] for line in ref.pins if len(line) > 1)
+        else:
+            found.extend(line for line in ref.pins if line)
+    return found
+
+
 def row_pins(built: BuiltProject, sheet: BuiltSheet) -> frozenset[NodeId]:
     """Return each pin that a row of *sheet* draws: the pins where a line enters or leaves a part that it names."""
     return frozenset(at.pin for line in row_lines(built, sheet) for at in (line[0], line[-1]))
 
 
-@dataclass(frozen=True)
-class FreePin:
-    """A pin of a pre-made cable that no row draws, and what the build ties it to (decisions #235).
+def first_sheets(built: BuiltProject) -> dict[str, int]:
+    """Return the number of the first sheet whose rows draw a part of each device or a core of each cable, by the tag.
 
-    `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
-    terminal and `card` the card's pin that `BuiltProject.ties` ties it
-    to, or None where it is tied to none. `point` is the id of the built
-    point that the core is on, or None when the build left it on no point.
-    `wired` is True when a wire of the build ends at the terminal, such as
-    the one that `PLC1.pin("C1", N1)` asks for.
+    That sheet draws what a page draws once for the whole device or cable:
+    the spare cores of a field cable, and the note of a cordset's spare
+    leads (decisions #229, #235).
     """
-
-    core: PinId
-    terminal: TerminalId | None
-    card: PinId | None
-    point: NodeId | None = None
-    wired: bool = False
-
-
-def free_pins(built: BuiltProject) -> dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]]:
-    """Return the pins of each ZIPLink cable that no row draws, with the sheet that draws them, by its tag and class.
-
-    A row that names a pin of the card draws the pin of the cable that
-    the card's pin is in (`row_pins`, `drawn_cords`). Every other pin of
-    the cable is free, whether a wire ends at its module terminal or not.
-    The cable is plugged in at both ends, so a page draws each free pin
-    joined to its module terminal and to the card's pin. Sam ruled this
-    on 2026-12-18: "we need to show them WIRED to the click, not not
-    connected. They are connected."
-
-    The first sheet of the drawing file whose rows draw a pin of the
-    cable draws all of its free pins. So each pin of a drawn cable is on
-    a page. A cable that no row draws a pin of is left out, because no
-    sheet draws the cable. The build reports the card with `block-sheet`
-    until a `show=` places it.
-    """
-    cords = drawn_cords(built)
-    every: dict[tuple[str, str], BuiltCord] = {
-        (cord.tag, cord.type): cord for each in cords.values() for cord in each.cords
-    }
-    first: dict[tuple[str, str], int] = {}
-    drawn: set[NodeId] = set()
-    for sheet in built.sheets if every else ():
-        for pin in sorted(row_pins(built, sheet) & cords.keys(), key=str):
-            for cord in cords[pin].cords:
-                first.setdefault((cord.tag, cord.type), sheet.number)
-                drawn.add(cord.pin)
-    tied: dict[NodeId, list[NodeId]] = {}
-    for a, b in built.ties:
-        tied.setdefault(a, []).append(b)
-        tied.setdefault(b, []).append(a)
-    on = {pin: point.id for point in built.points for pin in point.pins}
-    landed = {end for wire in built.wires for end in (wire.start, wire.end)}
-    found: dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]] = {}
-    for key, number in sorted(first.items()):
-        free: list[FreePin] = []
-        for marking in every[key].cores:
-            core = PinId(key[0], marking)
-            if core in drawn:
-                continue
-            ends = tied.get(core, [])
-            terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
-            card = next((end for end in ends if isinstance(end, PinId) and end.tag != key[0]), None)
-            free.append(FreePin(core, terminal, card, on.get(core), terminal in landed))
-        if free:
-            found[key] = (number, tuple(free))
-    return found
+    switched = odd_returns(built)
+    first: dict[str, int] = {}
+    for sheet in built.sheets:
+        for ref, _ in row_refs(sheet, switched):
+            if ref.device is not None:
+                first[ref.device] = min(first.get(ref.device, sheet.number), sheet.number)
+    return first
 
 
 def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:

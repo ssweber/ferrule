@@ -94,6 +94,7 @@ from ferrule.built import (
     BuiltCord,
     BuiltDevice,
     BuiltEnd,
+    BuiltFreePin,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -106,9 +107,8 @@ from ferrule.built import (
     BuiltRef,
     BuiltRow,
     BuiltSheet,
-    FreePin,
     drawn_cords,
-    free_pins,
+    first_sheets,
     odd_returns,
     row_lines,
 )
@@ -378,6 +378,8 @@ class _Composer:
         self.entered = {
             line[0].pin for line in row_lines(built, self.sheet) if line[0].wire is not None
         }
+        # The sheet that draws what stands once for a whole device or cable, by the tag.
+        self.first = first_sheets(built)
         # How many symbol columns each device keeps in front of each of its parts in a header,
         # the most that the pieces in front of a pin of it take. So its parts on rows that
         # follow each other stand in one column, and join one span (decisions #190, #235).
@@ -694,28 +696,25 @@ class _Composer:
         """Return the spare cores of each cable that this sheet draws them for, by the cable's tag.
 
         A spare core is a core that no wire of the build ends at. The
-        first sheet whose wires reach a core of the cable draws the spares.
+        first sheet whose rows draw a core of the cable draws the spares.
         """
         used: dict[str, set[str]] = {}
-        first: dict[str, int] = {}
         for wire in self.built.wires:
             for end in (wire.start, wire.end):
                 if isinstance(end, CoreId) and end.tag in cables:
                     used.setdefault(end.tag, set()).add(end.core)
-                    if wire.sheets:
-                        first[end.tag] = min(first.get(end.tag, wire.sheets[0]), wire.sheets[0])
         return {
             (tag, None): tuple(core for core in cable.cores if core not in used.get(tag, set()))
             for tag, cable in cables.items()
-            if first.get(tag) == self.sheet.number
+            if self.first.get(tag) == self.sheet.number
         }
 
-    def _positions(self) -> dict[_Cable, tuple[FreePin, ...]]:
-        """Return the free pins of each pre-made cable that this sheet draws them for (`free_pins`)."""
+    def _positions(self) -> dict[_Cable, tuple[BuiltFreePin, ...]]:
+        """Return the free pins of each pre-made cable that this sheet draws them for (`BuiltFreePins`)."""
         return {
-            key: pins
-            for key, (sheet, pins) in free_pins(self.built).items()
-            if sheet == self.sheet.number
+            (each.tag, each.type): each.pins
+            for each in self.built.free_pins
+            if each.sheet == self.sheet.number
         }
 
     def _connected(
@@ -723,7 +722,7 @@ class _Composer:
         found: Grid,
         cable: _Cable,
         look: tuple[str, str | None],
-        positions: tuple[FreePin, ...],
+        positions: tuple[BuiltFreePin, ...],
     ) -> Grid:
         """Return *found* with each of *positions* of *cable* drawn joined, on a row of its own (decisions #235).
 
@@ -755,7 +754,7 @@ class _Composer:
         port = found.cells[track, column].w
         left = port is not None and port.pin in self.after
         # The columns that the rows take: the card's, the core's, the terminal's and the name's.
-        far = self.group + (1 if any(p.wired for p in positions) else 0)
+        far = self.group + (1 if any(p.wires for p in positions) else 0)
         reach = (column - self.group, column + far) if left else (column - far, column + self.group)
 
         def free(track: int) -> bool:
@@ -779,11 +778,7 @@ class _Composer:
         rows = range(last + 1, last + 1 + len(positions))
         for t in rows:
             tracks[t] = Track("row")
-        ranges = tuple(
-            replace(r, tied=True) if r.kind == "row" and r.track in rows else r
-            for r in found.ranges
-        )
-        found = replace(found, tracks=tuple(tracks), ranges=ranges)
+        found = replace(found, tracks=tuple(tracks))
         return self._joined(found, rows, column, index, positions, left)
 
     def _joined(
@@ -792,7 +787,7 @@ class _Composer:
         rows: range,
         column: int,
         index: int,
-        positions: tuple[FreePin, ...],
+        positions: tuple[BuiltFreePin, ...],
         left: bool,
     ) -> Grid:
         """Return *found* with the spare cores of capsule *index* on *rows* as *positions*, each joined.
@@ -815,25 +810,17 @@ class _Composer:
         )
         cards: list[int] = []
         card = next((p.card.tag for p in positions if p.card is not None), None)
-        # The wires that a line of the sheet carries already.
-        carried = {
-            w
-            for cell in cells.values()
-            for link in (cell.east, cell.south)
-            if link
-            for w in link.wires
-        }
         runs = dict(found.runs)
         way = 1 if left else -1
         terminal_at, card_at = column + way * self.group, column - way * self.group
         for k, (track, p) in enumerate(zip(rows, positions, strict=True)):
             ends = [column]
-            port, wires = None, ()
+            port = None
             cells[track, column] = Cell("screw", "", index, base + k, Port(p.core, p.point))
             if p.terminal is not None:
-                text, port, wires = self._pinned(p) if p.wired else ("", None, ())
+                text, port = self._pinned(p) if p.wires else ("", None)
                 cells[track, terminal_at] = Cell(
-                    "screw", "", len(glyphs), 0, Port(p.terminal, p.point, wires=wires)
+                    "screw", "", len(glyphs), 0, Port(p.terminal, p.point, wires=p.alone)
                 )
                 glyphs.append(
                     Glyph(
@@ -906,35 +893,30 @@ class _Composer:
                 cells[track, c] = replace(cell, sides=sides, east=Link(p.point) if c < hi else None)
             if p.terminal is not None and port is not None:
                 # The line between the terminal and the name draws each wire that no row draws.
-                mine = tuple(wire for wire in wires if wire not in carried)
+                # It draws none of the others, and only names their point.
                 at = min(terminal_at, terminal_at + way)
-                cells[track, at] = replace(cells[track, at], east=Link(p.point, mine))
-                runs |= dict.fromkeys(mine, 1)
+                cells[track, at] = replace(cells[track, at], east=Link(p.point, p.alone))
+                for wire in p.alone:
+                    runs[wire] = runs.get(wire, 0) + 1
         columns = max(found.columns, *(c + 1 for _, c in cells))
         found = replace(found, cells=cells, glyphs=tuple(glyphs), columns=columns, runs=runs)
         return self._carded(found, rows[0] - 1, card_at, cards, left)
 
-    def _pinned(self, p: FreePin) -> tuple[str, Port, tuple[WireId, ...]]:
-        """Return the name of what the wires at the terminal of *p* come from, its port, and the wires.
+    def _pinned(self, p: BuiltFreePin) -> tuple[str, Port]:
+        """Return the name of what the wires at the terminal of *p* come from, and its port.
 
         The name is the rail or the number of the point, as `_land` writes
         the name that a line ends at: "N1", or "TB-8 / N1" when a wire
-        that no row draws comes from a screw (`Screws.lands`).
+        that no row draws comes from a screw (`Screws.lands`). The port
+        lists only the wires that no row draws (`BuiltFreePin.alone`).
         """
         assert p.terminal is not None
-        wires = tuple(
-            sorted(
-                wire.id
-                for wire in self.built.wires
-                if p.terminal in (wire.drawn or (wire.start, wire.end))
-            )
-        )
         screws = self.screws.lands((p.terminal,), None)
         rails = self.rail_ids.get(p.point, ()) if p.point is not None else ()
         name = self._number(p.point) or (str(p.point) if p.point is not None else "?")
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
-        port = Port(None, p.point, (*rails, *screws), wires=wires)
-        return f"{text} / {name}" if text else name, port, wires
+        port = Port(None, p.point, (*rails, *screws), wires=p.alone)
+        return f"{text} / {name}" if text else name, port
 
     def _carded(self, found: Grid, last: int, column: int, cards: list[int], left: bool) -> Grid:
         """Return *found* with the card's pins *cards*, in *column* under track *last*, as spans.
@@ -1045,33 +1027,26 @@ class _Composer:
         it. A lead that a pin of the device is on is not spare: the build
         reports the pin when nothing wires it (`unconnected-pin`). The note
         stands on the first glyph of the device, on the first sheet whose
-        wires end at a lead of the cordset (decisions #235).
+        rows draw the device (decisions #235).
         """
         drawn = self.cords
-        first: dict[str, int] = {}
         spares: dict[str, list[str]] = {}
-        ends: dict[NodeId, list[str]] = {}
         for d in self.built.devices:
             taken = {(c.type, c.core) for cords in d.cords.values() for c in cords.cords}
             for name, cords in d.cords.items():
                 if PinId(d.tag, name) in drawn:
                     continue
                 for cord in cords.cords:
-                    ends.setdefault(cords.lands, []).append(cord.tag)
                     listed = spares.setdefault(cord.tag, [])
                     listed += [
                         each
                         for each in cord.spares
                         if each not in listed and (cord.type, each) not in taken
                     ]
-        for wire in self.built.wires:
-            for end in (wire.start, wire.end) if wire.sheets else ():
-                for tag in ends.get(end, ()):
-                    first[tag] = min(first.get(tag, wire.sheets[0]), wire.sheets[0])
         noted = {
             tag: f"{', '.join(listed)} spare"
             for tag, listed in spares.items()
-            if listed and first.get(tag) == self.sheet.number
+            if listed and self.first.get(tag) == self.sheet.number
         }
         held = sorted(
             (glyph.track, glyph.column, index)

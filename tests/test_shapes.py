@@ -363,6 +363,14 @@ SHAPES = {
         "        with wire(PLC1.y[1]): load(R1)\n"
         "        with wire(ZL1.Y1): load(R2)\n" + unused("PLC1", PLC1_PINS, "V1 Y1")
     ),
+    # A row draws the wire at the terminal of a free pin. The pin's line names the wire's point
+    # and draws no wire (decisions #235).
+    "a row from a limit switch to a ZIPLink's terminal beside the free pins": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1): sense(PLC1.x[1])\n"
+        "        with wire(LS2, ZL1.X2): load(R1)\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+    ),
     "prox under no ret": (
         "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
         "    R1.pin(Return, N2)\n"
@@ -769,9 +777,57 @@ SHAPES = {
 }
 
 
+# Drawings of several sheets. One sheet draws what stands once for a whole cable or device:
+# the free pins of a ZIPLink cable, the spares of a field cable and the note of a cordset.
+# A wire at a free pin's terminal does not say which sheet that is (decisions #235).
+_FIRST = (
+    '    with power(P, ret=N1):\n        with wire(LS1): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'
+)
+_NEXT = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
+_TWO_INPUTS = unused("PLC1", PLC1_PINS, "C1 X1 X2")
+SHEETS = {
+    "a field cable to a ZIPLink's terminal, a sheet after the free pins": (
+        _FIRST
+        + _NEXT
+        + "        with wire(TB[1], W1.BK, LS2, W1.WH, ZL1.X2): load(R1)\n"
+        + _TWO_INPUTS
+    ),
+    "a field cable to a pinned input, a sheet after the free pins": (
+        _FIRST
+        + _NEXT
+        + "        with wire(TB[1], W1.BK, LS2, W1.WH) as A: load(R1)\n"
+        + '    PLC1.pin("X2", A)\n'
+        + _TWO_INPUTS
+    ),
+    "a cordset to a ZIPLink's terminal, a sheet after the free pins": (
+        _FIRST + _NEXT + "        with wire(PX3, ZL1.X2): load(R1)\n" + _TWO_INPUTS
+    ),
+    "a cordset to a pinned input, a sheet after the free pins": (
+        _FIRST
+        + _NEXT
+        + "        with wire(PX3) as A: load(R1)\n"
+        + '    PLC1.pin("X2", A)\n'
+        + _TWO_INPUTS
+    ),
+    "a limit switch to a ZIPLink's terminal, a sheet after the free pins": (
+        _FIRST + _NEXT + "        with wire(LS2, ZL1.X2): load(R1)\n" + _TWO_INPUTS
+    ),
+    "a ZIPLink with rows on three sheets": (
+        _FIRST
+        + _NEXT
+        + "        with wire(LS2): sense(PLC1.x[2])\n"
+        + _NEXT.replace('"T"', '"U"')
+        + "        with wire(PLC1.y[1]): load(R1)\n"
+        + "        with wire(PLC1.y[2]): load(R2)\n"
+        + unused("PLC1", PLC1_PINS, "C1 X1 X2 V1 Y1 Y2")
+    ),
+}
+
+
 def _cases() -> list[object]:
     cases: list[object] = []
-    texts = {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}, **PINNED}
+    rows = {k: drawing(v) for k, v in (SHAPES | SHEETS).items()}
+    texts = {**generated(), **rows, **PINNED}
     for name, text in texts.items():
         marks = [] if usual(name) else [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))
