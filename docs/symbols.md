@@ -43,13 +43,13 @@ def heater(lines: int, nc: bool, style: Style) -> Drawing:
 HEATER = Entry(heater, per_line=False)
 ```
 
-The test suite runs this code and checks the heater against the rules of this page, on one to four lines and on both pages.
+`test_the_symbol_that_the_docs_write_follows_the_rules` runs this code on one to four lines. It checks the rules of this page that `RULES` lists in `tests/test_symbols.py`: the pins, the ink, the stub and the places of the texts. Two more tests check that no two texts of the heater overlap, alone and on a page that uses its earth pin.
 
 1. **Draw the lines to the right.** Pin "in" of line 0 is at (0, 0), and y grows down. `line_ys()` returns the y of each line, one `Style.line_gap` apart. The function never asks which way the page runs, because `symbol()` turns the drawing.
 2. **Put every pin on the grid.** `snap()` rounds a length up to the grid. `line_pins()` returns pin "in" at x = 0 and pin "out" at the width, on each line. Pass `out=False` for a symbol with no pin on its right. Draw ink to every pin.
 3. **Finish the drawing.** `finish()` works out the box of the ink and returns a `Drawing`. Its argument `names` says which texts the symbol prints. You state no place for a text, because `ferrule.labels` places them all (decisions #241). A text that you draw as part of the symbol, such as the "M" of a motor, needs the anchor "middle".
 4. **Add a stub when the symbol needs one.** A stub is the short line that a sheet draws from a symbol to an earth mark, or to the name of the device's return. `stubbed()` adds stub "earth" or "return" under the middle of the body. The pin of the stub stands on the grid, at the end of the lead. So the width must be an even number of grid units.
-5. **Register the symbol.** Add `"heater": HEATER` to both `ANSI` and `IEC` in `src/ferrule/symbols.py`. `per_line` is True for a symbol that repeats one pole on each line. Set `nc=True` when the function draws a normally closed form for its argument `nc`. Set `rated=True` when the symbol prints the rating of its part. `spread` draws the symbol over rows at any distance, as a box does. A part then names the symbol with `symbol="heater"`.
+5. **Register the symbol.** Add `"heater": HEATER` to `ANSI` in `src/ferrule/symbols.py`. The IEC set draws it too, unless `IEC` lists its own drawing under the same name. When `IEC` lists none, add the name to `REUSED` in `tests/test_symbols.py`, or `test_the_iec_set_draws_the_ansi_drawing_only_where_the_docs_say` fails. `per_line` is True for a symbol that repeats one pole on each line. Set `nc=True` when the function draws a normally closed form for its argument `nc`. Set `rated=True` when the symbol prints the rating of its part. `spread` draws the symbol over rows at any distance, as a box does. A part then names the symbol with `symbol="heater"`.
 
 A project can't register a symbol of its own yet (design §12).
 
@@ -141,7 +141,7 @@ The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisi
 4. The width is a whole number of units. With a pin on the bottom, the width is an even number of units, so that its middle is on the grid. (`test_the_width_is_a_whole_number_of_grid_units`)
 5. A line of the symbol reaches every pin, so that a wire that ends at the pin meets the drawing. (`test_the_ink_of_the_symbol_reaches_every_pin`)
 6. The ink stays between pin "in" and pin "out", and above a pin on the bottom. (`test_the_ink_stays_between_pin_in_and_pin_out_and_above_a_bottom_pin`)
-7. A pin on the bottom has a stub that runs from the bottom of the ink down to the pin, less than one unit long. When the sheet draws a stub to an earth mark, the description and the references move beside the symbol. When it draws a stub to the name of a return, the description moves under that name. (`test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it`)
+7. A pin on the bottom has a stub that runs from the bottom of the ink down to the pin, less than one unit long. When the sheet draws a stub to an earth mark, the description and the references move beside the symbol. On a symbol with a pin "out", they move under the earth mark instead, because the line and the name of that pin are beside the symbol. When it draws a stub to the name of a return, the description moves under that name. (`test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it`)
 
 **Sizes, strokes and text**
 

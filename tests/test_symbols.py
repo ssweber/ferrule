@@ -16,6 +16,7 @@ import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import astuple, fields, is_dataclass, replace
+from importlib import import_module
 from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
@@ -364,15 +365,19 @@ def test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it(
         assert same((lead.x1, lead.y1, lead.x2, lead.y2), (pin.x, bottom, pin.x, pin.y))
         assert -1e-9 <= pin.y - bottom < style.grid
         # The description moves out of the way of the stub. Beside the ink, when an
-        # earth mark ends the stub. Under the end of the stub and the return's name, when
-        # the name ends it.
+        # earth mark ends the stub and no pin is there. Under the mark, or under the
+        # return's name, in any other case.
         description = stub.description
         assert description is not None
-        if stub.name is None:
+        size = style.types["description"].size
+        if stub.name is None and sym.pin("out", 0) is not None:
+            # The line and the name of pin "out" are beside the ink.
+            end = pin.y + style.earth_stub + style.earth_extent[0]
+            assert description.x == pin.x and description.y - size > end, description
+        elif stub.name is None:
             assert description.x > sym.box.x + sym.box.w, description
         else:
             assert stub.name.y > pin.y + style.earth_stub, stub.name
-            size = style.types["description"].size
             assert description.y - size > stub.name.y, description
     # A symbol has a stub only for a pin that it has.
     assert (sym.earth is None) == (sym.pin("earth", 0) is None)
@@ -1717,12 +1722,9 @@ RULES: list[Callable[[SymbolSet, str, int, bool], None]] = [
 ]
 
 
-@pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule.__name__)
-@pytest.mark.parametrize("lines", LINES)
-def test_the_symbol_that_the_docs_write_follows_the_rules(
-    lines: int, rule: Callable[[SymbolSet, str, int, bool], None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Run the code of "How to write a symbol", and check the heater that it draws as any other symbol."""
+@pytest.fixture
+def heater(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the code of "How to write a symbol", and add its heater to each set."""
     text = (Path(__file__).parent.parent / "docs" / "symbols.md").read_text(encoding="utf-8")
     section = text.split("## How to write a symbol\n")[1].split("\n## ")[0]
     code = "\n".join(part.split("```")[0] for part in section.split("```python\n")[1:])
@@ -1730,9 +1732,86 @@ def test_the_symbol_that_the_docs_write_follows_the_rules(
     exec(code, made)
     sets = {key: {**symbols.SYMBOLS[key], "heater": made["HEATER"]} for key in SETS}
     monkeypatch.setattr(symbols, "SYMBOLS", sets)
-    for symbol_set in SETS:
-        assert symbols.stubs("heater", lines, styled(symbol_set)) == {"earth"}
-        rule(symbol_set, "heater", lines, False)
+    for module_name in ("ferrule.build", "ferrule.checks.sheets"):
+        # `ferrule.build` is the function, so the module comes by its name.
+        monkeypatch.setattr(import_module(module_name), "NAMES", NAMES | {"heater"})
+
+
+@pytest.mark.usefixtures("heater")
+@pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule.__name__)
+@pytest.mark.parametrize("symbol_set", SETS)
+@pytest.mark.parametrize("lines", LINES)
+def test_the_symbol_that_the_docs_write_follows_the_rules(
+    lines: int, symbol_set: SymbolSet, rule: Callable[[SymbolSet, str, int, bool], None]
+) -> None:
+    assert symbols.stubs("heater", lines, styled(symbol_set)) == {"earth"}
+    rule(symbol_set, "heater", lines, False)
+
+
+@pytest.mark.usefixtures("heater")
+@pytest.mark.parametrize("texts", TEXTS, ids=lambda texts: " ".join(texts.values()) or "default")
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
+@pytest.mark.parametrize("symbol_set", SETS)
+@pytest.mark.parametrize("lines", LINES)
+def test_no_two_slots_of_the_symbol_that_the_docs_write_overlap(
+    lines: int, symbol_set: SymbolSet, flow: Flow, texts: dict[str, str]
+) -> None:
+    test_no_two_slots_of_a_symbol_overlap_when_each_prints(
+        symbol_set, "heater", lines, False, flow, texts
+    )
+
+
+HEATED = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.hardware.generic import *
+
+
+@dataclass(kw_only=True)
+class Heater(Device):
+    element = Load("13", Return("14"), symbol="heater", default=True)
+    earth = Earth("PE")
+
+
+L, N = Rail("L"), Rail("N")
+PE, TE = Rail("PE", earth=True), Rail("TE", earth=True)
+with Location("Main"):
+    HTR1 = Heater("HTR1", "Tank heater").pin(Earth, TE)
+    HTR2 = Heater("HTR2", "Tank heater").pin(Earth, PE)
+with Sheet("S"):
+    with power(L, ret=N):
+        load(HTR1)
+        load(HTR2)
+"""
+
+
+@pytest.mark.usefixtures("heater")
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
+@pytest.mark.parametrize("preset", sorted(PRESETS))
+def test_no_two_texts_overlap_on_a_page_with_the_symbol_that_the_docs_write(
+    preset: str, flow: Flow, tmp_path: Path
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(HEATED, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert [f for f in built.findings if f.level == "error"] == []
+    style = PRESETS[preset]
+    (page,) = package(built, style, flow).pages
+
+    def texts(items: Sequence[Any]) -> list[Text]:
+        found = [each for each in items if isinstance(each, Text)]
+        return found + [t for g in items if isinstance(g, Group) for t in texts(g.items)]
+
+    printed = texts(draw(built, page, style).items)
+    words = " ".join(each.text for each in printed)
+    for word in ("HTR1", "HTR2", "Tank", "heater", "13", "14", "TE"):
+        assert word in words, word
+    boxes = [
+        (t.text, text_box(t.x, t.y, t.text, t.role, t.anchor, style, t.angle)) for t in printed
+    ]
+    for (a, p), (b, q) in itertools.combinations(boxes, 2):
+        apart = p.x + p.w <= q.x or q.x + q.w <= p.x or p.y + p.h <= q.y or q.y + q.h <= p.y
+        assert apart, (a, b, p, q)
 
 
 def test_a_drawing_that_lists_the_pin_of_a_stub_says_how_to_add_the_stub() -> None:

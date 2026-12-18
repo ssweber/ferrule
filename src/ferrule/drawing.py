@@ -170,9 +170,9 @@ class Stub:
     stub take the place of the symbol's own slots of the same names.
 
     `description` and `refs` are the slots that the description and the
-    references move to. On a level page, an earth stub puts the description
-    beside the symbol and the references under the description. A return
-    stub puts both under the name of the return. On an upright page, they
+    references move to. On a level page, a return stub puts both under the
+    name of the return. An earth stub puts them under the earth mark when
+    the symbol has a pin "out", and beside the symbol when it has none. On an upright page, they
     stay in the stack left of the symbol. `description` is None on a symbol
     that prints no description, such as a box.
 

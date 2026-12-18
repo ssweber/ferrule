@@ -199,7 +199,7 @@ A text reads from left to right on both pages, so you can't turn a level page's 
 | `sides`: a pin's name inside a box | on its line | right of its line |
 | `sides`: a terminal's strip and screw as one text | over the line | on the side of the pin names |
 | `sides`: a text past the end of a line | level with the line | under the end of the line |
-| `stack_before`: the tag, the description and the references | over the symbol and under it. A stub that the sheet draws moves the ones under the symbol | in one stack left of the symbol, with `Style.label_room` for it. A stub moves none of them |
+| `stack_before`: the tag, the description and the references | over the symbol and under it. A stub that the sheet draws moves the ones under the symbol: under what the stub ends at, or right of a symbol with an earth stub and no pin "out" | in one stack left of the symbol, with `Style.label_room` for it. A stub moves none of them |
 | `core`: the marking of a cable's core | over the line, past the slash | beside the slash |
 | `stub_gap`: the names beside a stub | `Style.line_clear` from the stub, out past the chevrons of a plug | `Style.pin_gap` from the stub, over the chevrons of a plug |
 
@@ -215,11 +215,11 @@ The function that draws a symbol knows nothing of this. It draws the symbol once
 
 A test in `tests/test_layers.py` reads the source of each module outside `ferrule.flow` and `ferrule.labels`. It fails on each of these:
 
-- The name `LEVEL` or `UPRIGHT`. You can still use one as the value of a parameter named `flow`, and you can loop over both.
+- The name `LEVEL` or `UPRIGHT`. You can still use one as the value of a parameter named `flow`, and you can loop over `(LEVEL, UPRIGHT)`.
 - The private field `Flow._angle`.
-- A comparison or a `match` of a flow with anything but another flow, or of the side that `flow.face()` returns with anything but another such side. The test knows a flow by the name `flow` of a variable or a field, or by a local name that the function gives it.
+- A comparison or a `match` of a flow with anything but another flow, or of the side that `flow.face()` returns with anything but another such side. The test knows a flow by the name `flow` of a variable or a field, or by a local name that an assignment to that one name gives it, such as `f = self.flow`.
 
-The test can't find every question. Code can still compare `flow.xy(1, 0)` with `(1, 0)`, or `Pin.step` with `(0, 1)`, or a width with a height. A reviewer looks for those.
+The test can't find every question. Code can still read `LABELS[flow].stack_before`, which is True only on an upright page. It can give a flow a local name with `f, g = self.flow, 1`. It can compare `flow.xy(1, 0)` with `(1, 0)`, or `Pin.step` with `(0, 1)`, or a width with a height. A reviewer looks for those.
 
 A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. On a level page it names the line that a part stands on. An upright page has no such line, so the reference names the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines.
 

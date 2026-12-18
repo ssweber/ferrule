@@ -174,18 +174,21 @@ class Labels:
         gap = self.stub_gap(0, 0, style)
         pins = self._slot("pin", self._at(pin.x, pin.y), (-1, 1), gap, style, name)
         end = mark = None
+        foot = ey
         if name == "return":
             end = self._slot("rail", self._at(ex, ey), (0, 1), (0, style.label_gap), style)
+            foot = end.y + style.text_gap
         else:
             reach, half = style.earth_extent
             right, _ = self.flow.xy(half, reach)
             _, middle = self.flow.xy(0, reach / 2)
             baseline = ey + middle + style.types["rail"].size / 3
             mark = Slot("rail", ex + right + style.label_gap, baseline, "start")
+            foot = ey + reach + style.label_gap
         stack = [slot for slot in slots if slot.name in STACK[drawing.names][1]]
         if not self.stack_before:
             # The stub runs across the lines, to where these texts stand with no stub.
-            stack = _past_the_stub(drawing, stack, end, style)
+            stack = _past_the_stub(drawing, stack, name, (ex, foot), style)
         found = {slot.name: slot for slot in stack}
         return Stub(lead, found.get("description"), found["refs"], end, pins, mark)
 
@@ -345,17 +348,24 @@ def _over_and_under(
 
 
 def _past_the_stub(
-    drawing: Drawing, stack: Sequence[Slot], name: Slot | None, style: Style
+    drawing: Drawing,
+    stack: Sequence[Slot],
+    name: StubName,
+    foot: tuple[float, float],
+    style: Style,
 ) -> tuple[Slot, ...]:
     """Return the slots of *stack* moved clear of a stub, which runs down to where they stand with no stub.
 
-    They go under the name at the end of the stub. An earth mark prints no
-    such name. Then they go right of the ink, with the first of them level
-    with the middle of the ink.
+    They go under *foot*, which is just under what the stub ends at: the
+    name of a return, or an earth mark. With an earth stub on a symbol that
+    has no pin "out", they go right of the ink instead, and the first of
+    them is level with the middle of the ink. With a pin "out", its line
+    and its name are there.
     """
     moved = [slot.name for slot in stack]
-    if name is not None:
-        return _column(moved, name.x, name.y + style.text_gap, "middle", style)
+    if name == "return" or any(pin.name == "out" for pin in drawing.pins):
+        x, top = foot
+        return _column(moved, x, top, "middle", style)
     box = drawing.box
     # The middle of a text is about a third of its size above its baseline.
     top = box.y + box.h / 2 - style.types[FONTS[moved[0]]].size * 2 / 3

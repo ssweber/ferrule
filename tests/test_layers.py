@@ -428,7 +428,8 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
             case ast.AnnAssign(target=ast.Name(id="flow")) | ast.keyword(arg="flow"):
                 allowed.add(node.value)
             case ast.For(iter=ast.Tuple(elts=both)) | ast.comprehension(iter=ast.Tuple(elts=both)):
-                allowed |= set(both)
+                if {ast.unparse(each) for each in both} == {"LEVEL", "UPRIGHT"}:
+                    allowed |= set(both)
 
     def tells(node: ast.AST, names: set[str]) -> bool:
         """Say whether *node* is a flow, or the side that one of its cells faces."""
@@ -512,6 +513,7 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
         "match put.flow:\n        case Flow():\n            return 1",
         "return self.flow._angle == 0",
         "angle = flow._angle\n    return 1 if angle else 2",
+        "for f in (UPRIGHT,):\n        draw(page, f)",
         "return flow.face('E') == 'right'",
         "return self.flow.face('E') in ('left', 'right')",
         "side = flow.face('E')\n    return side == 'right'",

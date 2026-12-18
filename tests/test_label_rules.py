@@ -263,6 +263,19 @@ def test_a_name_and_its_references_stand_one_gap_from_the_edge_of_the_marks(
     assert refs.beside == (beside and dx != 0)
 
 
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("beside", [False, True])
+def test_the_references_beside_the_lines_start_on_the_baseline_of_the_name(
+    side: Side, beside: bool
+) -> None:
+    # The presets print the two in one size, so a style with larger references shows the rule.
+    large = replace(STYLE.types.xref, size=2 * STYLE.types.rail.size)
+    style = replace(STYLE, types=replace(STYLE.types, xref=large))
+    rail, refs = sorted(name_slots(side, (40, 50), style, beside), key=lambda s: s.name)
+    assert (rail.name, refs.name) == ("rail", "refs")
+    assert refs.y == rail.y == 50 + style.types.rail.size / 3
+
+
 # ── Stubs and plugs ────────────────────────────────────────────────────
 
 
@@ -299,7 +312,16 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
     assert back.description.y > back.name.y and back.refs.after == "description"
     earth = LABELS[LEVEL].stub(level, "earth", slots(LEVEL), STYLE)
     assert earth is not None and earth.description is not None
-    assert earth.description.x == 60 + STYLE.label_gap
+    # Pin "out" is beside the symbol, so the texts go under the earth mark.
+    foot = 28 + STYLE.earth_stub + STYLE.earth_extent[0] + STYLE.label_gap
+    size = STYLE.types["description"].size
+    assert (earth.description.x, earth.description.anchor) == (30, "middle")
+    assert earth.description.y - size == pytest.approx(foot) and earth.refs.after == "description"
+    # With no pin "out", they go beside the symbol.
+    last = replace(level, pins=tuple(pin for pin in level.pins if pin.name != "out"))
+    earth = LABELS[LEVEL].stub(last, "earth", slots(LEVEL), STYLE)
+    assert earth is not None and earth.description is not None
+    assert (earth.description.x, earth.description.anchor) == (60 + STYLE.label_gap, "start")
     for name in ("earth", "return"):
         found = LABELS[UPRIGHT].stub(turned(DRAWN, UPRIGHT, STYLE), name, slots(UPRIGHT), STYLE)
         assert found is not None
