@@ -100,7 +100,9 @@ def _spans(ends: Ends) -> list[Row]:
             device, description = ends.described(reached)
             number = next((w.number for w in on if w.number), "")
             cable = ", ".join(str(pin) for pin in via)
-            rows.append((here, str(near), number, cable, str(far), there or "", device, description))
+            rows.append(
+                (here, str(near), number, cable, str(far), there or "", device, description)
+            )
     return rows
 
 
