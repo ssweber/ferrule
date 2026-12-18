@@ -3892,11 +3892,12 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     finding reports it, and the block's pins are shown under its own tag.
     The block is added to *clashed*, and `_pin_clashes` then gives it no
     second finding.
-    A block with a tag of its own is the one that stands apart from a block
-    that borrows the host's tag, in every face order (decisions #231). So
-    it stands apart when a block that borrows the tag, before or after it,
-    has one of its names. If such a block prints one of its labels, the
-    `label-clash` finding names the block with the tag of its own.
+    A block with a tag of its own prints its pins under that tag when a
+    block in the stack that borrows a tag, before or after it, has one of
+    its names. A block that borrows the tag of the block being named does
+    not count. If such a block prints one of its labels, the `label-clash`
+    finding names the block with the tag of its own. So the face order
+    does not change which block prints under its own tag (decisions #231).
     A pin that sits in a socket prints as the socket pin under it
     (`DeviceRec.pin_id`), so the host shows only the block's other pins.
     The parts that a block's own `moves` lists move each other under their
@@ -3915,8 +3916,8 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         (key, part, rec) for key, part in rec.parts.items()
     ]
     # The pins that each block shows on the host, and the name and label that each prints.
-    # A position counts the parts before it, and renaming keeps the keys, so this pass
-    # gives the same positions as the loop below.
+    # A block's position counts the parts before it in its family. Renaming a part keeps
+    # its key. So this pass gives each block the position that the loop below would give it.
     counted = list(entries)
     shows: dict[int, tuple[dict[str, Pin], dict[str, str]]] = {}
     for _, brec in blocks:
@@ -3924,24 +3925,24 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         brec.printed = _positioned(brec, shown, counted)
         shows[id(brec)] = shown, {n: brec.printed.get(n, pin.text) for n, pin in shown.items()}
         counted += [(key, part, brec) for key, part in brec.parts.items()]
-    # A block with a tag of its own is the one that stands apart, whatever the face order
-    # (decisions #231). So it meets the names and labels of every block that borrows the
-    # host's tag, and a block that borrows the tag never meets its labels.
-    lent_names: set[str] = set()
-    lent_texts: dict[str, str] = {}
-    for _, brec in blocks:
-        if brec.lender is not None:
-            shown, texts = shows[id(brec)]
-            lent_names |= {brec.printed.get(name, name) for name in shown}
-            for text in texts.values():
-                lent_texts.setdefault(text, brec.called)
     borrowed = dict(printed)
     named: list[DeviceRec] = []
     for mounted, brec in blocks:
         named.append(brec)
         shown, texts = shows[id(brec)]
-        own = brec.lender is None
-        seen = {**lent_texts, **printed} if own else borrowed
+        own = brec.tagged and brec.lender is None
+        seen = borrowed
+        lent_names: set[str] = set()
+        if own:
+            # A block with a tag of its own is the one set apart, whatever the face order
+            # (decisions #231). So it is compared with the names and labels of every block
+            # that borrows a tag, before or after it, except a block that borrows its tag.
+            # A block that borrows a tag is not compared with the labels of a block with a
+            # tag of its own.
+            lent = [b for _, b in blocks if b.lender is not None and not _borrows(b, brec)]
+            lent_names = {b.printed.get(name, name) for b in lent for name in shows[id(b)][0]}
+            seen = {text: b.called for b in reversed(lent) for text in shows[id(b)][1].values()}
+            seen |= printed
         clashes = {text: seen[text] for text in texts.values() if text in seen}
         if clashes:
             others = list(dict.fromkeys(clashes.values()))
@@ -3968,7 +3969,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
                     hint=hint,
                 )
             )
-        taken = pins.keys() | lent_names if own else pins.keys()
+        taken = pins.keys() | lent_names
         apart = bool(clashes) or any(brec.printed.get(name, name) in taken for name in shown)
         names: dict[str, str] = {}
         for name, pin in shown.items():
@@ -4028,6 +4029,18 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     host._pins = pins
     host._owners = owners
     return found
+
+
+def _borrows(rec: DeviceRec, lender: DeviceRec) -> bool:
+    """Return whether *rec* takes its tag from *lender*, directly or through other borrowers."""
+    seen: set[int] = set()
+    at = rec.lender
+    while at is not None and id(at) not in seen:
+        if at is lender:
+            return True
+        seen.add(id(at))
+        at = at.lender
+    return False
 
 
 def _positioned(
