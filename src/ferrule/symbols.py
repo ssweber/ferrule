@@ -1623,7 +1623,10 @@ def _cable_slots(box: Box, pins: Sequence[Pin], style: Style, upright: bool) -> 
         Slot("refs", cx, refs, "middle"),
     ]
     past = _marking_x(style)
-    slots += [Slot("pin", past, y - style.pin_gap, "start", None, line) for line, y in lines]
+    # The marking stands `pin_gap` over its line, from the lowest point of its text.
+    low = fonts.text_box(0, 0, "", "pin", style=style)
+    over_line = style.pin_gap + low.y + low.h
+    slots += [Slot("pin", past, y - over_line, "start", None, line) for line, y in lines]
     slots += [
         Slot("pin", p.x + style.pin_gap, p.y + pin_size / 3, "start", "spare", p.line)
         for p in spares
