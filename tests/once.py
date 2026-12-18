@@ -566,7 +566,9 @@ def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
       wire's point. Otherwise it ends at the terminal.
     """
     cables, tied, rowed = _cores(built), _ties(built), _rowed(built)
-    cable_of = {core: key for key, cores in cables.items() for core in cores}
+    cable_of: dict[NodeId, tuple[str, str]] = {
+        core: key for key, cores in cables.items() for core in cores
+    }
     names = {point.id: point.name for point in built.points}
     wired = {
         end: wire.point
@@ -652,7 +654,7 @@ def _plug_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     the own plug of each cable under it that has one (`BuiltCord.plug`).
     """
     cored = drawn_cords(built)
-    want = {
+    want: dict[NodeId | None, int] = {
         pin: 1 + sum(cord.plug for cord in cords.cords)
         for d in built.devices
         for name, cords in d.cords.items()
