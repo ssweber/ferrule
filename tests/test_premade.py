@@ -644,8 +644,9 @@ def test_a_ziplink_cable_with_no_card_is_one_finding(tmp_path: Path) -> None:
             "cable-open",
             line,
             "ZL1's ZL_C0_CBL20 has nothing mounted on its card end",
-            "mount the device for its card end with .mount(), so that each pin of the cable "
-            "reaches one, or remove the cable",
+            "mount the device for its card end with .mount(), or remove the cable. Until both "
+            "ends are mounted, the build doesn't check the pins that the cable joins, such as a "
+            "card's unwired pins",
         )
     ]
 
@@ -668,3 +669,43 @@ with Sheet("S"):
 def test_an_extension_with_no_cordset_is_cordset_missing_alone(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, EXT_OPEN)
     assert [f.code for f in built.findings] == ["cordset-missing"]
+
+
+CORD_OPEN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+class M12Cord(Cordset, connector=M12_4): pass
+class M12Ext(Extension, connector=M12_4): pass
+MACH = Location("Machine")
+P, N = Rail("P"), Rail("N")
+with MACH:
+    E1 = M12Ext("E1").mount(M12Cord())
+"""
+
+
+def test_an_extension_on_a_cordset_with_no_sensor_is_open_and_its_leads_unconnected(
+    tmp_path: Path,
+) -> None:
+    # The open end is one finding. The leads are screws that a row can wire, so each is reported.
+    _, built = build_all(tmp_path, CORD_OPEN)
+    found = sorted((f.code, f.where.line, f.message) for f in built.findings)
+    assert found == [
+        ("cable-open", 8, "E1 has nothing mounted on its sensor end"),
+        ("unconnected-pin", 8, "E1:BK is unconnected"),
+        ("unconnected-pin", 8, "E1:BN is unconnected"),
+        ("unconnected-pin", 8, "E1:BU is unconnected"),
+        ("unconnected-pin", 8, "E1:WH is unconnected"),
+    ]
+
+
+def test_a_lead_after_a_dot_names_its_cordset_and_how_to_name_a_screw(tmp_path: Path) -> None:
+    text = CORD_OPEN + 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(E1.BK): load(N)\n'
+    with pytest.raises(ferrule.UnknownName) as caught:
+        build_all(tmp_path, text)
+    found = caught.value.finding
+    assert (found.code, found.message, found.hint) == (
+        "unknown-part",
+        "M12Ext has no part 'BK'",
+        "BK is a screw of E1's M12Cord, not a part: write E1[\"BK\"] in power() or ret=, or "
+        'declare E1.pin("BK", point)',
+    )

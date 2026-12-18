@@ -73,8 +73,9 @@ def cable_open(model: Model) -> list[Finding]:
             finding(
                 "cable-open",
                 pair.request.site(f"{rec.called} has nothing mounted on its {ends} end"),
-                hint=f"mount the device for its {ends} end with .mount(), so that each pin of the "
-                "cable reaches one, or remove the cable",
+                hint=f"mount the device for its {ends} end with .mount(), or remove the cable. "
+                "Until both ends are mounted, the build doesn't check the pins that the cable "
+                "joins, such as a card's unwired pins",
             )
         )
     return found

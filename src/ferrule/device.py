@@ -972,9 +972,30 @@ class Device:
             "unknown-part",
             where(),
             f"{type(self).__name__} has no part {name!r}",
-            f"use one of its parts: {_part_list(self, as_key=False)}",
+            self._no_part_hint(name),
             token=name,
         )
+
+    def _no_part_hint(self, name: str) -> str:
+        """Return the hint for *name* after a dot, which names no part of the device.
+
+        A screw, such as a lead of a cordset that takes this device's tag,
+        is no part: the hint names its owner and the ways to name a screw. A
+        device with no parts lists its screws.
+        """
+        parts = _part_list(self, as_key=False)
+        device = py_name(self._rec.tag)
+        screws = [name] if name in self._pins else []
+        screws = screws or [key for key, pin in self._pins.items() if pin.label == name]
+        if len(screws) == 1:
+            owner = self._owner(screws[0])[0]
+            return (
+                f'{name} is a screw of {owner.called}, not a part: write {device}["{name}"] in '
+                f'power() or ret=, or declare {device}.pin("{name}", point)'
+            )
+        if parts == "none" and self._pins:
+            return f"it has no parts; name one of its screws in brackets: {self._pin_list()}"
+        return f"use one of its parts: {parts}"
 
     def _ref(self, name: str | None) -> Ref | RefList | GroupRef:
         if name is None or "_parts" not in self.__dict__:
