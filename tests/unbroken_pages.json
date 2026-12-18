@@ -702,6 +702,13 @@
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "bfcea96a8339e782"
   ],
+  "a row that only names its point, a sheet after the free pin of a ZIPLink": [
+   "3e4b92489dc04347",
+   "8ba258e71ba8c991"
+  ],
+  "a row that only names its point, for a free pin of a ZIPLink": [
+   "65111dc240eea761"
+  ],
   "a supply and terminals, rows of three lines": [
    "1d329ca47a7e79da"
   ],
@@ -3028,6 +3035,13 @@
   ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "38b76f7a240b458e"
+  ],
+  "a row that only names its point, a sheet after the free pin of a ZIPLink": [
+   "1c7bf94a4285afdf",
+   "221b340720d2a184"
+  ],
+  "a row that only names its point, for a free pin of a ZIPLink": [
+   "0be234f09dacbcd8"
   ],
   "a supply and terminals, rows of three lines": [
    "aff9ec5577c995f3"

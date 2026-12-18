@@ -37,11 +37,12 @@ from test_grid import ladders, problems
 from test_shapes import SHAPES, SHEETS, _record, drawing
 
 import ferrule
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
 from ferrule.fonts import text_box
 from ferrule.grid import layers
+from ferrule.grid import sheet as sheet_steps
 from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
-from ferrule.grid.compose import grid
+from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import _Laid, _Placer, overlaps, wires
@@ -763,6 +764,72 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             patch.setattr(_Placer, "_fit_close", wrong)
             # One sentence speaks for the cable when its pins take more room than they need.
             says(words, 1 if units > 0 else 18)
+
+
+WIDE = "a row of twelve limit switches into an input on a ZIPLink"
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_its_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    """One page has the terminals, the next has the cores and the last has the card (decisions #237).
+
+    Each rule reads the pages by what they draw of the free pins, so each
+    fires on a page that holds only one of the three.
+    """
+    built = build_text(tmp_path, drawing(SHAPES[WIDE]), "panel.py")[1]
+    style = PRESETS[preset]
+    found = package(built, style)
+    assert page_checks.package_faults(built, found, style) == []
+    runs = {page.label: page_checks.free_runs(built, page) for page in found.pages}
+    with_terminals = [
+        label for label, each in runs.items() for run in each if any(run.pins.values())
+    ]
+    with_none = [
+        label for label, each in runs.items() for run in each if label not in with_terminals
+    ]
+    assert len(with_terminals) == 1
+    assert len(with_none) == 2
+    tags = layers._run_tags
+    with monkeypatch.context() as patch:
+        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), False))
+        (fault,) = page_checks.tag_faults(built, package(built, style))
+        assert f"the free terminal ZL1:C1 on page {with_terminals[0]} prints ['C1']" in fault
+    with monkeypatch.context() as patch:
+        # Each page then takes its pitch from its own texts. In the us preset, the cores need as
+        # much as the terminals do.
+        patch.setattr(sheet_steps, "pitched", lambda found, *_: found)
+        faults = page_checks.pitch_faults(built, package(built, style))
+        assert ["more than one pitch" in fault for fault in faults] == [True] * (preset == "iec")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a row that only names its point, for a free pin of a ZIPLink",
+        "a row that only names its point, a sheet after the free pin of a ZIPLink",
+    ],
+)
+def test_the_check_finds_a_row_whose_line_ends_in_the_air(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A row's line that goes on elsewhere ends at a symbol or a name (decisions #237)."""
+    built = ferrule.build(_record(drawing((SHAPES | SHEETS)[name])))
+    sheet = ladders(built)[-1]
+    assert check(grid(built, sheet), built, sheet) == []
+    goes_on = _Composer._goes_on
+
+    def old(composer: _Composer, name: BuiltPointRef, row: BuiltRow) -> bool:
+        composer.pinned = set()
+        return goes_on(composer, name, row)
+
+    # Without the rule for free pins, nothing ends the row.
+    monkeypatch.setattr(_Composer, "_goes_on", old)
+    faults = check(grid(built, sheet), built, sheet)
+    assert [(f.kind, f.text) for f in faults] == [
+        ("loose", "the line at LS2:14, which ends in the air")
+    ]
 
 
 @pytest.mark.parametrize("name", SHEETS)

@@ -1568,7 +1568,7 @@ class _Composer:
 
         A block outside the row that starts from the name is such a
         place. So is a free pin that draws a wire of the name's point,
-        when nothing else ends the row's line (decisions #237).
+        when the row has no body (decisions #237).
         """
         if name.name is None:
             return False

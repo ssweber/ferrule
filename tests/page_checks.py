@@ -811,7 +811,7 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
     """Return each two free pins that stand the wrong distance apart, as a sentence (decisions #237).
 
     The pins of one cable have one pitch on all the pages of the sheet,
-    so a position has one height on pages that stand side by side. Each
+    so the lines of two pages side by side stand equally far apart. Each
     text of one line keeps `Style.line_clear` from what stands over or
     under it at the other line: a text, a module terminal or the line
     itself. One grid unit less would break that somewhere on the pages, so
