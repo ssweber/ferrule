@@ -732,8 +732,9 @@ class BuiltStrip:
 class BuiltCord:
     """One pre-made cable that the wire of a pin runs through, such as a cordset (decisions #235).
 
-    `tag` is the tag that the cable prints under: LS1 for a cordset on
-    the sensor LS1, and ZL1 for a ZIPLink cable on the module ZL1. `type`
+    `tag` is the tag of the device that the cable is mounted on: LS1 for
+    a cordset on the sensor LS1, and ZL1 for a ZIPLink cable on the
+    module ZL1. A ZIPLink cable prints it over its capsule. `type`
     is the cable's class, such as "M12Cord". `description` is the
     description that the declaration gives, or else the cable's part
     number, or None. `core` is the name of the cable's pin that the wire
@@ -1325,12 +1326,14 @@ class FreePin:
 
     `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
     terminal and `card` the card's pin that `BuiltProject.ties` ties it
-    to, or None where it is tied to none.
+    to, or None where it is tied to none. `point` is the id of the built
+    point that the core is on, or None when the build left it on no point.
     """
 
     core: PinId
     terminal: TerminalId | None
     card: PinId | None
+    point: NodeId | None = None
 
 
 def free_pins(built: BuiltProject) -> dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]]:
@@ -1359,6 +1362,7 @@ def free_pins(built: BuiltProject) -> dict[tuple[str, str], tuple[int, tuple[Fre
     for a, b in built.ties:
         tied.setdefault(a, []).append(b)
         tied.setdefault(b, []).append(a)
+    on = {pin: point.id for point in built.points for pin in point.pins}
     found: dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]] = {}
     for key, sheet in sorted(first.items()):
         free: list[FreePin] = []
@@ -1367,7 +1371,7 @@ def free_pins(built: BuiltProject) -> dict[tuple[str, str], tuple[int, tuple[Fre
             ends = tied.get(core, [])
             terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
             card = next((end for end in ends if isinstance(end, PinId) and end.tag != key[0]), None)
-            free.append(FreePin(core, terminal, card))
+            free.append(FreePin(core, terminal, card, on.get(core)))
         if free:
             found[key] = (sheet, tuple(free))
     return found

@@ -500,8 +500,14 @@ def _positions(built: BuiltProject) -> dict[PinId, tuple[NodeId, ...]]:
     }
 
 
-def _reach(found: Grid, track: int, column: int, way: int) -> set[NodeId]:
-    """Return the pins of the first glyph that the level line from cell (*track*, *column*) meets going *way*."""
+def _reach(pages: dict[str, Grid], label: str, track: int, column: int, way: int) -> set[NodeId]:
+    """Return the pins of the first glyph that the level line from cell (*track*, *column*) meets going *way*.
+
+    The line starts on the page *label* of *pages*. Where it meets the
+    arrow of a cut, it goes on from the arrow of the other page that is on
+    the same track and names this page.
+    """
+    found = pages[label]
     side = "E" if way > 0 else "W"
     at = column
     while side in found.cells[track, at].sides:
@@ -509,8 +515,20 @@ def _reach(found: Grid, track: int, column: int, way: int) -> set[NodeId]:
         cell = found.cells.get((track, at))
         if cell is None:
             return set()
-        if cell.glyph is not None:
+        if cell.glyph is None:
+            continue
+        glyph = found.glyphs[cell.glyph]
+        if glyph.kind not in CUT_KINDS or glyph.page not in pages:
             return {p.pin for p in cell.ports if p.pin is not None}
+        other = pages[glyph.page]
+        match = [
+            g.column
+            for g in other.glyphs
+            if g.kind in CUT_KINDS and g.page == label and g.track == track
+        ]
+        if len(match) != 1:
+            return set()
+        return _reach(pages, glyph.page, track, match[0], way)
     return set()
 
 
@@ -533,6 +551,7 @@ def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     shown: defaultdict[tuple[str, str], set[int]] = defaultdict(set)
     seen: Counter[PinId] = Counter()
     positions = _positions(built)
+    labels = {page.label: page for page in pages}
     for page in pages:
         sheet = int(page.label.split(".")[0])
         for index, glyph in enumerate(page.glyphs):
@@ -550,7 +569,9 @@ def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
                 if cell.glyph != index or not isinstance(core, PinId) or core not in positions:
                     continue
                 seen[core] += 1
-                ends = _reach(page, track, column, -1) | _reach(page, track, column, 1)
+                ends = _reach(labels, page.label, track, column, -1) | _reach(
+                    labels, page.label, track, column, 1
+                )
                 if ends != set(positions[core]):
                     out.append(
                         f"the free pin {core} at track {track} of page {page.label} reaches"

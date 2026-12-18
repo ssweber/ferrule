@@ -471,8 +471,14 @@ def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
         "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0",
     ]  # fmt: skip
     assert (card.track, card.column) == (1, capsule.column + 2)
-    # A free pin's line is a tie of mounting, and no wire runs on it.
+    # A free pin's line is a tie of mounting, and no wire runs on it. It is on the point
+    # of the card's pin, or of the module's terminal where the card leaves the pin free.
+    on = {pin: point.id for point in built.points for pin in point.pins}
     for track in range(4, 20):
         stop = capsule.column if track == 10 else capsule.column + 2
+        port = found.cells[track, capsule.column].w
+        assert port is not None and port.pin is not None, track
+        point = on[port.pin]
+        assert point is not None, track
         links = [found.cells[track, c].east for c in range(capsule.column - 2, stop)]
-        assert links == [Link(None)] * len(links), track
+        assert links == [Link(point)] * len(links), track

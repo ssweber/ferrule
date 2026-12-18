@@ -823,10 +823,10 @@ class _Composer:
         for k, p in enumerate(positions):
             track = last + 1 + k
             ends = [column]
-            cells[track, column] = Cell("screw", "", index, base + k, Port(p.core, None))
+            cells[track, column] = Cell("screw", "", index, base + k, Port(p.core, p.point))
             if p.terminal is not None:
                 cells[track, terminal_at] = Cell(
-                    "screw", "", len(glyphs), 0, Port(p.terminal, None)
+                    "screw", "", len(glyphs), 0, Port(p.terminal, p.point)
                 )
                 glyphs.append(
                     Glyph(
@@ -843,7 +843,7 @@ class _Composer:
                 )
                 ends.append(terminal_at)
             if p.card is not None:
-                port = Port(p.card, None)
+                port = Port(p.card, p.point)
                 cell = Cell("part", "", len(glyphs), 0, None, port) if left else None
                 cells[track, card_at] = cell or Cell("screw", "", len(glyphs), 0, port)
                 part = next(
@@ -891,7 +891,7 @@ class _Composer:
             for c in range(lo, hi + 1):
                 cell = cells.get((track, c)) or Cell("wire", "")
                 sides = ("E" if c < hi else "") + ("W" if c > lo else "")
-                cells[track, c] = replace(cell, sides=sides, east=Link(None) if c < hi else None)
+                cells[track, c] = replace(cell, sides=sides, east=Link(p.point) if c < hi else None)
         found = replace(found, cells=cells, glyphs=tuple(glyphs))
         return self._carded(found, last, card_at, cards, left)
 

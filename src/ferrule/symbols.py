@@ -1641,7 +1641,9 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style = STYLE) -> Symbol:
     the pin, on the line, and the chevron opens away from the symbol. Each
     next one stands `chevron_pitch` further out. The name of the pin moves
     out past the chevrons, and so do the names beside a stub from the pin
-    (decisions #229).
+    on a level path (decisions #229). On an upright path the names beside
+    a stub stand over it, and they rise clear of the chevrons instead, so
+    they stay clear of the name of the return at the end of the stub.
     """
     k = style.sizes
     h = k.chevron_half
@@ -1664,10 +1666,13 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style = STYLE) -> Symbol:
             s.moved(mx, my) if s.name == "pin" and (s.pin, s.line) == (name, line) else s
             for s in slots
         ]
+        # The names beside a stub stand over it on an upright path, where the name of the
+        # return stands at the end of the stub. There they rise clear of the chevrons.
+        sx, sy = (mx, my) if pin.side == "bottom" else (0.0, -h)
         if name == "earth" and earth is not None and earth.pin is not None:
-            earth = replace(earth, pin=earth.pin.moved(mx, my))
+            earth = replace(earth, pin=earth.pin.moved(sx, sy))
         if name == "return" and ret is not None and ret.pin is not None:
-            ret = replace(ret, pin=ret.pin.moved(mx, my))
+            ret = replace(ret, pin=ret.pin.moved(sx, sy))
     if not marks:
         return sym
     more = ink(marks, style)
