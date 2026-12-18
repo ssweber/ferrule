@@ -508,7 +508,9 @@ def test_a_bare_module_picks_no_terminal_that_the_cable_ties_to_a_pin(
     # Each terminal of the module carries a pin of the CPU, so a pick would join that pin to the
     # row. The build picks none, and the hint names a terminal to write.
     text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", row)
-    text = text.replace('    LS2 = LimitSwitch("LS2")\n', '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n')
+    text = text.replace(
+        '    LS2 = LimitSwitch("LS2")\n', '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n'
+    )
     _, built = build_all(tmp_path, text)
     found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
     assert found == [
