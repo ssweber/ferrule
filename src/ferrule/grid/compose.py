@@ -340,8 +340,8 @@ class _Composer:
     level: int = 0
     # The glyph of the part that each row with a header starts from.
     heads: set[int] = field(default_factory=set)
-    # Each pin of `several`, with each wire into it that a row above already draws.
-    brought: set[tuple[NodeId, WireId]] = field(default_factory=set)
+    # Each pin with a wire into it, and the track of the line that draws that wire (`_brings`).
+    brought: dict[tuple[NodeId, WireId], int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         built = self.built
@@ -367,6 +367,13 @@ class _Composer:
         self.cords: dict[NodeId, BuiltCords] = {
             PinId(d.tag, name): cords for d in built.devices for name, cords in d.cords.items()
         }
+        # How many symbol columns each device keeps in front of each of its parts in a header,
+        # the most that the pieces in front of a pin of it take. So its parts on rows that
+        # follow each other stand in one column, and join one span (decisions #190, #235).
+        self.depth: dict[str, int] = {}
+        for pin, cords in self.cords.items():
+            n = len(cords.cords) + (1 if self.screws.terminal(cords.lands) else 0)
+            self.depth[pin.tag] = max(self.depth.get(pin.tag, 0), n)
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
         # The `Group` of each part and each common pin of a device, by the tag and the name.
         # A common pin that several Groups name belongs to each of them.
@@ -1078,7 +1085,7 @@ class _Composer:
             if (
                 feed is None
                 or feed.point not in _enters(found, i)
-                or (entry is not None and self._drawn_above(*entry))
+                or (entry is not None and self._drawn_above(*entry, top + i))
             ):
                 starts.append(None)
                 continue
@@ -1290,7 +1297,8 @@ class _Composer:
                 assert isinstance(found.item, BuiltPartRef | BuiltBankRef)
                 g = self._symbol_column(column)
                 lines = [(top + i, line) for i, line in enumerate(found.item.pins)]
-                ats, g, chained = self._into(lines, ats, g, kind)
+                keep = self.depth.get(found.item.device, 0)
+                ats, g, chained = self._into(lines, ats, g, kind, keep)
                 outs = self._part(found.item, ats, top, g, kind, chained)
                 return self._onto(lines, outs, g)
             case "group":
@@ -1300,7 +1308,8 @@ class _Composer:
                     assert isinstance(place.item, BuiltPartRef | BuiltBankRef)
                     refs.append(place.item)
                 lines = [(top + i, ref.pins[0] if ref.pins else ()) for i, ref in enumerate(refs)]
-                ats, g, chained = self._into(lines, ats, g, kind)
+                keep = max((self.depth.get(ref.device, 0) for ref in refs), default=0)
+                ats, g, chained = self._into(lines, ats, g, kind, keep)
                 outs: list[_At | None] = []
                 for i, ref in enumerate(refs):
                     lined = frozenset({0}) if i in chained else frozenset()
@@ -1387,16 +1396,19 @@ class _Composer:
         cords = self.cords.get(pin)
         return pin if cords is None else cords.lands
 
-    def _pieces_in(self, line: tuple[BuiltPinAt, ...], at: _At | None) -> list[_Piece]:
-        """Return what stands in front of the pin that *line* enters, from the left (decisions #235).
+    def _pieces_in(self, track: int, line: tuple[BuiltPinAt, ...], at: _At | None) -> list[_Piece]:
+        """Return what stands in front of the pin that *line*, on *track*, enters, from the left (decisions #235).
 
         That is the core of each pre-made cable under the pin, from the
         outermost in. When the wire lands on a terminal, such as a ZIPLink
         module's terminal, and the line *at* feeds the pin and does not
-        leave that terminal, the terminal stands first.
+        leave that terminal, the terminal stands first. Only the line that
+        draws the wire into the pin has them (`_brings`), so a pin that
+        several lines reach, such as the shared V1 of a PLC's outputs or
+        the brown lead of a sensor with two outputs, has its cables once.
         """
         cords = self.cords.get(line[0].pin) if line else None
-        if cords is None:
+        if cords is None or not self._brings(line, track):
             return []
         pieces: list[_Piece] = list(reversed(cords.cords))
         lands = cords.lands
@@ -1416,7 +1428,7 @@ class _Composer:
         if cords is None:
             return []
         pieces: list[_Piece] = list(cords.cords)
-        if self.screws.terminal(cords.lands) and cords.lands not in self.headed:
+        if self.screws.terminal(cords.lands):
             pieces.append(cords.lands)
         return pieces
 
@@ -1431,8 +1443,8 @@ class _Composer:
         """Return how many symbol columns the pieces in front of *lines* take (`_pieces_in`)."""
         return max(
             (
-                len(self._pieces_in(line, ats[i] if i < len(ats) else None))
-                for i, (_, line) in enumerate(lines)
+                len(self._pieces_in(track, line, ats[i] if i < len(ats) else None))
+                for i, (track, line) in enumerate(lines)
             ),
             default=0,
         )
@@ -1443,23 +1455,26 @@ class _Composer:
         ats: tuple[_At | None, ...],
         column: int,
         kind: GlyphKind,
+        keep: int = 0,
     ) -> tuple[tuple[_At | None, ...], int, frozenset[int]]:
         """Put the pieces in front of each of *lines*, a track and the pins of a line, from symbol column *column*.
 
         The pieces of each line stand right-aligned, in the symbol columns
-        left of the part. Return the lines that leave them, the column
-        of the part, and the index of each line that has pieces. A source
-        has a line into it from nowhere, so nothing stands in front of it.
+        left of the part. The part stands *keep* symbol columns right of
+        *column* at least (`depth`). Return the lines that leave them, the
+        column of the part, and the index of each line that has pieces. A
+        source has a line into it from nowhere, so nothing stands in front
+        of it.
         """
         if kind == "source":
             return ats, column, frozenset()
-        deep = self._deep(lines, ats)
+        deep = max(self._deep(lines, ats), keep)
         if not deep:
             return ats, column, frozenset()
         found = [ats[i] if i < len(ats) else None for i in range(len(lines))]
         chained: set[int] = set()
         for i, (track, line) in enumerate(lines):
-            chain = self._pieces_in(line, found[i])
+            chain = self._pieces_in(track, line, found[i])
             if not chain:
                 continue
             chained.add(i)
@@ -1574,12 +1589,9 @@ class _Composer:
             first = line[0] if line else None
             last = line[-1] if len(line) > 1 else None
             at = ats[i] if i < len(ats) else None
-            if kind == "part" and self._drawn_above(ref, line):
+            if kind == "part" and self._sharing(ref, line) and not self._brings(line, top + i):
                 # A row above draws this wire into the pin, so this cell draws no pin there.
                 first = None
-            elif kind == "part" and self._sharing(ref, line):
-                assert line[0].wire is not None
-                self.brought.add((line[0].pin, line[0].wire))
             fed = at is not None and first is not None and _same(at.point, first.point)
             chain = i in chained and first is not None
             wire = (
@@ -2026,14 +2038,31 @@ class _Composer:
         """Say whether *line* of *ref* enters at a pin of `several` and the row brings a wire into it."""
         return self._through(ref, line) and line[0].pin in self.several and line[0].wire is not None
 
-    def _drawn_above(self, ref: BuiltRef, line: tuple[BuiltPinAt, ...]) -> bool:
-        """Say whether a row above draws the wire that *line* of *ref* brings into its first pin.
+    def _drawn_above(self, ref: BuiltRef, line: tuple[BuiltPinAt, ...], track: int) -> bool:
+        """Say whether a row above draws the wire that *line* of *ref*, on *track*, brings into its first pin.
 
         Only a pin that the headers of several parts of a block device
-        take a line in at counts (`several`). The walk meets the rows from
-        the top down, so the first row that it meets with the wire draws it.
+        take a line in at counts (`several`). It asks and claims nothing
+        (`_brings` claims).
         """
-        return self._sharing(ref, line) and (line[0].pin, line[0].wire) in self.brought
+        if not self._sharing(ref, line):
+            return False
+        return self.brought.get((line[0].pin, line[0].wire), track) != track
+
+    def _brings(self, line: tuple[BuiltPinAt, ...], track: int) -> bool:
+        """Say whether *line*, on *track*, draws the wire into its first pin, and claim the wire if no line has.
+
+        The walk meets the rows from the top down, so the first line that
+        claims a wire into a pin draws it, and no other line does. Asking
+        again from that line's track gives the same answer. A shared pin
+        of a block device draws its wire once (`_part`), and the pre-made
+        cables of a pin go on the line that draws its wire (`_into`,
+        decisions #235).
+        """
+        first = line[0]
+        if first.wire is None:
+            return True
+        return self.brought.setdefault((first.pin, first.wire), track) == track
 
     def _symbol(self, ref: BuiltRef) -> str:
         if ref.device in self.cables:

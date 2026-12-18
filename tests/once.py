@@ -134,8 +134,12 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     brings into such a pin. For each wire, the topmost line that brings it
     in draws the pin, with a port that names the wire, and no other line
     that brings it in draws the pin or has a line into its W side. Pages
-    above or left of others hold the higher lines.
+    above or left of others hold the higher lines. A wire into a pin that
+    a pre-made cable lands elsewhere, such as a module's terminal past a
+    ZIPLink cable, ends there, so the port of the pin names no wire
+    (decisions #235).
     """
+    lands = {PinId(d.tag, n): each.lands for d in built.devices for n, each in d.cords.items()}
     found = takes(built, sheet)
     lines: defaultdict[tuple[NodeId, WireId], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
         defaultdict(list)
@@ -148,7 +152,8 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     tops = {pair: min(held, key=lambda each: each[0]) for pair, held in lines.items()}
     owners = {top[0] for top in tops.values()}
     for (pin, wire), (_, page, track, cell) in sorted(tops.items()):
-        if cell.w is None or (cell.w.pin, cell.w.wire) != (pin, wire):
+        drawn = wire if lands.get(pin, pin) == pin else None
+        if cell.w is None or (cell.w.pin, cell.w.wire) != (pin, drawn):
             out.append(
                 f"{pin} is not drawn for {wire} on track {track} of page {page.label}, the"
                 " topmost line that brings that wire in"
@@ -555,30 +560,54 @@ def spare_faults(found: Grid) -> list[str]:
 
 
 def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
-    """Return each pin whose pre-made cables do not stand beside it on its line, as a sentence (#235).
+    """Return each pin of *found* whose pre-made cores stand wrong, as a sentence (#235).
 
     The wire of a pin with pre-made cables (`BuiltDevice.cords`) runs
-    through a core of each of them. Where a part draws such a pin, the
-    glyphs next to it on its track, on the side of the pin, are those
-    cores, from the pin outward: the cable's tag, its class and the pin
-    of its core. A source draws no cores in front of it.
+    through a core of each of them. A core is the cable's tag, its class
+    and the pin of the core. These must hold of a grid of one sheet:
+
+    - Where a part draws such a pin, the glyphs next to it on its track,
+      on the side of the pin, are its cores from the pin outward, or no
+      core of its cables. A source draws no cores in front of it.
+    - The cores of a pin stand on as many tracks as the sheet has wires
+      that end where the pin's wire lands, or on fewer. So a core stands
+      once for each wire, and never on a line that carries no wire.
+    - The cores of a pin stand on one track at least, when a part draws
+      the pin beside a line and the sheet has a wire that lands there.
     """
-    cords = {
-        PinId(d.tag, name): each.cords for d in built.devices for name, each in d.cords.items()
-    }
+    cords = {PinId(d.tag, name): each for d in built.devices for name, each in d.cords.items()}
+    # The pin of a device that each core is a core of, by the core.
+    owner = {(c.tag, c.type, c.pin): pin for pin, each in cords.items() for c in each.cords}
+    sheet = int(found.label.split(".")[0])
+    ends = Counter(
+        end for wire in built.wires if sheet in wire.sheets for end in {wire.start, wire.end}
+    )
+    tracks: defaultdict[NodeId, set[int]] = defaultdict(set)
+    for (track, _), cell in found.cells.items():
+        if cell.glyph is None or cell.w is None:
+            continue
+        held = found.glyphs[cell.glyph]
+        key = (held.device, held.cable, cell.w.pin)
+        if held.cable is not None and key in owner:
+            tracks[owner[key]].add(track)
     out: list[str] = []
+    beside_a_line: set[NodeId] = set()
     for (track, column), cell in sorted(found.cells.items()):
         if cell.glyph is None:
             continue
         glyph = found.glyphs[cell.glyph]
         if glyph.cable is not None or glyph.kind in NAME_KINDS:
             continue
-        sides = [] if glyph.kind == "source" else [(cell.w, -1)]
-        sides += [(cell.e, 1)] if cell.token == "part" else []
-        for port, way in sides:
-            chain = cords.get(port.pin) if port is not None else None
-            if port is None or not chain:
+        sides = [] if glyph.kind == "source" else [(cell.w, -1, "W")]
+        sides += [(cell.e, 1, "E")] if cell.token == "part" else []
+        for port, way, side in sides:
+            each = cords.get(port.pin) if port is not None else None
+            if port is None or port.pin is None or each is None:
                 continue
+            if side in cell.sides:
+                beside_a_line.add(port.pin)
+            chain = each.cords
+            cables = {(cord.tag, cord.type) for cord in chain}
             beside: list[tuple[str | None, str | None, NodeId | None]] = []
             at = column + way
             while len(beside) < len(chain) and (track, at) in found.cells:
@@ -589,11 +618,21 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
                     beside.append((held.device, held.cable, pin))
                 at += way
             want = [(cord.tag, cord.type, cord.pin) for cord in chain]
-            if beside != want:
+            stray = [core for core in beside if core[:2] in cables]
+            if beside != want and stray:
                 out.append(
                     f"{port.pin} at track {track} of page {found.label} has {beside}"
                     f" beside it, not the cores {want}"
                 )
+    for pin, each in sorted(cords.items(), key=str):
+        wires, on = ends[each.lands], len(tracks[pin])
+        if on > wires:
+            out.append(
+                f"the cores of {pin} stand on {on} tracks of page {found.label},"
+                f" and the wires of the sheet that land at {each.lands} number {wires}"
+            )
+        if not on and wires and pin in beside_a_line:
+            out.append(f"{pin} has no cores on page {found.label}")
     return out
 
 

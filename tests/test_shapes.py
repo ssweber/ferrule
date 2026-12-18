@@ -81,15 +81,50 @@ DEVICES = {
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
     **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
     "PX3": 'Sensor("PX3", connector=M12_4).mount(Cordset(connector=M12_4))',
+    # A sensor with two outputs on a cordset, and a sensor on an extension in a receptacle
+    # (decisions #235).
+    "PX4": 'Sensor("PX4", connector=M12_4, contacts="NO NO").mount(Cordset(connector=M12_4))',
+    "PX5": (
+        'Sensor("PX5", connector=M12_4)'
+        ".mount([Extension(connector=M12_4), Cordset(connector=M12_4)])"
+    ),
+    # A CPU and an output card, each on a ZIPLink cable to a module of its own (decisions #235).
+    # A drawing that uses one states the pins that it leaves unused.
+    "PLC1": 'C0_10DD2E_D("PLC1").pin(Earth, PE)',
+    "ZL1": 'ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])',
+    "DO1": 'C0_16TD2("DO1", cpu=PLC1)',
+    "ZL2": 'ZL_RTB20("ZL2").mount([ZL_C0_CBL20(), DO1])',
 }
+# The devices that a drawing declares with each device of a ZIPLink: the card, its CPU, and
+# the module that its cable goes into.
+ZIPLINKED = {
+    "PLC1": ("ZL1",),
+    "ZL1": ("PLC1",),
+    "DO1": ("PLC1", "ZL2"),
+    "ZL2": ("PLC1", "DO1"),
+}
+# The pins of the CPU and of the card. A drawing leaves the others unused.
+PLC1_PINS = "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0 24vdc 0V ETH".split()
+DO1_PINS = [*"V1 C1 V2 C2".split(), *(str(n) for n in range(1, 17))]
+
+
+def unused(tag: str, pins: list[str], used: str) -> str:
+    """Return the row that leaves each of *pins* of *tag* unused, except the pins of *used*."""
+    rest = [pin for pin in pins if pin not in used.split()]
+    return f"    {tag}.unused({', '.join(repr(pin) for pin in rest)})\n"
 
 
 def drawing(rows: str) -> str:
     """Return a drawing file whose sheet holds *rows*, with the devices that they use."""
-    used = [tag for tag in DEVICES if re.search(rf"\b{tag}\b", rows)]
+    named = {tag for tag in DEVICES if re.search(rf"\b{tag}\b", rows)}
+    named |= {other for tag in named for other in ZIPLINKED.get(tag, ())}
+    used = [tag for tag in DEVICES if tag in named]
     if re.search(r"\bDC0?\b", rows):
         used.append("PWS1")
-    text = RAILS + 'with Location("Main"):\n'
+    text = RAILS
+    if named & ZIPLINKED.keys():
+        text += "from ferrule.hardware.automationdirect import *\n"
+    text += 'with Location("Main"):\n'
     text += "".join(f"    {tag} = {DEVICES[tag]}\n" for tag in dict.fromkeys(used))
     if "PWS1" in used:
         if "DC0" not in rows:
@@ -267,6 +302,44 @@ SHAPES = {
     ),
     # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
+    # The cores of a pre-made cable stand on the line that draws the wire into the pin, once
+    # (decisions #235). A review found the shared V1 and the brown lead drawn on each line.
+    "prox with two outputs on a cordset": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX4.contact[1]): load(R1)\n"
+        "        with wire(PX4.contact[2]): load(R2)\n"
+    ),
+    "prox on an extension in a receptacle": (
+        "    with power(P, ret=N1):\n        with wire(LS1, PX5): load(R1)\n"
+    ),
+    "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1): sense(PLC1.x[1])\n"
+        "        with wire(PLC1.y[1]): load(R1)\n"
+        "        with wire(PLC1.y[2]): load(R2)\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 V1 Y1 Y2")
+    ),
+    "outputs of a card on a ZIPLink from one V1": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(DO1.y[1]): load(R1)\n"
+        "        with wire(DO1.y[2]): load(R2)\n"
+        '    DO1.pin("C1", N1)\n'
+        + unused("PLC1", PLC1_PINS, "")
+        + unused("DO1", DO1_PINS, "V1 C1 1 2")
+    ),
+    "two outputs of a prox on a cordset into inputs on a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX4.contact[1]): sense(PLC1.x[1])\n"
+        "        with wire(PX4.contact[2]): sense(PLC1.x[2])\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+    ),
+    # A row names the module's terminal that an output's wire lands on. The build reports the
+    # terminal as full, and the page still draws each wire whole (decisions #235).
+    "an output on a ZIPLink and a row from its module terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PLC1.y[1]): load(R1)\n"
+        "        with wire(ZL1.Y1): load(R2)\n" + unused("PLC1", PLC1_PINS, "V1 Y1")
+    ),
     "prox under no ret": (
         "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
         "    R1.pin(Return, N2)\n"
