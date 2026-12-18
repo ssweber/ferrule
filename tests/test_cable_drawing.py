@@ -333,9 +333,11 @@ def test_the_capsules_leave_the_lines_of_a_part_of_several_poles_as_they_are(
 
 
 def test_no_text_of_a_cable_drawing_stands_on_another(tmp_path: Path) -> None:
-    """The only crowding on the drawings of cables is a part on the second line of a row.
+    """In the us preset, the only crowding on the drawings of cables is a part on the second line of a row.
 
-    So no spare core, and no text of a capsule, stands on another text or symbol.
+    So no spare core, and no text of a capsule, stands on another text or symbol. The iec
+    preset is left out: it prints the tag of a lone core over its line and the marking under
+    it, as it prints a terminal, so the ends of rows that follow each other crowd there.
     """
     for name, text in {**DRAWINGS, **GOOD}.items():
         built = build_text(tmp_path, text, "panel.py")[1]

@@ -349,7 +349,7 @@ A tag ends the first line of each entry in T1 to T16:
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
-- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. Each further plug has its chevron where it meets its receptacle, such as at a bulkhead. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229). [engine]
+- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. Each further plug is to have its chevron where it meets its receptacle, such as at a bulkhead. That chevron is not drawn yet. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229). [engine]
 
 ## T12 Findings and checks
 
