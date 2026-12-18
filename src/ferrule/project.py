@@ -164,6 +164,15 @@ class DeviceRec:
     such as `M1:53`. It is None when a pin of the block shares a name or a
     printed label with a pin already shown under that tag.
 
+    `positioned` is True for a block whose type sets `positioned`: its pins
+    carry only the function digit of EN 50005, such as 3 and 4. Once it
+    fits, `printed` maps each of its pins to the name that it prints, with
+    its position in the host's family in front, such as 23 for pin 3 of
+    the second contact (decisions #226). `printed` is empty for any other
+    device. `family_symbols` maps each family of the type that names a
+    symbol with `Each(symbol=)` to that symbol. A block's part that joins
+    the family draws it.
+
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it. `ratings`
     lists what the part class states, each with `part_class` set: its
@@ -238,6 +247,9 @@ class DeviceRec:
     groups: dict[str, Group] = field(default_factory=dict)
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
+    positioned: bool = False
+    printed: dict[str, str] = field(default_factory=dict)
+    family_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     shipped: bool = False
@@ -300,13 +312,30 @@ class DeviceRec:
         """Say whether pin *name* is in a `Port`. A plug fills a port, so it holds no loose wire."""
         return any(part.role == "Port" and name in part.pin_names for part in self.parts.values())
 
+    def written(self, name: str) -> str:
+        """Return the name that `.pin()` and `.unused()` take for pin *name*, on the tag of this device.
+
+        A block with no tag of its own is named on its host. There a pin
+        has the name that the host prints for it, such as 23 for pin 3 of
+        the second contact block. A block whose pins stand apart, under the
+        `TAG:` prefix, keeps that prefix. Any other device takes the pin's
+        own name. A hint that tells you to write a pin name calls this, so
+        the code in the hint runs (decisions #226).
+        """
+        # A pin in a socket prints as the screw under it, and the hints name it by its own name.
+        if self.tagged or self.named_on is None or name in self.seats:
+            return name
+        printed = self.printed.get(name, name)
+        return printed if self.shown_on is not None else f"{self.tag}:{printed}"
+
     def pin_id(self, name: str) -> PinId:
         """Return the id of pin *name*, under the tag that the build prints: M1:53 for a block on M1.
 
         A pin of a plug that sits in a socket under the same tag has the id
         of the socket pin, so a relay's coil pin A1 in socket 1 of R5-8 is
         R5-8:5. A plug under a tag of its own keeps its pins, such as the
-        line side of OL1 on C1, because its symbol prints them.
+        line side of OL1 on C1, because its symbol prints them. A pin of a
+        positioned block prints with its position in front, such as PB1:23.
         """
         rec, seen = self, {id(self)}
         tag = (rec.shown_on or rec).tag
@@ -315,7 +344,7 @@ class DeviceRec:
                 break
             rec, name = seat
             seen.add(id(rec))
-        return PinId(tag, name)
+        return PinId(tag, rec.printed.get(name, name))
 
     def screw(self, name: str) -> tuple[DeviceRec, str]:
         """Return the device and the pin at the bottom of the sockets under pin *name*.

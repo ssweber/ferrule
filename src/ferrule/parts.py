@@ -236,6 +236,8 @@ class Part:
     """
 
     role: ClassVar[Role]
+    # Only a Contact can be replaced by a mounted block (`Contact(until_mounted=True)`).
+    until_mounted: bool = False
 
     def __init__(
         self, pins: Sequence[Pin], *, symbol: str, default: bool, guards: str | None = None
@@ -401,6 +403,12 @@ class Contact(Through):
     terminal are the error `rows-joined`, as rows from two PLC outputs
     are. Rows from one such output and from switch contacts that meet stay
     the warning `paths-meet` (decisions #224).
+
+    `until_mounted=True` marks a contact that the device has only while no
+    block is mounted whose parts join the contact's family. An e-stop's
+    default NC contact is one: `EStop("ES1")` has 11-12, and
+    `EStop("ES1").mount(ECX1030())` has only the block's contact
+    (decisions #226).
     """
 
     contact = True
@@ -417,8 +425,10 @@ class Contact(Through):
         guards: str | None = None,
         rating: Amps | HP | None = None,
         solid_state: bool = False,
+        until_mounted: bool = False,
     ) -> None:
         self.solid_state = solid_state
+        self.until_mounted = until_mounted
         if not no and not nc:
             raise TypeError("Contact: give its NO side, its NC side, or both.")
         for side in (_side(no), _side(nc)):
@@ -1003,12 +1013,17 @@ def split_face(name: str, faces: Collection[str]) -> tuple[str | None, str]:
     return (face, key) if colon and face in faces else (None, name)
 
 
-def renamed(part: Part, names: Mapping[str, str]) -> Part:
-    """Return a copy of *part* whose pins are renamed by *names*, each keeping its printed label."""
+def renamed(part: Part, names: Mapping[str, str], labels: Mapping[str, str] | None = None) -> Part:
+    """Return a copy of *part* whose pins are renamed by *names*.
+
+    Each renamed pin prints the label that *labels* gives it, or else keeps
+    its printed label.
+    """
 
     def one(pin: Pin) -> Pin:
         new = names.get(pin.name, pin.name)
-        return pin if new == pin.name else pin._copy(name=new, label=pin.text)
+        label = (labels or {}).get(pin.name, pin.text)
+        return pin if new == pin.name else pin._copy(name=new, label=label)
 
     out = copy.copy(part)
     out.pins = tuple(one(p) for p in part.pins)

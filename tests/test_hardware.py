@@ -92,6 +92,10 @@ def test_the_star_import_brings_no_device_type() -> None:
     assert types == ["Device"]
 
 
+# The base that Pushbutton and EStop share, which no drawing declares (decisions #226).
+PRIVATE_BASES = {"_Operator"}
+
+
 def test_each_catalog_module_lists_the_types_it_defines() -> None:
     listed: dict[str, str] = {}
     for path in CATALOG:
@@ -102,6 +106,7 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
             if isinstance(value, type)
             and issubclass(value, Device)
             and value.__module__ == module.__name__
+            and name not in PRIVATE_BASES
         }
         # A module may also list the connectors that it ships, such as M12_4 (decisions #224).
         connectors = {

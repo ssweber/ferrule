@@ -32,8 +32,10 @@ from ferrule import (
     Bus,
     Contact,
     Decl,
+    DeviceView,
     Each,
     Earth,
+    Finding,
     Group,
     Input,
     Joins,
@@ -43,11 +45,16 @@ from ferrule import (
     Reference,
     Return,
     Through,
+    finding,
+    site,
 )
 from ferrule.hardware.generic import (
+    ContactBlock,
     ControlRelay,
+    EStop,
     PlcModule,
     PowerSupply,
+    Pushbutton,
     RelayModule,
     RelaySocket,
     Suppressor,
@@ -63,6 +70,12 @@ __all__ = [
     "C0_04AD_1",
     "C0_04THM",
     "C0_10DD2E_D",
+    "ECX1030",
+    "ECX1040",
+    "GCX3221_24",
+    "GCX3221_120",
+    "GCX3226_24",
+    "GCX3226_120",
     "PH50MLI",
     "PSR_24_120_3",
     "RB105_DE",
@@ -462,3 +475,121 @@ class PH50MLI(Transformer):
         **dict.fromkeys((120, 115, 110), Tap("X1-1", "115v-4")),
         **dict.fromkeys((25, 24, 23), Tap("X1-1", "24v-3")),
     }
+
+
+# "GCX Series 22mm Plastic Illuminated Pushbuttons", page tPIL-10 (PDF page 1), read
+# 2026-12-17: "All switches in this series use replacement contact block ECX1030 (Red, N.C.) or
+# ECX1040 (Green, N.O.)". The catalog text is quoted from the Description cell that the ECX1030
+# and ECX1040 rows share on page tPIL-20 (PDF page 4). The sheet sells each block in packs of
+# two and five, such as ECX1030-2 and ECX1030-5.
+# https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
+# "Typical Wiring" in the selection guide, page tPIL-3, marks an N.C. block 1-2 and an N.O.
+# block 3-4: https://cdn.automationdirect.com/static/specs/adcpilotselection.pdf
+class ECX1030(ContactBlock, contacts="NC"):
+    """An AutomationDirect ECX1030 contact block, red, with one NC contact on 1-2."""
+
+    part = "ECX1030"
+    maker = "AutomationDirect"
+    catalog = "Replacement contact block for 22mm pushbuttons and selector switches."
+
+
+# The same pages and the same Description cell as ECX1030.
+class ECX1040(ContactBlock, contacts="NO"):
+    """An AutomationDirect ECX1040 contact block, green, with one NO contact on 3-4."""
+
+    part = "ECX1040"
+    maker = "AutomationDirect"
+    catalog = "Replacement contact block for 22mm pushbuttons and selector switches."
+
+
+# "Mushroom-Style Illuminated Pushbuttons" on page tPIL-10 (PDF page 1), read 2026-12-17. "All
+# pushbuttons include operator, support base, indicating bulb (if applicable) and contact
+# block." The Description cell of each part ends "one N.C. contact block", so each class fixes
+# contacts="NC" on its class line, and the build marks that contact 11-12. A block that you
+# mount on one adds a second contact, 21-22 or 23-24. The lamp is X1-X2, from "Typical
+# Wiring" on page tPIL-3 of the selection guide. The GCX3221 is a "momentary pushbutton", so it
+# is a Pushbutton that draws the mushroom head. The GCX3226 is "twist-to-release", so it
+# latches and is an EStop. The check of each is `_gcx_stack`.
+# https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
+#
+# "Features" on PDF page 2 of the same sheet: "Any combination of contact blocks is allowed, up
+# to a total of six (two blocks wide and three blocks deep)". ferrule stacks a button's blocks in
+# one column, so a GCX button takes three, the block in the box included.
+_GCX_DEEP = 3
+
+
+def _gcx_stack(view: DeviceView) -> list[Finding]:
+    """Return the findings of a button, and warn when the stack is deeper than the GCX sheet allows.
+
+    Each contact of the button's own stands for a block in the box.
+    """
+    own = sum(1 for name in view.parts if name.split("[")[0] == "contact")
+    count, block = own, view
+    while (block := next((m for m in block.mounted if m.parts_on_host), None)) is not None:
+        count += 1
+    if count <= _GCX_DEEP:
+        return Pushbutton.check(view)
+    return [
+        *Pushbutton.check(view),
+        finding(
+            "stack-depth",
+            site(
+                view.where,
+                f"{view.tag} has {count} contact blocks in one stack, "
+                f"and the maker allows {_GCX_DEEP}",
+                f'"{view.tag}"',
+            ),
+            hint=f"mount at most {_GCX_DEEP - own} contact blocks on {view.tag}",
+            level="warning",
+        ),
+    ]
+
+
+class GCX3221_24(Pushbutton, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3221-24: a momentary illuminated 40 mm red mushroom, 24 V."""
+
+    part = "GCX3221-24"
+    maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
+    contact = Each(symbol="mushroom")
+    catalog = (
+        "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
+        "actuator, 24 VDC/VAC, one N.C. contact block"
+    )
+
+
+class GCX3221_120(Pushbutton, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3221-120: a momentary illuminated 40 mm red mushroom, 120 V."""
+
+    part = "GCX3221-120"
+    maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
+    contact = Each(symbol="mushroom")
+    catalog = (
+        "22mm plastic momentary pushbutton with incandescent illuminated 40mm mushroom "
+        "actuator, 120 VDC/VAC, one N.C. contact block"
+    )
+
+
+class GCX3226_24(EStop, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3226-24: an illuminated 40 mm red twist-to-release mushroom, 24 V."""
+
+    part = "GCX3226-24"
+    maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
+    catalog = (
+        "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
+        "actuator, 24 VDC/VAC, one N.C. contact block"
+    )
+
+
+class GCX3226_120(EStop, contacts="NC", lamp=True):
+    """An AutomationDirect GCX3226-120: an illuminated 40 mm red twist-to-release mushroom, 120 V."""
+
+    part = "GCX3226-120"
+    maker = "AutomationDirect"
+    check = staticmethod(_gcx_stack)
+    catalog = (
+        "22mm plastic pushbutton with incandescent illuminated 40mm mushroom twist-to-release "
+        "actuator, 120 VDC/VAC, one N.C. contact block"
+    )

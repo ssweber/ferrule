@@ -199,10 +199,18 @@ def conflicting_pins(model: Model) -> list[Finding]:
     return found
 
 
+def _written(model: Model, index: int) -> str:
+    """Return the name that a `.pin()` writes for the pin at node *index* (`DeviceRec.written`)."""
+    node = model.collected.nodes[index]
+    if node.device is None or node.pin is None:
+        return node.pin or ""
+    return node.device.written(node.pin)
+
+
 def _disagree(model: Model, conflicts: list[Conflict]) -> Finding:
     """Return the one finding for `.pin()`s that put one pin on different points."""
     pin = model.text(conflicts[0].pin)
-    name = model.collected.nodes[conflicts[0].pin].pin or ""
+    name = _written(model, conflicts[0].pin)
     # Each .pin() is counted once, even when two share a place: without
     # columns, two .pin()s on one line have the same Where.
     pins: dict[object, tuple[Where, str]] = {}
@@ -230,7 +238,7 @@ def _disagree(model: Model, conflicts: list[Conflict]) -> Finding:
 def _conflict(model: Model, conflict: Conflict) -> Finding:
     decl = conflict.decl
     pin = model.text(conflict.pin)
-    name = model.collected.nodes[conflict.pin].pin or ""
+    name = _written(model, conflict.pin)
     target = target_text(decl)
     if conflict.kind == "symmetric-fed":
         row = conflict.row
