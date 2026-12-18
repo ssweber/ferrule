@@ -2252,9 +2252,6 @@ def _bus_power(
                 hint=f"write {keyword} with the device that {tag} plugs into",
             )
             host = Unusable(f"no {keyword} names the device whose bus powers it")
-        elif spoiled(given):
-            # A finding reports the host already.
-            host = Unusable(f"a finding reports the device that {keyword} names")
         elif not isinstance(rec, DeviceRec):
             label = f"{keyword} names no declared device"
             project.report("bus-host", site(at, label, keyword), hint=hint)

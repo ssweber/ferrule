@@ -16,11 +16,12 @@ A tag ends the first line of each entry in T1 to T16:
 - The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201, #202). AGENTS.md, "Two passes", lists the things that the order can change, and how the build sorts devices, strips, cables and rails. [engine]
 - A mistake is a finding with its `file:line` and a hint (#50). Only a Python error stops the run (#163). [engine]
 - When the recorder can't tell what a statement means, it reports the statement and leaves it out (#230). [engine]
-  - An unknown part, pin, screw label, terminal or core gives the drawing a stand-in. A row, `power()`, `ret=`, `.pin()`, `.unused()` or `.mount()` that holds it records nothing.
+  - An unknown part, pin, screw label, terminal or core gives the drawing a stand-in. A row, `power()`, `ret=`, `.pin()`, `.unused()`, `.mount()`, `show=` or `ends=` that holds it records nothing. So does a declaration that takes it as a value, such as `leads=R1.nope`.
   - A device or strip outside a Location block, or with an option value that its type does not allow, is left out with every statement that names it. So is a transformer whose voltage fits no tap.
   - A `wire` outside a `power` records nothing, and neither does its body.
-  - A bank name that Python cannot use is an error, and the bank keeps the name.
-  - The build counts the pins that a left-out statement names as connected, and all the pins of a device whose name it could not read. So one mistake gives one finding.
+  - A bank name that Python cannot use is an error. The recorder records the bank under that name, so a row can name its terminals by number.
+  - No check reports on its own what a left-out statement names: its pins, its devices and its named points. All the pins of a device whose name the recorder could not read are hidden too. The build counts those pins as connected and fed until the finding is fixed. So each name that the recorder can't read gives one finding and no other.
+  - `hasattr()` on a device or a strip reads the name, so a name that it does not have is `unknown-part`.
 - No check names a maker's part. [engine]
 - Panel layout and routing are out of scope (#32). [process]
 

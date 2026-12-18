@@ -322,8 +322,10 @@ def test_a_left_out_statement_hides_what_it_names_from_the_checks(
 
 
 def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> None:
-    body = "    TB2 = Strip('TB2', [Bank('2x', 3), Terminals(2)])\n" + ROWS + (
-        "    with power(DC_24V): feed(TB2.Q)  # here\n"
+    body = (
+        "    TB2 = Strip('TB2', [Bank('2x', 3), Terminals(2)])\n"
+        + ROWS
+        + ("    with power(DC_24V): feed(TB2.Q)  # here\n")
     )
     path, findings = build(tmp_path, body)
     (unknown,) = [f for f in findings if f.code == "unknown-part"]
@@ -336,9 +338,9 @@ def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> Non
     [
         'R7 = ControlRelay("R7", leads=R1.nope)',
         'R7 = ControlRelay("R7", R1.nope)',
-        'R7 = ControlRelay(R1.nope)',
-        'X = Rail(R1.nope)',
-        'TB7 = Strip(R1.nope)',
+        "R7 = ControlRelay(R1.nope)",
+        "X = Rail(R1.nope)",
+        "TB7 = Strip(R1.nope)",
     ],
 )
 def test_a_stand_in_as_a_value_gives_no_second_finding(tmp_path: Path, decl: str) -> None:
