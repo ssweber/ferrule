@@ -22,6 +22,10 @@ matches nothing in the drawing. A finding reports such an entry.
 The build never picks a terminal that `.unused()` marks, and a lock entry
 that names one is wrong. Its empty side is for a wire that the drawing
 does not show.
+
+The build never picks a terminal that mounting ties to a pin, such as a
+terminal of a ZIPLink module, because the terminal carries that pin. A row
+names such a terminal itself, such as `ZL1.X2` (decisions #227).
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from typing import TYPE_CHECKING
 
 from ferrule.connect import groups
 from ferrule.ids import BankId, NodeId, PinId, StripId, TerminalId
-from ferrule.project import DeviceRec, Element
+from ferrule.project import DeviceRec, Element, part_name
 
 if TYPE_CHECKING:
     from ferrule.declare import BankRec, Strip
@@ -81,7 +85,9 @@ class Picks:
 
     `bare` maps the node of a bare strip to its pick. `banks` maps a wire and
     the bank node that it lands on to the wire's pick. `no_free` lists, for
-    each strip, the bare strips that found no free terminal. `no_room` lists,
+    each strip, the bare strips that found no free terminal, and how a row
+    names a terminal that mounting ties to a pin, or None when the strip has
+    none. `no_room` lists,
     for each bank node, the wires that found no room. `no_comb` lists the
     banks that have no room for the combs beside them. `alike` lists the bare
     strips that the lock could not tell apart. `wrong` lists the lock entries
@@ -97,7 +103,7 @@ class Picks:
 
     bare: dict[int, Pick] = field(default_factory=dict)
     banks: dict[tuple[ModelWire, int], Pick] = field(default_factory=dict)
-    no_free: list[tuple[DeviceRec, list[Element]]] = field(default_factory=list)
+    no_free: list[tuple[DeviceRec, list[Element], str | None]] = field(default_factory=list)
     no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
     no_comb: list[tuple[DeviceRec, BankRec]] = field(default_factory=list)
     alike: list[list[Element]] = field(default_factory=list)
@@ -203,6 +209,8 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
     match = _match(model, entries, ends, keys)
     named = {n for _, n, *_ in col.lands} | {n for _, n in col.taps}
     named |= {col.pin(rec, part) for part, terminal in strip._spares if terminal is None}
+    # A terminal that mounting ties to a plug's pin carries that pin, so it is never free.
+    named |= col.tied.keys()
     marks = {key: marking for marking, key in strip._keys.items()}
     # The lock holds the text of each marking.
     unnamed = {str(marks[k]): marks[k] for k in rec.separate if col.pin(rec, k) not in named}
@@ -222,17 +230,35 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
             picks.rewired.append((key, keys[node]))
     locked = {entry.number for entry in entries.values()}
     free = [mark for text, mark in unnamed.items() if text not in locked]
-    short = []
+    short: list[int] = []
     for node, key in keys.items():
         if node in match:
             continue
         if free:
             picks.bare[node] = Pick(rec, free.pop(0), key, new=True)
         else:
-            short.append(col.bare[node])
+            short.append(node)
     if short:
-        picks.no_free.append((rec, short))
+        tied = _tied_name(model, strip, [ends[node] for node in short])
+        picks.no_free.append((rec, [col.bare[node] for node in short], tied))
     return set(match.values())
+
+
+def _tied_name(model: Model, strip: Strip, wired: list[tuple[int, ...]]) -> str | None:
+    """Return how a row names a terminal of *strip* that mounting ties to a pin, or None.
+
+    The terminal is the one tied to an end that *wired* lists, such as
+    `ZL1.X2` for a row that runs to `PLC1.x[2]`, else the first tied terminal.
+    """
+    col, rec = model.collected, strip._rec
+    parts = {col.pin(rec, part): part for part in rec.separate}
+    tied = [node for node in parts if node in col.tied]
+    if not tied:
+        return None
+    find = groups([(c.a, c.b) for c in col.connections if c.kind == "mount"])
+    by_group = {find(node): node for node in reversed(tied)}
+    near = [by_group[find(n)] for ends in wired for n in ends if find(n) in by_group]
+    return part_name(rec.tag, parts[(near or tied)[0]])
 
 
 def _match(

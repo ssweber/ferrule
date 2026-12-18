@@ -263,13 +263,22 @@ def _bank_full(full: Full) -> Finding:
 def strip_too_small(model: Model) -> list[Finding]:
     """Warn about each strip with too few separate terminals, and each bank with too little room."""
     found = []
-    for rec, short in model.picks.no_free:
+    for rec, short, tied in model.picks.no_free:
+        problem = f"{rec.tag} has no free terminal for {count(len(short), 'row')}."
+        hint = "add terminals to the strip's list with Terminals(...)"
+        if tied is not None:
+            # Mounting ties a terminal to a pin, so a pick would join that pin to the row (#227).
+            problem = (
+                f"{rec.tag} has no free terminal for {count(len(short), 'row')}, because "
+                "mounting ties its terminals to pins."
+            )
+            hint = f"name the terminal that the row lands on, such as {tied}"
         found.append(
             finding(
                 "strip-too-small",
                 *(el.where for el in short),
-                problem=f"{rec.tag} has no free terminal for {count(len(short), 'row')}.",
-                hint="add terminals to the strip's list with Terminals(...)",
+                problem=problem,
+                hint=hint,
                 level="warning",
             )
         )

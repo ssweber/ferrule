@@ -466,7 +466,7 @@ class Places:
         elif type(number) in (int, str):
             key = self._key_of(number)
             ref = self._find(key)
-            if ref is not None and (key.startswith("[") or self._place_key(number)):
+            if ref is not None and (key.startswith("[") or self._names_place(number)):
                 return ref
         self._wrong(number)
 
@@ -474,9 +474,9 @@ class Places:
         """Return the part of the place marked *marking*, or an empty string when there is none."""
         return self._keys.get(marking, "")
 
-    def _place_key(self, number: object) -> str | None:
-        """Return the part at place *number*, when a number names a place apart from its marking."""
-        return None
+    def _names_place(self, number: object) -> bool:
+        """Say whether *number* names a place by where it is, apart from its marking."""
+        return False
 
     def _find(self, key: str) -> Ref | None:
         """Return the place that a row names as *key*, such as "[7]" or "BN", or None."""
@@ -679,6 +679,8 @@ class Strip(Places):
         self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
         # Whether the declaration gives a list of its own, which a card's labels never replace.
         self._own_list = bool(items)
+        # Whether the strip took a card's labels (`_take_card_labels`).
+        self._labelled = False
         stated = type(self).items
         parts = self._read(project, items or stated)
         if items and stated and _count(items) != _count(stated):
@@ -725,20 +727,21 @@ class Strip(Places):
         self._spots: dict[str, tuple[str, str]] = {}
         # The names in brackets of the bank markings that would share a name after a dot.
         self._alike: dict[str, list[str]] = {}
-        # The part of each separate terminal, and the bank of each terminal in a bank, by place.
+        # The part of each separate terminal, and the bank and the marking of each terminal in a
+        # bank, by place.
         self._places: dict[int, str] = {}
         self._banked: dict[int, str] = {}
+        self._bank_marks: dict[int, int | str] = {}
 
-    def _place_key(self, number: object) -> str | None:
-        """Return the part of the terminal at place *number* of a strip part, or None.
+    def _names_place(self, number: object) -> bool:
+        """Say whether *number* names a terminal of a strip part by its place.
 
-        A strip part's terminals keep their numbers when markings name
-        them, as `ZL1[12]` names the terminal marked X1. A number that is
-        a marking names the terminal with that marking first.
+        A number in brackets names the place of a strip part's terminal,
+        the number printed on the part, whatever its marking. So `ZL1[12]`
+        names the terminal marked X1, and a marking is named after a dot,
+        such as `ZL1.X1` (decisions #227).
         """
-        if not type(self).items or type(number) is not int or number in self._keys:
-            return None
-        return self._places.get(number)
+        return bool(type(self).items) and type(number) is int
 
     def _take_card_labels(self, project: RecordedProject) -> None:
         """Mark each terminal with the name of the card pin that a breakout cable takes to it.
@@ -748,16 +751,26 @@ class Strip(Places):
         declaration. The names are the card's own pin names, which its part
         class states. A terminal that no pin reaches keeps its number. A
         list in the declaration wins (decisions #227).
+
+        Each `.mount()` call runs this on every strip, so the labels come
+        with the call that joins the strip to the card, whichever of the
+        calls that is. The strip keeps its marks once a row has used it,
+        so the row's terminal stays the one that the row named, and the
+        call is `mount-late`.
         """
         stated = type(self).items
         if self._own_list or len(stated) != 1 or not isinstance(stated[0], Terminals):
             return
+        if self._labelled or id(self._rec) in project._used:
+            return
         labels = self._card_labels()
         if not labels:
             return
+        self._labelled = True
         old = dict(self._places)
         # A card pin named by a number, such as 5 on a 16-point card, marks its terminal with
-        # that number, so `ZL1[5]` names the terminal marked 5 before the terminal at place 5.
+        # that number. A row names that terminal by its place, as it names any terminal of a
+        # strip part in brackets.
         marks: list[int | str] = [
             int(label) if label.isdecimal() else label
             for place in sorted(old)
@@ -904,6 +917,7 @@ class Strip(Places):
             number += len(marks)
             if isinstance(item, Bank):
                 self._banked |= dict.fromkeys(spots, item.name)
+                self._bank_marks |= dict(zip(spots, marks, strict=True))
             if isinstance(item, Terminals):
                 self._by_place &= list(marks) == list(spots)
                 for at, mark in enumerate(marks):
@@ -982,9 +996,11 @@ class Strip(Places):
             used |= marks.keys()
 
     def _key_of(self, marking: int | str) -> str:
-        return (
-            self._marks.get(marking) or super()._key_of(marking) or self._place_key(marking) or ""
-        )
+        if isinstance(marking, int) and self._names_place(marking):
+            if marking in self._bank_marks:
+                return self._marks.get(self._bank_marks[marking], "")
+            return self._places.get(marking, "")
+        return self._marks.get(marking) or super()._key_of(marking)
 
     def _find(self, key: str) -> Ref | None:
         if key in self._spots and key not in self._rec.parts:
@@ -1018,7 +1034,6 @@ class Strip(Places):
         mount may mark the terminals with a card's labels.
         """
         mount_on(self, devices, faces)
-        self._take_card_labels(current())
         return self
 
     def unused(self, *markings: int | str) -> Self:
@@ -1076,7 +1091,7 @@ class Strip(Places):
             wrong("pin-what", "can't name a terminal", hint)
             return None
         parts = self._rec.parts
-        key = self._keys.get(marking) or self._place_key(marking)
+        key = self._key_of(marking) if self._names_place(marking) else self._keys.get(marking)
         if key is not None and key in self._rec.separate:
             return Spare(key, None, part_name(self.tag, key), at, token)
         if marking in self._marks:

@@ -1537,6 +1537,10 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
             )
             on = rec
     _report_late(project, _sockets(_name_mounted(project), call), at)
+    # The call may complete the chain from a strip part to a card, such as a ZIPLink module's
+    # cable mounted on its CPU after the module, so each strip takes its card's labels here.
+    for strip in project.strips:
+        strip._take_card_labels(project)
 
 
 def _mount_places(

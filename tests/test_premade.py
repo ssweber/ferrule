@@ -353,6 +353,10 @@ def test_an_unwired_ziplinked_pin_is_unconnected(tmp_path: Path) -> None:
     assert [(f.code, f.message) for f in built.findings] == [
         ("unconnected-pin", "PLC1:C1 is unconnected")
     ]
+    # The terminal carries PLC1:C1, which is not spare, so the terminal list leaves its far end
+    # empty. Terminal 16 carries no pin, and it is spare.
+    rows = {row[2]: row[4] for row in terminal_list(built) if row[0] == "ZL1"}
+    assert (rows["C1"], rows["X3"], rows["16"]) == ("", "spare", "spare")
 
 
 def test_a_ziplink_to_a_module_in_another_box_is_no_mount_location(tmp_path: Path) -> None:
@@ -480,10 +484,74 @@ with Sheet("S"):
 """
 
 
-def test_a_card_pin_named_by_a_number_marks_its_terminal_with_the_number(tmp_path: Path) -> None:
-    # The cable takes position 2 to terminal 12, so terminal 12 is marked 2, and ZL1[2] names it.
+def test_brackets_name_the_place_when_a_card_pin_is_a_number(tmp_path: Path) -> None:
+    # The cable takes position 2 to terminal 12, so terminal 12 is marked 2. Brackets name the
+    # place, so ZL1[2] names terminal 2, which position 7 reaches and which is marked 7.
     _, built = build_all(tmp_path, NUMBERED)
     strip = next(s for s in built.strips if s.tag == "ZL1")
     marks = [t.marking for t in strip.terminals]
-    assert marks[11] == "2"
-    assert ("P", "ZL1:2") in ends(built)
+    assert (marks[1], marks[11]) == ("7", "2")
+    assert ("P", "ZL1:7") in ends(built)
+
+
+@pytest.mark.parametrize(
+    ("row", "hint"),
+    [
+        ("sense(PLC1.x[2])", "ZL1.X2"),
+        ("load(H1)", "ZL1.C2"),
+    ],
+    ids=["to-a-card-pin", "to-a-load"],
+)
+def test_a_bare_module_picks_no_terminal_that_the_cable_ties_to_a_pin(
+    tmp_path: Path, row: str, hint: str
+) -> None:
+    # Each terminal of the module carries a pin of the CPU, so a pick would join that pin to the
+    # row. The build picks none, and the hint names a terminal to write.
+    text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", row)
+    text = text.replace('    LS2 = LimitSwitch("LS2")\n', '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n')
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
+    assert found == [
+        (
+            "strip-too-small",
+            "ZL1 has no free terminal for 1 row, because mounting ties its terminals to pins.",
+            f"name the terminal that the row lands on, such as {hint}",
+        )
+    ]
+    tied = {f"ZL1:{mark}" for mark in LABELS}
+    assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
+
+
+@pytest.mark.parametrize("first", ["module", "card"])
+def test_the_card_labels_do_not_depend_on_the_order_of_the_mounts(
+    tmp_path: Path, first: str
+) -> None:
+    calls = ["ZL1.mount(CB)", "PLC1.mount(CB)"]
+    mounts = "\n".join(f"    {call}" for call in (calls if first == "module" else calls[::-1]))
+    text = zip_text(second="ZL1.X2").replace(
+        '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n',
+        f'    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n{mounts}\n',
+    )
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == LABELS
+    assert {("LS1:14", "ZL1:X1"), ("LS2:14", "ZL1:X2"), ("N", "ZL1:C1")} <= ends(built)
+
+
+def test_a_module_that_a_row_uses_before_its_mount_keeps_its_numbers(tmp_path: Path) -> None:
+    # The row named terminal 14 before the cable was mounted. The strip keeps its marks, so the
+    # wire stays on terminal 14, and the mount is mount-late.
+    text = zip_text().replace(
+        '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n',
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n',
+    )
+    text = text.replace(
+        '    PLC1.pin("C1", N)\n',
+        '    PLC1.pin("C1", N)\n    with power(P):\n        feed(ZL1[14])\nZL1.mount([CB, PLC1])\n',
+    )
+    _, built = build_all(tmp_path, text)
+    assert "mount-late" in {f.code for f in built.findings}
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
+    assert ("P", "ZL1:14") in ends(built)
