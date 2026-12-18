@@ -41,7 +41,6 @@ from typing import (
     ClassVar,
     Generic,
     Literal,
-    NoReturn,
     Protocol,
     Self,
     TypeVar,
@@ -50,7 +49,17 @@ from typing import (
 
 from ferrule.carets import keys_of, line_of
 from ferrule.context import current, user_frame, where
-from ferrule.findings import Finding, Frame, RecordError, UnknownName, Where, finding, site
+from ferrule.findings import (
+    STAND_IN,
+    Finding,
+    Frame,
+    RecordError,
+    StandIn,
+    UnknownName,
+    Where,
+    finding,
+    site,
+)
 from ferrule.mount import CallKey, Mounting, Pair, Request, pair
 from ferrule.names import Written, call_node, node_where, written_at
 from ferrule.parts import (
@@ -137,6 +146,119 @@ _PART_RANGE = re.compile(r"^(\w+)\[(\d+)\.\.(\d+)\]$")
 
 class OptionError(RecordError, TypeError):
     """Raised when a declaration gives an option a value its type does not allow."""
+
+
+_Lookup = TypeVar("_Lookup", bound=Callable[..., Any])
+
+
+def stands_in(lookup: _Lookup) -> _Lookup:
+    """Wrap *lookup*, a method that reads a name written after a dot or in brackets.
+
+    *lookup* is a method of a device, a strip, a cable or a reference. A
+    name that it does not know raises RecordError. The wrapper turns the
+    error into a finding and gives the drawing `STAND_IN`. The build can't
+    tell which pin the drawing meant, so it hides every pin of the device
+    from the checks (`leave_out`). A device or place that a finding left
+    out gives `STAND_IN` with no finding of its own.
+    """
+
+    @functools.wraps(lookup)
+    def wrapper(self: Any, *args: Any) -> Any:
+        owner = self.device if isinstance(self, Ref | RefList) else self
+        if spoiled(owner):
+            return STAND_IN
+        try:
+            return lookup(self, *args)
+        except RecordError as err:
+            project = current()
+            project.refuse(err)
+            leave_out(project, [owner])
+            return STAND_IN
+
+    return wrapper  # ty: ignore[invalid-explicit-return]
+
+
+def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None = None) -> None:
+    """Hide what *items* name from the checks, because a finding left out the statement.
+
+    This is the one way that a left-out statement hides what it holds
+    (decisions #230). *items* are what the statement held, as the drawing
+    wrote them or as the recorder read them: devices, parts, screws,
+    terminals, cores, named points, and the `And`, `Or` and parentheses
+    around them. *verb* is the verb of the row, which says which part a
+    bare device names. With no verb, as for a `.mount()` list or a name
+    that a finding reports, a device or a place hides all of its pins.
+    `RecordedProject.left_out` says what the build then hides.
+    """
+    from ferrule.declare import Places
+    from ferrule.grammar import And, Or
+    from ferrule.project import Lines, Point
+
+    pins: list[tuple[DeviceRec, str]] = []
+    devices: list[DeviceRec] = []
+    points: list[Point] = []
+
+    def walk(item: Any) -> None:
+        if isinstance(item, tuple | list):
+            for one in item:
+                walk(one)
+        elif isinstance(item, And):
+            walk([*item.items, item.end, *(stray for stray, _ in item.strays)])
+        elif isinstance(item, Or):
+            walk(item.branches)
+        elif isinstance(item, Lines):
+            walk(item.places)
+        elif isinstance(item, Point):
+            points.append(item)
+        elif isinstance(item, Element):
+            rec = item.device
+            devices.append(rec)
+            if item.screw is not None:
+                pins.append((rec, item.screw))
+            elif item.part is not None and item.part in rec.parts:
+                pins.extend((rec, name) for name in rec.parts[item.part].pin_names)
+            else:
+                pins.extend((rec, name) for name in rec.pins)
+        elif spoiled(item):
+            # A stand-in, or a declaration that a finding left out, names no pin.
+            return
+        elif isinstance(item, Device | Places) and verb is None:
+            whole(item)
+        elif isinstance(item, Ref | Device):
+            try:
+                walk(_element_of(item, verb or "wire", None, None))
+            except RecordError:
+                whole(item.device if isinstance(item, Ref) else item)
+        elif isinstance(item, RefList | GroupRef):
+            whole(item.device)
+
+    def whole(owner: Device | Places) -> None:
+        rec = owner._rec
+        # A block's pins are in the `_pins` of the device that names its parts.
+        found = [owner._owner(n) for n in owner._pins] if isinstance(owner, Device) else []
+        found = found or [(rec, name) for name in rec.pins]
+        pins.extend(found)
+        devices.extend(dict.fromkeys([rec, *(on for on, _ in found)]))
+
+    walk(list(items))
+    project.cover(pins, devices, points)
+
+
+def spoiled(item: object) -> bool:
+    """Say whether *item* is, or holds, something that a finding reports.
+
+    That is a `StandIn`, a device, rail, strip or cable that a finding left
+    out, an `And` or `Or` that holds one, or a list, tuple or dict that
+    holds one. A row, a `power()` or a declaration that names it records
+    nothing, and reports nothing more.
+    """
+    if isinstance(item, StandIn):
+        return True
+    if isinstance(item, tuple | list):
+        return any(spoiled(one) for one in item)
+    if isinstance(item, dict):
+        return any(spoiled(one) for one in [*item.keys(), *item.values()])
+    return bool(getattr(item, "__dict__", {}).get("_dead"))
 
 
 def _labels(value: object) -> tuple[str, ...]:
@@ -234,8 +356,9 @@ class Ref:
         """Use the normally closed side of this contact."""
         return Ref(self.device, self.part, self.labels, not self.nc, where())
 
-    def __getitem__(self, index: object) -> NoReturn:
-        """Raise UnknownName, because a part has no index: `C1.poles[1]`."""
+    @stands_in
+    def __getitem__(self, index: object) -> StandIn:
+        """Report `unknown-part`, because a part has no index: `C1.poles[1]`."""
         raise UnknownName(
             "unknown-part", where(), f"{self.text} takes no index", f"write {self.code}"
         )
@@ -302,7 +425,7 @@ class RefList:
 
     `labels` and `nc` hold the wire numbers and the `~` that a row wrote on
     the family itself, such as `PLC1.x("9")`. They belong on one part, so an
-    index after them stops the run.
+    index after them is `unknown-part`.
     """
 
     def __init__(
@@ -313,6 +436,7 @@ class RefList:
         self.labels = labels
         self.nc = nc
 
+    @stands_in
     def __getitem__(self, index: int) -> Ref:
         if isinstance(index, tuple | list | range | slice):
             raise UnknownName(
@@ -700,6 +824,26 @@ class Device:
             cls.__post_init__ = _assembling(assemble)  # ty: ignore[invalid-assignment]
 
     def __post_init__(self) -> None:
+        if any(spoiled(device) for device in _ASSEMBLING.get()):
+            # A device that the part class of a left-out device makes is left out with it,
+            # and the finding about that device says why.
+            self._dead = True
+            return
+        # `option()` reads a part option's value, where a dot would read the part.
+        if spoiled([self.option(f.name) for f in fields(self)]):
+            # A value that a finding reports, such as `leads=R1.nope`, can't be read. The
+            # device is left out, and that finding is its only one.
+            self._dead = True
+            return
+        try:
+            self._declare()
+        except RecordError as err:
+            # The build leaves the device out, and every statement that names it.
+            current().refuse(err)
+            self._dead = True
+
+    def _declare(self) -> None:
+        """Record the declaration of the device. Raise RecordError when it can't be recorded."""
         project = current()
         cls = type(self)
         # A part class's own __post_init__ calls this one, and the device is declared where
@@ -718,6 +862,7 @@ class Device:
         self.tag = tag
         _use_identity(cls)
         if not project._locations:
+            # A device with no location is left out, because guessing one would be wrong.
             raise RecordError(
                 "outside-location",
                 at,
@@ -731,7 +876,7 @@ class Device:
         }
         for name, stated in self._from_class.items():
             setattr(self, name, stated.raw)
-        # A value that the class does not allow stops the run before the value is parsed.
+        # A value that the class does not allow leaves the device out before the value is parsed.
         _pick_options(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
@@ -850,7 +995,13 @@ class Device:
                 # A key that is not text names no pin, so the colour is left out.
                 project.stated_name(key, at, example='leads={"1": "WHT/BRN"}')
                 continue
-            rec.leads[self._lead_pin(key, at)] = project.text(
+            try:
+                pin = self._lead_pin(key, at)
+            except RecordError as err:
+                # A key that names no pin is left out with its colour.
+                project.refuse(err)
+                continue
+            rec.leads[pin] = project.text(
                 colour, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
             )
         for other in project.devices if tagged else ():
@@ -912,8 +1063,9 @@ class Device:
 
         *taps* maps each AC voltage that has a tap to that tap. The option is
         read as a voltage first, so "480 VAC" picks the 480 tap. If the
-        option is not a voltage, or no tap fits it, the run stops with
-        `option-value`. The hint lists the taps.
+        option is not a voltage, or no tap fits it, it raises OptionError.
+        The build then leaves the device out, with an `option-value` finding
+        whose hint lists the taps.
         """
         read = self._option_volts(name)
         if isinstance(read, Voltage) and _one_ac(read) and read.low in taps:
@@ -927,7 +1079,7 @@ class Device:
         """Return option *name* read as one AC voltage, such as the primary of a transformer.
 
         A value that is not a voltage, or that is a DC voltage, a range or an
-        AC/DC voltage, stops the run with `option-value`.
+        AC/DC voltage, raises OptionError, as `option_tap()` does.
         """
         read = self._option_volts(name)
         if isinstance(read, Voltage) and _one_ac(read):
@@ -956,10 +1108,11 @@ class Device:
     # ── rows ────────────────────────────────────────────────────────────
 
     def __getattr__(self, name: str) -> Any:
-        if name.startswith("_") or "_parts" not in self.__dict__:
+        if name.startswith("_") or ("_parts" not in self.__dict__ and not spoiled(self)):
             raise AttributeError(name)
         return self._lookup(name)
 
+    @stands_in
     def _lookup(self, name: str) -> Ref | RefList | GroupRef:
         rec = self._rec
         if name in self._parts:
@@ -1001,7 +1154,7 @@ class Device:
         return f"use one of its parts: {parts}"
 
     def _ref(self, name: str | None) -> Ref | RefList | GroupRef:
-        if name is None or "_parts" not in self.__dict__:
+        if name is None or ("_parts" not in self.__dict__ and not spoiled(self)):
             raise AttributeError(name)
         # A mounted block can add a second part to a family, so the name of a
         # part can mean the family: `M1.aux` once a block adds `M1.aux[2]`.
@@ -1009,10 +1162,14 @@ class Device:
 
     def __call__(self, *labels: str | int) -> Ref:
         """Label the wire that leaves the device's default part: `CB1("L10,L11,L12")`."""
+        if spoiled(self):
+            return STAND_IN  # ty: ignore[invalid-explicit-return]
         return Ref(self, None)(*labels)
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of the device's contact."""
+        if spoiled(self):
+            return STAND_IN  # ty: ignore[invalid-explicit-return]
         return Ref(self, None, nc=True)
 
     @overload
@@ -1028,6 +1185,7 @@ class Device:
     # Without this, Python would iterate a device through `__getitem__`.
     __iter__ = None
 
+    @stands_in
     def _screw(self, label: object) -> ScrewRef:
         """Return the screw with *label*, which the file wrote in brackets.
 
@@ -1066,6 +1224,8 @@ class Device:
         `jumpered=True` says the pins are linked by the jumpers supplied with
         the device.
         """
+        if spoiled(self):
+            return self
         project = current()
         at = where()
         project.use(self._rec, at, "pin")
@@ -1078,9 +1238,22 @@ class Device:
                 hint=f"remove {extra.text or _describe(point)}, or put it in the dict",
             )
         for (key, target), (what_at, arg) in zip(items, places, strict=True):
-            resolved = self._resolve(key, what_at or at)
+            # A key or a target that a finding reports leaves the pair out.
+            if spoiled(key):
+                leave_out(project, [self, target])
+                continue
+            try:
+                resolved = self._resolve(key, what_at or at)
+            except RecordError as err:
+                project.refuse(err)
+                leave_out(project, [self, target])
+                continue
             if resolved is None:
                 _report_bad_key(project, key, what_at or at)
+                continue
+            if spoiled(target):
+                project.cover([self._owner(name) for name, _ in resolved])
+                leave_out(project, [target])
                 continue
             point_of = _pin_target(project, target, arg.at or at, arg)
             via = {self._owner(n) for n, by_function in resolved if by_function}
@@ -1128,6 +1301,8 @@ class Device:
         An earth pin can't be left unused. With no arguments, earth pins stay
         to be connected.
         """
+        if spoiled(self):
+            return self
         project = current()
         at = where()
         places: dict[str, tuple[Where, str]] = {}
@@ -1137,7 +1312,15 @@ class Device:
             pins = []
             for key, key_at in zip(what, _arg_places(project, "unused", len(what)), strict=True):
                 key_at = key_at or at
-                resolved = self._resolve(key, key_at)
+                if spoiled(key):
+                    leave_out(project, [self])
+                    continue
+                try:
+                    resolved = self._resolve(key, key_at)
+                except RecordError as err:
+                    project.refuse(err)
+                    leave_out(project, [self])
+                    continue
                 if resolved is None:
                     _report_bad_key(project, key, key_at)
                     continue
@@ -1497,9 +1680,13 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     """Record the `.mount()` call that mounts *devices* and *faces* on *receiver*.
 
     `Device.mount` says how the call reads. A `Strip` with a face calls it
-    too (decisions #227).
+    too (decisions #227). A call that holds something a finding reports,
+    or that a left-out device makes, records nothing.
     """
     project = current()
+    if spoiled(receiver) or spoiled([*devices, *faces.values()]):
+        leave_out(project, [*devices, *faces.values()])
+        return
     at = where()
     assembling = _ASSEMBLING.get()
     ships = bool(assembling) and assembling[-1] is receiver
@@ -1981,7 +2168,7 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
 
 
 def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> None:
-    """Stop the run with `option-value` when an option annotated `Connector` has a wrong value.
+    """Raise OptionError when an option annotated `Connector` has a wrong value.
 
     An annotation of `Connector | None` lets None stand for no connector,
     and `Connector` alone does not. A required one has the default
@@ -3759,6 +3946,8 @@ def report_untagged(project: RecordedProject) -> None:
     finding (#80).
     """
     called = {id(request.device) for request in project.mounts}
+    # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
+    called |= {id(rec) for rec in project.left_out.devices}
     for rec in project.devices:
         if rec.tagged or rec.lender is not None or (not rec.mates and id(rec) in called):
             continue

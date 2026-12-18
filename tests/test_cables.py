@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, codes, found
+from refused import refused
+from test_build import build_all, build_text, caret_text, codes, found
 from test_strips import (
     AT_THE_COIL,
     CHAIN,
@@ -32,7 +33,6 @@ from test_strips import (
 )
 
 from ferrule.built import BuiltProject
-from ferrule.findings import RecordError
 from ferrule.lock import new_terminals
 
 CABLES = """\
@@ -1301,16 +1301,15 @@ def test_mistake_in_cores(tmp_path: Path, cores: str, label: str, hint: str) -> 
         ("PORTS[1, 2]", "PORTS has no PORTS[1]", "use a cable between two Locations"),
     ],
 )
-def test_unknown_core_stops_the_run(tmp_path: Path, core: str, label: str, hint: str) -> None:
+def test_unknown_core_is_a_finding(tmp_path: Path, core: str, label: str, hint: str) -> None:
     cables = CABLES + (
         TEXT + 'NONE = Cable("NONE", ends=(PANEL, FIELD))\n'
         "with PANEL: A, B = HMI('A'), HMI('B')\n"
         'PORTS = Cable("PORTS", cores=4, ends=(A.ethernet, B.ethernet))\n'
     )
-    with pytest.raises(RecordError) as caught:
-        build_text(tmp_path, drawing(R1N, f"with power(P): feed({core})", cables), "panel.py")
-    assert caught.value.finding.frames[0].label == label
-    assert hint in caught.value.finding.hint
+    caught = refused(build_all(tmp_path, drawing(R1N, f"with power(P): feed({core})", cables)))
+    assert caught.frames[0].label == label
+    assert hint in caught.hint
 
 
 @pytest.mark.parametrize(
@@ -1326,9 +1325,10 @@ def test_the_core_that_a_hint_writes_builds(tmp_path: Path, item: str) -> None:
     rows = "with power(P): load(R1)\n" + MOTOR.replace("CBL2[1, 2, 3]", "{}")
     if not several:
         rows = "with power(P):\n    with wire({}): load(R1)\nwith power(L1, L2, L3): load(MTR1)"
-    with pytest.raises(RecordError) as caught:
-        build_text(tmp_path, drawing(devices, rows.format(item), CABLES + TEXT + BOARD), "panel.py")
-    written = caught.value.finding.hint.removeprefix("write ")
+    caught = refused(
+        build_all(tmp_path, drawing(devices, rows.format(item), CABLES + TEXT + BOARD))
+    )
+    written = caught.hint.removeprefix("write ")
     _, built = build_any(tmp_path, drawing(devices, rows.format(written), CABLES + TEXT + BOARD))
     assert built.findings == []
 
@@ -1349,12 +1349,11 @@ def test_the_core_that_a_hint_writes_builds(tmp_path: Path, item: str) -> None:
         ("BB['X', 'Y']", "BB has no BB['X']", "bank for each line, in parentheses: BB.A"),
     ],
 )
-def test_unknown_terminal_stops_the_run(tmp_path: Path, item: str, label: str, hint: str) -> None:
+def test_unknown_terminal_is_a_finding(tmp_path: Path, item: str, label: str, hint: str) -> None:
     strips = BOARD + "with PANEL: NO, BB = Strip('NO'), Strip('BB', [Bank('A', 2)])\n"
-    with pytest.raises(RecordError) as caught:
-        build_text(tmp_path, drawing(R1N, f"with power(P): feed({item})", strips), "panel.py")
-    assert caught.value.finding.frames[0].label == label
-    assert hint in caught.value.finding.hint
+    caught = refused(build_all(tmp_path, drawing(R1N, f"with power(P): feed({item})", strips)))
+    assert caught.frames[0].label == label
+    assert hint in caught.hint
 
 
 @pytest.mark.parametrize("item", ["TB[1]", "(TB[1], CBL1[1])", "CBL1[1, 2, 3]"])

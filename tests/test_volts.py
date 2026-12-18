@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_resolve import reverse
 from texts import printed
 
@@ -1229,9 +1230,7 @@ def test_a_long_form_on_a_transformer_tap_stops_the_run_with_the_long_form_messa
     )
     path = tmp_path / "panel.py"
     path.write_text(panel(devices, "pass"), encoding="utf-8")
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    found = caught.value.finding
+    found = refused(ferrule.record(path))
     assert (found.code, found.message) == (
         "option-value",
         "primary='480y/277vac' gives a line and a neutral voltage, and only a rail has both",

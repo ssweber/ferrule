@@ -7,6 +7,7 @@ import importlib
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_volts import build as volts_build
 from test_volts import mismatches, panel, three_phase
 
@@ -423,9 +424,7 @@ def test_each_winding_of_the_generic_transformer_takes_one_ac_voltage(
         f'    T1 = Transformer("T1", {", ".join(options.values())})\n',
         encoding="utf-8",
     )
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    found = caught.value.finding
+    found = refused(ferrule.record(path))
     name = given.split("=")[0]
     assert (found.code, found.message) == ("option-value", message)
     assert found.hint == f'give {name} one AC voltage, such as "480vac"'
@@ -440,9 +439,7 @@ def test_a_part_class_narrows_the_phases_of_a_supply(tmp_path: Path) -> None:
         '    PWS1 = PSR_24_120_3("PWS1", phases=1)\n',
         encoding="utf-8",
     )
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    found = caught.value.finding
+    found = refused(ferrule.record(path))
     assert (found.code, found.message) == (
         "option-value",
         "phases=1 is not allowed: PSR_24_120_3 allows 3",

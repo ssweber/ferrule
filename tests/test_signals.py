@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import caret_text
 
 import ferrule
@@ -342,9 +343,8 @@ def test_the_check_follows_the_build_through_a_terminal(tmp_path: Path) -> None:
 def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    return caught.value.finding
+    caught = refused(ferrule.record(path))
+    return caught
 
 
 @pytest.mark.parametrize(

@@ -38,7 +38,7 @@ from ferrule.bom import bom_csv
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
 from ferrule.fieldlist import field_list_csv
-from ferrule.findings import Finding, RecordError, count
+from ferrule.findings import Finding, count
 from ferrule.grid.page import Package, package
 from ferrule.iolist import io_list_csv
 from ferrule.lock import lock_path, new_chains, new_numbers, new_terminals, write_lock
@@ -66,9 +66,6 @@ def main(argv: list[str] | None = None) -> int:
     sys.dont_write_bytecode = True
     try:
         project = record(file)
-    except RecordError as err:
-        _print_findings([*err.related, err.finding], args.form)
-        return 1
     finally:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project, nicknames=args.nicknames)

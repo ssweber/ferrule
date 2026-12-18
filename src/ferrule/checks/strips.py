@@ -133,6 +133,8 @@ def terminal_not_started(model: Model) -> list[Finding]:
     col = model.collected
     comb = groups([(c.a, c.b) for c in col.connections if c.kind == "comb"])
     started = {comb(node) for _, node in col.taps}
+    # A statement that a finding left out may start from the terminal.
+    started |= {comb(node) for node in col.unresolved & col.terminals}
     started |= {comb(node) for _, node, verb in col.lands if verb == "wire"}
     marked = _marked(model)
     started |= {comb(node) for el, node, _ in col.lands if _is_marked(marked, el)}

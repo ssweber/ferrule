@@ -14,7 +14,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from ferrule.findings import Finding, Frame, Level, Where, finding, site
+from ferrule.findings import (
+    Finding,
+    Frame,
+    Level,
+    RecordError,
+    StandIn,
+    Where,
+    finding,
+    site,
+)
 from ferrule.ids import PinId, TerminalId
 from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
@@ -700,6 +709,25 @@ class _Comment:
     parent: object
 
 
+@dataclass
+class LeftOut:
+    """What the statements that a finding left out name (decisions #230).
+
+    The build can't tell what such a statement meant, so it hides each of
+    these from every check that would report it on its own:
+    - `pins`, as (device, pin name): the build counts each one as connected
+      and fed, so no `unconnected-pin`, `not-fed` or `not-started` names it;
+    - `devices`: each counts as used and as mounted, so no `device-unused`,
+      `contacts-unused` or `untagged` names it;
+    - `points`: each counts as used, and the build counts its wire's end as
+      connected, so no `unused-point` or `unconnected-pin` names it.
+    """
+
+    pins: list[tuple[DeviceRec, str]] = field(default_factory=list)
+    devices: list[DeviceRec] = field(default_factory=list)
+    points: list[Point] = field(default_factory=list)
+
+
 class RecordedProject:
     """Everything that recording a drawing file produced, in source order.
 
@@ -713,6 +741,9 @@ class RecordedProject:
     `named` lists the devices whose parts a row names as a family with no
     index, such as `M1.aux`. The row connects none of them, and the build
     counts each one as used, so it reports no device as unused for it.
+    `left_out` holds what a statement that a finding left out names
+    (`cover()`). The build hides each of these pins, devices and points from
+    every check that would report it alone, until the finding is fixed.
     `mounts` lists each device that a `.mount()` call mounts, in the order
     of the calls (`ferrule.mount.Request`).
     The attributes that start with an underscore hold recording state and
@@ -736,6 +767,7 @@ class RecordedProject:
         self.findings: list[Finding] = []
         self.covered: list[tuple[DeviceRec, str]] = []
         self.named: list[DeviceRec] = []
+        self.left_out = LeftOut()
         self.mounts: list[Request] = []
         self._stack: list[SheetBlock | PowerBlock | WireBlock] = []
         self._blocks: list[PowerBlock | WireBlock] = []
@@ -763,6 +795,36 @@ class RecordedProject:
         self._mount_calls = 0
         self._clashes: list[Finding] = []
         self._used: dict[int, Use] = {}
+        # The findings that may explain a statement that `refuse()` left out, which
+        # `finish()` adds when no other finding is the same.
+        self._related: list[Finding] = []
+        # The blocks that record nothing, because a finding reports a mistake in their
+        # header, or in the header of a block around them (`grammar._Block`).
+        self._spoiled: set[PowerBlock | WireBlock] = set()
+
+    def refuse(self, err: RecordError) -> None:
+        """Report *err*, the mistake that stops the recorder from recording a statement.
+
+        The caller leaves the statement out. This is the one way that a
+        `RecordError` becomes a finding (decisions #230).
+        """
+        self.findings.append(err.finding)
+        self._related += err.related
+
+    def cover(
+        self,
+        pins: Sequence[tuple[DeviceRec, str]] = (),
+        devices: Sequence[DeviceRec] = (),
+        points: Sequence[Point] = (),
+    ) -> None:
+        """Add what a statement that a finding left out names to `left_out`.
+
+        The build can't tell what the statement meant, so no check reports
+        these pins, devices or points on their own (`LeftOut`).
+        """
+        self.left_out.pins += pins
+        self.left_out.devices += devices
+        self.left_out.points += points
 
     def use(self, rec: DeviceRec, at: Where, how: str) -> None:
         """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.unused()`.
@@ -850,10 +912,13 @@ class RecordedProject:
 
         A value that is not text is a `text-value` finding at *at*, with the
         caret under *token*. *example* is the hint's example of the value
-        written as text, such as `Sheet("PLC")`.
+        written as text, such as `Sheet("PLC")`. A `StandIn` gives None
+        with no finding, because a finding reports it already.
         """
         if value is None or isinstance(value, str):
             return value
+        if isinstance(value, StandIn):
+            return None
         self.report(
             "text-value",
             site(at, f"{shown(value)} is not text", token),
@@ -868,10 +933,13 @@ class RecordedProject:
         stand-in is the value as a message shows it, such as `<5>`, as a rail
         with a wrong name gets (`rail-name`). The build goes on with it, so
         every name in the built project is text. *example* is the hint's
-        example, such as `Location("Main")`.
+        example, such as `Location("Main")`. A `StandIn` gets `<?>` with no
+        finding, because a finding reports it already.
         """
         if isinstance(value, str):
             return value
+        if isinstance(value, StandIn):
+            return "<?>"
         self.report(
             "text-value",
             site(at, f"{shown(value)} is not a name"),

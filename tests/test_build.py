@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from refused import refused
 from texts import printed
 
 import ferrule
@@ -710,11 +711,13 @@ def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert out[-1] == "0 errors, 1 warning."
 
 
-def test_check_reports_what_stops_the_recorder(
+def test_check_reports_a_name_that_the_recorder_cant_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "panel.py"
-    path.write_text(rows(1).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8")
+    path.write_text(
+        rows(1, 2, 3).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8"
+    )
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "[unknown-pin] error"
@@ -2169,9 +2172,7 @@ def test_two_findings_about_two_places_on_one_line_are_both_kept(tmp_path: Path)
 
 def test_a_token_on_a_later_line_of_a_call_moves_the_frame_there(tmp_path: Path) -> None:
     edit = (80, '"speed.in": "WHT/BRN"', '"speed.ix": "WHT/BRN"')
-    with pytest.raises(ferrule.UnknownName) as caught:
-        ferrule.record(tmp_path / "tumbler.py", source=tumbler(edit))
-    finding = caught.value.finding
+    finding = refused(ferrule.record(tmp_path / "tumbler.py", source=tumbler(edit)))
     assert (finding.code, finding.where.line) == ("unknown-pin", 80)
     assert caret_text(finding) == '"speed.ix"'
 

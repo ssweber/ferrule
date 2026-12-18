@@ -159,16 +159,19 @@ def finding(
 
 
 class RecordError(Exception):
-    """Raised when the recorder cannot record a statement at all.
+    """Raised inside the recorder when it cannot record a statement as the drawing writes it.
 
-    That happens for an unknown pin or part name, a device or strip declared
-    outside a Location block, and a `wire` with no enclosing `power`. Every
-    other mistake becomes a Finding, so that one run reports them all.
+    That happens for an unknown name, an option value that the type does not
+    allow, a device or strip declared outside a Location block, and a `wire`
+    with no enclosing `power` (decisions #163, #230). The recorder never
+    lets it reach the drawing. The method or block that the drawing called
+    catches it, adds it to the findings with `RecordedProject.refuse()`, and
+    leaves the statement out. Where the drawing expects a value back, it
+    gets a `StandIn`.
 
-    `finding` is the error as a finding, for the command to print. `related`
-    holds findings that may be its cause, which the command prints before
-    it, such as a `labels` key that the build dropped. `record()` fills in
-    their source lines and carets before the error leaves it.
+    `finding` is the error as a finding. `related` holds findings that may
+    be its cause, such as a `labels` key that the build dropped. `refuse()`
+    adds each of them once.
     """
 
     def __init__(self, code: str, where: Where, label: str, hint: str, token: str = "") -> None:
@@ -184,3 +187,36 @@ class RecordError(Exception):
 
 class UnknownName(RecordError, AttributeError):
     """Raised when a row or declaration names a part or pin the device does not have."""
+
+
+class StandIn:
+    """What the drawing gets in place of a name that a finding reports, such as `R1.coyl`.
+
+    A dot, an index, a call or a `~` on it returns it again, so a row such as
+    `~R1.coyl("5")` adds no second finding. A row, `power()`, `ret=`,
+    `.pin()`, `.unused()` or `.mount()` that holds one records nothing,
+    because the recorder can't tell which pin the drawing means.
+    """
+
+    def __getattr__(self, name: str) -> StandIn:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self
+
+    def __getitem__(self, key: object) -> StandIn:
+        return self
+
+    def __call__(self, *args: object, **kwargs: object) -> StandIn:
+        return self
+
+    def __invert__(self) -> StandIn:
+        return self
+
+    # Without this, Python would iterate a stand-in through `__getitem__` with no end.
+    __iter__ = None
+
+    def __repr__(self) -> str:
+        return "StandIn()"
+
+
+STAND_IN = StandIn()

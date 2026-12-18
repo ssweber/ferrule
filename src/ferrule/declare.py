@@ -23,9 +23,11 @@ from ferrule.device import (
     _arg_places,
     check_fact_texts,
     mount_on,
+    spoiled,
+    stands_in,
     to_element,
 )
-from ferrule.findings import RecordError, UnknownName, Where, site
+from ferrule.findings import UnknownName, Where, site
 from ferrule.ids import TerminalId
 from ferrule.parts import Attach, Core, Pin, Terminal
 from ferrule.project import (
@@ -187,6 +189,11 @@ class Rail:
             "line": 'Rail.supply("L1", "L2", volts="480vac")',
             "neutral": 'neutral="N"',
         }
+        if spoiled(given):
+            # A finding reports the name already. The rail is left out, with every row
+            # that names it.
+            self._written, self.name, self._dead = None, "<?>", True
+            return
         # The name as the file writes it, or None for a name that is not text. Two rails
         # whose names are not text share a stand-in, but they are not declared twice.
         self._written = given if isinstance(given, str) and given.strip() else None
@@ -446,8 +453,12 @@ class Places:
     _ref: ClassVar[type[TerminalRef]] = TerminalRef
 
     def __getattr__(self, name: str) -> Ref:
-        if name.startswith("_") or "_rec" not in self.__dict__:
+        if name.startswith("_") or ("_rec" not in self.__dict__ and not spoiled(self)):
             raise AttributeError(name)
+        return self._dotted(name)
+
+    @stands_in
+    def _dotted(self, name: str) -> Ref:
         ref = self._find(name)
         if ref is None:
             self._wrong_name(name)
@@ -457,6 +468,7 @@ class Places:
     def __getitem__(self, number: int | str) -> Ref: ...
     @overload
     def __getitem__(self, number: tuple[int, ...]) -> tuple[Ref, ...]: ...
+    @stands_in
     def __getitem__(self, number: Any) -> Any:
         if isinstance(number, tuple) and all(type(n) is int for n in number):
             refs = [self._find(self._key_of(n)) for n in number]
@@ -604,9 +616,25 @@ def dot_name(owner: object, marking: str) -> str | None:
     # Python normalizes the names in a file in this way.
     text = unicodedata.normalize("NFKC", marking)
     name = "".join(c if f"_{c}".isidentifier() else "_" for c in text)
-    if name.startswith("_") or not name.isidentifier() or iskeyword(name) or hasattr(owner, name):
+    if name.startswith("_") or not name.isidentifier() or iskeyword(name) or _reads(owner, name):
         return None
     return name
+
+
+def _reads(owner: object, name: str) -> bool:
+    """Say whether a dot after *owner* reads *name* already, as `hasattr()` would.
+
+    A dot that names nothing returns a stand-in with a finding
+    (`device.stands_in`), so `hasattr()` can't tell.
+    """
+    if hasattr(type(owner), name) or name in vars(owner):
+        return True
+    if not isinstance(owner, Places) or "_rec" not in vars(owner):
+        return False
+    try:
+        return owner._find(name) is not None
+    except AttributeError:
+        return False
 
 
 class Strip(Places):
@@ -652,16 +680,25 @@ class Strip(Places):
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
         project = current()
+        if spoiled([tag, items]):
+            # A finding reports the value, and the strip is left out with no finding of its own.
+            self._dead = True
+            return
         if isinstance(tag, str):
             project.report_colon(tag, self.where, f'"{tag}"', f'Strip("{tag.replace(":", "")}")')
         self.tag = tag = project.stated_name(tag, self.where, example='Strip("TB1")')
         if not project._locations:
-            raise RecordError(
+            # The build leaves the strip out, and every statement that names it.
+            project.report(
                 "outside-location",
-                self.where,
-                "declared outside a Location block, so nothing says where it is mounted",
-                f'declare it inside one: with MAIN: {py_name(tag)} = Strip("{tag}")',
+                site(
+                    self.where,
+                    "declared outside a Location block, so nothing says where it is mounted",
+                ),
+                hint=f'declare it inside one: with MAIN: {py_name(tag)} = Strip("{tag}")',
             )
+            self._dead = True
+            return
         self.location = project._locations[-1]
         for other in project.strips:
             if other.tag == tag and other.location is self.location:
@@ -937,15 +974,16 @@ class Strip(Places):
                         self._wires[key] = item.wires
             elif any(part.bank and name == item.name for name, part in parts.items()):
                 wrong(f"two banks called {item.name}", "give each bank its own name")
-            elif not _bank_name(item.name) or hasattr(self, item.name):
-                # `TB2.P` could not name the bank, so the rows would fail too.
-                hint = 'use a short Python name for the bank, such as Bank("P", 6)'
-                if item.name == "unused":
-                    hint = "give the bank another name, because .unused() already uses that name"
-                raise RecordError(
-                    "strip-item", self.where, f"a bank can't be called {item.name!r}", hint
-                )
             elif self._add(item.name, item.name, wrong, clash):
+                if not _bank_name(item.name) or _reads(self, item.name):
+                    # `TB2.P` could not name the bank. The bank stays, so that a row that
+                    # names one of its terminals by number adds no second finding.
+                    hint = 'use a short Python name for the bank, such as Bank("P", 6)'
+                    if item.name == "unused":
+                        hint = (
+                            "give the bank another name, because .unused() already uses that name"
+                        )
+                    wrong(f"a bank can't be called {item.name!r}", hint)
                 parts[item.name] = Terminal(item.name, bank=True)
                 if not marks:
                     continue
@@ -1072,6 +1110,8 @@ class Strip(Places):
         never picks a marked terminal for a row. A mistake in a marking is a
         finding, and the call goes on to the next marking.
         """
+        if spoiled(self):
+            return self
         project = current()
         at = where()
         if not markings:
@@ -1180,7 +1220,12 @@ class Strip(Places):
         if not self._rec.parts:
             return f'list its terminals: {name} = Strip("{self.tag}", [Terminals(10)])'
         numbers = self._rec.separate
-        runs = [f"{name}.{bank.name}" for bank in self._banks]
+        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
+        runs = [
+            f"{name}.{bank.name}"
+            for bank in self._banks
+            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
+        ]
         if not self._by_place:
             runs += [part_name(self.tag, key) for key in numbers]
         elif numbers:
@@ -1468,6 +1513,9 @@ class Cable(Places):
 def _ends(
     cable: Cable, ends: tuple[Any, ...]
 ) -> tuple[Location, Location] | tuple[Element, Element] | None:
+    if spoiled(ends):
+        # A finding reports the port already, and the cable has no ends.
+        return None
     if len(ends) == 2 and all(isinstance(e, Location) for e in ends):
         return (ends[0], ends[1])
     if len(ends) == 2 and all(isinstance(e, Ref | Device) for e in ends):

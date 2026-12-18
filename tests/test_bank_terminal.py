@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_banks import loads
 from test_build import found
 from test_cables import drawing, pairs
@@ -18,7 +19,6 @@ from test_terminals import again, lock_of, picks
 from texts import printed
 
 import ferrule
-from ferrule.findings import RecordError
 from ferrule.wirelist import wire_list
 
 # The bank A has two terminals marked 3, and one each marked 1.1, GND and U/V.
@@ -162,11 +162,10 @@ def test_the_wire_lands_on_the_terminal_that_the_row_names(
 def test_a_name_that_the_bank_does_not_have(
     tmp_path: Path, items: str, item: str, label: str, hint: str
 ) -> None:
-    with pytest.raises(RecordError) as caught:
-        build_any(tmp_path, loads(items, 1).replace("feed(TB.A)", f"feed({item})"))
-    assert caught.value.finding.code == "unknown-part"
-    assert caught.value.finding.frames[0].label == label
-    assert caught.value.finding.hint == hint
+    caught = refused(build_any(tmp_path, loads(items, 1).replace("feed(TB.A)", f"feed({item})")))
+    assert caught.code == "unknown-part"
+    assert caught.frames[0].label == label
+    assert caught.hint == hint
 
 
 @pytest.mark.parametrize(

@@ -9,13 +9,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, codes, found, steady
+from refused import refused
+from test_build import build_all, build_text, caret_text, codes, found, steady
 from test_ret import LS1, R1, R2, TS1, ends, panel
 from texts import printed
 
 import ferrule
 from ferrule.built import BuiltProject
-from ferrule.findings import RecordError
 
 LS2 = LS1.replace("LS1", "LS2")
 FU1 = 'FU1 = Fuse("FU1")'
@@ -789,11 +789,10 @@ def test_two_strips_with_one_tag_in_two_locations(tmp_path: Path) -> None:
         ('Strip("T2", [Bank("24V", 2)])', "a bank can't be called '24V'", "short Python name"),
     ],
 )
-def test_unknown_name_stops_the_run(tmp_path: Path, line: str, label: str, hint: str) -> None:
-    with pytest.raises(RecordError) as caught:
-        build_text(tmp_path, panel(f"{BANKS}\n{line}", "pass"), "panel.py")
-    assert caught.value.finding.frames[0].label == label
-    assert hint in caught.value.finding.hint
+def test_unknown_name_is_a_finding(tmp_path: Path, line: str, label: str, hint: str) -> None:
+    caught = refused(build_all(tmp_path, panel(f"{BANKS}\n{line}", "pass")))
+    assert caught.frames[0].label == label
+    assert hint in caught.hint
 
 
 @pytest.mark.parametrize(("wires", "codes"), [(2, ["terminal-full"]), (3, []), (4, [])])

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import typed_parts
+from refused import refused
 from test_build import build_all, build_text
 from test_ret import R1, panel
 
@@ -128,9 +129,8 @@ def part_text(declaration: str) -> str:
 def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    return caught.value.finding
+    caught = refused(ferrule.record(path))
+    return caught
 
 
 @pytest.mark.parametrize(

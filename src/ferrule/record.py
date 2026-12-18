@@ -13,7 +13,6 @@ from ferrule.carets import place, reader
 from ferrule.context import _active
 from ferrule.declare import Cable, Location, Rail, Strip
 from ferrule.device import Device
-from ferrule.findings import RecordError
 from ferrule.grammar import finish
 from ferrule.project import RecordedProject
 
@@ -27,8 +26,7 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     test can record a file with one line changed. Modules that the file
     imports from its own folder (other sheet files) run again for each record.
     A mistake in the drawing becomes a finding in `project.findings`, with
-    its source line and caret filled in. A statement the recorder can't
-    record raises RecordError, and a Python error stops the run as usual.
+    its source line and caret filled in. Only a Python error stops the run.
     """
     file = Path(path).resolve()
     text = file.read_text(encoding="utf-8-sig") if source is None else source.lstrip("﻿")
@@ -50,10 +48,6 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     try:
         exec(compile(text, str(file), "exec"), module.__dict__)
         finish(project)
-    except RecordError as err:
-        err.finding = place([err.finding], reader(project._sources))[0]
-        err.related = tuple(place(err.related, reader(project._sources)))
-        raise
     finally:
         _active.reset(token)
         if added:

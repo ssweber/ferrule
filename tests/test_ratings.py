@@ -13,6 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import caret_text
 from test_strips import build_any
 
@@ -65,12 +66,10 @@ def rating_findings(built: BuiltProject) -> list[ferrule.Finding]:
 
 
 def option_error(tmp_path: Path, devices: str, types: str = "") -> ferrule.Finding:
-    """Return the finding of the OptionError that stops recording *devices* after *types*."""
+    """Return the `option-value` finding that recording *devices* after *types* gives."""
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices, types), encoding="utf-8")
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    return caught.value.finding
+    return refused(ferrule.record(path))
 
 
 # ── Keywords on the declaration ─────────────────────────────────────────
@@ -225,7 +224,7 @@ def test_a_huge_whole_number_is_a_finding(
     assert (found.code, found.message) == ("rating-value", message)
 
 
-def test_a_huge_whole_number_on_a_tap_or_a_literal_option_stops_the_run(tmp_path: Path) -> None:
+def test_a_huge_whole_number_on_a_tap_or_a_literal_option_is_a_finding(tmp_path: Path) -> None:
     tap = option_error(tmp_path, f'T1 = PH50MLI("T1", primary={HUGE}, secondary="24vac")', TAPPED)
     assert tap.message == f"primary={HUGE_SHOWN} is not a voltage"
     poles = option_error(tmp_path, f'CB1 = Breaker("CB1", poles={HUGE})')

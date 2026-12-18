@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_all, caret_text
 from test_strips import wires
 
@@ -595,9 +596,7 @@ def test_a_label_named_before_the_card_is_mounted_is_unknown(tmp_path: Path) -> 
         DECLARED, '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n'
     )
     text = text.replace('    PLC1.pin("C1", N)\n', '    PLC1.pin("C1", N)\nPLC1.mount(CB)\n')
-    with pytest.raises(ferrule.UnknownName) as caught:
-        build_all(tmp_path, text)
-    found = caught.value.finding
+    found = refused(build_all(tmp_path, text))
     assert [(found.code, found.message, found.hint)] == [
         (
             "unknown-part",
@@ -609,9 +608,7 @@ def test_a_label_named_before_the_card_is_mounted_is_unknown(tmp_path: Path) -> 
 
 
 def test_brackets_do_not_name_a_card_label(tmp_path: Path) -> None:
-    with pytest.raises(ferrule.UnknownName) as caught:
-        build_all(tmp_path, zip_text(second='ZL1["X2"]'))
-    found = caught.value.finding
+    found = refused(build_all(tmp_path, zip_text(second='ZL1["X2"]')))
     assert (found.code, found.hint) == ("unknown-part", "write ZL1.X2")
 
 
@@ -703,9 +700,7 @@ def test_a_lead_after_a_dot_names_its_cordset_and_how_to_name_a_screw(tmp_path: 
         CORD_OPEN
         + 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(E1.BK): load(N)\n'
     )
-    with pytest.raises(ferrule.UnknownName) as caught:
-        build_all(tmp_path, text)
-    found = caught.value.finding
+    found = refused(build_all(tmp_path, text))
     assert (found.code, found.message, found.hint) == (
         "unknown-part",
         "M12Ext has no part 'BK'",

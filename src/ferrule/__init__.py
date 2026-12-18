@@ -29,12 +29,9 @@ from ferrule.declare import Bank, Cable, Comb, Location, Project, Rail, Strip, T
 from ferrule.device import REQUIRED as REQUIRED
 from ferrule.device import Device as Device
 from ferrule.device import Each as Each
-from ferrule.device import OptionError as OptionError
 from ferrule.device import PartOption as PartOption
 from ferrule.device import Ref as Ref
 from ferrule.findings import Finding as Finding
-from ferrule.findings import RecordError as RecordError
-from ferrule.findings import UnknownName as UnknownName
 from ferrule.findings import Where as Where
 from ferrule.findings import finding as finding
 from ferrule.findings import site as site

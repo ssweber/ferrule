@@ -13,6 +13,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_all, caret_text
 from test_strips import wires
 
@@ -255,9 +256,7 @@ def test_a_connector_on_a_type_whose_hints_do_not_evaluate_is_still_checked(
     )
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    found = caught.value.finding
+    found = refused(ferrule.record(path))
     assert (found.code, found.frames[0].label) == (
         "option-value",
         "connector='M12' is not a connector",
@@ -284,14 +283,12 @@ def test_a_connector_on_a_type_whose_hints_do_not_evaluate_is_still_checked(
         ),
     ],
 )
-def test_a_connector_that_is_left_out_or_not_a_connector_stops_the_run(
+def test_a_connector_that_is_left_out_or_not_a_connector_is_a_finding(
     tmp_path: Path, sensor: str, label: str, caret: str
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(drawing(sensor), encoding="utf-8")
-    with pytest.raises(ferrule.OptionError) as caught:
-        ferrule.record(path)
-    found = caught.value.finding
+    found = refused(ferrule.record(path))
     assert (found.code, found.frames[0].label) == ("option-value", label)
     assert caret_text(found) == caret
 

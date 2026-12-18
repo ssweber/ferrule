@@ -6,12 +6,13 @@ import re
 from pathlib import Path
 
 import pytest
+from refused import refused
 from test_build import build_text, caret_text
 from test_ret import CARD, JUMPERED, panel
 
 import ferrule
+from ferrule import Finding
 from ferrule.built import BuiltProject
-from ferrule.findings import UnknownName
 
 LISTED = '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
 # The parts of an RS4N-DE as the hint of `unknown-pin` lists them.
@@ -28,13 +29,11 @@ def findings(built: BuiltProject) -> list[tuple[str, int, str]]:
     return [(f.code, f.where.line, f.message) for f in built.findings]
 
 
-def refusal(tmp_path: Path, key: str) -> UnknownName:
-    """Return the stop that `.unused(key)` on an RS4N-DE raises."""
+def refusal(tmp_path: Path, key: str) -> Finding:
+    """Return the finding that `.unused(key)` on an RS4N-DE gives."""
     path = tmp_path / "panel.py"
     path.write_text(panel(CARD + f'K = RS4N_DE("K").unused({key})', "pass"), encoding="utf-8")
-    with pytest.raises(UnknownName) as caught:
-        ferrule.record(path)
-    return caught.value
+    return refused(ferrule.record(path))
 
 
 def test_unused_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
@@ -76,20 +75,20 @@ def test_pin_with_a_range_of_parts_is_listing_each_part(tmp_path: Path) -> None:
 def test_a_bad_range_of_parts_is_unknown_pin_on_the_key(
     tmp_path: Path, key: str, message: str, hint: str
 ) -> None:
-    finding = refusal(tmp_path, key).finding
+    finding = refusal(tmp_path, key)
     assert (finding.code, finding.where.line) == ("unknown-pin", 7)
     assert caret_text(finding) == key
     assert (finding.message, finding.hint) == (message, hint)
 
 
 def test_a_range_across_the_brackets_is_an_unknown_name(tmp_path: Path) -> None:
-    finding = refusal(tmp_path, '"ch[1]..ch[4]"').finding
+    finding = refusal(tmp_path, '"ch[1]..ch[4]"')
     assert (finding.code, caret_text(finding)) == ("unknown-pin", '"ch[1]..ch[4]"')
     assert finding.message == "RS4N_DE has no pin or part 'ch[1]..ch[4]'"
 
 
 def test_the_parts_that_a_refusal_lists_are_accepted(tmp_path: Path) -> None:
-    hint = refusal(tmp_path, '"zz"').finding.hint
+    hint = refusal(tmp_path, '"zz"').hint
     found = re.search(r"or a part \((.*)\)$", hint)
     assert found is not None, hint
     parts = found[1].split(", ")
@@ -102,8 +101,7 @@ def test_the_parts_that_a_refusal_lists_are_accepted(tmp_path: Path) -> None:
 def test_an_unknown_part_lists_the_parts_as_a_row_writes_them(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     path.write_text(panel(CARD + 'K = RS4N_DE("K")\nK.foo', "pass"), encoding="utf-8")
-    with pytest.raises(UnknownName) as caught:
-        ferrule.record(path)
-    assert caught.value.finding.hint == (
+    caught = refused(ferrule.record(path))
+    assert caught.hint == (
         "use one of its parts: suppressor[1] to suppressor[4], coil[1] to coil[4], ch[1] to ch[4]"
     )
