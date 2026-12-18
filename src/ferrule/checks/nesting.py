@@ -156,9 +156,7 @@ def _finding(model: Model, block: PowerBlock, around: _Around, apart: list[str])
     outer = model.collected.ret_block((block, *around))
     if outer is not None and outer.ret is not None:
         ret = f"ret={_text(outer.ret)}"
-        # `power()` of several lines takes no `ret=`, and has the finding `ret-lines`.
-        if len(model.collected.begun(block)) == 1:
-            call += f", {ret}"
+        call += f", {ret}"
         if outer is not block:
             note = f". The block around it has {ret}, so write that ret= too"
     verb = "starts" if len(apart) == 1 else "start"
