@@ -1218,11 +1218,11 @@ with Location("Main"):
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T3: ...
-    with power(P, ret=N1):
-        with wire(LS1):
-            load(R1)
-            with power(T3): load(MTR1)
-            load(R2)
+        with power(L1, ret=N1):
+            with wire(LS1):
+                load(R1)
+                with power(T3): load(MTR1)
+                load(R2)
 """,
     "a rail's name under a pin name of the row above its block, from Hypothesis": """\
 from ferrule import *
@@ -1238,7 +1238,7 @@ with Location("Main"):
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as Z1: ...
-        with power(L1, L2, L3): load(MTR1)
+        with power(N1, Z1, P): load(MTR1)
     with power(Z1, ret=N1): load(R1)
 """,
     "a lead placed after the drop of its own row's end, from Hypothesis": """\
@@ -1576,7 +1576,7 @@ with Location("Main"):
     R1 = ControlRelay("R1")
     LS2 = LimitSwitch("LS2")
     CB1 = Breaker("CB1", poles=3)
-    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR1, MTR2 = (Motor(tag).pin(Earth, PE) for tag in ("MTR1", "MTR2"))
     R2 = ControlRelay("R2").spare("contact")
     LS3 = LimitSwitch("LS3")
     LS4 = LimitSwitch("LS4")
@@ -1595,14 +1595,14 @@ with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
     with power(L1, L2, L3):
-        with wire(CB1) as T1: ...
+        with wire(CB1): load(MTR2)
     with power(P, ret=N1):
         with wire(LS5) as X2: load(R3)
     with power(P, ret=N1):
         with wire(LS6) as X3: load(R4)
     with power(P, ret=N1):
         with wire(Or(X1, LS2)):
-            with power(T1): load(MTR1)
+            with power(X1, X2, X3): load(MTR1)
         load(R2)
         with wire(LS3):
             with wire(Or(And(LS4, Or(X2, X3, And(R1.contact, LS7))), X2), Or(LS8, Or(LS9, LS10), TB[1])) as Z1: ...
@@ -1657,7 +1657,7 @@ with Sheet("S"):
             with wire(LS5, Or(LS6, X1)):
                 with wire(Or(Or(X2, And(X1, R1.contact)), And(X3, LS10), X1)) as Z2:
                     load(R5)
-                with power(L1, L2, L3): load(MTR1)
+                with power(X1, X2, X3): load(MTR1)
                 with wire(Or(TB[1], LS11), TB[2]):
                     load(R7)
             load(R8)

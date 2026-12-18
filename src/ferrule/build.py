@@ -9,8 +9,8 @@ file if you give one, in three passes:
 2. `resolve()` (resolve.py) works out the points, the bonds to earth, the
    wires, the names and the terminals from the complete list.
 3. Each check in `CHECKS` (checks/) reads the resolved model and returns its
-   findings. `place()` (carets.py) then reads the source line and the caret
-   of each finding.
+   findings. With no error, each check in `ADVICE` does too. `place()`
+   (carets.py) then reads the source line and the caret of each finding.
 
 With a nickname file, `join_nicknames()` (nicknames.py) also joins the
 file's names to the I/O channels of the built project, and compares them.
@@ -102,7 +102,8 @@ def build(
     read = read_lock(lock)
     collected = collect(project)
     model = resolve(project, collected, read)
-    checked = run_checks(model)
+    recorded = [*project.findings, *read.findings, *collected.findings]
+    checked = run_checks(model, recorded)
     built = built_project(model)
     texts = dict(project._sources)
     if read.path is not None and read.text:
@@ -117,7 +118,7 @@ def build(
             texts[file.file] = file.text
     built.nicknames = named.names
     findings = place(
-        [*project.findings, *read.findings, *collected.findings, *checked, *named.findings],
+        [*recorded, *checked, *named.findings],
         reader(texts),
     )
     # A source used in several rows can repeat a finding word for word.

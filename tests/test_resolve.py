@@ -111,6 +111,7 @@ from test_interlock import (
 from test_joined_supply import GOOD as JOINED_SUPPLY_GOOD
 from test_joined_supply import MISTAKE_TEXTS as JOINED_SUPPLY_MISTAKES
 from test_joins import ORDER_CASES as JOINS_CASES
+from test_nesting import ORDER_CASES as NESTING_CASES
 from test_paths_meet import JOINED as PATHS_JOINED
 from test_paths_meet import MEET_TEXTS as PATHS_MEET
 from test_paths_meet import ONE_OR as PATHS_ONE_OR
@@ -497,6 +498,7 @@ ORDERS = {
     "ret= on a named point": RET_NAMED,
     **RET_CASES,
     **JOINS_CASES,
+    **NESTING_CASES,
     "ret= on a source of two lines": TWO_LINE_RET,
     "ret= on a jumpered pin": RET_JUMPERED,
     **{f"feed, {name}": text for name, text in FEED_TEXTS.items()},
