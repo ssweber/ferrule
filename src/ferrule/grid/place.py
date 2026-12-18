@@ -1419,13 +1419,12 @@ class _Placer:
         ]
         if not wrapped:
             return {}
-        beside = self.flow.side_by_side
-        bands = found.bands(beside)
+        bands = found.bands(self.flow.side_by_side)
 
         def own(index: int) -> tuple[float, float]:
             """Return where the bands of glyph *index* start and end, along a line of text."""
             glyph = grid.glyphs[index]
-            held = _bands_of(glyph, beside)
+            held = _bands_of(glyph, self.flow.side_by_side)
             return bands[held[0]].start, bands[held[-1]].end
 
         # Each thing that a text must stay clear of: its box, and the entry that prints it.

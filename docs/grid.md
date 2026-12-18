@@ -206,7 +206,15 @@ A text reads from left to right on both pages, so you can't turn a level page's 
 
 The function that draws a symbol knows nothing of this. It draws the symbol once, with its lines running to the right, and says which texts the symbol prints ([symbols.md](symbols.md), "How a symbol is drawn").
 
-**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`. `tests/test_layers.py` reads the source and fails when a module outside `ferrule.flow` and `ferrule.labels` asks which way the lines run.
+**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`. A test in `tests/test_layers.py` reads the source of each module outside `ferrule.flow` and `ferrule.labels`. It fails on each of these:
+
+- `LEVEL` or `UPRIGHT` anywhere but as a default.
+- `.side_by_side` or `.stacked` anywhere but as an argument of a call, such as `found.bands(flow.side_by_side)`.
+- A flow in a comparison or a branch. `LABELS[flow]` is fine.
+- The `.angle` of a flow, or a call of `.face()`, in a comparison, a branch or a subscript.
+- The `.side` of a pin compared with `"left"`, `"right"`, `"top"` or `"bottom"`.
+
+The test can't find every question. Code can still compare `flow.xy(1, 0)` with `(1, 0)`, or a width with a height, and a reviewer looks for those.
 
 - A box such as a PLC's: take its size from the tracks and the columns that it covers, and its corner from `flow.xy()`.
 - A block of text such as a list at the end of a line: its lines stand one under the other on both pages. `flow.along(width, height)` is the room that the block needs along the line, and `flow.across(width, height)` the room across it. The placement reserves no room for an `AtEnd` entry, so a block there can run over the next track.
