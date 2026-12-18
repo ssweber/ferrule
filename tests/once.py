@@ -473,7 +473,9 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
             at = (glyph.device, glyph.column, glyph.track, cores)
             (capsules if glyph.parts else lone).add(at)
             if glyph.parts and fixed[glyph.track]:
-                out.append(f"the capsule of {glyph.device} at track {glyph.track} has no room for its tag")
+                out.append(
+                    f"the capsule of {glyph.device} at track {glyph.track} has no room for its tag"
+                )
         if glyph.symbol not in (CAPSULES if glyph.parts else {"core"}):
             out.append(f"{glyph.text} at track {glyph.track} draws the symbol {glyph.symbol}")
         drawn = {pin for line in glyph.pins for pin in line if pin}
@@ -541,7 +543,11 @@ def spare_faults(found: Grid) -> list[str]:
             cell = found.cells.get((track, column))
             if cell != Cell("screw", "", glyph=index, line=line):
                 out.append(f"{name} has the cell {cell}")
-            level = sorted(c for (t, c), each in found.cells.items() if t == track and set(each.sides) & {"E", "W"})
+            level = sorted(
+                c
+                for (t, c), each in found.cells.items()
+                if t == track and set(each.sides) & {"E", "W"}
+            )
             if level:
                 out.append(f"{name} shares its track with the lines of the columns {level}")
     return out
@@ -577,7 +583,9 @@ def spares_once(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
             if drawn[tag, core] != 1:
                 out.append(f"the pages draw the spare {core} of {tag} {drawn[tag, core]} times")
         if cores and sheets[tag] != {str(first[tag])}:
-            out.append(f"the spares of {tag} stand on the sheets {sorted(sheets[tag])}, not on {first[tag]}")
+            out.append(
+                f"the spares of {tag} stand on the sheets {sorted(sheets[tag])}, not on {first[tag]}"
+            )
     return out
 
 

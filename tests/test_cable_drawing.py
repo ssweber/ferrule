@@ -328,7 +328,7 @@ def test_the_capsules_leave_the_lines_of_a_part_of_several_poles_as_they_are(
     found = sheet_grid(built)
     for tag in ("CB1", "MTR1"):
         (index,) = [i for i, g in enumerate(found.glyphs) if g.device == tag]
-        lines = sorted(c.line for c in found.cells.values() if c.glyph == index)
+        lines = sorted(c.line or 0 for c in found.cells.values() if c.glyph == index)
         assert lines == [0, 1, 2], tag
 
 

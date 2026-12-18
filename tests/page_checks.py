@@ -723,8 +723,10 @@ def spare_faults(pages: Package) -> list[str]:
                     continue
                 left = sym.box.x
                 for box, _, at in lines:
-                    if box.x <= pin.x + EPS and left - EPS <= box.x + box.w and (
-                        box.y - EPS <= pin.y <= box.y + box.h + EPS
+                    if (
+                        box.x <= pin.x + EPS
+                        and left - EPS <= box.x + box.w
+                        and (box.y - EPS <= pin.y <= box.y + box.h + EPS)
                     ):
                         out.append(
                             f"the line of cell {at} on page {page.label} runs into the stub of"

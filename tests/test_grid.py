@@ -36,9 +36,9 @@ from hypothesis import strategies as st
 from once import (
     drawn_twice,
     shared_faults,
+    span_faults,
     spare_faults,
     spares_once,
-    span_faults,
     uncabled,
     undrawn,
     unspanned,

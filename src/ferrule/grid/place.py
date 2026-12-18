@@ -350,7 +350,11 @@ def overlaps(placed: Placed) -> list[Overlap]:
         if isinstance(at, AtLead):
             one = True
         else:
-            one = isinstance(at, AtSlot) and at.name == "pin" and at.pin in ("in", "out", "spare", None)
+            one = (
+                isinstance(at, AtSlot)
+                and at.name == "pin"
+                and at.pin in ("in", "out", "spare", None)
+            )
         if one and not glyph.across:
             return at.glyph, frozenset({glyph.track + at.line}), True
         return at.glyph, frozenset(_tracks_of(glyph)), False
