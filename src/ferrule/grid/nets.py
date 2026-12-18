@@ -163,6 +163,7 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     odd_returns,
+    sheet_ends,
 )
 from ferrule.grid.cells import (
     BACK,
@@ -774,9 +775,7 @@ def _cores_undrawn(
     sheet lands past them. The line through a core is a tie of mounting
     and no wire, so no other rule asks for it.
     """
-    ends = {
-        end for wire in built.wires if sheet.number in wire.sheets for end in (wire.start, wire.end)
-    }
+    ends = sheet_ends(built, sheet.number)
     drawn: set[tuple[str | None, str, NodeId | None]] = set()
     for k, _, cell in every:
         if cell.glyph is None or cell.w is None:

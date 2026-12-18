@@ -209,7 +209,7 @@ ITEMS: dict[str, dict[int, str]] = {
     "an off-page end": {1: "LS4", 3: "CB2"},
     "an off-page end after an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
     # The pins of pre-made cables in each position: the outputs of a prox on a cordset, and
-    # an output of a CPU on a ZIPLink (decisions #235). A review asked for them.
+    # an output of a CPU on a ZIPLink (decisions #235).
     "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], PX4.contact[2])"},
     "an output of a CPU on a ZIPLink": {1: "PLC1.y[1]"},
 }
@@ -312,12 +312,12 @@ SHAPES = {
     # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
     # A load of a contact leaves the output lead BK with no wire, so no core stands on its
-    # line, and BK stands as a spare of the cordset (decisions #235). A review found it twice.
+    # line, and BK stands as a spare of the cordset (decisions #235).
     "prox on a cordset into a contact, its output lead with no wire": (
         "    with power(P, ret=N1):\n        with wire(PX3): load(R1.contact)\n"
     ),
     # A field cable's cores in one capsule, so that a move of its marking shows in
-    # `unbroken_pages.json` (decisions #229). A review asked for it.
+    # `unbroken_pages.json` (decisions #229).
     "four cores of a field cable on rows that follow each other": (
         "    with power(P, ret=N1):\n"
         "        with wire(TB[1], W1.BK): load(R1)\n"
@@ -325,8 +325,8 @@ SHAPES = {
         "        with wire(TB[3], W1.RD): load(R3)\n"
         "        with wire(TB[4], W1.GN): load(R4)\n"
     ),
-    # The cores of a pre-made cable stand on the line that draws the wire into the pin, once
-    # (decisions #235). A review found the shared V1 and the brown lead drawn on each line.
+    # A pin that several lines share draws the cores of its pre-made cable once, on the line
+    # that draws the wire into the pin (decisions #235).
     "prox with two outputs on a cordset": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX4.contact[1]): load(R1)\n"

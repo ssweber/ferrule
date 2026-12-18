@@ -108,6 +108,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     odd_returns,
+    sheet_ends,
 )
 from ferrule.grid.cells import (
     CAPSULES,
@@ -367,17 +368,12 @@ class _Composer:
         self.cords: dict[NodeId, BuiltCords] = {
             PinId(d.tag, name): cords for d in built.devices for name, cords in d.cords.items()
         }
+        # Each end of a wire of this sheet. A line to a pin whose wire lands at none of them
+        # carries no wire, so it draws no pre-made cable (decisions #235).
+        self.landed = sheet_ends(built, self.sheet.number)
         # How many symbol columns each device keeps in front of each of its parts in a header,
         # the most that the pieces in front of a pin of it take. So its parts on rows that
         # follow each other stand in one column, and join one span (decisions #190, #235).
-        # Each end of a wire of this sheet. A line to a pin whose wire lands at none of them
-        # carries no wire, so it draws no pre-made cable (decisions #235).
-        self.landed: set[NodeId] = {
-            end
-            for wire in built.wires
-            if self.sheet.number in wire.sheets
-            for end in (wire.start, wire.end)
-        }
         self.depth: dict[str, int] = {}
         for d in built.devices:
             for cords in d.cords.values():

@@ -22,6 +22,7 @@ print every cross-reference, and checks the pages of each sheet.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from functools import cache
@@ -36,7 +37,17 @@ from _pytest.mark import ParameterSet
 from crossed import cross
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from once import drawn_twice, pieces, shared_faults, span_faults, takes, undrawn, unspanned
+from once import (
+    _spare_cores,
+    drawn_twice,
+    pieces,
+    shared_faults,
+    spares_once,
+    span_faults,
+    takes,
+    undrawn,
+    unspanned,
+)
 from probes import BANK_SIZES, bank, bank_blocks, bank_sheets
 from test_build import build_text
 from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
@@ -47,7 +58,7 @@ import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import Cut, Measure, Over, _feet, _spare_tracks, cut, kept, splice, split
+from ferrule.grid.cut import Cut, Measure, Over, _feet, cut, kept, splice, split
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, check_pages, joined
 from ferrule.grid.page import package
@@ -245,7 +256,8 @@ def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
     A cut through a span splits it (decisions #190), so the pages and the
     sheet agree once each line of a span is a part. A cut gives each
     piece of a capsule the spare cores that it draws (decisions #229),
-    so the part keeps none. `spares_once()` checks the spares.
+    so the part keeps none. `spares_of()` and `spares_once()` check the
+    spares.
     """
     if glyph is not None and glyph.spares:
         glyph = replace(glyph, spares=())
@@ -261,6 +273,20 @@ def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
         parts=(),
     )
     return replace(cell, line=0), part
+
+
+def spares_of(pages: Sequence[Grid]) -> Counter[tuple[str | None, str | None, str]]:
+    """Count the spare cores that *pages* draw, by the tag and the class of the cable and the core.
+
+    The pieces of a cut draw the spares of the sheet, each once, so they
+    count what the sheet counts.
+    """
+    return Counter(
+        (glyph.device, glyph.cable, spare)
+        for page in pages
+        for glyph in page.glyphs
+        for spare in glyph.spares
+    )
 
 
 def paired(found: Cut) -> list[str]:
@@ -408,6 +434,36 @@ def innermost(whole: Grid, track: int) -> Range:
     )
 
 
+def spare_tracks(whole: Grid, built: BuiltProject) -> dict[int, str]:
+    """Return the tag of the cable of each track of *whole* that holds a spare core of the build.
+
+    The spares of a field cable are its cores that no wire ends at, and
+    the spares of a pre-made cable are its `BuiltCord.spares`. A capsule
+    draws them on its last lines (decisions #229, #235), so each capsule
+    that draws spares draws the spares of its cable that the build names.
+    """
+    known: dict[tuple[str, str | None], set[str]] = {
+        (tag, None): set(cores) for tag, cores in _spare_cores(built).items()
+    }
+    for device in built.devices:
+        for cords in device.cords.values():
+            for each in cords.cords:
+                known[each.tag, each.type] = set(each.spares)
+    out: dict[int, str] = {}
+    for glyph in whole.glyphs:
+        if not glyph.spares:
+            continue
+        assert glyph.device is not None
+        spares = known.get((glyph.device, glyph.cable), set())
+        assert set(glyph.spares) == spares, (
+            f"the capsule of {glyph.device} draws the spares {sorted(glyph.spares)},"
+            f" and the build names {sorted(spares)}"
+        )
+        stop = glyph.track + glyph.lines
+        out.update(dict.fromkeys(range(stop - len(spares), stop), glyph.device))
+    return out
+
+
 def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None:
     """Assert that the pages of *found* keep the rulings of decisions #195.
 
@@ -449,7 +505,7 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
             if page.piece[0] == piece
         )
 
-    spares = _spare_tracks(whole)
+    spares = spare_tracks(whole, built)
     for k, track in enumerate(found.tracks, start=1):
         top = tops[k - 1]
         if track in spares:
@@ -636,6 +692,8 @@ def cut_clean(
     full(found, whole, built, over)
     rulings(found, whole, built, over)
     assert uncut(found, whole) == sheet_cells(whole)
+    assert spares_once(found.pages, built) == []
+    assert spares_of(found.pages) == spares_of([whole])
     assert paired(found) == []
     # A page ends only where a block, a row or an end starts.
     assert set(found.tracks) <= {stretch.track for stretch in whole.ranges}

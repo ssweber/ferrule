@@ -1288,6 +1288,18 @@ class OddReturn:
     after: BuiltItem
 
 
+def sheet_ends(built: BuiltProject, sheet: int) -> frozenset[NodeId]:
+    """Return each end of a wire of *built* that sheet number *sheet* draws (`BuiltWire.sheets`).
+
+    A wire through pre-made cables ends where it lands past them, so a
+    pin whose landing is in this set has a wire on the sheet that runs
+    through its cables (decisions #235).
+    """
+    return frozenset(
+        end for wire in built.wires if sheet in wire.sheets for end in (wire.start, wire.end)
+    )
+
+
 def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
     """Return the odd return of each Return pin of *built* that has one, by the pin, such as LT1:X2.
 
