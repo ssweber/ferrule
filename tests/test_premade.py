@@ -613,3 +613,53 @@ def test_brackets_do_not_name_a_card_label(tmp_path: Path) -> None:
         build_all(tmp_path, zip_text(second='ZL1["X2"]'))
     found = caught.value.finding
     assert (found.code, found.hint) == ("unknown-part", "write ZL1.X2")
+
+
+def test_a_numbered_label_that_clashes_with_a_kept_number_is_a_finding(tmp_path: Path) -> None:
+    # With position 11 empty, terminal 16 keeps "16", and position 16 marks terminal 6 "16" too.
+    # The strip keeps its numbers, and ZL1[2] still names place 2.
+    text = NUMBERED.replace("range(1, 21))", "range(1, 21) if n != 11)")
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message) for f in built.findings if f.code == "strip-item"]
+    assert found == [("strip-item", "the card's labels and the strip's numbers both mark 16")]
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
+    assert ("P", "ZL1:2") in ends(built)
+
+
+def test_a_ziplink_cable_with_no_card_is_one_finding(tmp_path: Path) -> None:
+    # A row can't name the cable's pins, so they are no unconnected-pin findings.
+    text = NUMBERED.replace("ZL1 = ZL_RTB20(\"ZL1\").mount([ZL_C0_CBL20(), D1])", (
+        'ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())'
+    ))
+    text = text.replace('    D1 = Card("D1")\n', "")
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message, f.hint) for f in built.findings if f.level == "error"]
+    assert found == [
+        (
+            "cable-open",
+            "ZL1's ZL_C0_CBL20 has nothing mounted on its card end",
+            "mount the device for its card end with .mount(), so that each pin of the cable "
+            "reaches one, or remove the cable",
+        )
+    ]
+
+
+EXT_OPEN = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+P, N = Rail("P"), Rail("N")
+class M12Ext(Extension, connector=M12_4): pass
+with MAIN:
+    PX1 = Sensor("PX1", connector=M12_4).mount(M12Ext())
+    R1 = ControlRelay("R1").unused("contact")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(PX1): load(R1)
+"""
+
+
+def test_an_extension_with_no_cordset_is_cordset_missing_alone(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, EXT_OPEN)
+    assert [f.code for f in built.findings] == ["cordset-missing"]

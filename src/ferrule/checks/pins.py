@@ -7,6 +7,7 @@ from collections.abc import Set
 from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, what_at
+from ferrule.checks.connectors import open_faces
 from ferrule.connect import Connection, groups, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Through
@@ -65,7 +66,9 @@ def unconnected_pins(model: Model) -> list[Finding]:
     """Report each pin that nothing connects and nothing declares spare or unused.
 
     The load side of a part that a row feeds and no `power()` starts from has
-    a `not-started` finding, which covers the parts mounted on it too.
+    a `not-started` finding, which covers the parts mounted on it too. The
+    pins of a pre-made cable's open end have `cable-open` or
+    `cordset-missing` (`ferrule.checks.connectors`).
     """
     spares = set(model.spares)
     not_started = {node for _, load in _not_started(model) for node in load.pins}
@@ -73,10 +76,12 @@ def unconnected_pins(model: Model) -> list[Finding]:
     for rec in model.project.devices:
         if not _checked(model, rec):
             continue
+        open_pins = {pin for face in open_faces(rec) for pin in rec.attach[face].pins}
         for name in rec.pins:
             node = model.collected.pin(rec, name)
             if (
-                node in model.connected
+                name in open_pins
+                or node in model.connected
                 or node in model.unresolved
                 or node in model.unused
                 or node in not_started
