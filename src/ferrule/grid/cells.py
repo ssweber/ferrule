@@ -89,7 +89,7 @@ GlyphKind = Literal[
 ]
 PlugPin = Literal["in", "out", "earth", "return"]
 """A pin of a glyph's symbol that a chevron can stand at (`Glyph.plugs`)."""
-TrackKind = Literal["head", "row", "line", "block", "names", "arrows"]
+TrackKind = Literal["head", "row", "line", "block", "close", "names", "arrows"]
 Side = Literal["N", "E", "S", "W"]
 
 SIDES: tuple[Side, ...] = ("N", "E", "S", "W")
@@ -338,9 +338,18 @@ class Track:
     - "line": a further line of the same row, such as L2 under L1.
     - "block": the first line of a block that shares the rails of the
       block before it.
+    - "close": a free pin of a ZIPLink cable under another free pin of the
+      same cable. The two stand as close together as their texts allow
+      (`close_tracks`, decisions #237).
+
+    `pitch` is the least distance in points from a "close" track to the
+    track before it. `ferrule.grid.place.pitched` sets it from the texts
+    of the whole sheet, and each page that a cut makes of the track keeps
+    it. It is 0 before that, and for a track of any other kind.
     """
 
     kind: TrackKind
+    pitch: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -481,6 +490,19 @@ def lead_sides(glyph: Glyph, cell: Cell) -> str:
     marking (decisions #235).
     """
     return "EW" if glyph.cable is not None and cell.sides in ("E", "W") else cell.sides
+
+
+def close_tracks(grid: Grid) -> list[bool]:
+    """Say of each track whether it stands close under the track before it (decisions #237).
+
+    That holds for a track of kind "close". The first track of a page has
+    no track before it, and neither has one that only the names of a page
+    cut stand over. So the first free pin on a page stands as any row does.
+    """
+    return [
+        track.kind == "close" and t > 0 and grid.tracks[t - 1].kind != "names"
+        for t, track in enumerate(grid.tracks)
+    ]
 
 
 def fixed_tracks(grid: Grid) -> list[bool]:

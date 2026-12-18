@@ -73,6 +73,14 @@ each overlap on lines that stand one line gap apart, and for each glyph
 that starts on such a line under another line. Any other overlap is a bug
 in the placement, and the tests fail on it.
 
+The free pins of a ZIPLink cable stand close under each other, on tracks
+of kind "close". Their pitch is the least one on the grid that keeps the
+texts and the symbols of two such tracks `Style.line_clear` apart
+(`_fit_close`, decisions #237). `pitched()` reads the pitch from the
+whole sheet before the cut, so a cable has one pitch on all its pages
+(`Track.pitch`). The first of the pins and the last have the room of any
+row on their other side.
+
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
 lead, a cell, the room after a track or the end of a track, which this
@@ -101,6 +109,7 @@ from ferrule.grid.cells import (
     Problem,
     Side,
     cells_of,
+    close_tracks,
     fixed_tracks,
     lead_sides,
 )
@@ -119,32 +128,25 @@ _UP = -90.0
 
 @dataclass(frozen=True)
 class Band:
-    """One column or one track: where it starts, and the room before its body, of its body and after it.
+    """One column or one track: where it stands, and the room before its body, of its body and after it.
 
-    A track has no body. `at` is where the body starts, which is the line
-    of a track. `mid` is the middle of the body, where an upright line
-    runs through a column.
+    `at` is where the body starts. A track has no body, so its line runs
+    at `at`. `mid` is the middle of the body, where an upright line runs
+    through a column. The next band starts at `end`.
+
+    `start`, `at`, `mid` and `end` are sums of sizes. `_Placer` gives each
+    the exact number of its grid line (`Style.on_grid`), as
+    `symbols.place` does for a pin, so a line ends where the pin on it
+    stands.
     """
 
     start: float
+    at: float
+    mid: float
+    end: float
     before: float
     body: float
     after: float
-
-    @property
-    def at(self) -> float:
-        """Where the body starts: the line of a track."""
-        return self.start + self.before
-
-    @property
-    def mid(self) -> float:
-        """The middle of the body."""
-        return self.start + self.before + self.body / 2
-
-    @property
-    def end(self) -> float:
-        """Where the band ends and the next one starts."""
-        return self.start + self.before + self.body + self.after
 
 
 @dataclass(frozen=True)
@@ -296,6 +298,26 @@ def place(
     not have.
     """
     return _Placer(grid, tuple(entries), upright, style).run()
+
+
+def pitched(
+    grid: Grid, entries: tuple[Entry, ...] = (), upright: bool = False, style: Style = STYLE
+) -> Grid:
+    """Return *grid* with the pitch of each free pin that stands close under another (`Track.pitch`).
+
+    *grid* is a whole sheet. A page that a cut makes of it can hold only
+    the cores of the free pins, or only the module's terminals. The texts
+    on that page would then give a pitch of its own, so the pitch comes
+    from the sheet before the cut (decisions #237).
+    """
+    if not any(close_tracks(grid)):
+        return grid
+    placer = _Placer(grid, tuple(entries), upright, style)
+    placer.sized()
+    tracks = (
+        replace(track, pitch=pitch) for track, pitch in zip(grid.tracks, placer.pitch, strict=True)
+    )
+    return replace(grid, tracks=tuple(tracks))
 
 
 def size(
@@ -585,6 +607,17 @@ class _Laid:
     boxes: tuple[Box, ...]
 
 
+def _runs(close: list[bool]) -> list[range]:
+    """Return each stretch of tracks that stand close under the track before (`close_tracks`)."""
+    found: list[range] = []
+    for t, each in enumerate(close):
+        if each and found and found[-1].stop == t:
+            found[-1] = range(found[-1].start, t + 1)
+        elif each:
+            found.append(range(t, t + 1))
+    return found
+
+
 class _Placer:
     def __init__(self, grid: Grid, entries: tuple[Entry, ...], upright: bool, style: Style) -> None:
         self.grid, self.entries, self.upright, self.st = grid, entries, upright, style
@@ -632,6 +665,13 @@ class _Placer:
         for t, fixed in enumerate(self.fixed):
             if fixed:
                 self.below[t - 1] = self.above[t] = st.line_gap / 2
+        # A free pin that stands close under another gets its room from their texts
+        # (`_fit_close`).
+        self.close = close_tracks(grid)
+        self.pitch = [0.0] * tracks
+        for t, close in enumerate(self.close):
+            if close:
+                self.below[t - 1] = self.above[t] = 0.0
         for glyph in grid.glyphs:
             if glyph.kind not in NAME_KINDS and self.fixed[glyph.track]:
                 text = (
@@ -834,6 +874,9 @@ class _Placer:
             if not isinstance(at, AtSlot):
                 continue
             slot = self._slot(at)
+            if self.entries[i].apart and slot.into is not None:
+                # The text stands on a line of its own over the slot that it would join.
+                slot = replace(slot, into=None, after=slot.into, grow="up")
             if slot.into is not None and slot.into in taken:
                 joined[slot.into] = self.entries[i].text
                 out[i] = _Laid(i, (), (), ())
@@ -1042,10 +1085,82 @@ class _Placer:
             top, bottom = self._ends(first)[0], self._ends(rows[-1])[1]
             lo = min(c0 for _, _, c0, _ in spans)
             hi = max(c1 for _, _, _, c1 in spans)
-            need = self._snap(-lo - (first - top) * gap + pad)
-            self.above[top] = max(self.above[top], need)
-            need = self._snap(hi - (bottom - first) * gap + pad)
-            self.below[bottom] = max(self.below[bottom], need)
+            if not self.close[top]:
+                need = self._snap(-lo - (first - top) * gap + pad)
+                self.above[top] = max(self.above[top], need)
+            if bottom + 1 == len(self.close) or not self.close[bottom + 1]:
+                need = self._snap(hi - (bottom - first) * gap + pad)
+                self.below[bottom] = max(self.below[bottom], need)
+        self._fit_close(laid)
+
+    def _fit_close(self, laid: dict[int, list[_Laid]]) -> None:
+        """Set each track that stands close under another at the least pitch on the grid that its texts allow.
+
+        Two things in one column, one on each track, need
+        `Style.line_clear` between them when they stand over each other. So do
+        each text and the line of the other track. A marking under its
+        terminal then stands clearly nearer to it than to the terminal of the
+        next track (decisions #237).
+        """
+        if not any(self.close):
+            return
+        st = self.st
+        reach = self._line_boxes(laid)
+        for t, close in enumerate(self.close):
+            if not close:
+                continue
+            over, under = reach.get(t - 1, []), reach.get(t, [])
+            need = max(
+                [0.0, *(down for _, _, _, _, down in over), *(up for _, _, _, up, _ in under)]
+            )
+            for column, a0, a1, _, down in over:
+                for other, b0, b1, up, _ in under:
+                    if column == other and a0 < b1 and b0 < a1:
+                        need = max(need, down + up)
+            self.pitch[t] = max(self.grid.tracks[t].pitch, self._snap(need + st.line_clear))
+        # The pins of one cable have one pitch, the most that any two of them need.
+        for run in _runs(self.close):
+            half = max(self.pitch[t] for t in run) / 2
+            for t in run:
+                self.pitch[t] = 2 * half
+                self.below[t - 1] = max(self.below[t - 1], half)
+                self.above[t] = max(self.above[t], half)
+
+    def _line_boxes(
+        self, laid: dict[int, list[_Laid]]
+    ) -> dict[int, list[tuple[int, float, float, float, float]]]:
+        """Return what stands at the line of each track: each text, and each shape of a symbol.
+
+        Each is its column, where it starts and ends along the rows, and
+        how far it reaches over the line and under it. A text that names
+        no line of its glyph, such as a tag, and a shape over several
+        lines, such as the outline of a capsule, reach over the first of
+        the lines and under the last.
+        """
+        found: dict[int, list[tuple[int, float, float, float, float]]] = {}
+        gap = self.st.line_gap
+        for index, glyph in enumerate(self.grid.glyphs):
+            rows = _tracks_of(glyph)
+            end = len(rows) - 1
+            # Each box, with the first and the last line that it stands at.
+            boxes: list[tuple[Box, int, int]] = []
+            for shape in self.syms[index].shapes:
+                box = symbols.ink([shape], self.st)
+                _, _, c0, c1 = self._aa(box)
+                lines = [i for i in range(end + 1) if c0 <= i * gap <= c1]
+                boxes.append((box, min(lines, default=0), max(lines, default=end)))
+            for each in laid.get(index, ()):
+                at = self.entries[each.entry].at
+                lined = isinstance(at, AtLead) or (isinstance(at, AtSlot) and at.name == "pin")
+                ends = (at.line, at.line) if lined and not glyph.across else (0, end)
+                boxes += [(box, *ends) for box in each.boxes]
+            for box, first, last in boxes:
+                a0, a1, c0, c1 = self._aa(box)
+                a0, a1 = a0 + self.off[index], a1 + self.off[index]
+                up, down = first * gap - c0, c1 - last * gap
+                found.setdefault(rows[first], []).append((glyph.column, a0, a1, up, 0.0))
+                found.setdefault(rows[last], []).append((glyph.column, a0, a1, 0.0, down))
+        return found
 
     def _starts(self, sizes: list[float], along: bool) -> list[float]:
         """Return where each band of *sizes* starts, from the corner of the room for the rows (`Frame.rows`).
@@ -1126,8 +1241,9 @@ class _Placer:
         if self.upright:
             # A symbol on an upright path has its labels beside it.
             for glyph in grid.glyphs:
-                if glyph.kind not in NAME_KINDS and not self.fixed[glyph.track]:
-                    self.above[glyph.track] = max(self.above[glyph.track], st.label_room)
+                t = glyph.track
+                if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
+                    self.above[t] = max(self.above[t], st.label_room)
         self._past(limit)
         # The bands that a line of text runs along come first, and each text wraps to them.
         self._fit(not self.upright, self._lay(wrapped=False))
@@ -1179,17 +1295,24 @@ class _Placer:
         """Return the columns and the tracks for the sizes that the bands have."""
         sizes = [self._full(c) for c in range(self.grid.columns)]
         columns = tuple(
-            Band(start, b, w, a)
+            self._band(start, b, w, a)
             for start, b, w, a in zip(
                 self._starts(sizes, True), self.before, self.body, self.after, strict=True
             )
         )
         sizes = [a + b for a, b in zip(self.above, self.below, strict=True)]
         tracks = tuple(
-            Band(start, a, 0.0, b)
+            self._band(start, a, 0.0, b)
             for start, a, b in zip(self._starts(sizes, False), self.above, self.below, strict=True)
         )
         return columns, tracks
+
+    def _band(self, start: float, before: float, body: float, after: float) -> Band:
+        """Return the band of these sizes at *start*, with each of its places on the grid."""
+        on = self.st.on_grid
+        at = start + before
+        end = start + (before + body + after)
+        return Band(on(start), on(at), on(at + body / 2), on(end), before, body, after)
 
     def _corner(self, columns: tuple[Band, ...], tracks: tuple[Band, ...]) -> tuple[float, float]:
         """Return where the last column and the last track end, on the page."""

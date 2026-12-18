@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 import page_checks
@@ -36,12 +37,15 @@ from test_grid import ladders, problems
 from test_shapes import SHAPES, SHEETS, _record, drawing
 
 import ferrule
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
 from ferrule.fonts import text_box
+from ferrule.grid import layers
+from ferrule.grid import page as page_steps
 from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
-from ferrule.grid.compose import grid
+from ferrule.grid.compose import _Composer, grid
+from ferrule.grid.nets import check
 from ferrule.grid.page import Package, draw, package
-from ferrule.grid.place import overlaps, wires
+from ferrule.grid.place import _Laid, _Placer, overlaps, wires
 from ferrule.grid.symbol import symbol
 from ferrule.ids import PinId, TerminalId
 from ferrule.scene import Group, Line, Polyline, Scene, Text
@@ -485,8 +489,10 @@ def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
         "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0",
     ]  # fmt: skip
     assert (card.track, card.column) == (1, capsule.column + 2)
-    # A row of its own gives each text its room, and lets the cut end a page between two pins.
-    assert {found.tracks[track].kind for track in range(4, 21)} == {"row"}
+    # The first stands as a row does, and the others stand close under it (decisions #237). Each
+    # is a row of its own, so the cut can end a page between two pins.
+    kinds = [found.tracks[track].kind for track in range(4, 21)]
+    assert kinds == ["row", *["close"] * 16]
     assert {r.track for r in found.ranges if r.kind == "row"} >= set(range(4, 21))
     # A free pin's line is a tie of mounting, and no wire runs on it. It is on the point
     # of the card's pin, or of the module's terminal where the card leaves the pin free.
@@ -538,6 +544,12 @@ WIRED = {
     ),
     "a pin on the point of a row": (
         S + "        with wire(LS1) as A: sense(PLC1.x[1])\n" + '    PLC1.pin("X2", A)\n'
+    ),
+    "a pin on the point of a row that nothing ends": (
+        S + INPUT + "        with wire(LS2) as A: ...\n" + '    PLC1.pin("X2", A)\n'
+    ),
+    "a pin on the point of a row of another sheet": (
+        S + INPUT + T + "        with wire(LS2) as A: ...\n" + '    PLC1.pin("X2", A)\n'
     ),
     "a row from a terminal of the module only": (
         S + INPUT + "        with wire(ZL1.Y1): load(R1)\n" + '    PLC1.pin("V1", P)\n'
@@ -641,10 +653,46 @@ def test_a_pinned_position_prints_the_point_that_it_is_wired_to(tmp_path: Path) 
     assert names("a common on a .pin()") == {"C1": "N1"}
     assert names("positions on both commons of the outputs") == {"C1": "N1", "V1": "P", "V2": "P"}
     assert names("a pin on the point of a row") == {"X2": "LS1 14 / 1"}
+    assert names("a pin on the point of a row that nothing ends") == {"X2": "LS2 14 / 2"}
+
+
+def test_a_row_that_goes_on_at_a_free_pin_ends_at_the_name_of_its_point(tmp_path: Path) -> None:
+    """The line does not end in the air, on the sheet of the free pin or on another (decisions #237)."""
+
+    def ends(name: str) -> list[tuple[str, str]]:
+        """Return the sheet and the text of each name of a point."""
+        built = build_text(tmp_path, PANEL + WIRED[name], f"{len(name)}.py")[1]
+        return [
+            (found.label, glyph.text)
+            for found in grids_of(built)
+            for glyph in found.glyphs
+            if glyph.kind == "point"
+        ]
+
+    assert ends("a pin on the point of a row that nothing ends") == [("2", "A")]
+    assert ends("a pin on the point of a row of another sheet") == [("3", "A")]
+    # The sense ends the row, so its line needs no name.
+    assert ends("a pin on the point of a row") == []
+
+
+def test_the_check_asks_for_the_far_end_in_the_name_at_a_free_pin(tmp_path: Path) -> None:
+    """Only the free pin draws the wire, so its name says where the wire comes from (decisions #237)."""
+    text = PANEL + WIRED["a pin on the point of a row of another sheet"]
+    built = build_text(tmp_path, text, "panel.py")[1]
+    sheet = ladders(built)[0]
+    found = grid(built, sheet)
+    assert check(found, built, sheet) == []
+    far = PinId("LS2", "14")
+    at = next(a for a, c in found.cells.items() if c.w is not None and far in c.w.names)
+    port = found.cells[at].w
+    assert port is not None
+    bare = replace(found.cells[at], w=replace(port, names=()))
+    faults = check(replace(found, cells={**found.cells, at: bare}), built, sheet)
+    assert [(f.kind, f.text) for f in faults] == [("undrawn", "LS2:14 in the name at ZL1:X2")]
 
 
 def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
-    """The pins of a ZIPLink stand on rows, so no text is crowded, and none is let off as `tight`."""
+    """The pitch of the free pins comes from their texts, so no text is crowded, and none is let off as `tight`."""
     texts = {f"shape {name}": drawing(SHAPES[name]) for name in SHAPES if "ZIPLink" in name}
     assert len(texts) >= 4
     texts |= {name: PANEL + rows for name, rows in WIRED.items()}
@@ -654,6 +702,134 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
             found = package(built, PRESETS[preset])
             assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], name
             assert [each for page in found.pages for each in overlaps(page.placed)] == [], name
+            assert page_checks.tag_faults(built, found) == [], (name, preset)
+            assert page_checks.pitch_faults(built, found) == [], (name, preset)
+
+
+# The distance between two free pins in each preset, in grid units of 0.1 inch. The iec preset
+# prints the marking under its terminal, over the terminal of the next line.
+PITCHES = {"us": 2, "iec": 3}
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: str) -> None:
+    """The pitch comes from the texts, and a free pin with a name keeps it (decisions #237).
+
+    The drawing has three pins with a `.pin()`, whose point names stand
+    beside their terminals.
+    """
+    text = PANEL + WIRED["positions on both commons of the outputs"]
+    built = build_text(tmp_path, text, "panel.py")[1]
+    style = PRESETS[preset]
+    (page,) = package(built, style).pages
+    (run,) = page_checks.free_runs(built, page)
+    assert len(run.pins) == 19
+    tracks = [page.placed.tracks[track].at for track in run.pins]
+    steps = {round((b - a) / style.grid, 6) for a, b in pairwise(tracks)}
+    assert steps == {PITCHES[preset]}
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_the_rules_of_a_run_fire_on_a_broken_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    """A page with a wrong tag or a wrong pitch gives a sentence (decisions #237)."""
+    text = PANEL + WIRED["positions on both commons of the outputs"]
+    built = build_text(tmp_path, text, "panel.py")[1]
+    style = PRESETS[preset]
+
+    def says(words: str, count: int) -> None:
+        faults = page_checks.package_faults(built, package(built, style), style)
+        assert [words in fault for fault in faults] == [True] * count, faults
+
+    says("", 0)
+    tags = layers._run_tags
+    with monkeypatch.context() as patch:
+        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), False))
+        says("the free terminal ZL1:C1 on page 2 prints ['C1']", 1)
+    with monkeypatch.context() as patch:
+        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), True))
+        patch.setattr(page_checks, "pitch_faults", lambda built, pages: [])
+        says("the free terminal ZL1:", 18)
+    fit = _Placer._fit_close
+    for units, words in ((1, "stand too far apart"), (-1, "stand too close")):
+
+        def wrong(placer: _Placer, laid: dict[int, list[_Laid]], units: int = units) -> None:
+            fit(placer, laid)
+            for t, close in enumerate(placer.close):
+                if close:
+                    placer.above[t] += units * placer.st.grid
+
+        with monkeypatch.context() as patch:
+            patch.setattr(_Placer, "_fit_close", wrong)
+            # One sentence speaks for the cable when its pins take more room than they need.
+            says(words, 1 if units > 0 else 18)
+
+
+WIDE = "a row of twelve limit switches into an input on a ZIPLink"
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_its_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    """One page has the terminals, the next has the cores and the last has the card (decisions #237).
+
+    Each rule reads the pages by what they draw of the free pins, so each
+    fires on a page that holds only one of the three.
+    """
+    built = build_text(tmp_path, drawing(SHAPES[WIDE]), "panel.py")[1]
+    style = PRESETS[preset]
+    found = package(built, style)
+    assert page_checks.package_faults(built, found, style) == []
+    runs = {page.label: page_checks.free_runs(built, page) for page in found.pages}
+    with_terminals = [
+        label for label, each in runs.items() for run in each if any(run.pins.values())
+    ]
+    with_none = [
+        label for label, each in runs.items() for run in each if label not in with_terminals
+    ]
+    assert len(with_terminals) == 1
+    assert len(with_none) == 2
+    tags = layers._run_tags
+    with monkeypatch.context() as patch:
+        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), False))
+        (fault,) = page_checks.tag_faults(built, package(built, style))
+        assert f"the free terminal ZL1:C1 on page {with_terminals[0]} prints ['C1']" in fault
+    with monkeypatch.context() as patch:
+        # Each page then takes its pitch from its own texts. In the us preset, the cores need as
+        # much as the terminals do.
+        patch.setattr(page_steps, "pitched", lambda found, *_: found)
+        faults = page_checks.pitch_faults(built, package(built, style))
+        assert ["more than one pitch" in fault for fault in faults] == [True] * (preset == "iec")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a row that only names its point, for a free pin of a ZIPLink",
+        "a row that only names its point, a sheet after the free pin of a ZIPLink",
+        "a row that only names its point, for the return of a block",
+    ],
+)
+def test_the_check_finds_a_row_whose_line_ends_in_the_air(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """A row's line that goes on elsewhere ends at a symbol or a name (decisions #237)."""
+    built = ferrule.build(_record(drawing((SHAPES | SHEETS)[name])))
+    sheet = ladders(built)[-1]
+    assert check(grid(built, sheet), built, sheet) == []
+    goes_on = _Composer._goes_on
+
+    def old(composer: _Composer, name: BuiltPointRef, row: BuiltRow) -> bool:
+        return bool(row.body) and goes_on(composer, name, row)
+
+    # Without the rule for a row with no body, nothing ends the row.
+    monkeypatch.setattr(_Composer, "_goes_on", old)
+    faults = check(grid(built, sheet), built, sheet)
+    assert [(f.kind, f.text) for f in faults] == [
+        ("loose", "the line at LS2:14, which ends in the air")
+    ]
 
 
 @pytest.mark.parametrize("name", SHEETS)
@@ -690,13 +866,28 @@ def test_the_sheets_of_a_wire_are_the_ones_whose_rows_draw_it() -> None:
     assert (pins["X3"].wires, pins["X3"].alone) == ((), ())
 
 
-def test_a_page_that_ends_between_two_free_pins_gives_no_warning(tmp_path: Path) -> None:
-    """The author wrote no row there, so no warning asks for a split of the block."""
-    built = build_text(tmp_path, PLUGS, "panel.py")[1]
-    style = PRESETS["iec"]
+@pytest.mark.parametrize(("preset", "above"), [("us", 4), ("iec", 2)])
+def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
+    tmp_path: Path, preset: str, above: int
+) -> None:
+    """The author wrote no row there, so no warning asks for a split of the block.
+
+    The module's tag stands at the first free pin of each page, so each
+    marking leads to its module (decisions #237).
+    """
+    names = range(11, 11 + above)
+    switches = "".join(f'    LS{n} = LimitSwitch("LS{n}")\n' for n in names)
+    relays = "".join(f'    R{n} = ControlRelay("R{n}").unused("contact")\n' for n in names)
+    rows = "".join(f"        with wire(LS{n}): load(R{n})\n" for n in names)
+    top = "    with power(P, ret=N):\n"
+    text = PLUGS.replace("with MACH:\n", "with MACH:\n" + switches + relays)
+    built = build_text(tmp_path, text.replace(top, top + rows), "panel.py")[1]
+    style = PRESETS[preset]
     found = package(built, style)
     assert [page.label for page in found.pages] == ["2", "2.1"]
     assert found.findings == ()
+    assert [len(page_checks.free_runs(built, page)) for page in found.pages] == [1, 1]
+    assert page_checks.package_faults(built, found, style) == []
     # Each page draws its part of the capsule with the cable's tag.
     capsules = [
         g.text for page in found.pages for g in page.placed.grid.glyphs if g.cable == "ZL_C0_CBL20"

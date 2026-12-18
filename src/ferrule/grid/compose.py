@@ -773,12 +773,12 @@ class _Composer:
             new = replace(glyph, symbol=look[0], description=look[1])
             found = _added(found, last, column, markings, None, new)
             index = len(found.glyphs) - 1
-        # Each text of these rows needs the room that a row has.
-        tracks = list(found.tracks)
+        # The first of these rows stands as any row does, and the others stand close under it
+        # (decisions #237).
         rows = range(last + 1, last + 1 + len(positions))
-        for t in rows:
-            tracks[t] = Track("row")
-        found = replace(found, tracks=tuple(tracks))
+        kinds = (Track("row"), *(Track("close"),) * (len(rows) - 1))
+        tracks = (*found.tracks[: rows.start], *kinds, *found.tracks[rows.stop :])
+        found = replace(found, tracks=tracks)
         return self._joined(found, rows, column, index, positions, left)
 
     def _joined(
@@ -948,12 +948,6 @@ class _Composer:
                 and all(away not in found.cells[at].sides for at in cells_of(glyph))
             ):
                 runs[0].insert(0, above.glyph)
-            elif found.glyphs[runs[0][0]].track == last + 1:
-                # A text under the glyph above, such as the reference to its figure, needs the
-                # room that a row leaves over its first line.
-                tracks = list(found.tracks)
-                tracks[last + 1] = Track("row")
-                found = replace(found, tracks=tuple(tracks))
         runs = [
             run
             for run in runs
@@ -1568,9 +1562,16 @@ class _Composer:
         return below
 
     def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
-        """Say whether a block outside *row* starts from *name*, so that the row ends at an arrow."""
+        """Say whether *row* ends at *name*, because its line goes on somewhere else.
+
+        A row with no body always does, because only the name ends its line
+        (decisions #237). A row with a body does when a block outside it
+        starts from the name.
+        """
         if name.name is None:
             return False
+        if not row.body:
+            return True
         inside = sum(found == name.name for item in row.body for found in _started(item))
         return self.starts.get(name.name, 0) > inside
 

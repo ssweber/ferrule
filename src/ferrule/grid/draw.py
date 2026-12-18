@@ -14,6 +14,9 @@ holds:
   crosses it straight when the style says so (decisions #193).
 - A part or a screw: the line of the W side ends at pin "in" of the
   cell's line of the symbol, and the line of the E side at pin "out".
+  The line past a core of a ZIPLink cable that the card has no pin for
+  ends free at the edge of the cell, and stops short of it by
+  `Style.free_end`.
 - A name or an arrow: the lines end where the name's line ends, in the
   middle of the cell. A name with no arrow or terminal draws no ink
   there (`Pin.bare`), so the one line into it ends free and stops short
@@ -304,6 +307,10 @@ def _leads(placed: Placed, track: int, column: int) -> list[tuple[Side, list[Sha
             if pin.bare and len(found.sides) == 1:
                 # The one line into a pin with no ink ends free, and stops short of it.
                 drawn = drawn.stopped(placed.style.free_end)
+            elif side not in found.sides:
+                # The line past a core that joins nothing on this side ends free at the edge of
+                # the cell (`lead_sides`).
+                drawn = Line(*end, *start, "line").stopped(placed.style.free_end)
             lead.append(drawn)
         leads.append((side, lead))
     return leads

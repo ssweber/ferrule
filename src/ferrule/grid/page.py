@@ -77,8 +77,8 @@ from ferrule.frame import Frame, border, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
-from ferrule.grid.layers import AtSlot, Entry
-from ferrule.grid.place import Placed, place, reworded
+from ferrule.grid.layers import AtSlot, Entry, layers
+from ferrule.grid.place import Placed, pitched, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
@@ -144,7 +144,11 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     its references made room for (decisions #206). When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
-    grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
+    grids: dict[int, Grid] = {}
+    for sheet in built.sheets:
+        whole = composed(built, sheet, style)
+        # The free pins of a cable keep the pitch of the whole sheet on each page (decisions #237).
+        grids[sheet.number] = pitched(whole, layers(whole, built, style), upright, style)
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
     figured: dict[PinId, frozenset[str]] = {}
