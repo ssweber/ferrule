@@ -886,7 +886,7 @@ def _holds_stand_in(item: object) -> bool:
     (decisions #230).
     """
     if isinstance(item, Bank | Terminals):
-        fields = [item.size, item.wires]
+        fields = [item.size, item.wires, *([item.name] if isinstance(item, Bank) else [])]
         return spoiled(fields) or (isinstance(item.size, Terminals) and _holds_stand_in(item.size))
     return False
 
@@ -1605,6 +1605,8 @@ def _count(items: Sequence[Bank | Terminals | Comb]) -> int:
     """Return how many terminals *items* hold. An item with a mistake in its size counts none."""
     listed = list(items) if isinstance(items, list | tuple) else [items]
     sizes = [item.size for item in listed if isinstance(item, Bank | Terminals)]
+    # A bank of a part holds the strip item whose size counts: Bank("P", KN_T12(4)).
+    sizes = [size.size if isinstance(size, Terminals) else size for size in sizes]
     return sum(
         len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0
         for size in sizes

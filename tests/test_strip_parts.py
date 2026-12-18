@@ -208,13 +208,35 @@ def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "items", ['Bank("P", KN_T12(X.nope))', 'Bank("P", X.nope)', "KN_T12(4, wires=X.nope)"]
+    "items",
+    [
+        'Bank("P", KN_T12(X.nope))',
+        'Bank("P", X.nope)',
+        "KN_T12(4, wires=X.nope)",
+        "Bank(X.nope, 4)",
+        "Bank(X.nope, KN_T12(4))",
+    ],
 )
 def test_a_stand_in_in_a_strip_item_gives_one_finding(tmp_path: Path, items: str) -> None:
     # The unknown name is the one finding, and the strip is left out with nothing more (#230).
     other = 'OTHER = Location("Other")\nwith OTHER:\n    X = Strip("X", [Terminals(2)])\n\n\n'
     _, built = build(tmp_path, drawing(items, 1, other))
     assert [f.code for f in built.findings if f.level != "info"] == ["unknown-part"]
+
+
+@pytest.mark.parametrize(
+    ("stated", "listed"),
+    [('Bank("P", KN_T12(4))', 'Bank("P", 4)'), ("Terminals(4)", 'Bank("P", KN_T12(4))')],
+)
+def test_a_bank_of_a_part_counts_its_terminals(tmp_path: Path, stated: str, listed: str) -> None:
+    # A strip part class and its declaration count the terminals in a bank of a part.
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.automationdirect import KN_T12\n"
+        f'class TBX(Strip):\n    part = "TBX-1"\n    items = [{stated}]\n'
+        f'MAIN = Location("Main")\nwith MAIN:\n    TB = TBX("TB", [{listed}])\n'
+    )
+    _, built = build(tmp_path, text)
+    assert [f.message for f in built.findings if f.code == "strip-item"] == []
 
 
 def test_a_variant_with_its_own_part_number_states_its_own_ratings() -> None:
