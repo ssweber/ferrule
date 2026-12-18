@@ -67,6 +67,34 @@ def line_of(cls: type, name: str) -> Where | None:
     )
 
 
+def assigned_value(
+    cls: type, name: str
+) -> tuple[ast.expr, Callable[[ast.expr | ast.keyword], Where]] | None:
+    """Return the value that the body of *cls* assigns to *name*, and a way to place its nodes.
+
+    The function returned gives the Where of a node of the value, with its
+    column and length in characters. A node over several lines runs to the
+    end of its first line. Return None when `line_of` finds no assignment,
+    or when the body only annotates *name*.
+    """
+    found = _assigned(cls, name)
+    if found is None:
+        return None
+    file, lines, _, value = found
+    if value is None:
+        return None
+
+    def at(node: ast.expr | ast.keyword) -> Where:
+        start = _chars(lines, node.lineno, node.col_offset)
+        if node.end_lineno == node.lineno and node.end_col_offset is not None:
+            stop = _chars(lines, node.lineno, node.end_col_offset)
+        else:
+            stop = len(lines[node.lineno - 1].rstrip())
+        return Where(file, node.lineno, start + 1, max(stop - start, 1))
+
+    return value, at
+
+
 def keys_of(cls: type, name: str) -> list[tuple[str, Where]]:
     """Return each key of the dict that the body of *cls* assigns to *name*, and where it is.
 

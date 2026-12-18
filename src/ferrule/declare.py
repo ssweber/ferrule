@@ -18,7 +18,7 @@ from keyword import iskeyword
 from types import MethodType
 from typing import Any, ClassVar, Literal, NoReturn, Self, TypeGuard, get_args, overload
 
-from ferrule.carets import line_of
+from ferrule.carets import assigned_value, line_of
 from ferrule.context import current, user_frame, where
 from ferrule.device import (
     Device,
@@ -935,6 +935,10 @@ class ItemPlace:
     `inner_wires` are the same for the item inside a Bank, such as
     `KN_T12(10)` in `Bank("P", KN_T12(10))`. Each is None when the source
     doesn't write it there, as for an item that a variable holds.
+
+    When the build can't find the list in the source, every span is the
+    whole strip, and `lead` names the item in the label instead, such as
+    "item 2 (TB:5-8): ". Two items with one mistake then keep two findings.
     """
 
     item: Where
@@ -943,6 +947,7 @@ class ItemPlace:
     inner: Where | None = None
     inner_name: Where | None = None
     inner_wires: Where | None = None
+    lead: str = ""
 
     @property
     def the_inner(self) -> Where:
@@ -954,9 +959,8 @@ def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
     """Return where the running call to *name* writes each item of its list.
 
     The list is the second argument, or the keyword `items=`. Return no
-    places when the call can't be found, when it doesn't write the list in
-    place, or when the list unpacks another one with `*`, because then its
-    elements don't line up with the items.
+    places when the call can't be found, or for a list that `_places_of`
+    can't read.
     """
     frame = user_frame()
     found = call_node(project, frame, name) if frame is not None else None
@@ -966,25 +970,44 @@ def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
     file = frame.f_code.co_filename
     given = call.args[1] if len(call.args) > 1 else None
     given = next((k.value for k in call.keywords if k.arg == "items"), given)
+    return _places_of(given, lambda node: node_where(source, file, node))
+
+
+def _class_item_places(cls: type[Strip]) -> list[ItemPlace]:
+    """Return where the body of a strip part class writes each item of its `items` list."""
+    owner = next((c for c in cls.__mro__ if "items" in vars(c)), Strip)
+    found = None if owner is Strip else assigned_value(owner, "items")
+    return [] if found is None else _places_of(*found)
+
+
+def _places_of(
+    given: ast.expr | None, at: Callable[[ast.expr | ast.keyword], Where]
+) -> list[ItemPlace]:
+    """Return the place of each item that the list *given* writes, with *at* placing a node.
+
+    Return no places when *given* is not a list or a tuple written in place,
+    or when it unpacks another list with `*`, because then its elements
+    don't line up with the items.
+    """
     if not isinstance(given, ast.List | ast.Tuple):
         return []
     if any(isinstance(node, ast.Starred) for node in given.elts):
         return []
 
-    def at(node: ast.expr | ast.keyword | None) -> Where | None:
-        return None if node is None else node_where(source, file, node)
+    def maybe(node: ast.expr | ast.keyword | None) -> Where | None:
+        return None if node is None else at(node)
 
     places = []
     for node in given.elts:
         inner = _argument(node, 1, "size")
         places.append(
             ItemPlace(
-                item=node_where(source, file, node),
-                name=at(node.func if isinstance(node, ast.Call) else None),
-                wires=at(_keyword(node, "wires")),
-                inner=at(inner),
-                inner_name=at(inner.func if isinstance(inner, ast.Call) else None),
-                inner_wires=at(_keyword(inner, "wires")),
+                item=at(node),
+                name=maybe(node.func if isinstance(node, ast.Call) else None),
+                wires=maybe(_keyword(node, "wires")),
+                inner=maybe(inner),
+                inner_name=maybe(inner.func if isinstance(inner, ast.Call) else None),
+                inner_wires=maybe(_keyword(inner, "wires")),
             )
         )
     return places
@@ -1090,8 +1113,10 @@ class Strip(Places):
         self._labelled = False
         stated = type(self).items
         # Where the call writes each item of its list, so that a finding about one item points
-        # at it. A list that the class states has no places in the call.
-        self._item_places = _item_places(project, type(self).__name__) if items else []
+        # at it. A list that the class states has its places in the class body.
+        self._item_places = (
+            _item_places(project, type(self).__name__) if items else _class_item_places(type(self))
+        )
         parts = self._read(project, items or stated)
         if items and stated and _count(items) != _count(stated):
             project.report(
@@ -1306,22 +1331,26 @@ class Strip(Places):
             inner = (
                 item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
             )
-            # A finding about the item points at the item, or at the strip when the source
-            # can't be read.
-            place = places[i] if places else ItemPlace(self.where)
+            size = inner.size if inner is not None else item.size
+            # A finding about the item points at the item. When the source can't be read, it
+            # points at the strip, and its label names the item.
+            place = (
+                places[i]
+                if places
+                else ItemPlace(self.where, lead=self._lead(i, item, size, number))
+            )
             if isinstance(item, Bank) and inner is not None:
                 self._check_inner(project, item, inner, place)
             source = inner if inner is not None else item if isinstance(item, Terminals) else None
             rated = type(source)._rated if source is not None else None
-            size = inner.size if inner is not None else item.size
             declared = item.wires
-            wires = self._wires_of(project, declared, rated, source, place.wires or place.item)
+            wires = self._wires_of(project, declared, rated, source, place)
             if rated is not None and source is not None:
                 if inner is not None:
                     kind_at = place.inner_name or place.the_inner
                 else:
                     kind_at = place.name or place.item
-                self._check_kind(project, rated, type(source).__name__, kind_at)
+                self._check_kind(project, rated, type(source).__name__, kind_at, place.lead)
             example, listing = "Terminals(10)", 'Terminals([12, "GND"])'
             if isinstance(item, Bank):
                 example, listing = 'Bank("P", 6)', 'Bank("P", [3, 3, 3])'
@@ -1404,20 +1433,34 @@ class Strip(Places):
         self._combs = [pair for pair in self._combs if set(pair) <= banks]
         return parts
 
+    def _lead(self, i: int, item: Bank | Terminals, size: object, number: int) -> str:
+        """Return how a label names item *i* of the list, when its caret can only mark the strip.
+
+        A bank is named by its name, such as "item 2 (TB.P): ". A counted item
+        is named by its terminals, which start at *number*: "item 3 (TB:5-8): ".
+        """
+        if isinstance(item, Bank):
+            return f"item {i + 1} ({self.tag}.{item.name}): "
+        if type(size) is int and size > 1:
+            return f"item {i + 1} ({self.tag}:{number}-{number + size - 1}): "
+        if type(size) is int and size == 1:
+            return f"item {i + 1} ({self.tag}:{number}): "
+        return f"item {i + 1}: "
+
     def _wires_of(
         self,
         project: RecordedProject,
         declared: object,
         rated: TerminalPart | None,
         source: Terminals | None,
-        at: Where,
+        place: ItemPlace,
     ) -> int | None:
         """Return how many wires each terminal of an item accepts, or None for a wrong `wires=`.
 
         *declared* is what the item writes in `wires=`, or None. The item's
         value replaces the rating of the part, and the build warns
         `rating-differs` when the two differ, as it does for a device
-        (#210). With neither, a terminal accepts two (#168, #232). *at* is
+        (#210). With neither, a terminal accepts two (#168, #232). *place* is
         where the strip's list writes the item, for the caret.
         """
         if declared is None:
@@ -1426,7 +1469,8 @@ class Strip(Places):
             return None
         if rated is not None and rated.wires is not None and declared != rated.wires:
             name = type(source).__name__
-            frames = [site(at, f"wires={declared}, but {name} states {rated.wires}")]
+            label = f"{place.lead}wires={declared}, but {name} states {rated.wires}"
+            frames = [site(place.wires or place.item, label)]
             if rated.wires_at is not None:
                 frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
             project.report(
@@ -1455,7 +1499,7 @@ class Strip(Places):
                 "strip-item",
                 site(
                     place.inner_wires or place.the_inner,
-                    f"{written} on the item inside the Bank",
+                    f"{place.lead}{written} on the item inside the Bank",
                 ),
                 hint=f'write it on the Bank: Bank("{bank.name}", {name}(...), {written})',
             )
@@ -1464,26 +1508,28 @@ class Strip(Places):
                 "strip-item",
                 site(
                     place.inner_name or place.the_inner,
-                    f"{name}(...) inside a Bank states no part",
+                    f"{place.lead}{name}(...) inside a Bank states no part",
                 ),
                 hint=f'write Bank("{bank.name}", {inner.size!r}), or put a part class of '
                 "terminals inside the Bank",
             )
 
     def _check_kind(
-        self, project: RecordedProject, rated: TerminalPart, name: str, at: Where
+        self, project: RecordedProject, rated: TerminalPart, name: str, at: Where, lead: str
     ) -> None:
         """Warn when the part of an item is a fuse or a disconnect, which the build draws as plain.
 
         A plain terminal is one point. A fuse or a disconnect sits between its
         two sides, and the build does not model that yet (decisions #232). *at*
-        is where the strip's list writes the item.
+        is where the strip's list writes the item. *lead* starts the label,
+        as `ItemPlace.lead` says.
         """
         if rated.kind not in ("fuse", "disconnect"):
             return
+        label = f"{lead}{name} is a {rated.kind} terminal, and the build treats it as a plain one"
         project.report(
             "strip-kind",
-            site(at, f"{name} is a {rated.kind} terminal, and the build treats it as a plain one"),
+            site(at, label),
             hint=f"{rated.kind} terminals are not built yet: draw the {rated.kind} as a device, "
             "such as Fuse(...), and land its wires on plain terminals",
             level="warning",

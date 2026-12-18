@@ -221,6 +221,39 @@ def test_a_list_that_unpacks_another_marks_the_strip(tmp_path: Path) -> None:
     path, built = build(tmp_path, drawing(items, 1, head))
     differs = found(built.findings, "rating-differs", path, 12)
     assert caret_text(differs) == f'Strip("TB", [{items}])'
+    assert differs.frames[0].label == "item 1 (TB:1-4): wires=3, but KN_T12 states 2"
+
+
+def test_items_that_a_strip_class_lists_are_marked_in_the_class(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.automationdirect import KN_T12\n"
+        "class TBX(Strip):\n"
+        "    items = [KN_T12(4, wires=3), KN_T12(2, wires=3)]\n"
+        'MAIN = Location("Main")\nwith MAIN:\n    TB = TBX("TB")\n'
+    )
+    path, built = build(tmp_path, text)
+    differs = [f for f in built.findings if f.code == "rating-differs"]
+    line = "    items = [KN_T12(4, wires=3), KN_T12(2, wires=3)]"
+    first = line.index("wires=3") + 1
+    assert [(f.frames[0].where.line, f.frames[0].where.col) for f in differs] == [
+        (4, first),
+        (4, line.index("wires=3", first) + 1),
+    ]
+    assert {caret_text(f) for f in differs} == {"wires=3"}
+
+
+def test_items_of_a_list_the_build_cant_read_are_named_in_the_label(tmp_path: Path) -> None:
+    # The caret can only mark the strip, so the label names each item, and none merge.
+    fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
+    items = 'Bank("P", ONE(2))] + [KN_T12(n, wires=3) for n in (2, 3)] + [ONE(1)'
+    path, built = build(tmp_path, drawing(items, 1, fuse))
+    labels = sorted(f.frames[0].label for f in built.findings if f.level == "warning")
+    assert labels == [
+        "item 1 (TB.P): ONE is a fuse terminal, and the build treats it as a plain one",
+        "item 2 (TB:3-4): wires=3, but KN_T12 states 2",
+        "item 3 (TB:5-7): wires=3, but KN_T12 states 2",
+        "item 4 (TB:8): ONE is a fuse terminal, and the build treats it as a plain one",
+    ]
 
 
 def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
