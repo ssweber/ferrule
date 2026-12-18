@@ -14,10 +14,11 @@ from test_build import build_text, caret_text, codes, found
 from test_ret import LS1, R1, R2, R3, panel
 from test_strips import build_any, wires
 
+from refused import refused
+
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.connect import collect, groups
-from ferrule.findings import RecordError
 from ferrule.lock import read_lock
 from ferrule.resolve import resolve
 
@@ -988,9 +989,7 @@ UNKNOWN = {
 def test_an_unknown_label_lists_the_pins(tmp_path: Path, item: str) -> None:
     path = tmp_path / "panel.py"
     path.write_text(panel(f"{R1}\n{R2}", f"with power({item}, ret=N1): load(R2)"), encoding="utf-8")
-    with pytest.raises(RecordError) as error:
-        ferrule.record(path)
-    finding = error.value.finding
+    finding = refused(ferrule.record(path))
     problem, pins = UNKNOWN[item]
     assert finding.code == "unknown-pin"
     assert finding.where.line == 9

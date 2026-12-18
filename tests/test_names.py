@@ -30,8 +30,9 @@ from test_strips import (
 from test_terminals import GOOD as PICK_GOOD
 from test_terminals import again, lock_of, picks
 
+from refused import refused
+
 import ferrule
-from ferrule.findings import RecordError
 from ferrule.wirelist import wire_list
 
 LISTED = 'TB = Strip("TB", [Terminals([12, 30, 31, "GND"])])'
@@ -135,9 +136,8 @@ def test_a_list_of_the_places_is_the_count(tmp_path: Path) -> None:
     row = "with power(P):\n    with wire(LS1, TB[9]): load(R1)"
     hints = []
     for items in ('Bank("P", 2), Terminals(4)', 'Bank("P", 2), Terminals([3, 4, 5, 6])'):
-        with pytest.raises(RecordError) as caught:
-            build_any(tmp_path, one(items, row))
-        hints.append(caught.value.finding.hint)
+        caught = refused(build_any(tmp_path, one(items, row)))
+        hints.append(caught.hint)
     assert hints == ["name one terminal or bank: TB.P, TB[3] to TB[6]"] * 2
 
 
@@ -391,12 +391,11 @@ def test_the_hint_for_a_marking_twice_in_one_list(tmp_path: Path) -> None:
         ("TB['5']", "TB has no TB['5']", "write TB[5]"),
     ],
 )
-def test_unknown_name_stops_the_run(tmp_path: Path, item: str, label: str, hint: str) -> None:
+def test_unknown_name_is_a_finding(tmp_path: Path, item: str, label: str, hint: str) -> None:
     items = 'Terminals([12, 30, "GND", "24V"]), Bank("P", 2), Terminals(1)'
-    with pytest.raises(RecordError) as caught:
-        build_any(tmp_path, one(items, f"with power(P): feed({item})"))
-    assert caught.value.finding.frames[0].label == label
-    assert hint in caught.value.finding.hint
+    caught = refused(build_any(tmp_path, one(items, f"with power(P): feed({item})")))
+    assert caught.frames[0].label == label
+    assert hint in caught.hint
 
 
 def test_a_bare_strip_hint_lists_the_names(tmp_path: Path) -> None:

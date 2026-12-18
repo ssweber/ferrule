@@ -16,8 +16,10 @@ from test_build import build_all, caret_text
 from test_shapes import check_grid
 from test_strips import wires
 
+from refused import refused
+
 import ferrule
-from ferrule import Finding, OptionError, symbols
+from ferrule import Finding, symbols
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.grid.page import package
@@ -359,9 +361,8 @@ def test_the_pin_two_points_hint_names_a_block_pin_as_the_host_prints_it(
 def record_error(tmp_path: Path, text: str) -> Finding:
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(OptionError) as caught:
-        ferrule.record(path)
-    return caught.value.finding
+    caught = refused(ferrule.record(path))
+    return caught
 
 
 def test_a_contacts_word_that_the_type_does_not_list_is_an_option_value(tmp_path: Path) -> None:

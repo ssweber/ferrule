@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 from test_build import caret_text
 
+from refused import refused
+
 import ferrule
 from ferrule import Finding, Through
-from ferrule.findings import UnknownName
 from ferrule.hardware.generic import LimitSwitch
 from ferrule.project import RecordedProject
 
@@ -118,10 +119,9 @@ def coded(project: RecordedProject, code: str) -> list[Finding]:
     return [f for f in project.findings if f.code == code]
 
 
-def stopped(tmp_path: Path, devices: str, sheet: str = "") -> UnknownName:
-    with pytest.raises(UnknownName) as err:
-        record(tmp_path, devices, sheet)
-    return err.value
+def stopped(tmp_path: Path, devices: str, sheet: str = "") -> Finding:
+    """Return the one finding that the recorder gave for the name it could not read."""
+    return refused(record(tmp_path, devices, sheet))
 
 
 # ── what a stand-in renames ─────────────────────────────────────────────
@@ -264,8 +264,8 @@ def test_a_host_reports_a_pin_of_its_block_that_labels_renamed(
 ) -> None:
     # The block's pins are named on its host, so the host reads the block's `labels`.
     err = stopped(tmp_path, AUX.format(pin=pin))
-    assert err.finding.frames[0].label == label
-    assert err.finding.hint == hint
+    assert err.frames[0].label == label
+    assert err.hint == hint
 
 
 # ── names that the labels renamed ───────────────────────────────────────
@@ -306,21 +306,21 @@ def test_a_name_of_the_type_that_labels_renamed_names_the_new_label(
     tmp_path: Path, line: str, label: str, hint: str
 ) -> None:
     err = stopped(tmp_path, line)
-    assert err.finding.code == "unknown-pin"
-    assert err.finding.frames[0].label == label
-    assert err.finding.hint == hint
+    assert err.code == "unknown-pin"
+    assert err.frames[0].label == label
+    assert err.hint == hint
 
 
 def test_a_screw_of_the_type_that_labels_renamed_names_the_new_label(tmp_path: Path) -> None:
     err = stopped(tmp_path, 'FU1 = PrintedFuse("FU1")', "with power(P, N):\n    feed(FU1['1'])")
-    assert err.finding.frames[0].label == "PrintedFuse.labels renames 1 to LINE"
-    assert err.finding.hint == 'write "LINE", the label that FU1 prints'
+    assert err.frames[0].label == "PrintedFuse.labels renames 1 to LINE"
+    assert err.hint == 'write "LINE", the label that FU1 prints'
 
 
 def test_a_subclass_of_a_stand_in_names_the_class_that_writes_labels(tmp_path: Path) -> None:
     devices = 'class Later(PrintedFuse):\n    pass\nFU1 = Later("FU1", leads={"1": "RED"})'
     err = stopped(tmp_path, devices)
-    assert err.finding.frames[0].label == "PrintedFuse.labels renames 1 to LINE"
+    assert err.frames[0].label == "PrintedFuse.labels renames 1 to LINE"
 
 
 # ── mistakes in the labels ──────────────────────────────────────────────
@@ -378,31 +378,38 @@ def test_a_label_that_a_pin_keeps_as_its_name_points_at_the_key(tmp_path: Path) 
     assert list(project.device("LS1").pins) == ["13", "14"]
 
 
-def test_a_stop_on_a_device_prints_the_findings_about_its_labels(tmp_path: Path) -> None:
-    # The key 41 is a typo for 14, so the row's "2" names no pin. The stop says why.
-    err = stopped(tmp_path, 'LS1 = TypoSwitch("LS1").pin("2", P)')
-    assert err.finding.code == "unknown-pin"
-    (related,) = err.related
+def test_an_unknown_pin_comes_with_the_findings_about_its_labels(tmp_path: Path) -> None:
+    # The key 41 is a typo for 14, so the row's "2" names no pin. A second finding says why.
+    project = record(tmp_path, 'LS1 = TypoSwitch("LS1").pin("2", P)')
+    assert refused(project).code == "unknown-pin"
+    (related,) = coded(project, "labels-pin")
     assert related.code == "labels-pin"
     assert related.problem == "TypoSwitch.labels renames 41, and LS1 has no pin 41."
     assert caret_text(related) == '"41"'
 
 
-def test_a_stop_prints_only_the_missing_key_whose_label_it_names(tmp_path: Path) -> None:
-    # CB1 has pins 3 to 6, so keys 3 to 6 are no mistake. Key 3 gives L2, the name that stops.
+def test_an_unknown_pin_brings_only_the_missing_key_whose_label_it_names(
+    tmp_path: Path,
+) -> None:
+    # CB1 has pins 3 to 6, so keys 3 to 6 are no mistake. Key 3 gives L2, the unknown name.
     devices = (
         'CB1 = PrintedBreaker("CB1", poles=3).unused()\n'
         'CB2 = PrintedBreaker("CB2", poles=1).pin("L2", P)'
     )
-    err = stopped(tmp_path, devices)
-    assert [f.problem for f in err.related] == [
+    project = record(tmp_path, devices)
+    assert refused(project).code == "unknown-pin"
+    assert [f.problem for f in coded(project, "labels-pin")] == [
         "PrintedBreaker.labels renames 3, and CB2 has no pin 3."
     ]
 
 
-def test_a_stop_on_a_name_that_no_missing_key_gives_prints_no_labels_pin(tmp_path: Path) -> None:
-    err = stopped(tmp_path, 'LS1 = TypoSwitch("LS1").pin("9", P)')
-    assert err.related == ()
+def test_a_name_that_no_missing_key_gives_brings_no_second_labels_pin(tmp_path: Path) -> None:
+    # The key 41 is still a mistake, and the finding about it shows once.
+    project = record(tmp_path, 'LS1 = TypoSwitch("LS1").pin("9", P)')
+    assert refused(project).code == "unknown-pin"
+    assert [f.problem for f in coded(project, "labels-pin")] == [
+        "TypoSwitch.labels renames 41, and LS1 has no pin 41."
+    ]
 
 
 def test_a_key_written_twice_points_at_the_second(tmp_path: Path) -> None:

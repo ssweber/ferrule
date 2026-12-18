@@ -14,8 +14,10 @@ from pathlib import Path
 import pytest
 from test_build import caret_text
 
+from refused import refused
+
 import ferrule
-from ferrule import Finding, UnknownName
+from ferrule import Finding
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -613,12 +615,10 @@ with MAIN:
     ],
     ids=["row", "unused", "pin"],
 )
-def test_several_indexes_on_a_family_stop_the_record(
+def test_several_indexes_on_a_family_are_a_finding(
     tmp_path: Path, body: str, marker: str
 ) -> None:
-    with pytest.raises(UnknownName) as caught:
-        record_text(tmp_path, CARD + body)
-    finding = caught.value.finding
+    finding = refused(record_text(tmp_path, CARD + body))
     path = tmp_path / "panel.py"
     assert (finding.code, finding.where.line) == ("unknown-part", line_of(path, marker))
     assert finding.message == "D1.o takes one index"
@@ -629,26 +629,23 @@ def test_several_indexes_on_a_family_stop_the_record(
 
 def test_an_unknown_index_lists_the_parts_of_the_family(tmp_path: Path) -> None:
     body = 'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.o[9]): load(R1)\n'
-    with pytest.raises(UnknownName) as caught:
-        record_text(tmp_path, CARD + body)
-    assert caught.value.finding.hint == 'use o["1, 1"] or o["2, 1"]'
+    caught = refused(record_text(tmp_path, CARD + body))
+    assert caught.hint == 'use o["1, 1"] or o["2, 1"]'
 
 
 def test_a_family_in_the_list_of_parts_is_written_as_a_row_writes_it(tmp_path: Path) -> None:
     body = 'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.oo): load(R1)\n'
-    with pytest.raises(UnknownName) as caught:
-        record_text(tmp_path, CARD + body)
-    assert caught.value.finding.hint == 'use one of its parts: o["1, 1"], o["2, 1"]'
+    caught = refused(record_text(tmp_path, CARD + body))
+    assert caught.hint == 'use one of its parts: o["1, 1"], o["2, 1"]'
 
 
 def test_a_family_in_the_parts_of_an_unknown_pin_is_written_as_pin_reads_it(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(UnknownName) as caught:
-        record_text(tmp_path, CARD + 'D1.unused("zz")\n')
+    caught = refused(record_text(tmp_path, CARD + 'D1.unused("zz")\n'))
     # Each name is quoted, because its index holds a comma (#222).
     assert (
-        caught.value.finding.hint == 'use a pin (1a, 1b, 2a, 2b) or a part ("o[1, 1]", "o[2, 1]")'
+        caught.hint == 'use a pin (1a, 1b, 2a, 2b) or a part ("o[1, 1]", "o[2, 1]")'
     )
     _, project = record_text(tmp_path, CARD + 'D1.unused("o[1, 1]", "o[2, 1]")\n')
     assert [decl.pins for decl in project.unused_decls] == [("1a", "1b", "2a", "2b")]
@@ -665,9 +662,8 @@ def test_a_hint_writes_a_quoted_index_with_its_wire_number(
     tmp_path: Path, row: str, hint: str
 ) -> None:
     body = f'with Sheet("S"):\n    with power(DC_24V):\n        with wire({row}): load(R1)\n'
-    with pytest.raises(UnknownName) as caught:
-        record_text(tmp_path, CARD + body)
-    assert caught.value.finding.hint == hint
+    caught = refused(record_text(tmp_path, CARD + body))
+    assert caught.hint == hint
 
 
 def test_a_screw_after_a_dot_keeps_the_list_of_parts_for_a_row(tmp_path: Path) -> None:
@@ -676,9 +672,8 @@ def test_a_screw_after_a_dot_keeps_the_list_of_parts_for_a_row(tmp_path: Path) -
         'with MAIN:\n    C1 = Contactor("C1")\n'
         'with Sheet("S"):\n    with power(DC_24V):\n        with wire(C1.A1): load(R1)\n'
     )
-    with pytest.raises(UnknownName) as caught:
-        record_text(tmp_path, body)
-    hint = caught.value.finding.hint
+    caught = refused(record_text(tmp_path, body))
+    hint = caught.hint
     assert hint.startswith('A1 is a screw of C1, not a part: write C1["A1"] in power() or ret=')
     assert ", or name one of its parts in a row: " in hint
     assert "coil" in hint.split("in a row: ")[1].split(", ")
