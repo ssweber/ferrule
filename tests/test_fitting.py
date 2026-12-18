@@ -625,6 +625,9 @@ MIXED = TYPES + (
     "\n\n@dataclass(kw_only=True)\n"
     "class TaggedB(TaggedA):\n"
     '    aux = Contact(no=(Pin("x1", label="y1"), Pin("x2", label="y2")))\n'
+    "\n\n@dataclass(kw_only=True)\n"
+    "class LabelsX(TaggedA):\n"
+    '    aux = Contact(no=(Pin("r1", label="x1"), Pin("r2", label="x2")))\n'
     "\n\nwith MAIN:\n"
     '    M1 = AuxContactor("M1").mount(BLOCKS)\n'
 )
@@ -647,23 +650,105 @@ def test_a_block_whose_ids_clash_with_a_label_clashed_block_is_still_a_pin_clash
     ]
 
 
-@pytest.mark.parametrize(
-    ("blocks", "expected"),
+MIXED_LINE = '    M1 = AuxContactor("M1").mount(BLOCKS)\n'
+
+# The line that mounts a tagged block and the untagged block UNTAGGED on M1.
+TAGGED_ORDERS = pytest.mark.parametrize(
+    "line",
     [
-        (
-            'TaggedA("AUXA"), TaggedB()',
-            [("pin-clash", "AUXA and M1's TaggedB both print the ids M1:x1 and M1:x2")],
-        ),
-        ('TaggedB(), TaggedA("AUXA")', []),
+        'M1 = AuxContactor("M1").mount(TaggedA("AUXA"), UNTAGGED)',
+        'M1 = AuxContactor("M1").mount(UNTAGGED, TaggedA("AUXA"))',
+        'M1 = AuxContactor("M1").mount(TaggedA("AUXA")).mount(UNTAGGED)',
+        'M1 = AuxContactor("M1").mount(UNTAGGED).mount(TaggedA("AUXA"))',
     ],
-    ids=["tagged first", "untagged first"],
+    ids=["tagged first", "untagged first", "tagged mounted first", "untagged mounted first"],
 )
-def test_a_tagged_and_an_untagged_block_with_one_set_of_pin_names(
-    tmp_path: Path, blocks: str, expected: list[tuple[str, str]]
+
+
+@TAGGED_ORDERS
+def test_a_tagged_block_prints_under_its_tag_when_an_untagged_block_has_its_pin_names(
+    tmp_path: Path, line: str
 ) -> None:
-    # The face order decides which block stands apart. Only the tagged block can stand apart
-    # under a tag that no other pin prints (#228 names this as a possible follow-up).
-    assert clashes(tmp_path, blocks) == expected
+    # Only the tagged block can print its pins under a tag that no other pin prints. So it
+    # does that in every face order and with separate calls (#231).
+    line = line.replace("UNTAGGED", "TaggedB()")
+    _, built = build_all(tmp_path, MIXED.replace(MIXED_LINE, f"    {line}\n"))
+    assert [f for f in built.findings if f.code.endswith("-clash")] == []
+    recorded = ferrule.record(tmp_path / "panel.py")
+    auxa = recorded.device("AUXA")
+    (untagged,) = [rec for rec in recorded.devices if rec.type == "TaggedB"]
+    assert [auxa.pin_text(name) for name in ("x1", "x2")] == ["AUXA:x1", "AUXA:x2"]
+    assert [untagged.pin_text(name) for name in ("x1", "x2")] == ["M1:x1", "M1:x2"]
+
+
+@TAGGED_ORDERS
+def test_a_tagged_block_is_the_label_clash_when_an_untagged_block_prints_its_labels(
+    tmp_path: Path, line: str
+) -> None:
+    # LabelsX borrows M1's tag and prints the labels x1 and x2 of AUXA's pins. The finding
+    # names the tagged block and points at its mount, in every order (#231).
+    line = line.replace("UNTAGGED", "LabelsX()")
+    text = MIXED.replace(MIXED_LINE, f"    {line}\n")
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings if f.code.endswith("-clash")] == ["label-clash"]
+    finding = found(built.findings, "label-clash", path, line_of(text, "M1 = "))
+    assert finding.message == "M1's LabelsX and AUXA both print x1 and x2"
+    assert caret_text(finding) == 'TaggedA("AUXA")'
+
+
+NESTED = TYPES + (
+    "\n\n@dataclass(kw_only=True)\n"
+    "class RelabNO(NOBlock):\n"
+    '    block = Contact(no=(Pin("13", label="63"), Pin("14", label="64")))\n'
+    "\n\nwith MAIN:\n"
+)
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        'NOBlock("B2"), RelabNO()',
+        'RelabNO("B2"), NOBlock()',
+        'NOBlock("B2"), RelabNO(), EndBlock()',
+    ],
+)
+def test_a_block_that_borrows_the_tag_of_a_tagged_block_does_not_set_it_apart(
+    tmp_path: Path, blocks: str
+) -> None:
+    # The untagged block sits on B2 and borrows B2's tag, not PB1's. A tagged block is not
+    # compared with the blocks that borrow its own tag (#231). So B2 prints its pins on PB1,
+    # and the untagged block prints its pins under B2.
+    text = NESTED + f'    PB1 = Operator("PB1").mount([{blocks}])\n'
+    _, built = build_all(tmp_path, text)
+    assert [f for f in built.findings if f.code.endswith("-clash")] == []
+    recorded = ferrule.record(tmp_path / "panel.py")
+    blocks_13 = [r for r in recorded.devices if "13" in r.pins]
+    (tagged,) = [r for r in blocks_13 if r.lender is None]
+    (borrows,) = [r for r in blocks_13 if r.lender is not None]
+    assert [tagged.pin_text(pin) for pin in ("13", "14")] == ["PB1:13", "PB1:14"]
+    assert [borrows.pin_text(pin) for pin in ("13", "14")] == ["B2:13", "B2:14"]
+
+
+def test_a_label_clash_with_the_block_that_lends_the_tag_is_one_finding(tmp_path: Path) -> None:
+    # B2's own stack reports the clash. PB1's stack does not report it again.
+    text = NESTED + '    PB1 = Operator("PB1").mount([NOBlock("B2"), NOBlock()])\n'
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.message) for f in built.findings if f.code.endswith("-clash")] == [
+        ("label-clash", "B2 and B2's NOBlock both print 13 and 14"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    ["TaggedA(), TaggedB()", "TaggedB(), TaggedA()"],
+    ids=["TaggedA first", "TaggedB first"],
+)
+def test_two_untagged_blocks_with_one_set_of_pin_names_still_clash(
+    tmp_path: Path, blocks: str
+) -> None:
+    found = clashes(tmp_path, blocks)
+    assert [code for code, _ in found] == ["pin-clash"]
+    assert found[0][1].endswith("both print the ids M1:x1 and M1:x2")
 
 
 def test_an_untagged_overload_is_a_label_clash_and_no_pin_clash(tmp_path: Path) -> None:
