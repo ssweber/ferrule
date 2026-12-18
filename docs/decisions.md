@@ -312,7 +312,7 @@ A tag ends the first line of each entry in T1 to T16:
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
-- A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). [dsl]
+- A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). Sam has not ruled on this shape, or on `Bank("P", KN_T12(10))` for a bank. [dsl]
 
   ```python
   class KN_T12(Terminals):
@@ -325,7 +325,7 @@ A tag ends the first line of each entry in T1 to T16:
 
   - The ratings are `wires`, `levels`, `kind` ("plain", "fuse", "disconnect" or "ground"), `jumpers` and `amps`, each optional. The class statement raises `TypeError` for one that does not parse, and for one on a class that states no part number or keeps its parent's (#210, #232).
   - An item's `wires=` that differs from its part's is the warning `rating-differs`, and the build reads the item's value (#232). [engine]
-  - No check reads `levels`, `kind` or `amps` yet. A fuse or disconnect part is drawn as a plain terminal, with the warning `strip-item` (#232). [engine]
+  - No check reads `levels`, `kind` or `amps` yet. A fuse or disconnect part is drawn as a plain terminal, with the warning `strip-kind` (#232). [engine]
 - A ZIPLink module is a strip, and a ZIPLink cable mounts between it and the PLC card (Sam, #227). [dsl]
 
   ```python

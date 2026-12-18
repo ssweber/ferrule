@@ -1348,7 +1348,7 @@ class Strip(Places):
         if rated.kind not in ("fuse", "disconnect"):
             return
         project.report(
-            "strip-item",
+            "strip-kind",
             site(
                 self.where,
                 f"{name} is a {rated.kind} terminal, and the build treats it as a plain one",

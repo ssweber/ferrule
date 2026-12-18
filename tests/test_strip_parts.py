@@ -199,7 +199,7 @@ def test_a_part_with_no_bars_names_none() -> None:
 def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
     fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
     path, built = build(tmp_path, drawing("ONE(4)", 1, fuse))
-    finding = found(built.findings, "strip-item", path, 12)
+    finding = found(built.findings, "strip-kind", path, 12)
     assert finding.level == "warning"
     assert (
         finding.frames[0].label == "ONE is a fuse terminal, and the build treats it as a plain one"
