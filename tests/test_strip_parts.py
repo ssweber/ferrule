@@ -162,7 +162,10 @@ def test_the_findings_of_a_bank_and_its_inner_item_point_at_each(tmp_path: Path)
     items = 'Bank("A", KN_T12(4, wires=3), wires=4)'
     path, built = build(tmp_path, drawing(items, 1, land="TB.A"))
     differs = found(built.findings, "rating-differs", path, 12)
-    assert (caret_text(differs), differs.frames[0].where.col) == ("wires=4", col_of(items, "wires=4"))
+    assert (caret_text(differs), differs.frames[0].where.col) == (
+        "wires=4",
+        col_of(items, "wires=4"),
+    )
     inner = found(built.findings, "strip-item", path, 12)
     assert (caret_text(inner), inner.frames[0].where.col) == ("wires=3", col_of(items, "wires=3"))
 
@@ -316,12 +319,9 @@ def test_two_terminal_classes_with_one_part_number_warn(tmp_path: Path) -> None:
 def test_a_device_class_and_a_terminal_class_with_one_part_number_warn(tmp_path: Path) -> None:
     # A terminal class can't be a subclass of a relay's class, so the hint asks for two numbers.
     classes = (
-        'class Z(Terminals):\n    part = "CR-9"\n'
-        'class CR9(ControlRelay):\n    part = "CR-9"\n\n'
+        'class Z(Terminals):\n    part = "CR-9"\nclass CR9(ControlRelay):\n    part = "CR-9"\n\n'
     )
-    text = drawing("Z(2)", 1, classes).replace(
-        'R1 = ControlRelay("R1")', 'R1 = CR9("R1")'
-    )
+    text = drawing("Z(2)", 1, classes).replace('R1 = ControlRelay("R1")', 'R1 = CR9("R1")')
     _, built = build(tmp_path, text)
     (found,) = [f for f in built.findings if f.code == "part-twice"]
     assert found.hint == "give each of CR9 and Z its own part number, from the part's sheet"

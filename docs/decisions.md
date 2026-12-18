@@ -400,7 +400,7 @@ A tag ends the first line of each entry in T1 to T16:
 - Standards data comes from files that cite their sources. A part's ratings are on its part class, with a comment that names the sheet and the page (#25, #113, #210). [process]
 - A declaration's keyword replaces the part class's value, and a different value is the warning `rating-differs` (#210). [engine]
 - `part-twice` is a warning in two cases (#210). [engine]
-  - two part classes have one part number;
+  - two part classes have one part number. The classes may be of devices, strips, strip items or cables (#232). When they are of two kinds, the hint asks for a part number for each;
   - a subclass that keeps the part number writes a rating on one of its parts.
 - Every voltage is text, such as `"24vac"` (#115). [dsl]
 - A part's tolerance must hold the supply's swing (#118). [engine]

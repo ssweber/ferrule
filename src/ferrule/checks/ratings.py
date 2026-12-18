@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import fields
-from typing import Literal
 from functools import partial
+from typing import Literal
 
 from ferrule.checks._common import amps_text, joined
 from ferrule.data import with_tolerances

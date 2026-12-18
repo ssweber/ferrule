@@ -1381,7 +1381,9 @@ class Strip(Places):
         if rated is not None and rated.wires is not None and declared != rated.wires:
             name = type(source).__name__
             frames = [
-                site(at, f"wires={declared}, but {name} states {rated.wires}", f"wires={declared!r}")
+                site(
+                    at, f"wires={declared}, but {name} states {rated.wires}", f"wires={declared!r}"
+                )
             ]
             if rated.wires_at is not None:
                 frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
