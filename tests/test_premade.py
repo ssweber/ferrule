@@ -570,6 +570,83 @@ def test_the_spares_that_a_hint_lists_on_a_numbered_card_are_places(tmp_path: Pa
     ]
 
 
+# A strip part whose bank marks its places 4 to 6 as 10 to 12, and a ZIPLink module whose own
+# list marks its places 1 to 20 as 101 to 120.
+PLACES = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.hardware.automationdirect import *
+
+class BankPart(Strip):
+    part = "BP-1"
+    items = (Terminals(3), Bank("P", [10, 11, 12]))
+
+MAIN = Location("Main")
+with MAIN:
+    TB = {strip}
+    TB.unused({spare})
+"""
+BANK_PART = 'BankPart("TB")'
+OWN_LIST = 'ZL_RTB20("TB", [Terminals(range(101, 121))])'
+
+
+def unused_findings(tmp_path: Path, strip: str, spare: str) -> list[tuple[str, str, str]]:
+    """Return the code, message and hint of each finding on the line of `TB.unused(spare)`."""
+    _, built = build_all(tmp_path, PLACES.format(strip=strip, spare=spare))
+    return [(f.code, f.message, f.hint) for f in built.findings if f.where.line == 12]
+
+
+def test_a_number_in_unused_names_the_place_of_a_bank_terminal_on_a_strip_part(
+    tmp_path: Path,
+) -> None:
+    # Place 4 is the bank terminal marked 10, the terminal that TB[4] names. A wire through
+    # TB[4] wires it on both sides, so the mark is wrong.
+    text = PLACES.format(strip=BANK_PART, spare="4") + (
+        'with Sheet("S"):\n'
+        '    with power(Rail("P"), ret=Rail("N")):\n'
+        '        with wire(TB[4]): load(Horn("H1"))\n'
+    )
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.problem) for f in built.findings if f.where.line == 12] == [
+        ("unused-connected", "The rows wire TB[4] on both sides, so its .unused() mark is wrong.")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("strip", "spare", "code", "hint", "follow"),
+    [
+        (BANK_PART, "TB[4]", "pin-what", "write 4", "4"),
+        (BANK_PART, "10", "unknown-part", "write 4", "4"),
+        (BANK_PART, '"10"', "unknown-part", "write 4", "4"),
+        (BANK_PART, '"P"', "pin-what", "mark one terminal of the bank: 4 to 6", "5"),
+        (BANK_PART, "7", "unknown-part", "mark one of its terminals: 1 to 6", "6"),
+        (BANK_PART, "TB[10]", "unknown-part", "write TB[4]", "TB[4]"),
+        (OWN_LIST, "105", "unknown-part", "write 5", "5"),
+        (OWN_LIST, "TB[105]", "unknown-part", "write TB[5]", "TB[5]"),
+    ],
+    ids=["bracket", "mark", "string", "bank", "past-end", "bank-bracket", "own", "own-bracket"],
+)
+def test_every_spare_hint_on_a_strip_part_builds_clean_when_followed(
+    tmp_path: Path, strip: str, spare: str, code: str, hint: str, follow: str
+) -> None:
+    # A number names a place on a strip part, in brackets and in .unused() alike. So each hint
+    # writes the place. Following each hint in turn, from *follow*, ends in a clean build.
+    found = unused_findings(tmp_path, strip, spare)
+    assert (found[0][0], found[0][2]) == (code, hint)
+    for _ in range(2):
+        found = unused_findings(tmp_path, strip, follow)
+        if found:
+            follow = found[0][2].removeprefix("write ")
+    assert found == []
+
+
+def test_a_missing_place_on_a_strip_part_is_named_as_a_place(tmp_path: Path) -> None:
+    # Place 5 is marked 105, so "no terminal marked 105" would be false.
+    assert unused_findings(tmp_path, OWN_LIST, "105") == [
+        ("unknown-part", "TB has no place 105", "write 5")
+    ]
+
+
 NUMBERED = """\
 from ferrule import *
 from ferrule.hardware.automationdirect import *

@@ -489,6 +489,10 @@ class Places:
         """Say whether *number* names a place by where it is, apart from its marking."""
         return False
 
+    def _written(self, key: str) -> str:
+        """Return how a row writes the part *key*, such as `TB[7]` or `TB.BN`."""
+        return part_name(self.tag, key)
+
     def _find(self, key: str) -> Ref | None:
         """Return the place that a row names as *key*, such as "[7]" or "BN", or None."""
         return self._ref(self, key) if key in self._rec.parts else None
@@ -559,7 +563,7 @@ class Places:
         keys = list(dict.fromkeys(found[str(i)] for i in listed if str(i) in found))
         hint = self._use("" if len(listed) == 1 else " for each line, in parentheses")
         if keys and len(keys) == len(listed):
-            hint = f"write {lines_text([part_name(self.tag, key) for key in keys])}"
+            hint = f"write {lines_text([self._written(key) for key in keys])}"
         if isinstance(item, list | range | slice):
             label = f"names several {kind}s in one item"
             raise UnknownName("unknown-part", where(), label, hint)
@@ -1064,7 +1068,27 @@ class Strip(Places):
     def _row_name(self, key: str) -> str:
         """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
         names = [name for name, part in self._dots.items() if part == key]
-        return part_name(self.tag, names[0] if names else key)
+        return part_name(self.tag, names[0]) if names else self._written(key)
+
+    def _written(self, key: str) -> str:
+        """Return how brackets name the part *key*: on a strip part, by its place (#227, #233).
+
+        A strip part with its own list marks its terminal 5 as 105, say. Its
+        part is "[105]", but `TB[105]` names place 105, so this returns `TB[5]`.
+        """
+        place = self._place_of(key)
+        return part_name(self.tag, key if place is None else f"[{place}]")
+
+    def _place_of(self, key: str) -> int | None:
+        """Return the place that a number names as the terminal *key* on a strip part, or None.
+
+        A number names a place on a strip part, in brackets and in `.unused()`
+        alike. Anywhere else, or for a bank as a whole, this returns None.
+        """
+        if not type(self).items:
+            return None
+        places = sorted(self._places.keys() | self._bank_marks.keys())
+        return next((place for place in places if self._key_of(place) == key), None)
 
     def _wrong_name(self, name: str) -> NoReturn:
         if name in self._alike:
@@ -1076,7 +1100,7 @@ class Strip(Places):
                 "unknown-part",
                 where(),
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
-                f"write {' or '.join(part_name(self.tag, key) for key in keys)}",
+                f"write {' or '.join(self._written(key) for key in keys)}",
             )
         if _faces(type(self)) and not self._own_list and not self._labelled:
             # The card's labels come with the mount that joins the strip to the card (#227).
@@ -1159,18 +1183,21 @@ class Strip(Places):
             wrong("pin-what", "can't name a terminal", hint)
             return None
         parts = self._rec.parts
-        key = self._key_of(marking) if self._names_place(marking) else self._keys.get(marking)
+        # On a strip part a number names a place, as in brackets, whether a bank holds it or not.
+        place = self._names_place(marking)
+        key = self._places.get(marking) if place else self._keys.get(marking)
+        mark = self._bank_marks.get(marking) if place else marking
         if key is not None and key in self._rec.separate:
-            return Spare(key, None, part_name(self.tag, key), at, token)
-        if marking in self._marks:
-            key = self._marks[marking]
+            return Spare(key, None, self._written(key), at, token)
+        if mark is not None and mark in self._marks:
+            key = self._marks[mark]
             name, text = self._spots[key]
             bank = next(b for b in self._banks if b.name == name)
-            if bank.marks.count(marking) == 1:
-                return Spare(name, TerminalId(self.tag, text), part_name(self.tag, key), at, token)
+            if bank.marks.count(mark) == 1:
+                return Spare(name, TerminalId(self.tag, text), self._written(key), at, token)
             wrong(
                 "pin-what",
-                f"{bank.marks.count(marking)} terminals of {part_name(self.tag, name)} are marked {text}",
+                f"{bank.marks.count(mark)} terminals of {part_name(self.tag, name)} are marked {text}",
                 "give the terminal that has one side empty a marking of its own",
             )
             return None
@@ -1195,11 +1222,12 @@ class Strip(Places):
             hint = f"mark one of its terminals: {_runs(list(map(self._as_written, listed)))}"
         else:
             hint = self._use()
-        wrong("unknown-part", f"{self.tag} has no terminal marked {token}", hint)
+        missing = f"no place {token}" if place else f"no terminal marked {token}"
+        wrong("unknown-part", f"{self.tag} has {missing}", hint)
         return None
 
     def _as_written(self, marking: int | str) -> int | str:
-        """Return what `.unused()` and brackets read as the terminal marked *marking*.
+        """Return what `.unused()` reads as the terminal marked *marking*.
 
         On a strip part, a number names a place, not a marking. So when a
         card's labels mark terminal 14 as 3, a hint writes 14 for it, and
@@ -1207,11 +1235,8 @@ class Strip(Places):
         """
         if not self._names_place(marking):
             return marking
-        places = {key: place for place, key in self._places.items()}
-        if (place := places.get(self._keys.get(marking, ""))) is not None:
-            return place
-        banked = [place for place, mark in self._bank_marks.items() if mark == marking]
-        return banked[0] if banked else marking
+        place = self._place_of(self._marks.get(marking) or self._keys.get(marking, ""))
+        return marking if place is None else place
 
     def _spare_marks(self) -> list[int | str]:
         """Return the markings that `.unused()` accepts: the separate terminals, then the banks.
@@ -1227,7 +1252,7 @@ class Strip(Places):
         """Return the hint for `TB.unused`, the method, where a terminal goes."""
         key = self._key_of("unused")
         if self._find(key) is not None:
-            return f"write {part_name(self.tag, key)}"
+            return f"write {self._written(key)}"
         return self._use()
 
     def _use(self, each: str = "") -> str:
@@ -1242,12 +1267,13 @@ class Strip(Places):
             for bank in self._banks
             if _bank_name(bank.name) and not hasattr(type(self), bank.name)
         ]
-        if not self._by_place:
+        # Brackets on a strip part name places, whatever the markings.
+        if not self._by_place and not type(self).items:
             runs += [part_name(self.tag, key) for key in numbers]
         elif numbers:
             # Several Terminals() items can leave a gap that a bank fills.
-            last = f" to {name}{numbers[-1]}" if len(numbers) > 1 else ""
-            runs.append(f"{name}{numbers[0]}{last}")
+            last = f" to {self._written(numbers[-1])}" if len(numbers) > 1 else ""
+            runs.append(f"{self._written(numbers[0])}{last}")
         return f"name one terminal or bank{each}: {', '.join(runs)}"
 
     def __repr__(self) -> str:

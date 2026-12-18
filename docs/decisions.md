@@ -328,6 +328,7 @@ A tag ends the first line of each entry in T1 to T16:
   - A pre-made cable that a `.mount()` call joins at one end only, such as a ZIPLink cable on its module with no card, is the error `cable-open` at the mount: "ZL1's ZL_C0_CBL20 has nothing mounted on its card end". The pins of its open end are not `unconnected-pin` too, because a row can't name them. An extension whose far end waits for a cordset is `cordset-missing` alone. (#227) [engine]
 - A strip part class states `part`, `maker`, `catalog` and its terminals in `items`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]
   - A declaration's own list only says how you group the part's terminals. A list that puts a terminal of the face in a bank is `strip-item` (#227).
+  - On a strip part, a number in brackets or in `.unused()` names a place, whatever the terminal's marking, and a bank's terminals too. A hint that writes a terminal by its number writes its place. A number that is no place is `unknown-part`, "TB has no place 10" (#227, #233).
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
   - The build's bars stop at the last used terminal. In the panel, and in the BOM's line for the bank, the bars cover the whole bank.
