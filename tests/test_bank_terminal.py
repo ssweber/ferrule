@@ -91,8 +91,8 @@ GOOD = {
     "screws": SCREWS,
     "cable": CABLE,
     "jumpered run": JUMPERED,
-    "repeated marking": loads('A=Bank([3, 3])', 3).replace("TB.A", "TB[3]"),
-    "named and picked": loads('A=Bank(2)', 3).replace("feed(TB.A)", "feed(TB[1])"),
+    "repeated marking": loads("A=Bank([3, 3])", 3).replace("TB.A", "TB[3]"),
+    "named and picked": loads("A=Bank(2)", 3).replace("feed(TB.A)", "feed(TB[1])"),
     "own name": loads('A=Bank(["A"] * 2)', 1).replace("feed(TB.A)", 'feed(TB["A"])'),
 }
 
@@ -228,9 +228,9 @@ def named(items: str, n: int, item: str) -> str:
 
 
 def test_a_repeated_marking_is_any_terminal_with_it(tmp_path: Path) -> None:
-    _, built = build_any(tmp_path, named('A=Bank([3, 3])', 3, "TB[3]"))
+    _, built = build_any(tmp_path, named("A=Bank([3, 3])", 3, "TB[3]"))
     assert built.findings == []
-    path, built = build_any(tmp_path, named('A=Bank([3, 3])', 4, "TB[3]"))
+    path, built = build_any(tmp_path, named("A=Bank([3, 3])", 4, "TB[3]"))
     (finding,) = built.findings
     assert finding.code == "terminal-full"
     assert (
@@ -245,16 +245,16 @@ def test_a_repeated_marking_is_any_terminal_with_it(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("items", "n", "item", "problem", "wires"),
     [
-        ('A=Bank([3, 4])', 2, "TB[3]", "TB:3 has 3 wires, and it has room for 2 wires.", 3),
+        ("A=Bank([3, 4])", 2, "TB[3]", "TB:3 has 3 wires, and it has room for 2 wires.", 3),
         (
-            'A=Bank([3, 4]), J=Comb(), B=Bank(1)',
+            "A=Bank([3, 4]), J=Comb(), B=Bank(1)",
             1,
             "TB[4]",
             "TB:4 has 2 wires, and it has room for 1 wire. A comb takes the place of a wire.",
             3,
         ),
         (
-            'A=Bank([3, 4], wires=1), J=Comb(), B=Bank(1)',
+            "A=Bank([3, 4], wires=1), J=Comb(), B=Bank(1)",
             1,
             "TB[4]",
             "TB:4 has 2 wires, and it has no room. A comb takes the place of a wire.",
@@ -285,7 +285,7 @@ def test_a_named_wire_takes_its_room_first(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, GOOD["named and picked"])
     assert picks(built) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2, "TB:A R3:A1": 2}
     # A fourth wire finds no room. The named wire keeps its terminal.
-    text = loads('A=Bank(2)', 4).replace("feed(TB.A)", "feed(TB[1])")
+    text = loads("A=Bank(2)", 4).replace("feed(TB.A)", "feed(TB[1])")
     _, built = build_any(tmp_path, text)
     assert [f.code for f in built.findings] == ["strip-too-small"]
     assert ("P", "TB:1") in ends(built)
@@ -294,7 +294,7 @@ def test_a_named_wire_takes_its_room_first(tmp_path: Path) -> None:
 def test_a_named_wire_takes_the_room_of_a_lock_entry(tmp_path: Path) -> None:
     lock = tmp_path / "ferrule.lock"
     lock.write_text('[terminals]\n"TB:A R1:A1" = "1"\n"TB:A R2:A1" = "1"\n', encoding="utf-8")
-    text = loads('A=Bank(2)', 2).replace("feed(TB.A)", "feed(TB[1])")
+    text = loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[1])")
     _, built = build_any(tmp_path, text)
     (error,) = built.errors
     assert (error.code, error.where.file, error.where.line) == ("lock-terminal", str(lock), 3)
@@ -305,13 +305,13 @@ def test_a_named_wire_takes_the_room_of_a_lock_entry(tmp_path: Path) -> None:
 
 
 def test_the_lock_has_no_entry_for_a_named_wire(tmp_path: Path) -> None:
-    text = loads('A=Bank(2)', 2).replace("feed(TB.A)", "feed(TB[2])")
+    text = loads("A=Bank(2)", 2).replace("feed(TB.A)", "feed(TB[2])")
     assert lock_of(tmp_path, text) == {"TB:A R1:A1": 1, "TB:A R2:A1": 1}
     assert "TB:A P" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
 
 
 def test_an_entry_for_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
-    text = loads('A=Bank(2)', 3)
+    text = loads("A=Bank(2)", 3)
     assert lock_of(tmp_path, text) == {
         "TB:A P": 1,
         "TB:A R1:A1": 1,

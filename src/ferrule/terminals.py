@@ -239,7 +239,8 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
             picks.bare[node] = Pick(rec, free.pop(0), key, new=True)
         else:
             short.append(node)
-    if short:
+    # `bare-strip` reports a bare strip with no terminal that the build may pick.
+    if short and strip._pickable:
         tied = any(col.pin(rec, part) in col.tied for part in strip._pickable)
         near = _tied_name(model, strip, [ends[node] for node in short])
         picks.no_free.append((rec, [col.bare[node] for node in short], tied, near))

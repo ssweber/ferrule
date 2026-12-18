@@ -28,7 +28,7 @@ def strip(items: str, rows: str, after: str = "") -> str:
 
 def two(first: str, second: str, size: int = 4) -> str:
     """Return a drawing with two rows on separate terminals."""
-    return strip(f"Terminals({size})", f"{HEAD}    {first}\n    {second}\n    load(R3)")
+    return strip(f"T=Terminals({size})", f"{HEAD}    {first}\n    {second}\n    load(R3)")
 
 
 ONE = "with wire(LS1, TB): load(R1)"
@@ -39,15 +39,15 @@ BANK = panel(
     "with power(P): feed(TB.P)\nwith power(N1): feed(TB.N)\n"
     "with power(TB.P, ret=TB.N):\n    load(R1)\n    load(R2)\n    load(R3)",
 )
-# Two banks on one point. The second list item says how they are joined.
+# Two banks on one point. The second group says how they are joined.
 SPILL = (
     "with power(P): feed(TB.A)\n{join}"
     "with power(TB.A):\n    load(R1)\n    load(R2)\n    with wire(LS1): load(R3)\n"
     "    with wire(LS2): load(R3)"
 )
-COMBED = strip('A=Bank(2), J=Comb(), B=Bank(2)', SPILL.format(join=""))
-WIRED = strip('A=Bank(2), B=Bank(2)', SPILL.format(join="with power(TB.A): feed(TB.B)\n"))
-SEPARATE = strip('A=Bank(2), B=Bank(2)', SPILL.format(join=""))
+COMBED = strip("A=Bank(2), J=Comb(), B=Bank(2)", SPILL.format(join=""))
+WIRED = strip("A=Bank(2), B=Bank(2)", SPILL.format(join="with power(TB.A): feed(TB.B)\n"))
+SEPARATE = strip("A=Bank(2), B=Bank(2)", SPILL.format(join=""))
 # The row goes through three strips, and then through a bank.
 THROUGH = panel(
     f'TA, TB, TC = [Strip(t, T=Terminals(2), P=Bank(2)) for t in ("TA", "TB", "TC")]\n{LS1}\n{R1N}',
@@ -113,7 +113,7 @@ def test_the_build_picks_left_to_right(tmp_path: Path) -> None:
 
 def test_a_pick_is_never_a_bank_or_a_terminal_that_a_row_names(tmp_path: Path) -> None:
     text = strip(
-        'P=Bank(2), T=Terminals(1), N=Bank(1), T2=Terminals(2)',
+        "P=Bank(2), T=Terminals(1), N=Bank(1), T2=Terminals(2)",
         f"{HEAD}    {ONE}\n    with wire(LS2, TB[3]): load(R2)\n    load(R3)",
     )
     _, built = build_text(tmp_path, text, "panel.py")

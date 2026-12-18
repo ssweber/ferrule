@@ -116,11 +116,11 @@ CASES = {
         "Strip('TB3', T=Terminals(4))",
         'declare it inside one: with MAIN: TB3 = Strip("TB3")',
     ),
-    "a bank name that Python cannot use": (
-        "with MAIN:\n    TB2 = Strip('TB2', [Bank('2x', 3)])  # here\n" + ROWS,
+    "a group name that Python cannot use": (
+        "with MAIN:\n    TB2 = Strip('TB2', **{'2x': Bank(3)})  # here\n" + ROWS,
         "strip-item",
-        "Strip('TB2', [Bank('2x', 3)])",
-        'use a short Python name for the bank, such as Bank("P", 6)',
+        "Strip('TB2', **{'2x': Bank(3)})",
+        "give the group a short Python name, such as P=Bank(6) or V24=Terminals(1)",
     ),
 }
 
@@ -323,7 +323,7 @@ def test_a_left_out_statement_hides_what_it_names_from_the_checks(
 
 def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> None:
     body = (
-        "    TB2 = Strip('TB2', [Bank('2x', 3), Terminals(2)])\n"
+        "    TB2 = Strip('TB2', **{'2x': Bank(3)}, T=Terminals(2))\n"
         + ROWS
         + ("    with power(DC_24V): feed(TB2.Q)  # here\n")
     )

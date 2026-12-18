@@ -1528,10 +1528,8 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
     # TC.P nests in TB.P on S2, after TC.P starts a block of its own. Each block of TC.P goes
     # on from TC's line, so the bar TC:3>TC:4 is drawn (decisions #198).
     text = (
-        _TWO_BANKS.replace('P=Bank(8))\n    TC', 'P=Bank(2), N=Bank(2))\n    TC')
-        .replace(
-            'TC = Strip("TC", P=Bank(8))', 'TC = Strip("TC", P=Bank(8), N=Bank(8))'
-        )
+        _TWO_BANKS.replace("P=Bank(8))\n    TC", "P=Bank(2), N=Bank(2))\n    TC")
+        .replace('TC = Strip("TC", P=Bank(8))', 'TC = Strip("TC", P=Bank(8), N=Bank(8))')
         .format(
             relays="\n".join(
                 f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in range(1, 11)

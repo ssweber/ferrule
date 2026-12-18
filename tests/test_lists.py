@@ -99,7 +99,7 @@ def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltPro
 
 
 def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('A=Bank(4)', 5))[1]
+    built = build_any(tmp_path, loads("A=Bank(4)", 5))[1]
     assert built.findings == []
     # The Wire column holds only wire numbers. The first row of a terminal names its bars. The
     # bars cover the whole bank (design §6), so the spare TB:4 is under one too.
@@ -126,7 +126,7 @@ def test_a_bank_with_repeated_markings_names_the_bars_by_marking(tmp_path: Path)
 
 
 def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('A=Bank(2)', 7))[1]
+    built = build_any(tmp_path, loads("A=Bank(2)", 7))[1]
     assert [f.code for f in built.findings] == ["strip-too-small"]
     rows = [row[2:] for row in terminal_list(built)]
     assert rows[-4:] == [
@@ -138,7 +138,7 @@ def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: P
 
 
 def test_a_marking_that_repeats_in_a_bank_lists_every_wire_once(tmp_path: Path) -> None:
-    built = build_any(tmp_path, loads('A=Bank([3] * 4)', 7))[1]
+    built = build_any(tmp_path, loads("A=Bank([3] * 4)", 7))[1]
     assert built.findings == []
     rows = terminal_list(built)
     # The build does not say which of the four terminals marked 3 a wire is on.

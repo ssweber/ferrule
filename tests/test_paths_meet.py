@@ -456,7 +456,7 @@ def test_two_bare_strips_have_the_terminals_that_the_build_picks(tmp_path: Path)
     drawing = plain(
         "with power(P):\n    with wire(TB2, LS1): feed(TB1[4])\n"
         "    with wire(TB2, LS2): feed(TB1[4])",
-        f'TB2 = Strip("TB2", Terminals(4))\n{LS1}\n{LS2}',
+        f'TB2 = Strip("TB2", T=Terminals(4))\n{LS1}\n{LS2}',
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
     (meet,) = built.findings

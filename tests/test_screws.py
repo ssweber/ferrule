@@ -953,7 +953,7 @@ FULL = (
     ("part", "at", "code"),
     [
         ("T=Terminals(4)", "TB[1]", "terminal-full"),
-        ('P=Bank(1)', "TB.P", "strip-too-small"),
+        ("P=Bank(1)", "TB.P", "strip-too-small"),
     ],
 )
 def test_a_chain_of_screws_leaves_room_on_the_terminal(

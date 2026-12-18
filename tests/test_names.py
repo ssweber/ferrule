@@ -60,7 +60,7 @@ def as_list(text: str, named: bool) -> tuple[str, dict[str, str]]:
             kind, size = part[1], int(part[2])
             spots = range(place, place + size)
             place += size
-            if kind.startswith("Bank"):
+            if "Bank" in kind:
                 return part[0]
             listed = [f"T/{n}" if named else int(f"9{n}") for n in spots]
             marks.update(
@@ -68,7 +68,7 @@ def as_list(text: str, named: bool) -> tuple[str, dict[str, str]]:
             )
             return f"{kind}{listed}"
 
-        return re.sub(r'(Bank\("\w+", |Terminals\()(\d+)', item, found[0])
+        return re.sub(r"(\w+=Bank\(|\w+=Terminals\()(\d+)", item, found[0])
 
     text = re.sub(r'Strip\("(\w+)".*', strip, text)
 
@@ -134,7 +134,7 @@ def test_the_drawings_compared_include_each_file() -> None:
 def test_a_list_of_the_places_is_the_count(tmp_path: Path) -> None:
     row = "with power(P):\n    with wire(LS1, TB[9]): load(R1)"
     hints = []
-    for items in ('P=Bank(2), T=Terminals(4)', 'P=Bank(2), T=Terminals([3, 4, 5, 6])'):
+    for items in ("P=Bank(2), T=Terminals(4)", "P=Bank(2), T=Terminals([3, 4, 5, 6])"):
         caught = refused(build_any(tmp_path, one(items, row)))
         hints.append(caught.hint)
     assert hints == ["name one terminal or bank: TB.P, TB[3] to TB[6]"] * 2

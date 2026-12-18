@@ -117,7 +117,9 @@ OR_GOOD = {
     ),
     "two ends": or_row(START_END, SEAL_END, items=THREE_WIRES),
     "room on one": or_row(
-        "And(START, TB[2])", "And(M1.contact, TB[4])", items="T=Terminals(3), T2=Terminals(3, wires=3)"
+        "And(START, TB[2])",
+        "And(M1.contact, TB[4])",
+        items="T=Terminals(3), T2=Terminals(3, wires=3)",
     ),
     "three ends": or_row(START_END, SEAL_END, "And(LS2, TB[3])", items=THREE_WIRES, more=LS2),
     "other row": or_row(
@@ -752,12 +754,11 @@ def test_mistake(tmp_path: Path, name: str) -> None:
 @pytest.mark.parametrize(
     ("items", "hint"),
     [
-        ('A=Bank(2), J=Comb()', "between two Bank()"),
-        ('J=Comb(), A=Bank(2)', "between two Bank()"),
-        ('A=Bank(2), J=Comb(), T=Terminals(2)', "between two Bank()"),
+        ("A=Bank(2), J=Comb()", "between two Bank()"),
+        ("J=Comb(), A=Bank(2)", "between two Bank()"),
+        ("A=Bank(2), J=Comb(), T=Terminals(2)", "between two Bank()"),
         ("T=Terminals(0)", "T=Terminals(10)"),
-        ("4", "T=Terminals(...)"),
-        ('A=Bank(4), A=Bank(2)', "its own name"),
+        ("4", "write each group as a keyword"),
     ],
 )
 def test_mistake_in_the_list(tmp_path: Path, items: str, hint: str) -> None:
@@ -786,8 +787,8 @@ def test_two_strips_with_one_tag_in_two_locations(tmp_path: Path) -> None:
         ("TB.Q", "TB has no TB.Q", "TB.P, TB.N"),
         ("TB['7']", "TB has no TB['7']", "write TB[7]"),
         ('T2 = Strip("T2"); T2[1]', "T2 has no T2[1]", 'Strip("T2", T=Terminals(10))'),
-        ('Strip("T2", tag=Bank(2))', "a bank can't be called 'tag'", "short Python name"),
-        ('Strip("T2", [Bank("24V", 2)])', "a bank can't be called '24V'", "short Python name"),
+        ('Strip("T2", tag=Bank(2))', "a group can't be called 'tag'", "another name"),
+        ('Strip("T2", **{"24V": Bank(2)})', "a group can't be called '24V'", "short Python name"),
     ],
 )
 def test_unknown_name_is_a_finding(tmp_path: Path, line: str, label: str, hint: str) -> None:
@@ -814,7 +815,7 @@ def test_wires_is_a_number(tmp_path: Path, wires: str) -> None:
     _, built = build_any(tmp_path, panel(text, row))
     assert [f.code for f in built.findings] == ["strip-item"]
     # The row names a bare strip, and no terminal of the strip has a valid number.
-    text = text.replace(", T=Terminals(2)", "")
+    text = text.replace(", T2=Terminals(2)", "")
     _, built = build_any(tmp_path, panel(text, row.replace("TB[1], TB[5]", "TB")))
     assert [f.code for f in built.findings] == ["strip-item"]
 
