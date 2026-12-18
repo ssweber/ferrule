@@ -845,7 +845,7 @@ class KN_T12(Terminals):
     # with KN-T12xx. The 2-pole comb-type KN-2JCC12 is left out, because it lands under the
     # conductor clamp, as a Comb() does.
     jumpers = {2: "KN-2J12", 3: "KN-3J12", 4: "KN-4J12", 10: "KN-10J12"}
-    # Page tTBL-3, the "Selection Chart": the pack of 100 in each color. Grey is the model above.
+    # Page tTBL-3, the "Selection Chart": the pack of 100 in each color. Gray is the model above.
     colors = {
         "blue": "KN-T12BLU-100",
         "brown": "KN-T12BRN-100",
@@ -874,7 +874,7 @@ class KN_TL14(Terminals):
             N = Bank(16, level=2)
             S = Terminals(16, level=3)
 
-    The sheet sells it in grey only.
+    The sheet sells it in gray only.
     """
 
     part = "KN-TL14"

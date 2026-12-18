@@ -351,18 +351,27 @@ def test_a_stand_in_in_a_strip_item_gives_one_finding(tmp_path: Path, items: str
 
 
 @pytest.mark.parametrize(
-    ("stated", "listed"),
-    [("P=Bank(KN_T12(4))", "P=Bank(4)"), ("T=Terminals(4)", "P=Bank(KN_T12(4))")],
+    ("stated", "listed", "labels"),
+    [
+        ("P=Bank(KN_T12(4))", "P=Bank(4)", []),
+        ("T=Terminals(4)", "P=Bank(KN_T12(4))", ["TBX is one part that you buy whole"]),
+    ],
 )
-def test_a_bank_of_a_part_counts_its_terminals(tmp_path: Path, stated: str, listed: str) -> None:
-    # A strip part class and its declaration count the terminals in a bank of a part.
+def test_a_bank_of_a_part_counts_its_terminals(
+    tmp_path: Path, stated: str, listed: str, labels: list[str]
+) -> None:
+    # A strip part class and its declaration count the terminals in a bank of a part. The part
+    # itself is a mistake in the call, because the strip is bought whole (#238).
     text = (
         "from ferrule import *\nfrom ferrule.hardware.automationdirect import KN_T12\n"
-        f'class TBX(Strip):\n    part = "TBX-1"\n    {stated}\n'
+        f'class TBX(Strip):\n    part = "TBX-1"\n    maker = "Shop"\n    {stated}\n'
         f'MAIN = Location("Main")\nwith MAIN:\n    TB = TBX("TB", {listed})\n'
     )
     _, built = build(tmp_path, text)
-    assert [f.message for f in built.findings if f.code == "strip-item"] == []
+    found = [f.frames[0].label for f in built.findings if f.code == "strip-item"]
+    assert found == labels
+    (strip,) = built.strips
+    assert len(strip.terminals) == 4
 
 
 def test_two_terminal_classes_with_one_part_number_warn(tmp_path: Path) -> None:
