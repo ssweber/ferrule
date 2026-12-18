@@ -83,7 +83,8 @@ def bom(built: BuiltProject) -> list[Row]:
     for part, uses in bars.items():
         rated, bar = uses[0][1], uses[0][2]
         tags = list(dict.fromkeys(tag for tag, _, _ in uses))
-        what = f"{bar.poles}-pole jumper bar for {rated.part}"
+        # The part class gives only the number of poles, so the line states that and no more.
+        what = f"{bar.poles}-pole"
         facts = (part, "Jumper bar", rated.maker or "", what, str(len(uses)))
         rows.append((tags[0], (*facts, ", ".join(tags))))
     for cable in built.cables:
