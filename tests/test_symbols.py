@@ -26,6 +26,8 @@ from crossed import HYPOTHESIS, covering
 
 import ferrule
 from ferrule import symbols
+from ferrule.drawing import Drawing
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
@@ -683,8 +685,8 @@ def test_a_symbol_that_prints_a_rating_has_a_slot_for_it(symbol_set: SymbolSet) 
     rated = {name for name, entry in symbols.SYMBOLS[symbol_set].items() if entry.rated}
     assert {"fuse", "breaker", "overload"} <= rated
     for name in rated:
-        for upright in (False, True):
-            assert symbols.symbol(name, style=style, upright=upright).slot("description"), name
+        for flow in (LEVEL, UPRIGHT):
+            assert symbols.symbol(name, style=style, flow=flow).slot("description"), name
 
 
 @pytest.mark.parametrize("symbol_set", SETS)
@@ -699,9 +701,9 @@ def test_a_symbol_that_spreads_over_rows_one_line_gap_apart_is_its_own_symbol(
             with pytest.raises(LookupError):
                 symbols.spread(name, ys, style)
             continue
-        for upright in (False, True):
-            found = symbols.spread(name, ys, style, upright)
-            assert found == symbols.symbol(name, lines, style=style, upright=upright), name
+        for flow in (LEVEL, UPRIGHT):
+            found = symbols.spread(name, ys, style, flow)
+            assert found == symbols.symbol(name, lines, style=style, flow=flow), name
 
 
 def test_place_moves_the_shapes_the_pins_and_the_slots() -> None:
@@ -762,21 +764,17 @@ def test_a_box_with_an_earth_stub_has_no_description_slot_on_either_path(
 ) -> None:
     # A symbol of a type's own can be a box with an earth pin, such as a drive with PE. A box
     # prints no description, so neither the box nor its stub has a slot for one.
-    def draw(lines: int, nc: bool, style: Style) -> Symbol:
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
         box = symbols.entry("box").draw(lines, nc, style)
-        motor = symbols.symbol("motor", lines, style=style)
-        pin = motor.pin("earth", 0)
-        assert motor.earth is not None and pin is not None
-        refs = replace(motor.earth.refs, after=None)
-        stub = replace(motor.earth, description=None, refs=refs)
-        return replace(box, pins=(*box.pins, pin), earth=stub)
+        motor = symbols.entry("motor").draw(lines, nc, style)
+        return replace(box, pins=(*box.pins, motor.pins[-1]), leads=motor.leads)
 
     earthed = {**symbols.ANSI, "drive": Entry(draw, per_line=False)}
     sets = MappingProxyType({**symbols.SYMBOLS, "earthed": MappingProxyType(earthed)})
     monkeypatch.setattr(symbols, "SYMBOLS", sets)
     style = replace(STYLE, symbol_set=cast(SymbolSet, "earthed"))
     level = symbols.symbol("drive", style=style)
-    upright = symbols.symbol("drive", style=style, upright=True)
+    upright = symbols.symbol("drive", style=style, flow=UPRIGHT)
     assert contract(level) == contract(upright)
     for sym in (level, upright):
         assert sym.earth is not None and sym.earth.description is None
@@ -874,7 +872,7 @@ def test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths(
     else:
         style = styled(cast(SymbolSet, symbol_set))
     level = symbols.symbol(name, lines, nc, style)
-    upright = symbols.symbol(name, lines, nc, style, upright=True)
+    upright = symbols.symbol(name, lines, nc, style, flow=UPRIGHT)
     assert contract(level) == contract(upright)
     for sym in (level, upright):
         assert {slot.name for slot in sym.slots} == REQUIRED[sym.names]
@@ -939,7 +937,7 @@ def test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     level = symbols.symbol(name, lines, nc, styled(symbol_set))
-    upright = symbols.symbol(name, lines, nc, styled(symbol_set), upright=True)
+    upright = symbols.symbol(name, lines, nc, styled(symbol_set), flow=UPRIGHT)
     assert upright.width == level.width
     box = level.box
     assert same(upright.box, replace(box, x=box.y, y=box.x, w=box.h, h=box.w))
@@ -958,7 +956,7 @@ def test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped(
 
 
 def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
-    level, upright = symbols.symbol("motor"), symbols.symbol("motor", upright=True)
+    level, upright = symbols.symbol("motor"), symbols.symbol("motor", flow=UPRIGHT)
     (a,) = [s for s in level.shapes if isinstance(s, Text)]
     (b,) = [s for s in upright.shapes if isinstance(s, Text)]
     third = STYLE.types["mark"].size / 3
@@ -970,7 +968,7 @@ def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
 def test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
-    sym = symbols.symbol(name, lines, nc, styled(symbol_set), upright=True)
+    sym = symbols.symbol(name, lines, nc, styled(symbol_set), flow=UPRIGHT)
     stack = {s.name: s for s in sym.slots if s.name in ("tag", "description", "refs")}
     # Each slot of the stack follows the slot above it that the symbol has.
     order = [s.name for s in sym.slots if s.name in stack]
@@ -998,7 +996,7 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
     style = styled(symbol_set, upright_pins=side)
-    sym = symbols.symbol(name, lines, nc, style, True, style.texts)
+    sym = symbols.symbol(name, lines, nc, style, UPRIGHT, style.texts)
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
     ends = [p for p in sym.pins if p.side in ("top", "bottom") and sym.names not in UNNAMED]
@@ -1023,7 +1021,7 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
 
 def test_the_default_style_prints_upright_pin_names_on_the_left() -> None:
     assert STYLE.texts.upright_pins == "left"
-    slots = symbols.symbol("contact", upright=True).slots
+    slots = symbols.symbol("contact", flow=UPRIGHT).slots
     assert {s.anchor for s in slots if s.name == "pin"} == {"end"}
 
 
@@ -1034,19 +1032,20 @@ def test_the_default_style_prints_upright_pin_names_on_the_left() -> None:
 def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
-    """The stack names the pin slots only when the pin names stand on its side.
+    """The stack names the pin slots only when the pin names stand between the stack and the symbol.
 
-    `cleared()` then moves the stack left of them. A terminal prints no pin
-    name, so its stack names no slot on either side.
+    `cleared()` then moves the stack left of them. The names of a box stand
+    inside it, and a terminal prints none, so the stack of either names no
+    slot on either side.
     """
     style = styled(symbol_set, upright_pins=side)
-    sym = symbols.symbol(name, lines, nc, style, True, style.texts)
+    sym = symbols.symbol(name, lines, nc, style, UPRIGHT, style.texts)
     stack = [s for s in sym.slots if s.name in ("tag", "description", "refs")]
-    named = sym.names != "marking"
+    named = sym.names in ("outside", "cable")
     assert {s.clear for s in sym.slots if s not in stack} == {None}
     assert {s.clear for s in stack} == {"pin" if side == "left" and named else None}
     wide = [text_box(s.x, s.y, "2T1/L1", s.font, s.anchor) for s in sym.slots if s.name == "pin"]
-    assert bool(wide) == named
+    assert bool(wide) == (sym.names != "marking")
     moved = sym.cleared({"pin": wide})
     if side == "right" or not named:
         assert moved == sym
@@ -1079,7 +1078,7 @@ def test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names(
     lines: int, symbol_set: SymbolSet, side: str
 ) -> None:
     style = styled(symbol_set, upright_pins=side)
-    sym = symbols.symbol("terminal", lines, style=style, upright=True, texts=style.texts)
+    sym = symbols.symbol("terminal", lines, style=style, flow=UPRIGHT, texts=style.texts)
     (strip,) = [s for s in sym.slots if s.name == "strip"]
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     # The strip prints with the screw, such as "TB4-1".
@@ -1104,7 +1103,7 @@ def test_upright_a_split_terminal_has_its_strip_left_and_its_screw_right(
     lines: int, symbol_set: SymbolSet, side: str
 ) -> None:
     style = styled(symbol_set, terminals="split", upright_pins=side)
-    sym = symbols.symbol("terminal", lines, style=style, upright=True, texts=style.texts)
+    sym = symbols.symbol("terminal", lines, style=style, flow=UPRIGHT, texts=style.texts)
     (strip,) = [s for s in sym.slots if s.name == "strip"]
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     assert (strip.anchor, strip.into, screw.anchor, screw.into) == ("end", None, "start", None)
@@ -1118,7 +1117,7 @@ def test_upright_a_split_terminal_has_its_strip_left_and_its_screw_right(
 def test_upright_the_name_of_a_return_stands_right_of_the_end_of_its_stub(
     symbol_set: SymbolSet, nc: bool
 ) -> None:
-    sym = symbols.symbol("prox", nc=nc, style=styled(symbol_set), upright=True)
+    sym = symbols.symbol("prox", nc=nc, style=styled(symbol_set), flow=UPRIGHT)
     pin = sym.pin("return", 0)
     assert pin is not None and pin.side == "right" and sym.ret is not None
     name = sym.ret.name
@@ -1135,7 +1134,7 @@ def test_the_references_follow_the_lines_of_the_slots_above_them(symbol_set: Sym
     assert refs is not None
     assert coil.baseline(refs, {"description": 2}) == refs.y + 2 * step
     # Upright, the references follow the tag and the description.
-    upright = symbols.symbol("coil", style=style, upright=True)
+    upright = symbols.symbol("coil", style=style, flow=UPRIGHT)
     refs = upright.slot("refs")
     assert refs is not None
     tag = STYLE.types["tag"].size + STYLE.text_gap
@@ -1225,19 +1224,19 @@ TEXTS: tuple[dict[str, str], ...] = (
 
 
 @pytest.mark.parametrize(
-    ("symbol_set", "name", "lines", "nc", "upright", "texts"),
+    ("symbol_set", "name", "lines", "nc", "flow", "texts"),
     params(
         ANY,
         NONE,
-        {"False": False, "True": True},
+        {"level": LEVEL, "upright": UPRIGHT},
         {" ".join(texts.values()) or "default": texts for texts in TEXTS},
     ),
 )
 def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
-    symbol_set: SymbolSet, name: str, lines: int, nc: bool, upright: bool, texts: dict[str, str]
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool, flow: Flow, texts: dict[str, str]
 ) -> None:
     style = styled(symbol_set, **texts)
-    sym = symbols.symbol(name, lines, nc, style, upright, style.texts)
+    sym = symbols.symbol(name, lines, nc, style, flow, style.texts)
     for stub in (None, sym.earth, sym.ret):
         if stub is None and sym.slots_for(stub) != sym.slots:
             continue
@@ -1265,12 +1264,12 @@ def test_the_earth_mark_has_its_size_in_grid_units() -> None:
 
 
 @pytest.mark.parametrize("symbol_set", SETS)
-@pytest.mark.parametrize("upright", [False, True])
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 def test_a_stub_has_a_slot_for_the_names_of_its_pins_and_an_earth_stub_one_beside_its_mark(
-    upright: bool, symbol_set: SymbolSet
+    flow: Flow, symbol_set: SymbolSet
 ) -> None:
     style = styled(symbol_set)
-    motor = symbols.symbol("motor", 3, style=style, upright=upright)
+    motor = symbols.symbol("motor", 3, style=style, flow=flow)
     assert motor.earth is not None and motor.earth.pin is not None and motor.earth.mark is not None
     pin = motor.pin("earth", 0)
     assert pin is not None
@@ -1289,7 +1288,7 @@ def test_a_stub_has_a_slot_for_the_names_of_its_pins_and_an_earth_stub_one_besid
             and mark.y < box.y + box.h
         )
     for nc in (False, True):
-        prox = symbols.symbol("prox", 1, nc, style, upright=upright)
+        prox = symbols.symbol("prox", 1, nc, style, flow=flow)
         assert prox.ret is not None and prox.ret.pin is not None and prox.ret.mark is None
         assert prox.ret.pin.pin == "return"
 
@@ -1405,11 +1404,11 @@ def test_a_symbol_returns_its_stub_and_the_slots_of_a_sheet_that_draws_it() -> N
     assert prox.slots_at("return") == (*prox.slots_for(prox.ret), prox.ret.pin)
 
 
-@pytest.mark.parametrize("upright", [False, True])
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_pin(
-    upright: bool,
+    flow: Flow,
 ) -> None:
-    motor = symbols.symbol("motor", 3, upright=upright)
+    motor = symbols.symbol("motor", 3, flow=flow)
     pin = motor.pin("earth", 0)
     assert pin is not None
     dx, dy = (0, 1) if pin.side == "bottom" else (1, 0)
@@ -1417,7 +1416,7 @@ def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_
     line, *mark = symbols.stub_mark(pin, STYLE)
     assert line == Line(pin.x, pin.y, *end, "line")
     assert mark == symbols.earth_mark(*end, STYLE, dx, dy)
-    prox = symbols.symbol("prox", 1, upright=upright)
+    prox = symbols.symbol("prox", 1, flow=flow)
     back = prox.pin("return", 0)
     assert back is not None
     (only,) = symbols.stub_mark(back, STYLE)

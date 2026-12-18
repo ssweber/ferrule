@@ -70,8 +70,9 @@ RECORDER = {
 # the style. The drawing imports neither, and it reads the placement. The owners module reads only
 # the cells, whose links name the wires of each line.
 # The flow module says which way the lines of a page run. It reads only the box and the sides of
-# the scene. The labels module says where a label stands beside its line in each flow. It measures
-# a turned text with the fonts. Both stand outside the package, so that the symbols can read them.
+# the scene. The drawing module says what draws a symbol, and turns it to the flow. The labels
+# module says where each text stands by its line or its symbol in each flow. It measures a turned
+# text with the fonts. All three stand outside the package, so that the symbols can read them.
 # `GRID` lists every ferrule module that each module of the package imports. It shows that none of
 # the first eight imports the layers, the placement, the drawing or the sheet module. The cut
 # imports findings for the finding of a row that is taller or wider than a page. It asks its
@@ -88,11 +89,12 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "data": {"quantities"},
     "scene": set(),
     "flow": {"scene"},
-    "labels": {"flow", "fonts", "scene", "style"},
+    "drawing": {"flow", "fonts", "scene", "style"},
+    "labels": {"drawing", "flow", "fonts", "scene", "style"},
     "style": {"scene"},
     "svg": {"scene", "style"},
     "fonts": {"data", "scene", "style"},
-    "symbols": {"fonts", "scene", "style"},
+    "symbols": {"drawing", "flow", "fonts", "labels", "scene", "style"},
     "principles": {"fonts", "scene", "style", "symbols"},
     "boxes": {"built"},
     "board": set(),
@@ -387,24 +389,28 @@ def test_a_module_of_the_grid_gets_each_symbol_from_the_grid_helper(path: Path) 
     assert not (called | taken) & DRAWN, f"{module_name(path)} calls ferrule.symbols directly"
 
 
-# The modules that may ask which way the lines of a page run (#240). The rules for the texts
-# of a symbol are still in `ferrule.symbols`.
-FLOW_HOMES = {"flow", "labels", "symbols"}
+# The modules that may ask which way the lines of a page run (#240, #241).
+FLOW_HOMES = {"flow", "labels"}
 
-# The functions of other modules that ask, by module. `_upright()` turns the flow into the flag
-# that `ferrule.symbols` takes. The branch that moves the rules of the symbols to
-# `ferrule.labels` removes the flag, and this list is then empty.
-FLOW_QUESTIONS = {"grid.symbol": {"_upright"}}
+
+PAGE_SIDES = {"left", "right", "top", "bottom"}
+
+
+def is_side(node: ast.AST) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr == "side"
 
 
 def asks_the_flow(tree: ast.Module) -> set[str]:
     """Return the name of each function of *tree* that asks which way the lines of a page run.
 
-    A function asks in one of two ways. It uses `LEVEL` or `UPRIGHT` for
+    A function asks in one of three ways. It uses `LEVEL` or `UPRIGHT` for
     anything but the default of a parameter or of a field. Or it compares
     or branches on a flow, or on its `angle`, `side_by_side` or `stacked`,
-    and a local name for one of those counts too. Code outside a function
-    is "<module>".
+    and a local name for one of those counts too. Or it compares the `side`
+    of something, such as a pin, with a side of the page. A pin on the
+    bottom of a symbol says only that the symbol is level, so that is a
+    question about the flow with another name. Code outside a function is
+    "<module>".
     """
     defaults: set[ast.AST | None] = set()
     for node in ast.walk(tree):
@@ -419,6 +425,9 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
         if isinstance(node, ast.Attribute):
             return node.attr == "flow"
         return isinstance(node, ast.Name) and node.id in names
+
+    def names_a_side(node: ast.AST) -> bool:
+        return any(isinstance(n, ast.Constant) and n.value in PAGE_SIDES for n in ast.walk(node))
 
     def asks(scope: ast.AST) -> bool:
         names = {"flow"}
@@ -435,6 +444,8 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
                         return True
                 case ast.Compare():
                     asked = [node.left, *node.comparators]
+                    if any(map(is_side, asked)) and any(map(names_a_side, asked)):
+                        return True
                 case ast.If() | ast.IfExp() | ast.While():
                     asked = [node.test]
                 case ast.BoolOp():
@@ -443,6 +454,8 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
                     asked = [node.operand]
                 case ast.Match():
                     asked = [node.subject]
+                    if is_side(node.subject) and any(names_a_side(c.pattern) for c in node.cases):
+                        return True
                 case _:
                     pass
             if any(is_flow(each, names) for each in asked):
@@ -467,7 +480,7 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
     if name in FLOW_HOMES:
         return
     found = asks_the_flow(ast.parse(path.read_text(encoding="utf-8")))
-    assert found == FLOW_QUESTIONS.get(name, set()), (
+    assert found == set(), (
         f"{name} asks which way the lines run. Count along the lines and across them, and let "
         f"the flow return x and y. A rule about text goes in ferrule.labels"
     )
@@ -486,6 +499,9 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
         "return flow.side_by_side == 'tracks'",
         "beside = self.flow.side_by_side\n    return 1 if beside == 'columns' else 2",
         "match flow.stacked:\n        case 'columns':\n            return 1",
+        "return pin.side == 'bottom'",
+        "return pin.side not in ('top', 'bottom')",
+        "match pin.side:\n        case 'top' | 'bottom':\n            return 1",
     ],
 )
 def test_a_question_about_the_flow_is_found(body: str) -> None:
@@ -500,6 +516,9 @@ def test_a_question_about_the_flow_is_found(body: str) -> None:
         "return flow.angle + 180",
         "return found.bands(flow.side_by_side)",
         "return kind == 'columns'",
+        "return WAY[pin.side]",
+        "return line.side == 'E'",
+        "return a.side == b.side",
     ],
 )
 def test_a_use_of_the_flow_is_no_question(body: str) -> None:

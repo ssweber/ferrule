@@ -19,7 +19,6 @@ import random
 from collections.abc import Iterable
 from dataclasses import replace
 from itertools import combinations, pairwise
-from types import MappingProxyType
 from typing import Any, cast, get_args
 
 import pytest
@@ -41,7 +40,7 @@ from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text
-from ferrule.style import PRESETS, STYLE, Style, SymbolSet, Texts
+from ferrule.style import PRESETS, STYLE, Style, Texts
 from ferrule.svg import svg
 
 FLOWS = {"level": LEVEL, "upright": UPRIGHT}
@@ -932,27 +931,21 @@ def test_the_name_at_an_arrow_keeps_its_wire_number(tumbler) -> None:
     assert {"15", "16"} <= {e.text for e in found.entries if e.layer == "numbers"}
 
 
-def _without(slot_name: str, monkeypatch: pytest.MonkeyPatch) -> Style:
-    """List a set of the ANSI symbols with no slots named *slot_name*, and return a style that draws with it."""
+def _without(slot_name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make `symbols.symbol()` return each symbol with no slots named *slot_name*."""
+    drawn = symbols.symbol
 
-    def bare(entry: symbols.Entry) -> symbols.Entry:
-        def draw(lines: int, nc: bool, style: Style) -> symbols.Symbol:
-            sym = entry.draw(lines, nc, style)
-            return replace(sym, slots=tuple(s for s in sym.slots if s.name != slot_name))
+    def bare(*args: Any, **kw: Any) -> symbols.Symbol:
+        sym = drawn(*args, **kw)
+        return replace(sym, slots=tuple(s for s in sym.slots if s.name != slot_name))
 
-        return replace(entry, draw=draw, spread=None)
-
-    # `symbols.symbol()` caches by the style, so each set takes a name of its own.
-    named = f"no-{slot_name}"
-    drawn = MappingProxyType({name: bare(each) for name, each in symbols.ANSI.items()})
-    monkeypatch.setattr(symbols, "SYMBOLS", MappingProxyType({**symbols.SYMBOLS, named: drawn}))
-    return replace(STYLE, symbol_set=cast(SymbolSet, named))
+    monkeypatch.setattr(symbols, "symbol", bare)
 
 
 def test_a_symbol_with_no_slot_for_a_tag_prints_none(tumbler, monkeypatch) -> None:
     # A symbol may leave out its tag by design. Its pages still place.
-    style = _without("tag", monkeypatch)
-    for page in pages(tumbler, LEVEL, style):
+    _without("tag", monkeypatch)
+    for page in pages(tumbler, LEVEL, STYLE):
         tags = [e for e in page.entries if isinstance(e.at, AtSlot) and e.at.name == "tag"]
         assert tags == []
         assert [e for e in page.entries if e.layer == "pins"]
@@ -962,9 +955,9 @@ def test_a_symbol_with_no_slot_for_a_pin_name_that_its_glyph_prints_raises(
     tumbler, monkeypatch
 ) -> None:
     # A missing pin slot is a mismatch between the symbol and its glyph, not a choice.
-    style = _without("pin", monkeypatch)
+    _without("pin", monkeypatch)
     with pytest.raises(LookupError, match="has no such slot"):
-        pages(tumbler, LEVEL, style)
+        pages(tumbler, LEVEL, STYLE)
 
 
 def test_each_kind_of_name_states_its_mark_and_where_its_references_stand() -> None:

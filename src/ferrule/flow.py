@@ -21,7 +21,9 @@ give the place of a label, and `ferrule.labels` has the rules for that.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Literal
 
 from ferrule.scene import Box, Side
@@ -29,15 +31,14 @@ from ferrule.scene import Box, Side
 BandKind = Literal["columns", "tracks"]
 """The two kinds of bands that a grid cuts a page into: columns along the lines, and tracks across them."""
 
-# A step out of each side of a cell, along the lines and across them.
-_CELL: dict[str, tuple[float, float]] = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
-# The side of the page that each step in x and y goes to.
-_PAGE: dict[tuple[float, float], Side] = {
-    (0, -1): "top",
-    (1, 0): "right",
-    (0, 1): "bottom",
-    (-1, 0): "left",
-}
+WAY: Mapping[Side, tuple[int, int]] = MappingProxyType(
+    {"top": (0, -1), "right": (1, 0), "bottom": (0, 1), "left": (-1, 0)}
+)
+"""The step in x and y out of each side of a box on the page."""
+
+_SIDES: dict[tuple[float, float], Side] = {step: side for side, step in WAY.items()}
+# The side of a level page that each side of a cell faces.
+_CELL: dict[str, Side] = {"N": "top", "E": "right", "S": "bottom", "W": "left"}
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,23 @@ class Flow:
 
     def face(self, side: str) -> Side:
         """Return the side of the page that side *side* of a cell faces. *side* is "N", "E", "S" or "W"."""
-        return _PAGE[self.xy(*_CELL[side])]
+        return self.side(_CELL[side])
+
+    def side(self, level: Side) -> Side:
+        """Return the side of the page that side *level* of a level drawing turns to."""
+        return _SIDES[self.xy(*WAY[level])]
+
+    def sweep(self, start: float, end: float) -> tuple[float, float]:
+        """Return the angles on the page of an arc that runs from *start* to *end* on a level drawing.
+
+        An angle counts clockwise from the +x direction. Swapping x and y
+        mirrors an arc, so angle a becomes 90 - a and the ends change
+        places.
+        """
+        if self.angle == 0:
+            return start, end
+        first = (90 - end) % 360
+        return first, first + end - start
 
     def xy(self, along: float, across: float) -> tuple[float, float]:
         """Return the x and the y of a place *along* the lines and *across* them."""

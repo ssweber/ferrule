@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
-from ferrule import fonts
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
 from ferrule.grid.cells import SIDES
-from ferrule.labels import LABELS
-from ferrule.scene import Box, Text
-from ferrule.style import STYLE
+from ferrule.scene import Box
 
 FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 
@@ -49,31 +48,23 @@ def test_the_bands_that_stand_side_by_side_follow_each_other_in_x(flow: Flow) ->
     assert follows[flow.stacked] == (0, 1)
 
 
-def test_each_flow_has_rules_for_its_labels() -> None:
-    assert set(LABELS) == {LEVEL, UPRIGHT}
+@FLOWS
+def test_each_side_of_a_level_drawing_turns_to_the_side_that_its_step_points_to(flow: Flow) -> None:
+    for side, step in WAY.items():
+        assert WAY[flow.side(side)] == flow.xy(*step)
 
 
-def test_a_wire_number_stands_over_a_level_line_and_right_of_an_upright_one() -> None:
-    over = LABELS[LEVEL].number(30, 4, "12", STYLE)
-    assert (over.x, over.anchor, over.angle) == (30, "middle", 0)
-    assert over.y < 4
-    beside = LABELS[UPRIGHT].number(30, 4, "12", STYLE)
-    assert (beside.y, beside.anchor, beside.angle) == (30, "middle", -90)
-    assert beside.x > 4
+@FLOWS
+@pytest.mark.parametrize(("start", "end"), [(180, 360), (0, 180), (270, 450), (235, 305)])
+def test_the_ends_of_an_arc_turn_with_the_places_that_it_runs_between(
+    flow: Flow, start: float, end: float
+) -> None:
+    def at(angle: float) -> tuple[float, float]:
+        return math.cos(math.radians(angle)), math.sin(math.radians(angle))
 
-
-def test_only_an_upright_page_needs_room_for_the_labels_before_a_symbol() -> None:
-    assert LABELS[LEVEL].room(STYLE) == 0
-    assert LABELS[UPRIGHT].room(STYLE) == STYLE.label_room
-
-
-def test_a_text_past_the_end_of_a_line_stands_clear_of_the_line() -> None:
-    """The text is level with a level line, and under the end of an upright one."""
-    for flow in (LEVEL, UPRIGHT):
-        x, y = LABELS[flow].end(30, 40, STYLE)
-        box = fonts.box(Text(x, y, "2.4", "note"), STYLE)
-        assert box.x > 30
-        if flow == LEVEL:
-            assert box.y < 40 < box.y + box.h
-        else:
-            assert box.y >= 40
+    first, last = flow.sweep(start, end)
+    assert last - first == end - start
+    ends = {tuple(round(v, 9) + 0.0 for v in at(a)) for a in (first, last)}
+    assert ends == {tuple(round(v, 9) + 0.0 for v in flow.xy(*at(a))) for a in (start, end)}
+    middle = flow.xy(*at((start + end) / 2))
+    assert at((first + last) / 2) == pytest.approx(middle)
