@@ -212,6 +212,8 @@ def test_build_writes_the_bom_and_check_reports_nothing_about_parts(
 ) -> None:
     path = tmp_path / "relays.py"
     path.write_text(RELAYS, encoding="utf-8")
+    # A preset keeps the `style-default` info out of the output (decisions #173).
+    (tmp_path / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
     assert main(["check", "--concise", str(path)]) == 0
     assert capsys.readouterr().out.splitlines() == ["0 errors, 0 warnings."]
     assert main(["build", str(path)]) == 0

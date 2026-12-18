@@ -284,6 +284,7 @@ def built_project(model: Model) -> BuiltProject:
         project=project.name,
         file=project.file,
         numbering=project.numbering,
+        title_block=project.title_block.stated(),
         points=points,
         wires=wires,
         bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],

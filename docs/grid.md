@@ -201,6 +201,7 @@ With the look of decisions #184, a solid wire ends square. A free end of a wire,
 | `border-without-lines` | warning | The references name lines, and the border prints no line numbers. |
 | `border-lines-twice` | warning | The line numbers print in the border and beside the rail. |
 | `border-line-every` | warning | `Border.line_every` is below 1. The border reads it as 1. |
+| `title-crowded` | warning | A text of the title band, such as the sheet's title, is wider than its cell. The title-block fields of `Project(...)` take their room from the title's cell. The warning points at the page's sheet (decisions #234). |
 
 ## Order
 

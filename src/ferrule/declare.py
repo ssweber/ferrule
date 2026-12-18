@@ -36,12 +36,23 @@ from ferrule.project import (
     Element,
     Numbering,
     RecordedProject,
+    TitleBlock,
     lines_text,
     misused_point,
     part_name,
     py_name,
 )
 from ferrule.quantities import Voltage, accepted, shown, supply_voltage
+
+# The example in the hint of a `text-value` finding on each title-block keyword of `Project`.
+_TITLE_EXAMPLES = {
+    "customer": "Acme Foods",
+    "job": "1042",
+    "drawing": "E-100",
+    "drawn_by": "J. Smith",
+    "date": "2026-12-17",
+    "checked_by": "R. Jones",
+}
 
 
 class Project:
@@ -52,10 +63,30 @@ class Project:
     file's stem and numbering is sequential. `numbering` says how the build
     numbers a point that has no number: `"sequential"` counts up from the
     highest number in use, and `"sheet-line"` is not built yet.
+
+    The other keywords are the title-block data (decisions #73, #234):
+    the customer, the job number, the drawing number, who drew the
+    drawing, its date, and who checked or approved it. Each is text, and
+    the title band of every page prints it as written. A keyword that you
+    leave out prints nothing. A value that is not text is a `text-value`
+    finding, and the title band leaves that keyword out.
     """
 
-    def __init__(self, name: str, /, *, numbering: Numbering = "sequential") -> None:
+    def __init__(
+        self,
+        name: str,
+        /,
+        *,
+        numbering: Numbering = "sequential",
+        customer: str | None = None,
+        job: str | None = None,
+        drawing: str | None = None,
+        drawn_by: str | None = None,
+        date: str | None = None,
+        checked_by: str | None = None,
+    ) -> None:
         self.numbering = numbering
+        self.title_block = TitleBlock()
         self.where = where()
         project = current()
         self.name = project.stated_name(name, self.where, example='Project("Tumbler")')
@@ -79,9 +110,25 @@ class Project:
                 site(self.where, "not a numbering format", "numbering="),
                 hint=f"write one of {shown}",
             )
+        given = {
+            "customer": customer,
+            "job": job,
+            "drawing": drawing,
+            "drawn_by": drawn_by,
+            "date": date,
+            "checked_by": checked_by,
+        }
+        stated = {
+            key: project.text(
+                value, self.where, example=f'{key}="{_TITLE_EXAMPLES[key]}"', token=f"{key}="
+            )
+            for key, value in given.items()
+        }
+        self.title_block = project.title_block = TitleBlock(**stated)
 
     def __repr__(self) -> str:
-        return f"Project({self.name!r}, numbering={self.numbering!r})"
+        stated = "".join(f", {key}={text!r}" for key, text in self.title_block.stated().items())
+        return f"Project({self.name!r}, numbering={self.numbering!r}{stated})"
 
 
 class Location:

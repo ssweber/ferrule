@@ -55,6 +55,8 @@ A tag ends the first line of each entry in T1 to T16:
 - Sheet 1 is the cover. A sheet's `number=` anchors the sheets after it, and a sheet without one takes the number after the sheet before it (#131, #133). [engine]
 - `show=` places a block device. A block device that no `show=` lists goes on the first sheet that uses it (#130, #134). [dsl]
 - The numbering format is set in `Project(...)` (#67, #73). [dsl]
+- The title-block data is set in `Project(...)` as text: `customer`, `job`, `drawing`, `drawn_by`, `date` and `checked_by` (#73, #234). The title band prints a cell for each keyword that the project states, between the sheet's title and the sheet number. A text wider than its cell is a `title-crowded` warning. [dsl]
+- The style preset is set by `style = "us"` in a ferrule.toml, or under `[tool.ferrule]` in a pyproject.toml. ferrule takes the nearest folder at or above the drawing file that has either. With no preset, the pages draw in `us`, and the info `style-default` says so (#173, #234). [engine]
 - The lock holds no setting (#73). [engine]
 - Every device and strip is declared inside a Location block, and a cable outside one (#40). [dsl]
 - A rail declared inside a Location block has that location. A rail outside every block has none, and that is not a finding (#205). [dsl]
@@ -427,7 +429,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 
 - Drawing styles are settings applied at emission (#159). [style]
 - Styles follow existing conventions and never invent new ones (#171). [process]
-- A build with no style preset draws `us` (#180). [engine]
+- A project with no style preset draws `us`, and the info `style-default` says so (#173, #180, #234). [engine]
 - Text is Helvetica. The PDF uses PDF's standard Helvetica and embeds no font. The SVG names Helvetica, then its copies, then fonts with Arial's widths (#212). [engine]
 - Each preset has its own grid unit, 0.1 inch for ANSI, and density changes only the gaps (#171, #176). The unit and the gap counts are one record, and a block figure's sizes are counts of that same record (#176, #178). [engine]
 - Where two lines of a row cross, the level line hops over the upright one, in a cell of its own. So a rail never hops (#185). On a figure, a jumper hops over each stub that it crosses (#176). [engine]
@@ -467,13 +469,11 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 ## Not built
 
 - Calculations return facts and Options, and an agent picks (#24).
-- The title-block data is set in `Project(...)` (#73).
-- The style preset is set in pyproject.toml or ferrule.toml. `ferrule init` asks a few questions, previews each style in the terminal and writes the preset. A build with no preset says that it drew `us` (#173).
+- `ferrule init` asks a few questions, previews each style in the terminal and writes the preset (#173). Its questions and its preview are not decided (#234).
 - A terminal takes its wire count from its strip part's rating. Going over is a warning, not `terminal-full` (#168).
 - A strip part is a part class that states its wire spots, levels, jumpers and amps (#87, #209).
 - The BOM sizes each bank's jumper bars from the whole bank and names their part (#87, #198).
 - The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
 - The page draws a pre-made cable: a capsule on a cordset's leads, a ZIPLink cable from its module's terminal to the card, and a pigtail. Sam ruled that the page may draw what the build knows: a line that a tie of mounting backs, and an oval on each wire that runs through a cordset. This work is queued, with the chevron at a bulkhead (#227, #229).
-- The build warns for each extra page, naming the row to split at (#172).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

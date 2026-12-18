@@ -1,8 +1,10 @@
 """The `ferrule` command: `ferrule check FILE` and `ferrule build FILE`.
 
 Both commands record the drawing file, run the full build and draw every
-page of the package in the `us` preset (`ferrule.grid.page`). Drawing the
-pages adds their findings, such as a text with no room of its own.
+page of the package (`ferrule.grid.page`). They draw in the style preset
+that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
+with an info that says so. Drawing the pages adds their findings, such as
+a text with no room of its own.
 Neither command writes a page. `check` writes nothing. `build` writes
 five lists: the wire list, the terminal list, the field connection list,
 the I/O list and the BOM. When the build finds no error, `build` also
@@ -37,6 +39,7 @@ from pathlib import Path
 from ferrule.bom import bom_csv
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
+from ferrule.config import preset
 from ferrule.fieldlist import field_list_csv
 from ferrule.findings import Finding, count
 from ferrule.grid.page import Package, package
@@ -69,8 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         sys.dont_write_bytecode = writes_bytecode
     built = build(project, nicknames=args.nicknames)
-    pages = package(built)
-    findings = [*built.findings, *pages.findings]
+    style = preset(file)
+    pages = package(built, style.style)
+    findings = [*style.findings, *built.findings, *pages.findings]
     _print_findings(findings, args.form)
     if args.command == "build":
         _write_outputs(built, pages, file, args.out, quiet=args.form == "json")

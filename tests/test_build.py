@@ -47,6 +47,15 @@ def build_text(tmp_path: Path, text: str, name: str = "tumbler.py") -> tuple[Pat
     return path, ferrule.build(project)
 
 
+def styled(folder: Path) -> None:
+    """Write a ferrule.toml that names the `us` preset into *folder*.
+
+    Without one, `ferrule check` prints the `style-default` info first
+    (decisions #173).
+    """
+    (folder / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
+
+
 def build_all(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
     """Record and build *text*, keeping the findings that recording makes."""
     path = tmp_path / "panel.py"
@@ -609,6 +618,7 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(rows(1, 2, 3) + "    with power(DC_24V): ...\n", encoding="utf-8")
+    styled(tmp_path)
     assert main(["build", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].endswith(":18:10: warning[empty-power]: feeds nothing")
@@ -622,8 +632,9 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
 def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler(), encoding="utf-8")
+    styled(tmp_path)
     assert main(["check", str(path)]) == 0
-    assert [p.name for p in tmp_path.iterdir()] == ["tumbler.py"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ferrule.toml", "tumbler.py"]
     out = capsys.readouterr().out
     assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
@@ -687,6 +698,7 @@ def test_number_on_rail_is_a_warning(tmp_path: Path) -> None:
 def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "panel.py"
     path.write_text(on_rail(), encoding="utf-8")
+    styled(tmp_path)
     assert main(["check", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 1 warning."
     assert main(["check", "--strict", str(path)]) == 1
@@ -718,6 +730,7 @@ def test_check_reports_a_name_that_the_recorder_cant_read(
     path.write_text(
         rows(1, 2, 3).replace('.unused("13", "14")', '.unused("9")', 1), encoding="utf-8"
     )
+    styled(tmp_path)
     assert main(["check", str(path)]) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "[unknown-pin] error"
@@ -1899,6 +1912,7 @@ def test_a_supply_bonded_to_earth_is_info_and_keeps_its_name(
     assert ("PE", "PE", "PWS1:-", built.point("PE").id) in wires
     assert ("DC_0V", "PWS1:-", "DC_0V", built.point("DC_0V").id) in wires
     # Info never fails a run, even with --strict.
+    styled(tmp_path)
     assert main(["check", "--strict", str(path)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
 
