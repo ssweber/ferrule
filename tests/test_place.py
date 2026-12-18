@@ -150,14 +150,22 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
 
     A core of a ZIPLink cable that the card has no pin for is open on one
     side only. Its line runs to the other side too, past its marking
-    (decisions #235).
+    (decisions #235). It ends free there, so it stops short of the middle
+    of that side by `Style.free_end`.
     """
     held = found.grid.cells[track, column]
     box = found.box(track, column)
     ends = reached(found, track, column)
     cabled = held.glyph is not None and found.grid.glyphs[held.glyph].cable is not None
-    sides = "EW" if cabled and held.sides in ("E", "W") else held.sides
-    open_sides = [found.side(track, column, side) for side in SIDES if side in sides]
+    open_sides = [found.side(track, column, side) for side in SIDES if side in held.sides]
+    if cabled and held.sides in ("E", "W"):
+        free = found.side(track, column, "E" if held.sides == "W" else "W")
+        stop = Line(*open_sides[0], *free).stopped(found.style.free_end)
+        lines = [shape for shape in cell(found, track, column) if isinstance(shape, Line)]
+        drawn = [at for line in lines for at in ((line.x1, line.y1), (line.x2, line.y2))]
+        assert any(close(at, (stop.x2, stop.y2)) for at in drawn), (track, column, held)
+        if found.style.free_end == 0:
+            open_sides.append(free)
     for end in ends:
         assert any(close(end, side) for side in open_sides), (track, column, held)
     if box.w > 0 and box.h > 0:
