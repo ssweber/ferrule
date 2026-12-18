@@ -1,8 +1,8 @@
 """The jumper bars that a bank needs, in the sizes that the part of its terminals lists (#87, #232).
 
-The bars cover every terminal of the declared bank, spares too (decisions
-#198). The bars of the build, which the pages draw, stay along the used run.
-These are the bars that the BOM orders.
+This module sizes the bars that the BOM orders. They cover every terminal
+of the declared bank, spares too (decisions #198). The bars of the build,
+which the pages draw, stop at the last used terminal.
 """
 
 from __future__ import annotations

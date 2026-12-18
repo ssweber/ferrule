@@ -239,8 +239,8 @@ def terminal_full(model: Model) -> list[Finding]:
                     *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
                     problem=f"{model.text(node)} has {len(wires)} wires, and {who} "
                     f"accepts {limit}.",
-                    hint=f"land a wire on another terminal, use a Bank for this point, or {fix}; "
-                    f"{_ONE_PER_CLAMP}",
+                    hint=f"{_ONE_PER_CLAMP}. Or land a wire on another terminal, use a Bank "
+                    f"for this point, or {fix}",
                     level="warning",
                 )
             )
@@ -286,7 +286,7 @@ def _bank_full(full: Full) -> Finding:
     else:
         hint = f"add terminals to {bank}, or {larger}"
     frames = sorted({connection_at(w.connection) for w in full.wires}, key=_spot)
-    hint += f"; {_ONE_PER_CLAMP}"
+    hint = f"{_ONE_PER_CLAMP}. Or {hint}"
     return finding("terminal-full", *frames, problem=problem, hint=hint, level="warning")
 
 

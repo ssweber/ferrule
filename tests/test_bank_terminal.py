@@ -237,8 +237,8 @@ def test_a_repeated_marking_is_any_terminal_with_it(tmp_path: Path) -> None:
         finding.problem == "TB has 2 terminals marked 3. They have 5 wires, and room for 4 wires."
     )
     assert finding.hint == (
-        "add terminals to TB.A, or write wires=3 in its Bank(...) if the part accepts that many; "
-        f"{ONE_PER_CLAMP}"
+        f"{ONE_PER_CLAMP}. Or add terminals to TB.A, or write wires=3 in its Bank(...) if the "
+        "part accepts that many"
     )
 
 
@@ -271,8 +271,8 @@ def test_a_full_terminal(
     assert finding.level == "warning"
     assert finding.problem == problem
     assert finding.hint == (
-        "name another terminal of TB.A, write TB.A so that the build picks one, or write "
-        f"wires={wires} in its Bank(...) if the part accepts that many; {ONE_PER_CLAMP}"
+        f"{ONE_PER_CLAMP}. Or name another terminal of TB.A, write TB.A so that the build picks "
+        f"one, or write wires={wires} in its Bank(...) if the part accepts that many"
     )
     # Each wire on the terminal has a frame: the feed() and each load().
     assert len(finding.frames) == n + 1

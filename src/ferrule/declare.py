@@ -445,10 +445,11 @@ class Bank:
 
     The name is an attribute of the strip, such as `TB2.P`. A number is how
     many terminals there are. A list holds the marking of each one, and may
-    repeat a marking: `Bank("N", [3] * 9)`. Each terminal accepts two wires.
-    `Bank("P", 6, wires=4)` sets another number. A strip item in place of
-    the size gives the bank its terminals and their part:
-    `Bank("P", KN_T12(10))` (decisions #232).
+    repeat a marking: `Bank("N", [3] * 9)`. A strip item in place of the
+    size gives the bank its terminals and their part: `Bank("P", KN_T12(10))`
+    (decisions #232). Each terminal accepts the `wires` of its part, or two
+    when it has no part or the part states none. `Bank("P", 6, wires=4)`
+    sets another number.
     """
 
     name: str
@@ -461,8 +462,8 @@ class Terminals:
     """Separate terminals of a strip: `Terminals(10)`, or `Terminals([12, 30, "GND"])`.
 
     A number is how many there are. A list holds the marking of each one.
-    Each accepts two wires, or the `wires` of its part. `Terminals(4, wires=4)`
-    sets another number.
+    Each accepts the `wires` of its part, or two when the part states none.
+    `Terminals(4, wires=4)` sets another number.
 
     A part class of a terminal is a subclass that states `part`, `maker` and
     `catalog` as a device's part class does (#209), and its ratings as plain

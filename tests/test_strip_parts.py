@@ -73,9 +73,9 @@ def test_a_terminal_with_no_part_accepts_two(tmp_path: Path) -> None:
     assert finding.level == "warning"
     assert finding.problem == "TB:1 has 3 wires, and the terminal accepts 2."
     assert finding.hint == (
-        "land a wire on another terminal, use a Bank for this point, or write wires=3 in its "
-        "Terminals(...) if the part accepts that many; one wire per clamp is shop practice: "
-        "join two wires in a twin ferrule, or jumper to the next terminal"
+        "one wire per clamp is shop practice: join two wires in a twin ferrule, or jumper to "
+        "the next terminal. Or land a wire on another terminal, use a Bank for this point, or "
+        "write wires=3 in its Terminals(...) if the part accepts that many"
     )
     assert built.errors == []
 
