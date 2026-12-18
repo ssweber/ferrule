@@ -269,9 +269,7 @@ def zip_text(module: str = 'ZL_RTB20("ZL1")', second: str = "ZL1[13]") -> str:
 # The module's marks for a C0-10DD2E-D on the ZL-C0-CBL20 label sheet, page 1: the upper row
 # is terminals 1-10, and the lower row 11-20. The sheet prints "--" on terminal 16, which no
 # pin of the card reaches, and the module keeps its number there.
-LABELS = (
-    "C2 X5 X6 X7 X8 Y4 V2 Y5 Y6 C0".split() + "C1 X1 X2 X3 X4 16 V1 Y1 Y2 Y3".split()
-)
+LABELS = "C2 X5 X6 X7 X8 Y4 V2 Y5 Y6 C0".split() + "C1 X1 X2 X3 X4 16 V1 Y1 Y2 Y3".split()
 
 
 def test_a_wire_to_a_ziplinked_input_lands_on_the_module(tmp_path: Path) -> None:

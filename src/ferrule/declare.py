@@ -983,10 +983,7 @@ class Strip(Places):
 
     def _key_of(self, marking: int | str) -> str:
         return (
-            self._marks.get(marking)
-            or super()._key_of(marking)
-            or self._place_key(marking)
-            or ""
+            self._marks.get(marking) or super()._key_of(marking) or self._place_key(marking) or ""
         )
 
     def _find(self, key: str) -> Ref | None:
