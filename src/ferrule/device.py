@@ -989,10 +989,13 @@ class Device:
         screws = screws or [key for key, pin in self._pins.items() if pin.label == name]
         if len(screws) == 1:
             owner = self._owner(screws[0])[0]
-            return (
+            hint = (
                 f'{name} is a screw of {owner.called}, not a part: write {device}["{name}"] in '
                 f'power() or ret=, or declare {device}.pin("{name}", point)'
             )
+            if parts != "none":
+                hint += f", or name one of its parts in a row: {parts}"
+            return hint
         if parts == "none" and self._pins:
             return f"it has no parts; name one of its screws in brackets: {self._pin_list()}"
         return f"use one of its parts: {parts}"

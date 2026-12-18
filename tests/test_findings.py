@@ -668,3 +668,17 @@ def test_a_hint_writes_a_quoted_index_with_its_wire_number(
     with pytest.raises(UnknownName) as caught:
         record_text(tmp_path, CARD + body)
     assert caught.value.finding.hint == hint
+
+
+def test_a_screw_after_a_dot_keeps_the_list_of_parts_for_a_row(tmp_path: Path) -> None:
+    # A row can't name a screw, so the hint still lists the parts that a row can name.
+    body = (
+        'with MAIN:\n    C1 = Contactor("C1")\n'
+        'with Sheet("S"):\n    with power(DC_24V):\n        with wire(C1.A1): load(R1)\n'
+    )
+    with pytest.raises(UnknownName) as caught:
+        record_text(tmp_path, body)
+    hint = caught.value.finding.hint
+    assert hint.startswith('A1 is a screw of C1, not a part: write C1["A1"] in power() or ret=')
+    assert ", or name one of its parts in a row: " in hint
+    assert "coil" in hint.split("in a row: ")[1].split(", ")
