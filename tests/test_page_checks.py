@@ -13,7 +13,7 @@ package.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,12 +24,14 @@ from page_drawings import TWO_SHEETS
 from test_build import build_text
 from test_grid import SHAPES, TUMBLER
 from test_ladder import DEFECT_HEAD
-from test_shapes import _record, check_grid
+from test_shapes import _record, check_grid, drawing
+from test_shapes import SHAPES as COMPOSED
 
 import ferrule
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltCord, BuiltProject
 from ferrule.figures import FigurePlace, JumperPlace, TerminalPlace, TextPlace
-from ferrule.grid.cells import CUT_KINDS
+from ferrule.grid import compose
+from ferrule.grid.cells import CUT_KINDS, PlugPin
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.refs import PART_KINDS, end
@@ -564,3 +566,25 @@ def test_an_earth_mark_with_a_name_in_a_project_of_one_earth_rail_is_reported(
     (stub, *_) = (stub for stub in found.page("2").placed.grid.stubs if stub.name == "earth")
     patched = added(found, "2", Entry("stubs", AtSlot(stub.glyph, "rail"), "PE"))
     assert page_checks.earth_faults(built, patched)
+
+
+def test_a_chevron_on_the_slash_and_the_marking_of_its_core_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # An earlier build put the chevron of an extension's mate with a receptacle at the
+    # extension core's outer pin, after the device. The slash and the marking of that core
+    # stand right of its middle, so the chevron stood on them (decisions #235).
+    text = drawing(COMPOSED["prox on an extension in a receptacle"])
+    built = ferrule.build(_record(text))
+    assert page_checks.chevron_faults(package(built)) == []
+
+    def outer(
+        chain: Sequence[object], k: int, way: PlugPin
+    ) -> tuple[tuple[PlugPin, int, int], ...]:
+        """Put the chevron of a cable's own plug at its pin *way*, as the earlier build did."""
+        piece = chain[k]
+        return ((way, 0, 1),) if isinstance(piece, BuiltCord) and piece.plug else ()
+
+    monkeypatch.setattr(compose, "_mates", outer)
+    faults = page_checks.chevron_faults(package(built))
+    assert any("stands on 'BK'" in fault for fault in faults), faults

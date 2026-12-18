@@ -453,10 +453,10 @@ def _drawn(
 
     A plug pin that prints as the socket pin under it, such as a relay's pin
     in a base, has the socket pin's id. A row that draws a wire to it draws
-    the wire's own ends. The page draws the pre-made cables of a pin to
-    where its wire lands (*lands*), so a wire that a row draws to such a
-    pin, such as a CLICK card's X1 in a ZIPLink cable, has its own end
-    there, the module's terminal (decisions #235).
+    the wire's own ends. The page draws the pre-made cables of a pin up
+    to where its wire lands (*lands*). Take a row that draws a wire to a
+    CLICK card's X1 in a ZIPLink cable. The drawn end is the wire's own
+    end, the module's terminal X1, not the card's pin (decisions #235).
     """
     if wire.drawn is None:
         return None

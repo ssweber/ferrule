@@ -371,10 +371,12 @@ A tag ends the first line of each entry in T1 to T16:
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
-- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. An extension's plug has its chevron where it meets its receptacle at a bulkhead, on the extension's core. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229, #235). [engine]
-- A page draws a pre-made cable as it draws a field cable, from what the build knows: no row names it (Sam, #235). [engine]
-  - A core of each pre-made cable under a pin stands next to the pin on its line, from the pin outward, such as a cordset's oval beside its sensor. A ZIPLink cable's core stands between the card's pin and the module's terminal, which the page draws where the wire lands.
-  - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives.
+- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. An extension's plug has its chevron where it meets its receptacle at a bulkhead. The chevron stands at the left pin of the core right of the mate, clear of the slash and the marking. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229, #235). [engine]
+- A page draws a pre-made cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
+  - A core of each pre-made cable under a pin stands next to the pin on its line, from the pin outward, such as a cordset's oval beside its sensor. A ZIPLink cable's core stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
+  - A pin that several lines of a block device share, such as a card's V1, has its cores on the line that draws its wire, once.
+  - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives. The port of a tied pin whose wire lands elsewhere, such as the card's X1, names no wire.
+  - A sensor's Return stub has no oval yet. Sam has not ruled on it (design.md §12).
   - The cores of one pre-made cable join capsules and spares as a field cable's do. The capsule prints the cable's description or part.
   - A pigtail is not drawn yet.
 

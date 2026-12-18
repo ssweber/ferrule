@@ -140,8 +140,8 @@ class BuiltWire:
     holds the ends as the row draws them (decisions #216). A pin whose
     wire runs through a pre-made cable is the exception, such as a CLICK
     card's X1 in a ZIPLink cable. The page draws the cable up to where the
-    wire lands, so `drawn` holds the wire's own end there, the module's
-    terminal (`BuiltDevice.cords`, decisions #235). `chain` is None
+    wire lands. So `drawn` holds the wire's own end, which is the
+    module's terminal (`BuiltDevice.cords`, decisions #235). `chain` is None
     on every wire outside a chain. `drawn` is None on every wire that is in
     no chain and that no row draws to a mounted plug pin. It is None too
     when the plug pin prints as the socket pin under it, as a relay's pin

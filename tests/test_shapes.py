@@ -79,6 +79,7 @@ DEVICES = {
     **{f"MTR{n}": f'Motor("MTR{n}").pin(Earth, PE)' for n in (1, 2, 3)},
     "PWS1": 'PowerSupply("PWS1", phases=3).pin(Earth, PE)',
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
+    "W1": 'Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"])',
     **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
     "PX3": 'Sensor("PX3", connector=M12_4).mount(Cordset(connector=M12_4))',
     # A sensor with two outputs on a cordset, and a sensor on an extension in a receptacle
@@ -302,6 +303,15 @@ SHAPES = {
     ),
     # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
+    # A field cable's cores in one capsule, so that a move of its marking shows in
+    # `unbroken_pages.json` (decisions #229). A review asked for it.
+    "four cores of a field cable on rows that follow each other": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1], W1.BK): load(R1)\n"
+        "        with wire(TB[2], W1.WH): load(R2)\n"
+        "        with wire(TB[3], W1.RD): load(R3)\n"
+        "        with wire(TB[4], W1.GN): load(R4)\n"
+    ),
     # The cores of a pre-made cable stand on the line that draws the wire into the pin, once
     # (decisions #235). A review found the shared V1 and the brown lead drawn on each line.
     "prox with two outputs on a cordset": (
@@ -921,6 +931,8 @@ def check_grid(text: str) -> None:
     title band. The references, the figures, the arrows of the page cuts
     and the earth marks pass the checks of `tests/page_checks.py`
     (`package_faults`), and each text of a slot prints (`silent_faults`).
+    No chevron of a molded plug stands on other ink or on a text
+    (`chevron_faults`).
     """
     built = ferrule.build(_record(text))
     found = package(built)

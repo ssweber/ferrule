@@ -255,8 +255,10 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
-    # A lead of a cordset has the id of the device's pin that it carries, so the core of a
-    # pre-made cable counts apart (`premade_faults`, decisions #235).
+    # A lead of a cordset has the id of the device's pin that it carries, so the cores of
+    # pre-made cables are left out of this count. `premade_faults` above counts them: the
+    # cores of a pin stand on no more tracks than the sheet's wires that land past them,
+    # so each core stands once for each wire (decisions #235).
     drawn = [
         p.pin
         for cell in found.cells.values()

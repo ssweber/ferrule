@@ -1421,8 +1421,9 @@ class _Composer:
         """Return what stands after the pin that *line* leaves, from the left (decisions #235).
 
         That is the core of each pre-made cable under the pin, from the pin
-        out. A terminal that the wire lands on stands last, unless a row of
-        the sheet names it.
+        out. A terminal that the wire lands on stands last, even where a
+        row of the sheet names it: the row's line then starts again at the
+        terminal, and the port of the pin names no wire (`grid.nets`).
         """
         cords = self.cords.get(line[-1].pin) if len(line) > 1 else None
         if cords is None:
@@ -1489,7 +1490,8 @@ class _Composer:
                 ends = k == 0 or (isinstance(piece, BuiltCord) and piece.pin == lands)
                 wire = first.wire if ends and fed else None
                 number = self._number(first.point) if k == 0 and fed else None
-                at = self._piece(piece, first.point, track, g, at, "in", wire, number)
+                plugs = _mates(chain, k, "in")
+                at = self._piece(piece, first.point, track, g, at, plugs, wire, number)
             found[i] = at
         return tuple(found), column + deep * self.group, frozenset(chained)
 
@@ -1507,7 +1509,8 @@ class _Composer:
             at = outs[i] if i < len(outs) else None
             for k, piece in enumerate(chain):
                 g = column + (k + 1) * self.group
-                at = self._piece(piece, line[-1].point, track, g, at, "out")
+                plugs = _mates(chain, k, "out")
+                at = self._piece(piece, line[-1].point, track, g, at, plugs)
             if chain and i < len(outs):
                 outs[i] = at
         return outs, column + deep * self.group + 1
@@ -1519,16 +1522,14 @@ class _Composer:
         track: int,
         column: int,
         at: _At | None,
-        outer: PlugPin,
+        plugs: tuple[tuple[PlugPin, int, int], ...],
         wire: WireId | None = None,
         number: str | None = None,
     ) -> _At:
         """Put *piece*, a core of a pre-made cable or a terminal, and join the line at *at* to it.
 
         The port of the piece draws the end of *wire*, and its cell prints
-        *number*. A cable whose own molded plug meets the next piece
-        outward, such as an extension in a bulkhead's receptacle, has a
-        chevron at its pin *outer*, the side away from the device (#235).
+        *number*. A core has a chevron at each pin of *plugs* (`_mates`).
         Return the line that leaves it.
         """
         if isinstance(piece, BuiltCord):
@@ -1546,7 +1547,7 @@ class _Composer:
                     pins=((piece.core, None),),
                     device=piece.tag,
                     part=piece.core,
-                    plugs=((outer, 0, 1),) if piece.plug else (),
+                    plugs=plugs,
                     cable=piece.type,
                 )
             )
@@ -2108,6 +2109,37 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
     "sense": "end",
     "feed": "end",
 }
+
+
+# ── Pre-made cables ────────────────────────────────────────────────────
+
+
+def _mates(
+    chain: Sequence[_Piece], k: int, way: Literal["in", "out"]
+) -> tuple[tuple[PlugPin, int, int], ...]:
+    """Return the chevron of piece *k* of *chain*, the pieces in front of a pin or after it, from the left.
+
+    A chevron stands where a cable's own molded plug meets the next piece
+    outward, such as an extension in a bulkhead's receptacle (decisions
+    #235). It stands at the left pin of the core right of the mate, "in",
+    because the slash and the marking of a core stand right of its middle.
+    In front of a pin (*way* "in"), the cable with the plug is that core.
+    After a pin ("out"), the core outward of it is, and the cable keeps
+    the chevron at its own pin "out" only when no core stands outward.
+    """
+    piece = chain[k]
+    if not isinstance(piece, BuiltCord):
+        return ()
+    if way == "in":
+        return (("in", 0, 1),) if piece.plug else ()
+    before = chain[k - 1] if k > 0 else None
+    after = chain[k + 1] if k + 1 < len(chain) else None
+    found: tuple[tuple[PlugPin, int, int], ...] = ()
+    if isinstance(before, BuiltCord) and before.plug:
+        found += (("in", 0, 1),)
+    if piece.plug and not isinstance(after, BuiltCord):
+        found += (("out", 0, 1),)
+    return found
 
 
 # ── Spare cores ────────────────────────────────────────────────────────

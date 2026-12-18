@@ -429,8 +429,9 @@ def test_a_premade_cable_draws_between_a_pin_and_where_its_wire_lands(tmp_path: 
     A card's pin in a ZIPLink cable draws the cable's core, and then the
     module's terminal that the wire lands on, with no chevron. A sensor's
     pin in a cordset draws the cordset's core beside the sensor. An
-    extension's plug meets the receptacle at the bulkhead, so the core of
-    the extension has a chevron on the side of the receptacle.
+    extension's plug meets the receptacle at the bulkhead. The chevron of
+    that mate stands at the left pin of the core right of it, clear of the
+    slash and the marking of the core left of it (`chevron_faults`).
     """
     built = build_text(tmp_path, PLUGS, "panel.py")[1]
     found = sheet_grid(built)
@@ -461,11 +462,13 @@ def test_a_premade_cable_draws_between_a_pin_and_where_its_wire_lands(tmp_path: 
         ("M12Receptacle", "BN", ()),
         ("M12Ext", "BN", (("in", 0, 1),)),
         (None, "contact[1]", (("in", 0, 1), ("out", 0, 1), ("return", 0, 1))),
-        ("M12Ext", "BK", (("out", 0, 1),)),
-        ("M12Receptacle", "BK", ()),
+        ("M12Ext", "BK", ()),
+        ("M12Receptacle", "BK", (("in", 0, 1),)),
     ]
     style = PRESETS["us"]
-    (page,) = package(built, style).pages
+    drawn = package(built, style)
+    assert page_checks.chevron_faults(drawn) == []
+    (page,) = drawn.pages
     for index, glyph in enumerate(page.placed.grid.glyphs):
         if glyph.cable is None:
             continue
