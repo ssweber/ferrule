@@ -206,7 +206,7 @@ def _line_of(text: str, table: str | None, key: str) -> int | None:
     for the keys before the first table header. A line that sets
     `table.key` before the first header counts too. When no line does, as
     when an inline table such as `tool = {ferrule = {style = "us"}}` sets
-    the key, the first line that writes `key =` anywhere counts.
+    the key, the first line that writes `key =` before any comment counts.
     """
     current: str | None = None
     dotted = f"{table}.{key}" if table else key
@@ -224,4 +224,7 @@ def _line_of(text: str, table: str | None, key: str) -> int | None:
         if (current == table and name == key) or (current is None and name == dotted):
             return number
     written = re.compile(rf"(^|[{{,\s]){re.escape(key)}\s*=")
-    return next((n for n, line in enumerate(lines, start=1) if written.search(line)), None)
+    return next(
+        (n for n, line in enumerate(lines, start=1) if written.search(line.split("#", 1)[0])),
+        None,
+    )

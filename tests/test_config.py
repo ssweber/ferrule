@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ferrule.cli import main
-from ferrule.config import preset
+from ferrule.config import _folders, preset
 from ferrule.style import PRESETS
 
 PANEL = """\
@@ -193,10 +193,18 @@ def test_a_tool_ferrule_header_in_ferrule_toml_says_to_write_style_at_the_top(
 
 def test_a_key_in_an_inline_table_is_found_on_its_line(drawing: Path) -> None:
     (drawing.parent / "pyproject.toml").write_text(
-        '[project]\nname = "x"\n[tool]\nferrule = {style = "nope", x = 1}\n', encoding="utf-8"
+        '[project]\n# style = "us", x = 0\nname = "x"  # x = 0\n[tool]\nferrule = {style = "nope", x = 1}\n',
+        encoding="utf-8",
     )
     found = preset(drawing)
     assert [(f.code, f.where.line) for f in found.findings] == [
-        ("config-key", 4),
-        ("style-unknown", 4),
+        ("config-key", 5),
+        ("style-unknown", 5),
     ]
+
+
+def test_the_tests_search_no_folder_above_their_base_folder(
+    drawing: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    # conftest.py puts `.git` in the base folder, so a stray config above it can't change a test.
+    assert _folders(drawing)[-1] == tmp_path_factory.getbasetemp().resolve()
