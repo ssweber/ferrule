@@ -604,7 +604,7 @@ class _Composer:
         for run in runs:
             tag = found.glyphs[run[0]].device
             assert tag is not None
-            if drawn[tag] == 1 and not spares.get(tag) or fixed[found.glyphs[run[0]].track]:
+            if (drawn[tag] == 1 and not spares.get(tag)) or fixed[found.glyphs[run[0]].track]:
                 continue
             capsules.append(run)
 

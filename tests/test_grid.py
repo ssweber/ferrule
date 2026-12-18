@@ -37,6 +37,7 @@ from once import (
     drawn_twice,
     shared_faults,
     spare_faults,
+    spares_once,
     span_faults,
     uncabled,
     undrawn,
@@ -382,6 +383,10 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
         for index, glyph in enumerate(found.glyphs):
             if chosen is not None and (sheet.number, index) not in chosen:
                 continue
+            if glyph.spares and not parts_of(glyph):
+                # A capsule of spare cores only joins nothing, so the check cannot miss it.
+                # `spares_once()` asks that each spare be drawn once.
+                continue
             fewer = without(found, index)
             if check(fewer, built, sheet):
                 continue
@@ -422,6 +427,7 @@ def problems(built: BuiltProject, removals: bool = True, sample: int | None = No
         out += check(found, built, sheet)
         out += flaws(found, built, sheet)
     out += sheet_faults(built, sheets)
+    out += spares_once(list(sheets.values()), built)
     return out + silent(built, sample)[0] if removals else out
 
 
