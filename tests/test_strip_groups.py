@@ -1,0 +1,512 @@
+"""The groups of a strip: names, levels, colors, classes and stops (decisions #238)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import caret_text
+
+import ferrule
+from ferrule.bom import bom
+from ferrule.built import BuiltProject
+from ferrule.declare import Terminals
+from ferrule.findings import Finding
+from ferrule.hardware.automationdirect import KN_T12, KN_TL14
+from ferrule.terminallist import terminal_list
+
+SENSORS = """\
+class Sensors(Strip):
+    part = KN_TL14
+    P = Bank(4, level=1)
+    N = Bank(4, level=2)
+    S = Terminals(4, level=3)
+"""
+
+
+def build(tmp_path: Path, decl: str, row: str = "load(R1)", cls: str = "") -> BuiltProject:
+    """Build a drawing that declares *decl* after the classes *cls*, with one *row* from P."""
+    text = (
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        "from ferrule.hardware.automationdirect import *\n"
+        f"{cls}"
+        'MAIN = Location("Main")\n'
+        'P, N = Rail("P"), Rail("N")\n'
+        "with MAIN:\n"
+        '    R1 = ControlRelay("R1").pin(Return, N).spare("contact")\n'
+        f"    {decl}\n"
+        'with Sheet("S"):\n'
+        f"    with power(P):\n        {row}\n"
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return ferrule.build(ferrule.record(path))
+
+
+# A bar that must be cut, and a pin or a feed with no row, are not what these tests are about.
+OTHERS = {"bar-cut", "unconnected-pin", "not-started"}
+
+
+def mistakes(built: BuiltProject) -> list[Finding]:
+    return [f for f in built.findings if f.level != "info" and f.code not in OTHERS]
+
+
+def marks(built: BuiltProject) -> list[tuple[str, int, int]]:
+    (strip,) = built.strips
+    return [(t.marking, t.position, t.level) for t in strip.terminals]
+
+
+# ── mistakes ────────────────────────────────────────────────────────────
+
+BOTH = "write {0}Bank({1}) for terminals that are jumpered together, or {0}Terminals({1}) for separate ones"
+BOTTOM = "level 1 is the bottom, nearest the DIN rail"
+UNNAMED = (
+    "write each group as a keyword, whose name says what the group is for: "
+    'Strip("X1", P=Bank(6), T=Terminals(10))'
+)
+KN_COLORS = '"grey", "blue", "brown", "black", "green", "orange", "red", "yellow", "white"'
+
+MISTAKES = {
+    "a misspelt part": ("prt=KN_T12, P=Bank(6)", "prt", "a strip has no prt=", "write part=KN_T12"),
+    "a misspelt color": (
+        'part=KN_T12, colour="red", P=Bank(6)',
+        "colour",
+        "a strip has no colour=",
+        'write color="red"',
+    ),
+    "a bare number": ("P=6", "6", "6 is not a group of terminals", BOTH.format("P=", "6")),
+    "a bare list": (
+        "P=[1, 'A']",
+        "[1, 'A']",
+        "[1, 'A'] is not a group of terminals",
+        BOTH.format("P=", "[1, 'A']"),
+    ),
+    "a part with no kind": (
+        "P=KN_T12(6)",
+        "KN_T12(6)",
+        "KN_T12(...) names a part, not whether its terminals are joined",
+        BOTH.format("P=", "KN_T12(6)"),
+    ),
+    "a part class with no kind": (
+        "P=KN_T12",
+        "KN_T12",
+        "KN_T12 says neither how many terminals, nor whether they are joined",
+        BOTH.format("P=", "KN_T12(10)"),
+    ),
+    "a part with no count": (
+        "P=Bank(KN_T12)",
+        "KN_T12",
+        "KN_T12 with no count",
+        "write how many: P=Bank(KN_T12(10))",
+    ),
+    "a kind with no call": (
+        "P=Bank",
+        "Bank",
+        "Bank is not a group of terminals",
+        "write a group, such as P=Bank(6), P=Terminals(10) or P=Comb()",
+    ),
+    "an old list": (
+        "[Bank(6), Terminals(2)]",
+        "[Bank(6), Terminals(2)]",
+        "a group with no name",
+        UNNAMED,
+    ),
+    "a group with no name": ("Bank(6), T=Terminals(2)", "Bank(6)", "a group with no name", UNNAMED),
+    "a group called pin": (
+        "pin=Bank(6)",
+        "pin",
+        "a group can't be called 'pin'",
+        "give the group another name, because .pin() is a verb of the language",
+    ),
+    "a group called spare": (
+        "spare=Bank(6)",
+        "spare",
+        "a group can't be called 'spare'",
+        "give the group another name, because .spare() is a verb of the language",
+    ),
+    "a group called tag": (
+        "tag=Bank(6)",
+        "tag",
+        "a group can't be called 'tag'",
+        "give the group another name, because X1.tag means something else",
+    ),
+    "a group called part": (
+        "part=Bank(6)",
+        "part",
+        "a group can't be called 'part'",
+        "give the group another name, because part is about the whole strip",
+    ),
+    "a level past the part": (
+        "P=Bank(KN_TL14(6), level=4)",
+        "level=4",
+        "level=4, but KN_TL14 has 3 levels",
+        f"write a level from 1 to 3; {BOTTOM}",
+    ),
+    "a level on a part with one": (
+        "part=KN_T12, P=Bank(6, level=2)",
+        "level=2",
+        "level=2, but KN_T12 has 1 level",
+        "remove level=, or use a part with more levels",
+    ),
+    "a level below 1": (
+        "P=Bank(6, level=0)",
+        "level=0",
+        "level=0 is not a level",
+        f"write a whole number; {BOTTOM}",
+    ),
+    "a level on the strip": (
+        "level=2, P=Bank(6)",
+        "level",
+        "level= goes on a group, not on the strip",
+        "write it on the group that it is about: P=Bank(6, level=2)",
+    ),
+    "a level on the part": (
+        "P=Bank(KN_TL14(6, level=2))",
+        "level=2",
+        "level=2 on the part inside the group",
+        "write it on the Bank: P=Bank(KN_TL14(...), level=2)",
+    ),
+    "a stop that is no bool": (
+        "P=Bank(6, stop_after=1)",
+        "stop_after=1",
+        "stop_after=1 is not True or False",
+        "write stop_after=True for an end stop after the group",
+    ),
+    "a part with a count": (
+        "part=KN_T12(6), P=Bank(6)",
+        "KN_T12(6)",
+        "KN_T12(6) is not a part class of terminals",
+        "write the class with no count: part=KN_T12",
+    ),
+    "a maker in the call": (
+        'maker="Shop", P=Bank(6)',
+        "maker",
+        "a strip has no maker=",
+        "state maker in a part class, beside the part number",
+    ),
+    "two parts on one block": (
+        "P=Bank(KN_TL14(4)), S=Bank(4, level=2)",
+        "Bank(4, level=2)",
+        "block 1 is a block with no part here, and a grey KN-TL14 in P",
+        "the levels at one position are one block, so give the groups one part and one color, with "
+        "part and color on the strip",
+    ),
+    "a comb between two levels": (
+        "part=KN_TL14, P=Bank(4), J=Comb(), N=Bank(4, level=2)",
+        "Comb()",
+        "a Comb() with no bank on one side on level 1",
+        "put it between two Bank() groups of one level",
+    ),
+    "a color that the part lacks": (
+        'P=Bank(KN_T12(6, "pink"))',
+        '"pink"',
+        'KN_T12 does not come in "pink"',
+        f"write one of its colors: {KN_COLORS}",
+    ),
+    "a color of a part with no table": (
+        'part=KN_TL14, color="red", P=Bank(6)',
+        '"red"',
+        'KN_TL14 does not come in "red"',
+        "leave the color out for a grey block, or add the color and its order number to a colors "
+        "table in KN_TL14, from the part's sheet",
+    ),
+    "a color with no part": (
+        'color="red", P=Bank(6)',
+        '"red"',
+        "a color, and the strip states no part",
+        "state the part too, such as part=KN_T12, or write the color on a part: "
+        'P=Bank(KN_T12(6, "red"))',
+    ),
+    "a color on plain terminals": (
+        'part=KN_T12, T=Terminals(6, "red")',
+        '"red"',
+        '"red" is the color of a part, and Terminals(...) is no part',
+        'write the color on the part, such as T=Terminals(KN_T12(6, "red")), or write '
+        'color="red" on the strip, beside its part',
+    ),
+}
+
+# The mistakes about a color that the part does not have. Their code is strip-color.
+COLORS = {
+    "a color that the part lacks",
+    "a color of a part with no table",
+    "a color with no part",
+}
+
+
+@pytest.mark.parametrize("name", MISTAKES)
+def test_a_mistake_in_a_call_is_one_finding(tmp_path: Path, name: str) -> None:
+    groups, caret, label, hint = MISTAKES[name]
+    (finding,) = mistakes(build(tmp_path, f'X1 = Strip("X1", {groups})'))
+    assert finding.code == ("strip-color" if name in COLORS else "strip-item")
+    assert finding.level == "error"
+    assert (caret_text(finding), finding.frames[0].label, finding.hint) == (caret, label, hint)
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "caret", "label", "hint"),
+    [
+        ("P = 6", 5, "6", "6 is not a group of terminals", BOTH.format("P = ", "6")),
+        (
+            "spare = Bank(6)",
+            5,
+            "spare",
+            "a group can't be called 'spare'",
+            "give the group another name, because .spare() is a verb of the language",
+        ),
+        (
+            "_P = Bank(6)",
+            5,
+            "_P",
+            "a group can't be called '_P'",
+            "give the group a short Python name, such as P=Bank(6) or V24=Terminals(1)",
+        ),
+        (
+            "part = KN_TL14\n    P = Bank(6, level=4)",
+            6,
+            "level=4",
+            "level=4, but KN_TL14 has 3 levels",
+            f"write a level from 1 to 3; {BOTTOM}",
+        ),
+        (
+            'part = KN_T12\n    colour = "red"\n    P = Bank(6)',
+            6,
+            "colour",
+            "a strip has no colour=",
+            'write color = "red"',
+        ),
+        (
+            "P = Bank(6)\n    P = Terminals(6)",
+            6,
+            "P",
+            "a second group called P",
+            "give each group of the class its own name",
+        ),
+    ],
+)
+def test_a_mistake_in_a_class_is_one_finding_in_its_body(
+    tmp_path: Path, body: str, line: int, caret: str, label: str, hint: str
+) -> None:
+    # Two strips of the class repeat the mistake, and the build reports it once.
+    cls = f"class A(Strip):\n    {body}\n"
+    (finding,) = mistakes(build(tmp_path, 'X1, X2 = A("X1"), A("X2")', cls=cls))
+    assert (finding.code, finding.where.line) == ("strip-item", line)
+    assert (caret_text(finding), finding.frames[0].label, finding.hint) == (caret, label, hint)
+
+
+def test_a_row_on_a_strip_with_a_wrong_group_adds_no_finding(tmp_path: Path) -> None:
+    built = build(tmp_path, 'X1 = Strip("X1", P=6)', "feed(X1.P)")
+    assert [f.code for f in mistakes(built)] == ["strip-item"]
+
+
+# ── names ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("row", "label", "hint"),
+    [
+        ("feed(TB.T)", "TB.T is a group of separate terminals", "name one of them: TB[7] to TB[9]"),
+        ("feed(TB.V)", "TB.V is a group of separate terminals", "name one of them: TB[10]"),
+        ("feed(TB.J)", "TB.J is a comb", "name one terminal or bank: TB.P, TB.N, TB[7] to TB[10]"),
+    ],
+)
+def test_the_name_of_a_group_that_is_no_bank(
+    tmp_path: Path, row: str, label: str, hint: str
+) -> None:
+    decl = 'TB = Strip("TB", P=Bank(3), J=Comb(), N=Bank(3), T=Terminals(3), V=Terminals(1))'
+    (finding,) = mistakes(build(tmp_path, decl, row))
+    assert (finding.code, finding.frames[0].label, finding.hint) == ("unknown-part", label, hint)
+
+
+def test_a_group_may_have_the_name_of_its_terminal(tmp_path: Path) -> None:
+    built = build(tmp_path, 'TB = Strip("TB", GND=Terminals(["GND"]))', "feed(TB.GND)")
+    assert mistakes(built) == []
+
+
+def test_two_banks_side_by_side_are_two_points(tmp_path: Path) -> None:
+    decl = 'TB = Strip("TB", P=Bank(2), {}N=Bank(2))'
+    for comb, count in (("", 2), ("J=Comb(), ", 1)):
+        built = build(tmp_path, decl.format(comb), "feed(TB.P)")
+        points = {t.point for t in built.strips[0].terminals}
+        assert len(points) == count
+
+
+# ── levels ──────────────────────────────────────────────────────────────
+
+
+def test_each_level_counts_its_positions_from_1(tmp_path: Path) -> None:
+    built = build(tmp_path, 'X1 = Sensors("X1")', 'feed(X1["2.3"])', SENSORS)
+    assert mistakes(built) == []
+    assert marks(built) == [(f"{n}.{lv}", n, lv) for lv in (1, 2, 3) for n in (1, 2, 3, 4)]
+    assert ("X1", "2.3") in {(row[0], row[2]) for row in terminal_list(built)}
+    assert ("P", "X1:2.3") in {(str(w.start), str(w.end)) for w in built.wires}
+
+
+def test_a_shorter_level_leaves_its_last_positions_free(tmp_path: Path) -> None:
+    decl = 'X1 = Strip("X1", part=KN_TL14, P=Bank(4), S=Terminals(2, level=3))'
+    built = build(tmp_path, decl, 'feed(X1["2.3"])')
+    assert mistakes(built) == []
+    assert built.strips[0].stops == (0, 4)
+
+
+def test_a_generic_strip_takes_levels(tmp_path: Path) -> None:
+    decl = 'X1 = Strip("X1", P=Bank(2), A=Terminals(1, level=2), B=Terminals(1, level=2))'
+    built = build(tmp_path, decl, 'feed(X1["2.2"])')
+    assert mistakes(built) == []
+    assert marks(built) == [("1.1", 1, 1), ("2.1", 2, 1), ("1.2", 1, 2), ("2.2", 2, 2)]
+    # Two blocks, whatever their levels.
+    assert [line[4] for line in bom(built) if line[1] == "Strip"] == ["2"]
+
+
+def test_a_list_keeps_its_markings_on_a_level(tmp_path: Path) -> None:
+    decl = 'X1 = Strip("X1", part=KN_TL14, P=Bank(2), S=Terminals(["A", 7], level=3))'
+    built = build(tmp_path, decl, "feed(X1.A)")
+    assert mistakes(built) == []
+    assert marks(built)[2:] == [("A", 1, 3), ("7", 2, 3)]
+
+
+@pytest.mark.parametrize(
+    ("decl", "row", "label", "hint"),
+    [
+        (
+            'X1 = Sensors("X1")',
+            "feed(X1[2])",
+            "X1 has 3 terminals at position 2",
+            'write one level: X1["2.1"], X1["2.2"], X1["2.3"]',
+        ),
+        (
+            'X1 = Sensors("X1")',
+            "feed(X1[9])",
+            "X1 has no X1[9]",
+            'name one terminal or bank: X1.P, X1.N, X1["1.3"] to X1["4.3"]',
+        ),
+        (
+            'X1 = Sensors("X1").spare(3)',
+            "load(R1)",
+            "X1 has no terminal marked 3",
+            'write one level: "3.1", "3.2", "3.3"',
+        ),
+    ],
+)
+def test_a_position_without_its_level(
+    tmp_path: Path, decl: str, row: str, label: str, hint: str
+) -> None:
+    (finding,) = mistakes(build(tmp_path, decl, row, SENSORS))
+    assert (finding.code, finding.frames[0].label, finding.hint) == ("unknown-part", label, hint)
+
+
+def test_a_bare_strip_picks_on_level_1_only(tmp_path: Path) -> None:
+    decl = (
+        'X1 = Strip("X1", part=KN_TL14, S=Terminals(2, level=2), P=Bank(1), T=Terminals(1), '
+        "U=Terminals(1))"
+    )
+    built = build(tmp_path, decl, "with wire(X1): load(R1)")
+    assert mistakes(built) == []
+    assert ("P", "X1:2.1") in {(str(w.start), str(w.end)) for w in built.wires}
+    # The signals are on level 3, so a bare X1 has nothing to pick.
+    (finding,) = mistakes(build(tmp_path, 'X1 = Sensors("X1")', "with wire(X1): load(R1)", SENSORS))
+    assert finding.code == "bare-strip"
+    assert finding.frames[0].label == "names a strip with no separate terminal on level 1"
+
+
+# ── classes ─────────────────────────────────────────────────────────────
+
+
+def test_a_subclass_and_a_call_add_groups_and_replace_them(tmp_path: Path) -> None:
+    cls = (
+        SENSORS + "class More(Sensors):\n    E = Terminals(1, level=1)\n    N = Bank(2, level=2)\n"
+    )
+    decl = 'X1 = More("X1", S=Terminals(1, level=3), F=Terminals(1, level=3))'
+    built = build(tmp_path, decl, 'feed(X1["5.1"])', cls)
+    assert mistakes(built) == []
+    levels = {lv: [m for m, _, at in marks(built) if at == lv] for lv in (1, 2, 3)}
+    assert levels == {
+        1: ["1.1", "2.1", "3.1", "4.1", "5.1"],
+        2: ["1.2", "2.2"],
+        3: ["1.3", "2.3"],
+    }
+
+
+def test_a_third_class_warns(tmp_path: Path) -> None:
+    cls = (
+        "class A(Strip):\n    P = Bank(6)\n"
+        "class B(A):\n    N = Bank(6)\n"
+        "class C(B):\n    Q = Bank(6)\n"
+    )
+    assert mistakes(build(tmp_path, 'X1 = B("X1")', cls=cls)) == []
+    (finding,) = mistakes(build(tmp_path, 'X1 = C("X1")', cls=cls))
+    assert (finding.code, finding.level, finding.where.line) == ("strip-depth", "warning", 8)
+    assert finding.problem == "A < B < C is three classes deep"
+
+
+def test_a_part_bought_whole_takes_no_part(tmp_path: Path) -> None:
+    (finding,) = mistakes(build(tmp_path, 'ZL1 = ZL_RTB20("ZL1", part=KN_T12)'))
+    assert finding.frames[0].label == "ZL_RTB20 is one part that you buy whole"
+
+
+# ── colors and the BOM ──────────────────────────────────────────────────
+
+
+def blocks(built: BuiltProject) -> list[tuple[str, str]]:
+    return [(line[0], line[4]) for line in bom(built) if line[1] == "Terminals"]
+
+
+def test_the_bom_counts_blocks_by_color(tmp_path: Path) -> None:
+    decl = (
+        'X1 = Strip("X1", part=KN_T12, color="blue", A=Bank(2), B=Terminals(KN_T12(3, "red")), '
+        'C=Terminals(KN_T12(1)), D=Terminals(KN_T12(1, "grey")))'
+    )
+    built = build(tmp_path, decl)
+    assert mistakes(built) == []
+    # The strip's color is for the groups that name no part, so C is grey.
+    assert blocks(built) == [("KN-T12BLU-100", "2"), ("KN-T12RED-100", "3"), ("KN-T12", "2")]
+
+
+def test_a_block_with_three_levels_is_one_piece(tmp_path: Path) -> None:
+    built = build(tmp_path, 'X1 = Sensors("X1")', cls=SENSORS)
+    assert blocks(built) == [("KN-TL14", "4")]
+    assert [(bar.bank, bar.part) for bar in built.strips[0].bars] == [
+        ("P", "KN-4JTL12"),
+        ("N", "KN-4JTL12"),
+    ]
+
+
+def test_the_parts_state_their_sheets() -> None:
+    # Page tTBL-3 of https://cdn.automationdirect.com/static/specs/konnectsinglereva.pdf, and
+    # page tTBL-11 of https://cdn.automationdirect.com/static/specs/konnecttriple.pdf.
+    single, triple = KN_T12._rated, KN_TL14._rated
+    assert single is not None and triple is not None
+    assert dict(single.colors)["green"] == "KN-T12GRN-100"
+    assert (triple.part, triple.wires, triple.levels, triple.amps) == ("KN-TL14", 2, 3, 24.0)
+    assert triple.colors == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("colors = ['red']", "write a dict from each color to its order number"),
+        ("colors = {1: 'X'}", "1 is not a color"),
+        ("colors = {'red': ''}", "red needs its order number as text"),
+        ("color = 'red'", "Write it where a strip uses the part"),
+    ],
+)
+def test_a_wrong_color_table_stops_the_class_statement(body: str, message: str) -> None:
+    with pytest.raises(TypeError, match=message):
+        exec(f"class X(Terminals):\n    part = 'X-1'\n    {body}\n", {"Terminals": Terminals})
+
+
+# ── stops ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("decl", "stops"),
+    [
+        ('X1 = Strip("X1")', ()),
+        ('X1 = Strip("X1", P=Bank(2), T=Terminals(3))', (0, 5)),
+        ('X1 = Strip("X1", P=Bank(2, stop_after=True), J=Bank(1), T=Terminals(3))', (0, 2, 6)),
+        ('ZL1 = ZL_RTB20("ZL1")', ()),
+    ],
+)
+def test_a_strip_has_a_stop_at_each_end(tmp_path: Path, decl: str, stops: tuple[int, ...]) -> None:
+    assert build(tmp_path, decl).strips[0].stops == stops

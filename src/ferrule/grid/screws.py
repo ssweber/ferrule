@@ -91,7 +91,7 @@ class Screws:
                     self.bank_of[bank] = bank
 
     def place(self, pin: NodeId) -> float:
-        """Return where *pin* stands in its strip's list, or -1 when it is no terminal of a list.
+        """Return where *pin* stands on its strip, or -1 when it is no terminal of one.
 
         A bank's own pin stands just after the bank's last terminal.
         """

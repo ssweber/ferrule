@@ -1591,6 +1591,20 @@ class Strip(Places):
                 f'{cls.__name__}("{self.tag}", P=Bank(6), T=Terminals(10))',
             )
         part_at, color_at = place_of_default("part", part), place_of_default("color", color)
+        for name, given, at in (
+            ("part", cls.part if part is None else part, part_at),
+            ("color", cls.color if color is None else color, color_at),
+        ):
+            # A part class with a count, such as part=KN_T12(6), means the part.
+            if isinstance(given, Bank | Comb) or (
+                isinstance(given, Terminals) and type(given)._rated is None
+            ):
+                project.report(
+                    "strip-item",
+                    site(at.name, f"{at.lead}a group can't be called {name!r}"),
+                    hint=f"give the group another name, because {name} is about the whole strip",
+                )
+                return None
         default, shade = self._default_part(project, part, color, part_at, color_at)
         stated: dict[str, tuple[object, type[Strip] | None]] = {}
         if not (self._is_part and groups):

@@ -392,7 +392,7 @@ def as_cable(text: str) -> str:
     made = re.search(r' *TB = Strip\("TB", T=Terminals\((\d+).*\n', text)
     if (
         made is None
-        or text.count("T=Terminals(") > 1
+        or text.count("Terminals(") > 1
         or re.search(r"TB\.[A-Z]|\bTB\b(?![\[ \"])", text)
     ):
         # A cable has no banks or wire limits, and a row does not name a bare cable.

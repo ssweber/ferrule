@@ -92,7 +92,7 @@ TWINS = {
         **{f"meet, {n}": t for n, t in MEET_TEXTS.items()},
     }.items()
     # One strip has a device tag, so its tag is not the name that the rows use.
-    if isinstance(text, str) and "T=Terminals(" in text and name != "mistake, tag of a device"
+    if isinstance(text, str) and "Terminals(" in text and name != "mistake, tag of a device"
 }
 
 

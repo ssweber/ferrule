@@ -65,7 +65,7 @@ CHAIN = panel(
 )
 COMBED = panel(f"{COMB}\n{R1N}", "with power(P): feed(TB.A)\nwith power(TB.B): load(R1)")
 JOINED_BY_WIRE = panel(
-    f"{COMB.replace('J=Comb()', '')}\n{R1N}",
+    f"{COMB.replace('J=Comb(), ', '')}\n{R1N}",
     "with power(P): feed(TB.A)\nwith power(TB.A): feed(TB.B)\nwith power(TB.B): load(R1)",
 )
 # Two rows bring one circuit to one bank, and one of them comes through a terminal.

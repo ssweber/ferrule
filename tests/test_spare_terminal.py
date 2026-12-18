@@ -495,11 +495,11 @@ def test_a_terminal_in_place_of_its_marking_is_a_finding(
 # ── "spare" is the name of the method ──────────────────────────────────
 
 
-def test_a_bank_cannot_be_called_spare(tmp_path: Path) -> None:
+def test_a_group_cannot_be_called_spare(tmp_path: Path) -> None:
     strip = 'TB = Strip("TB", spare=Bank(2))'
     caught = refused(build_any(tmp_path, spare("", "with power(P): load(R1)", strip=strip)))
-    assert caught.frames[0].label == "a bank can't be called 'spare'"
-    assert caught.hint == ("give the bank another name, because .spare() already uses that name")
+    assert caught.frames[0].label == "a group can't be called 'spare'"
+    assert caught.hint == "give the group another name, because .spare() is a verb of the language"
 
 
 SPARE_MARKED = {

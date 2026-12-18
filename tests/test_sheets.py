@@ -1258,7 +1258,7 @@ with MAIN:
     LS3 = LimitSwitch("LS3")
     LS4 = LimitSwitch("LS4")
     LS5 = LimitSwitch("LS5")
-    TB1 = Strip("TB1", T=Terminals(2), P=Bank(4), J=Comb(), Q=Bank(4), S=Bank(4), J2=Comb(), T=Bank(4), U=Bank(4))
+    TB1 = Strip("TB1", A=Terminals(2), P=Bank(4), J=Comb(), Q=Bank(4), S=Bank(4), J2=Comb(), T=Bank(4), U=Bank(4))
     K1 = RelayModule("K1").spare("1..16")
 with Sheet("S"):
     # A comb feeds bank P from Q, and bank S from T. No row feeds bank U.
