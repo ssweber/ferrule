@@ -41,6 +41,7 @@ A tag ends the first line of each entry in T1 to T16:
       with wire(PUMP_RELAY, ~PUMP_OVERLOAD.trip): load(PUMP_STARTER)
   ```
 - `as NAME` names a point, and a later `power(NAME)` continues from it (#5). [dsl]
+- A nested `power()` taps the block around it when each line that it starts from is on a point that a block around it, or a row in one, carries. One that taps nothing is the warning `not-tapped` (Sam, #239). [dsl]
 - In a header, `Or` is contacts in parallel and `And` is contacts in series (#34). [dsl]
 - A device's plain name is its NO side, and `~` is its NC contact (#36, #161). [dsl]
 - Part names come from the labels printed on the device (#170). [dsl]

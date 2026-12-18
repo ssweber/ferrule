@@ -1900,7 +1900,9 @@ def test_a_block_that_goes_on_from_its_bank_s_line_asks_for_no_cell_of_the_bank(
     first, second = ladders(built)
     assert _bank_pins(grid(built, first)) == []
     page = grid(built, second)
-    (at,) = [at for at, cell in page.cells.items() if BankId("TB", "P") in {p.pin for p in cell.ports}]
+    (at,) = [
+        at for at, cell in page.cells.items() if BankId("TB", "P") in {p.pin for p in cell.ports}
+    ]
     bare = replace(page, cells={k: cell for k, cell in page.cells.items() if k != at})
     assert "undrawn TB:P" in {f"{f.kind} {f.text}" for f in check(bare, built, second)}
 
@@ -1920,7 +1922,9 @@ def test_the_check_reports_a_bank_s_wire_that_a_block_in_a_block_leaves_out() ->
     built = _bank_clean(text)
     (sheet,) = ladders(built)
     page = grid(built, sheet)
-    (at,) = [at for at, cell in page.cells.items() if BankId("TB", "P") in {p.pin for p in cell.ports}]
+    (at,) = [
+        at for at, cell in page.cells.items() if BankId("TB", "P") in {p.pin for p in cell.ports}
+    ]
     bare = replace(page, cells={k: cell for k, cell in page.cells.items() if k != at})
     assert "undrawn TB:P" in {f"{f.kind} {f.text}" for f in check(bare, built, sheet)}
 

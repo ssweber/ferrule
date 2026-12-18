@@ -67,7 +67,9 @@ def _untapped(model: Model, top: PowerBlock) -> list[Finding]:
             held |= points
         if any(line is None or int(line) in covered for line in lines):
             return []
-        return [i for i, line in enumerate(lines) if line is not None and not _on(model, line, held)]
+        return [
+            i for i, line in enumerate(lines) if line is not None and not _on(model, line, held)
+        ]
 
     # A block can tap what a row of a later block carries, so go on until nothing changes.
     more = True
@@ -174,10 +176,14 @@ def _finding(model: Model, block: PowerBlock, around: _Around, apart: list[int])
         if ret is not None and ret.ret is not None:
             call += f", ret={_text(ret.ret)}"
             if ret is not block:
-                note = f". It uses ret={_text(ret.ret)} of the block around it, so write that ret= too"
+                note = (
+                    f". It uses ret={_text(ret.ret)} of the block around it, so write that ret= too"
+                )
     return finding(
         "not-tapped",
-        site(block.where, f"{joined(texts)} {verb} a circuit that the block around it doesn't feed"),
+        site(
+            block.where, f"{joined(texts)} {verb} a circuit that the block around it doesn't feed"
+        ),
         hint=f"give it a block of its own at the sheet's level: with power({call}): ...{note}",
         level="warning",
     )

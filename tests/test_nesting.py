@@ -37,9 +37,7 @@ def apart(built: BuiltProject) -> list[Finding]:
 
 TAPS = {
     "a line of the block": "with power(P, ret=N1):\n    with power(P): load(R1)",
-    "some of its lines": (
-        "with power(P, N2):\n    load(T1)\n    with power(N2, ret=N1): load(R2)"
-    ),
+    "some of its lines": ("with power(P, N2):\n    load(T1)\n    with power(N2, ret=N1): load(R2)"),
     "its bank": "with power(TB.P, ret=N1):\n    with power(TB.P): load(R1)",
     "a bank that a comb joins to its bank": (
         "with power(TB.P, ret=N1):\n    with power(TB.Q): load(R1)"
@@ -178,7 +176,9 @@ def test_the_hint_keeps_the_return_of_the_rows(tmp_path: Path) -> None:
 
 def test_a_nested_block_taps_a_terminal_that_a_later_row_feeds(tmp_path: Path) -> None:
     # The order of the rows never changes which findings the build reports (decisions #201).
-    rows = "with power(P, ret=N1):\n    with power(TC[5]): load(R1)\n    with wire(LS1): feed(TC[5])"
+    rows = (
+        "with power(P, ret=N1):\n    with power(TC[5]): load(R1)\n    with wire(LS1): feed(TC[5])"
+    )
     assert apart(build_any(tmp_path, drawing(rows))[1]) == []
 
 
