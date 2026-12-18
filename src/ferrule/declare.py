@@ -1212,15 +1212,17 @@ class Strip(Places):
                     f'Strip("{self.tag}", [Terminals(10)])',
                 )
                 continue
-            # A bank of terminals of a part, such as Bank("P", KN_T12(10)), takes its size, its
-            # part and its wires from the item inside (decisions #232).
+            # A bank of terminals of a part, such as Bank("P", KN_T12(10)), takes its size and
+            # its part from the item inside. Its wires= goes on the Bank (decisions #232).
             inner = (
                 item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
             )
+            if isinstance(item, Bank) and inner is not None:
+                self._check_inner(project, item, inner)
             source = inner if inner is not None else item if isinstance(item, Terminals) else None
             rated = type(source)._rated if source is not None else None
             size = inner.size if inner is not None else item.size
-            declared = item.wires if item.wires is not None or inner is None else inner.wires
+            declared = item.wires
             wires = self._wires_of(project, declared, rated, source)
             if rated is not None and source is not None:
                 self._check_kind(project, rated, type(source).__name__)
@@ -1339,6 +1341,29 @@ class Strip(Places):
                 level="warning",
             )
         return declared
+
+    def _check_inner(self, project: RecordedProject, bank: Bank, inner: Terminals) -> None:
+        """Report what the item inside a Bank may not say: its own `wires=`, or no part (#232).
+
+        A bank holds a strip item only to give its terminals a part, so
+        `Bank("P", Terminals(4))` is `Bank("P", 4)` written another way. The
+        wires of a bank are written on the Bank, so each value has one place.
+        """
+        name = type(inner).__name__
+        if inner.wires is not None:
+            written = f"wires={inner.wires!r}"
+            project.report(
+                "strip-item",
+                site(self.where, f"{written} on the item inside the Bank", written),
+                hint=f'write it on the Bank: Bank("{bank.name}", {name}(...), {written})',
+            )
+        if type(inner)._rated is None:
+            project.report(
+                "strip-item",
+                site(self.where, f"{name}(...) inside a Bank states no part", f'"{bank.name}"'),
+                hint=f'write Bank("{bank.name}", {inner.size!r}), or put a part class of '
+                "terminals inside the Bank",
+            )
 
     def _check_kind(self, project: RecordedProject, rated: TerminalPart, name: str) -> None:
         """Warn when the part of an item is a fuse or a disconnect, which the build draws as plain.

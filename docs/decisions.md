@@ -312,7 +312,7 @@ A tag ends the first line of each entry in T1 to T16:
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
 - `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
-- A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). Sam has not ruled on this shape, or on `Bank("P", KN_T12(10))` for a bank. [dsl]
+- A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). A bank of them is `Bank("P", KN_T12(10))`, which Sam chose on 2026-12-18. The item inside gives the count and the part, and `wires=` goes on the Bank. `Bank("P", Terminals(4))`, with no part, is `strip-item`. [dsl]
 
   ```python
   class KN_T12(Terminals):

@@ -117,6 +117,29 @@ def test_wires_written_on_a_part_replace_its_rating_with_a_warning(tmp_path: Pat
     assert [f.code for f in built.findings] == ["rating-differs"]
 
 
+def test_wires_on_the_item_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
+    # A bank's wires= has one place, the Bank (#232).
+    items = 'Bank("A", KN_T12(4, wires=3), wires=4)'
+    path, built = build(tmp_path, drawing(items, 1, land="TB.A"))
+    finding = found(built.findings, "strip-item", path, 12)
+    assert finding.level == "error"
+    assert caret_text(finding) == "wires=3"
+    assert finding.frames[0].label == "wires=3 on the item inside the Bank"
+    assert finding.hint == 'write it on the Bank: Bank("A", KN_T12(...), wires=3)'
+    # The Bank's own wires=4 still differs from the part's rating.
+    assert sorted(f.code for f in built.findings) == ["rating-differs", "strip-item"]
+
+
+def test_a_plain_terminals_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
+    # Bank("A", Terminals(4)) is Bank("A", 4) written another way (#232).
+    path, built = build(tmp_path, drawing('Bank("A", Terminals(4))', 1, land="TB.A"))
+    finding = found(built.findings, "strip-item", path, 12)
+    assert caret_text(finding) == '"A"'
+    assert finding.frames[0].label == "Terminals(...) inside a Bank states no part"
+    assert finding.hint == ('write Bank("A", 4), or put a part class of terminals inside the Bank')
+    assert [f.code for f in built.findings] == ["strip-item"]
+
+
 def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
     items = 'Bank("A", KN_T12(10)), Bank("B", KN_T12(3)), Bank("C", KN_T12(3)), KN_T12(2)'
     _, built = build(tmp_path, drawing(items, 1, land="TB.A"))
@@ -135,7 +158,7 @@ def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
             "KN-10J12",
             "Jumper bar",
             "AutomationDirect",
-            "10-pole",
+            "10-pole jumper bar",
             "1",
             "TB:A",
         ),
@@ -143,7 +166,7 @@ def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
             "KN-3J12",
             "Jumper bar",
             "AutomationDirect",
-            "3-pole",
+            "3-pole jumper bar",
             "2",
             "TB:B, TB:C",
         ),
