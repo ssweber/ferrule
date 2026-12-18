@@ -35,10 +35,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from once import (
     drawn_twice,
+    premade_faults,
+    premade_rules,
     shared_faults,
     span_faults,
     spare_faults,
     spares_once,
+    tied_pins,
     uncabled,
     undrawn,
     unspanned,
@@ -192,6 +195,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - The cores of a cable on rows that follow each other are one
       capsule, and its spare cores stand on tracks of their own, where
       no line runs (decisions #229, `uncabled`, `spare_faults`).
+    - The cores of the pre-made cables of a pin stand next to it on its
+      line (decisions #235, `premade_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
     """
@@ -225,6 +230,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     def bare(pins: tuple[tuple[NodeId | None, NodeId | None], ...]) -> tuple[object, ...]:
         return tuple((None if w in shared else w, e) for w, e in pins)
 
+    tied = tied_pins(built)
     named = sorted(
         (ref.device, ref.part or "", isinstance(ref, BuiltPartRef) and ref.nc, bare(_cells(ref)))
         for ref in refs
@@ -239,6 +245,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         for g in found.glyphs
         if g.kind in ("part", "terminal", "core", "end")
         for part, cells in _drawn(found, g)
+        # A line of a card's box that draws a free pin of a ZIPLink cable is named by no row.
+        if not (g.parts and all(p.pin in tied for c in cells for p in c.ports))
     )
     if placed != named:
         out.append(f"the rows name {named}, and the glyphs are {placed}")
@@ -248,11 +256,46 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
     out += uncabled(found, built)
+    out += premade_faults(found, built)
     out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
-    drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]
+    # The cores of pre-made cables are left out of this count. `premade_faults` above
+    # counts them: the cores of a pin stand on no more tracks than the sheet's wires that
+    # land past them, so each core stands once for each wire (decisions #235).
+    drawn = [
+        p.pin
+        for cell in found.cells.values()
+        if cell.glyph is None or found.glyphs[cell.glyph].cable is None
+        for p in cell.ports
+        if p.pin is not None
+    ]
     asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin is not None]
+    # After a pin with pre-made cables, a line draws the terminal that its wire lands on, even
+    # where a row names that terminal too, so the terminal stands on each line (decisions #235).
+    lands = {
+        PinId(d.tag, name): each.lands for d in built.devices for name, each in d.cords.items()
+    }
+    asked += [
+        landing
+        for ref in refs
+        for line in filter(None, ref.pins)
+        if len(line) > 1 and isinstance(landing := lands.get(line[-1].pin), TerminalId)
+    ]
+    # The line of a pin of a ZIPLink cable that no row draws holds its module terminal, even
+    # where a row names that terminal too (decisions #235).
+    cores = {
+        cell.w.pin
+        for cell in found.cells.values()
+        if cell.glyph is not None and found.glyphs[cell.glyph].cable is not None and cell.w
+    }
+    free = cores & tied_pins(built)
+    asked += [
+        end
+        for tie in built.ties
+        for core, end in (tie, tie[::-1])
+        if core in free and isinstance(end, TerminalId)
+    ]
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue
@@ -428,6 +471,7 @@ def problems(built: BuiltProject, removals: bool = True, sample: int | None = No
         out += flaws(found, built, sheet)
     out += sheet_faults(built, sheets)
     out += spares_once(list(sheets.values()), built)
+    out += premade_rules(list(sheets.values()), built)
     return out + silent(built, sample)[0] if removals else out
 
 

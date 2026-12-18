@@ -11,11 +11,12 @@ as LS1:2, and a rail prints its name, such as 24vdc or L1.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 from ferrule.findings import Finding, count
-from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
+from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
 if TYPE_CHECKING:
     from ferrule.project import Numbering, Side
@@ -88,8 +89,8 @@ class BuiltPlace:
     `kind` is `"row"` for a `power()` call, a `wire()` header or an end,
     `"ret"` for a block's `ret=`, `"pin"` for a `.pin()`, and `"as"` for the
     `wire()` block whose `as` names the point that the end comes from.
-    `sheet` is the number of the sheet that holds the place, or None for a
-    `.pin()`, which is on no sheet. `file` and `line` point at the place.
+    `sheet` is the number of the sheet that holds the place. A `.pin()` is
+    on no sheet, so it is None there. `file` and `line` point at the place.
     """
 
     kind: Literal["row", "ret", "pin", "as"]
@@ -137,7 +138,11 @@ class BuiltWire:
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. A mounted plug pin carries no wire, so a wire that a
     row draws to one ends at the socket pin that holds it, and `drawn`
-    holds the ends as the row draws them (decisions #216). `chain` is None
+    holds the ends as the row draws them (decisions #216). A pin whose
+    wire runs through a pre-made cable is the exception, such as a CLICK
+    card's X1 in a ZIPLink cable. The page draws the cable up to where the
+    wire lands. So `drawn` holds the wire's own end, which is the
+    module's terminal (`BuiltDevice.cords`, decisions #235). `chain` is None
     on every wire outside a chain. `drawn` is None on every wire that is in
     no chain and that no row draws to a mounted plug pin. It is None too
     when the plug pin prints as the socket pin under it, as a relay's pin
@@ -161,6 +166,8 @@ class BuiltWire:
     sheets that draw the wire. An earth pin, a Return pin that no part
     holds and a pin of a block that only its figure draws are on no row,
     so a wire that only a `.pin()` asks for to such a pin is on no sheet.
+    A page can still draw such a wire at a free pin of a ZIPLink cable
+    (`BuiltFreePin.alone`, decisions #235).
 
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:
@@ -725,6 +732,90 @@ class BuiltStrip:
 
 
 @dataclass(frozen=True)
+class BuiltCord:
+    """One pre-made cable that the wire of a pin runs through, such as a cordset (decisions #235).
+
+    `tag` is the tag of the device that the cable is mounted on: LS1 for
+    a cordset on the sensor LS1, and ZL1 for a ZIPLink cable on the
+    module ZL1. A ZIPLink cable prints it over its capsule. `type`
+    is the cable's class, such as "M12Cord". `description` is the
+    description that the declaration gives, or else the cable's part
+    number, or None. `core` is the name of the cable's pin that the wire
+    runs through, such as "BK" for a cordset's lead or "P1-2" for a
+    ZIPLink cable's pin, and `pin` is that pin's id. `cores` lists the
+    name of each pin of the cable, in the order of its class, and
+    `spares` lists the pins that lead to a place where no wire of the
+    build ends. `plug` is True when the cable's own molded plug meets the
+    next piece outward, such as an extension's plug in the receptacle of
+    a bulkhead.
+    """
+
+    tag: str
+    type: str
+    description: str | None
+    core: str
+    pin: NodeId
+    cores: tuple[str, ...]
+    spares: tuple[str, ...]
+    plug: bool
+
+
+@dataclass(frozen=True)
+class BuiltFreePin:
+    """A pin of a ZIPLink cable that no row draws, and what the build ties it to (decisions #235).
+
+    `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
+    terminal and `card` the card's pin that `BuiltProject.ties` ties it
+    to, or None where it is tied to none. `point` is the id of the built
+    point that the core is on, or None when the build left it on no point.
+
+    `wires` holds the wires that a page draws to the terminal. A page names their
+    point beside the terminal. `alone` holds those of them whose end there
+    no row draws, such as the one that `PLC1.pin("C1", N1)` asks for. Only
+    the free pin draws these. A row draws each of the others on a sheet of
+    `BuiltWire.sheets`.
+    """
+
+    core: PinId
+    terminal: TerminalId | None
+    card: PinId | None
+    point: NodeId | None = None
+    wires: tuple[WireId, ...] = ()
+    alone: tuple[WireId, ...] = ()
+
+
+@dataclass(frozen=True)
+class BuiltFreePins:
+    """The free pins of one ZIPLink cable, and the one sheet that draws them all (decisions #235).
+
+    `tag` and `type` name the cable, as `BuiltCord` does. `sheet` is the
+    number of the first sheet whose rows draw a pin of the cable. The
+    sheet that draws a free pin is not the same fact as the sheets whose
+    rows draw a wire at its terminal (`BuiltWire.sheets`). One can hold
+    without the other.
+    """
+
+    tag: str
+    type: str
+    sheet: int
+    pins: tuple[BuiltFreePin, ...]
+
+
+@dataclass(frozen=True)
+class BuiltCords:
+    """The pre-made cables between a pin of a device and the place where a wire to the pin lands (decisions #235).
+
+    `cords` lists the cables from the pin outward. `lands` is the id of
+    the place where a wire to the pin ends: a terminal of a ZIPLink
+    module, or the lead of the last cordset. A cordset's lead has the id
+    that the device's pin prints, such as LS1:BK.
+    """
+
+    cords: tuple[BuiltCord, ...]
+    lands: NodeId
+
+
+@dataclass(frozen=True)
 class BuiltDevice:
     """One declared device, its parts, and the point that each pin is on.
 
@@ -783,13 +874,20 @@ class BuiltDevice:
     the name that the page prints for it, such as a sensor's BU to the lead
     of its cordset. A pin that is in no such socket is left out.
 
-    `plugs` maps each pin that meets a molded plug at the device to 1,
-    under the name that the page prints, such as a sensor's lead on a
-    cordset. A further plug, such as of an extension at a bulkhead, adds
-    nothing here: its chevron goes where it meets its receptacle. A plug
+    `plugs` maps each pin that meets a molded plug at the device to the
+    number of molded plugs that its lead meets, under the name that the
+    page prints. A sensor's lead on a cordset counts 1, and on an
+    extension in a bulkhead's receptacle 2 (`BuiltCord.plug`). A plug
     counts when its face is of kind "connector", so a CLICK card in a
-    ZIPLink cable counts none. The page draws a chevron at the pin
-    (decisions #229).
+    ZIPLink cable counts none. The page draws a chevron at the pin for
+    each (decisions #229, #235).
+
+    `cords` maps each pin whose wire runs through a pre-made cable, such
+    as a cordset or a ZIPLink cable, to those cables and to the place
+    where the wire lands, under the name that the page prints. A pin with
+    no such cable is left out. The page draws a core of each cable on the
+    line of the pin only when the wire lands past the cables, as on a
+    ZIPLink module's terminal (`drawn_cords`, decisions #235).
 
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
@@ -843,6 +941,7 @@ class BuiltDevice:
     numbers: dict[str, str] = field(default_factory=dict)
     seated: dict[str, str] = field(default_factory=dict)
     plugs: dict[str, int] = field(default_factory=dict)
+    cords: dict[str, BuiltCords] = field(default_factory=dict)
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     returns: tuple[str, ...] = ()
@@ -1157,6 +1256,7 @@ class BuiltProject:
     strips: list[BuiltStrip] = field(default_factory=list)
     nicknames: dict[str, str] = field(default_factory=dict)
     ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
+    free_pins: list[BuiltFreePins] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
     @property
@@ -1232,6 +1332,107 @@ class OddReturn:
     items: tuple[BuiltItem, ...]
     contacts: tuple[BuiltRef, ...]
     after: BuiltItem
+
+
+def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
+    """Return the pre-made cables that a page draws as cores, by the pin of the device, such as PLC1:X1.
+
+    A page draws the cables of a pin as cores only when the wire lands past
+    them, as on a ZIPLink module's terminal. A cordset's lead is the end
+    of the wire itself. Its molded connector leaves no doubt which lead is
+    which, so the page draws it as chevrons at the device's pin
+    (`BuiltDevice.plugs`), with no core. Sam ruled this on 2026-12-18:
+    "on cordsets, they are connected via a molded connector, so there's
+    no ambiguity" (decisions #235).
+    """
+    return {
+        pin: cords
+        for d in built.devices
+        for name, cords in d.cords.items()
+        if cords.lands != (pin := PinId(d.tag, name))
+    }
+
+
+def row_refs(sheet: BuiltSheet, switched: Mapping[PinId, OddReturn]) -> list[tuple[BuiltRef, bool]]:
+    """Return each part that a row of *sheet* draws, and whether a block starts from it.
+
+    The parts are the ones in the headers, in the loads, senses and feeds,
+    and in the odd returns of the loads (*switched*, from `odd_returns`).
+    """
+    found: list[tuple[BuiltRef, bool]] = []
+
+    def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        if isinstance(item, BuiltPower):
+            found.extend((ref, True) for source in item.sources for ref in part_refs(source))
+        else:
+            heads = (item.item,) if isinstance(item, BuiltEnd) else item.items
+            refs = [ref for head in heads for ref in part_refs(head)]
+            if isinstance(item, BuiltEnd) and item.kind == "load":
+                ends = {line[-1].pin for ref in refs for line in ref.pins if len(line) > 1}
+                refs += [ref for pin in ends if (ret := switched.get(pin)) for ref in ret.contacts]
+            found.extend((ref, False) for ref in refs)
+        for each in () if isinstance(item, BuiltEnd) else item.body:
+            walk(each)
+
+    for block in sheet.blocks:
+        walk(block)
+    return found
+
+
+def row_lines(built: BuiltProject, sheet: BuiltSheet) -> list[tuple[BuiltPinAt, ...]]:
+    """Return the pins of each line of each part that a row of *sheet* draws, as `BuiltRef.pins` holds them.
+
+    A block that starts from a part gives the pin that its line leaves,
+    when the line runs through the part.
+    """
+    found: list[tuple[BuiltPinAt, ...]] = []
+    for ref, starts in row_refs(sheet, odd_returns(built)):
+        if starts:
+            found.extend(line[-1:] for line in ref.pins if len(line) > 1)
+        else:
+            found.extend(line for line in ref.pins if line)
+    return found
+
+
+def row_pins(built: BuiltProject, sheet: BuiltSheet) -> frozenset[NodeId]:
+    """Return each pin that a row of *sheet* draws: the pins where a line enters or leaves a part that it names."""
+    return frozenset(at.pin for line in row_lines(built, sheet) for at in (line[0], line[-1]))
+
+
+def first_sheets(built: BuiltProject) -> dict[str, int]:
+    """Return the number of the first sheet whose rows draw a part of each device or a core of each cable, by the tag.
+
+    That sheet draws what a page draws once for the whole device or cable:
+    the spare cores of a field cable, and the note of a cordset's spare
+    leads (decisions #229, #235). A core that a block starts from is left
+    out, because the page draws it as the block's heading and not as a
+    core that spares can stand under.
+    """
+    switched = odd_returns(built)
+    first: dict[str, int] = {}
+    for sheet in built.sheets:
+        for ref, starts in row_refs(sheet, switched):
+            core = any(isinstance(at.pin, CoreId) for line in ref.pins for at in line)
+            if ref.device is not None and not (starts and core):
+                first[ref.device] = min(first.get(ref.device, sheet.number), sheet.number)
+    return first
+
+
+def drawing_sheets(built: BuiltProject) -> dict[WireId, frozenset[int]]:
+    """Return the numbers of the sheets that must draw each wire of *built* whole, by the wire's id.
+
+    The sheet that draws a free pin of a ZIPLink cable draws the wires
+    that only the free pin draws (`BuiltFreePin.alone`), and no other
+    sheet does. Such a wire can have a sheet of its own in
+    `BuiltWire.sheets`, when its far end comes from an `as` name there.
+    The sheets whose rows draw it are the ones that draw any other wire.
+    """
+    alone: dict[WireId, set[int]] = {}
+    for cable in built.free_pins:
+        for pin in cable.pins:
+            for wire in pin.alone:
+                alone.setdefault(wire, set()).add(cable.sheet)
+    return {wire.id: frozenset(alone.get(wire.id, wire.sheets)) for wire in built.wires}
 
 
 def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:

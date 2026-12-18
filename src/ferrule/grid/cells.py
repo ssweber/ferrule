@@ -265,6 +265,16 @@ class Glyph:
     "return" or "earth" of a stub under the glyph. The symbol draws that
     many chevrons at the pin (`BuiltDevice.plugs`).
 
+    `cable` is the class of the pre-made cable whose core the glyph
+    draws, such as "ZL_C0_CBL20", on a core that the composer puts
+    between a pin and the terminal where its wire lands (`drawn_cords`,
+    decisions #235). The tag and the class together tell the cable.
+    `cable` is None on every other glyph.
+
+    `note` lists the spare leads of the cordsets of a device, such as
+    "WH spare", on the first glyph of the device on the sheet that draws
+    them. It is None on every other glyph (decisions #235).
+
     `wire` is the id of the wire of the build that a name draws by itself,
     because the name lists both of its ends. Such a name stands where a
     block starts from the output of a supply, as "24vdc" for
@@ -289,6 +299,8 @@ class Glyph:
     wire: WireId | None = None
     spares: tuple[str, ...] = ()
     plugs: tuple[tuple[PlugPin, int, int], ...] = ()
+    cable: str | None = None
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -458,6 +470,17 @@ def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
     if glyph.across:
         return tuple((glyph.track, glyph.column + i) for i in range(glyph.lines))
     return tuple((glyph.track + i, glyph.column) for i in range(glyph.lines))
+
+
+def lead_sides(glyph: Glyph, cell: Cell) -> str:
+    """Return the sides of *cell*, a line of *glyph*, that its line is drawn to.
+
+    They are the open sides of the cell. A core of a ZIPLink cable that
+    the card has no pin for joins nothing on the card's side. Its line
+    runs to that side of the cell too, so it ends past the slash and the
+    marking (decisions #235).
+    """
+    return "EW" if glyph.cable is not None and cell.sides in ("E", "W") else cell.sides
 
 
 def fixed_tracks(grid: Grid) -> list[bool]:

@@ -28,7 +28,11 @@ from ferrule.built import (
     BOX,
     BuiltBond,
     BuiltChain,
+    BuiltCord,
+    BuiltCords,
     BuiltDevice,
+    BuiltFreePin,
+    BuiltFreePins,
     BuiltGroup,
     BuiltLimit,
     BuiltLink,
@@ -44,7 +48,9 @@ from ferrule.built import (
     BuiltSupply,
     BuiltTerminal,
     BuiltWire,
+    drawn_cords,
     place_order,
+    row_pins,
 )
 from ferrule.capacity import group_currents
 from ferrule.carets import place, reader
@@ -181,6 +187,14 @@ def built_project(model: Model) -> BuiltProject:
         for load in worked.loads
     ]
     drawing = Drawing(model)
+    # Where a wire to each pin with a pre-made cable lands, by the pin's id (decisions #235).
+    lands: dict[NodeId, NodeId] = {}
+    for rec in project.devices:
+        for name in rec.pins:
+            cords: list[tuple[DeviceRec, str]] = []
+            end = _chain(rec, name, cords)
+            if cords:
+                lands[rec.pin_id(name)] = _land(model, *end)
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
@@ -192,7 +206,7 @@ def built_project(model: Model) -> BuiltProject:
             line=asker.where.line,
             point=model.points[w.point].id,
             chain=None if w.chain is None else model.id(w.chain),
-            drawn=_drawn(model, w),
+            drawn=_drawn(model, w, lands),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
         )
@@ -200,6 +214,8 @@ def built_project(model: Model) -> BuiltProject:
             model.wires, drawing.wire_ids, drawing.askers, model.places, strict=True
         )
     ]
+    # The places where wires end, for the spare cores of a pre-made cable (`_cords`).
+    landed = {end for wire in wires for end in (wire.start, wire.end)}
     # A device with no tag that takes the tag of another is listed on that device.
     fitted: dict[int, list[DeviceRec]] = {}
     for rec in sorted(project.devices, key=DeviceRec.order):
@@ -226,6 +242,7 @@ def built_project(model: Model) -> BuiltProject:
         ) + tuple(_block_parts(rec))
         # A device whose mounting has a mistake has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
+        cords = _cords(rec, model, landed)
         return BuiltDevice(
             tag=rec.tag,
             type=rec.type,
@@ -247,7 +264,8 @@ def built_project(model: Model) -> BuiltProject:
             pinned=drawing.pins(rec),
             numbers=_numbers(rec),
             seated=_seated(rec),
-            plugs=_plugs(rec),
+            plugs=_plugs(rec, cords),
+            cords=cords,
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -355,7 +373,70 @@ def built_project(model: Model) -> BuiltProject:
             if c.kind == "mount" and (a := model.id(c.a)) != (b := model.id(c.b))
         ],
     )
-    return replace(built, wires=[*built.wires, *_bars(built)])
+    built = replace(built, wires=[*built.wires, *_bars(built)])
+    return replace(built, free_pins=_free_pins(built))
+
+
+def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
+    """Return the pins of each ZIPLink cable of *built* that no row draws, with the sheet that draws them (#235).
+
+    A row that names a pin of the card draws the pin of the cable that
+    the card's pin is in (`row_pins`, `drawn_cords`). Every other pin of
+    the cable is free, whether a wire ends at its module terminal or not.
+    The cable is plugged in at both ends, so a page draws each free pin
+    joined to its module terminal and to the card's pin. Sam ruled this
+    on 2026-12-18: "we need to show them WIRED to the click, not not
+    connected. They are connected."
+
+    The first sheet whose rows draw a pin of the cable draws all of its
+    free pins. So each pin of a drawn cable is on a page. A cable that no
+    row draws a pin of is left out, because no sheet draws the cable. The
+    build reports the card with `block-sheet` until a `show=` places it.
+    """
+    cords = drawn_cords(built)
+    if not cords:
+        return []
+    every = {(cord.tag, cord.type): cord for each in cords.values() for cord in each.cords}
+    first: dict[tuple[str, str], int] = {}
+    drawn: set[NodeId] = set()
+    for sheet in sorted(built.sheets, key=lambda s: s.number):
+        for pin in row_pins(built, sheet) & cords.keys():
+            for cord in cords[pin].cords:
+                first.setdefault((cord.tag, cord.type), sheet.number)
+                drawn.add(cord.pin)
+    tied: dict[NodeId, list[NodeId]] = {}
+    for a, b in built.ties:
+        tied.setdefault(a, []).append(b)
+        tied.setdefault(b, []).append(a)
+    on = {pin: point.id for point in built.points for pin in point.pins}
+    # The wires that end at each place, and whether a row draws that end.
+    ending: dict[NodeId, dict[WireId, bool]] = {}
+    for wire in built.wires:
+        for end, places in zip(wire.drawn or (wire.start, wire.end), wire.places, strict=True):
+            rowed = any(place.sheet is not None for place in places)
+            ending.setdefault(end, {})[wire.id] = rowed
+
+    def free(core: PinId) -> BuiltFreePin:
+        ends = tied.get(core, [])
+        terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
+        card = next((end for end in ends if isinstance(end, PinId) and end.tag != core.tag), None)
+        wires = ending.get(terminal, {}) if terminal is not None else {}
+        return BuiltFreePin(
+            core=core,
+            terminal=terminal,
+            card=card,
+            point=on.get(core),
+            wires=tuple(sorted(wires)),
+            alone=tuple(sorted(wire for wire, rowed in wires.items() if not rowed)),
+        )
+
+    found: list[BuiltFreePins] = []
+    for (tag, kind), number in sorted(first.items()):
+        cores = [PinId(tag, marking) for marking in every[tag, kind].cores]
+        pins = tuple(free(core) for core in cores if core not in drawn)
+        if pins:
+            found.append(BuiltFreePins(tag, kind, number, pins))
+    return found
 
 
 def _bars(built: BuiltProject) -> list[BuiltWire]:
@@ -433,17 +514,27 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
     return found
 
 
-def _drawn(model: Model, wire: ModelWire) -> tuple[NodeId, NodeId] | None:
-    """Return the ends of *wire* as the rows draw them, or None when they are its own ends.
+def _drawn(
+    model: Model, wire: ModelWire, lands: dict[NodeId, NodeId]
+) -> tuple[NodeId, NodeId] | None:
+    """Return the ends of *wire* as the page draws them, or None when they are its own ends.
 
     A plug pin that prints as the socket pin under it, such as a relay's pin
     in a base, has the socket pin's id. A row that draws a wire to it draws
-    the wire's own ends.
+    the wire's own ends. The page draws the pre-made cables of a pin up
+    to where its wire lands (*lands*). Take a row that draws a wire to a
+    CLICK card's X1 in a ZIPLink cable. The drawn end is the wire's own
+    end, the module's terminal X1, not the card's pin (decisions #235).
     """
     if wire.drawn is None:
         return None
-    drawn = (model.id(wire.drawn.a), model.id(wire.drawn.b))
-    return None if wire.chain is None and drawn == model.end_ids(wire) else drawn
+    own = model.end_ids(wire)
+    a, b = model.id(wire.drawn.a), model.id(wire.drawn.b)
+    drawn = (
+        own[0] if lands.get(a) == own[0] else a,
+        own[1] if lands.get(b) == own[1] else b,
+    )
+    return None if wire.chain is None and drawn == own else drawn
 
 
 def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
@@ -503,17 +594,17 @@ def _seated(rec: DeviceRec) -> dict[str, str]:
     return {name: found.pin for name in rec.pins if (found := rec.pin_id(name)).pin != name}
 
 
-def _plugs(rec: DeviceRec) -> dict[str, int]:
-    """Return the pins of *rec* that meet a molded plug at the device, under the name that the page prints.
+def _plugs(rec: DeviceRec, cords: dict[str, BuiltCords]) -> dict[str, int]:
+    """Return how many molded plugs the lead of each pin of *rec* meets, under the name that the page prints.
 
-    A pin counts 1 when its first seat (`DeviceRec.seats`) is out of a plug
-    of kind "connector", the kind of a `Connector`'s pin table. So a
-    sensor's lead on a cordset counts 1, and on an extension and then a
-    cordset 1 too. The chevron of each further plug goes where that plug
-    meets its receptacle, such as at a bulkhead, which the page does not
-    draw yet. A plug of any other kind, such as a CLICK card's connector in
-    a ZIPLink cable, counts nothing. A pin with no such plug is left out
-    (decisions #229).
+    A pin counts when its first seat (`DeviceRec.seats`) is out of a plug
+    of kind "connector", the kind of a `Connector`'s pin table. It counts
+    1 for that plug, and 1 more for each pre-made cable of *cords* whose
+    own molded plug meets the next piece outward (`BuiltCord.plug`). So a
+    sensor's lead on a cordset counts 1, and on an extension in a
+    bulkhead's receptacle 2. A plug of any other kind, such as a CLICK
+    card's connector in a ZIPLink cable, counts nothing. A pin with no
+    such plug is left out (decisions #229, #235).
     """
     found: dict[str, int] = {}
     for name in rec.pins:
@@ -522,8 +613,90 @@ def _plugs(rec: DeviceRec) -> dict[str, int]:
             face.kind == "connector" and face.plug and rec.partner(key) is seat[0]
             for key, face in rec.attach.items()
         ):
-            found[rec.pin_id(name).pin] = 1
+            shown = rec.pin_id(name).pin
+            under = cords.get(shown)
+            found[shown] = 1 + (0 if under is None else sum(c.plug for c in under.cords))
     return found
+
+
+def _molded(rec: DeviceRec, socket: DeviceRec) -> bool:
+    """Say whether a molded plug of *rec* goes into *socket*: a plug face of the kind "connector"."""
+    return any(
+        face.kind == "connector" and face.plug and rec.partner(key) is socket
+        for key, face in rec.attach.items()
+    )
+
+
+def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, BuiltCords]:
+    """Return the pre-made cables that the wire of each pin of *rec* runs through, by the name that the page prints.
+
+    The cables are the sockets under the pin that are pre-made cables, from
+    the pin outward, as `DeviceRec.seats` chains them. The wire lands where
+    the chain ends: on the first socket that is no pre-made cable, such as
+    a ZIPLink module's terminal, or on the last cable's pin. *landed* holds
+    every end of a wire of the build, so a cable's pin is spare when the
+    place where its chain ends is not in it. A pin with no such cable is
+    left out (decisions #235).
+    """
+    found: dict[str, BuiltCords] = {}
+    for name in rec.pins:
+        cords: list[tuple[DeviceRec, str]] = []
+        lands = _chain(rec, name, cords)
+        if not cords:
+            continue
+        built: list[BuiltCord] = []
+        for k, (cord, pin) in enumerate(cords):
+            outer = cords[k + 1][0] if k + 1 < len(cords) else cord.seats.get(pin, (None, ""))[0]
+            pins = tuple(cord.pins)
+            spares = tuple(each for each in pins if _land(model, *_end(cord, each)) not in landed)
+            built.append(
+                BuiltCord(
+                    tag=(cord.shown_on or cord).tag,
+                    type=cord.type,
+                    description=cord.description or cord.part,
+                    core=_core(model, cord, pin),
+                    pin=_land(model, cord, pin),
+                    cores=tuple(_core(model, cord, each) for each in pins),
+                    spares=tuple(_core(model, cord, each) for each in spares),
+                    plug=outer is not None and _molded(cord, outer),
+                )
+            )
+        found[rec.pin_id(name).pin] = BuiltCords(tuple(built), _land(model, *lands))
+    return found
+
+
+def _chain(rec: DeviceRec, name: str, cords: list[tuple[DeviceRec, str]]) -> tuple[DeviceRec, str]:
+    """Add to *cords* each pre-made cable under pin *name* of *rec*, and return where the chain ends.
+
+    Each entry is the cable and its pin that the chain passes. The chain
+    ends at the first socket that is no pre-made cable, or at the last
+    cable's pin when no socket holds it.
+    """
+    at, pin, seen = rec, name, {id(rec)}
+    while (seat := at.seats.get(pin)) is not None and id(seat[0]) not in seen:
+        socket, under = seat
+        if not socket.premade:
+            return socket, under
+        cords.append(seat)
+        at, pin = seat
+        seen.add(id(socket))
+    return at, pin
+
+
+def _end(cord: DeviceRec, pin: str) -> tuple[DeviceRec, str]:
+    """Return the socket and its pin where the chain from pin *pin* of the pre-made cable *cord* ends."""
+    return _chain(cord, pin, [])
+
+
+def _land(model: Model, rec: DeviceRec, pin: str) -> NodeId:
+    """Return the id of pin *pin* of *rec*, as the wire list prints it."""
+    return model.id(model.collected.pin(rec, pin))
+
+
+def _core(model: Model, cord: DeviceRec, pin: str) -> str:
+    """Return the name that the page prints for pin *pin* of the pre-made cable *cord*, such as BK."""
+    found = _land(model, cord, pin)
+    return found.pin if isinstance(found, PinId) else pin
 
 
 def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:

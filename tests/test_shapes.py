@@ -22,7 +22,7 @@ from __future__ import annotations
 import itertools
 import re
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import oracle
@@ -34,6 +34,8 @@ from hypothesis import HealthCheck, given, settings
 from once import (
     drawn_twice,
     pieces,
+    premade_faults,
+    premade_rules,
     shared_faults,
     span_faults,
     spare_faults,
@@ -78,23 +80,63 @@ DEVICES = {
     **{f"MTR{n}": f'Motor("MTR{n}").pin(Earth, PE)' for n in (1, 2, 3)},
     "PWS1": 'PowerSupply("PWS1", phases=3).pin(Earth, PE)',
     "TB": 'Strip("TB", [Terminals(12, wires=4)])',
+    "W1": 'Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"])',
     **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
     "PX3": 'Sensor("PX3", connector=M12_4).mount(Cordset(connector=M12_4))',
+    # A sensor with two outputs on a cordset, and a sensor on an extension in a receptacle
+    # (decisions #235).
+    "PX4": 'Sensor("PX4", connector=M12_4, contacts="NO NO").mount(Cordset(connector=M12_4))',
+    "PX5": (
+        'Sensor("PX5", connector=M12_4)'
+        ".mount([Extension(connector=M12_4), Cordset(connector=M12_4)])"
+    ),
+    # A CPU and an output card, each on a ZIPLink cable to a module of its own (decisions #235).
+    # A drawing that uses one states the pins that it leaves unused.
+    "PLC1": 'C0_10DD2E_D("PLC1").pin(Earth, PE)',
+    "ZL1": 'ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])',
+    "DO1": 'C0_16TD2("DO1", cpu=PLC1)',
+    "ZL2": 'ZL_RTB20("ZL2").mount([ZL_C0_CBL20(), DO1])',
 }
+# The devices that a drawing declares with each device of a ZIPLink: the card, its CPU, and
+# the module that its cable goes into.
+ZIPLINKED = {
+    "PLC1": ("ZL1",),
+    "ZL1": ("PLC1",),
+    "DO1": ("PLC1", "ZL2"),
+    "ZL2": ("PLC1", "DO1"),
+}
+# The pins of the CPU and of the card. A drawing leaves the others unused.
+PLC1_PINS = "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0 24vdc 0V ETH".split()
+DO1_PINS = [*"V1 C1 V2 C2".split(), *(str(n) for n in range(1, 17))]
+
+
+def unused(tag: str, pins: Sequence[str], used: str) -> str:
+    """Return the row that leaves each of *pins* of *tag* unused, except the pins of *used*."""
+    rest = [pin for pin in pins if pin not in used.split()]
+    return f"    {tag}.unused({', '.join(repr(pin) for pin in rest)})\n"
 
 
 def drawing(rows: str) -> str:
     """Return a drawing file whose sheet holds *rows*, with the devices that they use."""
-    used = [tag for tag in DEVICES if re.search(rf"\b{tag}\b", rows)]
+    named = {tag for tag in DEVICES if re.search(rf"\b{tag}\b", rows)}
+    named |= {other for tag in named for other in ZIPLINKED.get(tag, ())}
+    used = [tag for tag in DEVICES if tag in named]
     if re.search(r"\bDC0?\b", rows):
         used.append("PWS1")
-    text = RAILS + 'with Location("Main"):\n'
+    text = RAILS
+    if named & ZIPLINKED.keys():
+        text += "from ferrule.hardware.automationdirect import *\n"
+    text += 'with Location("Main"):\n'
     text += "".join(f"    {tag} = {DEVICES[tag]}\n" for tag in dict.fromkeys(used))
     if "PWS1" in used:
         if "DC0" not in rows:
             text += 'PWS1.unused("-")\n'
         text += 'DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
-    return text + 'with Sheet("S"):\n' + rows
+    text += 'with Sheet("S"):\n' + rows
+    if "PLC1" in used and "PLC1.unused" not in rows:
+        # A row of the generator takes an output of the CPU, from the common V1.
+        text += unused("PLC1", PLC1_PINS, "V1 Y1")
+    return text
 
 
 # ── The generator ─────────────────────────────────────────────────────
@@ -167,6 +209,10 @@ ITEMS: dict[str, dict[int, str]] = {
     "a nested block with its own ret=": {1: ", ret=N2", 3: ", ret=N2"},
     "an off-page end": {1: "LS4", 3: "CB2"},
     "an off-page end after an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
+    # The pins of pre-made cables in each position: the outputs of a prox on a cordset, and
+    # an output of a CPU on a ZIPLink (decisions #235).
+    "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], PX4.contact[2])"},
+    "an output of a CPU on a ZIPLink": {1: "PLC1.y[1]"},
 }
 
 POSITIONS = ("on the block", "first", "later", "only")
@@ -266,6 +312,65 @@ SHAPES = {
     ),
     # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
+    # A load of a contact leaves the output lead BK with no wire. BK is the lead of a pin of
+    # the sensor, so the note of the cordset's spare leads leaves it out (decisions #235).
+    "prox on a cordset into a contact, its output lead with no wire": (
+        "    with power(P, ret=N1):\n        with wire(PX3): load(R1.contact)\n"
+    ),
+    # A field cable's cores in one capsule, so that a move of its marking shows in
+    # `unbroken_pages.json` (decisions #229).
+    "four cores of a field cable on rows that follow each other": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1], W1.BK): load(R1)\n"
+        "        with wire(TB[2], W1.WH): load(R2)\n"
+        "        with wire(TB[3], W1.RD): load(R3)\n"
+        "        with wire(TB[4], W1.GN): load(R4)\n"
+    ),
+    # The sensor has a pin on each lead of the cordset, so it prints no note (decisions #235).
+    "prox with two outputs on a cordset": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX4.contact[1]): load(R1)\n"
+        "        with wire(PX4.contact[2]): load(R2)\n"
+    ),
+    "prox on an extension in a receptacle": (
+        "    with power(P, ret=N1):\n        with wire(LS1, PX5): load(R1)\n"
+    ),
+    "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1): sense(PLC1.x[1])\n"
+        "        with wire(PLC1.y[1]): load(R1)\n"
+        "        with wire(PLC1.y[2]): load(R2)\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 V1 Y1 Y2")
+    ),
+    "outputs of a card on a ZIPLink from one V1": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(DO1.y[1]): load(R1)\n"
+        "        with wire(DO1.y[2]): load(R2)\n"
+        '    DO1.pin("C1", N1)\n'
+        + unused("PLC1", PLC1_PINS, "")
+        + unused("DO1", DO1_PINS, "V1 C1 1 2")
+    ),
+    "two outputs of a prox on a cordset into inputs on a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX4.contact[1]): sense(PLC1.x[1])\n"
+        "        with wire(PX4.contact[2]): sense(PLC1.x[2])\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+    ),
+    # A row names the module's terminal that an output's wire lands on. The build reports the
+    # terminal as full, and the page still draws each wire whole (decisions #235).
+    "an output on a ZIPLink and a row from its module terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PLC1.y[1]): load(R1)\n"
+        "        with wire(ZL1.Y1): load(R2)\n" + unused("PLC1", PLC1_PINS, "V1 Y1")
+    ),
+    # A row draws the wire at the terminal of a free pin. The pin's line names the wire's point
+    # and draws no wire (decisions #235).
+    "a row from a limit switch to a ZIPLink's terminal beside the free pins": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1): sense(PLC1.x[1])\n"
+        "        with wire(LS2, ZL1.X2): load(R1)\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+    ),
     "prox under no ret": (
         "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
         "    R1.pin(Return, N2)\n"
@@ -672,9 +777,73 @@ SHAPES = {
 }
 
 
+# Drawings of several sheets. One sheet draws what stands once for a whole cable or device:
+# the free pins of a ZIPLink cable, the spares of a field cable and the note of a cordset.
+# A wire at a free pin's terminal does not say which sheet that is (decisions #235).
+_FIRST = (
+    '    with power(P, ret=N1):\n        with wire(LS1): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'
+)
+_NEXT = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
+_TWO_INPUTS = unused("PLC1", PLC1_PINS, "C1 X1 X2")
+SHEETS = {
+    "a field cable to a ZIPLink's terminal, a sheet after the free pins": (
+        _FIRST
+        + _NEXT
+        + "        with wire(TB[1], W1.BK, LS2, W1.WH, ZL1.X2): load(R1)\n"
+        + _TWO_INPUTS
+    ),
+    "a field cable to a pinned input, a sheet after the free pins": (
+        _FIRST
+        + _NEXT
+        + "        with wire(TB[1], W1.BK, LS2, W1.WH) as A: load(R1)\n"
+        + '    PLC1.pin("X2", A)\n'
+        + _TWO_INPUTS
+    ),
+    # The first sheet reaches the cable and draws no core of it that spares can stand under.
+    "a load's return on a field cable, a sheet before the cable's rows": (
+        "    with power(P):\n"
+        "        with wire(LS1): load(R1)\n"
+        "    R1.pin(Return, W1.BK)\n"
+        + _NEXT
+        + "        with wire(LS2, W1.WH, TB[1]): load(R2)\n"
+        + "        with wire(LS3, W1.BK, TB[2]): load(R3)\n"
+    ),
+    "a block from a core of a field cable, a sheet before the cable's rows": (
+        "    with power(W1.BK, ret=N1):\n"
+        "        with wire(LS1): load(R1)\n"
+        + _NEXT
+        + "        with wire(LS2, W1.WH, TB[1]): load(R2)\n"
+        + "        with wire(LS3, W1.BK, TB[2]): load(R3)\n"
+    ),
+    "a cordset to a ZIPLink's terminal, a sheet after the free pins": (
+        _FIRST + _NEXT + "        with wire(PX3, ZL1.X2): load(R1)\n" + _TWO_INPUTS
+    ),
+    "a cordset to a pinned input, a sheet after the free pins": (
+        _FIRST
+        + _NEXT
+        + "        with wire(PX3) as A: load(R1)\n"
+        + '    PLC1.pin("X2", A)\n'
+        + _TWO_INPUTS
+    ),
+    "a limit switch to a ZIPLink's terminal, a sheet after the free pins": (
+        _FIRST + _NEXT + "        with wire(LS2, ZL1.X2): load(R1)\n" + _TWO_INPUTS
+    ),
+    "a ZIPLink with rows on three sheets": (
+        _FIRST
+        + _NEXT
+        + "        with wire(LS2): sense(PLC1.x[2])\n"
+        + _NEXT.replace('"T"', '"U"')
+        + "        with wire(PLC1.y[1]): load(R1)\n"
+        + "        with wire(PLC1.y[2]): load(R2)\n"
+        + unused("PLC1", PLC1_PINS, "C1 X1 X2 V1 Y1 Y2")
+    ),
+}
+
+
 def _cases() -> list[object]:
     cases: list[object] = []
-    texts = {**generated(), **{k: drawing(v) for k, v in SHAPES.items()}, **PINNED}
+    rows = {k: drawing(v) for k, v in (SHAPES | SHEETS).items()}
+    texts = {**generated(), **rows, **PINNED}
     for name, text in texts.items():
         marks = [] if usual(name) else [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))
@@ -836,7 +1005,10 @@ def check_grid(text: str) -> None:
     decisions #190). The cores of a cable on rows that follow each other
     are one capsule, and each spare core of a cable stands once, on a
     track where no line runs (`uncabled`, `spare_faults`, `spares_once`,
-    decisions #229). A span splits only where a page ends (`pieces`).
+    decisions #229). The cores of the pre-made cables of a pin stand next
+    to it on its line, and the pages hold what Sam ruled on pre-made
+    cables (`premade_faults`, `premade_rules`, decisions #235). A span splits
+    only where a page ends (`pieces`).
     When the build finds no error, each reference stands by the glyph
     that prints it (`astray`). No text of a page stands on a text or on
     ink where the page had room to keep them apart. Each line that a cell
@@ -845,6 +1017,8 @@ def check_grid(text: str) -> None:
     title band. The references, the figures, the arrows of the page cuts
     and the earth marks pass the checks of `tests/page_checks.py`
     (`package_faults`), and each text of a slot prints (`silent_faults`).
+    No chevron of a molded plug stands on other ink or on a text
+    (`chevron_faults`).
     """
     built = ferrule.build(_record(text))
     found = package(built)
@@ -873,8 +1047,11 @@ def check_grid(text: str) -> None:
                 assert leg_faults(each, built, whole) == [], each.label
             assert unspanned(whole, built, sheet, lambda name: spreads(name, STYLE)) == []
             assert uncabled(whole, built) == []
+            assert premade_faults(whole, built) == []
             assert pieces(grids, whole) == [], labels
-    assert spares_once([page.placed.grid for page in found.pages], built) == []
+    every = [page.placed.grid for page in found.pages]
+    assert spares_once(every, built) == []
+    assert premade_rules(every, built) == []
     for page in found.pages:
         # Where a reference stands on a drawing that the build rejects needs no rule.
         if not rejected:

@@ -27,8 +27,8 @@ def symbol(glyph: Glyph, style: Style, upright: bool = False) -> symbols.Symbol:
 
     With *upright*, the symbol stands on an upright path. The glyph must
     name a symbol: a name, an arrow or a join has none. A span's symbol
-    is its box over lines one line gap apart (`spread()`). Any other
-    symbol has a chevron at a pin for each plug of `Glyph.plugs`.
+    is its box over lines one line gap apart (`spread()`). Every symbol
+    has a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
     if glyph.parts:
@@ -43,10 +43,11 @@ def spread(
 ) -> symbols.Symbol:
     """Return the box of the span *glyph* in *style*, with its lines at *ys* (`symbols.spread`).
 
-    A cable's capsule draws the spare cores of `Glyph.spares` on its last lines.
+    A cable's capsule draws the spare cores of `Glyph.spares` on its last
+    lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, glyph.spares)
+    return symbols.spread(glyph.symbol, ys, style, upright, style.texts, glyph.spares, glyph.plugs)
 
 
 def spreads(name: str, style: Style) -> bool:

@@ -24,7 +24,8 @@ from page_drawings import TWO_SHEETS
 from test_build import build_text
 from test_grid import SHAPES, TUMBLER
 from test_ladder import DEFECT_HEAD
-from test_shapes import _record, check_grid
+from test_shapes import SHAPES as COMPOSED
+from test_shapes import _record, check_grid, drawing
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -564,3 +565,14 @@ def test_an_earth_mark_with_a_name_in_a_project_of_one_earth_rail_is_reported(
     (stub, *_) = (stub for stub in found.page("2").placed.grid.stubs if stub.name == "earth")
     patched = added(found, "2", Entry("stubs", AtSlot(stub.glyph, "rail"), "PE"))
     assert page_checks.earth_faults(built, patched)
+
+
+def test_a_chevron_on_a_text_is_reported() -> None:
+    # A pin of a sensor on an extension in a receptacle draws two chevrons (decisions #235).
+    # Six at each pin reach the name of the Return stub's rail under the sensor.
+    text = drawing(COMPOSED["prox on an extension in a receptacle"])
+    built = ferrule.build(_record(text))
+    assert page_checks.chevron_faults(package(built)) == []
+    devices = tuple(replace(d, plugs=dict.fromkeys(d.plugs, 6)) for d in built.devices)
+    faults = page_checks.chevron_faults(package(replace(built, devices=devices)))
+    assert any("stands on 'N1'" in fault for fault in faults), faults

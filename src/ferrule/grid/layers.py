@@ -179,8 +179,10 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     "PLC1:X1", when its pins have one name. It prints one name in the
     middle of a line whose two pins have one name. A symbol prints its
     tag and the name of each pin otherwise, and the description, after
-    the rating when its entry is `rated`. A pin on a connector prints as
-    `Style.texts.leads` says.
+    the rating when its entry is `rated`, and then the note of its spare
+    leads (`Glyph.note`). A pin on a connector prints as
+    `Style.texts.leads` says, and a lead that meets a molded plug prints
+    its number and its colour (decisions #235).
     """
     assert glyph.symbol is not None
     sym = symbol(glyph, style)
@@ -222,6 +224,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             found.append(
                 Entry("labels", AtSlot(index, "description"), glyph.description, wrap=True)
             )
+    if glyph.note:
+        found.append(Entry("labels", AtSlot(index, "description"), glyph.note))
     return _held(sym, found)
 
 

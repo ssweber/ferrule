@@ -24,24 +24,28 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `silent_faults()` reports a text of a slot that prints nothing.
 - `spare_faults()` reports a line that runs into the stub of a spare core
   of a cable (decisions #229).
+- `chevron_faults()` reports a chevron of a molded plug that stands on
+  other ink or on a text (decisions #235).
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
-from ferrule import figures, xref
+from ferrule import figures, fonts, symbols, xref
 from ferrule.built import BuiltProject
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
-from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.layers import AtPort, AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId
+from ferrule.scene import Box, Line, Polyline
 from ferrule.style import STYLE, Style
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -699,7 +703,134 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *earth_faults(built, pages),
         *silent_faults(pages),
         *spare_faults(pages),
+        *chevron_faults(pages),
+        *lead_faults(built, pages, style),
     ]
+
+
+def _apart(a: Box, b: Box) -> bool:
+    return (
+        a.x + a.w <= b.x + EPS
+        or b.x + b.w <= a.x + EPS
+        or a.y + a.h <= b.y + EPS
+        or b.y + b.h <= a.y + EPS
+    )
+
+
+def chevron_faults(pages: Package) -> list[str]:
+    """Return each chevron of a molded plug that stands on other ink or on a text, as a sentence.
+
+    A chevron stands at a pin of a glyph's symbol, for each plug of the
+    glyph (`Glyph.plugs`, decisions #229, #235). Its box stays clear of
+    every text of the page and of the other ink of its symbol: a slash,
+    a capsule or a body. The line that it stands on runs through it, so
+    a level or upright line does not count. `ferrule.grid.place.overlaps()`
+    compares texts with ink, and does not see ink on ink, nor a text on
+    the ink of its own glyph. The check finds one chevron for each plug,
+    or it reports the glyph.
+    """
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        st = put.style
+        texts = [(text.text, fonts.box(text, st)) for each in put.puts for text in each.texts]
+        for index, glyph in enumerate(put.grid.glyphs):
+            sym = put.glyphs[index]
+            # The point of each chevron is on the line of its pin, within its plugs' reach.
+            tips = [
+                (pin.x, pin.y, count * st.sizes.chevron_pitch)
+                for name, line, count in glyph.plugs
+                if (pin := sym.pin(name, line)) is not None
+            ]
+            if not glyph.plugs:
+                continue
+            chevrons = [
+                shape
+                for shape in sym.shapes
+                if isinstance(shape, Polyline)
+                and len(shape.points) == 3
+                and any(
+                    min(abs(px - x), abs(py - y)) < EPS
+                    and max(abs(px - x), abs(py - y)) <= reach + EPS
+                    for x, y, reach in tips
+                    for px, py in shape.points[1:2]
+                )
+            ]
+            # A change to how a chevron is drawn must fail here, not turn the check off.
+            want = sum(count for _, _, count in glyph.plugs)
+            if len(chevrons) != want:
+                out.append(
+                    f"{glyph.text} on page {page.label} has {want} plugs and"
+                    f" {len(chevrons)} chevrons that the check finds"
+                )
+            others = [
+                shape
+                for shape in sym.shapes
+                if shape not in chevrons
+                and not (
+                    isinstance(shape, Line)
+                    and (abs(shape.x1 - shape.x2) < EPS or abs(shape.y1 - shape.y2) < EPS)
+                )
+            ]
+            for chevron in chevrons:
+                box = symbols.ink([chevron], st)
+                for other in others:
+                    if not _apart(box, symbols.ink([other], st)):
+                        out.append(
+                            f"a chevron of {glyph.text} on page {page.label} stands on the ink"
+                            f" of its symbol: {other}"
+                        )
+                for text, at in texts:
+                    if not _apart(box, at):
+                        out.append(
+                            f"a chevron of {glyph.text} on page {page.label} stands on {text!r}"
+                        )
+    return out
+
+
+def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence (#224, #235).
+
+    A pin on a connector prints as its colour, its pin number, or both,
+    such as "4 BK" (`Texts.leads`). A stub prints the pins that it draws
+    side by side. A glyph with a note of spare leads (`Glyph.note`) prints
+    the note.
+    """
+    numbers = {d.tag: d.numbers for d in built.devices if d.numbers}
+
+    def lead(pin: NodeId | None) -> str | None:
+        number = numbers.get(pin.tag, {}).get(pin.pin) if isinstance(pin, PinId) else None
+        if number is None or not isinstance(pin, PinId):
+            return None
+        both = number if number == pin.pin else f"{number} {pin.pin}"
+        return {"colour": pin.pin, "pin": number, "both": both}[style.texts.leads]
+
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        prints = {each.entry for each in put.puts if each.texts}
+        for index, glyph in enumerate(put.grid.glyphs):
+            if glyph.device not in numbers or glyph.kind in NAME_KINDS or glyph.cable is not None:
+                continue
+            ports = [port for at in cells_of(glyph) for port in put.grid.cells[at].ports]
+            want = [lead(port.pin) for port in ports]
+            for stub in put.grid.stubs:
+                if stub.glyph == index:
+                    leads = [lead(port.pin) for port in stub.pins]
+                    want.append(", ".join(filter(None, leads)) if all(leads) else None)
+            want += [glyph.note] if glyph.note else []
+            found = Counter(
+                entry.text
+                for i, entry in enumerate(put.entries)
+                if isinstance(entry.at, AtSlot | AtPort) and entry.at.glyph == index and i in prints
+            )
+            missing = Counter(text for text in want if text) - found
+            if missing:
+                out.append(
+                    f"{glyph.text} on page {page.label} does not print {sorted(missing)}:"
+                    f" it prints {sorted(found)}"
+                )
+    return out
 
 
 def spare_faults(pages: Package) -> list[str]:

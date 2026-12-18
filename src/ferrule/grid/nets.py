@@ -44,9 +44,21 @@ A sheet asks its pages for each of these:
 - For each wire that the build brings into the first pin of a line of
   such a part, a W port of that pin whose `Port.wire` is that wire. No
   W port of the pin names another wire. A W port of the pin names no
-  wire only when the build brings none in. The composer draws a wire
+  wire only when the build brings none in, or when the pin is where a
+  wire lands past a pin's pre-made cables, such as a ZIPLink module's
+  terminal (`BuiltDevice.cords`). The page draws that terminal after
+  the cable's core, and the wire there leaves it (decisions #235).
+  The composer draws a wire
   into a shared pin of a block device once on the sheet. The other
   lines into that pin have no W port.
+- A cell for each core of the ZIPLink cable of a card's pin that a row of
+  the sheet names (`drawn_cords`, `row_pins`, `_cores_undrawn`). A
+  cordset draws no core. The line through a core is a tie, so no wire
+  asks for it.
+- A cell for each free pin of such a cable, and for the module terminal
+  and the card's pin that it is tied to, on the sheet that draws free
+  pins (`BuiltFreePins`). A free pin with a wire at its terminal needs a name
+  of its point on its net too.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it, and so
@@ -72,7 +84,9 @@ A sheet asks its pages for each of these:
   `Port.wires`), a net of the port that holds both ends of the wire
   (decisions #198). A port of a stub counts too.
 - A net that holds both ends of each wire that the build draws on the
-  sheet (`BuiltWire.sheets`). The jumper bars of a bank are such wires
+  sheet (`drawing_sheets`). The rows of the sheet draw it
+  (`BuiltWire.sheets`), or only a free pin that the sheet draws does
+  (`BuiltFreePin.alone`, decisions #235). The jumper bars of a bank are such wires
   too, so the line between two terminals of a bank is asked for by its
   bar (decisions #198).
 - A cell or a stub for each earth pin and each Return pin of a device on
@@ -155,6 +169,8 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
+    drawing_sheets,
+    drawn_cords,
     odd_returns,
 )
 from ferrule.grid.cells import (
@@ -488,6 +504,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     given |= {name for stub in stubs for name in stub.to.names}
     asked = _asked(built, sheet)
     found += [Fault("undrawn", str(pin)) for pin in sorted(asked.named - cells)]
+    found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
     found += [
         Fault("undrawn", str(pin)) for pin in sorted(asked.started - asked.named - cells - given)
     ]
@@ -511,12 +528,16 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         found += [
             Fault("undrawn", f"{w} into {pin}") for w in sorted(wires) if (pin, w) not in carried
         ]
+    # Each place past a pin's pre-made cables where its wire lands, such as a ZIPLink module's
+    # terminal. The page draws it after the cable's core on the pin's line, whose wire leaves
+    # it, so its W port there names no wire even where a row brings one in (decisions #235).
+    landings = {each.lands for each in drawn_cords(built).values()}
     for k, at, cell in every:
         port = cell.w
         if port is None or port.pin is None or port.pin not in asked.into:
             continue
         wires = asked.into[port.pin]
-        if port.wire in wires or (port.wire is None and not wires):
+        if port.wire in wires or (port.wire is None and (not wires or port.pin in landings)):
             continue
         text = f"{port.wire or 'no wire'} into {port.pin}"
         found.append(Fault("false", text, at, pages[k].label))
@@ -565,9 +586,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if landed.get(name, 0) < count:
             found += open_cells.get(name) or [Fault("undrawn", f"the name that {name} returns to")]
     holding = _Holding(whole, here)
+    drawing = drawing_sheets(built)
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
-        asks = sheet.number in wire.sheets
+        asks = sheet.number in drawing[wire.id]
         if asks and not holding.of(wire, start) & holding.of(wire, end):
             found.append(Fault("undrawn", str(wire.id)))
     found += [Fault("undrawn", str(pin)) for pin in _unstubbed(pages, built)]
@@ -743,6 +765,70 @@ class _Asked:
     into: dict[NodeId, set[WireId]] = field(default_factory=dict)
 
 
+def _cores_undrawn(
+    pages: Sequence[Grid],
+    every: Sequence[tuple[int, tuple[int, int], Cell]],
+    whole: Sequence[Joined],
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    named: set[NodeId],
+) -> list[Fault]:
+    """Return a fault for each core of a pre-made cable that *pages* leave out (decisions #235).
+
+    A pin that the sheet names (*named*) has a core of each pre-made cable
+    under it (`drawn_cords`). Each pin of such a cable that no row of the
+    drawing draws stands with what it is tied to, on the sheet that
+    `BuiltProject.free_pins` gives. When a wire ends at its terminal, its
+    net holds a name of its point that no page cut put there. The line
+    through a core is a tie of mounting and no wire, so no other rule asks
+    for it.
+    """
+    drawn: set[tuple[str | None, str, NodeId | None]] = set()
+    for k, _, cell in every:
+        if cell.glyph is None or cell.w is None:
+            continue
+        glyph = pages[k].glyphs[cell.glyph]
+        if glyph.cable is not None:
+            drawn.add((glyph.device, glyph.cable, cell.w.pin))
+    found: list[Fault] = []
+    for pin, cords in sorted(drawn_cords(built).items(), key=str):
+        if pin not in named:
+            continue
+        found += [
+            Fault("undrawn", f"the core {cord.core} of {cord.tag}'s {cord.type} for {pin}")
+            for cord in cords.cords
+            if (cord.tag, cord.type, cord.pin) not in drawn
+        ]
+    ported = {p.pin for _, _, cell in every for p in cell.ports}
+    # Each pin whose net holds a name or an arrow of the build, with the point of the name.
+    given = {
+        (port.pin, cell.w.point)
+        for net in whole
+        for k, (track, column, _) in net.nodes
+        if track >= 0
+        and (cell := pages[k].cells[track, column]).token in ("name", "arrow")
+        and cell.w is not None
+        and not _cut(pages[k], cell)
+        for port in net.ports
+        if port.pin is not None
+    }
+    for cable in built.free_pins:
+        if cable.sheet != sheet.number:
+            continue
+        for each in cable.pins:
+            if (cable.tag, cable.type, each.core) not in drawn:
+                text = f"the free pin {each.core} of {cable.tag}'s {cable.type}"
+                found.append(Fault("undrawn", text))
+            found += [
+                Fault("undrawn", f"{end}, tied to the free pin {each.core}")
+                for end in (each.terminal, each.card)
+                if end is not None and end not in ported
+            ]
+            if each.wires and (each.core, each.point) not in given:
+                found.append(Fault("undrawn", f"the name of the point that {each.terminal} is on"))
+    return found
+
+
 def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     """Return what *sheet* asks its page to draw."""
     screws = Screws(built)
@@ -757,6 +843,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     }
     # The odd return of each Return pin that has one, by the pin (decisions #166).
     switched = odd_returns(built)
+    lands = {
+        PinId(d.tag, name): cords.lands for d in built.devices for name, cords in d.cords.items()
+    }
     found = _Asked()
 
     def returns(ref: BuiltRef) -> list[BuiltRef]:
@@ -818,7 +907,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             found.parts[key] = found.parts.get(key, 0) + 1
             for line in filter(None, ref.pins):
                 found.named.update(pin.pin for pin in (line[0], line[-1]))
-                wires = found.into.setdefault(line[0].pin, set())
+                # A wire to a pin with pre-made cables ends where it lands past them (#235).
+                into = lands.get(line[0].pin, line[0].pin) if line[0].wire else line[0].pin
+                wires = found.into.setdefault(into, set())
                 wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
             for each in item.body:
@@ -1028,6 +1119,7 @@ class _Reasons:
 
     def __init__(self, built: BuiltProject) -> None:
         self.links = built.links
+        self.ties = built.ties
         self.unwired = {p.id for p in built.points if not p.wired}
         # The point of each wire, and the other end of each wire by the end that it starts at.
         self.points = {wire.point for wire in built.wires if wire.point is not None}
@@ -1039,11 +1131,12 @@ class _Reasons:
     def wired(self, ports: list[Port]) -> bool:
         """Say whether the build has a reason for a line between two of *ports*.
 
-        The reason is a wire or a link between two of their pins, or a point
-        that the build gave no wire, such as an overload mounted on its
-        contactor. A name or an arrow stands for every pin of its point. A
-        line between two cells of one pin needs no wire: a header that names
-        a contact twice draws it twice.
+        The reason is a wire or a link between two of their pins, a tie of
+        mounting between them, such as a ZIPLink cable's pin in the card
+        (decisions #235), or a point that the build gave no wire, such as an
+        overload mounted on its contactor. A name or an arrow stands for
+        every pin of its point. A line between two cells of one pin needs
+        no wire: a header that names a contact twice draws it twice.
         """
         if (
             len(ports) > 1
@@ -1062,4 +1155,6 @@ class _Reasons:
         for link in self.links:
             if all(any(_on(p, PinId(link.device, pin)) for p in ports) for pin in link.pins):
                 return True
-        return False
+        # A plug pin in its socket needs no wire, such as a ZIPLink cable's pin in the card
+        # (`BuiltProject.ties`, decisions #235).
+        return any(all(any(_on(p, end) for p in ports) for end in tie) for tie in self.ties)

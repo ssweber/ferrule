@@ -367,11 +367,20 @@ A tag ends the first line of each entry in T1 to T16:
   - Each core has a slash and its marking. The tag stands over the capsule, and the description between the tag and the capsule.
   - A cable on rows that do not follow each other has a capsule for each run, and each prints the tag. A capsule never crosses a row whose line is not a core of its cable.
   - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
-  - A spare core is a stub in the capsule that ends in "NC", on a track of its own under the capsule. The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
+  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables share those tracks, each under its own capsule (#235). The first sheet whose rows draw a core of the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
-- A pin has a chevron where it meets a molded plug at the device, such as a sensor on a cordset. Each further plug is to have its chevron where it meets its receptacle, such as at a bulkhead. That chevron is not drawn yet. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229). [engine]
+- A pin has a chevron for each molded plug that its lead meets, such as one for a sensor on a cordset, and two for a sensor on an extension in a bulkhead's receptacle. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229, #235). [engine]
+- A cordset, an extension and a receptacle draw no oval and no core. Each lead prints its connector pin and its colour at the device's pin, such as "4 BK", the Return lead too. A spare lead, one that no pin of the sensor is on, prints in a note under the sensor, such as "WH spare". The page prints no tag of a cordset. A pigtail is not drawn yet (Sam, #235). [engine]
+- A page draws a ZIPLink cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
+  - A core of the cable stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
+  - Each pin of a drawn cable is on a page. A pin that no row draws stands on a row of its own under the capsule, on the first sheet, by number, whose rows draw a pin of the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "NC". The card's pins join the card's box above them.
+  - When a wire ends at the terminal of such a pin, as `PLC1.pin("C1", N1)` asks, the line goes on to the name of the wire's point, "N1".
+  - The cut can end a page between two such rows. A block whose own rows fit on a page gets no `block-split-between-rows` warning.
+  - A pin that several lines of a block device share, such as a card's V1, has its cores on the line that draws its wire, once.
+  - A line between a plug pin and its socket, such as from a ZIPLink cable's core to the card, is backed by the tie of mounting (`BuiltProject.ties`). A tie is the only reason for a line that no wire gives. The port of a pin whose wire lands elsewhere, such as the card's X1, names no wire. Neither does the port of the terminal after the core, where the wire leaves it.
+  - The cores of one ZIPLink cable join capsules as a field cable's do. The capsule prints the cable's description or part.
 
 ## T12 Findings and checks
 
@@ -431,7 +440,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - A taller block breaks only at a boundary of the block tree: before or after a nested `power()`, or between children that draw different `Group`s of a type. Each child is compared with the nearest earlier child that draws a group.
   - The largest boundaries come first, and a piece that is still too tall breaks at its own.
   - No page ends after a heading alone, or after a block's heading and its first row alone.
-  - A block with no boundary breaks between rows. The innermost block or row that holds the break gets one `block-split-between-rows` warning, which lists the pages and names each line to split at.
+  - A block with no boundary breaks between rows. The innermost block or row that holds the break gets one `block-split-between-rows` warning, which lists the pages and names each line to split at. It speaks only of the rows that the author wrote, not of a ZIPLink cable's free pins (#235).
 - A block device's figure comes from the side lists of its type (#158). [engine]
 - Each page whose rows draw a terminal of a block device draws that terminal's piece: its `Group`, or the device's terminals that are in no group. So a device can have figures on several pages (#206). [engine]
   - A reference to a terminal of a figure, under a box, after a rail's name or in a `rest:` note, lists every figure that draws it, in page order.
@@ -457,11 +466,11 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `iec` prints the zones alone, and a reference names a zone: `(6-B-3)`.
   - A border setting that leaves a reader nothing to follow a reference by is a `border-*` warning. An example is references to lines on a border that prints no line numbers. The pages still draw.
 - `iec` draws the IEC symbols, and `us` the ANSI symbols (#183). [style: symbol_set]
-- `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
+- `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting but `leads`, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
   - `upright_numbers`: `"turned"` to read up the line, or `"level"`.
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
-  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print the colour, the default that Sam kept on 2026-12-17 (Sam, #224). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).
+  - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print both, the default since Sam ruled on 2026-12-18 that each lead of a cordset prints its pin and its colour (Sam, #224, #235). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).
 - The grid draws with the look of eight principles, and both presets have the look (#184, #189). Every wire and every line of a symbol uses one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
   - a line gap of 3 units;
   - a pen of a thirtieth of the gap;
@@ -491,6 +500,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A check of a terminal's current against the amps of its part, and fuse and disconnect terminals with two sides (#232).
 - A project setting that limits jumper bars to the sizes that a shop stocks, and "never cut a bar" (#87, #232).
 - The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
-- The page draws a pre-made cable: a capsule on a cordset's leads, a ZIPLink cable from its module's terminal to the card, and a pigtail. Sam ruled that the page may draw what the build knows: a line that a tie of mounting backs, and an oval on each wire that runs through a cordset. This work is queued, with the chevron at a bulkhead (#227, #229).
+- The page draws a pigtail, with a capsule on its leads (#229, #235).
+- The word on a module terminal that no field wire uses, and the final word of a cordset's spare lead, such as "cut WH" with `cut=True` (#235).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

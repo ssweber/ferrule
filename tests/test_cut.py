@@ -22,6 +22,7 @@ print every cross-reference, and checks the pages of each sheet.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from functools import cache
@@ -36,7 +37,19 @@ from _pytest.mark import ParameterSet
 from crossed import cross
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from once import drawn_twice, pieces, shared_faults, span_faults, takes, undrawn, unspanned
+from once import (
+    _spare_cores,
+    drawn_twice,
+    pieces,
+    premade_rules,
+    shared_faults,
+    span_faults,
+    spares_once,
+    takes,
+    tied_pins,
+    undrawn,
+    unspanned,
+)
 from probes import BANK_SIZES, bank, bank_blocks, bank_sheets
 from test_build import build_text
 from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
@@ -243,8 +256,13 @@ def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
     """Return *cell* of a span as the cell of a part of its own, with that part.
 
     A cut through a span splits it (decisions #190), so the pages and the
-    sheet agree once each line of a span is a part.
+    sheet agree once each line of a span is a part. A cut gives each
+    piece of a capsule the spare cores that it draws (decisions #229),
+    so the part keeps none. `spares_of()` and `spares_once()` check the
+    spares.
     """
+    if glyph is not None and glyph.spares:
+        glyph = replace(glyph, spares=())
     if glyph is None or not glyph.parts:
         return cell, glyph
     line = cell.line or 0
@@ -257,6 +275,20 @@ def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
         parts=(),
     )
     return replace(cell, line=0), part
+
+
+def spares_of(pages: Sequence[Grid]) -> Counter[tuple[str | None, str | None, str]]:
+    """Count the spare cores that *pages* draw, by the tag and the class of the cable and the core.
+
+    The pieces of a cut draw the spares of the sheet, each once, so they
+    count what the sheet counts.
+    """
+    return Counter(
+        (glyph.device, glyph.cable, spare)
+        for page in pages
+        for glyph in page.glyphs
+        for spare in glyph.spares
+    )
 
 
 def paired(found: Cut) -> list[str]:
@@ -343,6 +375,8 @@ def track_stops(whole: Grid) -> set[int]:
 
 # The warning of a block or a row that the cut breaks between rows (decisions #195, ruling 3).
 SPLIT = ("block-split-between-rows", "warning")
+# The spare cores of a cable go on to the next page (decisions #229).
+SPARES_SPLIT = ("cable-spares-split", "warning")
 
 
 def children(whole: Grid, parent: Range) -> list[Range]:
@@ -402,7 +436,35 @@ def innermost(whole: Grid, track: int) -> Range:
     )
 
 
-def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None:
+def spare_tracks(whole: Grid, built: BuiltProject) -> dict[int, str]:
+    """Return the tag of the cable of each track of *whole* that holds a spare core of the build.
+
+    The spares of a field cable are its cores that no wire ends at. A
+    capsule draws them on its last lines (decisions #229), so each capsule
+    that draws spares draws the spares of its cable that the build names.
+    A pre-made cable draws no spare (decisions #235, `premade_rules`).
+    """
+    known: dict[tuple[str, str | None], set[str]] = {
+        (tag, None): set(cores) for tag, cores in _spare_cores(built).items()
+    }
+    out: dict[int, str] = {}
+    for glyph in whole.glyphs:
+        if not glyph.spares:
+            continue
+        assert glyph.device is not None
+        spares = known.get((glyph.device, glyph.cable), set())
+        assert set(glyph.spares) == spares, (
+            f"the capsule of {glyph.device} draws the spares {sorted(glyph.spares)},"
+            f" and the build names {sorted(spares)}"
+        )
+        stop = glyph.track + glyph.lines
+        out.update(dict.fromkeys(range(stop - len(spares), stop), glyph.device))
+    return out
+
+
+def rulings(
+    found: Cut, whole: Grid, built: BuiltProject, over: Measure, style: Style = STYLE
+) -> None:
     """Assert that the pages of *found* keep the rulings of decisions #195.
 
     A top-level block that fits on a page is never split (ruling 1). A
@@ -418,10 +480,21 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
     because a page that ends there can lack some of the arrows at the
     cut. No page ends after a heading alone or after a heading and a
     first row alone, unless no other end fits on the page (ruling 5).
+    A page that ends among the spare cores of a cable needs the warning
+    `cable-spares-split` instead (decisions #229).
+
+    The warning of ruling 3 speaks only of the rows that the author wrote
+    (decisions #235). *author* is the sheet without the free pins of its
+    ZIPLink cables. A piece that fits on a page there gets no warning. In
+    another piece, the warning names the pages of the author's rows around
+    the cut, and the hint names the author's next row.
     """
     bounds, orphans = rule_breaks(whole)
     count = len(whole.tracks)
     feet = {s.track for s in _feet(whole)}
+    (sheet,) = [s for s in built.sheets if str(s.number) == whole.label]
+    # What the composer draws when the build lists no free pin.
+    author = composed(replace(built, free_pins=[]), sheet, style) if built.free_pins else whole
     deepest = max((s.depth for s in whole.ranges), default=0) + 1
     warnings = {
         (f.where.file, f.where.line): f for f in found.findings if f.code == SPLIT[0] if f.where
@@ -441,8 +514,42 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
             if page.piece[0] == piece
         )
 
+    spares = spare_tracks(whole, built)
+    free = tied_pins(built)
+    tied = {
+        track
+        for (track, _), cell in whole.cells.items()
+        if cell.glyph is not None
+        and whole.glyphs[cell.glyph].cable is not None
+        and cell.w is not None
+        and cell.w.pin in free
+    }
+    assert len(author.tracks) == count - len(tied)
+
+    def author_fits(first: int, stop: int) -> bool:
+        """Say whether the author's rows from *first* up to *stop* of *whole* fit on one page."""
+        here, end = (t - sum(f < t for f in tied) for t in (first, stop))
+        pages = [t for t in (here, end) if 0 < t < len(author.tracks)]
+        return bool(tied) and not any(
+            any(over(page))
+            for page in splice(author, built, pages, found.columns)
+            if page.piece[0] == (here > 0)
+        )
+
+    def label(track: int) -> str:
+        return labels[sum(t <= track for t in found.tracks)]
+
     for k, track in enumerate(found.tracks, start=1):
         top = tops[k - 1]
+        if track in spares:
+            # The spare cores of a cable go on to the next page with their own warning
+            # (decisions #229), and a long ZIPLink cable has many (#235).
+            goes = f"from sheet {labels[k - 1]} to sheet {labels[k]}"
+            assert any(
+                f.code == "cable-spares-split" and goes in f.problem and spares[track] in f.problem
+                for f in found.findings
+            ), f"the spares of {spares[track]} go on at track {track} with no warning"
+            continue
         groups = [g for g in whole.ranges if g.depth == 0 and g.track < track < g.stop]
         own = next(g for g in whole.ranges if g.depth == 0 and g.track <= track < g.stop)
         if groups:
@@ -452,6 +559,8 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
                 f"the block of line {group.line} fits on a page, and a page ends inside it"
             )
             level = bounds.get(track)
+            around = {group.stop, count}
+            first, stop = group.track, group.stop
             # Each piece around the cut, between the boundaries of a larger level, does not fit.
             for larger in range(level if level is not None else deepest):
                 first = max(
@@ -470,14 +579,25 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
                     f"a page ends at track {track} inside the piece from track {first} up to"
                     f" {stop}, which fits on a page"
                 )
-            if level is None:
-                holder = innermost(whole, track)
+                around.add(stop)
+            before, after = track - 1, track
+            while before in tied or before in spares:
+                before -= 1
+            while after in tied or after in spares:
+                after += 1
+            goes = f"from sheet {label(before)} to sheet {label(min(after, count - 1))}"
+            if level is None and (after >= stop or any(author_fits(first, end) for end in around)):
+                assert not any(f.code == SPLIT[0] and goes in f.problem for f in found.findings), (
+                    f"a page ends at track {track}, the author's rows fit on one, and it warns"
+                )
+            elif level is None:
+                holder = innermost(whole, after)
                 key = (holder.file, holder.line)
                 assert key in warnings, f"a page ends between rows at track {track} with no warning"
                 split.add(key)
                 warning = warnings[key]
-                assert f"from sheet {labels[k - 1]} to sheet {labels[k]}" in warning.problem
-                (child,) = [c for c in children(whole, holder) if c.track == track]
+                assert goes in warning.problem
+                (child,) = [c for c in children(whole, holder) if c.track == after]
                 assert str(child.line) in re.findall(r"\d+", warning.hint), (
                     f"the hint names no line {child.line}: {warning.hint}"
                 )
@@ -616,8 +736,13 @@ def cut_clean(
     assert unspanned(whole, built, sheet, lambda name: spreads(name, style)) == []
     assert pieces(found.pages, whole) == []
     full(found, whole, built, over)
-    rulings(found, whole, built, over)
+    rulings(found, whole, built, over, style)
     assert uncut(found, whole) == sheet_cells(whole)
+    # What stands once in the package can stand on a page of another sheet.
+    every = [*found.pages, *(composed(built, s, style) for s in ladders(built) if s is not sheet)]
+    assert spares_once(every, built) == []
+    assert premade_rules(every, built) == []
+    assert spares_of(found.pages) == spares_of([whole])
     assert paired(found) == []
     # A page ends only where a block, a row or an end starts.
     assert set(found.tracks) <= {stretch.track for stretch in whole.ranges}
@@ -1133,13 +1258,14 @@ def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
     # between two columns goes through it.
     # A block taller than a sheet that the cut breaks between rows gets a warning (decisions
     # #195), which `cut_clean` checks.
-    assert {(f.code, f.level) for f in found.findings} - {SPLIT} == (
+    assert {(f.code, f.level) for f in found.findings} - {SPLIT, SPARES_SPLIT} == (
         {("row-too-wide", "info")} if found.columns else set()
     )
     small = cut_clean(built, sheet, SMALL)
     codes = {(f.code, f.level) for f in small.findings}
     assert codes <= {
         SPLIT,
+        SPARES_SPLIT,
         ("row-not-drawn", "error"),
         ("block-too-tall", "error"),
         ("row-too-wide", "info"),
@@ -1942,8 +2068,60 @@ def test_no_page_ends_after_an_orphan_and_no_block_that_fits_is_split(
     for sheet in ladders(built):
         whole = composed(built, sheet, style)
         found = cut(whole, built, over)
-        rulings(found, whole, built, over)
+        rulings(found, whole, built, over, style)
         assert check_pages(found.pages, built, sheet) == []
+
+
+@pytest.mark.parametrize("name", shapes.SHEETS)
+def test_a_drawing_of_several_sheets_cuts_clean(name: str) -> None:
+    built = ferrule.build(shapes._record(shapes.drawing(shapes.SHEETS[name])))
+    assert len(ladders(built)) > 1
+    for sheet in ladders(built):
+        for style in (STYLE, SMALL, SHORT, LOW):
+            cut_clean(built, sheet, style)
+
+
+_INPUT = "        with wire(LS1): sense(PLC1.x[1])\n"
+_REST = '    PLC1.pin("C1", N1)\n' + shapes.unused("PLC1", shapes.PLC1_PINS, "C1 X1")
+_THIRTY = "thirty rows after the free pins"
+# The rows around a ZIPLink input. Its 19 free pins stand under its row.
+FREE_PINS = {
+    "a row after the free pins": _INPUT + "        with wire(LS2): load(R1)\n",
+    "a row on each side of the free pins": (
+        "        with wire(LS2): load(R1)\n" + _INPUT + "        with wire(LS3): load(R2)\n"
+    ),
+    _THIRTY: _INPUT
+    + "".join(f"        with wire(LS{n % 7 + 2}): load(R{n % 8 + 1})\n" for n in range(30)),
+}
+
+
+@pytest.mark.parametrize(
+    ("rows", "tall"), cross(FREE_PINS, {str(tall): tall for tall in range(7, 24)})
+)
+def test_a_split_among_free_pins_warns_only_of_the_rows_that_the_author_wrote(
+    rows: str, tall: int
+) -> None:
+    """`rulings()` checks each warning. A block whose own rows fit on a page gets none (#235)."""
+    built, sheet = _text(shapes.drawing(_RET + rows + _REST))
+    found = cut_clean(built, sheet, over=counted(tall, 999))
+    warnings = [f for f in found.findings if f.code == SPLIT[0]]
+    assert len(found.pages) > 1 or tall > 20
+    assert bool(warnings) == (rows == FREE_PINS[_THIRTY])
+
+
+def test_a_split_among_free_pins_names_the_next_row_that_the_author_wrote() -> None:
+    built, sheet = _text(shapes.drawing(_RET + FREE_PINS[_THIRTY] + _REST))
+    whole = composed(built, sheet, STYLE)
+    free = {at[0] for at, c in whole.cells.items() for p in c.ports if p.pin in tied_pins(built)}
+    found = cut_clean(built, sheet, over=counted(9, 999))
+    assert len(set(found.tracks) & free) > 1
+    (warning,) = [f for f in found.findings if f.code == SPLIT[0]]
+    line = min(r.line for r in whole.ranges if r.track == max(free) + 1)
+    assert re.search(rf"\blines {line}\b", warning.hint), warning.hint
+    # The free pins fill a page of their own, so the author's next row is two pages on.
+    last = sum(t <= max(free) + 1 for t in found.tracks)
+    assert last > 1
+    assert f"from sheet 2 to sheet 2.{last}" in warning.problem
 
 
 def _breakers(count: int) -> str:

@@ -356,14 +356,15 @@ class Texts:
     sensor with `connector=M12_4`. "colour" prints the lead's colour,
     "BK". "pin" prints the connector's pin number, "4". "both" prints the
     number and then the colour, "4 BK". The wire list prints the colour
-    with every setting. Sam kept "colour" as the default on 2026-12-17
-    (decisions #224).
+    with every setting. "both" is the default, because Sam ruled on
+    2026-12-18 that each lead of a cordset prints its pin and its colour
+    (decisions #224, #235).
     """
 
     upright_numbers: Literal["turned", "level"] = "turned"
     upright_pins: Literal["left", "right"] = "left"
     terminals: Literal["joined", "split"] = "joined"
-    leads: Literal["colour", "pin", "both"] = "colour"
+    leads: Literal["colour", "pin", "both"] = "both"
 
 
 @dataclass(frozen=True)

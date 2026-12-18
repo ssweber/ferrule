@@ -486,6 +486,7 @@ def spread(
     upright: bool = False,
     texts: Texts = STYLE.texts,
     spares: tuple[str, ...] = (),
+    plugs: Plugs = (),
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
@@ -493,8 +494,10 @@ def spread(
     (decisions #190), or the capsule of a cable over its cores (#229).
     *ys* holds how far each line stands below the first, or right of it on
     an upright path. A cable draws a spare core with each marking of
-    *spares* on its last lines, one on each. Raise `LookupError` when the
-    entry of *name* in the set has no `Entry.spread`.
+    *spares* on its last lines, one on each. *plugs* puts a chevron at a
+    pin for each molded plug that it goes through (`plugged()`), such as
+    where an extension's plug meets a bulkhead's receptacle (#235). Raise
+    `LookupError` when the entry of *name* in the set has no `Entry.spread`.
     """
     if style.texts != texts:
         style = replace(style, texts=texts)
@@ -502,7 +505,8 @@ def spread(
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
     level = draw(ys, style, spares)
-    return _upright(level, style) if upright else level
+    drawn = _upright(level, style) if upright else level
+    return plugged(drawn, plugs, style) if plugs else drawn
 
 
 def entry(name: str, symbol_set: SymbolSet = "ansi") -> Entry:
@@ -1619,7 +1623,10 @@ def _cable_slots(box: Box, pins: Sequence[Pin], style: Style, upright: bool) -> 
         Slot("refs", cx, refs, "middle"),
     ]
     past = _marking_x(style)
-    slots += [Slot("pin", past, y - style.pin_gap, "start", None, line) for line, y in lines]
+    # The marking stands `pin_gap` over its line, from the lowest point of its text.
+    low = fonts.text_box(0, 0, "", "pin", style=style)
+    over_line = style.pin_gap + low.y + low.h
+    slots += [Slot("pin", past, y - over_line, "start", None, line) for line, y in lines]
     slots += [
         Slot("pin", p.x + style.pin_gap, p.y + pin_size / 3, "start", "spare", p.line)
         for p in spares
@@ -1634,7 +1641,9 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style = STYLE) -> Symbol:
     the pin, on the line, and the chevron opens away from the symbol. Each
     next one stands `chevron_pitch` further out. The name of the pin moves
     out past the chevrons, and so do the names beside a stub from the pin
-    (decisions #229).
+    on a level path (decisions #229). On an upright path the names beside
+    a stub stand over it, and they rise clear of the chevrons instead, so
+    they stay clear of the name of the return at the end of the stub.
     """
     k = style.sizes
     h = k.chevron_half
@@ -1657,10 +1666,13 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style = STYLE) -> Symbol:
             s.moved(mx, my) if s.name == "pin" and (s.pin, s.line) == (name, line) else s
             for s in slots
         ]
+        # The names beside a stub stand over it on an upright path, where the name of the
+        # return stands at the end of the stub. There they rise clear of the chevrons.
+        sx, sy = (mx, my) if pin.side == "bottom" else (0.0, -h)
         if name == "earth" and earth is not None and earth.pin is not None:
-            earth = replace(earth, pin=earth.pin.moved(mx, my))
+            earth = replace(earth, pin=earth.pin.moved(sx, sy))
         if name == "return" and ret is not None and ret.pin is not None:
-            ret = replace(ret, pin=ret.pin.moved(mx, my))
+            ret = replace(ret, pin=ret.pin.moved(sx, sy))
     if not marks:
         return sym
     more = ink(marks, style)
