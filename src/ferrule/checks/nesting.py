@@ -157,11 +157,9 @@ def _carried(model: Model, block: PowerBlock) -> set[int] | None:
                 held.update(node for point, node in col.bound if point is item)
             case Element() if id(item) in col.paths:
                 held.update(chain.from_iterable(col.paths[id(item)]))
-            case Element() if item is not block.ret:
+            case Element():
+                # The build does not resolve a terminal in a `ret=` that no load uses either.
                 known = False
-            case _:
-                # A `ret=` that no load uses is on no wire, so the build does not resolve it.
-                pass
     return held if known else None
 
 

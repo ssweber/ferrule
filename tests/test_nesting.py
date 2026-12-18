@@ -47,6 +47,12 @@ TAPS = {
     "the rail that feeds its bank": "with power(TB.P, ret=N1):\n    with power(P): load(R1)",
     "its return": "with power(P, ret=N1):\n    with power(N1): load(R1)\n    load(R2)",
     "its return, which no load uses": "with power(P, ret=N1):\n    with power(N1, ret=P): load(R1)",
+    "a terminal in its ret=, which no load uses": (
+        "with power(P, ret=TB.P):\n    with power(TB.P, ret=N1): load(R1)"
+    ),
+    "a terminal of another circuit in its ret=, which no load uses": (
+        "with power(P, ret=TC.P):\n    with power(TC.P, ret=N1): load(R1)"
+    ),
     "a name from a row": (
         "with power(P, ret=N1):\n    with wire(LS1) as A: ...\n    with power(A): load(R1)"
     ),
