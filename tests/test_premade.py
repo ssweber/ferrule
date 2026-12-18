@@ -266,29 +266,60 @@ def zip_text(module: str = 'ZL_RTB20("ZL1")', second: str = "ZL1[13]") -> str:
     return ZIP.format(module=module, second=second)
 
 
+# The module's marks for a C0-10DD2E-D on the ZL-C0-CBL20 label sheet, page 1: the upper row
+# is terminals 1-10, and the lower row 11-20. The sheet prints "--" on terminal 16, which no
+# pin of the card reaches, and the module keeps its number there.
+LABELS = (
+    "C2 X5 X6 X7 X8 Y4 V2 Y5 Y6 C0".split() + "C1 X1 X2 X3 X4 16 V1 Y1 Y2 Y3".split()
+)
+
+
 def test_a_wire_to_a_ziplinked_input_lands_on_the_module(tmp_path: Path) -> None:
-    # X1 is position 2 of the CPU's connector, and the cable takes position 2 to terminal 12.
-    # The header may name the terminal too, as LS2's does. C1's .pin() lands on terminal 11.
+    # X1 is position 2 of the CPU's connector, and the cable takes position 2 to terminal 12,
+    # which the card's label marks X1. The header may name the terminal by its number, as
+    # LS2's does. C1's .pin() lands on terminal 11, marked C1.
     _, built = build_all(tmp_path, zip_text())
     assert built.findings == []
     assert ends(built) == {
         ("P", "LS1:13"),
-        ("LS1:14", "ZL1:12"),
+        ("LS1:14", "ZL1:X1"),
         ("P", "LS2:13"),
-        ("LS2:14", "ZL1:13"),
-        ("N", "ZL1:11"),
+        ("LS2:14", "ZL1:X2"),
+        ("N", "ZL1:C1"),
         ("PE", "PLC1:GRD"),
     }
 
 
-def test_the_module_takes_the_markings_of_its_label(tmp_path: Path) -> None:
-    labels = '["C2", "X5", "X6", "X7", "X8", "Y4", "V2", "Y5", "Y6", "C0", ' + (
-        '"C1", "X1", "X2", "X3", "X4", "N11", "V1", "Y1", "Y2", "Y3"]'
-    )
-    module = f'ZL_RTB20("ZL1", [Terminals({labels})])'
-    _, built = build_all(tmp_path, zip_text(module, "ZL1.X2"))
+def test_the_module_takes_the_labels_of_its_card(tmp_path: Path) -> None:
+    # Sam: "Yes you apply the cards labels they give you like a sheet." A row names a marked
+    # terminal after a dot, and the terminal list prints the marks.
+    _, built = build_all(tmp_path, zip_text(second="ZL1.X2"))
     assert built.findings == []
     assert {("LS1:14", "ZL1:X1"), ("LS2:14", "ZL1:X2"), ("N", "ZL1:C1")} <= ends(built)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == LABELS
+    listed = [row[2] for row in terminal_list(built) if row[0] == "ZL1"]
+    assert listed == LABELS
+
+
+def test_a_list_in_the_declaration_wins_over_the_card_labels(tmp_path: Path) -> None:
+    marks = [f"T{n}" for n in range(1, 21)]
+    module = f'ZL_RTB20("ZL1", [Terminals({marks!r})])'
+    _, built = build_all(tmp_path, zip_text(module, "ZL1.T13"))
+    assert built.findings == []
+    assert {("LS1:14", "ZL1:T12"), ("LS2:14", "ZL1:T13"), ("N", "ZL1:T11")} <= ends(built)
+
+
+def test_a_module_with_no_card_keeps_its_numbers(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.automationdirect import *\n"
+        'MAIN = Location("Main")\nP = Rail("P")\nwith MAIN:\n    ZL1 = ZL_RTB20("ZL1")\n'
+        'with Sheet("S"):\n    with power(P):\n        feed(ZL1[12])\n'
+    )
+    _, built = build_all(tmp_path, text)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
+    assert ("P", "ZL1:12") in ends(built)
 
 
 def test_a_label_list_of_the_wrong_length_is_a_finding(tmp_path: Path) -> None:
@@ -314,8 +345,6 @@ def test_the_ziplink_cable_takes_the_module_tag_and_has_bom_lines(tmp_path: Path
         ("ZL-RTB20", "Strip"),
         ("ZL-C0-CBL20", "BreakoutCable"),
     ]
-    strip = next(s for s in built.strips if s.tag == "ZL1")
-    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
 
 
 def test_an_unwired_ziplinked_pin_is_unconnected(tmp_path: Path) -> None:
@@ -396,8 +425,8 @@ def test_the_io_list_reaches_the_device_on_a_ziplinked_terminal(tmp_path: Path) 
 def test_the_field_list_reaches_the_cpu_through_the_ziplink(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, zip_text())
     rows = {(r[0], r[1], r[4], r[5], r[6]) for r in field_list(built)}
-    assert ("Machine", "LS1:14", "ZL1:12", "Main", "PLC1") in rows
-    assert ("Main", "ZL1:12", "LS1:14", "Machine", "LS1") in rows
+    assert ("Machine", "LS1:14", "ZL1:X1", "Main", "PLC1") in rows
+    assert ("Main", "ZL1:X1", "LS1:14", "Machine", "LS1") in rows
 
 
 def test_a_ziplink_to_a_module_in_another_box_is_in_the_field_list(tmp_path: Path) -> None:
@@ -408,21 +437,55 @@ def test_a_ziplink_to_a_module_in_another_box_is_in_the_field_list(tmp_path: Pat
     assert built.findings == []
     rows = [r for r in field_list(built) if "ZL1:P1" in r[3]]
     assert rows == [
-        ("Machine", "ZL1:11", "N", "ZL1:P1-1", "PLC1:C1", "Main", "PLC1", ""),
-        ("Machine", "ZL1:12", "1", "ZL1:P1-2", "PLC1:X1", "Main", "PLC1", ""),
-        ("Machine", "ZL1:13", "2", "ZL1:P1-3", "PLC1:X2", "Main", "PLC1", ""),
-        ("Main", "PLC1:C1", "N", "ZL1:P1-1", "ZL1:11", "Machine", "", ""),
-        ("Main", "PLC1:X1", "1", "ZL1:P1-2", "ZL1:12", "Machine", "LS1", ""),
-        ("Main", "PLC1:X2", "2", "ZL1:P1-3", "ZL1:13", "Machine", "LS2", ""),
+        ("Machine", "ZL1:C1", "N", "ZL1:P1-1", "PLC1:C1", "Main", "PLC1", ""),
+        ("Machine", "ZL1:X1", "1", "ZL1:P1-2", "PLC1:X1", "Main", "PLC1", ""),
+        ("Machine", "ZL1:X2", "2", "ZL1:P1-3", "PLC1:X2", "Main", "PLC1", ""),
+        ("Main", "PLC1:C1", "N", "ZL1:P1-1", "ZL1:C1", "Machine", "", ""),
+        ("Main", "PLC1:X1", "1", "ZL1:P1-2", "ZL1:X1", "Machine", "LS1", ""),
+        ("Main", "PLC1:X2", "2", "ZL1:P1-3", "ZL1:X2", "Machine", "LS2", ""),
     ]
 
 
-def test_a_spare_module_terminal_is_a_spare_cpu_pin(tmp_path: Path) -> None:
-    # A spare on either side of the cable is one spare. ZL1:14 is under X3.
+@pytest.mark.parametrize("marking", ["14", '"X3"'])
+def test_a_spare_module_terminal_is_a_spare_cpu_pin(tmp_path: Path, marking: str) -> None:
+    # A spare on either side of the cable is one spare. Terminal 14 is marked X3.
     text = zip_text().replace('SPARE = ("X3", ', "SPARE = (")
-    text = text.replace(".mount([ZL_C0_CBL20(), PLC1])", ".mount([ZL_C0_CBL20(), PLC1]).unused(14)")
+    mounted = ".mount([ZL_C0_CBL20(), PLC1])"
+    text = text.replace(mounted, f"{mounted}.unused({marking})")
     _, built = build_all(tmp_path, text)
     assert built.findings == []
     rows = {r[1]: r for r in io_list(built)}
     assert rows["x[3]"][6] == "spare"
-    assert ("ZL1", "Main", "14", "", "spare", "") in terminal_list(built)
+    assert ("ZL1", "Main", "X3", "", "spare", "") in terminal_list(built)
+
+
+NUMBERED = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+
+class Card(Device):
+    def define(self):
+        names = tuple(str(n) for n in range(1, 21))
+        parts = {f"p{n}": Pin(n) for n in names}
+        parts.update(super().define())
+        parts["io"] = Attach(*names, kind="click-20", plug=True, numbers=names)
+        return parts
+
+MAIN = Location("Main")
+P = Rail("P")
+with MAIN:
+    D1 = Card("D1")
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])
+with Sheet("S"):
+    with power(P):
+        feed(ZL1[2])
+"""
+
+
+def test_a_card_pin_named_by_a_number_marks_its_terminal_with_the_number(tmp_path: Path) -> None:
+    # The cable takes position 2 to terminal 12, so terminal 12 is marked 2, and ZL1[2] names it.
+    _, built = build_all(tmp_path, NUMBERED)
+    strip = next(s for s in built.strips if s.tag == "ZL1")
+    marks = [t.marking for t in strip.terminals]
+    assert marks[11] == "2"
+    assert ("P", "ZL1:2") in ends(built)

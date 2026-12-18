@@ -165,6 +165,8 @@ class C0_10DD2E_D(PlcModule):
         # its pins is the order of the CPU's front view on the spec sheet, page tCLP-97. The
         # position of each pin, with 11 empty, is from the P1 column of the cable's drawing,
         # page 1 (see _CBL20_TERMINALS). The face is a plug, so a wire to X1 lands on the module.
+        # The module marks each terminal with the name of the pin that reaches it. The cable's
+        # label sheet, page 1, prints the same marks for the C0-10DD2E-D, such as X1 on 12.
         parts["io"] = Attach(*_CPU_IO, kind="click-20", plug=True, numbers=_CPU_POSITIONS)
         return parts
 
@@ -624,8 +626,11 @@ class ZL_RTB20(Strip):
     It is a strip of 20 terminals. Its face `cable` takes the module end of
     a ZIPLink cable, such as `ZL_C0_CBL20`. Terminals 1-10 are the top row
     and 11-20 the bottom row, as the "ZL-RTB20 Pinouts" table on the same
-    page numbers them. A declaration may mark them as the cable's label
-    does: `ZL_RTB20("ZL1", [Terminals(["C2", "X5", ...])])`.
+    page numbers them. When a ZIPLink cable joins it to a card, each
+    terminal takes the name of the card pin that reaches it, as the label
+    sheet prints it, such as X1 on 12. A row names it after a dot,
+    `ZL1.X1`, or by its number, `ZL1[12]`. A list in the declaration
+    marks the terminals instead: `ZL_RTB20("ZL1", [Terminals([...])])`.
     """
 
     part = "ZL-RTB20"
