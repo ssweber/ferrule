@@ -396,13 +396,16 @@ def plugs_of(built: BuiltProject, tag: str) -> tuple[tuple[str, int, int], ...]:
 
 
 def chevrons(found: Package, tag: str, style: Style) -> int:
-    """Return how many chevrons the symbol of *tag* draws on the one page of *found*.
+    """Return how many chevrons the symbol of *tag* draws on the pages of *found*.
 
     A chevron is a shape that the symbol draws with its plugs and not without them.
     """
-    (page,) = found.pages
-    glyphs = page.placed.grid.glyphs
-    (index,) = [i for i, g in enumerate(glyphs) if g.device == tag and g.cable is None]
+    ((page, index),) = [
+        (page, i)
+        for page in found.pages
+        for i, g in enumerate(page.placed.grid.glyphs)
+        if g.device == tag and g.cable is None
+    ]
     glyph = page.placed.grid.glyphs[index]
     bare = symbol(replace(glyph, plugs=()), style, page.placed.upright)
     shapes = page.placed.glyphs[index].shapes
@@ -642,6 +645,21 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
             found = package(built, PRESETS[preset])
             assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], name
             assert [each for page in found.pages for each in overlaps(page.placed)] == [], name
+
+
+def test_a_page_that_ends_between_two_free_pins_gives_no_warning(tmp_path: Path) -> None:
+    """The author wrote no row there, so no warning asks for a split of the block."""
+    built = build_text(tmp_path, PLUGS, "panel.py")[1]
+    style = PRESETS["iec"]
+    found = package(built, style)
+    assert [page.label for page in found.pages] == ["2", "2.1"]
+    assert found.findings == ()
+    # Each page draws its part of the capsule with the cable's tag.
+    capsules = [
+        g.text for page in found.pages for g in page.placed.grid.glyphs if g.cable == "ZL_C0_CBL20"
+    ]
+    assert len(capsules) == 2 and len(set(capsules)) == 1
+    assert premade_rules([page.placed.grid for page in found.pages], built) == []
 
 
 def test_the_line_of_a_pin_that_the_card_leaves_free_ends_past_its_marking(tmp_path: Path) -> None:

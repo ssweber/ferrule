@@ -91,7 +91,10 @@ the rulings of decisions #195. No page is balanced against another.
    innermost block or row that holds both sides of a break gets
    the warning `block-split-between-rows`, one for all its breaks. It
    lists the pages, speaks of the rows between boundaries when the
-   block or the row holds one, and names the child to split at.
+   block or the row holds one, and names the child to split at. A break
+   before a row that draws a free pin of a ZIPLink cable (`Range.tied`)
+   gets no warning. The author wrote no such row, and each page draws its
+   part of the capsule with the cable's tag.
 4. No page ends after the heading of a block or a row alone, or after
    the heading of a block and its first row or end alone. A boundary or
    a row there is no place to end. Only a piece that fits on no page
@@ -368,7 +371,10 @@ def _findings(
         held: dict[Range, list[tuple[Run, int, str, str]]] = {}
         spared: dict[str, list[tuple[int, str, str]]] = {}
         spares = _spare_tracks(grid)
+        tied = {r.track for r in grid.ranges if r.tied}
         for piece, track in found.between:
+            if track in tied:
+                continue
             band = bisect_right(found.cuts, track)
             here, there = (labels[min(p for p in labels if p[0] == k)] for k in (band - 1, band))
             if track in spares:

@@ -355,7 +355,9 @@ class Range:
     row or the end in the drawing file. `groups` holds each `Group` of a
     device whose parts the block, the row or the end draws, at any depth,
     as "PLC1.inputs". The cut reads it to find where a block may break
-    (decisions #195).
+    (decisions #195). `tied` is True for a row that draws a pin of a
+    ZIPLink cable that no row of the file draws (`built.free_pins`). Such a
+    row has the file and the line of a row or a block that stands above it.
     """
 
     kind: Literal["block", "row", "end"]
@@ -365,6 +367,7 @@ class Range:
     file: str
     line: int
     groups: frozenset[str] = frozenset()
+    tied: bool = False
 
 
 @dataclass(frozen=True)

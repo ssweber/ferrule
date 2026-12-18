@@ -777,7 +777,11 @@ class _Composer:
         rows = range(last + 1, last + 1 + len(positions))
         for t in rows:
             tracks[t] = Track("row")
-        found = replace(found, tracks=tuple(tracks))
+        ranges = tuple(
+            replace(r, tied=True) if r.kind == "row" and r.track in rows else r
+            for r in found.ranges
+        )
+        found = replace(found, tracks=tuple(tracks), ranges=ranges)
         return self._joined(found, rows, column, index, positions, left)
 
     def _joined(
