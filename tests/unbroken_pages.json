@@ -4220,6 +4220,16 @@
   "prox on a cordset into a contact, its output lead with no wire": [
    "85a902a768f8fc22"
   ],
+  "prox on a cordset with a tag": [
+   "4f61950eeecff049"
+  ],
+  "prox on a cordset with a tag into a CPU on a ZIPLink": [
+   "d8e21697cf61e3f7"
+  ],
+  "prox on a cordset with a tag into two loads and a second sheet": [
+   "76bfb7149bc7c666",
+   "37ce6fcf3beb0de5"
+  ],
   "prox on an extension in a receptacle": [
    "f172076fc483afd9"
   ],
@@ -4231,6 +4241,9 @@
   ],
   "prox with two outputs on a cordset": [
    "15627bfe093c4272"
+  ],
+  "proxes on tagged extensions, one with a tagged cordset": [
+   "7b62e59043a3a673"
   ],
   "pump": [
    "dbde50190714d725",
