@@ -26,12 +26,17 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   of a cable (decisions #229).
 - `chevron_faults()` reports a chevron of a molded plug that stands on
   other ink or on a text (decisions #235).
+- `tag_faults()` reports a module terminal of a free pin whose module the
+  page does not say (decisions #237).
+- `pitch_faults()` reports two free pins that stand closer together than
+  their texts allow, or further apart than they need (decisions #237).
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+from itertools import pairwise
 
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
@@ -39,12 +44,12 @@ from ferrule import figures, fonts, symbols, xref
 from ferrule.built import BuiltProject
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
-from ferrule.grid.layers import AtPort, AtSlot, Entry
+from ferrule.grid.layers import AtLead, AtPort, AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
-from ferrule.ids import NodeId, PinId
+from ferrule.ids import NodeId, PinId, TerminalId
 from ferrule.scene import Box, Line, Polyline
 from ferrule.style import STYLE, Style
 
@@ -684,7 +689,7 @@ def silent_faults(pages: Package) -> list[str]:
             if not isinstance(entry.at, AtSlot) or not entry.text or index in prints:
                 continue
             into = put.slot(entry.at).into
-            if into is not None and (entry.at.glyph, into) in taken:
+            if into is not None and not entry.apart and (entry.at.glyph, into) in taken:
                 continue
             glyph = put.grid.glyphs[entry.at.glyph]
             found.append(
@@ -705,7 +710,128 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *spare_faults(pages),
         *chevron_faults(pages),
         *lead_faults(built, pages, style),
+        *tag_faults(built, pages),
+        *pitch_faults(built, pages),
     ]
+
+
+def free_runs(built: BuiltProject, page: Page) -> list[list[tuple[int, TerminalId | None]]]:
+    """Return each run of free pins of *page*, as the track and the module terminal of each pin.
+
+    A run is the free pins of one ZIPLink cable on tracks that follow each
+    other on the page (`BuiltProject.free_pins`). A pin that the cable ties
+    to no terminal has None.
+    """
+    at = {
+        port.pin: track
+        for (track, _), cell in page.placed.grid.cells.items()
+        for port in cell.ports
+        if port.pin is not None
+    }
+    found: list[list[tuple[int, TerminalId | None]]] = []
+    for cable in built.free_pins:
+        last = -2
+        for track, terminal in sorted(
+            ((at[pin.core], pin.terminal) for pin in cable.pins if pin.core in at),
+            key=lambda each: each[0],
+        ):
+            if track != last + 1:
+                found.append([])
+            found[-1].append((track, terminal))
+            last = track
+    return found
+
+
+def tag_faults(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each module terminal of a free pin that prints the wrong texts, as a sentence (decisions #237).
+
+    The first terminal of each run on a page prints the tag of its module
+    and its own marking. Each terminal under it prints only its marking.
+    So each marking on a page leads to a tag on the same page.
+    """
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        prints: dict[int, list[str]] = {}
+        for each in put.puts:
+            entry = put.entries[each.entry]
+            if isinstance(entry.at, AtSlot):
+                prints.setdefault(entry.at.glyph, []).extend(text.text for text in each.texts)
+        terminal_at = {
+            cell.w.pin: cell.glyph
+            for cell in put.grid.cells.values()
+            if cell.glyph is not None and cell.w is not None and isinstance(cell.w.pin, TerminalId)
+            # A row can draw the terminal too, where it starts from it.
+            if put.grid.glyphs[cell.glyph].kind == "derived"
+        }
+        for run in free_runs(built, page):
+            terminals = [terminal for _, terminal in run if terminal is not None]
+            for k, terminal in enumerate(terminals):
+                tag, marking = terminal.tag, terminal.marking
+                said = sorted(prints.get(terminal_at[terminal], []))
+                want = [[marking]] if k else [sorted([tag, marking]), [f"{tag}-{marking}"]]
+                if said not in want:
+                    out.append(
+                        f"the free terminal {terminal} on page {page.label} prints {said}, "
+                        f"not {want[0]}"
+                    )
+    return out
+
+
+def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each two free pins of a run that stand the wrong distance apart, as a sentence (decisions #237).
+
+    Each text of one line keeps `Style.line_clear` from what stands over
+    or under it at the other line: a text, a module terminal or the line
+    itself. One grid unit less would break that, so no line takes more
+    room than its texts need.
+    """
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        st, grid = put.style, put.grid
+
+        def flat(box: Box, upright: bool = put.upright) -> Box:
+            """Return *box* with its x along the rows and its y across them."""
+            return Box(box.y, box.x, box.h, box.w) if upright else box
+
+        texts: dict[int, list[Box]] = {}
+        for each in put.puts:
+            at = put.entries[each.entry].at
+            if not isinstance(at, AtSlot | AtLead):
+                continue
+            glyph = grid.glyphs[at.glyph]
+            if glyph.across or (glyph.lines > 1 and isinstance(at, AtSlot) and at.name != "pin"):
+                continue
+            line = 0 if glyph.lines == 1 else at.line
+            boxes = [flat(fonts.box(text, st)) for text in each.texts]
+            texts.setdefault(glyph.track + line, []).extend(boxes)
+        ink = {track: list(boxes) for track, boxes in texts.items()}
+        for index, glyph in enumerate(grid.glyphs):
+            if glyph.lines == 1 and glyph.kind not in NAME_KINDS:
+                ink.setdefault(glyph.track, []).append(flat(put.glyphs[index].box))
+        for run in free_runs(built, page):
+            for (a, _), (b, _) in pairwise(run):
+                first, last = put.tracks[a].at, put.tracks[b].at
+                gaps = [last - (box.y + box.h) for box in texts.get(a, [])]
+                gaps += [box.y - first for box in texts.get(b, [])]
+                gaps += [
+                    under.y - (over.y + over.h)
+                    for tops, bottoms in (
+                        (texts.get(a, []), ink.get(b, [])),
+                        (ink.get(a, []), texts.get(b, [])),
+                    )
+                    for over in tops
+                    for under in bottoms
+                    if over.x < under.x + under.w and under.x < over.x + over.w
+                ]
+                least = min(gaps)
+                where = f"the free pins on tracks {a} and {b} of page {page.label}"
+                if least < st.line_clear - EPS:
+                    out.append(f"{where} stand too close: {least:.1f} pt between their texts")
+                if least >= st.line_clear + st.grid - EPS:
+                    out.append(f"{where} stand too far apart: {least:.1f} pt between their texts")
+    return out
 
 
 def _apart(a: Box, b: Box) -> bool:
