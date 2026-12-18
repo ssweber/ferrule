@@ -199,7 +199,7 @@ def check_clean(built: BuiltProject, known: Sequence[str] = ()) -> None:
         for sheet in ladders(built):
             grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
             assert check_pages(grids, built, sheet) == []
-            assert premade_rules(grids, built) == []
+        assert premade_rules([p.placed.grid for p in pages.pages], built) == []
 
 
 # Drawings whose cable plugs into a device that is no strip: a sensor's extension into a field
