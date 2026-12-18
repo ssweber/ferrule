@@ -247,13 +247,14 @@ class Glyph:
     #190). It then holds the part of each line, and `part` is the first
     of them. The tracks of a span are rows, each as tall as its row needs.
 
-    A span of kind "core" or "derived" is the capsule of a cable over a
+    A span whose symbol is in `CAPSULES` is the capsule of a cable over a
     run of its cores, in one column on tracks that follow each other
-    (decisions #229). Its `parts` holds the core of each line, and it may
-    have one line. `spares` holds the markings of the spare cores that it
-    draws under its last line, each a stub that ends "NC". The cable's
-    first run on the first sheet that draws one of its cores draws them.
-    `spares` is empty on every other glyph.
+    (decisions #229). Its kind is "core", "derived" or "end". Its `parts`
+    holds the core of each line, and it may have one line. `spares` holds
+    the markings of the spare cores that it draws under its last line,
+    each a stub that ends "NC". The cable's first run on the first sheet
+    that draws one of its cores draws them, and when a page cut splits
+    that run, its last piece does. `spares` is empty on every other glyph.
 
     `plugs` holds a count for each pin of a part that goes through molded
     plugs, as (pin, line, count): "in" or "out" of a line, or the pin

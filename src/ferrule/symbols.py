@@ -93,8 +93,9 @@ Names = Literal["outside", "inside", "marking", "cable"]
 - "inside": inside the symbol, by each pin, as on a box.
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
-- "cable": the symbol is the capsule of a cable. It prints the colour of
-  each core by the core's slash, and "NC" at the end of a spare.
+- "cable": the symbol is the capsule of a cable. It prints the marking of
+  each core, such as its colour, by the core's slash, and "NC" at the end
+  of a spare.
 """
 
 Plugs = tuple[tuple[PinName, int, int], ...]
