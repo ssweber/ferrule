@@ -1121,10 +1121,14 @@ def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
 def _report_families(project: RecordedProject) -> None:
     """Report each family that a row wrote without an index, with the names that rows use."""
     for item, count, at in project._families:
+        # A family that the type declares with `Each` stays indexed with one member (#226).
+        names = family_hint(item.device, item.name)
+        hint = f"write {names}" if count == 1 else f"name one of them: {names}"
+        parts = "part" if count == 1 else "parts"
         project.report(
             "bare-family",
-            site(at, f"{py_name(item.device.tag)}.{item.name} names {count} parts"),
-            hint=f"name one of them: {family_hint(item.device, item.name)}",
+            site(at, f"{py_name(item.device.tag)}.{item.name} names {count} {parts}"),
+            hint=hint,
         )
     project._families = []
 

@@ -3539,7 +3539,8 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     build drops it, so a row that names its parts reads the same before
     and after the mistake (decisions #83). A device higher in a stack comes
     first, so the device at the bottom names the parts last. The
-    `label-clash` findings of this naming replace those of the last one.
+    `label-clash` and `pin-clash` findings of this naming replace those of
+    the last one.
     A device with no tag that is mounted with one tagged device takes that
     device's tag (`_lend`), and that device names its parts the same way.
     Return the pairs and mistakes of every call so far.
@@ -3586,15 +3587,64 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     for device in devices:
         _replace_until_mounted(device, stacks)
     project._clashes = []
-    order = sorted(devices, key=lambda d: -_height(d._rec, mounting.called, set()))
+    clashed: set[int] = set()
+    heights = {id(d): _height(d._rec, mounting.called, set()) for d in devices}
+    order = sorted(devices, key=lambda d: -heights[id(d)])
     for device in order:
-        project._clashes += _name_parts(device, stacks)
+        project._clashes += _name_parts(device, stacks, clashed)
     named = [found.plug for found in mounting.called if found.plug.parts_on_host]
     for block in named:
         if sum(found.plug is block for found in mounting.called) > 1:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on, block.printed = None, {}, None, {}
+    bottoms = [d._rec for d in order if not heights[id(d)]]
+    project._clashes += _pin_clashes(bottoms, stacks, clashed)
     return mounting
+
+
+def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int]) -> list[Finding]:
+    """Return a `pin-clash` finding for each block whose pins print the ids of other screws.
+
+    *bottoms* are the devices at the bottom of their stacks. The wire list
+    and the lock name a pin by the tag that it prints under and its name,
+    such as M1:13. A block with no tag of its own prints under the tag that
+    it borrows. If the host or another block already shows a pin of that
+    name there, two screws would share one id (decisions #228). Each
+    finding points at the mount of the block that borrows the tag. The
+    blocks in *clashed* already have a `label-clash` finding with the same
+    fix, so they get no second one. A block that clashes with them still
+    gets its own. A strip at the bottom of a stack, such as a ZIPLink
+    module, is not a device, so the pins of a cable that borrows its tag
+    are not compared with its terminals.
+    """
+    found: list[Finding] = []
+    for rec in bottoms:
+        blocks = _blocks(rec, stacks)
+        mounts = {id(block): pair for pair, block in blocks}
+        # The first pin that prints each id, and the screw under it.
+        seen: dict[str, tuple[DeviceRec, tuple[DeviceRec, str]]] = {}
+        hits: dict[int, tuple[DeviceRec, dict[str, DeviceRec]]] = {}
+        for owner in [rec, *(block for _, block in blocks)]:
+            for name in owner.pins:
+                key, screw = owner.pin_text(name), owner.screw(name)
+                first, under = seen.setdefault(key, (owner, screw))
+                same_screw = under[0] is screw[0] and under[1] == screw[1]
+                # A block with a tag of its own stands apart under that tag when one of its
+                # names is already shown (`_name_parts`), so two such devices never print one id.
+                if same_screw or (owner.lender is None and first.lender is None):
+                    continue
+                # The block that borrows its tag is the one that a tag of its own would fix.
+                block, other = (first, owner) if owner.lender is None else (owner, first)
+                if id(block) in clashed:
+                    continue
+                hits.setdefault(id(block), (block, {}))[1].setdefault(key, other)
+        for block, ids in hits.values():
+            others = list(dict.fromkeys(other.called for other in ids.values()))
+            each = "both" if len(others) == 1 else "all"
+            label = f"{_and([*others, block.called])} {each} print the ids {_and(list(ids))}"
+            hint = f'give the {block.type} a tag of its own, such as {block.type}("K1")'
+            found.append(finding("pin-clash", mounts[id(block)].request.site(label), hint=hint))
+    return found
 
 
 def _replace_until_mounted(device: Device, stacks: _Stacks) -> None:
@@ -3820,7 +3870,7 @@ def _blocks(
     return out
 
 
-def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
+def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Finding]:
     """Give *host* a name for each part of the blocks in its stack, and return the clashes.
 
     The blocks keep their parts and pins. *host* only gains names for them.
@@ -3839,6 +3889,8 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
     position in front, such as 23 (`_positioned`). If a pin of the block
     prints the same label as a pin already shown there, a `label-clash`
     finding reports it, and the block's pins are shown under its own tag.
+    The block is added to *clashed*, and `_pin_clashes` then gives it no
+    second finding.
     A pin that sits in a socket prints as the socket pin under it
     (`DeviceRec.pin_id`), so the host shows only the block's other pins.
     The parts that a block's own `moves` lists move each other under their
@@ -3878,6 +3930,7 @@ def _name_parts(host: Device, stacks: _Stacks) -> list[Finding]:
                     f'give the {brec.type} a tag of its own, such as {brec.type}("K1"), or '
                     f"choose a part whose labels differ from {owners_text}"
                 )
+            clashed.add(id(brec))
             found.append(
                 finding(
                     "label-clash",

@@ -184,6 +184,20 @@ def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
     assert list(parts(built, "ES1")) == ["contact[1]"]
 
 
+@pytest.mark.parametrize("declared", ['EStop("ES1")', 'EStop("ES1").mount(ECX1030())'])
+def test_a_bare_family_of_one_contact_names_the_one_part(tmp_path: Path, declared: str) -> None:
+    # The family is always indexed (decisions #226). So the bare name is a finding even with
+    # one member, and its hint writes the one name.
+    text = drawing(
+        f'    R1 = ControlRelay("R1").unused("contact")\n    ES1 = {declared}\n',
+        "        with wire(~ES1.contact): load(R1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    (finding,) = built.findings
+    assert (finding.code, finding.message) == ("bare-family", "ES1.contact names 1 part")
+    assert finding.hint == "write ES1.contact[1]"
+
+
 def test_a_momentary_mushroom_is_a_pushbutton_that_draws_the_mushroom(tmp_path: Path) -> None:
     # GCX3221: "22mm plastic momentary pushbutton with ... mushroom actuator" (tPIL-10). It does
     # not latch, so it is no e-stop.

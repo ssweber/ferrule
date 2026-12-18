@@ -1350,7 +1350,10 @@ _HEAD_SWEEP = 50
 
 
 def _mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
-    """Return a pushbutton with a mushroom head, the symbol of an emergency stop."""
+    """Return a pushbutton with a mushroom head.
+
+    An emergency stop draws it, and so does a momentary mushroom button such as the GCX3221.
+    """
     return _push(y, w, nc, style, head=True)
 
 
@@ -1684,7 +1687,10 @@ def _iec_push(y: float, w: float, nc: bool, style: Style, head: bool = False) ->
 
 
 def _iec_mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
-    """Return an IEC pushbutton with a mushroom head, the symbol of an emergency stop."""
+    """Return an IEC pushbutton with a mushroom head.
+
+    An emergency stop draws it, and so does a momentary mushroom button such as the GCX3221.
+    """
     return _iec_push(y, w, nc, style, head=True)
 
 
