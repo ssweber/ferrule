@@ -684,10 +684,10 @@ class Strip(Places):
         X1 = Sensors16("X1")
 
     A subclass adds its groups after those of its class, unless the strip is
-    a part that you buy whole (below). A keyword of the
-    call adds a group too, or replaces the group of that name. `part` is the
-    part of each group that names none, and `color` is the color of those
-    blocks. A call may write both as keywords.
+    a part that you buy whole (below). A keyword of the call adds a group
+    too, or replaces the group of that name. `part` is the part of each group
+    that names none, and `color` is the color of those blocks. A call may
+    write both as keywords.
 
     Each level counts its positions from 1. Level 1 is the bottom, nearest
     the DIN rail. On a strip whose blocks have levels, a counted terminal is
@@ -698,10 +698,10 @@ class Strip(Places):
     a device's part class does, and its terminals as groups. The groups of a
     declaration or of a subclass then replace the groups of the class,
     because they only say how you divide up the part's terminals. They must
-    hold as many terminals as the class. A class attribute `Attach(kind=...)` is a socket face that
-    holds every terminal, numbered by its place on the strip from 1. A bank
-    on such a strip is `strip-item`, because the plug meets each terminal on
-    its own. `.mount()` puts a device's plug into the face, as
+    hold as many terminals as the class. A class attribute
+    `Attach(kind=...)` is a socket face that holds every terminal, numbered
+    by its place on the strip from 1. A bank on such a strip is `strip-item`,
+    because the plug meets each terminal on its own. `.mount()` puts a device's plug into the face, as
     `Device.mount` does, and a wire to a pin of that plug lands on the
     terminal under it. When a pre-made cable joins the face to a card, a
     declaration with no groups marks each terminal with the name of the card
@@ -1038,7 +1038,7 @@ class Strip(Places):
         """Return each group of the strip in order, or None when one can't be read.
 
         The groups of the class come first, then those of the call. On a part
-        that you buy whole, the groups of the call replace the class's.
+        that you buy whole, the groups of the call replace those of the class.
         """
         # The classes with no part number that a finding names already.
         self._partless: set[type] = set()
@@ -1303,11 +1303,12 @@ class Strip(Places):
         example = place.write(name, "Bank(6)" if kind is Bank else "Terminals(10)")
         size = self._check_call(wrong, name, value, place.words)
         if isinstance(size, type) and issubclass(size, Terminals) and size._rated:
-            wrong(
-                f"{size.__name__} with no count",
-                f"write how many: {place.write(name, f'{outer}({size.__name__}(10))')}",
-                place.inner,
-            )
+            if not wrong.used:
+                wrong(
+                    f"{size.__name__} with no count",
+                    f"write how many: {place.write(name, f'{outer}({size.__name__}(10))')}",
+                    place.inner,
+                )
             default, size = _Rated(size.__name__, size._rated), 0
         elif isinstance(size, Terminals):
             inner = size
@@ -1356,8 +1357,16 @@ class Strip(Places):
                 f"write how many terminals the group has, such as {example}",
             )
         elif isinstance(size, _Group):
-            fix = _shown(size) if type(size) is kind else f"{outer}({_shown(size)})"
-            wrong(f"{_shown(size)} inside another call", f"write {place.write(name, fix)}")
+            fix = f"write {place.write(name, _shown(size))}"
+            if isinstance(size, Terminals) and size._rated is not None:
+                fix = f"write {place.write(name, f'{outer}({_shown(size)})')}"
+            elif type(size) is not kind:
+                many = _shown(getattr(size, "size", 6))
+                fix = (
+                    f"write {place.write(name, f'Bank({many})')} for terminals that are jumpered "
+                    f"together, or {place.write(name, f'Terminals({many})')} for separate ones"
+                )
+            wrong(f"{_shown(size)} inside another call", fix)
         else:
             listing = "Bank([3, 3, 3])" if kind is Bank else 'Terminals([12, "GND"])'
             wrong(
@@ -1410,6 +1419,8 @@ class Strip(Places):
                 at,
             )
         elif key == 1 and isinstance(size, str) and not isinstance(given, str):
+            if isinstance(given, type) and issubclass(given, Terminals):
+                text += "(10)"
             wrong(
                 f"{_shown(size)} in {kind}(...) is a name, and the group has the name {name}",
                 f"write {write(name, f'{kind}({text})')}",

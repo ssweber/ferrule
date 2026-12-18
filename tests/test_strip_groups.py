@@ -198,6 +198,18 @@ MISTAKES = {
         "Bank(2) inside another call",
         "write P=Bank(2)",
     ),
+    "a bank in separate terminals": (
+        "T=Terminals(Bank(2))",
+        "Terminals(Bank(2))",
+        "Bank(2) inside another call",
+        BOTH.format("T=", "2"),
+    ),
+    "a name in the group and a part with no count": (
+        'P=Bank("P", KN_T12)',
+        '"P"',
+        '"P" in Bank(...) is a name, and the group has the name P',
+        "write P=Bank(KN_T12(10))",
+    ),
     "a part in a part": (
         "P=Bank(KN_T12(KN_T12(2)))",
         "Bank(KN_T12(KN_T12(2)))",
