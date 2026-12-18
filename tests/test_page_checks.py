@@ -13,7 +13,7 @@ package.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -28,10 +28,9 @@ from test_shapes import SHAPES as COMPOSED
 from test_shapes import _record, check_grid, drawing
 
 import ferrule
-from ferrule.built import BuiltCord, BuiltProject
+from ferrule.built import BuiltProject
 from ferrule.figures import FigurePlace, JumperPlace, TerminalPlace, TextPlace
-from ferrule.grid import compose
-from ferrule.grid.cells import CUT_KINDS, PlugPin
+from ferrule.grid.cells import CUT_KINDS
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.refs import PART_KINDS, end

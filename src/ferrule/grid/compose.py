@@ -92,7 +92,6 @@ from ferrule.built import (
     BuiltBranches,
     BuiltCable,
     BuiltCord,
-    BuiltCords,
     BuiltDevice,
     BuiltEnd,
     BuiltItem,
@@ -787,9 +786,7 @@ class _Composer:
         cards = {p.card.tag for p in positions if p.card is not None}
         cell = found.cells.get((track, column - self.group))
         return (
-            cell is not None
-            and cell.glyph is not None
-            and found.glyphs[cell.glyph].device in cards
+            cell is not None and cell.glyph is not None and found.glyphs[cell.glyph].device in cards
         )
 
     def _joined(
@@ -828,7 +825,9 @@ class _Composer:
             ends = [column]
             cells[track, column] = Cell("screw", "", index, base + k, Port(p.core, None))
             if p.terminal is not None:
-                cells[track, terminal_at] = Cell("screw", "", len(glyphs), 0, Port(p.terminal, None))
+                cells[track, terminal_at] = Cell(
+                    "screw", "", len(glyphs), 0, Port(p.terminal, None)
+                )
                 glyphs.append(
                     Glyph(
                         "derived",
@@ -848,7 +847,11 @@ class _Composer:
                 cell = Cell("part", "", len(glyphs), 0, None, port) if left else None
                 cells[track, card_at] = cell or Cell("screw", "", len(glyphs), 0, port)
                 part = next(
-                    (q.name for q in self.parts.get(p.card.tag, ()) if q.pins[-1:] == (p.card.pin,)),
+                    (
+                        q.name
+                        for q in self.parts.get(p.card.tag, ())
+                        if q.pins[-1:] == (p.card.pin,)
+                    ),
                     None,
                 )
                 name = p.card.pin

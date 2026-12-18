@@ -166,9 +166,9 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
-    odd_returns,
     drawn_cords,
     free_pins,
+    odd_returns,
     sheet_ends,
 )
 from ferrule.grid.cells import (
