@@ -436,10 +436,14 @@ def test_a_premade_cable_draws_between_a_pin_and_where_its_wire_lands(tmp_path: 
     built = build_text(tmp_path, PLUGS, "panel.py")[1]
     found = sheet_grid(built)
     (capsule,) = [g for g in found.glyphs if g.cable == "ZL_C0_CBL20" and g.track == 1]
-    assert (capsule.device, capsule.symbol, capsule.parts) == (
+    # The cable's other pins lead to no wire, so they stand as spares under the capsule,
+    # beside the spares of the cordsets (decisions #229, #235).
+    spares = tuple(f"P1-{n}" for n in range(5, 21))
+    assert (capsule.device, capsule.symbol, capsule.parts, capsule.spares) == (
         "ZL1",
         "cable",
-        ("P1-2", "P1-3", "P1-4"),
+        ("P1-2", "P1-3", "P1-4", *spares),
+        spares,
     )
     assert (capsule.description, capsule.plugs) == ("ZL-C0-CBL20", ())
     terminals = [

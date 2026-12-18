@@ -536,26 +536,47 @@ def spare_faults(found: Grid) -> list[str]:
     own in the capsule's column. That cell joins nothing. No cell on the
     track joins a level line, so neither the spare's stub nor its "NC"
     stands on a line of another row. The capsule's ink reaches over its
-    own cells only, which `span_faults` asks. When *found* draws a
-    capsule of the cable's cores, the spares stand in such a capsule, and
-    never in a capsule of their own (#235). A lone core with no room for
-    a tag over it takes no spares, so they stand in a capsule of their
-    own under its rows (`uncabled`).
+    own cells only, which `span_faults` asks.
+
+    The spares stand in a capsule of their own only when no capsule of
+    the cable's cores on *found* has room under it (#235). A capsule has
+    room when no line goes down from its last cell. Each glyph with lines
+    on both its last track and the track below must then be a capsule
+    whose spares stand on the track below, and the capsule's column must
+    be empty there. A lone core takes
+    no spares, so they stand in a capsule of their own under its rows.
     """
     out: list[str] = []
-    used = {
+
+    def room(capsule: Glyph) -> bool:
+        last = capsule.track + capsule.lines - 1
+        cell = found.cells.get((last, capsule.column))
+        held = [
+            g for g in found.glyphs if not g.across and g.track <= last < g.track + g.lines - 1
+        ]
+        spared = all(g.spares and last + 1 >= g.track + g.lines - len(g.spares) for g in held)
+        return (
+            (cell is None or cell.south is None)
+            and spared
+            and not (held and (last + 1, capsule.column) in found.cells)
+        )
+
+    roomy = {
         (glyph.device, glyph.cable)
         for glyph in found.glyphs
-        if glyph.kind in CABLE_KINDS and glyph.symbol in CAPSULES and parts_of(glyph)
+        if glyph.kind in CABLE_KINDS
+        and glyph.symbol in CAPSULES
+        and parts_of(glyph)
+        and room(glyph)
     }
     for index, glyph in enumerate(found.glyphs):
         if not glyph.spares:
             continue
         first = glyph.lines - len(glyph.spares)
-        if first == 0 and (glyph.device, glyph.cable) in used:
+        if first == 0 and (glyph.device, glyph.cable) in roomy:
             out.append(
                 f"the spares {', '.join(glyph.spares)} of {glyph.device} at track {glyph.track}"
-                f" of page {found.label} stand apart from the capsule of their cable"
+                f" of page {found.label} stand apart from a capsule of their cable with room"
             )
         for line, marking in enumerate(glyph.spares, start=first):
             track, column = cells_of(glyph)[line]
