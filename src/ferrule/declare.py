@@ -13,17 +13,32 @@ import math
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from difflib import get_close_matches
 from keyword import iskeyword
 from types import MethodType
-from typing import Any, ClassVar, Literal, NoReturn, Self, TypeGuard, get_args, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Literal,
+    Never,
+    NoReturn,
+    Protocol,
+    Self,
+    TypeAlias,
+    TypeGuard,
+    get_args,
+    overload,
+)
 
-from ferrule.carets import assigned_value, line_of
+from ferrule.carets import assigned_value, line_of, repeated
 from ferrule.context import current, user_frame, where
 from ferrule.device import (
     Device,
     Ref,
     _arg_places,
+    _class_statement,
     check_fact_texts,
     class_key,
     mount_on,
@@ -31,7 +46,7 @@ from ferrule.device import (
     stands_in,
     to_element,
 )
-from ferrule.findings import UnknownName, Where, site
+from ferrule.findings import UnknownName, Where, count, site
 from ferrule.ids import TerminalId
 from ferrule.names import call_node, node_where
 from ferrule.parts import Attach, Core, Pin, Terminal
@@ -383,12 +398,15 @@ TerminalKind = Literal["plain", "fuse", "disconnect", "ground"]
 """What a terminal part is: a plain feed-through, a fuse, a disconnect or a ground terminal."""
 
 # The ratings that a part class of `Terminals` may state in its body (decisions #232).
-_TERMINAL_RATINGS = ("wires", "levels", "kind", "jumpers", "amps")
+_TERMINAL_RATINGS = ("wires", "levels", "kind", "jumpers", "amps", "colors")
+
+PLAIN_COLOR = "grey"
+"""The color of a terminal block when the drawing writes none (decisions #238)."""
 
 
 @dataclass(frozen=True)
 class TerminalPart:
-    """What the part class of a strip item states about its part (decisions #232).
+    """What the part class of a strip's terminals states about its part (decisions #232).
 
     `part`, `maker` and `catalog` are the facts of #209. `generic` is the
     first class up the MRO that states no part number, such as "Terminals".
@@ -396,9 +414,10 @@ class TerminalPart:
     many wires the terminal accepts, `levels` how many levels it has, `kind`
     what it is, and `amps` the current that it carries. `jumpers` lists each
     jumper bar that fits it as its number of poles and its part number,
-    from the shortest. Each rating is None, or empty, when the class doesn't
-    state it. `part_at` and `wires_at` are where the class states `part`
-    and `wires`, for a finding.
+    from the shortest. `colors` lists each color as its name and its order
+    number, in the order of the class (#238). Each rating is None, or empty,
+    when the class doesn't state it. `part_at`, `wires_at` and `levels_at`
+    are where the class states `part`, `wires` and `levels`, for a finding.
     """
 
     part: str
@@ -411,8 +430,19 @@ class TerminalPart:
     kind: TerminalKind | None = None
     amps: float | None = None
     jumpers: tuple[tuple[int, str], ...] = ()
+    colors: tuple[tuple[str, str], ...] = ()
     part_at: Where | None = None
     wires_at: Where | None = None
+    levels_at: Where | None = None
+
+    @property
+    def comes_in(self) -> list[str]:
+        """The colors that the part comes in, the color of a block with none written first."""
+        return list(dict.fromkeys([PLAIN_COLOR, *(color for color, _ in self.colors)]))
+
+    def order(self, color: str | None) -> str:
+        """Return the number that the BOM lists for a block of *color*, or of no written color."""
+        return dict(self.colors).get(color or PLAIN_COLOR, self.part)
 
 
 @dataclass(frozen=True)
@@ -441,50 +471,78 @@ def _note_part(cls: type[Strip | Cable]) -> None:
         )
 
 
-@dataclass(frozen=True)
-class Bank:
-    """Terminals of a strip that are jumpered together, so they are one point: `Bank("P", 6)`.
+class _Group:
+    """A group of a strip that a row may name after a dot, such as the bank `TB2.P` (decisions #238).
 
-    The name is an attribute of the strip, such as `TB2.P`. A number is how
-    many terminals there are. A list holds the marking of each one, and may
-    repeat a marking: `Bank("N", [3] * 9)`. A strip item in place of the
-    size gives the bank its terminals and their part: `Bank("P", KN_T12(10))`
-    (decisions #232). Each terminal accepts the `wires` of its part, or two
-    when it has no part or the part states none. `Bank("P", 6, wires=4)`
-    sets another number.
+    The strip takes each group out of the class body and answers
+    `__getattr__` for it. Only a type checker reads `__get__` here. It says
+    that a group written in a class body is a terminal on a strip of that class.
     """
 
-    name: str
-    size: int | Sequence[int | str] | Terminals
-    wires: int | None = field(default=None, kw_only=True)
+    if TYPE_CHECKING:
+
+        @overload
+        def __get__(self, strip: Strip, owner: type[Any]) -> TerminalRef: ...
+        @overload
+        def __get__(self, strip: object, owner: type[Any]) -> Self: ...
+        def __get__(self, strip: object, owner: type[Any]) -> Self | TerminalRef: ...
 
 
 @dataclass(frozen=True)
-class Terminals:
-    """Separate terminals of a strip: `Terminals(10)`, or `Terminals([12, 30, "GND"])`.
+class Bank(_Group):
+    """Terminals of a strip that are jumpered together, so they are one point: `P=Bank(6)`.
+
+    The keyword or the attribute that the strip writes it under is its name,
+    so a row names this one `TB2.P`. A number is how many terminals there
+    are. A list holds the marking of each one, and may repeat a marking:
+    `N=Bank([3] * 9)`. A part class with a count gives the bank its terminals
+    and their part: `P=Bank(KN_T12(10))` (decisions #232). Each terminal
+    accepts the `wires` of its part, or two when it has no part or the part
+    states none. `P=Bank(6, wires=4)` sets another number. `level=` is the
+    level of the block that the bank is on. Level 1 is the bottom, nearest
+    the DIN rail. `stop_after=True` puts an end stop after the bank
+    (decisions #238).
+    """
+
+    size: int | Sequence[int | str] | Terminals
+    wires: int | None = field(default=None, kw_only=True)
+    level: int = field(default=1, kw_only=True)
+    stop_after: bool = field(default=False, kw_only=True)
+
+
+@dataclass(frozen=True)
+class Terminals(_Group):
+    """Separate terminals of a strip: `T=Terminals(10)`, or `T=Terminals([12, 30, "GND"])`.
 
     A number is how many there are. A list holds the marking of each one.
     Each accepts the `wires` of its part, or two when the part states none.
-    `Terminals(4, wires=4)` sets another number.
+    `Terminals(4, wires=4)` sets another number. `level=` and `stop_after=`
+    say what they say on a `Bank`.
 
     A part class of a terminal is a subclass that states `part`, `maker` and
     `catalog` as a device's part class does (#209), and its ratings as plain
-    class attributes (#232):
+    class attributes (#232, #238):
 
     - `wires`, how many wires each terminal accepts;
     - `levels`, how many levels the block has;
     - `kind`, one of "plain", "fuse", "disconnect" and "ground";
     - `jumpers`, the part number of each jumper bar that fits it, by its
       number of poles, such as `{2: "KN-2J12", 10: "KN-10J12"}`;
-    - `amps`, the current that it carries.
+    - `amps`, the current that it carries;
+    - `colors`, the order number of each color, such as
+      `{"red": "KN-T12RED-100"}`.
 
-    `KN_T12(10)` is ten separate terminals of that part, and
-    `Bank("P", KN_T12(10))` is a bank of them. The class statement raises
+    `T=Terminals(KN_T12(10))` is ten separate terminals of that part, and
+    `P=Bank(KN_T12(10))` is a bank of them. `KN_T12(10, "red")` is ten red
+    ones. With no color written, a block is grey. The class statement raises
     TypeError for a rating that does not parse.
     """
 
-    size: int | Sequence[int | str]
+    size: int | Sequence[int | str] | Terminals
+    color: str | None = None
     wires: int | None = field(default=None, kw_only=True)
+    level: int = field(default=1, kw_only=True)
+    stop_after: bool = field(default=False, kw_only=True)
 
     part: ClassVar[str | None] = None
     maker: ClassVar[str | None] = None
@@ -493,12 +551,19 @@ class Terminals:
     kind: ClassVar[TerminalKind | None] = None
     jumpers: ClassVar[Mapping[int, str] | None] = None
     amps: ClassVar[float | None] = None
+    colors: ClassVar[Mapping[str, str] | None] = None
     # What the part class states, parsed at the class statement. None for a class with no part.
     _rated: ClassVar[TerminalPart | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         check_fact_texts(cls)
+        for name in ("color", "level", "stop_after"):
+            if name in vars(cls):
+                raise TypeError(
+                    f"{cls.__name__}.{name}: a part class does not state it. Write it where a "
+                    "strip uses the part."
+                )
         cls._rated = _terminal_part(cls)
 
 
@@ -546,8 +611,10 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
         kind=_kind_rating(cls, own.get("kind")),
         amps=_amps_rating(cls, own.get("amps")),
         jumpers=_jumpers_rating(cls, own.get("jumpers")),
+        colors=_colors_rating(cls, own.get("colors")),
         part_at=line_of(cls, "part"),
         wires_at=line_of(cls, "wires") if "wires" in own else None,
+        levels_at=line_of(cls, "levels") if "levels" in own else None,
     )
     # A variant with its own part number states its own catalog text, or has none (#209).
     if "catalog" not in own:
@@ -619,24 +686,67 @@ def _jumpers_rating(cls: type, value: object) -> tuple[tuple[int, str], ...]:
     return tuple(sorted(bars))
 
 
+def _colors_rating(cls: type, value: object) -> tuple[tuple[str, str], ...]:
+    """Return each color of *value* with its order number, or raise TypeError that says why not."""
+    if value is None:
+        return ()
+    example = 'such as colors = {"red": "KN-T12RED-100"}'
+    if not isinstance(value, Mapping) or not value:
+        raise TypeError(
+            f"{cls.__name__}.colors: write a dict from each color to its order number, {example}."
+        )
+    for color, number_ in value.items():
+        if not isinstance(color, str) or not color.strip():
+            raise TypeError(f"{cls.__name__}.colors: {shown(color)} is not a color, {example}.")
+        if not isinstance(number_, str) or not number_.strip():
+            raise TypeError(
+                f"{cls.__name__}.colors: {color} needs its order number as text, {example}."
+            )
+    return tuple(value.items())
+
+
+@dataclass(frozen=True)
+class Seat:
+    """Where a terminal is on its strip, and the color of its block (decisions #238).
+
+    `position` is the number of its block, from 1 at the left. `level` is
+    its level on the block, from 1 at the bottom. `color` is None when the
+    drawing writes none.
+    """
+
+    position: int
+    level: int = 1
+    color: str | None = None
+
+
 @dataclass(frozen=True)
 class BankRec:
     """A bank as a strip records it.
 
-    `marks` holds the marking of each terminal, in order. `wires` is how many
-    wires each terminal accepts. It is infinite after a mistake in `wires=`.
-    `part` is what the part class of its terminals states, or None.
+    `marks` holds the marking of each terminal, in order, and `first` is
+    where the first one is. `wires` is how many wires each terminal accepts.
+    It is infinite after a mistake in `wires=`. `part` is what the part
+    class of its terminals states, or None. `at` is where the drawing writes
+    the bank's name.
     """
 
     name: str
     marks: tuple[int | str, ...]
     wires: float
     part: TerminalPart | None = None
+    first: Seat = Seat(1)
+    at: Where | None = None
 
 
 @dataclass(frozen=True)
 class Comb:
-    """A comb that joins the bank before it to the bank after it. It has no terminal number."""
+    """A comb that joins the bank before it to the bank after it: `J=Comb()`.
+
+    The two banks are the ones beside it on its level, which is level 1
+    unless it states `level=`. A comb takes no position on the strip.
+    """
+
+    level: int = field(default=1, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -926,110 +1036,79 @@ def _reads(owner: object, name: str) -> bool:
         return False
 
 
-def _listed(items: object) -> Sequence[object]:
-    """Return the items of a strip's list, or nothing when *items* is not a list or tuple."""
-    return items if isinstance(items, list | tuple) else ()
-
-
-def _holds_stand_in(item: object) -> bool:
-    """Say whether a strip item holds a stand-in, such as `Bank("P", KN_T12(TB.nope))`.
+def _holds_stand_in(value: object) -> bool:
+    """Say whether a group of a strip holds a stand-in, such as `Bank(KN_T12(TB.nope))`.
 
     A finding reports the stand-in already, so the strip reports nothing more
     (decisions #230).
     """
-    if isinstance(item, Bank | Terminals):
-        fields = [item.size, item.wires, *([item.name] if isinstance(item, Bank) else [])]
-        return spoiled(fields) or (isinstance(item.size, Terminals) and _holds_stand_in(item.size))
-    return False
+    if isinstance(value, Bank | Terminals):
+        return spoiled(list(vars(value).values())) or _holds_stand_in(value.size)
+    return isinstance(value, Comb) and spoiled([value.level])
 
 
 @dataclass(frozen=True)
-class ItemPlace:
-    """Where a strip's call writes one item of its list, and each part of it that a finding marks.
+class GroupPlace:
+    """Where the drawing writes one group of a strip, and each part of it that a finding marks.
 
-    A finding about the item puts its caret on one of these spans, taken
+    A finding about the group puts its caret on one of these spans, taken
     from the source's syntax tree, and never searches the line for text.
-    `item` is the whole item. `name` is the class name that the item's call
-    writes, and `wires` its `wires=` keyword. `inner`, `inner_name` and
-    `inner_wires` are the same for the item inside a Bank, such as
-    `KN_T12(10)` in `Bank("P", KN_T12(10))`. Each is None when the source
-    doesn't write it there, as for an item that a variable holds.
+    `name` is the group's name, and `item` the value that it has, such as
+    `Bank(KN_T12(10), wires=3)`. `called` is the class name that this call
+    writes, and `words` the span of each of its keywords. `inner` is the
+    size that the call writes, such as `KN_T12(10)`, and `inner_called` and
+    `inner_words` are the class name and the keywords of that call. `color`
+    is the color of the part. Each is None, or missing, when the source
+    doesn't write it there, as for a group that a variable holds.
 
-    When the build can't find the list in the source, every span is the
-    whole strip, and `lead` names the item in the label instead, such as
-    "item 2 (TB:5-8): ". Two items with one mistake then keep two findings.
+    When the build can't find the group in the source, every span is the
+    whole strip, and `lead` names the group in the label instead, such as
+    "P: ". Two groups with one mistake then keep two findings. `in_class` is
+    True for a group that a class body writes.
     """
 
     item: Where
-    name: Where | None = None
-    wires: Where | None = None
+    name: Where
+    called: Where | None = None
+    words: Mapping[str, Where] = field(default_factory=dict)
     inner: Where | None = None
-    inner_name: Where | None = None
-    inner_wires: Where | None = None
+    inner_called: Where | None = None
+    inner_words: Mapping[str, Where] = field(default_factory=dict)
+    color: Where | None = None
     lead: str = ""
+    in_class: bool = False
 
-    @property
-    def the_inner(self) -> Where:
-        """Return the span of the item inside the Bank, else of the whole item."""
-        return self.inner or self.item
-
-
-def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
-    """Return where the running call to *name* writes each item of its list.
-
-    The list is the second argument, or the keyword `items=`. Return no
-    places when the call can't be found, or for a list that `_places_of`
-    can't read.
-    """
-    frame = user_frame()
-    found = call_node(project, frame, name) if frame is not None else None
-    if frame is None or found is None:
-        return []
-    source, call = found
-    file = frame.f_code.co_filename
-    given = call.args[1] if len(call.args) > 1 else None
-    given = next((k.value for k in call.keywords if k.arg == "items"), given)
-    return _places_of(given, lambda node: node_where(source, file, node))
+    def write(self, name: str, text: str) -> str:
+        """Return how the drawing writes *text* under *name*: "P=Bank(6)", or "P = Bank(6)"."""
+        return f"{name} = {text}" if self.in_class else f"{name}={text}"
 
 
-def _class_item_places(cls: type[Strip]) -> list[ItemPlace]:
-    """Return where the body of a strip part class writes each item of its `items` list."""
-    owner = next((c for c in cls.__mro__ if "items" in vars(c)), Strip)
-    found = None if owner is Strip else assigned_value(owner, "items")
-    return [] if found is None else _places_of(*found)
+_At: TypeAlias = Callable[[ast.expr | ast.keyword], Where]
 
 
-def _places_of(
-    given: ast.expr | None, at: Callable[[ast.expr | ast.keyword], Where]
-) -> list[ItemPlace]:
-    """Return the place of each item that the list *given* writes, with *at* placing a node.
+def _group_place(node: ast.expr, name: Where, at: _At, *, in_class: bool) -> GroupPlace:
+    """Return the place of the group whose value is *node*, with *at* placing a node."""
+    size = _argument(node, 0, "size")
+    inner = size if isinstance(size, ast.Call) else None
+    color = _argument(inner or node, 1, "color")
+    return GroupPlace(
+        item=at(node),
+        name=name,
+        called=at(node.func) if isinstance(node, ast.Call) else None,
+        words=_words(node, at),
+        inner=None if size is None else at(size),
+        inner_called=None if inner is None else at(inner.func),
+        inner_words=_words(inner, at),
+        color=None if color is None else at(color),
+        in_class=in_class,
+    )
 
-    Return no places when *given* is not a list or a tuple written in place,
-    or when it unpacks another list with `*`, because then its elements
-    don't line up with the items.
-    """
-    if not isinstance(given, ast.List | ast.Tuple):
-        return []
-    if any(isinstance(node, ast.Starred) for node in given.elts):
-        return []
 
-    def maybe(node: ast.expr | ast.keyword | None) -> Where | None:
-        return None if node is None else at(node)
-
-    places = []
-    for node in given.elts:
-        inner = _argument(node, 1, "size")
-        places.append(
-            ItemPlace(
-                item=at(node),
-                name=maybe(node.func if isinstance(node, ast.Call) else None),
-                wires=maybe(_keyword(node, "wires")),
-                inner=maybe(inner),
-                inner_name=maybe(inner.func if isinstance(inner, ast.Call) else None),
-                inner_wires=maybe(_keyword(inner, "wires")),
-            )
-        )
-    return places
+def _words(node: ast.expr | None, at: _At) -> dict[str, Where]:
+    """Return where the call *node* writes each keyword. A node that is no call has none."""
+    if not isinstance(node, ast.Call):
+        return {}
+    return {k.arg: at(k) for k in node.keywords if k.arg is not None}
 
 
 def _argument(node: ast.expr | None, index: int, keyword: str) -> ast.expr | None:
@@ -1037,63 +1116,208 @@ def _argument(node: ast.expr | None, index: int, keyword: str) -> ast.expr | Non
     if not isinstance(node, ast.Call):
         return None
     given = node.args[index] if len(node.args) > index else None
-    kw = _keyword(node, keyword)
-    return kw.value if kw is not None else given
+    return next((k.value for k in node.keywords if k.arg == keyword), given)
 
 
-def _keyword(node: ast.expr | None, name: str) -> ast.keyword | None:
-    """Return the keyword *name* of the call *node*, or None."""
-    if not isinstance(node, ast.Call):
+def _call_places(
+    project: RecordedProject, called: str
+) -> tuple[dict[str, GroupPlace], list[Where]]:
+    """Return where the running call to *called* writes each keyword, and each argument after the tag.
+
+    Return no places when the call can't be found. A keyword that the call
+    unpacks from a dict with `**` has no place.
+    """
+    frame = user_frame()
+    found = call_node(project, frame, called) if frame is not None else None
+    if frame is None or found is None:
+        return {}, []
+    source, call = found
+    file = frame.f_code.co_filename
+
+    def at(node: ast.expr | ast.keyword) -> Where:
+        return node_where(source, file, node)
+
+    places = {}
+    for keyword in call.keywords:
+        if keyword.arg is not None:
+            name = replace(at(keyword), length=len(keyword.arg))
+            places[keyword.arg] = _group_place(keyword.value, name, at, in_class=False)
+    return places, [at(arg) for arg in call.args[1:]]
+
+
+def _class_place(owner: type[Strip], name: str) -> GroupPlace | None:
+    """Return where the body of *owner* assigns *name*, or None when it can't be found."""
+    found, target = assigned_value(owner, name), line_of(owner, name)
+    if found is None or target is None:
         return None
-    return next((k for k in node.keywords if k.arg == name), None)
+    return _group_place(found[0], target, found[1], in_class=True)
+
+
+def _is_stated(name: str, value: object) -> bool:
+    """Say whether the body of a strip class writes *value* under *name* as a group.
+
+    A value that is no group counts too, so that a misspelt word or a bare
+    number is a finding. A method, a face and a private name don't count.
+    """
+    if name in _STRIP_WORDS:
+        return False
+    if isinstance(value, Bank | Terminals | Comb):
+        return True
+    if name.startswith("_") or isinstance(value, Attach | property | classmethod | staticmethod):
+        return False
+    return not callable(value) or (isinstance(value, type) and issubclass(value, Terminals))
+
+
+@dataclass(frozen=True)
+class _Read:
+    """One group of a strip, read from what the drawing writes.
+
+    `name` is the group's name, and `kind` the class that says what it is.
+    `marks` is how many terminals it has, or their markings. `wires` is how
+    many wires each accepts, or None after a mistake. `part` is what the part
+    class of its terminals states, and `color` the color of its blocks.
+    """
+
+    name: str
+    kind: type[Bank | Terminals | Comb]
+    place: GroupPlace
+    level: int = 1
+    marks: int | Sequence[int | str] = 0
+    wires: int | None = None
+    part: TerminalPart | None = None
+    color: str | None = None
+    stop_after: bool = False
+
+    @property
+    def size(self) -> int:
+        """The number of terminals of the group."""
+        return self.marks if isinstance(self.marks, int) else len(self.marks)
+
+    @property
+    def block(self) -> str:
+        """The block that its terminals are on, as a message names it: "a red KN-T12"."""
+        if self.part is None:
+            return "a block with no part"
+        return f"a {self.color or PLAIN_COLOR} {self.part.part}"
+
+
+class _Wrong(Protocol):
+    """Reports a mistake in a group of a strip: the label of the caret, the fix, and the place."""
+
+    def __call__(self, label: str, hint: str, at: Where | None = None, /) -> None: ...
+
+
+@dataclass(frozen=True)
+class _Rated:
+    """What a part class of terminals states, and the name of the class for a message."""
+
+    called: str
+    states: TerminalPart
+
+
+# What a strip class states about itself. No group can have one of these names.
+_STRIP_WORDS = ("part", "color", "maker", "catalog")
+# The words that the drawing writes on a group, and not on the strip.
+_GROUP_WORDS = ("wires", "level", "stop_after")
+# The verbs of a device or a strip. A group with one of these names would read as the verb.
+_VERBS = ("pin", "spare", "mount")
 
 
 class Strip(Places):
-    """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
+    """A terminal strip: `Strip("TB2", P=Bank(6), T=Terminals(10))`.
 
-    Terminals are numbered left to right, in the order of the list. A list
-    in `Terminals([12, "GND"])` or `Bank("N", [3, 3])` gives its terminals
-    their own markings. Counted terminals are numbered by their place on the
-    strip. `TB2.P` is a bank, `TB2[7]` is one terminal, and `TB2.GND` is the
-    terminal marked GND. Each is one point. `TB2[7, 8]` is short for the tuple
-    `(TB2[7], TB2[8])`. In a row, the build picks the terminal for a bare
-    `TB2` and for a bank such as `TB2.P`. A row can also name one terminal
-    of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire then lands on
-    that terminal. The terminal is still on the bank's point. A strip with
-    no list has a name and a location only.
+    Each keyword names a group of terminals: a `Bank`, `Terminals`, or a
+    `Comb` between two banks. The name says what the group is for, such as
+    `V24=Terminals(1)`. Terminals are numbered left to right, in the order
+    of the groups. A list in `Terminals([12, "GND"])` or `Bank([3, 3])` gives
+    the terminals their own markings. Counted terminals are numbered by
+    their place on the strip. `TB2.P` is a bank, `TB2[7]` is one terminal,
+    and `TB2.GND` is the terminal marked GND. Each is one point. `TB2[7, 8]`
+    is short for the tuple `(TB2[7], TB2[8])`. In a row, the build picks the
+    terminal for a bare `TB2` and for a bank such as `TB2.P`. A row can also
+    name one terminal of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire
+    then lands on that terminal. The terminal is still on the bank's point.
+    A strip with no groups has a name and a location only.
 
-    A part class of a strip names a part that you buy, such as a ZIPLink
-    module. It states `part`, `maker` and `catalog` as a device's part class
-    does, and its terminals in `items`. A declaration with no list takes
-    those. A declaration may give its own list, such as the marks of a
-    label strip. That list must hold as many terminals as `items`. A class
-    attribute `Attach(kind=...)` is a socket face that holds every terminal,
-    numbered by its place on the strip from 1. A list that puts a terminal
-    of the face in a bank is `strip-item`, because the plug meets each
-    terminal on its own. `.mount()` puts a device's plug into the face, as
+    A strip that you use more than once is a class, with its groups as
+    attributes (decisions #238):
+
+        class Sensors16(Strip):
+            part = KN_TL14
+            P = Bank(16, level=1)
+            N = Bank(16, level=2)
+            S = Terminals(16, level=3)
+
+        X1 = Sensors16("X1")
+
+    A subclass adds its groups after those of its class. A keyword of the
+    call adds a group too, or replaces the group of that name. `part` is the
+    part of each group that names none, and `color` is the color of those
+    blocks. A call may write both as keywords.
+
+    Each level counts its positions from 1. Level 1 is the bottom, nearest
+    the DIN rail. On a strip whose blocks have levels, a counted terminal is
+    marked position.level, such as 5.3, and a row names it `X1["5.3"]`.
+
+    A part class of a strip names a part that you buy whole, such as a
+    ZIPLink module. It states `part` as text, with `maker` and `catalog`, as
+    a device's part class does, and its terminals as groups. The groups of a
+    declaration then replace the groups of the class, because they only say
+    how you divide up the part's terminals. They must hold as many terminals
+    as the class. A class attribute `Attach(kind=...)` is a socket face that
+    holds every terminal, numbered by its place on the strip from 1. A bank
+    on such a strip is `strip-item`, because the plug meets each terminal on
+    its own. `.mount()` puts a device's plug into the face, as
     `Device.mount` does, and a wire to a pin of that plug lands on the
     terminal under it. When a pre-made cable joins the face to a card, a
-    declaration with no list marks each terminal with the name of the card
-    pin that reaches it, as a ZIPLink label sheet does. A row may still
-    name a terminal of a strip part by its number, as `ZL1[12]` names the
+    declaration with no groups marks each terminal with the name of the card
+    pin that reaches it, as a ZIPLink label sheet does. A row may still name
+    a terminal of a strip part by its number, as `ZL1[12]` names the
     terminal marked X1 (decisions #227).
     """
 
-    part: ClassVar[str | None] = None
+    part: ClassVar[str | type[Terminals] | None] = None
+    color: ClassVar[str | None] = None
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
-    items: ClassVar[Sequence[Bank | Terminals | Comb]] = ()
     _part_line: ClassVar[PartLine | None] = None
+    # What the class and its bases write under each group's name, and the class that writes it.
+    _stated: ClassVar[dict[str, tuple[Any, type[Strip]]]] = {}
+    _class_at: ClassVar[Where | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        check_fact_texts(cls)
-        _note_part(cls)
+        # `part` may be the part class of the terminals. Then it is no fact of the strip itself.
+        whole = cls.part is None or isinstance(cls.part, str)
+        check_fact_texts(cls, ("part", "maker", "catalog") if whole else ("maker", "catalog"))
+        if whole:
+            _note_part(cls)
+        else:
+            cls._part_line = None
+        cls._class_at = _class_statement()
+        stated = dict(cls._stated)
+        for name, value in list(vars(cls).items()):
+            if _is_stated(name, value):
+                stated[name] = (value, cls)
+                # `__getattr__` answers for a group, so the class keeps no attribute of its name.
+                # A group called `spare` then hides no method.
+                delattr(cls, name)
+        cls._stated = stated
 
-    def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
+    def __init__(
+        self,
+        tag: str,
+        /,
+        *unnamed: Never,
+        part: type[Terminals] | None = None,
+        color: str | None = None,
+        **groups: Bank | Terminals | Comb,
+    ) -> None:
         self.where = where()
         project = current()
-        if spoiled([tag, items]) or any(_holds_stand_in(item) for item in _listed(items)):
+        cls = type(self)
+        values = [*unnamed, *(value for value, _ in cls._stated.values()), *groups.values()]
+        if spoiled([tag, part, color, values]) or any(map(_holds_stand_in, values)):
             # A finding reports the value, and the strip is left out with no finding of its own.
             self._dead = True
             return
@@ -1126,54 +1350,74 @@ class Strip(Places):
         self._clear()
         # The terminals that `.spare()` marks, by their part and terminal (see `Spare`).
         self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
-        # Whether the declaration gives a list of its own, which a card's labels never replace.
-        self._own_list = bool(items)
+        # Whether the declaration writes groups of its own, which a card's labels never replace.
+        self._own_groups = bool(groups)
         # Whether the strip took a card's labels (`_take_card_labels`).
         self._labelled = False
-        stated = type(self).items
-        # Where the call writes each item of its list, so that a finding about one item points
-        # at it. A list that the class states has its places in the class body.
-        self._item_places = (
-            _item_places(project, type(self).__name__) if items else _class_item_places(type(self))
-        )
-        parts = self._read(project, items or stated)
-        if items and stated and _count(items) != _count(stated):
-            project.report(
-                "strip-item",
-                site(
-                    self.where,
-                    f"{type(self).__name__} has {_count(stated)} terminals, and the list "
-                    f"holds {_count(items)}",
-                ),
-                hint="mark each terminal of the part once, in order, or leave the list out",
-            )
+        _check_class(project, cls)
+        read = self._read_groups(project, unnamed, part, color, groups)
+        if read is None:
+            # A group can't be read, so the strip is left out, with each row that names it.
+            self._dead = True
+            return
+        parts = self._lay_out(project, read)
+        if groups and self._is_part and cls._stated:
+            held, has = sum(g.size for g in read), _count([v for v, _ in cls._stated.values()])
+            if held != has:
+                project.report(
+                    "strip-item",
+                    site(
+                        self.where,
+                        f"{cls.__name__} has {has} terminals, and the groups hold {held}",
+                    ),
+                    hint="mark each terminal of the part once, in order, or leave the groups out",
+                )
         self._rec = DeviceRec(
             tag=tag,
             type="Strip",
             description=None,
-            part=type(self).part,
+            part=cls.part if isinstance(cls.part, str) else None,
             location=self.location,
             options={},
-            pins={name: part.pins[0] for name, part in parts.items()},
+            pins={name: made.pins[0] for name, made in parts.items()},
             parts=dict(parts),
             leads={},
             links=(),
             drawn_as=None,
             where=self.where,
-            maker=type(self).maker,
-            catalog=type(self).catalog,
+            maker=cls.maker,
+            catalog=cls.catalog,
         )
         self._fill_faces(project)
         project.strips.append(self)
 
+    @property
+    def _is_part(self) -> bool:
+        """Say whether the strip is a part that you buy whole, such as a ZIPLink module."""
+        return isinstance(type(self).part, str) or bool(_faces(type(self)))
+
+    @property
+    def _pickable(self) -> list[str]:
+        """The separate terminals that the build may pick for a bare strip: those on level 1."""
+        return [key for key in self._rec.separate if self._seats[key].level == 1]
+
     def _clear(self) -> None:
-        """Set what `_read` fills from the list of the strip to empty."""
+        """Set what `_lay_out` fills from the groups of the strip to empty."""
         self._banks: list[BankRec] = []
         self._combs: list[tuple[str, str]] = []
         # The wire limit of each separate terminal.
         self._wires: dict[str, int] = {}
-        # What the part class states, for each separate terminal of an item that has one.
+        # What the part class states, for each separate terminal of a group that has one.
         self._terminal_parts: dict[str, TerminalPart] = {}
+        # Where each separate terminal is on the strip.
+        self._seats: dict[str, Seat] = {}
+        # The parts of the terminals of each group of separate terminals, by its name.
+        self._loose: dict[str, list[str]] = {}
+        self._comb_names: set[str] = set()
+        # On a strip with levels, the marking at each position, then at each level there.
+        self._blocks: dict[int, dict[int, int | str]] = {}
+        # Where the end stops are, as the number of blocks to the left of each one.
+        self._stops: tuple[int, ...] = ()
         # Whether each separate terminal has the number of its place.
         self._by_place = True
         self._keys = {}
@@ -1184,7 +1428,7 @@ class Strip(Places):
         # The names in brackets of the bank markings that would share a name after a dot.
         self._alike: dict[str, list[str]] = {}
         # The part of each separate terminal, and the bank and the marking of each terminal in a
-        # bank, by place.
+        # bank, by place. They are empty on a strip with levels, where a place holds several.
         self._places: dict[int, str] = {}
         self._banked: dict[int, str] = {}
         self._bank_marks: dict[int, int | str] = {}
@@ -1199,16 +1443,21 @@ class Strip(Places):
         names the terminal marked X1, and a marking is named after a dot,
         such as `ZL1.X1` (decisions #227).
         """
-        return bool(type(self).items) and type(number) is int
+        return self._names_places and type(number) is int
+
+    @property
+    def _names_places(self) -> bool:
+        """Say whether brackets name a place: on a part that you buy whole, with no levels."""
+        return self._is_part and bool(type(self)._stated) and not self._blocks
 
     def _take_card_labels(self, project: RecordedProject) -> None:
         """Mark each terminal with the name of the card pin that a breakout cable takes to it.
 
         A ZIPLink module marks its terminals as the label sheet of the card
-        does, such as C1, X1 and X2 for a C0-10DD2E-D, with no list in the
+        does, such as C1, X1 and X2 for a C0-10DD2E-D, with no groups in the
         declaration. The names are the card's own pin names, which its part
         class states. A terminal that no pin reaches keeps its number. A
-        list in the declaration wins (decisions #227).
+        group in the declaration wins (decisions #227).
 
         Each `.mount()` call runs this on every strip, so the labels come
         with the call that joins the strip to the card, whichever of the
@@ -1217,8 +1466,8 @@ class Strip(Places):
         as "[14]" for X3, so a row that named `ZL1[14]` before the labels
         still lands on that terminal.
         """
-        stated = type(self).items
-        if self._own_list or len(stated) != 1 or not isinstance(stated[0], Terminals):
+        stated = [value for value, _ in type(self)._stated.values()]
+        if self._own_groups or len(stated) != 1 or not isinstance(stated[0], Terminals):
             return
         if self._labelled:
             return
@@ -1240,7 +1489,7 @@ class Strip(Places):
             project.report(
                 "strip-item",
                 site(self.where, f"the card's labels and the strip's numbers both mark {clash[0]}"),
-                hint=f"give {self.tag} a list of its own with Terminals([...])",
+                hint=f"mark the terminals of {self.tag} yourself, with T=Terminals([...])",
             )
             return
         self._keys = {mark: key for key, mark in marks.items()} | {
@@ -1283,6 +1532,14 @@ class Strip(Places):
         faces = _faces(type(self))
         if not faces:
             return
+        if self._blocks:
+            project.report(
+                "strip-item",
+                site(self.where, f"{type(self).__name__} takes a plug, and its blocks have levels"),
+                hint="a plug meets terminals on one level, so leave out level= and use a part with "
+                "one level",
+            )
+            return
         places = sorted(self._places)
         for name, face in faces.items():
             made = Attach(
@@ -1299,197 +1556,448 @@ class Strip(Places):
                 "strip-item",
                 site(
                     self.where,
-                    f"{type(self).__name__} takes a plug on each terminal, and the list puts "
+                    f"{type(self).__name__} takes a plug on each terminal, and the groups put "
                     f"terminals {numbers} in bank {bank}",
                 ),
-                hint="list the part's terminals with Terminals(...), and join them with wires "
+                hint="write the part's terminals as Terminals(...), and join them with wires "
                 "where they share a point",
             )
 
-    def _read(
-        self, project: RecordedProject, items: Sequence[Bank | Terminals | Comb]
-    ) -> dict[str, Terminal]:
-        """Return a part for each bank and each separate terminal in *items*.
+    def _read_groups(
+        self,
+        project: RecordedProject,
+        unnamed: Sequence[object],
+        part: object,
+        color: object,
+        groups: Mapping[str, object],
+    ) -> list[_Read] | None:
+        """Return each group of the strip in order, or None when one can't be read.
 
-        A bank's part has the bank's name. Terminal 9's part is "[9]", and
-        the part of a terminal marked GND is "GND".
+        The groups of the class come first, then those of the call. On a part
+        that you buy whole, the groups of the call replace the class's.
+        """
+        cls = type(self)
+        written, extra = _call_places(project, cls.__name__)
+
+        def place_of(name: str, owner: type[Strip] | None) -> GroupPlace:
+            found = written.get(name) if owner is None else _class_place(owner, name)
+            return found or GroupPlace(self.where, self.where, lead=f"{name}: ")
+
+        def place_of_default(name: str, given: object) -> GroupPlace:
+            """Return where the call states *name*, or the nearest class that does."""
+            owner = next((c for c in cls.__mro__ if issubclass(c, Strip) and name in vars(c)), None)
+            return place_of(name, owner if given is None else None)
+
+        for at in extra if len(extra) == len(unnamed) else [self.where][: len(unnamed)]:
+            project.report(
+                "strip-item",
+                site(at, "a group with no name"),
+                hint="write each group as a keyword, whose name says what the group is for: "
+                f'{cls.__name__}("{self.tag}", P=Bank(6), T=Terminals(10))',
+            )
+        part_at, color_at = place_of_default("part", part), place_of_default("color", color)
+        default, shade = self._default_part(project, part, color, part_at, color_at)
+        stated: dict[str, tuple[object, type[Strip] | None]] = {}
+        if not (self._is_part and groups):
+            stated |= cls._stated
+        # `|=` keeps the place of a group that the call replaces.
+        stated |= {name: (value, None) for name, value in groups.items()}
+        read, failed = [], bool(unnamed)
+        for name, (value, owner) in stated.items():
+            place = place_of(name, owner)
+            if not isinstance(value, Bank | Terminals | Comb):
+                failed |= self._not_a_group(project, name, value, place)
+                continue
+            self._check_name(project, name, place)
+            group = self._read_group(project, name, value, place, default, shade)
+            if group is None:
+                failed = True
+            else:
+                read.append(group)
+        return None if failed else read
+
+    def _default_part(
+        self,
+        project: RecordedProject,
+        part: object,
+        color: object,
+        part_at: GroupPlace,
+        color_at: GroupPlace,
+    ) -> tuple[_Rated | None, str | None]:
+        """Return the part and the color that the strip states for its groups, or None for each.
+
+        *part* and *color* are what the call states, or None. *part_at* and
+        *color_at* are where the drawing states each, in the call or a class.
+        """
+        cls = type(self)
+        shade = cls.color if color is None else color
+        if isinstance(cls.part, str) and (part is not None or shade is not None):
+            word, at = ("part", part_at) if part is not None else ("color", color_at)
+            project.report(
+                "strip-item",
+                site(at.item, f"{at.lead}{cls.__name__} is one part that you buy whole"),
+                hint=f"remove {word}, because it is about the terminal blocks of a strip that you "
+                "build from blocks",
+            )
+            return None, None
+        given = cls.part if part is None else part
+        if given is None:
+            if shade is not None:
+                project.report(
+                    "strip-color",
+                    site(color_at.item, f"{color_at.lead}a color, and the strip states no part"),
+                    hint=f"state the part too, such as {part_at.write('part', 'KN_T12')}, or write "
+                    f"the color on a part: P=Bank(KN_T12(6, {_shown(shade)}))",
+                )
+            return None, None
+        if not (isinstance(given, type) and issubclass(given, Terminals) and given._rated):
+            rated = isinstance(given, Terminals) and type(given)._rated is not None
+            named = type(given).__name__ if rated else "KN_T12"
+            project.report(
+                "strip-item",
+                site(
+                    part_at.item,
+                    f"{part_at.lead}{_shown(given)} is not a part class of terminals",
+                ),
+                hint=f"write the class with no count: {part_at.write('part', named)}",
+            )
+            return None, None
+        default = _Rated(given.__name__, given._rated)
+        self._check_kind(project, default, part_at.item, part_at.lead)
+        return default, self._color_of(project, shade, default, color_at.item, color_at.lead)
+
+    def _check_name(self, project: RecordedProject, name: str, place: GroupPlace) -> None:
+        """Report a group whose name `TB2.P` could not read.
+
+        The group stays, so that a row that names one of its terminals by
+        number adds no second finding.
+        """
+        hint = "give the group a short Python name, such as P=Bank(6) or V24=Terminals(1)"
+        if name in _VERBS:
+            hint = f"give the group another name, because .{name}() is a verb of the language"
+        elif _bank_name(name):
+            if not hasattr(type(self), name) and name not in vars(self):
+                return
+            hint = f"give the group another name, because {self.tag}.{name} means something else"
+        project.report(
+            "strip-item",
+            site(place.name, f"{place.lead}a group can't be called {name!r}"),
+            hint=hint,
+        )
+
+    def _not_a_group(
+        self, project: RecordedProject, name: str, value: object, place: GroupPlace
+    ) -> bool:
+        """Report *value*, which a strip writes under *name* and which is no group.
+
+        It may be a misspelt `part` or `color`, a word that goes on a group, or
+        a group with no kind, such as a bare number. Return True when it stands
+        for a group, so that the strip lacks one.
+        """
+        text = _shown(value)
+        one, two = (place.write(name, f"{kind}({text})") for kind in ("Bank", "Terminals"))
+        # `part` takes a class, and `color` a text.
+        likely = "part" if isinstance(value, type) else "color" if isinstance(value, str) else ""
+        stands = False
+        at, label = place.name, f"a strip has no {name}="
+        if likely and get_close_matches(name, [likely], 1):
+            hint = f"write {place.write(likely, text)}"
+        elif name in _GROUP_WORDS:
+            label = f"{name}= goes on a group, not on the strip"
+            hint = f"write it on the group that it is about: P=Bank(6, {name}={text})"
+        elif name in _STRIP_WORDS:
+            hint = f"state {name} in a part class, beside the part number"
+        else:
+            at, label, stands = place.item, f"{text} is not a group of terminals", True
+            kinds = "for terminals that are jumpered together, or {} for separate ones"
+            if isinstance(value, type) and issubclass(value, Terminals) and value._rated:
+                label = f"{text} says neither how many terminals, nor whether they are joined"
+                one, two = (place.write(name, f"{k}({text}(10))") for k in ("Bank", "Terminals"))
+                hint = f"write {one} {kinds.format(two)}"
+            elif type(value) is int or _is_list(value):
+                hint = f"write {one} {kinds.format(two)}"
+            else:
+                one, two, three = (
+                    place.write(name, kind) for kind in ("Bank(6)", "Terminals(10)", "Comb()")
+                )
+                hint = f"write a group, such as {one}, {two} or {three}"
+        project.report("strip-item", site(at, f"{place.lead}{label}"), hint=hint)
+        return stands
+
+    def _read_group(
+        self,
+        project: RecordedProject,
+        name: str,
+        value: Bank | Terminals | Comb,
+        place: GroupPlace,
+        default: _Rated | None,
+        color: str | None,
+    ) -> _Read | None:
+        """Return the group *value*, called *name*, after reporting each mistake in it.
+
+        *default* and *color* are the part and the color that the strip
+        states. They hold for a group that names no part. Return None for a
+        part that is no group.
         """
 
-        def wrong(label: str, hint: str) -> None:
-            project.report("strip-item", site(self.where, label), hint=hint)
+        def wrong(label: str, hint: str, at: Where | None = None) -> None:
+            project.report("strip-item", site(at or place.item, f"{place.lead}{label}"), hint=hint)
 
+        if isinstance(value, Comb):
+            return _Read(name, Comb, place, self._level_of(wrong, value.level, None, place))
+        if isinstance(value, Terminals) and value._rated is not None:
+            # It could be a bank whose Bank() was left out, so it is never read as separate
+            # terminals in silence (decisions #238).
+            text = _shown(value)
+            wrong(
+                f"{type(value).__name__}(...) names a part, not whether its terminals are joined",
+                f"write {place.write(name, f'Bank({text})')} for terminals that are jumpered "
+                f"together, or {place.write(name, f'Terminals({text})')} for separate ones",
+            )
+            return None
+        kind: type[Bank | Terminals] = Bank if isinstance(value, Bank) else Terminals
+        outer = kind.__name__
+        if isinstance(value, Terminals) and value.color is not None:
+            fix = f"Terminals(KN_T12({_shown(value.size)}, {_shown(value.color)}))"
+            wrong(
+                f"{_shown(value.color)} is the color of a part, and Terminals(...) is no part",
+                f"write the color on the part, such as {place.write(name, fix)}, or write "
+                f"{place.write('color', _shown(value.color))} on the strip, beside its part",
+                place.color,
+            )
+        size: object = value.size
+        if isinstance(size, type) and issubclass(size, Terminals) and size._rated:
+            wrong(
+                f"{size.__name__} with no count",
+                f"write how many: {place.write(name, f'{outer}({size.__name__}(10))')}",
+                place.inner,
+            )
+            default, size = _Rated(size.__name__, size._rated), None
+        elif isinstance(size, Terminals):
+            inner = size
+            self._check_inner(wrong, name, outer, inner, place)
+            if inner._rated is not None:
+                default = _Rated(type(inner).__name__, inner._rated)
+                at = place.inner_called or place.inner or place.item
+                self._check_kind(project, default, at, place.lead)
+                at = place.color or place.item
+                color = self._color_of(project, inner.color, default, at, place.lead)
+            size = inner.size
+        if type(value.stop_after) is not bool:
+            wrong(
+                f"stop_after={_shown(value.stop_after)} is not True or False",
+                "write stop_after=True for an end stop after the group",
+                place.words.get("stop_after"),
+            )
+        # A group with a wrong size has no terminals, but the rows can still name a bank.
+        marks: int | Sequence[int | str] = 0
+        if _is_list(size) or type(size) is int and size > 0:
+            marks = size
+        elif type(size) is int:
+            wrong(
+                f"{size} is not a number of terminals",
+                f"write how many terminals the group has, such as {place.write(name, outer)}(6)",
+            )
+        elif size is not None or value.size is None:
+            listing = "Bank([3, 3, 3])" if kind is Bank else 'Terminals([12, "GND"])'
+            wrong(
+                f"{_shown(size)} is not a number of terminals or a list of them",
+                f"write how many terminals the group has, such as {place.write(name, outer)}(6), "
+                f"or list their markings: {place.write(name, listing)}",
+            )
+        wires = self._wires_of(project, value.wires, default, place)
+        if wires is None:
+            wrong(
+                f"{_shown(value.wires)} is not a number of wires",
+                "write how many wires each terminal accepts, such as wires=4",
+                place.words.get("wires"),
+            )
+        return _Read(
+            name,
+            kind,
+            place,
+            level=self._level_of(wrong, value.level, default, place),
+            marks=marks,
+            wires=wires,
+            part=default.states if default is not None else None,
+            color=color,
+            stop_after=value.stop_after is True,
+        )
+
+    def _level_of(
+        self, wrong: _Wrong, level: object, rated: _Rated | None, place: GroupPlace
+    ) -> int:
+        """Return *level* as a level of the part *rated*, or report why it is none.
+
+        A level past the part's is kept, so that a row that names a terminal on
+        it adds no second finding.
+        """
+        at = place.words.get("level")
+        bottom = "level 1 is the bottom, nearest the DIN rail"
+        if type(level) is not int or level < 1:
+            wrong(f"level={_shown(level)} is not a level", f"write a whole number; {bottom}", at)
+            return 1
+        has = None if rated is None else rated.states.levels
+        if rated is not None and has is not None and level > has:
+            hint = f"write a level from 1 to {has}; {bottom}"
+            if has == 1:
+                hint = "remove level=, or use a part with more levels"
+            plural = "level" if has == 1 else "levels"
+            wrong(f"level={level}, but {rated.called} has {has} {plural}", hint, at)
+        return level
+
+    def _color_of(
+        self, project: RecordedProject, color: object, rated: _Rated, at: Where, lead: str
+    ) -> str | None:
+        """Return *color* when the part *rated* comes in it, or None after a finding at *at*."""
+        if color is None:
+            return None
+        if isinstance(color, str) and color in rated.states.comes_in:
+            return color
+        hint = f"write one of its colors: {', '.join(map(_token, rated.states.comes_in))}"
+        if not rated.states.colors:
+            hint = (
+                f"leave the color out for a {PLAIN_COLOR} block, or add the color and its order "
+                f"number to a colors table in {rated.called}, from the part's sheet"
+            )
+        project.report(
+            "strip-color",
+            site(at, f"{lead}{rated.called} does not come in {_shown(color)}"),
+            hint=hint,
+        )
+        return None
+
+    def _lay_out(self, project: RecordedProject, read: Sequence[_Read]) -> dict[str, Terminal]:
+        """Return a part for each bank and each separate terminal of the groups *read*.
+
+        Each level counts its positions from 1. A bank's part has the bank's
+        name. Terminal 9's part is "[9]", and the part of a terminal marked
+        GND is "GND". On a strip with levels, a counted terminal is marked with
+        its position and its level, such as 5.3 (decisions #238).
+        """
         clash = (
             "give each terminal and bank its own marking. A marking may repeat only inside one "
             "bank, and counted terminals are numbered by place on the strip"
         )
-        listed = list(items) if isinstance(items, list | tuple) else [items]
-        found = self._item_places
-        places = found if len(found) == len(listed) else []
+        # A part with levels marks its terminals by level, even when only its level 1 is used.
+        leveled = any(g.level > 1 or (g.part and (g.part.levels or 1) > 1) for g in read)
         parts: dict[str, Terminal] = {}
         # A marking that repeats has one warning for its colon.
         colons: set[str] = set()
-        number = 1
-        for i, item in enumerate(listed):
-            if isinstance(item, Comb):
-                beside = [listed[i - 1] if i else None, *listed[i + 1 : i + 2]]
-                names = [b.name for b in beside if isinstance(b, Bank)]
-                if len(names) == 2:
-                    self._combs.append((names[0], names[1]))
-                else:
-                    wrong("a Comb() with no bank on one side", "put it between two Bank() items")
+        # How many positions each level holds so far, and the places of the stops.
+        used = Counter[int]()
+        stops: set[int] = set()
+        for g in read:
+            wrong = _reporter(project, g.place)
+            if g.kind is Comb:
+                self._comb_names.add(g.name)
+                self._join(read, g, wrong)
                 continue
-            if not isinstance(item, Bank | Terminals):
-                wrong(
-                    "not an item of a strip",
-                    "list only Bank(...), Terminals(...) and Comb() items: "
-                    f'Strip("{self.tag}", [Terminals(10)])',
-                )
-                continue
-            # A bank of terminals of a part, such as Bank("P", KN_T12(10)), takes its size and
-            # its part from the item inside. Its wires= goes on the Bank (decisions #232).
-            inner = (
-                item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
-            )
-            size = inner.size if inner is not None else item.size
-            # A finding about the item points at the item. When the source can't be read, it
-            # points at the strip, and its label names the item.
-            place = (
-                places[i]
-                if places
-                else ItemPlace(self.where, lead=self._lead(i, item, size, number))
-            )
-            if isinstance(item, Bank) and inner is not None:
-                self._check_inner(project, item, inner, place)
-            source = inner if inner is not None else item if isinstance(item, Terminals) else None
-            rated = type(source)._rated if source is not None else None
-            declared = item.wires
-            wires = self._wires_of(project, declared, rated, source, place)
-            if rated is not None and source is not None:
-                if inner is not None:
-                    kind_at = place.inner_name or place.the_inner
-                else:
-                    kind_at = place.name or place.item
-                self._check_kind(project, rated, type(source).__name__, kind_at, place.lead)
-            example, listing = "Terminals(10)", 'Terminals([12, "GND"])'
-            if isinstance(item, Bank):
-                example, listing = 'Bank("P", 6)', 'Bank("P", [3, 3, 3])'
-            # A bank with a wrong size has no terminals, but the rows can still name it.
-            marks: Sequence[int | str] = ()
-            if _is_list(size):
-                marks = size
-            elif type(size) is int and size > 0:
-                marks = range(number, number + size)
-            elif type(size) is not int:
-                wrong(
-                    f"{size!r} is not a number of terminals or a list of them",
-                    f"write how many terminals the item has, such as {example}, or list "
-                    f"their markings: {listing}",
-                )
-            else:
-                wrong(
-                    f"{size!r} is not a number of terminals",
-                    f"write how many terminals the item has, such as {example}",
-                )
-            if not marks and isinstance(item, Terminals):
-                continue
+            spots = range(used[g.level] + 1, used[g.level] + g.size + 1)
+            used[g.level] += g.size
+            if g.stop_after:
+                stops.add(used[g.level])
+            marks: Sequence[int | str] = spots
+            if not isinstance(g.marks, int):
+                marks = g.marks
+            elif leveled:
+                marks = [f"{spot}.{g.level}" for spot in spots]
             for mark in marks:
                 if isinstance(mark, str) and mark not in colons:
                     colons.add(mark)
                     self._colon_mark(project, mark)
-            counted = wires is not None
-            if not counted:
-                wrong(
-                    f"{declared!r} is not a number of wires",
-                    "write how many wires each terminal accepts, such as wires=4",
-                )
-            spots = range(number, number + len(marks))
-            number += len(marks)
-            if isinstance(item, Bank):
-                self._banked |= dict.fromkeys(spots, item.name)
-                self._bank_marks |= dict(zip(spots, marks, strict=True))
-            if isinstance(item, Terminals):
+            if leveled:
+                for spot, mark in zip(spots, marks, strict=True):
+                    self._blocks.setdefault(spot, {})[g.level] = mark
+            if g.kind is Terminals:
+                keys = self._loose[g.name] = []
                 self._by_place &= list(marks) == list(spots)
                 for at, mark in enumerate(marks):
                     again = str(mark) in map(str, marks[:at])
                     key = self._mark(mark, wrong, "remove one of them" if again else clash)
                     if key is None:
                         continue
+                    keys.append(key)
                     parts[key] = Terminal(Pin(key, label=str(mark)))
-                    self._places[spots[at]] = key
-                    if wires is not None:
-                        self._wires[key] = wires
-                    if rated is not None:
-                        self._terminal_parts[key] = rated
-            elif any(part.bank and name == item.name for name, part in parts.items()):
-                wrong(f"two banks called {item.name}", "give each bank its own name")
-            elif self._add(item.name, item.name, wrong, clash):
-                if not _bank_name(item.name) or _reads(self, item.name):
-                    # `TB2.P` could not name the bank. The bank stays, so that a row that
-                    # names one of its terminals by number adds no second finding.
-                    hint = 'use a short Python name for the bank, such as Bank("P", 6)'
-                    if item.name == "spare":
-                        hint = "give the bank another name, because .spare() already uses that name"
-                    wrong(f"a bank can't be called {item.name!r}", hint)
-                parts[item.name] = Terminal(item.name, bank=True)
-                if not marks:
-                    continue
-                # 3 and "3" print the same, so they are one marking.
-                first: dict[str, int | str] = {}
-                # A wrong marking that repeats has one finding.
-                for mark in {(type(m), str(m)): m for m in marks}.values():
-                    if _is_marking(mark, wrong):
-                        first.setdefault(str(mark), mark)
-                # A terminal with a wrong marking still counts, so that its bank is not too small.
-                own = tuple(first.get(str(mark), str(mark)) for mark in marks)
-                self._banks.append(
-                    BankRec(item.name, own, wires if wires is not None else math.inf, rated)
-                )
-        self._check_banks({name for name, part in parts.items() if part.bank}, wrong, clash)
+                    self._seats[key] = Seat(spots[at], g.level, g.color)
+                    if not leveled:
+                        self._places[spots[at]] = key
+                    if g.wires is not None:
+                        self._wires[key] = g.wires
+                    if g.part is not None:
+                        self._terminal_parts[key] = g.part
+                continue
+            if not leveled:
+                self._banked |= dict.fromkeys(spots, g.name)
+                self._bank_marks |= dict(zip(spots, marks, strict=True))
+            if self._add(g.name, g.name, wrong, clash) is None:
+                continue
+            parts[g.name] = Terminal(g.name, bank=True)
+            if not marks:
+                continue
+            # 3 and "3" print the same, so they are one marking.
+            first: dict[str, int | str] = {}
+            # A wrong marking that repeats has one finding.
+            for mark in {(type(m), str(m)): m for m in marks}.values():
+                if _is_marking(mark, wrong):
+                    first.setdefault(str(mark), mark)
+            # A terminal with a wrong marking still counts, so that its bank is not too small.
+            own = tuple(first.get(str(mark), str(mark)) for mark in marks)
+            limit = g.wires if g.wires is not None else math.inf
+            seat = Seat(spots[0], g.level, g.color)
+            self._banks.append(BankRec(g.name, own, limit, g.part, seat, g.place.name))
+        _check_blocks(project, read)
+        wrongs = {g.name: _reporter(project, g.place) for g in read}
+        self._check_banks({name for name, part in parts.items() if part.bank}, wrongs, clash)
         # A bank that has a mistake of its own is not in the list, and its comb joins nothing.
         banks = {bank.name for bank in self._banks}
         self._combs = [pair for pair in self._combs if set(pair) <= banks]
+        blocks = max(used.values(), default=0)
+        if blocks and not self._is_part:
+            self._stops = tuple(sorted({0, *stops, blocks}))
         return parts
 
-    def _lead(self, i: int, item: Bank | Terminals, size: object, number: int) -> str:
-        """Return how a label names item *i* of the list, when its caret can only mark the strip.
-
-        A bank is named by its name, such as "item 2 (TB.P): ". A counted item
-        is named by its terminals, which start at *number*: "item 3 (TB:5-8): ".
-        """
-        if isinstance(item, Bank):
-            return f"item {i + 1} ({self.tag}.{item.name}): "
-        if type(size) is int and size > 1:
-            return f"item {i + 1} ({self.tag}:{number}-{number + size - 1}): "
-        if type(size) is int and size == 1:
-            return f"item {i + 1} ({self.tag}:{number}): "
-        return f"item {i + 1}: "
+    def _join(self, read: Sequence[_Read], comb: _Read, wrong: _Wrong) -> None:
+        """Record the two banks that *comb* joins, which are the ones beside it on its level."""
+        level = [g for g in read if g.level == comb.level]
+        at = level.index(comb)
+        beside = [*level[max(at - 1, 0) : at], *level[at + 1 : at + 2]]
+        names = [g.name for g in beside if g.kind is Bank]
+        if len(names) == 2:
+            self._combs.append((names[0], names[1]))
+            return
+        which = "" if len(level) == len(read) else f" on level {comb.level}"
+        wrong(
+            f"a Comb() with no bank on one side{which}",
+            "put it between two Bank() groups of one level",
+        )
 
     def _wires_of(
         self,
         project: RecordedProject,
         declared: object,
-        rated: TerminalPart | None,
-        source: Terminals | None,
-        place: ItemPlace,
+        rated: _Rated | None,
+        place: GroupPlace,
     ) -> int | None:
-        """Return how many wires each terminal of an item accepts, or None for a wrong `wires=`.
+        """Return how many wires each terminal of a group accepts, or None for a wrong `wires=`.
 
-        *declared* is what the item writes in `wires=`, or None. The item's
+        *declared* is what the group writes in `wires=`, or None. The group's
         value replaces the rating of the part, and the build warns
         `rating-differs` when the two differ, as it does for a device
         (#210). With neither, a terminal accepts two (#168, #232). *place* is
-        where the strip's list writes the item, for the caret.
+        where the drawing writes the group, for the caret.
         """
+        states = None if rated is None else rated.states.wires
         if declared is None:
-            return rated.wires if rated is not None and rated.wires is not None else WIRES
+            return WIRES if states is None else states
         if type(declared) is not int or declared < 1:
             return None
-        if rated is not None and rated.wires is not None and declared != rated.wires:
-            name = type(source).__name__
-            label = f"{place.lead}wires={declared}, but {name} states {rated.wires}"
-            frames = [site(place.wires or place.item, label)]
-            if rated.wires_at is not None:
-                frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
+        if rated is not None and states is not None and declared != states:
+            name = rated.called
+            label = f"{place.lead}wires={declared}, but {name} states {states}"
+            frames = [site(place.words.get("wires", place.item), label)]
+            if rated.states.wires_at is not None:
+                frames.append(site(rated.states.wires_at, f"{name} states {states}"))
             project.report(
                 "rating-differs",
                 *frames,
@@ -1500,63 +2008,62 @@ class Strip(Places):
         return declared
 
     def _check_inner(
-        self, project: RecordedProject, bank: Bank, inner: Terminals, place: ItemPlace
+        self, wrong: _Wrong, name: str, outer: str, inner: Terminals, place: GroupPlace
     ) -> None:
-        """Report what the item inside a Bank may not say: its own `wires=`, or no part (#232).
+        """Report what the part inside a group may not say: a word of the group, or no part.
 
-        A bank holds a strip item only to give its terminals a part, so
-        `Bank("P", Terminals(4))` is `Bank("P", 4)` written another way. The
-        wires of a bank are written on the Bank, so each value has one place.
-        *place* is where the strip's list writes the Bank.
+        A group holds another call only to give its terminals a part, so
+        `Bank(Terminals(4))` is `Bank(4)` written another way. `wires=`,
+        `level=` and `stop_after=` go on the group, so each has one place
+        (#232, #238). *outer* is the kind of the group *name*, such as "Bank".
         """
-        name = type(inner).__name__
-        if inner.wires is not None:
-            written = f"wires={inner.wires!r}"
-            project.report(
-                "strip-item",
-                site(
-                    place.inner_wires or place.the_inner,
-                    f"{place.lead}{written} on the item inside the Bank",
-                ),
-                hint=f'write it on the Bank: Bank("{bank.name}", {name}(...), {written})',
+        part = type(inner).__name__
+        stated = {
+            "wires": inner.wires is not None,
+            "level": inner.level != 1,
+            "stop_after": inner.stop_after is not False,
+        }
+        for word in (word for word, is_stated in stated.items() if is_stated):
+            written = f"{word}={_shown(getattr(inner, word))}"
+            wrong(
+                f"{written} on the part inside the group",
+                f"write it on the {outer}: {place.write(name, f'{outer}({part}(...), {written})')}",
+                place.inner_words.get(word, place.inner),
             )
         if type(inner)._rated is None:
-            project.report(
-                "strip-item",
-                site(
-                    place.inner_name or place.the_inner,
-                    f"{place.lead}{name}(...) inside a Bank states no part",
-                ),
-                hint=f'write Bank("{bank.name}", {inner.size!r}), or put a part class of '
-                "terminals inside the Bank",
+            wrong(
+                f"{part}(...) inside a {outer} states no part",
+                f"write {place.write(name, f'{outer}({_shown(inner.size)})')}, or put a part "
+                f"class of terminals inside the {outer}",
+                place.inner_called or place.inner,
             )
 
-    def _check_kind(
-        self, project: RecordedProject, rated: TerminalPart, name: str, at: Where, lead: str
-    ) -> None:
-        """Warn when the part of an item is a fuse or a disconnect, which the build draws as plain.
+    def _check_kind(self, project: RecordedProject, rated: _Rated, at: Where, lead: str) -> None:
+        """Warn when the part of a group is a fuse or a disconnect, which the build draws as plain.
 
         A plain terminal is one point. A fuse or a disconnect sits between its
         two sides, and the build does not model that yet (decisions #232). *at*
-        is where the strip's list writes the item. *lead* starts the label,
-        as `ItemPlace.lead` says.
+        is where the drawing writes the part. *lead* starts the label, as
+        `GroupPlace.lead` says.
         """
-        if rated.kind not in ("fuse", "disconnect"):
+        kind = rated.states.kind
+        if kind not in ("fuse", "disconnect"):
             return
-        label = f"{lead}{name} is a {rated.kind} terminal, and the build treats it as a plain one"
+        label = f"{lead}{rated.called} is a {kind} terminal, and the build treats it as a plain one"
         project.report(
             "strip-kind",
             site(at, label),
-            hint=f"{rated.kind} terminals are not built yet: draw the {rated.kind} as a device, "
+            hint=f"{kind} terminals are not built yet: draw the {kind} as a device, "
             "such as Fuse(...), and land its wires on plain terminals",
             level="warning",
         )
 
-    def _check_banks(self, named: set[str], wrong: Callable[[str, str], None], clash: str) -> None:
+    def _check_banks(self, named: set[str], wrongs: Mapping[str, _Wrong], clash: str) -> None:
         """Report each marking of a bank that something else on the strip uses too.
 
-        *named* holds the names of the banks. *clash* is the hint when two
-        terminals have the marking.
+        *named* holds the names of the banks. *wrongs* reports a mistake in
+        the group of each name. *clash* is the hint when two terminals have
+        the marking.
         """
         # `_keys` holds the names of the banks too.
         parts = {key: marking for marking, key in self._keys.items() if marking not in named}
@@ -1566,6 +2073,7 @@ class Strip(Places):
         dots = Counter(self._key(mark) for _, marks in banks for mark in marks.values())
         used: set[str] = set()
         for bank, marks in banks:
+            wrong = wrongs[bank.name]
             for text, mark in marks.items():
                 key = self._key(mark)
                 if text in named - {bank.name}:
@@ -1619,7 +2127,7 @@ class Strip(Places):
     def _written(self, key: str) -> str:
         """Return how brackets name the part *key*: on a strip part, by its place (#227, #233).
 
-        A strip part with its own list marks its terminal 5 as 105, say. Its
+        A strip part with its own groups marks its terminal 5 as 105, say. Its
         part is "[105]", but `TB[105]` names place 105, so this returns `TB[5]`.
         """
         place = self._place_of(key)
@@ -1631,7 +2139,7 @@ class Strip(Places):
         A number names a place on a strip part, in brackets and in `.spare()`
         alike. Anywhere else, or for a bank as a whole, this returns None.
         """
-        if not type(self).items:
+        if not self._names_places:
             return None
         places = sorted(self._places.keys() | self._bank_marks.keys())
         return next((place for place in places if self._key_of(place) == key), None)
@@ -1648,7 +2156,7 @@ class Strip(Places):
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
                 f"write {' or '.join(self._written(key) for key in keys)}",
             )
-        if _faces(type(self)) and not self._own_list and not self._labelled:
+        if _faces(type(self)) and not self._own_groups and not self._labelled:
             # The card's labels come with the mount that joins the strip to the card (#227).
             first, last = sorted(self._places)[0], sorted(self._places)[-1]
             tag = py_name(self.tag)
@@ -1659,7 +2167,34 @@ class Strip(Places):
                 f"take the card's labels, or name the terminal by its place, {tag}[{first}] "
                 f"to {tag}[{last}]",
             )
+        if name in self._loose or name in self._comb_names:
+            keys = self._loose.get(name, [])
+            kind = "a comb" if name in self._comb_names else "a group of separate terminals"
+            hint = f"name one of them: {self._run(keys)}" if keys else self._use()
+            label = f"{py_name(self.tag)}.{name} is {kind}"
+            raise UnknownName("unknown-part", where(), label, hint)
         super()._wrong_name(name)
+
+    def _wrong(self, item: object) -> NoReturn:
+        if type(item) is int and (levels := self._levels_at(item)):
+            label = (
+                f"{self.tag} has {count(len(self._blocks[item]), 'terminal')} at position {item}"
+            )
+            raise UnknownName("unknown-part", where(), label, f"write {levels}")
+        super()._wrong(item)
+
+    def _levels_at(self, position: object) -> str:
+        """Return how a row names each terminal of the block at *position*, or an empty string.
+
+        Only a strip with levels has several there: `X1["5.1"] or X1["5.2"]`.
+        """
+        marks = self._blocks.get(position, {}) if type(position) is int else {}
+        return " or ".join(self._written(self._key_of(mark)) for _, mark in sorted(marks.items()))
+
+    def _run(self, keys: Sequence[str]) -> str:
+        """Return *keys*, the terminals of one group in order, as a hint names them."""
+        last = f" to {self._written(keys[-1])}" if len(keys) > 1 else ""
+        return f"{self._written(keys[0])}{last}"
 
     def mount(self, *devices: Any, **faces: Any) -> Self:
         """Mount devices on a face of this strip, as `Device.mount` does: `ZL1.mount(...)`.
@@ -1675,7 +2210,7 @@ class Strip(Places):
         """Mark terminals that have one side empty on purpose: `TB.spare(6, "6.3")`.
 
         Each marking names a separate terminal or one terminal of a bank, as
-        the strip's list writes it. A row may start from a marked terminal
+        the strip marks it. A row may start from a marked terminal
         that no row feeds, and end on one that no row starts from. The build
         never picks a marked terminal for a row. A mistake in a marking is a
         finding, and the call goes on to the next marking. A terminal is no
@@ -1771,6 +2306,8 @@ class Strip(Places):
         alike = [m for m in listed if str(m) == str(marking)]
         if alike:
             hint = f"write {_token(self._as_written(alike[0]))}"
+        elif type(marking) is int and marking in self._blocks:
+            hint = f"write one level: {', '.join(map(_token, self._blocks[marking].values()))}"
         elif listed:
             hint = f"mark one of its terminals: {_runs(list(map(self._as_written, listed)))}"
         else:
@@ -1812,7 +2349,9 @@ class Strip(Places):
         """Return what to write in place of a name that the strip does not have."""
         name = py_name(self.tag)
         if not self._rec.parts:
-            return f'list its terminals: {name} = Strip("{self.tag}", [Terminals(10)])'
+            return (
+                f'list its terminals: {name} = {type(self).__name__}("{self.tag}", T=Terminals(10))'
+            )
         numbers = self._rec.separate
         # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
         runs = [
@@ -1821,23 +2360,92 @@ class Strip(Places):
             if _bank_name(bank.name) and not hasattr(type(self), bank.name)
         ]
         # Brackets on a strip part name places, whatever the markings.
-        if not self._by_place and not type(self).items:
+        if self._blocks:
+            runs += [self._run(keys) for keys in self._loose.values() if keys]
+        elif not self._by_place and not self._names_places:
             runs += [part_name(self.tag, key) for key in numbers]
         elif numbers:
-            # Several Terminals() items can leave a gap that a bank fills.
-            last = f" to {self._written(numbers[-1])}" if len(numbers) > 1 else ""
-            runs.append(f"{self._written(numbers[0])}{last}")
+            # Several Terminals() groups can leave a gap that a bank fills.
+            runs.append(self._run(numbers))
         return f"name one terminal or bank{each}: {', '.join(runs)}"
 
     def __repr__(self) -> str:
         return f"Strip({self.tag!r})"
 
 
-def _count(items: Sequence[Bank | Terminals | Comb]) -> int:
-    """Return how many terminals *items* hold. An item with a mistake in its size counts none."""
-    listed = list(items) if isinstance(items, list | tuple) else [items]
-    sizes = [item.size for item in listed if isinstance(item, Bank | Terminals)]
-    # A bank of a part holds the strip item whose size counts: Bank("P", KN_T12(4)).
+def _reporter(project: RecordedProject, place: GroupPlace) -> _Wrong:
+    """Return the function that reports a `strip-item` mistake in the group at *place*."""
+
+    def wrong(label: str, hint: str, at: Where | None = None, /) -> None:
+        project.report("strip-item", site(at or place.item, f"{place.lead}{label}"), hint=hint)
+
+    return wrong
+
+
+def _check_class(project: RecordedProject, cls: type[Strip]) -> None:
+    """Report a group that a class body writes twice, and a strip class that is too deep.
+
+    Python keeps only the second value of a name, with no message. Strips of
+    one class repeat the finding, and the build keeps one (decisions #238).
+    """
+    classes = [c for c in cls.__mro__ if issubclass(c, Strip) and c is not Strip]
+    for owner in classes:
+        for name, first, second in repeated(owner):
+            if name in owner._stated:
+                project.report(
+                    "strip-item",
+                    site(second, f"a second group called {name}"),
+                    site(first, "the first one"),
+                    hint="give each group of the class its own name",
+                )
+    if len(classes) > 2:
+        chain = " < ".join(c.__name__ for c in reversed(classes))
+        project.report(
+            "strip-depth",
+            site(cls._class_at or project.strips[-1].where, f"{chain} is three classes deep"),
+            hint=f"write {cls.__name__} as a subclass of Strip, or of {classes[-1].__name__}, with "
+            "all its groups in view",
+            level="warning",
+        )
+
+
+def _check_blocks(project: RecordedProject, read: Sequence[_Read]) -> None:
+    """Report each group on blocks that another level gives another part or color.
+
+    The terminals at one position are levels of one block, so each level
+    has the same part and the same color there (decisions #238).
+    """
+    used = Counter[int]()
+    blocks: dict[int, _Read] = {}
+    seen: set[tuple[str, str]] = set()
+    for g in read:
+        for spot in range(used[g.level] + 1, used[g.level] + g.size + 1):
+            other = blocks.setdefault(spot, g)
+            if g.block == other.block or (g.name, other.name) in seen:
+                continue
+            seen.add((g.name, other.name))
+            _reporter(project, g.place)(
+                f"block {spot} is {g.block} here, and {other.block} in {other.name}",
+                "the levels at one position are one block, so give the groups one part and one "
+                "color, with part and color on the strip",
+            )
+        used[g.level] += g.size
+
+
+def _shown(value: object) -> str:
+    """Return *value* as a message writes it: `KN_T12`, `KN_T12(6, "red")`, `"red"` or `6`."""
+    if isinstance(value, type):
+        return value.__name__
+    if isinstance(value, Terminals):
+        given = [value.size] if value.color is None else [value.size, value.color]
+        return f"{type(value).__name__}({', '.join(map(_shown, given))})"
+    return _token(value) if isinstance(value, str) else shown(value)
+
+
+def _count(groups: Sequence[object]) -> int:
+    """Return how many terminals *groups* hold. A group with a mistake in its size counts none."""
+    sizes = [group.size for group in groups if isinstance(group, Bank | Terminals)]
+    # A group of a part holds the call whose size counts: Bank(KN_T12(4)).
     sizes = [size.size if isinstance(size, Terminals) else size for size in sizes]
     return sum(
         len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0

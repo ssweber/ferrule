@@ -40,7 +40,7 @@ from ferrule.built import (
     BuiltTerminalPart,
     place_order,
 )
-from ferrule.declare import Location, Rail, TerminalPart
+from ferrule.declare import Location, Rail, Seat, TerminalPart
 from ferrule.grammar import And, Or
 from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
@@ -485,13 +485,17 @@ class Drawing:
                 marking = part.pins[0].label or name
                 if point is None:
                     point = picked.get((id(rec), marking))
-                rated = _built_part(strip._terminal_parts.get(name))
-                terminals.append(BuiltStripTerminal(marking, name, None, point, rated))
+                rated, seat = strip._terminal_parts.get(name), strip._seats[name]
+                terminals.append(_built_terminal(marking, name, None, point, rated, seat))
             elif name in banks:
                 bank = banks[name]
-                rated = _built_part(bank.part)
+                seats = (
+                    replace(bank.first, position=bank.first.position + i)
+                    for i in range(len(bank.marks))
+                )
                 terminals += [
-                    BuiltStripTerminal(str(mark), name, name, point, rated) for mark in bank.marks
+                    _built_terminal(str(mark), name, name, point, bank.part, seat)
+                    for mark, seat in zip(bank.marks, seats, strict=True)
                 ]
                 if bank.part is not None:
                     bars += [
@@ -509,11 +513,34 @@ class Drawing:
             maker=rec.maker,
             catalog=rec.catalog,
             bars=tuple(bars),
+            stops=strip._stops,
         )
 
 
+def _built_terminal(
+    marking: str,
+    part: str,
+    bank: str | None,
+    point: NodeId | None,
+    rated: TerminalPart | None,
+    seat: Seat,
+) -> BuiltStripTerminal:
+    """Return one terminal as plain data, with its part, its place and its color."""
+    return BuiltStripTerminal(
+        marking,
+        part,
+        bank,
+        point,
+        terminal_part=_built_part(rated),
+        position=seat.position,
+        level=seat.level,
+        color=seat.color,
+        order=None if rated is None else rated.order(seat.color),
+    )
+
+
 def _built_part(rated: TerminalPart | None) -> BuiltTerminalPart | None:
-    """Return what a strip item's part class states as plain data, or None for no part."""
+    """Return what the part class of terminals states as plain data, or None for no part."""
     if rated is None:
         return None
     return BuiltTerminalPart(
@@ -527,6 +554,7 @@ def _built_part(rated: TerminalPart | None) -> BuiltTerminalPart | None:
         kind=rated.kind,
         amps=rated.amps,
         jumpers=rated.jumpers,
+        colors=rated.colors,
     )
 
 

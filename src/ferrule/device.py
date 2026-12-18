@@ -2341,14 +2341,15 @@ def _check_part_facts(cls: type[Device]) -> None:
     check_fact_texts(cls)
 
 
-def check_fact_texts(cls: type) -> None:
+def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
     """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
 
     A device's part class and a cable's part class both state these facts
-    (decisions #209, #227).
+    (decisions #209, #227). *facts* names the ones to check. A strip class
+    leaves out `part` when it states a part class there (#238).
     """
     annotated = inspect.get_annotations(cls)
-    for name in _PART_FACTS:
+    for name in facts:
         if name in annotated:
             raise TypeError(
                 f"{cls.__name__}.{name}: write it as a plain class attribute, such as "

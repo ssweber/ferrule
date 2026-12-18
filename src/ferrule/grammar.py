@@ -747,10 +747,10 @@ def _element(
 ) -> Element:
     place = arg.at or at
     if isinstance(item, Strip):
-        if verb != "wire" or not item._rec.separate:
+        if verb != "wire" or not item._pickable:
             project.report(
                 "bare-strip",
-                site(place, _BARE.get(verb, "names a strip with no separate terminal")),
+                site(place, _BARE.get(verb, "names a strip with no separate terminal on level 1")),
                 hint=item._use(),
             )
         return to_element(Ref(item, None), verb, at=place, written=arg.text)

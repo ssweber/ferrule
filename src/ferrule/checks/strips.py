@@ -209,7 +209,7 @@ _ONE_PER_CLAMP = (
 def terminal_full(model: Model) -> list[Finding]:
     """Warn about each separate terminal, and each terminal of a bank that rows name, that has too many wires.
 
-    A terminal accepts the number of wires that its item's `wires=` states,
+    A terminal accepts the number of wires that its group's `wires=` states,
     or its part's rating, or two (decisions #168, #232). Going over is a
     warning, because a twin ferrule or a jumper may still make it right.
     """
@@ -309,7 +309,7 @@ def bar_cut(model: Model) -> list[Finding]:
                 found.append(
                     finding(
                         "bar-cut",
-                        site(strip.where, token=f'"{bank.name}"'),
+                        bank.at or strip.where,
                         problem=f"{strip.tag}:{bank.name} has {len(bank.marks)} terminals. The "
                         f"BOM lists a {bar.poles}-pole {bar.part}, cut to join {bar.joins}.",
                         hint=f"cut the bar, or give the bank a size that the bars of "
@@ -325,7 +325,7 @@ def strip_too_small(model: Model) -> list[Finding]:
     found = []
     for rec, short, tied, near in model.picks.no_free:
         problem = f"{rec.tag} has no free terminal for {count(len(short), 'row')}."
-        hint = "add terminals to the strip's list with Terminals(...)"
+        hint = "add a group of Terminals(...) to the strip, or make one larger"
         if tied:
             # Mounting ties a terminal to a pin, so a pick would join that pin to the row (#227).
             problem = (

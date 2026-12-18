@@ -29,7 +29,7 @@ import functools
 import os
 import re
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -121,6 +121,27 @@ def keys_of(cls: type, name: str) -> list[tuple[str, Where]]:
     return out
 
 
+def repeated(cls: type) -> list[tuple[str, Where, Where]]:
+    """Return each name that the body of *cls* assigns again, with the two places.
+
+    Return nothing when the class's source can't be found.
+    """
+    body = _body(cls)
+    if body is None:
+        return []
+    file, lines, stmts = body
+    first: dict[str, Where] = {}
+    out = []
+    for t, value in _targets(stmts):
+        if value is None:
+            continue
+        at = Where(file, t.lineno, _chars(lines, t.lineno, t.col_offset) + 1, len(t.id))
+        if t.id in first:
+            out.append((t.id, first[t.id], at))
+        first.setdefault(t.id, at)
+    return out
+
+
 def _chars(lines: list[str], line: int, col: int) -> int:
     """Return the column in characters of *col*, a column in UTF-8 bytes on *line* of *lines*."""
     return len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "replace"))
@@ -128,6 +149,15 @@ def _chars(lines: list[str], line: int, col: int) -> int:
 
 def _assigned(cls: type, name: str) -> tuple[str, list[str], ast.Name, ast.expr | None] | None:
     """Return the file, its lines, the target and the value where the body of *cls* assigns *name*."""
+    body = _body(cls)
+    if body is None:
+        return None
+    file, lines, stmts = body
+    return next(((file, lines, t, value) for t, value in _targets(stmts) if t.id == name), None)
+
+
+def _body(cls: type) -> tuple[str, list[str], list[ast.stmt]] | None:
+    """Return the file of *cls*, its lines and the statements of the class body, or None."""
     file = getattr(sys.modules.get(cls.__module__), "__file__", None)
     try:
         lines, classes = _classes(file, os.stat(file).st_mtime_ns) if file else ([], {})
@@ -135,9 +165,12 @@ def _assigned(cls: type, name: str) -> tuple[str, list[str], ast.Name, ast.expr 
         return None
     first = getattr(cls, "__firstlineno__", None)  # Python 3.13 and later
     found = [n for n, top in classes.get(cls.__qualname__, ()) if first in (None, top)]
-    if len(found) != 1:
-        return None
-    for stmt in found[0].body:
+    return (str(file), lines, found[0].body) if len(found) == 1 else None
+
+
+def _targets(stmts: list[ast.stmt]) -> Iterator[tuple[ast.Name, ast.expr | None]]:
+    """Yield each name that *stmts* assign, with its value, or None for an annotation alone."""
+    for stmt in stmts:
         match stmt:
             case ast.Assign(targets=targets, value=value):
                 pass
@@ -146,9 +179,8 @@ def _assigned(cls: type, name: str) -> tuple[str, list[str], ast.Name, ast.expr 
             case _:
                 continue
         for t in targets:
-            if isinstance(t, ast.Name) and t.id == name:
-                return str(file), lines, t, value
-    return None
+            if isinstance(t, ast.Name):
+                yield t, value
 
 
 @functools.lru_cache(maxsize=32)

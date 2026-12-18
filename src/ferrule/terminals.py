@@ -214,7 +214,7 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
     named |= col.tied.keys()
     marks = {key: marking for marking, key in strip._keys.items()}
     # The lock holds the text of each marking.
-    unnamed = {str(marks[k]): marks[k] for k in rec.separate if col.pin(rec, k) not in named}
+    unnamed = {str(marks[k]): marks[k] for k in strip._pickable if col.pin(rec, k) not in named}
     spares = {str(marks[part]) for part, terminal in strip._spares if terminal is None}
     taken: set[str] = set()
     for node, key in match.items():
@@ -240,7 +240,7 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
         else:
             short.append(node)
     if short:
-        tied = any(col.pin(rec, part) in col.tied for part in rec.separate)
+        tied = any(col.pin(rec, part) in col.tied for part in strip._pickable)
         near = _tied_name(model, strip, [ends[node] for node in short])
         picks.no_free.append((rec, [col.bare[node] for node in short], tied, near))
     return set(match.values())
