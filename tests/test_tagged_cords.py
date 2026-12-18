@@ -24,6 +24,7 @@ from test_spares import SENSORS, ZIPLINK
 from test_strips import build_any, wires
 
 from ferrule.built import BuiltCords, BuiltProject
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid import compose
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import draw, package
@@ -140,7 +141,9 @@ DRAWINGS = {
 }
 
 
-def texts(built: BuiltProject, preset: str) -> list[list[tuple[str, float, float]]]:
+def texts(
+    built: BuiltProject, preset: str, flow: Flow = LEVEL
+) -> list[list[tuple[str, float, float]]]:
     """Return the texts of each ladder page of *built*, each with its place."""
 
     def of(items: object) -> list[tuple[str, float, float]]:
@@ -154,7 +157,9 @@ def texts(built: BuiltProject, preset: str) -> list[list[tuple[str, float, float
         return out
 
     style = PRESETS[preset]
-    return [sorted(of(draw(built, page, style).items)) for page in package(built, style).pages]
+    return [
+        sorted(of(draw(built, page, style).items)) for page in package(built, style, flow).pages
+    ]
 
 
 def test_the_drawings_include_the_composed_ones_with_a_cordset() -> None:
@@ -176,6 +181,7 @@ def test_a_tag_on_a_cordset_changes_no_text_of_a_page(tmp_path: Path, name: str)
         assert [w.number for w in plain.wires] == [w.number for w in built.wires]
         for preset in sorted(PRESETS):
             assert texts(built, preset) == texts(plain, preset)
+        assert texts(built, "iec", UPRIGHT) == texts(plain, "iec", UPRIGHT)
         check_clean(built, known)
     built = build_any(tmp_path, tagged(DRAWINGS[name]))[1]
     ends = {end for wire in wires(built) for end in wire[:2]}
@@ -292,8 +298,95 @@ def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: 
 @pytest.mark.xfail(strict=True, reason="the page of a cable in a device is not ruled (#235)")
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_checks_clean(tmp_path: Path, name: str) -> None:
-    """The composer draws no pin of the device on the line, and no check accepts that yet."""
+    """The pages have the faults of `FAULTS`, because no ruling says how they should look."""
     check_clean(build_any(tmp_path, IN_DEVICES[name])[1])
+
+
+_RETURN = [
+    "undrawn: the line of N>PX1:BU at N",
+    "undrawn: N>PX1:BU",
+    "PX1 at track 1 of page 2 has the plugs [('in', 0, 2), ('out', 0, 2), ('return', 0, 2)],"
+    " and its cables have []",
+]
+# The wire of each input, the pin of the card, the cable's pin and the module's terminal.
+_INPUTS = [
+    ("LS1:14>PLC1:X1", "X1", 2, 12),
+    ("PX1:BK>PLC1:X2", "X2", 3, 13),
+    ("PX2:BK>PLC1:X3", "X3", 4, 14),
+]
+# The free pins of the cable: its pin, which is its track but for pin 1, the card's pin and the
+# module's terminal.
+_FREE = [
+    (1, "C1", 11),
+    (5, "X4", 15),
+    (6, "C2", 1),
+    (7, "X5", 2),
+    (8, "X6", 3),
+    (9, "X7", 4),
+    (10, "X8", 5),
+    (12, "V1", 17),
+    (13, "Y1", 18),
+    (14, "Y2", 19),
+    (15, "Y3", 20),
+    (16, "Y4", 6),
+    (17, "V2", 7),
+    (18, "Y5", 8),
+    (19, "Y6", 9),
+    (20, "C0", 10),
+]
+# Every fault of the pages of `IN_DEVICES`, the same in each preset. With no tag on the cable,
+# the line of a row draws the device's pin. With a tag, no page draws that pin.
+FAULTS = {
+    "an extension in a field box": [
+        "PX1 on page 2 does not print ['3 BU']: it prints ['PX1:3 BU']",
+        *_RETURN,
+    ],
+    "an extension with a tag in a field box": [
+        "no page draws BX:24V, where the cables of PX1:BN end",
+        "no page draws BX:S1, where the cables of PX1:BK end",
+        "undrawn: P>PX1:BN into BX:24V",
+        "false: P>PX1:BN at CB1:1",
+        "undrawn: the line of PX1:BK>R1:A1 at R1:A1",
+        "undrawn: PX1:BK>R1:A1",
+        "false: a line of no wire, of 1 cells",
+        "the free pin CB1:3 at track 3 of page 2 reaches ['BX:0V'],"
+        " and the build ties it to ['BX:0V', 'PX1:BU']",
+        *_RETURN,
+    ],
+    "a ZIPLink cable in a device": ["undrawn: the line of N>PLC1:C1 at N"],
+    "a ZIPLink cable with a tag in a device": [
+        fault
+        for wire, pin, core, terminal in _INPUTS
+        for fault in (
+            f"no page draws ZL1:T{terminal}, where the cables of PLC1:{pin} end",
+            f"undrawn: {wire} into ZL1:T{terminal}",
+            f"false: {wire} at CB9:P1-{core}",
+            f"undrawn: {wire}",
+            "false: a line of no wire, of 1 cells",
+        )
+    ]
+    + [
+        f"the free pin CB9:P1-{core} at track {4 if core == 1 else core} of page 2 reaches"
+        f" ['PLC1:{pin}'], and the build ties it to ['PLC1:{pin}', 'ZL1:T{terminal}']"
+        for core, pin, terminal in _FREE
+    ],
+}
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("name", IN_DEVICES)
+def test_a_cable_that_plugs_into_a_device_has_only_the_known_faults(
+    tmp_path: Path, name: str, preset: str
+) -> None:
+    """A fault that is new on these pages fails here, and not under the xfail above."""
+    built, style = build_any(tmp_path, IN_DEVICES[name])[1], PRESETS[preset]
+    pages = package(built, style)
+    found = page_checks.package_faults(built, pages, style)
+    for sheet in ladders(built):
+        grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
+        found += [f"{fault.kind}: {fault.text}" for fault in check_pages(grids, built, sheet)]
+    found += premade_rules([p.placed.grid for p in pages.pages], built)
+    assert sorted(found) == sorted(FAULTS[name])
 
 
 def _old_rule(built: BuiltProject) -> dict[NodeId, BuiltCords]:
