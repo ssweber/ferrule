@@ -699,13 +699,16 @@ def test_an_extension_on_a_cordset_with_no_sensor_is_open_and_its_leads_unconnec
 
 
 def test_a_lead_after_a_dot_names_its_cordset_and_how_to_name_a_screw(tmp_path: Path) -> None:
-    text = CORD_OPEN + 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(E1.BK): load(N)\n'
+    text = (
+        CORD_OPEN
+        + 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(E1.BK): load(N)\n'
+    )
     with pytest.raises(ferrule.UnknownName) as caught:
         build_all(tmp_path, text)
     found = caught.value.finding
     assert (found.code, found.message, found.hint) == (
         "unknown-part",
         "M12Ext has no part 'BK'",
-        "BK is a screw of E1's M12Cord, not a part: write E1[\"BK\"] in power() or ret=, or "
+        'BK is a screw of E1\'s M12Cord, not a part: write E1["BK"] in power() or ret=, or '
         'declare E1.pin("BK", point)',
     )
