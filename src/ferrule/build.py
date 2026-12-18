@@ -193,12 +193,16 @@ def built_project(model: Model) -> BuiltProject:
     drawing = Drawing(model)
     # Where a wire to each pin with a pre-made cable lands, by the pin's id (decisions #235).
     lands: dict[NodeId, NodeId] = {}
-    for rec in project.devices:
-        for name in rec.pins:
+    # The pin of a device that each lead of a cordset is drawn at, by the lead's id.
+    leads: dict[NodeId, NodeId] = {}
+    for rec in sorted(project.devices, key=DeviceRec.order):
+        for name in () if rec.premade else rec.pins:
             cords: list[tuple[DeviceRec, str]] = []
             end = _chain(rec, name, cords)
             if cords:
                 lands[rec.pin_id(name)] = _land(model, *end)
+                if end[0].premade:
+                    leads.setdefault(_land(model, *end), rec.pin_id(name))
     wires = [
         BuiltWire(
             number=model.points[w.point].name,
@@ -210,7 +214,7 @@ def built_project(model: Model) -> BuiltProject:
             line=asker.where.line,
             point=model.points[w.point].id,
             chain=None if w.chain is None else model.id(w.chain),
-            drawn=_drawn(model, w, lands),
+            drawn=_drawn(model, w, lands, leads),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
         )
@@ -521,7 +525,10 @@ def _bars(built: BuiltProject) -> list[BuiltWire]:
 
 
 def _drawn(
-    model: Model, wire: ModelWire, lands: dict[NodeId, NodeId]
+    model: Model,
+    wire: ModelWire,
+    lands: dict[NodeId, NodeId],
+    leads: dict[NodeId, NodeId],
 ) -> tuple[NodeId, NodeId] | None:
     """Return the ends of *wire* as the page draws them, or None when they are its own ends.
 
@@ -531,15 +538,24 @@ def _drawn(
     to where its wire lands (*lands*). Take a row that draws a wire to a
     CLICK card's X1 in a ZIPLink cable. The drawn end is the wire's own
     end, the module's terminal X1, not the card's pin (decisions #235).
+
+    The page draws no lead of a cordset apart from the sensor. So a wire
+    that ends at the lead CB:BK of a cordset with a tag of its own has the
+    sensor's pin, such as PX1:BK, as its drawn end (*leads*). A block that
+    starts from `CB["BK"]` is the exception. It names the lead on the
+    sheet, so the wire is drawn from CB:BK.
     """
-    if wire.drawn is None:
-        return None
     own = model.end_ids(wire)
-    a, b = model.id(wire.drawn.a), model.id(wire.drawn.b)
-    drawn = (
-        own[0] if lands.get(a) == own[0] else a,
-        own[1] if lands.get(b) == own[1] else b,
-    )
+    rows = own if wire.drawn is None else (model.id(wire.drawn.a), model.id(wire.drawn.b))
+
+    def end(row: NodeId, own: NodeId) -> NodeId:
+        if not isinstance(own, PinId):
+            return own if lands.get(row) == own else row
+        # `CB.pin("BK", P)` names the lead itself, and a row names the sensor's pin.
+        declared = wire.connection.kind == "pin"
+        return leads.get(row, row) if declared and row not in lands else row
+
+    drawn = (end(rows[0], own[0]), end(rows[1], own[1]))
     return None if wire.chain is None and drawn == own else drawn
 
 
@@ -738,8 +754,14 @@ def _land(model: Model, rec: DeviceRec, pin: str) -> NodeId:
 
 
 def _core(model: Model, cord: DeviceRec, pin: str) -> str:
-    """Return the name that the page prints for pin *pin* of the pre-made cable *cord*, such as BK."""
-    found = _land(model, cord, pin)
+    """Return the name that the page prints for pin *pin* of the pre-made cable *cord*, such as BK.
+
+    A pin of an extension prints as the lead at the end of its chain, with
+    any tag on either piece. A pin of a ZIPLink cable keeps its own name.
+    """
+    cords: list[tuple[DeviceRec, str]] = [(cord, pin)]
+    _chain(cord, pin, cords)
+    found = _land(model, *cords[-1])
     return found.pin if isinstance(found, PinId) else pin
 
 

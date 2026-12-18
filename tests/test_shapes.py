@@ -90,6 +90,18 @@ DEVICES = {
         'Sensor("PX5", connector=M12_4)'
         ".mount([Extension(connector=M12_4), Cordset(connector=M12_4)])"
     ),
+    # The same with tags on the cables, which no page prints: one on the cordset, one on each
+    # piece, and one on the extension alone, whose cordset takes it. The colours of CB8 differ
+    # from those of the sensor (decisions #235).
+    "PX6": 'Sensor("PX6", connector=M12_4).mount(Cordset("CB6", connector=M12_4))',
+    "PX7": (
+        'Sensor("PX7", connector=M12_4)'
+        '.mount([Extension("EX7", connector=M12_4), Cordset("CB7", connector=M12_4)])'
+    ),
+    "PX8": (
+        'Sensor("PX8", connector=M12_4)'
+        '.mount([Extension("EX8", connector=M12_4), OtherCord()])'
+    ),
     # A CPU and an output card, each on a ZIPLink cable to a module of its own (decisions #235).
     # A drawing that uses one states the pins that it leaves unused.
     "PLC1": 'C0_10DD2E_D("PLC1").pin(Earth, PE)',
@@ -97,6 +109,11 @@ DEVICES = {
     "DO1": 'C0_16TD2("DO1", cpu=PLC1)',
     "ZL2": 'ZL_RTB20("ZL2").mount([ZL_C0_CBL20(), DO1])',
 }
+# A cordset whose sheet gives other colours than the sensor has, one of them on another pin.
+OTHER_CORD = """\
+class OtherCord(Cordset, connector=M12_4):
+    colours = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}
+"""
 # The devices that a drawing declares with each device of a ZIPLink: the card, its CPU, and
 # the module that its cable goes into.
 ZIPLINKED = {
@@ -126,6 +143,8 @@ def drawing(rows: str) -> str:
     text = RAILS
     if named & ZIPLINKED.keys():
         text += "from ferrule.hardware.automationdirect import *\n"
+    if "PX8" in named:
+        text += OTHER_CORD
     text += 'with Location("Main"):\n'
     text += "".join(f"    {tag} = {DEVICES[tag]}\n" for tag in dict.fromkeys(used))
     if "PWS1" in used:
@@ -334,6 +353,28 @@ SHAPES = {
     ),
     "prox on an extension in a receptacle": (
         "    with power(P, ret=N1):\n        with wire(LS1, PX5): load(R1)\n"
+    ),
+    "prox on a cordset with a tag": (
+        "    with power(P, ret=N1):\n        with wire(PX6): load(R1)\n"
+    ),
+    "prox on a cordset with a tag into two loads and a second sheet": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1, PX6) as A:\n"
+        "            load(R1)\n"
+        "            load(R2)\n"
+        'with Sheet("T"):\n'
+        "    with power(A, ret=N1):\n"
+        "        with wire(LS2): load(R3)\n"
+    ),
+    "proxes on tagged extensions, one with a tagged cordset": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX7): load(R1)\n"
+        "        with wire(PX8): load(R2)\n"
+    ),
+    "prox on a cordset with a tag into a CPU on a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PX6): sense(PLC1.x[1])\n"
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1")
     ),
     "inputs and outputs of a CPU on a ZIPLink, the outputs from one V1": (
         "    with power(P, ret=N1):\n"

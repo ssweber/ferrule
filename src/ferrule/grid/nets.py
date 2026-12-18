@@ -884,9 +884,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     }
     # The odd return of each Return pin that has one, by the pin (decisions #166).
     switched = odd_returns(built)
-    lands = {
-        PinId(d.tag, name): cords.lands for d in built.devices for name, cords in d.cords.items()
-    }
+    lands = {pin: cords.lands for pin, cords in drawn_cords(built).items()}
     found = _Asked()
 
     def returns(ref: BuiltRef) -> list[BuiltRef]:
@@ -957,7 +955,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             found.parts[key] = found.parts.get(key, 0) + 1
             for line in filter(None, ref.pins):
                 found.named.update(pin.pin for pin in (line[0], line[-1]))
-                # A wire to a pin with pre-made cables ends where it lands past them (#235).
+                # A wire to a pin in a ZIPLink cable ends at the module's terminal (#235).
                 into = lands.get(line[0].pin, line[0].pin) if line[0].wire else line[0].pin
                 wires = found.into.setdefault(into, set())
                 wires.update([line[0].wire] if line[0].wire is not None else [])

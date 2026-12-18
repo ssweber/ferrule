@@ -66,6 +66,13 @@ class Screws:
     def __init__(self, built: BuiltProject) -> None:
         self.built = built
         self.points = {p.id: p for p in built.points}
+        # The lead that a page prints for each pin on a cordset (decisions #235).
+        self.leads: dict[NodeId, str] = {
+            PinId(d.tag, name): cords.lead
+            for d in built.devices
+            for name, cords in d.cords.items()
+            if cords.lead is not None
+        }
         self.wires = {w.id: w for w in built.wires}
         self.cables = {c.tag for c in built.cables}
         self.strips = {s.tag for s in built.strips} | self.cables
@@ -169,7 +176,7 @@ class Screws:
             case TerminalId(tag, name) | BankId(tag, name) | CoreId(tag, name):
                 return f"{tag}-{name}"
             case PinId(tag, name):
-                return f"{tag} {name}"
+                return f"{tag} {self.leads.get(pin, name)}"
             case StripId() | RailId() | SupplyId():
                 return None
             case _:
