@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from ferrule.bars import bars
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
-from ferrule.declare import Spare
+from ferrule.declare import Spare, TerminalPart
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.ids import TerminalId
 from ferrule.parts import Through
@@ -198,8 +199,20 @@ def _is_marked(marked: dict[int, dict[tuple[str, TerminalId | None], Spare]], el
     return el.part is not None and (el.part, el.terminal) in marked.get(id(el.device), {})
 
 
+# One wire per clamp is shop practice (#37), so each hint of `terminal-full` says so (#168).
+_ONE_PER_CLAMP = (
+    "one wire per clamp is shop practice: join two wires in a twin ferrule, or jumper to "
+    "the next terminal"
+)
+
+
 def terminal_full(model: Model) -> list[Finding]:
-    """Report each separate terminal, and each terminal of a bank that rows name, that has too many wires."""
+    """Warn about each separate terminal, and each terminal of a bank that rows name, that has too many wires.
+
+    A terminal accepts the number of wires that its item's `wires=` states,
+    or its part's rating, or two (decisions #168, #232). Going over is a
+    warning, because a twin ferrule or a jumper may still make it right.
+    """
     col = model.collected
     found = []
     strips = model.project.strips
@@ -208,17 +221,15 @@ def terminal_full(model: Model) -> list[Finding]:
         if len(wires) > limit:
             bare = col.bare.get(node)
             who = f"a bare {bare.text}" if bare else "the terminal"
-            fix = (
-                "name a terminal that accepts more"
-                if bare
-                and any(
-                    n >= len(wires)
-                    for s in strips
-                    if s._rec is bare.device
-                    for n in s._wires.values()
-                )
-                else f"write wires={len(wires)} in its Terminals(...) if the part accepts that many"
-            )
+            rated = _rated(model, node)
+            if bare and any(
+                n >= len(wires) for s in strips if s._rec is bare.device for n in s._wires.values()
+            ):
+                fix = "name a terminal that accepts more"
+            elif rated is not None:
+                fix = f"use a part whose terminals accept {len(wires)}"
+            else:
+                fix = f"write wires={len(wires)} in its Terminals(...) if the part accepts that many"
             found.append(
                 finding(
                     "terminal-full",
@@ -226,10 +237,22 @@ def terminal_full(model: Model) -> list[Finding]:
                     *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
                     problem=f"{model.text(node)} has {len(wires)} wires, and {who} "
                     f"accepts {limit}.",
-                    hint=f"land a wire on another terminal, use a Bank for this point, or {fix}",
+                    hint=f"land a wire on another terminal, use a Bank for this point, or {fix}; "
+                    f"{_ONE_PER_CLAMP}",
+                    level="warning",
                 )
             )
     return found + [_bank_full(full) for full in model.picks.full]
+
+
+def _rated(model: Model, node: int) -> TerminalPart | None:
+    """Return what the part class of the separate terminal *node* states, or None."""
+    col = model.collected
+    for strip in model.project.strips:
+        for key, rated in strip._terminal_parts.items():
+            if col.pins.get((id(strip._rec), key)) == node:
+                return rated
+    return None
 
 
 def _bank_full(full: Full) -> Finding:
@@ -254,12 +277,45 @@ def _bank_full(full: Full) -> Finding:
         need += 1
     bank = part_name(tag, full.bank.name)
     larger = f"write wires={need} in its Bank(...) if the part accepts that many"
+    if full.bank.part is not None:
+        larger = f"use a part whose terminals accept {need}"
     if any(str(other) != mark for other in full.bank.marks):
         hint = f"name another terminal of {bank}, write {bank} so that the build picks one, or {larger}"
     else:
         hint = f"add terminals to {bank}, or {larger}"
     frames = sorted({connection_at(w.connection) for w in full.wires}, key=_spot)
-    return finding("terminal-full", *frames, problem=problem, hint=hint)
+    hint += f"; {_ONE_PER_CLAMP}"
+    return finding("terminal-full", *frames, problem=problem, hint=hint, level="warning")
+
+
+def bar_cut(model: Model) -> list[Finding]:
+    """Warn about each bank whose size no jumper bar of its part fits, so a bar must be cut.
+
+    The BOM lists the next larger bar, and the bank keeps the size that the
+    drawing writes (decisions #87, #232). A bank longer than the longest bar
+    takes longest bars first, and only its last bar may need cutting.
+    """
+    found = []
+    for strip in model.project.strips:
+        for bank in strip._banks:
+            if bank.part is None:
+                continue
+            for bar in bars(len(bank.marks), bank.part.jumpers):
+                if not bar.cut:
+                    continue
+                sizes = ", ".join(str(poles) for poles, _ in bank.part.jumpers)
+                found.append(
+                    finding(
+                        "bar-cut",
+                        site(strip.where, token=f'"{bank.name}"'),
+                        problem=f"{strip.tag}:{bank.name} has {len(bank.marks)} terminals. The "
+                        f"BOM lists a {bar.poles}-pole {bar.part}, cut to join {bar.joins}.",
+                        hint=f"cut the bar, or give the bank a size that the bars of "
+                        f"{bank.part.part} fit: {sizes} poles",
+                        level="warning",
+                    )
+                )
+    return found
 
 
 def strip_too_small(model: Model) -> list[Finding]:

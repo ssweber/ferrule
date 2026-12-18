@@ -81,6 +81,7 @@ __all__ = [
     "GCX3221_120",
     "GCX3226_24",
     "GCX3226_120",
+    "KN_T12",
     "PH50MLI",
     "PSR_24_120_3",
     "RB105_DE",
@@ -808,3 +809,33 @@ class ZL_C0_CBL20_2(ZL_C0_CBL20):
 
     part = "ZL-C0-CBL20-2"
     catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 2.0 m"
+
+
+# The catalog text is composed from the heading and the "Technical Specifications" table of
+# page tTBL-3 of AutomationDirect's single-level terminal block sheet, read on 2026-12-17:
+# https://cdn.automationdirect.com/static/specs/konnectsinglereva.pdf
+# The sheet's order numbers add a colour and a pack size, such as KN-T12GRY-100.
+class KN_T12(Terminals):
+    """An AutomationDirect KN-T12: a single-level screw terminal block for 26-12 AWG wire.
+
+    `KN_T12(10)` is ten separate terminals, and `Bank("P", KN_T12(10))` is
+    a bank of ten. The BOM orders the bars of a bank in the sizes that
+    `jumpers` lists (decisions #232).
+    """
+
+    part = "KN-T12"
+    maker = "AutomationDirect"
+    catalog = "Single-level screw connection terminal block, 26-12 AWG, 5 mm wide"
+    # Page tTBL-3 says "One conductor in terminal only", under the UL listing. Page tTBL-24
+    # gives the KN-T12 a line conductor and a load conductor, so one wire on each side.
+    wires = 2
+    # Page tTBL-3: "Single-Level Terminal Blocks".
+    levels = 1
+    kind = "plain"
+    # Page tTBL-3, the UL/CSA row: 600 V, 20 A, 26-12 AWG. The VDE and CE rows give 24 A.
+    amps = 20
+    # Page tTBL-3, the "Jumpers" rows of the KN-T12 column. The "Multi-Pole Jumper Bars
+    # Selection Chart" on page tTBL-73 gives each one's number of poles, and says that it works
+    # with KN-T12xx. The 2-pole comb-type KN-2JCC12 is left out, because it lands under the
+    # conductor clamp, as a Comb() does.
+    jumpers = {2: "KN-2J12", 3: "KN-3J12", 4: "KN-4J12", 10: "KN-10J12"}
