@@ -238,6 +238,7 @@ def built_project(model: Model) -> BuiltProject:
         ) + tuple(_block_parts(rec))
         # A device whose mounting has a mistake has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
+        cords = _cords(rec, model, landed)
         return BuiltDevice(
             tag=rec.tag,
             type=rec.type,
@@ -259,8 +260,8 @@ def built_project(model: Model) -> BuiltProject:
             pinned=drawing.pins(rec),
             numbers=_numbers(rec),
             seated=_seated(rec),
-            plugs=_plugs(rec),
-            cords=_cords(rec, model, landed),
+            plugs=_plugs(rec, cords),
+            cords=cords,
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -526,17 +527,17 @@ def _seated(rec: DeviceRec) -> dict[str, str]:
     return {name: found.pin for name in rec.pins if (found := rec.pin_id(name)).pin != name}
 
 
-def _plugs(rec: DeviceRec) -> dict[str, int]:
-    """Return the pins of *rec* that meet a molded plug at the device, under the name that the page prints.
+def _plugs(rec: DeviceRec, cords: dict[str, BuiltCords]) -> dict[str, int]:
+    """Return how many molded plugs the lead of each pin of *rec* meets, under the name that the page prints.
 
-    A pin counts 1 when its first seat (`DeviceRec.seats`) is out of a plug
-    of kind "connector", the kind of a `Connector`'s pin table. So a
-    sensor's lead on a cordset counts 1, and on an extension and then a
-    cordset 1 too. The chevron of each further plug goes where that plug
-    meets its receptacle, such as at a bulkhead (`BuiltCord.plug`,
-    decisions #235). A plug of any other kind, such as a CLICK card's
-    connector in a ZIPLink cable, counts nothing. A pin with no such plug
-    is left out (decisions #229).
+    A pin counts when its first seat (`DeviceRec.seats`) is out of a plug
+    of kind "connector", the kind of a `Connector`'s pin table. It counts
+    1 for that plug, and 1 more for each pre-made cable of *cords* whose
+    own molded plug meets the next piece outward (`BuiltCord.plug`). So a
+    sensor's lead on a cordset counts 1, and on an extension in a
+    bulkhead's receptacle 2. A plug of any other kind, such as a CLICK
+    card's connector in a ZIPLink cable, counts nothing. A pin with no
+    such plug is left out (decisions #229, #235).
     """
     found: dict[str, int] = {}
     for name in rec.pins:
@@ -545,7 +546,9 @@ def _plugs(rec: DeviceRec) -> dict[str, int]:
             face.kind == "connector" and face.plug and rec.partner(key) is seat[0]
             for key, face in rec.attach.items()
         ):
-            found[rec.pin_id(name).pin] = 1
+            shown = rec.pin_id(name).pin
+            under = cords.get(shown)
+            found[shown] = 1 + (0 if under is None else sum(c.plug for c in under.cords))
     return found
 
 

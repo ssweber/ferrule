@@ -266,11 +266,14 @@ class Glyph:
     many chevrons at the pin (`BuiltDevice.plugs`).
 
     `cable` is the class of the pre-made cable whose core the glyph
-    draws, such as "M12Cord", on a core that the composer puts between a
-    pin and the place where its wire lands (`BuiltDevice.cords`,
-    decisions #235). Such a core has the tag that the cable prints under,
-    such as the sensor's tag for a cordset, and the tag and the class
-    together tell the cable. `cable` is None on every other glyph.
+    draws, such as "ZL_C0_CBL20", on a core that the composer puts
+    between a pin and the terminal where its wire lands (`drawn_cords`,
+    decisions #235). The tag and the class together tell the cable.
+    `cable` is None on every other glyph.
+
+    `note` lists the spare leads of the cordsets of a device, such as
+    "WH spare", on the first glyph of the device on the sheet that draws
+    them. It is None on every other glyph (decisions #235).
 
     `wire` is the id of the wire of the build that a name draws by itself,
     because the name lists both of its ends. Such a name stands where a
@@ -297,6 +300,7 @@ class Glyph:
     spares: tuple[str, ...] = ()
     plugs: tuple[tuple[PlugPin, int, int], ...] = ()
     cable: str | None = None
+    note: str | None = None
 
 
 @dataclass(frozen=True)

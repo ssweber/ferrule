@@ -52,7 +52,9 @@ A sheet asks its pages for each of these:
   into a shared pin of a block device once on the sheet. The other
   lines into that pin have no W port.
 - A cell for each core of the pre-made cables of a pin that the sheet
-  names, when a wire of the sheet lands past them (`_cores_undrawn`).
+  names, when a wire of the sheet lands past them on a terminal, such as
+  a ZIPLink module's (`drawn_cords`, `_cores_undrawn`). A cordset draws
+  no core.
   The line through a core is a tie, so no wire asks for it.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
@@ -163,6 +165,7 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     odd_returns,
+    drawn_cords,
     sheet_ends,
 )
 from ferrule.grid.cells import (
@@ -523,12 +526,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     # Each place past a pin's pre-made cables where its wire lands, such as a ZIPLink module's
     # terminal. The page draws it after the cable's core on the pin's line, whose wire leaves
     # it, so its W port there names no wire even where a row brings one in (decisions #235).
-    landings = {
-        each.lands
-        for d in built.devices
-        for name, each in d.cords.items()
-        if each.lands != PinId(d.tag, name)
-    }
+    landings = {each.lands for each in drawn_cords(built).values()}
     for k, at, cell in every:
         port = cell.w
         if port is None or port.pin is None or port.pin not in asked.into:
@@ -771,7 +769,7 @@ def _cores_undrawn(
     """Return a fault for each core of a pre-made cable that *pages* leave out (decisions #235).
 
     A pin that the sheet names (*named*) has a core of each pre-made cable
-    that its wire runs through (`BuiltDevice.cords`), when a wire of the
+    that its wire runs through to a terminal (`drawn_cords`), when a wire of the
     sheet lands past them. The line through a core is a tie of mounting
     and no wire, so no other rule asks for it.
     """
@@ -784,16 +782,14 @@ def _cores_undrawn(
         if glyph.cable is not None:
             drawn.add((glyph.device, glyph.cable, cell.w.pin))
     found: list[Fault] = []
-    for device in built.devices:
-        for name, cords in device.cords.items():
-            pin = PinId(device.tag, name)
-            if pin not in named or cords.lands not in ends:
-                continue
-            found += [
-                Fault("undrawn", f"the core {cord.core} of {cord.tag}'s {cord.type} for {pin}")
-                for cord in cords.cords
-                if (cord.tag, cord.type, cord.pin) not in drawn
-            ]
+    for pin, cords in sorted(drawn_cords(built).items(), key=str):
+        if pin not in named or cords.lands not in ends:
+            continue
+        found += [
+            Fault("undrawn", f"the core {cord.core} of {cord.tag}'s {cord.type} for {pin}")
+            for cord in cords.cords
+            if (cord.tag, cord.type, cord.pin) not in drawn
+        ]
     return found
 
 

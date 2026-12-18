@@ -829,20 +829,20 @@ class BuiltDevice:
     the name that the page prints for it, such as a sensor's BU to the lead
     of its cordset. A pin that is in no such socket is left out.
 
-    `plugs` maps each pin that meets a molded plug at the device to 1,
-    under the name that the page prints, such as a sensor's lead on a
-    cordset. A further plug, such as of an extension at a bulkhead, adds
-    nothing here: its chevron goes where it meets its receptacle
-    (`BuiltCord.plug`, decisions #235). A plug
+    `plugs` maps each pin that meets a molded plug at the device to the
+    number of molded plugs that its lead meets, under the name that the
+    page prints. A sensor's lead on a cordset counts 1, and on an
+    extension in a bulkhead's receptacle 2 (`BuiltCord.plug`). A plug
     counts when its face is of kind "connector", so a CLICK card in a
-    ZIPLink cable counts none. The page draws a chevron at the pin
-    (decisions #229).
+    ZIPLink cable counts none. The page draws a chevron at the pin for
+    each (decisions #229, #235).
 
     `cords` maps each pin whose wire runs through a pre-made cable, such
     as a cordset or a ZIPLink cable, to those cables and to the place
     where the wire lands, under the name that the page prints. A pin with
     no such cable is left out. The page draws a core of each cable on the
-    line of the pin (decisions #235).
+    line of the pin only when the wire lands past the cables, as on a
+    ZIPLink module's terminal (`drawn_cords`, decisions #235).
 
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
@@ -1298,6 +1298,25 @@ def sheet_ends(built: BuiltProject, sheet: int) -> frozenset[NodeId]:
     return frozenset(
         end for wire in built.wires if sheet in wire.sheets for end in (wire.start, wire.end)
     )
+
+
+def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
+    """Return the pre-made cables that a page draws as cores, by the pin of the device, such as PLC1:X1.
+
+    A page draws the cables of a pin as cores only when the wire lands past
+    them, as on a ZIPLink module's terminal. A cordset's lead is the end
+    of the wire itself. Its molded connector leaves no doubt which lead is
+    which, so the page draws it as chevrons at the device's pin
+    (`BuiltDevice.plugs`), with no core. Sam ruled this on 2026-12-18:
+    "on cordsets, they are connected via a molded connector, so there's
+    no ambiguity" (decisions #235).
+    """
+    return {
+        pin: cords
+        for d in built.devices
+        for name, cords in d.cords.items()
+        if cords.lands != (pin := PinId(d.tag, name))
+    }
 
 
 def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
