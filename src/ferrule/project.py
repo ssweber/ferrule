@@ -756,9 +756,9 @@ class RecordedProject:
         # (`device.report_labels`).
         self._labels: list[tuple[type, DeviceRec, tuple[str, ...], tuple[str, ...]]] = []
         # Each device that a `.mount()` call names, by the id of its record, and the number
-        # of calls so far. `_clashes` holds the `label-clash` findings of the latest naming of
-        # the blocks' parts, which `finish()` reports. `_used` holds the first use of each
-        # device, by the id of its record (`use`).
+        # of calls so far. `_clashes` holds the `label-clash` and `pin-clash` findings of the
+        # latest naming of the blocks' parts, which `finish()` reports. `_used` holds the first
+        # use of each device, by the id of its record (`use`).
         self._mounted: dict[int, Any] = {}
         self._mount_calls = 0
         self._clashes: list[Finding] = []

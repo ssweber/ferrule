@@ -170,6 +170,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A device's hosts are the devices that its plugs go into, so a block's host is the block below it. Rows still name the block's parts on the device at the bottom of the stack (#218). [engine]
 - A block whose type sets `parts_on_host = True` has its parts named on the device at the bottom of its stack, as `M1.aux[2]` (#81, #160, #218). [dsl]
 - A block whose type sets `positioned = True` prints its pins on the host with its place in the family in front, so the second contact block of a stack prints 21-22. The host's family can name the symbol that a block's part draws, with `Each(symbol=)`, so a block on an `EStop` draws the mushroom (#226). [engine]
+- A family that the type declares with `Each` stays indexed with one member. So a bare `ES1.contact` is `bare-family`, "ES1.contact names 1 part", and its hint says to write `ES1.contact[1]` (#228). [dsl]
 - What moves the matching family on the host moves the block's part, and the part draws as the host's part (#160). The block's own `moves` hold on the host too, so `coil[2]` moves `ch[2]` on R5-8 (#220). [engine]
 - Add to a device before you use it. A `.mount()` that puts a plug into a socket of a device that a row, a `.pin()` or an `.unused()` has used is `mount-late`. The device that plugs in may be used first (#219). [dsl]
 - Devices mounted on each other in a cycle are `mount-cycle` (#216, #218). [engine]
@@ -196,6 +197,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A device declared with no tag takes the tag of the one device that it is mounted with, and rows name its parts there (#220). [dsl]
   - A device that is mounted only with devices that have no tag takes the tag that one of them took. So the suppressor in CR1's socket takes CR1.
   - A device with no mate, with several mates that could lend a tag, or with only mates that have no tag, is `untagged`.
+- Two screws never share one id. Suppose a device borrows its tag, and one of its pins has the name of a pin that the host or another block already shows under that tag. That device is `pin-clash` at its mount, and the hint says to give it a tag of its own. A device with a tag of its own prints its pins under that tag, such as K1:13 (#228). [engine]
 - A message names a device that borrows its tag as "CR1's RelaySocket". Code in a hint names a device with no tag of its own by a call of its type, such as `RelaySocket()` (#220). [engine]
 - When a plug and its socket have the same tag, each pin of the plug prints as the socket's screw under it, on the page and in every list: R5-8:5. A plug under its own tag keeps its pin names on the page. A socket under its own tag is in use when its plug is (#220). [engine]
 
