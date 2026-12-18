@@ -551,9 +551,7 @@ def spare_faults(found: Grid) -> list[str]:
     def room(capsule: Glyph) -> bool:
         last = capsule.track + capsule.lines - 1
         cell = found.cells.get((last, capsule.column))
-        held = [
-            g for g in found.glyphs if not g.across and g.track <= last < g.track + g.lines - 1
-        ]
+        held = [g for g in found.glyphs if not g.across and g.track <= last < g.track + g.lines - 1]
         spared = all(g.spares and last + 1 >= g.track + g.lines - len(g.spares) for g in held)
         return (
             (cell is None or cell.south is None)

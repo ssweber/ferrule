@@ -2247,7 +2247,10 @@ def _spare_room(found: Grid, track: int, column: int, most: int) -> int:
             under >= len(found.tracks)
             or (under, column) in found.cells
             or not any(_spare_cell(found, cell) for cell in held)
-            or not all(_spare_cell(found, cell) or (cell.token, cell.sides) == ("wire", "NS") for cell in held)
+            or not all(
+                _spare_cell(found, cell) or (cell.token, cell.sides) == ("wire", "NS")
+                for cell in held
+            )
         ):
             break
         free += 1
@@ -2262,9 +2265,7 @@ def _spare_cell(found: Grid, cell: Cell) -> bool:
     return (cell.line or 0) >= glyph.lines - len(glyph.spares)
 
 
-def _beside(
-    found: Grid, last: int, column: int, spares: tuple[str, ...], index: int
-) -> Grid:
+def _beside(found: Grid, last: int, column: int, spares: tuple[str, ...], index: int) -> Grid:
     """Return *found* with *spares* under track *last* in *column*, as the last lines of capsule *index*.
 
     The tracks under *last* hold spares of other cables already
