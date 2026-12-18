@@ -24,6 +24,7 @@ from ferrule.device import (
     Ref,
     _arg_places,
     check_fact_texts,
+    class_key,
     mount_on,
     spoiled,
     stands_in,
@@ -394,7 +395,8 @@ class TerminalPart:
     what it is, and `amps` the current that it carries. `jumpers` lists each
     jumper bar that fits it as its number of poles and its part number,
     from the shortest. Each rating is None, or empty, when the class doesn't
-    state it. `wires_at` is where the class states `wires`, for a finding.
+    state it. `part_at` and `wires_at` are where the class states `part`
+    and `wires`, for a finding.
     """
 
     part: str
@@ -407,7 +409,34 @@ class TerminalPart:
     kind: TerminalKind | None = None
     amps: float | None = None
     jumpers: tuple[tuple[int, str], ...] = ()
+    part_at: Where | None = None
     wires_at: Where | None = None
+
+
+@dataclass(frozen=True)
+class PartLine:
+    """The part number that a part class of a strip or a cable states, and where (decisions #210).
+
+    `part_class` is the key of the class that states it (`device.class_key`).
+    `part_at` is the `part = "..."` line, or None when it can't be found.
+    The check `part-twice` reads it.
+    """
+
+    part: str
+    part_class: str
+    part_at: Where | None
+
+
+def _note_part(cls: type[Strip | Cable]) -> None:
+    """Set `_part_line` of *cls* when its body states `part`. A subclass that keeps it inherits it.
+
+    The class's module is loaded while its body runs, so its file can be read here.
+    """
+    if "part" in vars(cls):
+        part = vars(cls)["part"]
+        cls._part_line = (
+            None if part is None else PartLine(part, class_key(cls), line_of(cls, "part"))
+        )
 
 
 @dataclass(frozen=True)
@@ -508,12 +537,13 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
         maker=cls.maker,
         catalog=own.get("catalog"),
         generic=generic.__name__,
-        part_class=f"{cls.__module__}.{cls.__qualname__}",
+        part_class=class_key(cls),
         wires=_count_rating(cls, "wires", own.get("wires")),
         levels=_count_rating(cls, "levels", own.get("levels")),
         kind=_kind_rating(cls, own.get("kind")),
         amps=_amps_rating(cls, own.get("amps")),
         jumpers=_jumpers_rating(cls, own.get("jumpers")),
+        part_at=line_of(cls, "part"),
         wires_at=line_of(cls, "wires") if "wires" in own else None,
     )
     # A variant with its own part number states its own catalog text, or has none (#209).
@@ -926,10 +956,12 @@ class Strip(Places):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     items: ClassVar[Sequence[Bank | Terminals | Comb]] = ()
+    _part_line: ClassVar[PartLine | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         check_fact_texts(cls)
+        _note_part(cls)
 
     def __init__(self, tag: str, items: Sequence[Bank | Terminals | Comb] = ()) -> None:
         self.where = where()
@@ -1709,10 +1741,12 @@ class Cable(Places):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     cores: ClassVar[int | Sequence[int | str] | None] = None
+    _part_line: ClassVar[PartLine | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         check_fact_texts(cls)
+        _note_part(cls)
         stated = vars(cls).get("cores")
         if stated is not None and not (type(stated) is int and stated > 0 or _is_list(stated)):
             raise TypeError(

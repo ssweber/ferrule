@@ -239,6 +239,37 @@ def test_a_bank_of_a_part_counts_its_terminals(tmp_path: Path, stated: str, list
     assert [f.message for f in built.findings if f.code == "strip-item"] == []
 
 
+def test_two_terminal_classes_with_one_part_number_warn(tmp_path: Path) -> None:
+    # #210: one part number names one part, so one class describes it.
+    classes = (
+        'class A1(Terminals):\n    part = "X-1"\n    wires = 1\n'
+        'class A2(Terminals):\n    part = "X-1"\n'
+    )
+    path, built = build(tmp_path, drawing("A1(2), A2(2)", 1, classes))
+    (found,) = [f for f in built.findings if f.code == "part-twice"]
+    assert found.level == "warning"
+    assert [(f.where.line, f.label) for f in found.frames] == [
+        (5, "A1 states part number X-1"),
+        (8, "A2 states part number X-1"),
+    ]
+    assert [caret_text(found, n) for n in range(2)] == ["part", "part"]
+
+
+def test_two_cable_classes_with_one_part_number_warn(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\n"
+        'class C1(Cable):\n    part = "C-1"\n    cores = 2\n'
+        'class C2(Cable):\n    part = "C-1"\n    cores = 3\n'
+        'A, B = Location("A"), Location("B")\nW1, W2 = C1("W1"), C2("W2")\n'
+    )
+    _, built = build(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "part-twice"]
+    assert [(f.where.line, f.label) for f in found.frames] == [
+        (3, "C1 states part number C-1"),
+        (6, "C2 states part number C-1"),
+    ]
+
+
 def test_a_variant_with_its_own_part_number_states_its_own_ratings() -> None:
     class KN_T12X(KN_T12):
         part = "KN-T12X"

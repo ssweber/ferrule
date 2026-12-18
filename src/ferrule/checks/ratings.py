@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import fields
+from functools import partial
 
 from ferrule.checks._common import amps_text, joined
 from ferrule.data import with_tolerances
+from ferrule.declare import Cable, Strip
 from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.project import DeviceRec, name_order
 from ferrule.quantities import HP, VA, Amps, Quantity, TableTolerance, Value, Watts
@@ -21,12 +24,15 @@ def class_names(model: Model) -> dict[str, str]:
     classes in two modules share it, each message gives the key, with the
     module, so that the reader can tell which class it means.
     """
+    return _short_names(_device_classes(model))
+
+
+def _device_classes(model: Model) -> set[str]:
+    """Return the key of each part class that a device of *model* or one of its values names."""
     devices = model.project.devices
     keys = {rec.part_class for rec in devices}
     keys |= {v.part_class for rec in devices for v in (*rec.values, *rec.ratings)}
-    short = {key: key.rsplit(".", 1)[-1] for key in keys if key is not None}
-    names = list(short.values())
-    return {key: key if names.count(name) > 1 else name for key, name in short.items()}
+    return {key for key in keys if key is not None}
 
 
 def rating_differs(model: Model) -> list[Finding]:
@@ -181,24 +187,67 @@ def part_twice(model: Model) -> list[Finding]:
     describes that part a second time, so it gets the warning too, once
     for each rating (`_kept`).
     """
-    names = class_names(model)
-    classes: dict[str, dict[str, DeviceRec]] = {}
-    for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
-        if rec.part is not None and rec.part_class is not None:
-            classes.setdefault(rec.part, {}).setdefault(rec.part_class, rec)
+    classes = _part_classes(model)
+    names = _short_names(
+        _device_classes(model) | {key for first in classes.values() for key in first}
+    )
     found = []
     for part, first in classes.items():
         if len(first) < 2:
             continue
         keys = sorted(first, key=lambda key: (names[key], key))
-        sites = [_part_site(first[key], f"{names[key]} states part number {part}") for key in keys]
+        sites = [first[key](f"{names[key]} states part number {part}") for key in keys]
         shown = [names[key] for key in keys]
         hint = (
-            f"keep one class for {part}: declare these devices with one of "
+            f"keep one class for {part}: declare these items with one of "
             f"{joined(shown)}, or make the others subclasses of it that leave out part"
         )
         found.append(finding("part-twice", *sites, hint=hint, level="warning"))
     return found + _kept(model, names)
+
+
+def _part_classes(model: Model) -> dict[str, dict[str, Callable[[str], Frame]]]:
+    """Map each part number to the part classes that state it, each with its site maker.
+
+    The classes are those of devices, of strips, of the terminals on a
+    strip (#232) and of cables (#227). The site maker takes a label and
+    returns the frame at the class's `part = "..."` line, or at the first
+    declaration that uses the class when that line can't be found.
+    """
+    classes: dict[str, dict[str, Callable[[str], Frame]]] = {}
+
+    def add(part: str, key: str, at: Callable[[str], Frame]) -> None:
+        classes.setdefault(part, {}).setdefault(key, at)
+
+    for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
+        if rec.part is not None and rec.part_class is not None:
+            add(rec.part, rec.part_class, partial(_part_site, rec))
+    owners: list[Strip | Cable] = [*model.project.strips, *model.project.cables]
+    for owner in sorted(owners, key=lambda o: name_order(o.tag)):
+        stated = type(owner)._part_line
+        if stated is not None:
+            token = type(owner).__name__
+            add(stated.part, stated.part_class, partial(_line_site, stated.part_at, owner, token))
+        if not isinstance(owner, Strip):
+            continue
+        rated = [*owner._terminal_parts.values(), *(b.part for b in owner._banks)]
+        for part in rated:
+            if part is not None:
+                token = part.part_class.rsplit(".", 1)[-1]
+                add(part.part, part.part_class, partial(_line_site, part.part_at, owner, token))
+    return classes
+
+
+def _line_site(at: Where | None, owner: Strip | Cable, token: str, label: str) -> Frame:
+    """Return the frame at *at*, else at the declaration of *owner* under *token*."""
+    return site(at, label) if at is not None else site(owner.where, label, token)
+
+
+def _short_names(keys: set[str]) -> dict[str, str]:
+    """Map each class key to its class name, or to the key when two keys share the name."""
+    short = {key: key.rsplit(".", 1)[-1] for key in keys}
+    names = list(short.values())
+    return {key: key if names.count(name) > 1 else name for key, name in short.items()}
 
 
 def _kept(model: Model, names: dict[str, str]) -> list[Finding]:
