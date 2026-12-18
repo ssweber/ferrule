@@ -144,7 +144,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     its references made room for (decisions #206). When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
-    grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
+    grids = {sheet.number: composed(built, sheet, style, upright) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
     figured: dict[PinId, frozenset[str]] = {}

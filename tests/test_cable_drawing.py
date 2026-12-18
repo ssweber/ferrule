@@ -691,7 +691,7 @@ def test_the_check_asks_for_the_far_end_in_the_name_at_a_free_pin(tmp_path: Path
 
 
 def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
-    """The pins of a ZIPLink stand on rows, so no text is crowded, and none is let off as `tight`."""
+    """The pitch of the free pins comes from their texts, so no text is crowded, and none is let off as `tight`."""
     texts = {f"shape {name}": drawing(SHAPES[name]) for name in SHAPES if "ZIPLink" in name}
     assert len(texts) >= 4
     texts |= {name: PANEL + rows for name, rows in WIRED.items()}
@@ -722,8 +722,8 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
     style = PRESETS[preset]
     (page,) = package(built, style).pages
     (run,) = page_checks.free_runs(built, page)
-    assert len(run) == 19
-    tracks = [page.placed.tracks[track].at for track, _ in run]
+    assert len(run.pins) == 19
+    tracks = [page.placed.tracks[track].at for track in run.pins]
     steps = {round((b - a) / style.grid, 6) for a, b in pairwise(tracks)}
     assert steps == {PITCHES[preset]}
 
@@ -761,7 +761,8 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
 
         with monkeypatch.context() as patch:
             patch.setattr(_Placer, "_fit_close", wrong)
-            says(words, 18)
+            # One sentence speaks for the cable when its pins take more room than they need.
+            says(words, 1 if units > 0 else 18)
 
 
 @pytest.mark.parametrize("name", SHEETS)

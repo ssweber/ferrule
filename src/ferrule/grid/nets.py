@@ -24,6 +24,10 @@ arrow that the sheet draws as one page. Each fault is one of these:
   draw. The rules below say what a sheet asks for.
 - "loose": an open side with no open side facing it, or an open side
   that no net of its cell joins, such as a line into a part from above.
+  A pin of a part, a terminal or a core that a row goes on from is
+  "loose" too when a wire of the build ends at it and its net has no
+  other port. A row's line ends at a symbol or at a name, and never in
+  the air (decisions #237).
 - "false": a stretch of line that the build has no wire for. A stretch
   is the wire cells that are joined with no pin between them. A W port
   whose wire the build does not bring into its pin is "false" too, and
@@ -195,6 +199,9 @@ if TYPE_CHECKING:
 
 # The kinds of glyph that draw a part reference of a header or of an end.
 _ROWS = ("part", "terminal", "core", "end")
+# The kinds of those glyphs that a row goes on from. A `load()`, a `sense()` or a `feed()` is the
+# end of its row, so no line need leave its last pin.
+_ON = ("part", "terminal", "core")
 # One net of one cell: its track, its column and the sides that it joins. Stub i of the grid is
 # the node (-1, i, "stub").
 Node = tuple[int, int, str]
@@ -610,6 +617,15 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.token == "wire" and len(cell.sides) == 4:
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
+    wired = {pin for wire in built.wires for pin in wire.drawn or (wire.start, wire.end)}
+    for k, (track, column), cell in every:
+        if cell.glyph is None or pages[k].glyphs[cell.glyph].kind not in _ON:
+            continue
+        for port, group in _sides(cell):
+            net = of.get((k, (track, column, group))) if group is not None else None
+            if port.pin in wired and (net is None or len(net.ports) < 2):
+                text = f"the line at {port.pin}, which ends in the air"
+                found.append(Fault("loose", text, (track, column), pages[k].label))
     reasons = _Reasons(built)
     for stretch, ends in _stretches(pages, edges_of):
         if not reasons.wired(ends):

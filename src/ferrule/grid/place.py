@@ -76,8 +76,10 @@ in the placement, and the tests fail on it.
 The free pins of a ZIPLink cable stand close under each other, on tracks
 of kind "close". Their pitch is the least one on the grid that keeps the
 texts and the symbols of two such tracks `Style.line_clear` apart
-(`_fit_close`, decisions #237). The first of them and the last have the
-room of any row on their other side.
+(`_fit_close`, decisions #237). `pitched()` reads the pitch from the
+whole sheet before the cut, so a cable has one pitch on all its pages
+(`Track.pitch`). The first of the pins and the last have the room of any
+row on their other side.
 
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
@@ -303,6 +305,26 @@ def place(
     not have.
     """
     return _Placer(grid, tuple(entries), upright, style).run()
+
+
+def pitched(
+    grid: Grid, entries: tuple[Entry, ...] = (), upright: bool = False, style: Style = STYLE
+) -> Grid:
+    """Return *grid* with the pitch of each free pin that stands close under another (`Track.pitch`).
+
+    *grid* is a whole sheet. A page that a cut makes of it can hold only
+    the cores of the free pins, or only the module's terminals. The texts
+    on that page would then give a pitch of its own, so the pitch comes
+    from the sheet before the cut (decisions #237).
+    """
+    if not any(close_tracks(grid)):
+        return grid
+    placer = _Placer(grid, tuple(entries), upright, style)
+    placer.sized()
+    tracks = (
+        replace(track, pitch=pitch) for track, pitch in zip(grid.tracks, placer.pitch, strict=True)
+    )
+    return replace(grid, tracks=tuple(tracks))
 
 
 def size(
@@ -592,6 +614,17 @@ class _Laid:
     boxes: tuple[Box, ...]
 
 
+def _runs(close: list[bool]) -> list[range]:
+    """Return each stretch of tracks that stand close under the track before (`close_tracks`)."""
+    found: list[range] = []
+    for t, each in enumerate(close):
+        if each and found and found[-1].stop == t:
+            found[-1] = range(found[-1].start, t + 1)
+        elif each:
+            found.append(range(t, t + 1))
+    return found
+
+
 class _Placer:
     def __init__(self, grid: Grid, entries: tuple[Entry, ...], upright: bool, style: Style) -> None:
         self.grid, self.entries, self.upright, self.st = grid, entries, upright, style
@@ -642,6 +675,7 @@ class _Placer:
         # A free pin that stands close under another gets its room from their texts
         # (`_fit_close`).
         self.close = close_tracks(grid)
+        self.pitch = [0.0] * tracks
         for t, close in enumerate(self.close):
             if close:
                 self.below[t - 1] = self.above[t] = 0.0
@@ -1090,9 +1124,14 @@ class _Placer:
                 for other, b0, b1, up, _ in under:
                     if column == other and a0 < b1 and b0 < a1:
                         need = max(need, down + up)
-            half = self._snap(need + st.line_clear) / 2
-            self.below[t - 1] = max(self.below[t - 1], half)
-            self.above[t] = max(self.above[t], half)
+            self.pitch[t] = max(self.grid.tracks[t].pitch, self._snap(need + st.line_clear))
+        # The pins of one cable have one pitch, the most that any two of them need.
+        for run in _runs(self.close):
+            half = max(self.pitch[t] for t in run) / 2
+            for t in run:
+                self.pitch[t] = 2 * half
+                self.below[t - 1] = max(self.below[t - 1], half)
+                self.above[t] = max(self.above[t], half)
 
     def _line_boxes(
         self, laid: dict[int, list[_Laid]]

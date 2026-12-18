@@ -72,7 +72,7 @@ PE = Rail("PE", earth=True)
 # The declaration of each device by its tag. A drawing declares only the devices that its rows
 # use, so that it has no `device-unused` error.
 DEVICES = {
-    **{f"LS{n}": f'LimitSwitch("LS{n}")' for n in range(1, 9)},
+    **{f"LS{n}": f'LimitSwitch("LS{n}")' for n in range(1, 13)},
     **{f"R{n}": f'ControlRelay("R{n}").unused("contact")' for n in range(1, 9)},
     **{f"CB{n}": f'Breaker("CB{n}", poles=3)' for n in (1, 2, 3, 5, 6, 7, 8, 9)},
     "CB4": 'Breaker("CB4", poles=2)',
@@ -370,6 +370,21 @@ SHAPES = {
         "        with wire(LS1): sense(PLC1.x[1])\n"
         "        with wire(LS2, ZL1.X2): load(R1)\n"
         '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+    ),
+    # Only the free pin draws the wire from the row, whose line ends at the name of its point
+    # (decisions #237).
+    "a row that only names its point, for a free pin of a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1): sense(PLC1.x[1])\n"
+        "        with wire(LS2) as A: ...\n"
+        '    PLC1.pin("C1", N1).pin("X2", A)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+    ),
+    # The row is wider than a sheet, so a cut puts the module's terminals on one page and the
+    # cores on the next (decisions #237).
+    "a row of twelve limit switches into an input on a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        f"        with wire({', '.join(f'LS{n}' for n in range(1, 13))}): sense(PLC1.x[1])\n"
+        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1")
     ),
     "prox under no ret": (
         "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
@@ -827,6 +842,13 @@ SHEETS = {
     ),
     "a limit switch to a ZIPLink's terminal, a sheet after the free pins": (
         _FIRST + _NEXT + "        with wire(LS2, ZL1.X2): load(R1)\n" + _TWO_INPUTS
+    ),
+    "a row that only names its point, a sheet after the free pin of a ZIPLink": (
+        _FIRST
+        + _NEXT
+        + "        with wire(LS2) as A: ...\n"
+        + '    PLC1.pin("X2", A)\n'
+        + _TWO_INPUTS
     ),
     "a ZIPLink with rows on three sheets": (
         _FIRST

@@ -24,7 +24,7 @@ from ferrule.grid.compose import grid
 from ferrule.grid.cut import Measure, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
-from ferrule.grid.place import Placed, place, size
+from ferrule.grid.place import Placed, pitched, place, size
 from ferrule.grid.refs import Room, entries
 from ferrule.grid.symbol import spreads, stubs
 from ferrule.scene import Scene
@@ -39,26 +39,30 @@ def composed(
     built: BuiltProject,
     sheet: BuiltSheet,
     style: Style = STYLE,
+    upright: bool = False,
 ) -> Grid:
     """Return the grid of *sheet* that the placement of *style* takes.
 
     A stub hangs under a glyph only when the symbol that *style* draws
     for it has a pin for the stub. Only a part whose symbol in *style* can
     spread over the rows joins a span (`ferrule.grid.symbol.spreads`).
+    Each free pin of a ZIPLink cable has the pitch that the texts of the
+    whole sheet need (`ferrule.grid.place.pitched`, decisions #237).
     """
-    return grid(
+    found = grid(
         built,
         sheet,
         lambda name, lines: stubs(name, lines, style),
         lambda name: spreads(name, style),
     )
+    return pitched(found, layers(found, built, style), upright, style)
 
 
 def placed(
     built: BuiltProject, sheet: BuiltSheet, upright: bool = False, style: Style = STYLE
 ) -> Placed:
     """Return the placed grid of *sheet* as one page, with its labels, pins, numbers and stubs."""
-    found = composed(built, sheet, style)
+    found = composed(built, sheet, style, upright)
     return place(found, layers(found, built, style), upright, style)
 
 

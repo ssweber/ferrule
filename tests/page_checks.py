@@ -26,16 +26,19 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   of a cable (decisions #229).
 - `chevron_faults()` reports a chevron of a molded plug that stands on
   other ink or on a text (decisions #235).
-- `tag_faults()` reports a module terminal of a free pin whose module the
-  page does not say (decisions #237).
-- `pitch_faults()` reports two free pins that stand closer together than
-  their texts allow, or further apart than they need (decisions #237).
+- `tag_faults()` reports a module terminal of a free pin that prints the
+  wrong texts: the first of a run prints the module's tag, and the others
+  do not (decisions #237).
+- `pitch_faults()` reports free pins that stand closer together than their
+  texts allow or further apart than they need, and a cable with more than
+  one pitch on its pages (decisions #237).
 """
 
 from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass
 from itertools import pairwise
 
 from oracle import EPS, DrawnPin, Place, drawn_figures
@@ -715,29 +718,62 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
     ]
 
 
-def free_runs(built: BuiltProject, page: Page) -> list[list[tuple[int, TerminalId | None]]]:
-    """Return each run of free pins of *page*, as the track and the module terminal of each pin.
+@dataclass(frozen=True)
+class FreeRun:
+    """The free pins of one ZIPLink cable on tracks of a page that stand close under each other.
 
-    A run is the free pins of one ZIPLink cable on tracks that follow each
-    other on the page (`BuiltProject.free_pins`). A pin that the cable ties
-    to no terminal has None.
+    `pins` has the tracks from top to bottom, each with the module
+    terminal that the page draws there and the index of its glyph. The
+    value is None where the page draws no terminal.
     """
-    at = {
-        port.pin: track
-        for (track, _), cell in page.placed.grid.cells.items()
-        for port in cell.ports
-        if port.pin is not None
-    }
-    found: list[list[tuple[int, TerminalId | None]]] = []
+
+    tag: str
+    sheet: int
+    pins: dict[int, tuple[TerminalId, int] | None]
+
+
+def free_runs(built: BuiltProject, page: Page) -> list[FreeRun]:
+    """Return each run of free pins of *page* (`BuiltProject.free_pins`).
+
+    A cut can leave a page with the cores of the pins, with the module's
+    terminals or with the card's pins. So a pin stands on the track where
+    the page draws any of the three.
+    """
+    grid = page.placed.grid
+    cores: dict[NodeId, int] = {}
+    others: dict[NodeId, int] = {}
+    terminals: dict[NodeId, int] = {}
+    for (track, _), cell in grid.cells.items():
+        if cell.glyph is None or grid.glyphs[cell.glyph].kind in NAME_KINDS:
+            continue
+        glyph = grid.glyphs[cell.glyph]
+        for port in cell.ports:
+            if port.pin is None:
+                continue
+            (cores if glyph.cable is not None else others)[port.pin] = track
+            # A row can draw the terminal too, where it starts from it.
+            if glyph.kind == "derived" and isinstance(port.pin, TerminalId):
+                terminals[port.pin] = cell.glyph
+    found: list[FreeRun] = []
     for cable in built.free_pins:
-        last = -2
-        for track, terminal in sorted(
-            ((at[pin.core], pin.terminal) for pin in cable.pins if pin.core in at),
-            key=lambda each: each[0],
-        ):
-            if track != last + 1:
-                found.append([])
-            found[-1].append((track, terminal))
+        on: dict[int, tuple[TerminalId, int] | None] = {}
+        for pin in cable.pins:
+            screw = terminals.get(pin.terminal) if pin.terminal is not None else None
+            track = cores.get(pin.core)
+            if track is None and screw is not None:
+                track = grid.glyphs[screw].track
+            if track is None and pin.card is not None:
+                track = others.get(pin.card)
+            if track is not None:
+                drawn = pin.terminal is not None and screw is not None
+                on[track] = (pin.terminal, screw) if drawn else None
+        # A pin of the cable that the page draws on no track, such as the empty place in a
+        # card's connector, does not end the run.
+        last: int | None = None
+        for track in sorted(on):
+            if last is None or any(t.kind != "close" for t in grid.tracks[last + 1 : track + 1]):
+                found.append(FreeRun(cable.tag, cable.sheet, {}))
+            found[-1].pins[track] = on[track]
             last = track
     return found
 
@@ -747,7 +783,8 @@ def tag_faults(built: BuiltProject, pages: Package) -> list[str]:
 
     The first terminal of each run on a page prints the tag of its module
     and its own marking. Each terminal under it prints only its marking.
-    So each marking on a page leads to a tag on the same page.
+    So each marking on a page leads to a tag on the same page. A page
+    whose cut left the terminals on another page has no marking to check.
     """
     out: list[str] = []
     for page in pages.pages:
@@ -757,18 +794,10 @@ def tag_faults(built: BuiltProject, pages: Package) -> list[str]:
             entry = put.entries[each.entry]
             if isinstance(entry.at, AtSlot):
                 prints.setdefault(entry.at.glyph, []).extend(text.text for text in each.texts)
-        terminal_at = {
-            cell.w.pin: cell.glyph
-            for cell in put.grid.cells.values()
-            if cell.glyph is not None and cell.w is not None and isinstance(cell.w.pin, TerminalId)
-            # A row can draw the terminal too, where it starts from it.
-            if put.grid.glyphs[cell.glyph].kind == "derived"
-        }
         for run in free_runs(built, page):
-            terminals = [terminal for _, terminal in run if terminal is not None]
-            for k, terminal in enumerate(terminals):
+            for k, (terminal, glyph) in enumerate(filter(None, run.pins.values())):
                 tag, marking = terminal.tag, terminal.marking
-                said = sorted(prints.get(terminal_at[terminal], []))
+                said = sorted(prints.get(glyph, []))
                 want = [[marking]] if k else [sorted([tag, marking]), [f"{tag}-{marking}"]]
                 if said not in want:
                     out.append(
@@ -779,16 +808,21 @@ def tag_faults(built: BuiltProject, pages: Package) -> list[str]:
 
 
 def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
-    """Return each two free pins of a run that stand the wrong distance apart, as a sentence (decisions #237).
+    """Return each two free pins that stand the wrong distance apart, as a sentence (decisions #237).
 
-    Each text of one line keeps `Style.line_clear` from what stands over
-    or under it at the other line: a text, a module terminal or the line
-    itself. One grid unit less would break that, so no line takes more
-    room than its texts need. The check reads level pages. It does not
-    read the ink of a symbol over several lines, such as the slashes of a
-    capsule.
+    The pins of one cable have one pitch on all the pages of the sheet,
+    so a position has one height on pages that stand side by side. Each
+    text of one line keeps `Style.line_clear` from what stands over or
+    under it at the other line: a text, a module terminal or the line
+    itself. One grid unit less would break that somewhere on the pages, so
+    the pins take no more room than their texts need. The check reads
+    level pages. It does not read the ink of a symbol over several lines,
+    such as the slashes of a capsule.
     """
     out: list[str] = []
+    # The pitches of each cable on a sheet, and the least gap between the texts of two pins.
+    pitches: dict[tuple[str, int], set[float]] = {}
+    gaps: dict[tuple[str, int], list[float]] = {}
     for page in pages.pages:
         put = page.placed
         st, grid = put.style, put.grid
@@ -810,11 +844,14 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
             if glyph.lines == 1 and glyph.kind not in NAME_KINDS:
                 ink.setdefault(glyph.track, []).append(put.glyphs[index].box)
         for run in free_runs(built, page):
-            for (a, _), (b, _) in pairwise(run):
+            for a, b in pairwise(run.pins):
                 first, last = put.tracks[a].at, put.tracks[b].at
-                gaps = [last - (box.y + box.h) for box in texts.get(a, [])]
-                gaps += [box.y - first for box in texts.get(b, [])]
-                gaps += [
+                pitches.setdefault((run.tag, run.sheet), set()).add(
+                    round((last - first) / (b - a), 3)
+                )
+                found = [last - (box.y + box.h) for box in texts.get(a, [])]
+                found += [box.y - first for box in texts.get(b, [])]
+                found += [
                     under.y - (over.y + over.h)
                     for tops, bottoms in (
                         (texts.get(a, []), ink.get(b, [])),
@@ -824,12 +861,22 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
                     for under in bottoms
                     if over.x < under.x + under.w and under.x < over.x + over.w
                 ]
-                least = min(gaps)
-                where = f"the free pins on tracks {a} and {b} of page {page.label}"
+                if not found:
+                    continue
+                least = min(found)
+                gaps.setdefault((run.tag, run.sheet), []).append(least)
                 if least < st.line_clear - EPS:
-                    out.append(f"{where} stand too close: {least:.1f} pt between their texts")
-                if least >= st.line_clear + st.grid - EPS:
-                    out.append(f"{where} stand too far apart: {least:.1f} pt between their texts")
+                    out.append(
+                        f"the free pins on tracks {a} and {b} of page {page.label} stand too "
+                        f"close: {least:.1f} pt between their texts"
+                    )
+    for (tag, sheet), steps in pitches.items():
+        where = f"the free pins of {tag} on sheet {sheet}"
+        if len(steps) > 1:
+            out.append(f"{where} stand at more than one pitch: {sorted(steps)} pt")
+        least = min(gaps.get((tag, sheet), [0.0]))
+        if least >= st.line_clear + st.grid - EPS:
+            out.append(f"{where} stand too far apart: {least:.1f} pt between their texts")
     return out
 
 
