@@ -1064,9 +1064,10 @@ class _Placer:
         """Set each track that stands close under another at the least pitch on the grid that its texts allow.
 
         Two things in one column, one on each track, need
-        `Style.text_gap` between them when they stand over each other, as two
-        lines of text do. So do each text and the line of the other track
-        (decisions #237).
+        `Style.line_clear` between them when they stand over each other. So do
+        each text and the line of the other track. A marking under its
+        terminal then stands clearly nearer to it than to the terminal of the
+        next track (decisions #237).
         """
         if not any(self.close):
             return
@@ -1083,7 +1084,7 @@ class _Placer:
                 for other, b0, b1, up, _ in under:
                     if column == other and a0 < b1 and b0 < a1:
                         need = max(need, down + up)
-            half = self._snap(need + st.text_gap) / 2
+            half = self._snap(need + st.line_clear) / 2
             self.below[t - 1] = max(self.below[t - 1], half)
             self.above[t] = max(self.above[t], half)
 

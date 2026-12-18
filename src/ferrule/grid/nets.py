@@ -58,7 +58,9 @@ A sheet asks its pages for each of these:
 - A cell for each free pin of such a cable, and for the module terminal
   and the card's pin that it is tied to, on the sheet that draws free
   pins (`BuiltFreePins`). A free pin with a wire at its terminal needs a name
-  of its point on its net too.
+  of its point on its net too. When only the free pin draws the wire, a
+  name on the net lists the wire's far end, such as "LS2 14 / 3"
+  (`Screws.lands`, decisions #237).
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it, and so
@@ -779,8 +781,9 @@ def _cores_undrawn(
     under it (`drawn_cords`). Each pin of such a cable that no row of the
     drawing draws stands with what it is tied to, on the sheet that
     `BuiltProject.free_pins` gives. When a wire ends at its terminal, its
-    net holds a name of its point that no page cut put there. The line
-    through a core is a tie of mounting and no wire, so no other rule asks
+    net holds a name of its point that no page cut put there. A name on
+    the net gives the far end of each wire that only the free pin draws.
+    The line through a core is a tie of mounting and no wire, so no other rule asks
     for it.
     """
     drawn: set[tuple[str | None, str, NodeId | None]] = set()
@@ -800,9 +803,9 @@ def _cores_undrawn(
             if (cord.tag, cord.type, cord.pin) not in drawn
         ]
     ported = {p.pin for _, _, cell in every for p in cell.ports}
-    # Each pin whose net holds a name or an arrow of the build, with the point of the name.
-    given = {
-        (port.pin, cell.w.point)
+    # Each pin whose net holds a name or an arrow of the build, with the port of the name.
+    names = [
+        (port.pin, cell.w)
         for net in whole
         for k, (track, column, _) in net.nodes
         if track >= 0
@@ -811,7 +814,10 @@ def _cores_undrawn(
         and not _cut(pages[k], cell)
         for port in net.ports
         if port.pin is not None
-    }
+    ]
+    given = {(pin, name.point) for pin, name in names}
+    listed = {(pin, end) for pin, name in names for end in name.names}
+    screws = Screws(built)
     for cable in built.free_pins:
         if cable.sheet != sheet.number:
             continue
@@ -826,6 +832,12 @@ def _cores_undrawn(
             ]
             if each.wires and (each.core, each.point) not in given:
                 found.append(Fault("undrawn", f"the name of the point that {each.terminal} is on"))
+            for wire in each.alone if each.terminal is not None else ():
+                far = screws.far(wire, each.terminal)
+                # A name never lists a strip or a supply, which `Screws.text` gives no text.
+                named = isinstance(far, RailId) or (far is not None and screws.text(far))
+                if named and (each.core, far) not in listed:
+                    found.append(Fault("undrawn", f"{far} in the name at {each.terminal}"))
     return found
 
 
