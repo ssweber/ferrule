@@ -318,8 +318,9 @@ class Collected:
 
     `pins` maps a device and pin name to its node. `bound` lists each name
     that `as` gave a line, with the node of that line. `begins` maps the id of
-    each `power()` block to the node that each of its lines starts from, or
-    None for a line that the pass could not resolve. `uses` lists the
+    each `power()` block to a list for each of its sources. The list holds the
+    node that each line of the source starts from, or None for a line that the
+    pass could not resolve. `uses` lists the
     Through parts that a `wire()` header or a `feed()` names, in source order.
     `feeds` lists those that a `feed()` names. `starts` lists the fed parts
     that a `power()` starts from. `failed_starts` lists the parts that a
@@ -398,7 +399,7 @@ class Collected:
     labels: list[Label] = field(default_factory=list)
     runs: list[Run] = field(default_factory=list)
     bound: list[tuple[Point, int]] = field(default_factory=list)
-    begins: dict[int, list[int | None]] = field(default_factory=dict)
+    begins: dict[int, list[list[int | None]]] = field(default_factory=dict)
     uses: list[Element] = field(default_factory=list)
     feeds: list[Element] = field(default_factory=list)
     starts: list[Element] = field(default_factory=list)
@@ -433,6 +434,23 @@ class Collected:
     meets: dict[int, list[int | None]] = field(default_factory=dict)
     apart: dict[int, set[int]] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
+
+    def begun(self, block: PowerBlock) -> list[int | None]:
+        """Return the node that each line of *block* starts from, as `begins` holds them."""
+        return [line for lines in self.begins[id(block)] for line in lines]
+
+    def ret_block(self, blocks: Sequence[PowerBlock]) -> PowerBlock | None:
+        """Return the block whose `ret=` applies inside *blocks*, innermost first, or None.
+
+        That is the innermost block that writes `ret=`. A block that starts
+        several lines does not inherit `ret=` from the blocks around it.
+        """
+        for block in blocks:
+            if block.ret_at is not None:
+                return block
+            if len(self.begun(block)) != 1:
+                return None
+        return None
 
     def dropped(self, rec: DeviceRec) -> bool:
         """Say whether a mistake in mounting dropped *rec*, so that it joins none of its pins."""
@@ -1021,10 +1039,9 @@ class _Collector:
     def _item(self, item: _Item, lines: list[_Line]) -> None:
         self.place = Place("row", self.sheet, item.where)
         if isinstance(item, PowerBlock):
-            starts: list[_Line] = []
-            for source in item.sources:
-                starts += self._source(source)
-            self.out.begins[id(item)] = starts
+            begins = [self._source(source) for source in item.sources]
+            self.out.begins[id(item)] = begins
+            starts = [line for lines in begins for line in lines]
             if item.ret_at is not None and len(starts) > 1:
                 self._report(
                     "ret-lines",
@@ -1828,17 +1845,8 @@ class _Collector:
                         self._find_fed(el)
 
     def _ret_block(self, item: Endpoint | WireBlock) -> PowerBlock | None:
-        """Return the power block whose ret= applies to *item*, or None.
-
-        That is the innermost block that writes ret=. A block that starts
-        several lines does not inherit ret= from the blocks around it.
-        """
-        for block in self.above.get(id(item), ()):
-            if block.ret_at is not None:
-                return block
-            if len(self.out.begins[id(block)]) != 1:
-                return None
-        return None
+        """Return the power block whose ret= applies to *item*, or None."""
+        return self.out.ret_block(self.above.get(id(item), ()))
 
     def _returns(self) -> None:
         """List the wire that each `ret=` asks for, to each Return pin of the loads under it.
@@ -1900,7 +1908,7 @@ class _Collector:
         The line is None after a finding says why the block has no such point.
         """
         out = self.out
-        if block.ret is None or len(self.out.begins[id(block)]) != 1:
+        if block.ret is None or len(self.out.begun(block)) != 1:
             return None, None
         before = len(out.connections)
         lines = self._source(block.ret)

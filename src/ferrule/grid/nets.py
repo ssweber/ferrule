@@ -934,9 +934,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         found.rails.add(RailId(source.name))
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
-                # never a cell (decisions #197). A block inside another block from its bank goes
-                # on from that block's line. So the bank's own pin is a cell there only where a
-                # wire that this sheet draws ends at it (decisions #239).
+                # never a cell (decisions #197). When a nested block starts from the same
+                # bank as a block around it, its line continues that block's line. So the bank's own
+                # pin is a cell there only where a wire that this sheet draws ends at it (#239).
                 # A bank's line leaves the first terminal that the block or a block of the bank
                 # inside it picks, as the composer draws it (`Screws.leaves`, decisions #198).
                 for ref in (ref for source in item.sources for ref in _parts(source)):

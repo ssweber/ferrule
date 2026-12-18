@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ferrule.bars import bars
 from ferrule.checks._common import connection_at
-from ferrule.connect import groups, side_name
+from ferrule.connect import Collected, Connection, groups, side_name
 from ferrule.declare import Spare, TerminalPart
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.ids import TerminalId
@@ -47,14 +47,18 @@ def strip_tag(model: Model) -> list[Finding]:
     return found
 
 
+def _links(col: Collected) -> list[Connection]:
+    """Return the connections of *col* that join two terminals, banks or cores."""
+    return [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
+
+
 def unfed_terminals(model: Model) -> set[int]:
     """Return each terminal or bank that something starts from and that no circuit reaches.
 
     `terminal_not_fed` reports them, and says when a terminal counts as fed.
     """
     col = model.collected
-    links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
-    place = groups([(c.a, c.b) for c in links])
+    place = groups([(c.a, c.b) for c in _links(col)])
     fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
     fed |= {place(n) for n in col.unresolved & col.terminals}
     marked = _marked(model)
@@ -72,7 +76,7 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     does not show feeds that terminal.
     """
     col = model.collected
-    links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
+    links = _links(col)
     place = groups([(c.a, c.b) for c in links])
     comb = groups([(c.a, c.b) for c in links if c.kind == "comb"])
     unfed = unfed_terminals(model)

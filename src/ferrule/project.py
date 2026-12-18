@@ -803,6 +803,8 @@ class RecordedProject:
         self._families: list[tuple[Any, int, Where]] = []
         self._hints: list[tuple[Finding, Callable[[], str]]] = []
         self._tried: set[PowerBlock | WireBlock] = set()
+        # The blocks whose body lost a block or a row end to a finding (`grammar._left_out`).
+        self.lost_rows: set[PowerBlock | WireBlock] = set()
         self._locations: list[Location] = []
         self._comment: _Comment | None = None
         self._seq = 0

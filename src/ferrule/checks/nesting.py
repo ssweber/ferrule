@@ -18,70 +18,74 @@ _Around = tuple[PowerBlock, ...]
 
 
 def not_tapped(model: Model) -> list[Finding]:
-    """Warn about each nested `power()` with a line that the block around it doesn't carry.
+    """Warn about each nested `power()` with a line that the blocks around it don't carry.
 
-    The blocks around it, and the rows in them, carry the points of their
-    sources, of their `ret=` and of the parts that they name. A row that ends
-    on the supply of a device also carries what the device puts out, such as
-    24vdc of a power supply (`_carried`). A nested block that taps these
-    points is part of the circuit, so its rows count too. The order of the
+    A block carries the points of its sources, of its `ret=` and of the
+    parts that its rows name. A row that ends on the supply of a device also
+    carries what the device puts out, such as 24vdc of a power supply
+    (`_carried`). A nested block that taps a block around it, at any depth,
+    is part of that block's circuit, so its rows count too. The order of the
     rows makes no difference (decisions #201).
 
-    There is no finding for a block when another finding covers one of its
-    lines, or a part that the blocks around it name.
+    A sheet-level block has no finding while another finding covers a line or
+    a part in it, because the build can't tell what the block carries.
+
+    A block moved to the sheet's level as the hint says takes its nested
+    blocks with it. One of them that tapped only the old outer block then has
+    a warning of its own.
     """
+    covered = model.unresolved | unfed_terminals(model) | {screw.node for screw in model.unfed}
     return [
         found
         for sheet in model.project.sheets
         for top in sheet.body
-        for found in _untapped(model, top)
+        for found in _untapped(model, top, covered)
     ]
 
 
-def _untapped(model: Model, top: PowerBlock) -> list[Finding]:
-    """Return a finding for each block in *top*, at any depth, that taps no circuit around it."""
+def _untapped(model: Model, top: PowerBlock, covered: set[int]) -> list[Finding]:
+    """Return a finding for each block in *top*, at any depth, that taps no block around it."""
     nested = list(_nested(top, ()))
     if not nested:
         return []
-    covered = model.unresolved | unfed_terminals(model) | {screw.node for screw in model.unfed}
-    own = {id(block): _carried(model, block) for block in (top, *(b for b, _ in nested))}
-    taps: set[int] = set()
-
-    def carries(block: PowerBlock) -> set[int] | None:
-        """Return the points of *block* and of the blocks in it that tap it, or None (`_carried`)."""
-        found = own[id(block)]
-        for inner in _powers(block.body):
-            if found is not None and id(inner) in taps:
-                more = carries(inner)
-                found = None if more is None else found | more
-        return found
-
-    def apart(block: PowerBlock, around: _Around) -> list[int]:
-        """Return the places, among the lines of *block*, of those that *around* doesn't carry."""
-        lines = model.collected.begins[id(block)]
-        held: set[int] = set()
-        for outer in around:
-            points = carries(outer)
-            if points is None:
-                return []
-            held |= points
-        if any(line is None or int(line) in covered for line in lines):
+    own: dict[int, set[int]] = {}
+    for block in (top, *(block for block, _ in nested)):
+        carried = _carried(model, block)
+        if carried is None or not carried.isdisjoint(covered):
             return []
-        return [
-            i for i, line in enumerate(lines) if line is not None and not _on(model, line, held)
-        ]
-
+        own[id(block)] = carried
+    circuits = {key: set(held) for key, held in own.items()}
     # A block can tap what a row of a later block carries, so go on until nothing changes.
     more = True
     while more:
-        found = {id(b) for b, around in nested if id(b) not in taps and not apart(b, around)}
-        more = bool(found)
-        taps |= found
-    return [
-        _finding(model, block, around, apart(block, around))
-        for block, around in nested
-        if id(block) not in taps
-    ]
+        more = False
+        for block, around in nested:
+            for outer in around:
+                held = circuits[id(outer)]
+                if not own[id(block)] <= held and not _apart(model, block, held):
+                    held |= own[id(block)]
+                    more = True
+    found = []
+    for block, around in nested:
+        apart = _apart(model, block, set().union(*(circuits[id(outer)] for outer in around)))
+        if apart:
+            found.append(_finding(model, block, around, apart))
+    return found
+
+
+def _apart(model: Model, block: PowerBlock, held: set[int]) -> list[str]:
+    """Return the text of each source of *block* with a line that is on no point in *held*."""
+    texts = []
+    for source, lines in zip(block.sources, model.collected.begins[id(block)], strict=True):
+        places = source.places if isinstance(source, Lines) else [source]
+        if len(places) == len(lines):
+            each = [(place, [line]) for place, line in zip(places, lines, strict=True)]
+        else:
+            each = [(source, lines)]
+        for place, starts in each:
+            if any(line is not None and not _on(model, line, held) for line in starts):
+                texts.append(_text(place))
+    return texts
 
 
 def _on(model: Model, line: int, held: set[int]) -> bool:
@@ -113,18 +117,21 @@ def _carried(model: Model, block: PowerBlock) -> set[int] | None:
 
     A row that ends on a device with `load()` feeds the device's Source
     parts, so it carries their pins. The result is None when the build could
-    not resolve a line or a part, because a finding then says so.
+    not resolve a line or a part, or left out a row, because a finding then
+    says so.
     """
     col = model.collected
-    begins = col.begins[id(block)]
-    held = {int(line) for line in begins if line is not None}
-    known = len(held) > 0 and None not in begins
+    begun = col.begun(block)
+    held = {int(line) for line in begun if line is not None}
+    blocks: list[PowerBlock | WireBlock] = [block]
     named: list[object] = [] if block.ret is None else [block.ret]
+
 
     def rows(body: Sequence[PowerBlock | WireBlock | Endpoint]) -> None:
         for item in body:
             if isinstance(item, WireBlock):
                 named.extend(item.header)
+                blocks.append(item)
                 rows(item.body)
             elif isinstance(item, Endpoint):
                 named.append(item.element)
@@ -135,6 +142,7 @@ def _carried(model: Model, block: PowerBlock) -> set[int] | None:
                             held.update(col.pin(rec, name) for name in part.pin_names)
 
     rows(block.body)
+    known = len(held) > 0 and None not in begun and model.project.lost_rows.isdisjoint(blocks)
     while named:
         item = named.pop()
         match item:
@@ -158,45 +166,25 @@ def _carried(model: Model, block: PowerBlock) -> set[int] | None:
     return held if known else None
 
 
-def _finding(model: Model, block: PowerBlock, around: _Around, apart: list[int]) -> Finding:
-    """Return the finding for *block*, whose lines *apart* the blocks *around* it don't carry."""
-    sources = [
-        place
-        for source in block.sources
-        for place in (source.places if isinstance(source, Lines) else [source])
-    ]
-    texts = [_text(source) for source in sources]
-    if len(texts) == len(model.collected.begins[id(block)]):
-        texts = [texts[i] for i in apart]
-    verb = "starts" if len(texts) == 1 else "start"
+def _finding(model: Model, block: PowerBlock, around: _Around, apart: list[str]) -> Finding:
+    """Return the finding for *block*, whose sources *apart* the blocks *around* it don't carry."""
     call = ", ".join(_text(source) for source in block.sources)
     note = ""
-    if len(model.collected.begins[id(block)]) == 1:
-        ret = _ret(model, (block, *around))
-        if ret is not None and ret.ret is not None:
-            call += f", ret={_text(ret.ret)}"
-            if ret is not block:
-                note = (
-                    f". It uses ret={_text(ret.ret)} of the block around it, so write that ret= too"
-                )
+    outer = model.collected.ret_block((block, *around))
+    if outer is not None and outer.ret is not None:
+        ret = f"ret={_text(outer.ret)}"
+        # `power()` of several lines takes no `ret=`, and has the finding `ret-lines`.
+        if len(model.collected.begun(block)) == 1:
+            call += f", {ret}"
+        if outer is not block:
+            note = f". The block around it has {ret}, so write that ret= too"
+    verb = "starts" if len(apart) == 1 else "start"
     return finding(
         "not-tapped",
-        site(
-            block.where, f"{joined(texts)} {verb} a circuit that the block around it doesn't feed"
-        ),
-        hint=f"give it a block of its own at the sheet's level: with power({call}): ...{note}",
+        site(block.where, f"{joined(apart)} {verb} a circuit that the block around it doesn't feed"),
+        hint=f"give it a block of its own at the sheet's level{note}: with power({call}): ...",
         level="warning",
     )
-
-
-def _ret(model: Model, blocks: _Around) -> PowerBlock | None:
-    """Return the block in *blocks*, innermost first, whose `ret=` the first of them uses."""
-    for block in blocks:
-        if block.ret_at is not None:
-            return block
-        if len(model.collected.begins[id(block)]) != 1:
-            return None
-    return None
 
 
 def _text(source: Rail | Point | Element | Lines) -> str:

@@ -20,8 +20,10 @@ PWS1 = (
     'PE = Rail("PE", earth=True)\n'
     'PWS1 = PowerSupply("PWS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)'
 )
-T1 = 'T1 = Transformer("T1", primary="480vac", secondary="115vac").unused("X1", "X2")'
-DEVICES = "\n".join((STRIPS, R1, R2, R3, LS1, 'FU1 = Fuse("FU1")', T1))
+T1 = 'T1 = Transformer("T1", primary="480vac", secondary="115vac").spare("X1", "X2")'
+CB1 = 'CB1 = Breaker("CB1", poles=2)'
+MTR1 = 'PE = Rail("PE", earth=True)\nMTR1 = Motor("MTR1").pin(Earth, PE)'
+DEVICES = "\n".join((STRIPS, CB1, MTR1, R1, R2, R3, LS1, 'FU1 = Fuse("FU1")', T1))
 FED = "with power(P): feed(TB.P)\nwith power(N2): feed(TC.P)\n"
 
 
@@ -75,7 +77,7 @@ TAPS = {
     ),
 }
 # Each drawing uses only some of the devices, and a load on the return has one supply.
-OTHER = {"device-unused", "unconnected-pin", "unused-connected", "same-supply"}
+OTHER = {"device-unused", "unconnected-pin", "spare-connected", "same-supply"}
 
 
 @pytest.mark.parametrize("rows", TAPS.values(), ids=TAPS)
@@ -103,47 +105,59 @@ def test_a_nested_block_taps_the_output_of_a_supply_that_a_row_feeds(tmp_path: P
     assert found.hint.endswith("with power(PWS1.pos, ret=PWS1.neg): ...")
 
 
-OWN = "give it a block of its own at the sheet's level: "
-NOTE = ". It uses ret=N1 of the block around it, so write that ret= too"
+OWN = "give it a block of its own at the sheet's level"
+NOTE = ". The block around it has ret=N1, so write that ret= too"
 # The rows of each drawing, the label and the end of the hint.
 APART = {
     "another bank": (
         "with power(TB.P, ret=N1):\n    with power(TC.P):\n        load(R1)",
         "TC.P starts a circuit that the block around it doesn't feed",
-        f"with power(TC.P, ret=N1): ...{NOTE}",
+        f"{NOTE}: with power(TC.P, ret=N1): ...",
     ),
     "with a ret= of its own": (
         "with power(P, ret=N1):\n    with power(TC.P, ret=P): load(R1)",
         "TC.P starts a circuit that the block around it doesn't feed",
-        "with power(TC.P, ret=P): ...",
+        ": with power(TC.P, ret=P): ...",
     ),
     "in a row": (
         "with power(P, ret=N1):\n    with wire(LS1):\n        load(R2)\n"
         "        with power(N2): load(R1)",
         "N2 starts a circuit that the block around it doesn't feed",
-        f"with power(N2, ret=N1): ...{NOTE}",
+        f"{NOTE}: with power(N2, ret=N1): ...",
     ),
     "two lines": (
         "with power(N1):\n    with wire(LS1): load(R1)\n    with power(P, N2): load(T1)",
         "P and N2 start a circuit that the block around it doesn't feed",
-        "with power(P, N2): ...",
+        ": with power(P, N2): ...",
     ),
     "one of two lines": (
         "with power(P):\n    with wire(LS1): load(R1)\n    with power(P, N2): load(T1)",
         "N2 starts a circuit that the block around it doesn't feed",
-        "with power(P, N2): ...",
+        ": with power(P, N2): ...",
+    ),
+    "one line of a breaker of two poles, and one line of the block": (
+        "with power(P, N1): feed(CB1)\n"
+        "with power(N2):\n    with wire(LS1): load(R1)\n    with power(CB1, N2): load(MTR1)",
+        "CB1 starts a circuit that the block around it doesn't feed",
+        ": with power(CB1, N2): ...",
+    ),
+    "one of two places in parentheses": (
+        "with power(TB.P):\n    with wire(LS1): load(R1)\n"
+        "    with power((TB.Q, TC.P)): load(T1)",
+        "TC.P starts a circuit that the block around it doesn't feed",
+        ": with power((TB.Q, TC.P)): ...",
     ),
     "a name from another block": (
         "with power(N2, ret=N1):\n    with wire(LS1) as A: load(R2)\n"
         "with power(P, ret=N1):\n    with power(A): load(R1)",
         "A starts a circuit that the block around it doesn't feed",
-        f"with power(A, ret=N1): ...{NOTE}",
+        f"{NOTE}: with power(A, ret=N1): ...",
     ),
     "a block whose own nested block taps it": (
         "with power(P, ret=N1):\n    load(R2)\n    with power(N2):\n"
         "        with wire(LS1) as A: ...\n        with power(A): load(R1)",
         "N2 starts a circuit that the block around it doesn't feed",
-        f"with power(N2, ret=N1): ...{NOTE}",
+        f"{NOTE}: with power(N2, ret=N1): ...",
     ),
 }
 
@@ -156,6 +170,41 @@ def test_a_nested_block_that_taps_nothing_is_a_warning(
     (found,) = apart(built)
     assert (found.level, found.message, found.hint) == ("warning", label, OWN + fix)
     assert caret_text(found).startswith("power(")
+
+
+def test_a_block_taps_the_outermost_block_through_a_block_that_taps_nothing(tmp_path: Path) -> None:
+    rows = (
+        "with power(P, ret=N1):\n    with power(TC.P):\n        load(R1)\n"
+        "        with power(P):\n            with wire(LS1): feed(TC[5])\n"
+        "    with power(TC[5]): load(R3)"
+    )
+    (found,) = apart(build_any(tmp_path, drawing(rows))[1])
+    assert found.message.startswith("TC.P starts")
+
+
+# One mistake in the block around it, which another finding covers.
+UNFED = {
+    "a bank": ("TB.P", "load(R1)", "not-fed"),
+    "a terminal": ("TC[5]", "load(R1)", "not-fed"),
+    "a core of a cable": ("CBL3.BU", "load(R1)", "not-fed"),
+    "a screw of a device": ('R3["A1"]', "load(R1)", "not-fed"),
+    "a fuse": ("FU1", "load(R1)", "not-fed"),
+    "one of two lines": ("TB.P, N2", "load(T1)", "not-fed"),
+    "a ret= that a load uses": ("N2, ret=TB.P", "load(R1)", "not-fed"),
+    "a part in a row": ("N2", "with wire(LS1.coyl): load(R1)", "unknown-part"),
+    "a part that ends a row in a row": ("N2", "with wire(LS1): load(R1.coyl)", "unknown-part"),
+}
+
+
+@pytest.mark.parametrize(("start", "row", "code"), UNFED.values(), ids=UNFED)
+def test_a_block_around_it_with_a_finding_of_its_own_gives_no_second_one(
+    tmp_path: Path, start: str, row: str, code: str
+) -> None:
+    devices = DEVICES + '\nCBL3 = Cable("CBL3", cores=["BN", "BU"])'
+    rows = f"with power({start}):\n    {row}\n    with power(P): load(R2)"
+    _, built = build_any(tmp_path, panel(devices, rows))
+    assert code in {f.code for f in built.findings}
+    assert apart(built) == []
 
 
 def test_blocks_from_one_unrelated_bank_do_not_tap_each_other(tmp_path: Path) -> None:
