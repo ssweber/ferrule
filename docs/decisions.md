@@ -14,12 +14,13 @@ A tag ends the first line of each entry in T1 to T16:
 - Every pin is connected by a row or a declaration. The build never guesses one (#15). [engine]
 - Running the file only records. The build resolves everything from the complete set (#56, #75). [engine]
 - The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201, #202). AGENTS.md, "Two passes", lists the things that the order can change, and how the build sorts devices, strips, cables and rails. [engine]
-- A mistake is a finding with its `file:line` and a hint (#50). These mistakes stop the run before the build, with one finding and no output (#163). [engine]
-  - an unknown part, pin, screw label, terminal or core;
-  - an option value that the type does not allow;
-  - a bank name that Python cannot use;
-  - a device or strip outside a Location block;
-  - a `wire` outside a `power`.
+- A mistake is a finding with its `file:line` and a hint (#50). Only a Python error stops the run (#163). [engine]
+- When the recorder can't tell what a statement means, it reports the statement and leaves it out (#230). [engine]
+  - An unknown part, pin, screw label, terminal or core gives the drawing a stand-in. A row, `power()`, `ret=`, `.pin()`, `.unused()` or `.mount()` that holds it records nothing.
+  - A device or strip outside a Location block, or with an option value that its type does not allow, is left out with every statement that names it. So is a transformer whose voltage fits no tap.
+  - A `wire` outside a `power` records nothing, and neither does its body.
+  - A bank name that Python cannot use is an error, and the bank keeps the name.
+  - The build counts the pins that a left-out statement names as connected, and all the pins of a device whose name it could not read. So one mistake gives one finding.
 - No check names a maker's part. [engine]
 - Panel layout and routing are out of scope (#32). [process]
 
@@ -248,7 +249,7 @@ A tag ends the first line of each entry in T1 to T16:
 ## T7 The lock and commands
 
 - `ferrule check` reports the findings and writes no file (#72). [engine]
-- `ferrule build` always writes. On an error it exits non-zero, marks the output not clean and leaves the lock alone (#174). It writes nothing when a mistake stops the run before the build (T1). [engine]
+- `ferrule build` always writes. On an error it exits non-zero, marks the output not clean and leaves the lock alone (#174). [engine]
 - The lock holds wire numbers, terminal picks, chains and gauges set by hand. The build only adds to it (#58, #177). [engine]
 - The build follows a locked chain. If it can't, it chains by the rows and warns `lock-chain` (#177). [engine]
 - The lock is text, and the build reads its keys in two ways (#208). [engine]
@@ -452,7 +453,6 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 
 ## Not built
 
-- Every mistake is a finding, and only a Python error stops a run (#163).
 - Calculations return facts and Options, and an agent picks (#24).
 - The title-block data is set in `Project(...)` (#73).
 - The style preset is set in pyproject.toml or ferrule.toml. `ferrule init` asks a few questions, previews each style in the terminal and writes the preset. A build with no preset says that it drew `us` (#173).

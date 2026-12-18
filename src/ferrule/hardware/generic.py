@@ -321,7 +321,7 @@ class Transformer(Device):
         """Return the tap that option *name* picks, or the plain winding when the class lists no taps."""
         if taps:
             return self.option_tap(name, taps)
-        # The generic winding takes any one AC voltage, and the run stops on any other value.
+        # The generic winding takes any one AC voltage. Any other value leaves the device out.
         self._option_ac(name)
         return _PRIMARY if name == "primary" else _SECONDARY
 

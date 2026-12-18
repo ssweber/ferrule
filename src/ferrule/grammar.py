@@ -2,8 +2,8 @@
 
 Each block pushes a record onto the project's stack while its body runs.
 `load()`, `sense()` and `feed()` attach to the innermost block. A mistake in how a row
-is written becomes a finding. Only a `wire` with no enclosing `power` raises,
-because the recorder can't say where such a wire starts.
+is written becomes a finding. A block whose header holds a stand-in, or a
+`wire` with no enclosing `power`, records nothing (`_open()`).
 
 Each element of a row is recorded at the line where the row names it, and
 with the text the row wrote (`DC_24V`, not `PWS1.pos`), read from the source.
@@ -208,6 +208,9 @@ class Sheet(_Block):
             )
         show: list[Strip | Cable | DeviceRec | ShownGroup] = []
         for item in self.show:
+            if spoiled(item):
+                # A finding reports the item, and the sheet places nothing for it.
+                continue
             if isinstance(item, Strip | Cable):
                 show.append(item)
             elif isinstance(item, Device) and item._rec.drawn_as == "block":

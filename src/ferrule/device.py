@@ -366,7 +366,7 @@ class RefList:
 
     `labels` and `nc` hold the wire numbers and the `~` that a row wrote on
     the family itself, such as `PLC1.x("9")`. They belong on one part, so an
-    index after them stops the run.
+    index after them is `unknown-part`.
     """
 
     def __init__(
@@ -2102,7 +2102,7 @@ def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
 
 
 def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> None:
-    """Stop the run with `option-value` when an option annotated `Connector` has a wrong value.
+    """Raise `option-value` when an option annotated `Connector` has a wrong value.
 
     An annotation of `Connector | None` lets None stand for no connector,
     and `Connector` alone does not. A required one has the default
@@ -2187,6 +2187,9 @@ def _bus_power(
                 hint=f"write {keyword} with the device that {tag} plugs into",
             )
             host = Unusable(f"no {keyword} names the device whose bus powers it")
+        elif spoiled(given):
+            # A finding reports the host already.
+            host = Unusable(f"a finding reports the device that {keyword} names")
         elif not isinstance(rec, DeviceRec):
             label = f"{keyword} names no declared device"
             project.report("bus-host", site(at, label, keyword), hint=hint)

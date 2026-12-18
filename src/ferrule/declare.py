@@ -1495,6 +1495,9 @@ class Cable(Places):
 def _ends(
     cable: Cable, ends: tuple[Any, ...]
 ) -> tuple[Location, Location] | tuple[Element, Element] | None:
+    if spoiled(ends):
+        # A finding reports the port already, and the cable has no ends.
+        return None
     if len(ends) == 2 and all(isinstance(e, Location) for e in ends):
         return (ends[0], ends[1])
     if len(ends) == 2 and all(isinstance(e, Ref | Device) for e in ends):
