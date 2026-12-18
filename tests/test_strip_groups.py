@@ -502,7 +502,7 @@ def test_a_group_of_the_class_can_not_be_dropped(tmp_path: Path) -> None:
             "class M:\n    Q = Bank(2)\nclass A(M, Strip):\n    N = Bank(2)\n",
             "Q",
             "M is no subclass of Strip, and it writes the group Q",
-            "write M as a subclass of Strip",
+            "write Q in the body of A, which is a subclass of Strip",
         ),
         (
             "class A(Strip):\n    N = Bank(2)\nA.Q = Bank(2)\n",
@@ -639,11 +639,50 @@ def test_a_group_of_one_with_the_marking_of_another_terminal(tmp_path: Path, oth
     (finding,) = mistakes(
         build(tmp_path, f'TB = Strip("TB", V=Terminals(1), {other})', "feed(TB.V)")
     )
-    assert (finding.code, caret_text(finding)) == ("strip-item", "Terminals(1)")
+    assert (finding.code, caret_text(finding)) == ("strip-item", "V")
     assert finding.frames[0].label == "the group V and another terminal would both be TB.V"
     assert finding.hint == (
         "give the group V another name, or mark the terminal with something else"
     )
+
+
+def test_two_markings_with_the_name_of_a_group_of_one_are_one_finding(tmp_path: Path) -> None:
+    decl = 'TB = Strip("TB", A_B=Terminals(1), T=Terminals(["A/B", "A-B"]))'
+    (finding,) = mistakes(build(tmp_path, decl))
+    assert finding.frames[0].label == "A/B and A-B would both be TB.A_B"
+
+
+@pytest.mark.parametrize(
+    ("strip", "spare", "terminal"),
+    [
+        ("V=Terminals(1), T=Terminals(3)", "TB.V", "TB:1"),
+        ('V=Terminals(["V"]), T=Terminals(3)', "TB.V", "TB:V"),
+        ("part=KN_TL14, T=Terminals(3), V=Terminals(1, level=3)", "TB.V", "TB:1.3"),
+    ],
+)
+def test_spare_takes_the_name_of_a_group_of_one(
+    tmp_path: Path, strip: str, spare: str, terminal: str
+) -> None:
+    # A row starts from the marked terminal, which nothing feeds.
+    decl = f'TB = Strip("TB", {strip}){{}}; R2 = ControlRelay("R2").spare("contact")'
+    row = "with power(TB.V, ret=N): load(R2)"
+    marked = build(tmp_path, decl.format(f"; TB.spare({spare})"), row)
+    assert mistakes(marked) == []
+    assert terminal in {str(w.start) for w in marked.wires}
+    assert [f.code for f in mistakes(build(tmp_path, decl.format(""), row))] == ["not-fed"]
+
+
+def test_spare_takes_no_name_of_a_group_as_text(tmp_path: Path) -> None:
+    # Text is a marking, as it is in TB["V"].
+    decl = 'TB = Strip("TB", V=Terminals(1)).spare("V")'
+    (finding,) = mistakes(build(tmp_path, decl))
+    assert (finding.code, finding.hint) == ("unknown-part", "write TB.V")
+
+
+def test_a_finding_on_a_group_of_one_marks_its_name(tmp_path: Path) -> None:
+    decl = 'TB = Strip("TB", V=Terminals(1))'
+    (finding,) = mistakes(build(tmp_path, decl, "with power(TB.V): load(R1)"))
+    assert (finding.code, caret_text(finding)) == ("not-fed", "TB.V")
 
 
 def test_a_row_on_a_group_of_one_with_a_marking_twice_adds_no_finding(tmp_path: Path) -> None:
@@ -775,6 +814,46 @@ def test_a_subclass_and_a_call_add_groups_and_replace_them(tmp_path: Path) -> No
         2: ["1.2", "2.2"],
         3: ["1.3", "2.3"],
     }
+
+
+def test_a_class_with_two_strip_parents_is_one_finding(tmp_path: Path) -> None:
+    cls = (
+        "class A(Strip):\n    P = Bank(2)\n"
+        "class B(Strip):\n    T = Terminals(2)\n"
+        "class C(A, B):\n    X = Terminals(1)\n"
+    )
+    built = build(tmp_path, 'X1, X2 = C("X1"), C("X2")', 'feed(X1["T"])', cls)
+    (finding,) = mistakes(built)
+    assert (finding.code, finding.level, finding.where.line) == ("strip-item", "error", 8)
+    assert finding.problem == "C has 2 strip classes as parents: A and B"
+    assert finding.hint == "write one class with all the groups: class C(Strip)"
+    # A strip of a subclass has the same mistake, at the same class.
+    (finding,) = mistakes(build(tmp_path, 'X1 = D("X1")', cls=f"{cls}class D(C):\n    pass\n"))
+    assert finding.where.line == 8
+
+
+def test_a_helper_class_beside_the_strip_class_is_no_second_parent(tmp_path: Path) -> None:
+    cls = "class M:\n    _n = 2\nclass A(Strip):\n    P = Bank(2)\nclass B(A, M):\n    T = Terminals(1)\n"
+    built = build(tmp_path, 'X1 = B("X1")', cls=cls)
+    assert mistakes(built) == []
+    assert len(marks(built)) == 3
+
+
+def test_a_part_in_a_subclass_of_a_plain_class_keeps_the_groups(tmp_path: Path) -> None:
+    family = "class A(Strip):\n    T = Terminals(20)\n    R = Terminals(KN_T12(2))\n"
+    built = build(
+        tmp_path, 'X1 = B("X1")', cls=family + "class B(A):\n    part = KN_T12\n    E = Bank(1)\n"
+    )
+    assert mistakes(built) == []
+    assert blocks(built) == [("KN-T12", "23")]
+    # A part that you buy whole, in a family of strips that share groups.
+    family = "class A(Strip):\n    T = Terminals(20)\n"
+    cls = family + 'class B(A):\n    part = "B-21"\n    maker = "Shop"\n    E = Terminals(1)\n'
+    built = build(tmp_path, 'X1 = B("X1")', cls=cls)
+    assert mistakes(built) == []
+    assert len(marks(built)) == 21
+    (finding,) = mistakes(build(tmp_path, 'X1 = B("X1", E=Terminals(2))', cls=cls))
+    assert finding.frames[0].label == "B has 21 terminals, and the groups hold 2"
 
 
 def test_a_third_class_warns(tmp_path: Path) -> None:

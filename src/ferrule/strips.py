@@ -40,6 +40,7 @@ from ferrule.ids import TerminalId
 from ferrule.markings import (
     NOTE_HINT,
     BankTerminalRef,
+    GroupTerminalRef,
     PartLine,
     Places,
     TerminalRef,
@@ -742,11 +743,12 @@ class Strip(Places):
         else:
             cls._part_line = None
         cls._class_at = _class_statement()
-        bought = isinstance(cls.part, str) or bool(_faces(cls))
+        above = _strip_parents(cls)
+        bought = _is_bought(cls)
         groups = any(isinstance(value, _Group) for value, _ in stated.values())
-        # The terminals of a part are fixed. So the groups of a subclass divide them up in
+        # The terminals of a part are fixed. So the groups of its subclass divide them up in
         # another way, as the groups of a call do, and add none (decisions #227, #238).
-        cls._stated = stated if bought and groups else cls._stated | stated
+        cls._stated = stated if groups and any(map(_is_bought, above)) else cls._stated | stated
         if not bought:
             cls._holds, cls._regrouped = None, False
         elif "part" in vars(cls) or any(isinstance(v, Attach) for v in vars(cls).values()):
@@ -860,7 +862,7 @@ class Strip(Places):
     @property
     def _is_part(self) -> bool:
         """Say whether the strip is a part that you buy whole, such as a ZIPLink module."""
-        return isinstance(type(self).part, str) or bool(_faces(type(self)))
+        return _is_bought(type(self))
 
     @property
     def _pickable(self) -> list[str]:
@@ -1580,11 +1582,16 @@ class Strip(Places):
         self._check_banks(banked, wrongs, lists, clash)
         for name, key in self._single.items():
             # The name after a dot would mean the group's terminal and another one.
-            taken = name in parts or name in self._spots or name in self._alike
-            if taken and name != key and not wrongs[name].used:
+            others = [g for g, parts_ in self._loose.items() if name in parts_]
+            others += [
+                self._spots[k][0] for k in (name, *self._alike.get(name, ())) if k in self._spots
+            ]
+            # A marking with a mistake has its own finding, and fixing it may free the name.
+            if others and name != key and not any(wrongs[group].used for group in (name, *others)):
                 wrongs[name](
                     f"the group {name} and another terminal would both be {py_name(self.tag)}.{name}",
                     f"give the group {name} another name, or mark the terminal with something else",
+                    wrongs[name].place.name,
                 )
         # A bank that has a mistake of its own is not in the list, and its comb joins nothing.
         banks = {bank.name for bank in self._banks}
@@ -1763,7 +1770,10 @@ class Strip(Places):
             bank, text = self._spots[key]
             return BankTerminalRef(self, bank, key, text)
         key = self._dots.get(key, key)
-        return super()._find(key if key in self._rec.parts else self._single.get(key, key))
+        single = self._single.get(key)
+        if single in self._rec.parts and (single == key or key not in self._rec.parts):
+            return GroupTerminalRef(self, single, key)
+        return super()._find(key)
 
     def _found(self) -> dict[str, str]:
         spots = {key: key for key in self._spots}
@@ -1883,7 +1893,8 @@ class Strip(Places):
         Each marking names a separate terminal or one terminal of a bank, as
         the strip marks it. A row may start from a marked terminal
         that no row feeds, and end on one that no row starts from. The build
-        never picks a marked terminal for a row. A mistake in a marking is a
+        never picks a marked terminal for a row. `TB.spare(TB.V24)` marks the
+        terminal of a group that holds one (decisions #238). A mistake in a marking is a
         finding, and the call goes on to the next marking. A terminal is no
         conductor, so a *note* is a `spare-note` finding (decisions #236).
         """
@@ -1920,6 +1931,9 @@ class Strip(Places):
         def wrong(code: str, label: str, hint: str) -> None:
             project.report(code, site(at, label, token), hint=hint)
 
+        if isinstance(marking, GroupTerminalRef) and marking.device is self and marking.part:
+            # `TB.spare(TB.V24)`: the name of a group is no marking, so the call takes the terminal.
+            return Spare(marking.part, None, self._written(marking.part), at, token)
         # `TB.spare(TB[2])` names the terminal itself, and the fix is its marking.
         if isinstance(marking, TerminalRef) and marking.device is self:
             if isinstance(marking, BankTerminalRef):
@@ -1979,6 +1993,9 @@ class Strip(Places):
             hint = f"write {_token(self._as_written(alike[0]))}"
         elif type(marking) is int and marking in self._blocks:
             hint = f"write one level: {', '.join(map(_token, self._blocks[marking].values()))}"
+        elif isinstance(marking, str) and marking in self._single:
+            # Text is a marking, as in brackets, so the name of a group goes after a dot.
+            hint = f"write {py_name(self.tag)}.{marking}"
         elif isinstance(marking, str) and marking in self._loose:
             own = [m for m in listed if self._keys.get(m) in self._loose[marking]]
             hint = f"mark one terminal of the group: {_runs(list(map(self._as_written, own)))}"
@@ -2056,11 +2073,26 @@ def _check_class(project: RecordedProject, cls: type[Strip], at: Where) -> bool:
     """
     classes = [c for c in cls.__mro__ if issubclass(c, Strip) and c is not Strip]
     readable = True
+    for owner in classes:
+        parents = [c.__name__ for c in _strip_parents(owner)]
+        if len(parents) > 1:
+            # Which groups come first, and which one of two with a name wins, would be a guess.
+            named = f"{', '.join(parents[:-1])} and {parents[-1]}"
+            project.report(
+                "strip-item",
+                site(
+                    owner._class_at or at,
+                    f"{owner.__name__} has {len(parents)} strip classes as parents: {named}",
+                ),
+                hint=f"write one class with all the groups: class {owner.__name__}(Strip)",
+            )
+            readable = False
     for owner in cls.__mro__:
         # The class statement takes out each group in a strip class. One that is left came later.
         for name in [n for n, value in vars(owner).items() if isinstance(value, _Group)]:
             label = f"{owner.__name__} is no subclass of Strip, and it writes the group {name}"
-            hint = f"write {owner.__name__} as a subclass of Strip"
+            taker = next(c for c in reversed(classes) if issubclass(c, owner))
+            hint = f"write {name} in the body of {taker.__name__}, which is a subclass of Strip"
             if issubclass(owner, Strip):
                 label = f"{name} is set on {owner.__name__} after its class statement"
                 hint = f"write {name} in the body of the class, or in the call"
@@ -2080,7 +2112,7 @@ def _check_class(project: RecordedProject, cls: type[Strip], at: Where) -> bool:
             frames = site(second, f"a second {label}"), site(first, "the first one")
             project.report("strip-item", *frames, hint=hint)
         _check_bought(project, owner)
-    if len(classes) > 2:
+    if len(classes) > 2 and all(len(_strip_parents(c)) < 2 for c in classes):
         chain = " < ".join(c.__name__ for c in reversed(classes))
         project.report(
             "strip-depth",
@@ -2239,6 +2271,16 @@ def _by_bank(banked: dict[int, str]) -> dict[str, list[int]]:
     for place, bank in sorted(banked.items()):
         found.setdefault(bank, []).append(place)
     return found
+
+
+def _is_bought(cls: type[Strip]) -> bool:
+    """Say whether the strip class *cls* is a part that you buy whole, such as a ZIPLink module."""
+    return isinstance(cls.part, str) or bool(_faces(cls))
+
+
+def _strip_parents(cls: type) -> list[type[Strip]]:
+    """Return the strip classes that the class statement of *cls* names, leaving out `Strip`."""
+    return [base for base in cls.__bases__ if issubclass(base, Strip) and base is not Strip]
 
 
 def _faces(cls: type) -> dict[str, Attach]:

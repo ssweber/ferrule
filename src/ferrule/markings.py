@@ -109,6 +109,24 @@ class BankTerminalRef(TerminalRef):
         return TerminalId(self.device._rec.tag, self.mark)
 
 
+class GroupTerminalRef(TerminalRef):
+    """The terminal of a group that holds one, as a row names it by its group: `TB5.V24`.
+
+    `part` is the terminal, so the row lands where `TB5[1]` does. `name` is
+    the name of the group (decisions #238).
+    """
+
+    __slots__ = ("name",)
+
+    def __init__(self, strip: Places, part: str, name: str) -> None:
+        super().__init__(strip, part)
+        self.name = name
+
+    @property
+    def text(self) -> str:
+        return part_name(self.device._rec.tag, self.name)
+
+
 NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of a Cable, or a lead of a cordset or a pigtail"
 """The hint for a `note=` on something that is no conductor (`spare-note`, decisions #236)."""
 
