@@ -367,7 +367,7 @@ A tag ends the first line of each entry in T1 to T16:
   - Each core has a slash and its marking. The tag stands over the capsule, and the description between the tag and the capsule.
   - A cable on rows that do not follow each other has a capsule for each run, and each prints the tag. A capsule never crosses a row whose line is not a core of its cable.
   - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
-  - A spare core is a stub in the capsule that ends in "NC", on a track of its own under the capsule. The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
+  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables, such as a cordset's and an extension's, share those tracks, each under its own capsule (#235). The first sheet whose wires reach the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.

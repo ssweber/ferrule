@@ -2159,27 +2159,19 @@ def _mates(
 # ── Spare cores ────────────────────────────────────────────────────────
 
 
-def _spared(
-    found: Grid, cable: _Cable, look: tuple[str, str | None], spares: tuple[str, ...]
-) -> Grid:
-    """Return *found* with the spare cores *spares* of *cable*, each on a track that it adds (decisions #229).
-
-    *look* is the symbol and the description of the cable's capsule.
+def _spared_under(found: Grid, cable: _Cable, spares: tuple[str, ...]) -> Grid | None:
+    """Return *found* with the spare cores *spares* of *cable* under a capsule of it, or None (#229).
 
     The spares stand under the first capsule of the cable, from the top
     down, that has room under its last track. The spares of another
     cable may stand on the tracks under it already, and then the spares
     of this cable stand beside them, on those tracks, with nothing on
-    them in the capsule's column (`_spare_room`). The composer adds a
-    track for each spare that these tracks leave over, under the last of
-    them. No glyph may have lines both on that track and on the track
+    them in the capsule's column (`_spare_room`, #235). The composer adds
+    a track for each spare that these tracks leave over, under the last
+    of them. No glyph may have lines both on that track and on the track
     below, and no line may go down from its cell in the capsule's
-    column. The spares then join the capsule
-    as its last lines. When no capsule has such a track, the spares stand
-    in a capsule of their own in the column of the topmost capsule or
-    lone core of the cable, under the first such track below it that ends
-    every row around it. That capsule prints the tag too. So a capsule
-    crosses no line, and no spare stands on a line.
+    column. The spares then join the capsule as its last lines. None
+    means that no capsule of the cable has such room.
     """
     held = sorted(
         (g.track, g.column, index)
@@ -2194,6 +2186,31 @@ def _spared(
             if free == len(spares):
                 return found
             return _added(found, last + free, column, spares[free:], index)
+    return None
+
+
+def _spared(
+    found: Grid, cable: _Cable, look: tuple[str, str | None], spares: tuple[str, ...]
+) -> Grid:
+    """Return *found* with the spare cores *spares* of *cable*, each on a track of spares (decisions #229).
+
+    *look* is the symbol and the description of the cable's capsule.
+
+    The spares stand under a capsule of the cable when one has room
+    (`_spared_under`). Otherwise they stand in a capsule of their own in
+    the column of the topmost capsule or lone core of the cable, under
+    the first track below it that has room and ends every row around it.
+    That capsule prints the tag too. So a capsule crosses no line, and no
+    spare stands on a line.
+    """
+    under = _spared_under(found, cable, spares)
+    if under is not None:
+        return under
+    held = sorted(
+        (g.track, g.column, index)
+        for index, g in enumerate(found.glyphs)
+        if (g.device, g.cable) == cable and g.symbol in CAPSULES
+    )
     held += sorted(
         (g.track, g.column, index)
         for index, g in enumerate(found.glyphs)
