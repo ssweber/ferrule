@@ -53,7 +53,7 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     Terminals that a comb or a row joins are one place, and a place has one
     finding. It points at a terminal that no row lands on, when there is one.
     A place also counts as fed when a `power()`, `ret=` or `.pin()` names a
-    terminal of the place that `.unused()` marks. A wire that the drawing
+    terminal of the place that `.spare()` marks. A wire that the drawing
     does not show feeds that terminal.
     """
     col = model.collected
@@ -127,7 +127,7 @@ def terminal_not_started(model: Model) -> list[Finding]:
     """Warn about each terminal or bank that a `feed()` ends on and that nothing starts from.
 
     A `wire()` header that names the terminal starts from it too. A comb
-    makes two banks one. A `feed()` that ends on a terminal that `.unused()`
+    makes two banks one. A `feed()` that ends on a terminal that `.spare()`
     marks counts as a start too. A wire that the drawing does not show
     leaves that terminal.
     """
@@ -153,7 +153,7 @@ def terminal_not_started(model: Model) -> list[Finding]:
 
 
 def spare_wired(model: Model) -> list[Finding]:
-    """Report each terminal that `.unused()` marks and that the rows wire on both sides.
+    """Report each terminal that `.spare()` marks and that the rows wire on both sides.
 
     The check reads what the rows say, not which way the wires run, so the
     order of the rows cannot change it. The check counts a `wire()` header
@@ -174,11 +174,11 @@ def spare_wired(model: Model) -> list[Finding]:
             rows = sorted({el.where for el in [*(el for el, _ in lands), *taps]}, key=_spot)
             found.append(
                 finding(
-                    "unused-connected",
+                    "spare-connected",
                     site(spare.where, token=spare.token),
                     *rows,
-                    problem=f"The rows wire {spare.text} on both sides, so its .unused() mark is wrong.",
-                    hint=f"remove {spare.token} from .unused(), or remove the wire on one side",
+                    problem=f"The rows wire {spare.text} on both sides, so its .spare() mark is wrong.",
+                    hint=f"remove {spare.token} from .spare(), or remove the wire on one side",
                 )
             )
     return found
@@ -190,12 +190,12 @@ def _names(el: Element) -> tuple[int, str | None, TerminalId | None]:
 
 
 def _marked(model: Model) -> dict[int, dict[tuple[str, TerminalId | None], Spare]]:
-    """Return the terminals that `.unused()` marks, for each strip by the id of its record."""
+    """Return the terminals that `.spare()` marks, for each strip by the id of its record."""
     return {id(strip._rec): strip._spares for strip in model.project.strips}
 
 
 def _is_marked(marked: dict[int, dict[tuple[str, TerminalId | None], Spare]], el: Element) -> bool:
-    """Say whether the row element *el* names a terminal that `.unused()` marks."""
+    """Say whether the row element *el* names a terminal that `.spare()` marks."""
     return el.part is not None and (el.part, el.terminal) in marked.get(id(el.device), {})
 
 

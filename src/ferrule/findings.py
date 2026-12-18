@@ -194,7 +194,7 @@ class StandIn:
 
     A dot, an index, a call or a `~` on it returns it again, so a row such as
     `~R1.coyl("5")` adds no second finding. A row, `power()`, `ret=`,
-    `.pin()`, `.unused()` or `.mount()` that holds one records nothing,
+    `.pin()`, `.spare()` or `.mount()` that holds one records nothing,
     because the recorder can't tell which pin the drawing means.
     """
 

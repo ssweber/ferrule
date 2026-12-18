@@ -40,7 +40,7 @@ SECOND_EARTH = 'EARTH2 = Rail("EARTH2", earth=True)\n'
 DECLARATIONS = {
     "LS": 'LimitSwitch("{tag}")',
     "CB": 'Breaker("{tag}", poles=3)',
-    "R": 'ControlRelay("{tag}").unused("contact")',
+    "R": 'ControlRelay("{tag}").spare("contact")',
     "MTR": 'Motor("{tag}"{description}).pin(Earth, {earth})',
 }
 # What a motor's declaration states as its description. The sheet prints it right of the motor.

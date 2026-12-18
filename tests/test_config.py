@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with Location("Main"):
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     LS1 = LimitSwitch("LS1")
 with Sheet("S"):
     with power(DC_24V):
@@ -208,3 +209,30 @@ def test_the_tests_search_no_folder_above_their_base_folder(
 ) -> None:
     # conftest.py puts `.git` in the base folder, so a stray config above it can't change a test.
     assert _folders(drawing)[-1] == tmp_path_factory.getbasetemp().resolve()
+
+
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize("name", [*sorted(PRESETS), None])
+def test_draw_spares_stands_beside_style(drawing: Path, name: str | None, value: bool) -> None:
+    text = f"draw_spares = {str(value).lower()}\n" + (f'style = "{name}"\n' if name else "")
+    (drawing.parent / "ferrule.toml").write_text(text, encoding="utf-8")
+    found = preset(drawing)
+    assert found.style == replace(PRESETS[name or "us"], draw_spares=value)
+    assert [f.code for f in found.findings] == ([] if name else ["style-default"])
+
+
+def test_the_pages_draw_the_spares_when_the_file_does_not_set_draw_spares(drawing: Path) -> None:
+    (drawing.parent / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
+    assert preset(drawing).style.draw_spares is True
+
+
+@pytest.mark.parametrize("value", ['"false"', "0", "[]"])
+def test_a_draw_spares_that_is_not_true_or_false_is_an_error(drawing: Path, value: str) -> None:
+    (drawing.parent / "ferrule.toml").write_text(
+        f'style = "iec"\ndraw_spares = {value}\n', encoding="utf-8"
+    )
+    found = preset(drawing)
+    assert (found.name, found.style) == ("iec", PRESETS["iec"])
+    [error] = found.findings
+    assert (error.code, error.level, error.where.line) == ("config-value", "error", 2)
+    assert "is not true or false" in error.frames[0].label

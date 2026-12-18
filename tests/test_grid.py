@@ -747,8 +747,8 @@ A = Rail("L1")
 B = Rail("L1")
 N = Rail("N")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
     with power(A, ret=N): load(R1)
     with power(B, ret=N): load(R2)
@@ -1248,8 +1248,8 @@ from ferrule.hardware.generic import *
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 with Sheet("A"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -1425,7 +1425,7 @@ def _bank_checked(text: str, sample: int | None = None) -> tuple[BuiltProject, l
     """
     built = ferrule.build(shapes._record(text))
     errors = {f.code for f in built.findings if f.level == "error"}
-    assert errors <= {"not-fed", "unconnected-pin", "unused-connected"}, errors
+    assert errors <= {"not-fed", "unconnected-pin", "spare-connected"}, errors
     assert problems(built, removals=False) == []
     whole = package(built)
     for sheet in ladders(built):
@@ -1495,7 +1495,7 @@ def test_a_block_from_a_bank_takes_its_line_from_its_own_bank(tmp_path: Path, bl
     relays = max(int(n) for n in re.findall(r"\bR(\d+)\b", blocks))
     text = _TWO_BANKS.format(
         relays="\n".join(
-            f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, relays + 1)
+            f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in range(1, relays + 1)
         ),
         blocks=blocks,
     )
@@ -1534,7 +1534,7 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
         )
         .format(
             relays="\n".join(
-                f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, 11)
+                f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in range(1, 11)
             )
             + "\n"
             + "\n".join(f'    LS{n} = LimitSwitch("LS{n}")' for n in range(1, 7)),
@@ -1585,7 +1585,7 @@ def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path,
     # name that carries a bar lists one of its ends (decisions #198).
     count = max(int(n) for n in re.findall(r"\bR(\d+)\b", rows))
     relays = "\n".join(
-        f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in range(1, count + 1)
+        f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in range(1, count + 1)
     )
     text = _TWO_BANKS.replace('    TC = Strip("TC", [Bank("P", 8)])\n', "").format(
         relays=relays, blocks=""

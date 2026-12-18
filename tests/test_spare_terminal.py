@@ -1,6 +1,6 @@
-"""A terminal that `.unused()` marks, because one of its sides is empty on purpose.
+"""A terminal that `.spare()` marks, because one of its sides is empty on purpose.
 
-`TB.unused(2, "6.3")` marks a separate terminal and one terminal of a bank.
+`TB.spare(2, "6.3")` marks a separate terminal and one terminal of a bank.
 A row may start from a marked terminal with no feed, or end on one that no
 row starts from. test_resolve.py builds the texts in GOOD and WIRED with
 their rows in other orders.
@@ -26,12 +26,12 @@ NAMED = 'TB = Strip("TB", [Terminals(["SP1", 7]), Bank("N", 2)])'
 
 
 def spare(marks: str, rows: str, devices: str = R1N, strip: str = STRIP) -> str:
-    """Return a drawing whose strip has `.unused(marks)`, with *devices* and the sheet *rows*.
+    """Return a drawing whose strip has `.spare(marks)`, with *devices* and the sheet *rows*.
 
-    With no *marks*, the strip has no `.unused()`. Line 6 holds the strip,
+    With no *marks*, the strip has no `.spare()`. Line 6 holds the strip,
     and the devices follow it. With one device, the rows start on line 9.
     """
-    mark = f".unused({marks})" if marks else ""
+    mark = f".spare({marks})" if marks else ""
     return panel(f"{strip}{mark}\n{devices}", rows)
 
 
@@ -112,7 +112,7 @@ def test_the_mark_changes_no_wire(
 
 
 def test_without_the_marks_the_dry_contact_has_findings(tmp_path: Path) -> None:
-    text = GOOD["spare input and dry contact"].replace(".unused(5, 6, 7)", "", 1)
+    text = GOOD["spare input and dry contact"].replace(".spare(5, 6, 7)", "", 1)
     path, built = build_any(tmp_path, text)
     assert sorted(f.code for f in built.findings) == ["not-fed", "not-fed", "not-started"]
     assert found(built.findings, "not-started", path, 12).frames[0].label == (
@@ -129,10 +129,10 @@ def test_the_wire_from_a_spare_terminal_is_in_the_wire_list(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("text", GOOD.values(), ids=GOOD)
 def test_the_mark_may_come_after_the_rows(tmp_path: Path, text: str) -> None:
-    # The strip's .unused() is the first one in the file.
-    head, _, tail = text.partition(".unused(")
+    # The strip's .spare() is the first one in the file.
+    head, _, tail = text.partition(".spare(")
     marks, _, rest = tail.partition(")\n")
-    late = f"{head}\n{rest}TB.unused({marks})\n"
+    late = f"{head}\n{rest}TB.spare({marks})\n"
     _, built = build_any(tmp_path, late)
     _, first = build_any(tmp_path, text)
     assert built.findings == []
@@ -225,14 +225,14 @@ def test_a_mark_on_a_terminal_wired_on_both_sides_is_an_error(
     tmp_path: Path, text: str, terminal: str, lines: list[int]
 ) -> None:
     path, built = build_any(tmp_path, text)
-    assert [f.code for f in built.findings] == ["unused-connected"]
-    error = found(built.findings, "unused-connected", path, 6)
+    assert [f.code for f in built.findings] == ["spare-connected"]
+    error = found(built.findings, "spare-connected", path, 6)
     assert (
-        error.problem == f"The rows wire {terminal} on both sides, so its .unused() mark is wrong."
+        error.problem == f"The rows wire {terminal} on both sides, so its .spare() mark is wrong."
     )
     mark = terminal.removeprefix("TB[").removesuffix("]")
     assert caret_text(error) == mark
-    assert error.hint == f"remove {mark} from .unused(), or remove the wire on one side"
+    assert error.hint == f"remove {mark} from .spare(), or remove the wire on one side"
     assert [frame.where.line for frame in error.frames[1:]] == lines
 
 
@@ -241,7 +241,7 @@ def test_without_the_mark_both_sides_are_fine(
     tmp_path: Path, text: str, terminal: str, lines: list[int]
 ) -> None:
     mark = terminal.removeprefix("TB[").removesuffix("]")
-    _, built = build_any(tmp_path, text.replace(f".unused({mark})", "", 1))
+    _, built = build_any(tmp_path, text.replace(f".spare({mark})", "", 1))
     assert built.findings == []
 
 
@@ -253,7 +253,7 @@ def test_a_screw_wire_drawn_twice_still_counts(tmp_path: Path, pin_first: bool) 
     devices = f"{R1N}\n{R2N}" + (f"\n{pin}" if pin_first else "")
     text = spare("2", rows + ("" if pin_first else f"\n{pin}"), devices)
     _, built = build_any(tmp_path, text)
-    assert [f.code for f in built.findings] == ["unused-connected"]
+    assert [f.code for f in built.findings] == ["spare-connected"]
 
 
 def test_two_feeds_on_a_marked_terminal_are_one_side(tmp_path: Path) -> None:
@@ -322,7 +322,7 @@ def test_a_wire_drawn_both_ways_is_an_error_in_every_order(
     for order in itertools.permutations(rows):
         _, built = build_any(tmp_path, both_ways(marks, order, cable))
         codes = [f.code for f in built.findings]
-        assert "unused-connected" in codes, order
+        assert "spare-connected" in codes, order
         results.add(tuple(sorted(codes)))
     assert len(results) == 1
 
@@ -337,7 +337,7 @@ BOTH_WAYS_TEXTS = {**BOTH_WAYS, "one wire": both_ways("2", ONE_WIRE_ROWS, False)
 def test_one_wire_drawn_both_ways_is_an_error(tmp_path: Path) -> None:
     for order in itertools.permutations(ONE_WIRE_ROWS):
         _, built = build_any(tmp_path, both_ways("2", order, False))
-        assert "unused-connected" in [f.code for f in built.findings], order
+        assert "spare-connected" in [f.code for f in built.findings], order
 
 
 # ── other findings stay ─────────────────────────────────────────────────
@@ -387,8 +387,8 @@ def test_a_bank_never_picks_a_marked_terminal(tmp_path: Path) -> None:
 
 
 def test_without_the_marks_the_build_picks_them(tmp_path: Path) -> None:
-    _, bare = build_any(tmp_path, GOOD["bare strip"].replace(".unused(1, 2)", "", 1))
-    _, bank = build_any(tmp_path, GOOD["bank"].replace('.unused("6.1")', "", 1))
+    _, bare = build_any(tmp_path, GOOD["bare strip"].replace(".spare(1, 2)", "", 1))
+    _, bank = build_any(tmp_path, GOOD["bank"].replace('.spare("6.1")', "", 1))
     assert picks(bare) == {"TB LS1:14 R1:A1": 1}
     assert sorted(map(str, picks(bank).values())) == ["6.1", "6.1", "6.2"]
 
@@ -410,7 +410,7 @@ def test_a_lock_entry_on_a_marked_terminal_is_an_error(
     path.write_text(spare(marks, rows, devices), encoding="utf-8")
     again = ferrule.build(ferrule.record(path))
     assert {f.code for f in again.findings} == {"lock-terminal"}
-    hint = f".unused() marks {terminal}, so delete the entry to let the build pick"
+    hint = f".spare() marks {terminal}, so delete the entry to let the build pick"
     assert {f.hint for f in again.findings} == {hint}
 
 
@@ -434,14 +434,14 @@ MISTAKES = {
     "bank": (
         '"N"',
         "pin-what",
-        "TB.N is a bank, and .unused() marks one terminal",
+        "TB.N is a bank, and .spare() marks one terminal",
         'mark one terminal of the bank: "6.1", "6.2", "6.3"',
     ),
     "nothing": (
         "",
         "pin-what",
         "names no terminal",
-        "write the marking of each terminal that has one side empty, such as TB.unused(1)",
+        "write the marking of each terminal that has one side empty, such as TB.spare(1)",
     ),
 }
 
@@ -451,7 +451,7 @@ def test_a_wrong_marking_is_a_finding_and_the_run_goes_on(
     tmp_path: Path, marks: str, code: str, label: str, hint: str
 ) -> None:
     rows = "with power(TB[2]): load(R1)\nwith power(TB[3]): load(R2)"
-    text = spare("2", rows, f"{R1N}\n{R2N}").replace(".unused(2)", f".unused(2).unused({marks})")
+    text = spare("2", rows, f"{R1N}\n{R2N}").replace(".spare(2)", f".spare(2).spare({marks})")
     path, built = build_any(tmp_path, text)
     # The good marking still counts, and the row from TB[3] still has its finding.
     assert sorted(f.code for f in built.findings) == sorted([code, "not-fed"])
@@ -485,57 +485,57 @@ def test_a_terminal_in_place_of_its_marking_is_a_finding(
     tmp_path: Path, ref: str, hint: str
 ) -> None:
     rows = "with power(TB[2]): load(R1)\nwith power(TB[3]): load(R2)"
-    path, built = build_any(tmp_path, spare("2", rows, f"{R1N}\n{R2N}\nTB.unused({ref})"))
+    path, built = build_any(tmp_path, spare("2", rows, f"{R1N}\n{R2N}\nTB.spare({ref})"))
     assert sorted(f.code for f in built.findings) == ["not-fed", "pin-what"]
     mistake = found(built.findings, "pin-what", path, 9)
     assert (mistake.frames[0].label, mistake.hint) == ("a terminal, not its marking", hint)
     assert caret_text(mistake) == ref
 
 
-# ── "unused" is the name of the method ──────────────────────────────────
+# ── "spare" is the name of the method ──────────────────────────────────
 
 
-def test_a_bank_cannot_be_called_unused(tmp_path: Path) -> None:
-    strip = 'TB = Strip("TB", [Bank("unused", 2)])'
+def test_a_bank_cannot_be_called_spare(tmp_path: Path) -> None:
+    strip = 'TB = Strip("TB", [Bank("spare", 2)])'
     caught = refused(build_any(tmp_path, spare("", "with power(P): load(R1)", strip=strip)))
-    assert caught.frames[0].label == "a bank can't be called 'unused'"
-    assert caught.hint == ("give the bank another name, because .unused() already uses that name")
+    assert caught.frames[0].label == "a bank can't be called 'spare'"
+    assert caught.hint == ("give the bank another name, because .spare() already uses that name")
 
 
-UNUSED_MARKED = {
-    "separate": 'TB = Strip("TB", [Terminals(["unused", "A"])])',
-    "bank": 'TB = Strip("TB", [Bank("N", ["unused", "x"])])',
+SPARE_MARKED = {
+    "separate": 'TB = Strip("TB", [Terminals(["spare", "A"])])',
+    "bank": 'TB = Strip("TB", [Bank("N", ["spare", "x"])])',
 }
 
 
-@pytest.mark.parametrize("strip", UNUSED_MARKED.values(), ids=UNUSED_MARKED)
-def test_a_marking_unused_is_written_in_brackets(tmp_path: Path, strip: str) -> None:
-    rows = 'with power(P):\n    with wire(LS1, TB["unused"]): load(R1)'
+@pytest.mark.parametrize("strip", SPARE_MARKED.values(), ids=SPARE_MARKED)
+def test_a_marking_spare_is_written_in_brackets(tmp_path: Path, strip: str) -> None:
+    rows = 'with power(P):\n    with wire(LS1, TB["spare"]): load(R1)'
     _, built = build_any(tmp_path, spare("", rows, SWITCHED, strip))
     assert built.findings == []
-    assert ("LS1:14", "TB:unused") in {w[1:3] for w in wire_list(built)}
+    assert ("LS1:14", "TB:spare") in {w[1:3] for w in wire_list(built)}
 
 
 # Each place where a terminal goes: the rows, the devices, the code and the line.
 METHOD_IN_PLACE = {
     "wire header": (
-        "with power(P):\n    with wire(LS1, TB.unused): load(R1)",
+        "with power(P):\n    with wire(LS1, TB.spare): load(R1)",
         SWITCHED,
         "bad-item",
         11,
     ),
     "lines in parentheses": (
-        "with power(P):\n    with wire(LS1, (TB.unused,)): load(R1)",
+        "with power(P):\n    with wire(LS1, (TB.spare,)): load(R1)",
         SWITCHED,
         "bad-item",
         11,
     ),
-    "ret=": ("with power(P, ret=TB.unused): load(R1)", SWITCHED, "bad-item", 10),
-    ".pin()": ("with power(P): load(R1)", f"{SWITCHED}\nLS1.pin(13, TB.unused)", "pin-target", 9),
+    "ret=": ("with power(P, ret=TB.spare): load(R1)", SWITCHED, "bad-item", 10),
+    ".pin()": ("with power(P): load(R1)", f"{SWITCHED}\nLS1.pin(13, TB.spare)", "pin-target", 9),
 }
 
 
-@pytest.mark.parametrize("strip", UNUSED_MARKED.values(), ids=UNUSED_MARKED)
+@pytest.mark.parametrize("strip", SPARE_MARKED.values(), ids=SPARE_MARKED)
 @pytest.mark.parametrize(
     ("rows", "devices", "code", "line"), METHOD_IN_PLACE.values(), ids=METHOD_IN_PLACE
 )
@@ -545,13 +545,13 @@ def test_the_method_in_place_of_a_terminal_gets_the_brackets_as_its_hint(
     path, built = build_any(tmp_path, spare("", rows, devices, strip))
     mistake = found(built.findings, code, path, line)
     assert (mistake.frames[0].label, mistake.hint) == (
-        "TB.unused is not a terminal",
-        'write TB["unused"]',
+        "TB.spare is not a terminal",
+        'write TB["spare"]',
     )
 
 
 def test_the_method_in_a_row_on_a_strip_with_no_such_marking(tmp_path: Path) -> None:
-    rows = "with power(P):\n    with wire(LS1, TB.unused): load(R1)"
+    rows = "with power(P):\n    with wire(LS1, TB.spare): load(R1)"
     path, built = build_any(tmp_path, spare("", rows, SWITCHED))
     mistake = found(built.findings, "bad-item", path, 11)
     assert mistake.hint == "name one terminal or bank: TB.N, TB[1] to TB[4]"

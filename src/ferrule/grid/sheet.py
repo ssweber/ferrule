@@ -45,12 +45,14 @@ def composed(
     A stub hangs under a glyph only when the symbol that *style* draws
     for it has a pin for the stub. Only a part whose symbol in *style* can
     spread over the rows joins a span (`ferrule.grid.symbol.spreads`).
+    `Style.draw_spares` says whether the spare conductors are drawn.
     """
     return grid(
         built,
         sheet,
         lambda name, lines: stubs(name, lines, style),
         lambda name: spreads(name, style),
+        style.draw_spares,
     )
 
 

@@ -423,7 +423,7 @@ def test_a_two_pole_fuse_rating_needs_no_voltage(tmp_path: Path) -> None:
         '    takes = {"amps": ("rating", "p1", "p2")}\n'
         '    p1 = Through("1", "2")\n'
         '    p2 = Through("3", "4")\n'
-        'F1 = Fuse2("F1", amps=10).unused("1", "2", "3", "4")'
+        'F1 = Fuse2("F1", amps=10).spare("1", "2", "3", "4")'
     )
     built = build(tmp_path, devices, "pass")
     assert [f.message for f in built.findings if f.code == "rating-value"] == []
@@ -544,7 +544,7 @@ def test_a_click_cpu_draws_its_logic_power_from_its_supply(tmp_path: Path) -> No
 
 # ── A module's draw through its CPU's bus ───────────────────────────────
 
-SPARE = '.unused("tc[1]", "tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
+SPARE = '.spare("tc[1]", "tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")'
 PWS2 = (
     'PWS2 = PowerSupply("PWS2", volts_out="24vdc", phases=3)\n'
     'DC2_24V, DC2_0V = PWS2.pos("24vdc-2"), PWS2.neg("0vdc-2")'
@@ -675,7 +675,7 @@ def test_a_wrong_cpu_is_an_error_and_its_draw_is_listed(
 
 
 def test_a_cpu_that_names_a_cpu_is_an_error(tmp_path: Path) -> None:
-    devices = f'{CLICK}\nPLC2 = C0_10DD2E_D("PLC2", cpu=PLC1).unused()'
+    devices = f'{CLICK}\nPLC2 = C0_10DD2E_D("PLC2", cpu=PLC1).spare()'
     built = build(tmp_path, devices, "pass")
     line = line_of(tmp_path, 'PLC2 = C0_10DD2E_D("PLC2"')
     assert bus_findings(built) == [

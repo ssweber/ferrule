@@ -97,7 +97,7 @@ TUMBLER_EDITS = [
     ("duplicate-tag", 75, 75, 'Strip("TB4",', 'Strip("TB3",', "its own tag"),
     ("duplicate-tag", 105, 105, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
     ("duplicate-tag", 46, 46, 'Rail("PE", earth=True)', 'Rail("L1")', "declare each rail once"),
-    ("unused-earth", 78, 78, ".pin(Earth, PE)", '.unused("E")', "MTR1.pin(Earth, PE)"),
+    ("spare-earth", 78, 78, ".pin(Earth, PE)", '.spare("E")', "MTR1.pin(Earth, PE)"),
     ("pin-target", 89, 89, ".pin(Return, DC_0V)", '.pin(Return, "0vdc")', "as NAME"),
     ("pin-what", 89, 89, ".pin(Return, DC_0V)", ".pin(None, DC_0V)", '"1..4"'),
     (
@@ -609,10 +609,10 @@ with MAIN:
             'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.o[1, 1]): load(R1)\n',
             "wire(",
         ),
-        ("D1.unused(D1.o[1, 1])\n", "D1.unused("),
+        ("D1.spare(D1.o[1, 1])\n", "D1.spare("),
         ("R2.pin(Return, D1.o[1, 1])\n", "R2.pin("),
     ],
-    ids=["row", "unused", "pin"],
+    ids=["row", "spare", "pin"],
 )
 def test_several_indexes_on_a_family_are_a_finding(tmp_path: Path, body: str, marker: str) -> None:
     finding = refused(record_text(tmp_path, CARD + body))
@@ -639,11 +639,11 @@ def test_a_family_in_the_list_of_parts_is_written_as_a_row_writes_it(tmp_path: P
 def test_a_family_in_the_parts_of_an_unknown_pin_is_written_as_pin_reads_it(
     tmp_path: Path,
 ) -> None:
-    caught = refused(record_text(tmp_path, CARD + 'D1.unused("zz")\n'))
+    caught = refused(record_text(tmp_path, CARD + 'D1.spare("zz")\n'))
     # Each name is quoted, because its index holds a comma (#222).
     assert caught.hint == 'use a pin (1a, 1b, 2a, 2b) or a part ("o[1, 1]", "o[2, 1]")'
-    _, project = record_text(tmp_path, CARD + 'D1.unused("o[1, 1]", "o[2, 1]")\n')
-    assert [decl.pins for decl in project.unused_decls] == [("1a", "1b", "2a", "2b")]
+    _, project = record_text(tmp_path, CARD + 'D1.spare("o[1, 1]", "o[2, 1]")\n')
+    assert [decl.pins for decl in project.spare_decls] == [("1a", "1b", "2a", "2b")]
 
 
 @pytest.mark.parametrize(

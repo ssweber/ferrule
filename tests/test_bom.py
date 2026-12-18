@@ -139,11 +139,11 @@ class Y2(ControlRelay):
 MAIN = Location("Main")
 PE = Rail("PE", earth=True)
 with MAIN:
-    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).unused("L", "N")
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).spare("L", "N")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
-    R2 = X1("R2").unused("contact")
-    R1 = X1("R1").unused("contact")
-    R3 = Y2("R3").unused("contact")
+    R2 = X1("R2").spare("contact")
+    R1 = X1("R1").spare("contact")
+    R3 = Y2("R3").spare("contact")
 
 with Sheet("S"):
     with power(P, ret=N):

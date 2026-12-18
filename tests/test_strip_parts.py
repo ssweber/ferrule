@@ -30,7 +30,7 @@ def drawing(items: str, n: int, classes: str = "", land: str = "TB[1]") -> str:
     One wire from P feeds *land*, so *land* has n + 1 wires.
     """
     relays = "".join(
-        f'    R{i} = ControlRelay("R{i}").pin(Return, N).unused("contact")\n'
+        f'    R{i} = ControlRelay("R{i}").pin(Return, N).spare("contact")\n'
         for i in range(1, n + 1)
     )
     rows = "".join(f"    load(R{i})\n" for i in range(1, n + 1))

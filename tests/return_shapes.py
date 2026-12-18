@@ -31,7 +31,7 @@ PE = Rail("PE", earth=True)
 DECLARATIONS = {
     "LS": 'LimitSwitch("{tag}")',
     "TS": 'TempSwitch("{tag}")',
-    "R": 'ControlRelay("{tag}").unused("contact")',
+    "R": 'ControlRelay("{tag}").spare("contact")',
     "CB": 'Breaker("{tag}", poles=3)',
     "LR": 'Latch("{tag}")',
     "MTR": 'Motor("{tag}").pin(Earth, PE)',

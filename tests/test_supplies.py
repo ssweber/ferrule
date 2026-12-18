@@ -27,8 +27,8 @@ CLICK = (
     'PLC1 = C0_10DD2E_D("PLC1")'
     '.pin({("C1", "C2", "C0", "0V"): N1, ("V1", "V2", "24vdc"): P, Earth: PE})'
 )
-Y_ONLY = CLICK + '.unused("X1..X8", "Y2..Y6", "ETH")'
-X_ONLY = CLICK + '.unused("X2..X8", "Y1..Y6", "ETH")'
+Y_ONLY = CLICK + '.spare("X1..X8", "Y2..Y6", "ETH")'
+X_ONLY = CLICK + '.spare("X2..X8", "Y1..Y6", "ETH")'
 
 BOTH = "R1 has P on both sides"
 
@@ -50,7 +50,7 @@ def plc(text: str) -> str:
 
 RULING = panel(f"{LS1}\n{R1}", "with power(P, ret=P):\n    with wire(LS1): load(R1)")
 PINNED = panel(
-    f"{LS1}\n{R1.replace('.unused', '.pin(Return, P).unused')}",
+    f"{LS1}\n{R1.replace('.spare', '.pin(Return, P).spare')}",
     "with power(P):\n    with wire(LS1): load(R1)",
 )
 SWITCHED = panel(
@@ -66,7 +66,7 @@ BONDED = TWO_SUPPLIES.replace(
 
 def on_0v(text: str) -> str:
     """Return *text*, TWO_SUPPLIES or BONDED, with a relay R3 that has 0vdc on both sides."""
-    relays = 'R1, R2 = (ControlRelay(tag).unused("contact") for tag in ("R1", "R2"))'
+    relays = 'R1, R2 = (ControlRelay(tag).spare("contact") for tag in ("R1", "R2"))'
     assert relays in text
     return text.replace(relays, f"{relays}\n    {R3}") + (
         "    with power(DC_0V, ret=DC_0V): load(R3)\n"
@@ -77,7 +77,7 @@ def on_0v(text: str) -> str:
 SUPPRESSED = types(
     types(
         panel(
-            f'{LS1}\n{VALVE}\nR1 = Relay("R1").mount(V1).unused("contact")',
+            f'{LS1}\n{VALVE}\nR1 = Relay("R1").mount(V1).spare("contact")',
             "with power(P, ret=P):\n    with wire(LS1): load(R1)",
         ),
         'face = Attach("A1", "A2", kind="coil")',
@@ -140,7 +140,7 @@ REPORTED = {
     ),
     "supply input": (
         panel(
-            'T1 = Transformer("T1", primary="480vac", secondary="24vac").unused("X1", "X2")',
+            'T1 = Transformer("T1", primary="480vac", secondary="24vac").spare("X1", "X2")',
             "with power(P, P): load(T1)",
         ),
         "T1 has P on both sides",
@@ -293,7 +293,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     "NPN sensor, relay module": (
         panel(
             f'{PRS1}\nR5 = RS4N_DE("R5")'
-            '.unused("coil[2]", "coil[3]", "coil[4]", "ch[1]", "ch[2]", "ch[3]", "ch[4]")',
+            '.spare("coil[2]", "coil[3]", "coil[4]", "ch[1]", "ch[2]", "ch[3]", "ch[4]")',
             SENSED + "with power(P, ret=SIG): load(R5.coil[1])",
         ).replace("MAIN = ", "from ferrule.hardware.automationdirect import RS4N_DE\nMAIN = ", 1),
         [],
@@ -309,7 +309,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     # The second part names the Supply pin without saying again that it is one.
     "NPN sensor, shop type with two outputs": (
         types(
-            SHOP.replace('Valve("PRS1")', 'Valve("PRS1").unused("OUT")').replace(
+            SHOP.replace('Valve("PRS1")', 'Valve("PRS1").spare("OUT")').replace(
                 "wire(PRS1)", "wire(PRS1.second)"
             ),
             'path = Through(Supply("+"), "OUT")',
@@ -474,7 +474,7 @@ def test_a_pnp_sensor_in_the_row_of_its_load_under_ret_is_caught(tmp_path: Path)
 
 
 # A CLICK whose inputs X1-X4 share the common C1, and an input row that a sensor switches.
-SINKING = CLICK + '.unused("X2..X8", "Y1..Y6", "ETH")'
+SINKING = CLICK + '.spare("X2..X8", "Y1..Y6", "ETH")'
 SOURCING = SINKING.replace('("C1", "C2", "C0", "0V"): N1', '"C1": P, ("C2", "C0", "0V"): N1')
 NPN_PX1 = 'PX1 = Sensor("PX1", switching="NPN").pin(Supply, P)'
 PNP_PX1 = 'PX1 = Sensor("PX1").pin(Return, N1)'

@@ -79,7 +79,7 @@ FIELD = Location("Field")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 """
 
-HOST = '    {tag} = SideContactor("{tag}").mount({fitted}).pin(Return, DC_0V).unused({unused})\n'
+HOST = '    {tag} = SideContactor("{tag}").mount({fitted}).pin(Return, DC_0V).spare({spare})\n'
 
 
 def pair(
@@ -89,8 +89,8 @@ def pair(
     interlock: str = "HelperInterlock",
     fitted1: str = "MI1",
     fitted2: str = "MI1",
-    unused1: str = '"poles"',
-    unused2: str = '"poles"',
+    spare1: str = '"poles"',
+    spare2: str = '"poles"',
     extra: str = "",
 ) -> str:
     """Return a drawing of a reversing pair, C1 and C2, and an interlock MI1.
@@ -104,8 +104,8 @@ def pair(
         '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
         f'    MI1 = {interlock}("MI1")\n'
         + extra
-        + HOST.format(tag="C1", fitted=fitted1, unused=unused1)
-        + HOST.format(tag="C2", fitted=fitted2, unused=unused2)
+        + HOST.format(tag="C1", fitted=fitted1, spare=spare1)
+        + HOST.format(tag="C2", fitted=fitted2, spare=spare2)
         + 'with Sheet("S"):\n'
         "    with power(DC_24V):\n"
         f"        with wire({row1}): load(C1)\n"
@@ -113,26 +113,26 @@ def pair(
     )
 
 
-NO_NC = {"row1": "LS1", "row2": "LS2", "unused1": '"poles", "aux"', "unused2": '"poles", "aux"'}
-C3 = 'with MAIN:\n    C3 = SideContactor("C3").mount(MI1).unused()\n'
-AUX1 = '    AUX1 = SideAux("AUX1").unused()\n'
+NO_NC = {"row1": "LS1", "row2": "LS2", "spare1": '"poles", "aux"', "spare2": '"poles", "aux"'}
+C3 = 'with MAIN:\n    C3 = SideContactor("C3").mount(MI1).spare()\n'
+AUX1 = '    AUX1 = SideAux("AUX1").spare()\n'
 
 CLEAN = pair()
 NONE = pair(**NO_NC)
-ONE_MISSING = pair(row2="LS2", unused1='"poles", "aux"')
+ONE_MISSING = pair(row2="LS2", spare1='"poles", "aux"')
 ONE_HOST = pair(fitted2="")
 THREE_HOSTS = pair() + C3
 TAKEN = pair(fitted2="MI1, AUX1", extra=AUX1)
 TAKEN_FIRST = TAKEN.replace(".mount(MI1, AUX1)", ".mount(AUX1, MI1)")
 TWO_PLACES = pair().replace(
-    HOST.format(tag="C2", fitted="MI1", unused='"poles"'),
-    "with FIELD:\n" + HOST.format(tag="C2", fitted="MI1", unused='"poles"'),
+    HOST.format(tag="C2", fitted="MI1", spare='"poles"'),
+    "with FIELD:\n" + HOST.format(tag="C2", fitted="MI1", spare='"poles"'),
 )
 ONE_KIND_TWICE = pair(interlock="OddInterlock")
 ON_A_BLOCK = pair(
     row1="LS1, ~C2.block",
     fitted2="MI1, NC2",
-    unused2='"poles", "aux"',
+    spare2='"poles", "aux"',
     extra='    NC2 = FrontNC("NC2")\n',
 )
 
@@ -187,8 +187,8 @@ def test_the_generic_interlock_on_the_generic_contactor(tmp_path: Path) -> None:
         "with MAIN:\n"
         '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
         '    MI1 = MechInterlock("MI1")\n'
-        '    C1 = Contactor("C1", aux="NO").mount(MI1).pin(Return, DC_0V).unused("poles", "aux")\n'
-        '    C2 = Contactor("C2", aux="NO").mount(MI1).pin(Return, DC_0V).unused("poles", "aux")\n'
+        '    C1 = Contactor("C1", aux="NO").mount(MI1).pin(Return, DC_0V).spare("poles", "aux")\n'
+        '    C2 = Contactor("C2", aux="NO").mount(MI1).pin(Return, DC_0V).spare("poles", "aux")\n'
         'with Sheet("S"):\n'
         "    with power(DC_24V):\n"
         "        with wire(LS1): load(C1)\n"
@@ -276,8 +276,8 @@ def test_an_interlock_listed_in_three_hosts(tmp_path: Path) -> None:
 
 def test_an_interlock_listed_twice_in_one_host(tmp_path: Path) -> None:
     text = CLEAN.replace(
-        HOST.format(tag="C2", fitted="MI1", unused='"poles"'),
-        HOST.format(tag="C2", fitted="MI1, MI1", unused='"poles"'),
+        HOST.format(tag="C2", fitted="MI1", spare='"poles"'),
+        HOST.format(tag="C2", fitted="MI1, MI1", spare='"poles"'),
     )
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["mount-twice"]
@@ -378,14 +378,14 @@ def in_order(order: tuple[str, ...], before: str, hosts: dict[str, str], rows: s
     )
 
 
-def host(tag: str, fitted: str, unused: str = '"poles", "aux"', more: str = "") -> str:
-    return HOST.format(tag=tag, fitted=fitted, unused=unused).replace("\n", more + "\n")
+def host(tag: str, fitted: str, spare: str = '"poles", "aux"', more: str = "") -> str:
+    return HOST.format(tag=tag, fitted=fitted, spare=spare).replace("\n", more + "\n")
 
 
 ROWS = "        with wire(LS1): load(C1)\n        with wire(LS2): load(C2)\n"
 CROSS = "        with wire(LS1, ~C2.block): load(C1)\n        with wire(LS2, ~C1.block): load(C2)\n"
 TWO = {"C1": host("C1", "NC1"), "C2": host("C2", "NC1")}
-C3_LINE = '    C3 = SideContactor("C3").mount(MI1).unused()\n'
+C3_LINE = '    C3 = SideContactor("C3").mount(MI1).spare()\n'
 PERMUTED = {
     "interlock in three hosts": (
         '    MI1 = HelperInterlock("MI1")\n',

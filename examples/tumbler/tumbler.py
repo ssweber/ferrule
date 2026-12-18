@@ -6,7 +6,7 @@ Tumbler is a controls retrofit. `leads=` gives the colours of factory wiring tha
 
 A power block's `ret=` connects the Return pins of the parts that its rows end on. Other pins
 that no row reaches are declared with `.pin(function_or_label, point)` or `.pin({...})`, or marked
-`.unused()`. Pin functions: Return (the always-connected side of a load), Supply, Earth, Shield.
+`.spare()`. Pin functions: Return (the always-connected side of a load), Supply, Earth, Shield.
 """
 from ferrule import *
 from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PSR_24_120_3, RS4N_DE
@@ -62,8 +62,8 @@ with MAIN:
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.
                   ("V1", "V2", "24vdc"):       DC_24V,
                   Earth:                       PE})  # GRD is unconnected on the PDF
-            .unused("X7", "X8", "Y5", "Y6"))
-    AI2  = C0_04THM("AI2", "Therm card", cpu=PLC1).unused("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
+            .spare("X7", "X8", "Y5", "Y6"))
+    AI2  = C0_04THM("AI2", "Therm card", cpu=PLC1).spare("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
     R5_8 = (RS4N_DE("R5-8")
             .pin("1..4", DC_0V, jumpered=True)       # coil commons
             .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15

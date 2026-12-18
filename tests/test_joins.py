@@ -118,12 +118,12 @@ class Jumpered(Device):
     two = Joins("N", "B2")
 class LedJ(Device):
     led = Load("1", Return("2"))
-    spare = Pin("2i")
+    extra = Pin("2i")
     tie = Joins("2", "2i")
     plug = Attach("2", kind="s3", plug=True)
 class LedJA(Device):
     led = Load("1", Return("2"))
-    spare = Pin("2i")
+    extra = Pin("2i")
     tie = Joins("2", "2i")
     plug = Attach("2", kind="s1", plug=True)
 class JumperHost(Device):
@@ -138,13 +138,13 @@ class Bare(Device):
     socket = Attach("2", kind="s5")
 class Mid(Device):
     led = Load("1", Return("2"))
-    spare = Pin("2i")
+    extra = Pin("2i")
     tie = Joins("2", "2i")
     plug = Attach("2", kind="s3", plug=True)
     socket = Attach("2i", kind="s5")
 class Tip(Device):
     led = Load("1", Return("2"))
-    spare = Pin("2x")
+    extra = Pin("2x")
     tie = Joins("2", "2x")
     plug = Attach("2", kind="s5", plug=True)
 class Tap(Device):
@@ -188,8 +188,8 @@ def pin_points(built: BuiltProject, tag: str) -> dict[str, str | None]:
 
 LS = 'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")'
 RELAYS = (
-    'R1 = ControlRelay("R1").pin(Return, N1).unused("contact")\n'
-    'R2 = ControlRelay("R2").pin(Return, N1).unused("contact")'
+    'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
+    'R2 = ControlRelay("R2").pin(Return, N1).spare("contact")'
 )
 TWO_FEEDS = (
     "with power(P):\n    with wire(LS1): feed(D1.a)\n    with wire(LS2): feed(D1.b)\n"
@@ -215,7 +215,7 @@ LOOP_APART = typed('K = Looped("K").pin("A2", N1).pin("B2", N2)', NO_RET)
 LOOP_ONE = typed('K = Looped("K").pin("A2", N1)', NO_RET)
 # Rows from two switches land on the line sides 1 and 5, which the Joins connect through 3.
 LINE_SIDES = typed(f'{LS}\n{RELAYS}\nD1 = Bridge("D1")', TWO_FEEDS)
-MIDDLE_SPARE = typed(f'{LS}\n{RELAYS}\nD1 = Bridge("D1").unused("3")', TWO_FEEDS)
+MIDDLE_SPARE = typed(f'{LS}\n{RELAYS}\nD1 = Bridge("D1").spare("3")', TWO_FEEDS)
 # A row through D1.a brings LS1's circuit to the load side 2, and the Joins connect 2 to 5.
 LOAD_SIDE = typed(
     f'{LS}\n{RELAYS}\nD1 = Tapped("D1")',
@@ -224,7 +224,7 @@ LOAD_SIDE = typed(
 )
 # A row from LS1 lands on the line side 1, and the Joins connect 1 to the device's own source.
 SOURCE_END = typed(
-    'LS1 = LimitSwitch("LS1")\nR1 = ControlRelay("R1").pin(Return, N1).unused("contact")\n'
+    'LS1 = LimitSwitch("LS1")\nR1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
     'D1 = Fed("D1")',
     "with power(P):\n    with wire(LS1): feed(D1.a)\nwith power(D1.a): load(R1)",
 )
@@ -341,7 +341,7 @@ def test_rows_on_two_ends_of_a_chain_join_no_circuits(tmp_path: Path) -> None:
 
 # K joins A2 and B2 inside, and an accessory is mounted on each. A .pin() puts A2 on N1.
 MOUNTED_PIN = typed(
-    'LEDA = Led("LEDA").unused("1")\nLEDB = LedB("LEDB").unused("1")\n'
+    'LEDA = Led("LEDA").spare("1")\nLEDB = LedB("LEDB").spare("1")\n'
     'K = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1)',
     NO_RET,
 )
@@ -358,7 +358,7 @@ def test_a_pin_places_the_accessories_that_a_joins_reaches(tmp_path: Path) -> No
 # K's Joins ties A2 to B2, and the accessory on B2 joins its pin 2 to 2i. Mounting ties the two
 # Joins into one group. K's .pin()s put A2 and B2 on N1, and a .pin() puts 2i on N2.
 ACROSS = typed(
-    'LEDA = Led("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
+    'LEDA = Led("LEDA").spare("1")\nLEDB = LedJ("LEDB").spare("1")\n'
     'K = TwoHosts("K").mount(LEDA, LEDB).pin("A2", N1).pin("B2", N1)',
     NO_RET,
     'LEDB.pin("2i", N2)\n',
@@ -376,7 +376,7 @@ def test_a_group_across_devices_is_apart_once(tmp_path: Path) -> None:
     assert point_of(built, "LEDB:2i") == "N2"
 
 
-LEDS = 'LEDA = LedJA("LEDA").unused("1")\nLEDB = LedJ("LEDB").unused("1")\n'
+LEDS = 'LEDA = LedJA("LEDA").spare("1")\nLEDB = LedJ("LEDB").spare("1")\n'
 # Two accessories on K, each with a Joins. .pin()s put their spare pins on two rails.
 TWO_ACCESSORIES = typed(
     LEDS + 'K = TwoHosts("K").mount(LEDA, LEDB)',
@@ -385,7 +385,7 @@ TWO_ACCESSORIES = typed(
 )
 # The same, with LEDB declared and fitted before LEDA.
 TWO_ACCESSORIES_REVERSED = typed(
-    'LEDB = LedJ("LEDB").unused("1")\nLEDA = LedJA("LEDA").unused("1")\n'
+    'LEDB = LedJ("LEDB").spare("1")\nLEDA = LedJA("LEDA").spare("1")\n'
     'K = TwoHosts("K").mount(LEDB, LEDA)',
     NO_RET,
     'LEDB.pin("2i", N2)\nLEDA.pin("2i", N1)\n',
@@ -398,14 +398,14 @@ JUMPER_HOST = typed(
 )
 # T is fitted to M, and M to K. A .pin() puts K:A2 on N1, and another puts T:2x on N2.
 STACKED = typed(
-    'T = Tip("T").unused("1")\nM = Mid("M").mount(T).unused("1")\n'
+    'T = Tip("T").spare("1")\nM = Mid("M").mount(T).spare("1")\n'
     'K = TwoHosts("K").mount(M).pin("A2", N1)',
     NO_RET,
     'T.pin("2x", N2)\n',
 )
 # The same stack, with a middle device that has no Joins.
 STACKED_BARE = typed(
-    'T = Tip("T").unused("1")\nM = Bare("M").mount(T).unused("1")\n'
+    'T = Tip("T").spare("1")\nM = Bare("M").mount(T).spare("1")\n'
     'K = TwoHosts("K").mount(M).pin("A2", N1)',
     NO_RET,
     'T.pin("2x", N2)\n',
@@ -453,10 +453,10 @@ def test_not_started_covers_a_pin_that_a_joins_ties_to_the_load_side(tmp_path: P
     assert messages(built) == [("not-started", "No power() starts from D1.")]
     # The hint names 9 too, so that following it leaves no finding.
     assert built.findings[0].hint.endswith(
-        'declare D1.unused("2", "9") if its load side is left open'
+        'declare D1.spare("2", "9") if its load side is left open'
     )
     _, followed = build_text(
-        tmp_path, TAIL.replace('Tail("D1")', 'Tail("D1").unused("2", "9")'), "panel.py"
+        tmp_path, TAIL.replace('Tail("D1")', 'Tail("D1").spare("2", "9")'), "panel.py"
     )
     assert messages(followed) == []
     _, jumper = build_text(tmp_path, TAIL.replace("Tail(", "TailJumper("), "panel.py")
@@ -541,7 +541,7 @@ def test_two_rets_on_two_joined_screws_that_nothing_feeds(tmp_path: Path) -> Non
 
 # Two relays in two blocks, whose ret= name the two screws of B. Nothing else connects B.
 TWO_RELAYS = typed(
-    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")\n'
+    'R1 = ControlRelay("R1").spare("contact")\nR2 = ControlRelay("R2").spare("contact")\n'
     'B = Pair("B")',
     'with power(P, ret=B["c1"]): load(R1)\nwith power(P, ret=B["c2"]): load(R2)',
 )
@@ -556,8 +556,8 @@ def test_two_rets_on_two_joined_screws_of_two_relays_name_one_point(tmp_path: Pa
 
 # ── an accessory that reaches nothing past its host ─────────────────────
 
-LEDA = 'LEDA = Led("LEDA").unused("1")\n'
-LEDB = 'LEDB = LedB("LEDB").unused("1")\n'
+LEDA = 'LEDA = Led("LEDA").spare("1")\n'
+LEDB = 'LEDB = LedB("LEDB").spare("1")\n'
 ONE_HOST = "with power(P): load(K)"
 # Each LED's pin 1 is unused, so the LED leads nowhere past the host's pin that it is mounted
 # on. No row, .pin() or ret= reaches that pin. Each shape gives the drawing with the LEDs, the
@@ -584,10 +584,10 @@ REACH_NOTHING = {
             ("unconnected-pin", "K:B2 (Return) is unconnected"),
         ],
     ),
-    # K's Joins ties A2 to M, and .unused() names A2 only. The LED sits across A1 and A2.
+    # K's Joins ties A2 to M, and .spare() names A2 only. The LED sits across A1 and A2.
     "an LED across a coil whose Return is joined": (
-        typed('L = Across("L")\nK = JoinHost("K").mount(L).unused("A2")', ONE_HOST),
-        typed('K = JoinHost("K").unused("A2")', ONE_HOST),
+        typed('L = Across("L")\nK = JoinHost("K").mount(L).spare("A2")', ONE_HOST),
+        typed('K = JoinHost("K").spare("A2")', ONE_HOST),
         [("unconnected-pin", "K:M is unconnected")],
     ),
 }
@@ -641,8 +641,8 @@ def test_following_the_hint_past_a_tap_leaves_only_the_hosts_joined_pin(
     # K's Joins ties M to A2, so M still needs a wire. The tap's own Joins changes nothing.
     _, built = build_text(tmp_path, TAPS[name], "panel.py")
     assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
-    assert built.findings[0].hint.endswith('or T.unused("T") if it stays unwired')
-    followed = TAPS[name].replace('Tap("T")', 'Tap("T").unused("T")')
+    assert built.findings[0].hint.endswith('or T.spare("T") if it stays unwired')
+    followed = TAPS[name].replace('Tap("T")', 'Tap("T").spare("T")')
     _, after = build_text(tmp_path, followed, "followed.py")
     assert messages(after) == [("unconnected-pin", "K:M is unconnected")]
 

@@ -254,7 +254,7 @@ class Glyph:
     (decisions #229). Its kind is "core", "derived" or "end", and it may
     have one line. Its last lines can be spare cores, cores that no wire
     of the build ends at. `spares` holds the marking of each, in the order
-    of the lines, and each draws a stub that ends "NC". A spare's cell is a
+    of the lines, and each draws a stub that ends "spare". A spare's cell is a
     "screw" with no open side and no port, on a track that the composer
     adds for it. `parts` holds the core of each line that a row wires,
     then the marking of each spare. A capsule can hold spares only, under
@@ -271,9 +271,12 @@ class Glyph:
     decisions #235). The tag and the class together tell the cable.
     `cable` is None on every other glyph.
 
-    `note` lists the spare leads of the cordsets of a device, such as
-    "WH spare", on the first glyph of the device on the sheet that draws
-    them. It is None on every other glyph (decisions #235).
+    `notes` lists lines of text about spare conductors, one for each line
+    that prints. On the first capsule of a field cable, and on the first
+    glyph of a device with a cordset or a pigtail, they are the notes of
+    `.spare()`, each with its conductors, such as "RD, WH cut" (decisions #236). On
+    the device, the line "WH spare" lists the spare leads with no note
+    (decisions #235). `notes` is empty on every other glyph.
 
     `wire` is the id of the wire of the build that a name draws by itself,
     because the name lists both of its ends. Such a name stands where a
@@ -300,7 +303,7 @@ class Glyph:
     spares: tuple[str, ...] = ()
     plugs: tuple[tuple[PlugPin, int, int], ...] = ()
     cable: str | None = None
-    note: str | None = None
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

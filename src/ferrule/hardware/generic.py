@@ -679,6 +679,7 @@ class Sensor(Device):
     of the cordset with the same pin number (decisions #224).
     """
 
+    pigtail = True
     takes = {"ma": ("draw", "power"), "volts": ("volts", "power")}
     switching: Literal["PNP", "NPN"] = "PNP"
     contacts: Literal["NO", "NC", "NO NC", "NO NO", "NC NC"] = "NO"
@@ -838,6 +839,7 @@ class Sensor2W(Device):
     other colours, such as an AC sensor, maps them in `labels`.
     """
 
+    pigtail = True
     takes = {"volts": ("volts", "contact")}
     contacts: Literal["NO", "NC"] = "NO"
 

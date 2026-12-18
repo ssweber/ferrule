@@ -73,7 +73,7 @@ PE = Rail("PE", earth=True)
 # use, so that it has no `device-unused` error.
 DEVICES = {
     **{f"LS{n}": f'LimitSwitch("LS{n}")' for n in range(1, 13)},
-    **{f"R{n}": f'ControlRelay("R{n}").unused("contact")' for n in range(1, 9)},
+    **{f"R{n}": f'ControlRelay("R{n}").spare("contact")' for n in range(1, 9)},
     **{f"CB{n}": f'Breaker("CB{n}", poles=3)' for n in (1, 2, 3, 5, 6, 7, 8, 9)},
     "CB4": 'Breaker("CB4", poles=2)',
     "FU1": 'Fuse("FU1")',
@@ -110,10 +110,10 @@ PLC1_PINS = "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0 24vdc 0V E
 DO1_PINS = [*"V1 C1 V2 C2".split(), *(str(n) for n in range(1, 17))]
 
 
-def unused(tag: str, pins: Sequence[str], used: str) -> str:
+def spare(tag: str, pins: Sequence[str], used: str) -> str:
     """Return the row that leaves each of *pins* of *tag* unused, except the pins of *used*."""
     rest = [pin for pin in pins if pin not in used.split()]
-    return f"    {tag}.unused({', '.join(repr(pin) for pin in rest)})\n"
+    return f"    {tag}.spare({', '.join(repr(pin) for pin in rest)})\n"
 
 
 def drawing(rows: str) -> str:
@@ -130,12 +130,12 @@ def drawing(rows: str) -> str:
     text += "".join(f"    {tag} = {DEVICES[tag]}\n" for tag in dict.fromkeys(used))
     if "PWS1" in used:
         if "DC0" not in rows:
-            text += 'PWS1.unused("-")\n'
+            text += 'PWS1.spare("-")\n'
         text += 'DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
     text += 'with Sheet("S"):\n' + rows
-    if "PLC1" in used and "PLC1.unused" not in rows:
+    if "PLC1" in used and "PLC1.spare" not in rows:
         # A row of the generator takes an output of the CPU, from the common V1.
-        text += unused("PLC1", PLC1_PINS, "V1 Y1")
+        text += spare("PLC1", PLC1_PINS, "V1 Y1")
     return text
 
 
@@ -340,28 +340,28 @@ SHAPES = {
         "        with wire(LS1): sense(PLC1.x[1])\n"
         "        with wire(PLC1.y[1]): load(R1)\n"
         "        with wire(PLC1.y[2]): load(R2)\n"
-        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 V1 Y1 Y2")
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 V1 Y1 Y2")
     ),
     "outputs of a card on a ZIPLink from one V1": (
         "    with power(P, ret=N1):\n"
         "        with wire(DO1.y[1]): load(R1)\n"
         "        with wire(DO1.y[2]): load(R2)\n"
         '    DO1.pin("C1", N1)\n'
-        + unused("PLC1", PLC1_PINS, "")
-        + unused("DO1", DO1_PINS, "V1 C1 1 2")
+        + spare("PLC1", PLC1_PINS, "")
+        + spare("DO1", DO1_PINS, "V1 C1 1 2")
     ),
     "two outputs of a prox on a cordset into inputs on a ZIPLink": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX4.contact[1]): sense(PLC1.x[1])\n"
         "        with wire(PX4.contact[2]): sense(PLC1.x[2])\n"
-        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
     # A row names the module's terminal that an output's wire lands on. The build reports the
     # terminal as full, and the page still draws each wire whole (decisions #235).
     "an output on a ZIPLink and a row from its module terminal": (
         "    with power(P, ret=N1):\n"
         "        with wire(PLC1.y[1]): load(R1)\n"
-        "        with wire(ZL1.Y1): load(R2)\n" + unused("PLC1", PLC1_PINS, "V1 Y1")
+        "        with wire(ZL1.Y1): load(R2)\n" + spare("PLC1", PLC1_PINS, "V1 Y1")
     ),
     # A row draws the wire at the terminal of a free pin. The pin's line names the wire's point
     # and draws no wire (decisions #235).
@@ -369,7 +369,7 @@ SHAPES = {
         "    with power(P, ret=N1):\n"
         "        with wire(LS1): sense(PLC1.x[1])\n"
         "        with wire(LS2, ZL1.X2): load(R1)\n"
-        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
     # Only the free pin draws the wire from the row, whose line ends at the name of its point
     # (decisions #237).
@@ -377,7 +377,7 @@ SHAPES = {
         "    with power(P, ret=N1):\n"
         "        with wire(LS1): sense(PLC1.x[1])\n"
         "        with wire(LS2) as A: ...\n"
-        '    PLC1.pin("C1", N1).pin("X2", A)\n' + unused("PLC1", PLC1_PINS, "C1 X1 X2")
+        '    PLC1.pin("C1", N1).pin("X2", A)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
     # Only the return of a block uses the name (decisions #237).
     "a row that only names its point, for the return of a block": (
@@ -391,7 +391,7 @@ SHAPES = {
     "a row of twelve limit switches into an input on a ZIPLink": (
         "    with power(P, ret=N1):\n"
         f"        with wire({', '.join(f'LS{n}' for n in range(1, 13))}): sense(PLC1.x[1])\n"
-        '    PLC1.pin("C1", N1)\n' + unused("PLC1", PLC1_PINS, "C1 X1")
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1")
     ),
     "prox under no ret": (
         "    with power(P):\n        with wire(PX1): load(R1)\n    PX1.pin(Return, N2)\n"
@@ -806,7 +806,7 @@ _FIRST = (
     '    with power(P, ret=N1):\n        with wire(LS1): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'
 )
 _NEXT = 'with Sheet("T"):\n    with power(P, ret=N1):\n'
-_TWO_INPUTS = unused("PLC1", PLC1_PINS, "C1 X1 X2")
+_TWO_INPUTS = spare("PLC1", PLC1_PINS, "C1 X1 X2")
 SHEETS = {
     "a field cable to a ZIPLink's terminal, a sheet after the free pins": (
         _FIRST
@@ -864,7 +864,7 @@ SHEETS = {
         + _NEXT.replace('"T"', '"U"')
         + "        with wire(PLC1.y[1]): load(R1)\n"
         + "        with wire(PLC1.y[2]): load(R2)\n"
-        + unused("PLC1", PLC1_PINS, "C1 X1 X2 V1 Y1 Y2")
+        + spare("PLC1", PLC1_PINS, "C1 X1 X2 V1 Y1 Y2")
     ),
 }
 
@@ -889,7 +889,7 @@ def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
 BESIDE_THE_RAIL = {
     "the name at an arrow": (
         "",
-        "    R3 = ControlRelay('R3').unused('contact')\n",
+        "    R3 = ControlRelay('R3').spare('contact')\n",
         "    with power(P, ret=N1):\n"
         "        load(R1)\n"
         "        with wire(LS1) as {word}: ...\n"
@@ -938,7 +938,7 @@ def test_a_text_right_of_an_end_column_stays_clear_of_the_right_rail(
     rails, devices, rows = BESIDE_THE_RAIL[kind]
     word = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[:length]
     text = RAILS + rails + 'with Location("Main"):\n    LS1 = LimitSwitch("LS1")\n'
-    text += "".join(f"    R{n} = ControlRelay('R{n}').unused('contact')\n" for n in (1, 2))
+    text += "".join(f"    R{n} = ControlRelay('R{n}').spare('contact')\n" for n in (1, 2))
     text += devices + 'with Sheet("S"):\n' + rows
     text = text.replace("{word}", word)
     assert not [f for f in ferrule.build(_record(text)).findings if f.level == "error"]
@@ -950,7 +950,7 @@ def test_the_right_rail_past_a_row_too_long_for_the_sheet_stands_clear_of_the_pi
     # row after it makes the rail run down past the name of the coil's pin, "A2".
     text = RAILS + 'with Location("Main"):\n'
     text += '    S = [LimitSwitch(f"LS{n}") for n in range(1, 21)]\n'
-    text += "".join(f"    R{n} = ControlRelay('R{n}').unused('contact')\n" for n in (1, 2))
+    text += "".join(f"    R{n} = ControlRelay('R{n}').spare('contact')\n" for n in (1, 2))
     text += 'with Sheet("S"):\n    with power(P, ret=N1):\n'
     text += "        with wire(*S):\n            load(R1)\n        load(R2)\n"
     assert not [f for f in ferrule.build(_record(text)).findings if f.level == "error"]
@@ -1159,8 +1159,8 @@ def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: i
 NAMED_LIKE_A_PIN = RAILS + (
     'with Location("Main"):\n'
     '    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE)\n'
-    '    R1 = ControlRelay("R1").unused("contact")\n'
-    '    R2 = ControlRelay("R2").unused("contact")\n'
+    '    R1 = ControlRelay("R1").spare("contact")\n'
+    '    R2 = ControlRelay("R2").spare("contact")\n'
     'DC, DC0 = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
     'with Sheet("S"):\n'
     "    with power(L1, L2, L3): load(PWS1)\n"

@@ -166,7 +166,9 @@ class DeviceRec:
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
     type is a contactor. `premade` is True when the type is a pre-made
-    cable, such as a cordset (decisions #227). `moves` is the type's `moves`, with only the
+    cable, such as a cordset (decisions #227). `pigtail` is True when the
+    pins are the leads of a cable that comes out of the device, such as a
+    sensor with no connector (decisions #236). `moves` is the type's `moves`, with only the
     moved parts that the device has. Once a block fits, its parts that join
     a family that `moves` lists are moved parts of the device too, under
     their names on the device. `shipped` is True when the type
@@ -283,6 +285,7 @@ class DeviceRec:
     family_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     premade: bool = False
+    pigtail: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     shipped: bool = False
     maker: str | None = None
@@ -345,7 +348,7 @@ class DeviceRec:
         return any(part.role == "Port" and name in part.pin_names for part in self.parts.values())
 
     def written(self, name: str) -> str:
-        """Return the name that `.pin()` and `.unused()` take for pin *name*, on the tag of this device.
+        """Return the name that `.pin()` and `.spare()` take for pin *name*, on the tag of this device.
 
         A block with no tag of its own is named on its host. There a pin
         has the name that the host prints for it, such as 23 for pin 3 of
@@ -700,12 +703,13 @@ class PinDecl:
 
 
 @dataclass(eq=False)
-class UnusedDecl:
-    """One `.unused(...)` call. `what` is empty when the call named nothing (the whole device).
+class SpareDecl:
+    """One `.spare(...)` call. `what` is empty when the call named nothing (the whole device).
 
     `places` maps each pin that a key named to where the call writes that
     key, and to the pin's label as the key writes it, or "" when the key
-    names the pin another way, such as by its function.
+    names the pin another way, such as by its function. `note` is the text
+    of `note=`, or None.
     """
 
     device: DeviceRec
@@ -713,11 +717,12 @@ class UnusedDecl:
     pins: tuple[str, ...]
     where: Where
     places: dict[str, tuple[Where, str]] = field(default_factory=dict)
+    note: str | None = None
 
 
 @dataclass(frozen=True)
 class Use:
-    """The first use of a device: where, and how (a row's verb, `pin` or `unused`)."""
+    """The first use of a device: where, and how (a row's verb, `pin` or `spare`)."""
 
     at: Where
     how: str
@@ -785,7 +790,7 @@ class RecordedProject:
         self.cables: list[Cable] = []
         self.sheets: list[SheetBlock] = []
         self.pin_decls: list[PinDecl] = []
-        self.unused_decls: list[UnusedDecl] = []
+        self.spare_decls: list[SpareDecl] = []
         self.points: list[Point] = []
         self.findings: list[Finding] = []
         self.covered: list[tuple[DeviceRec, str]] = []
@@ -806,6 +811,8 @@ class RecordedProject:
         # Each pin name with a colon, the place that declares it, and the device when that
         # place is the device's declaration (`report_colon_pins`).
         self._colon_pins: list[tuple[Where, str, DeviceRec | None]] = []
+        # Each class and the name of a part that its `part-name` finding covers.
+        self._part_names: set[tuple[type, str]] = set()
         # Each device of a class with `labels`: the class that writes `labels`, the device,
         # its pins by their names in the type, and the keys that name none of them
         # (`device.report_labels`).
@@ -850,7 +857,7 @@ class RecordedProject:
         self.left_out.points += points
 
     def use(self, rec: DeviceRec, at: Where, how: str) -> None:
-        """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.unused()`.
+        """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.spare()`.
 
         The first use settles the device's assembly, so a later `.mount()`
         that puts a plug into a socket of the device is `mount-late`
@@ -946,6 +953,25 @@ class RecordedProject:
             "text-value",
             site(at, f"{shown(value)} is not text", token),
             hint=f"write the text in quotes, such as {example}",
+        )
+        return None
+
+    def note(self, value: object, at: Where) -> str | None:
+        """Return the `note=` of a `.spare()` call at *at* on one line, or None when it states none.
+
+        A note that is not text, or that is empty, is a `text-value`
+        finding, and the call then has no note (decisions #236).
+        """
+        text = self.text(value, at, example='note="cut"', token="note=")
+        if text is None:
+            return None
+        line = " ".join(text.split())
+        if line:
+            return line
+        self.report(
+            "text-value",
+            site(at, "the note is empty", "note="),
+            hint='write what to do with the conductor, such as note="cut", or remove note=',
         )
         return None
 

@@ -1,8 +1,9 @@
-"""Read the style preset of a project from ferrule.toml or pyproject.toml (decisions #173, #234).
+"""Read the style of a project from ferrule.toml or pyproject.toml (decisions #173, #234, #236).
 
 ```toml
 # ferrule.toml, beside the drawing file
 style = "us"
+draw_spares = false
 
 # or pyproject.toml
 [tool.ferrule]
@@ -21,14 +22,18 @@ In one folder, ferrule.toml counts before pyproject.toml. The search
 stops at the first folder that holds `.git` or `.hg`, after it looks
 there. Without one, it stops at the home folder. So a file above the
 project's repository is never read. The file's
-`style` names a preset of `ferrule.style.PRESETS`. Each mistake is a
-finding, and the pages still draw, in `us` when the file names no preset
-that ferrule has:
+`style` names a preset of `ferrule.style.PRESETS`. `draw_spares` says
+whether the pages draw the spare conductors that have no note, and it is
+true when the file does not set it (`Style.draw_spares`, decisions #236).
+Each mistake is a finding, and the pages still draw, in `us` when the file
+names no preset that ferrule has:
 
 - `style-default`, an info: no file names a preset, so the pages draw in
   `us`.
 - `style-unknown`, an error: `style` is not the name of a preset.
-- `config-key`, a warning: the file sets a key other than `style`.
+- `config-value`, an error: `draw_spares` is not true or false. The pages
+  then draw the spares.
+- `config-key`, a warning: the file sets a key other than these two.
 - `config-unreadable`, an error: ferrule can't read the file, the file
   is not valid TOML, or `tool.ferrule` is not a table.
 """
@@ -37,7 +42,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -48,15 +53,16 @@ from ferrule.style import PRESETS, STYLE, Style
 # The preset that a project draws in when no file names one (decisions #180).
 DEFAULT = "us"
 # The keys that ferrule reads from its table.
-KEYS = ("style",)
+KEYS = ("style", "draw_spares")
 
 
 @dataclass(frozen=True)
 class Preset:
     """The style that a project draws in, and what reading it found.
 
-    `name` is the name of the preset in `PRESETS`. `file` is the file that
-    names it, or None when no file names one. `findings` lists the
+    `name` is the name of the preset in `PRESETS`. `style` is that preset
+    with the file's `draw_spares`. `file` is the file that
+    names the preset, or None when no file names one. `findings` lists the
     mistakes, and the note that the pages draw in `us`.
     """
 
@@ -140,17 +146,31 @@ def _read(file: Path, drawing: Path, table: str | None) -> Preset | None:
                     "config-key",
                     site(where, f"ferrule reads no key {key!r}", key),
                     hint=(
-                        "remove the key. The file sets only `style`, and the title-block data"
-                        " goes in `Project(...)` in the drawing file"
+                        "remove the key. The file sets only `style` and `draw_spares`, and the"
+                        " title-block data goes in `Project(...)` in the drawing file"
                     ),
                     level="warning",
                 )
             )
+    draw_spares = data.get("draw_spares", STYLE.draw_spares)
+    if not isinstance(draw_spares, bool):
+        where = Where(str(file), _line_of(text, table, "draw_spares") or 0)
+        found.append(
+            finding(
+                "config-value",
+                site(where, f"{draw_spares!r} is not true or false", "draw_spares"),
+                hint="write `draw_spares = true` or `draw_spares = false`, with no quotes. The"
+                " pages draw the spare conductors until you do",
+            )
+        )
+        draw_spares = STYLE.draw_spares
     if "style" not in data:
-        return _default(drawing, file, found, text)
+        default = _default(drawing, file, found, text)
+        return replace(default, style=replace(default.style, draw_spares=draw_spares))
     name = data["style"]
     if isinstance(name, str) and name in PRESETS:
-        return Preset(name, PRESETS[name], file, tuple(place(found, reader({str(file): text}))))
+        style = replace(PRESETS[name], draw_spares=draw_spares)
+        return Preset(name, style, file, tuple(place(found, reader({str(file): text}))))
     where = Where(str(file), _line_of(text, table, "style") or 0)
     shown = ", ".join(f'"{n}"' for n in PRESETS)
     found.append(
@@ -160,7 +180,8 @@ def _read(file: Path, drawing: Path, table: str | None) -> Preset | None:
             hint=f"write one of {shown}. The pages draw in the {DEFAULT} preset until you do",
         )
     )
-    return Preset(DEFAULT, STYLE, file, tuple(place(found, reader({str(file): text}))))
+    style = replace(STYLE, draw_spares=draw_spares)
+    return Preset(DEFAULT, style, file, tuple(place(found, reader({str(file): text}))))
 
 
 def _default(

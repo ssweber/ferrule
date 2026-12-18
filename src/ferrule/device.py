@@ -47,8 +47,8 @@ from typing import (
     overload,
 )
 
-from ferrule.carets import keys_of, line_of
-from ferrule.context import current, user_frame, where
+from ferrule.carets import assigned_value, keys_of, line_of
+from ferrule.context import current, recording, user_frame, where
 from ferrule.findings import (
     STAND_IN,
     Finding,
@@ -92,7 +92,7 @@ from ferrule.project import (
     PinDecl,
     RecordedProject,
     Side,
-    UnusedDecl,
+    SpareDecl,
     Verb,
     misused_point,
     part_name,
@@ -643,6 +643,9 @@ class Device:
     A type sets `premade = True` when it is a pre-made cable, whose
     connector fixes which core carries which pin. Its pieces may be in two
     Locations (decisions #227).
+    A type sets `pigtail = True` when its pins are the leads of a cable
+    that comes out of it, such as a sensor's. A spare lead can then take
+    a `note=` (decisions #236). A device with a connector has no pigtail.
     A type sets `moves` to say which part moves which others, such as
     `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
     part that moves, such as a coil, and its value lists the parts that it
@@ -738,6 +741,7 @@ class Device:
     positioned: ClassVar[bool] = False
     contactor: ClassVar[bool] = False
     premade: ClassVar[bool] = False
+    pigtail: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
     _stated: ClassVar[Mapping[str, _Stated]] = {}
@@ -781,7 +785,7 @@ class Device:
                 "@dataclass, or the __slots__ from its body."
             )
         defs = dict(cls._class_defs)
-        for name, value in vars(cls).items():
+        for name, value in list(vars(cls).items()):
             if isinstance(value, Part | Pin | Each | Attach | Jumper | Joins | Group | Bus):
                 _check_part_name(cls, name)
             if isinstance(value, Part | Pin | Attach | Jumper | Joins | Group | Bus):
@@ -961,6 +965,7 @@ class Device:
             family_symbols=dict(_family_symbols(cls)),
             contactor=cls.contactor,
             premade=cls.premade,
+            pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
             moves={
                 mover: tuple(part for part in moved if part in parts)
                 for mover, moved in cls.moves.items()
@@ -1287,7 +1292,7 @@ class Device:
         faces pair, and the build reports a device that fits no face or
         fits more than one. Add to a device before you use it: a call that
         puts a plug into a socket of a device that a row, `.pin()` or
-        `.unused()` has used is `mount-late` (decisions #219). A call that a
+        `.spare()` has used is `mount-late` (decisions #219). A call that a
         part class makes on the device in its own `__post_init__` mounts
         what ships with the part, and the BOM lists those devices as
         included with it (decisions #220).
@@ -1295,22 +1300,26 @@ class Device:
         mount_on(self, devices, faces)
         return self
 
-    def unused(self, *what: Any) -> Self:
+    def spare(self, *what: Any, note: object = None) -> Self:
         """Declare pins left unconnected on purpose: labels, part names, ranges, or nothing for all.
 
-        An earth pin can't be left unused. With no arguments, earth pins stay
-        to be connected.
+        An earth pin can't be a spare. With no arguments, earth pins stay
+        to be connected. *note* says what to do with a flying lead of a
+        cordset or of a pigtail, such as `note="cut"`. The pages print it,
+        and nothing reads a meaning into it. A note on a pin that is no
+        lead is a `spare-note` finding (decisions #236).
         """
         if spoiled(self):
             return self
         project = current()
         at = where()
+        text = project.note(note, at)
         places: dict[str, tuple[Where, str]] = {}
         if not what:
             pins = [name for name, pin in self._pins.items() if pin.function != "Earth"]
         else:
             pins = []
-            for key, key_at in zip(what, _arg_places(project, "unused", len(what)), strict=True):
+            for key, key_at in zip(what, _arg_places(project, "spare", len(what)), strict=True):
                 key_at = key_at or at
                 if spoiled(key):
                     leave_out(project, [self])
@@ -1327,7 +1336,7 @@ class Device:
                 for name, _ in resolved:
                     if self._pins[name].function == "Earth":
                         project.report(
-                            "unused-earth",
+                            "spare-earth",
                             site(key_at, f"{name} is an earth pin", _written(key)),
                             hint=f"connect it instead: {py_name(self._rec.tag)}.pin(Earth, PE)",
                         )
@@ -1338,9 +1347,9 @@ class Device:
                         places.setdefault(name, (key_at, token))
         # The device itself is declared even when every pin named is a block's.
         for on, found in {self._rec: (), **self._by_owner(pins)}.items():
-            project.use(on, at, "unused")
-            project.unused_decls.append(
-                UnusedDecl(
+            project.use(on, at, "spare")
+            project.spare_decls.append(
+                SpareDecl(
                     device=on,
                     what=tuple(_key_text(k) for k in what),
                     pins=found,
@@ -1350,6 +1359,7 @@ class Device:
                         for n, place in places.items()
                         if self._owner(n)[0] is on
                     },
+                    note=text,
                 )
             )
         return self
@@ -1546,7 +1556,7 @@ class Device:
 def _part_list(device: Device, as_key: bool) -> str:
     """Return the parts of *device* as a hint lists them, separated by commas.
 
-    With *as_key*, write each family as `.pin()` and `.unused()` read it:
+    With *as_key*, write each family as `.pin()` and `.spare()` read it:
     `coil[1..4]` when its indexes count up by one. Otherwise write each
     family as a row writes it after the device's name, such as `coil[1],
     coil[2]` or `coil[1] to coil[4]` (`_run_or_list()`).
@@ -1863,12 +1873,35 @@ def _describe(item: Any) -> str:
 
 
 def _check_part_name(cls: type, name: str) -> None:
+    """Report a part, a pin or a face of *cls* with the name of a method or a field of Device.
+
+    It is a `part-name` finding while a project records, and a TypeError
+    otherwise. After the finding, the device keeps the part, and the name
+    after a dot still means the method or the field (decisions #236).
+    """
     base = name.split("[")[0]
-    if base in _reserved():
-        raise TypeError(
-            f"{cls.__name__}.{base}: a part can't be called {base!r}, because Device "
-            "already uses that name. Rename the part."
-        )
+    if base not in _reserved():
+        return
+    label = f"a part can't be called {base!r}, because Device already uses that name"
+    project = recording()
+    if project is None:
+        raise TypeError(f"{cls.__name__}.{base}: {label}. Rename the part.")
+    if name in vars(cls):
+        found = assigned_value(cls, name)
+        line = _class_statement() if found is None else found[1](found[0])
+        at = Where(line.file, line.line)
+        delattr(cls, name)
+    elif any((owner, base) in project._part_names for owner in cls.__mro__):
+        # The class body that declares the part has the finding.
+        return
+    else:
+        at = where()
+    project._part_names.add((cls, base))
+    project.report(
+        "part-name",
+        site(at, label, base),
+        hint=f"rename the part, such as {base}_pin",
+    )
 
 
 def _reserved() -> set[str]:
@@ -3987,7 +4020,7 @@ def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where)
     use settles what it holds, so add to a device before you use it
     (decisions #219). A device that plugs in may be used first. The finding
     points at the call and at that use. When the use is a `.pin()` or an
-    `.unused()` on the line of the call, the call follows it in a chain.
+    `.spare()` on the line of the call, the call follows it in a chain.
     """
     for rec in recs:
         use = project._used.get(id(rec))
@@ -3995,7 +4028,7 @@ def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where)
             continue
         kind = type(project._mounted[id(rec)]).__name__
         place = f"line {use.at.line}" if use.at.file == at.file else str(use.at)
-        if use.how in ("pin", "unused") and (use.at.file, use.at.line) == (at.file, at.line):
+        if use.how in ("pin", "spare") and (use.at.file, use.at.line) == (at.file, at.line):
             hint = (
                 f"add to {rec.tag} before you use it, with .mount() first in the chain: "
                 f"{kind}(...).mount(...).{use.how}(...)"

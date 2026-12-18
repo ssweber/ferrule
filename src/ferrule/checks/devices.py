@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import Through, pins_named, split_face
 from ferrule.project import DeviceRec
@@ -31,19 +33,44 @@ def unguarded(model: Model) -> list[Finding]:
     a jumper is. A guard on an empty face, or that names nothing else on
     the other device, guards nothing.
     """
+    found: list[Finding] = []
+    for rec, name, part, target in _guards(model):
+        if target is not None:
+            found.append(_unguarded(model, rec, name, part, *target))
+            continue
+        assert part.guards is not None
+        face, key = split_face(part.guards, rec.attach)
+        other = None if face is None else rec.partner(face)
+        if face is not None and other is not None and key in other.unprinted:
+            found.append(_misfit(rec, name, face, other, key))
+    return found
+
+
+def open_guards(model: Model) -> set[tuple[int, str]]:
+    """Return each part flagged `guards=` that `unguarded` reports as not in series.
+
+    Each entry is the id of the device's record and the name of the part.
+    """
+    return {(id(rec), name) for rec, name, _, target in _guards(model) if target is not None}
+
+
+def _guards(
+    model: Model,
+) -> Iterator[tuple[DeviceRec, str, Through, tuple[DeviceRec, str] | None]]:
+    """Yield each guard that is not in series with what it guards, with the host and the name of that.
+
+    The host and the name are None for a guard whose `guards=` names
+    nothing on the other device.
+    """
     col = model.collected
     circuit = Circuit.of(model)
-    found: list[Finding] = []
     for index, rec in enumerate(model.project.devices):
         for name, part in rec.parts.items():
             if part.guards is None or not isinstance(part, Through):
                 continue
             target = _guarded(rec, part.guards)
             if target is None:
-                face, key = split_face(part.guards, rec.attach)
-                other = None if face is None else rec.partner(face)
-                if face is not None and other is not None and key in other.unprinted:
-                    found.append(_misfit(rec, name, face, other, key))
+                yield rec, name, part, None
                 continue
             host, key, pins = target
             points = [model.point_of.get(col.pin(host, pin)) for pin in pins]
@@ -52,10 +79,8 @@ def unguarded(model: Model) -> list[Finding]:
             ends = {p for p in points if p is not None}
             if not circuit.powered(ends):
                 continue
-            if not circuit.powered(ends, {(index, name, bool(part.nc))}):
-                continue
-            found.append(_unguarded(model, rec, name, part, host, key))
-    return found
+            if circuit.powered(ends, {(index, name, bool(part.nc))}):
+                yield rec, name, part, (host, key)
 
 
 def _misfit(rec: DeviceRec, name: str, face: str, other: DeviceRec, key: str) -> Finding:

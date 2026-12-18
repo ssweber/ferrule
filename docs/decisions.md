@@ -16,7 +16,7 @@ A tag ends the first line of each entry in T1 to T16:
 - The order of rows, sheets and declarations never changes which pins share a point, or which findings the build reports (#201, #202). AGENTS.md, "Two passes", lists the things that the order can change, and how the build sorts devices, strips, cables and rails. [engine]
 - A mistake is a finding with its `file:line` and a hint (#50). Only a Python error stops the run (#163). [engine]
 - When the recorder can't tell what a statement means, it reports the statement and leaves it out (#230). [engine]
-  - An unknown part, pin, screw label, terminal or core gives the drawing a stand-in. A row, `power()`, `ret=`, `.pin()`, `.unused()`, `.mount()`, `show=` or `ends=` that holds it records nothing. So does a declaration that takes it as a value, such as `leads=R1.nope`.
+  - An unknown part, pin, screw label, terminal or core gives the drawing a stand-in. A row, `power()`, `ret=`, `.pin()`, `.spare()`, `.mount()`, `show=` or `ends=` that holds it records nothing. So does a declaration that takes it as a value, such as `leads=R1.nope`.
   - A device or strip outside a Location block, or with an option value that its type does not allow, is left out with every statement that names it. So is a transformer whose voltage fits no tap.
   - A `wire` outside a `power` records nothing, and neither does its body.
   - A bank name that Python cannot use is an error. The recorder records the bank under that name, so a row can name its terminals by number.
@@ -30,7 +30,7 @@ A tag ends the first line of each entry in T1 to T16:
 - The language has fourteen words (#216). A new word needs Sam's agreement, a rule in design §3 and a history entry (#13). [dsl]
   - blocks: `Sheet`, `power`, `wire`, `as`;
   - ends: `load`, `sense`, `feed`;
-  - pin verbs: `.pin()`, `.unused()`;
+  - pin verbs: `.pin()`, `.spare()`;
   - the device verb: `.mount()`;
   - from pyrung: `~`, `Or`, `And`, `comment`.
 - `power()` starts a circuit, and never starts mid-row (#4, #100). A row is `with wire(...)`, and it lists the parts that current passes through, in order (#2, #3). It ends with `load()` on a consumer, `sense()` on an input, or `feed()` on a line side (#10, #39, #85). [dsl]
@@ -45,8 +45,11 @@ A tag ends the first line of each entry in T1 to T16:
 - A device's plain name is its NO side, and `~` is its NC contact (#36, #161). [dsl]
 - Part names come from the labels printed on the device (#170). [dsl]
 - An odd return is logic in the pin: `.pin("X2", And(~K1, DC_0V))` (#166, #175). [dsl]
-- `.pin()` connects pins that no row reaches. `.unused()` marks pins that are open on purpose (#38, #49). [dsl]
-- `.pin()` and `.unused()` read a range of labels, such as `"1..4"`, and a range of indexed parts, such as `"ch[1..4]"`. A range counts up, includes both ends, and names only what the device has (#222). [dsl]
+- `.pin()` connects pins that no row reaches. `.spare()` marks pins that are open on purpose (#38, #49, #236). [dsl]
+  - It marks terminals on a strip (#110) and cores on a cable (#236).
+  - `note=` says what to do with a spare conductor, such as `W4.spare("RD", "WH", note="cut")`. It is free text that ferrule prints and never interprets. Only a core of a cable, and a lead of a cordset or a pigtail, take one. The page prints the conductors first: "RD, WH cut" (#236).
+  - A part, pin or face called `spare` is the error `part-name` (#236).
+- `.pin()` and `.spare()` read a range of labels, such as `"1..4"`, and a range of indexed parts, such as `"ch[1..4]"`. A range counts up, includes both ends, and names only what the device has (#222). [dsl]
 - A row names a screw, never a pyrung tag (#43). [dsl]
 
 ## T3 Sheets, Project and locations
@@ -57,6 +60,7 @@ A tag ends the first line of each entry in T1 to T16:
 - The numbering format is set in `Project(...)` (#67, #73). [dsl]
 - The title-block data is set in `Project(...)` as text: `customer`, `job`, `drawing`, `drawn_by`, `date` and `checked_by` (#73, #234). The title band prints a cell for each keyword that the project states, between the sheet's title and the sheet number. A text wider than its cell is a `title-crowded` warning. [dsl]
 - The style preset is set by `style = "us"` in a ferrule.toml, or under `[tool.ferrule]` in a pyproject.toml. ferrule reads the nearest ferrule.toml, or pyproject.toml with a `[tool.ferrule]` table, in the drawing file's folder or a folder above it. The search stops at the root of the repository, the first folder with `.git` or `.hg`, or else at the home folder. With no preset, the pages draw in `us`, and the info `style-default` says so (#173, #234). [engine]
+- `draw_spares = false` beside `style` leaves out the spare conductors that have no note. It defaults to true. It hides no note, no ZIPLink pin, and nothing about contacts, pins or PLC points (#236). [engine]
 - The lock holds no setting (#73). [engine]
 - Every device and strip is declared inside a Location block, and a cable outside one (#40). [dsl]
 - A rail declared inside a Location block has that location. A rail outside every block has none, and that is not a finding (#205). [dsl]
@@ -65,7 +69,7 @@ A tag ends the first line of each entry in T1 to T16:
 
 - Each part of a device has one of eight roles (#19, #20, #65, #93, #125). [engine]
 - A device's bare name means the part that its type marks as the default (#70, #81). [dsl]
-- A contact set that no row uses needs `.unused()` (#52). [engine]
+- A contact set that no row uses needs nothing written, on a device that has something hooked up. It makes no pin of another part a spare. A device with nothing hooked up is reported, mounted or not. Once one pin of a contact set is wired, its other pins need a connection or a `.spare()`. A coil, a supply pin and a PLC point always need one of the two (#52, #236). [engine]
 - A device type states its own rules (#55, #77). A switching type lists in `moves` which part moves which (#165). [engine]
 - A part you can buy is a subclass of its device type. The class states `part`, `maker` and `catalog`, and the drawing declares that class (#209). [dsl]
 
@@ -176,7 +180,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A block whose type sets `positioned = True` prints its pins on the host with its place in the family in front, so the second contact block of a stack prints 21-22. The host's family can name the symbol that a block's part draws, with `Each(symbol=)`, so a block on an `EStop` draws the mushroom (#226). [engine]
 - A family that the type declares with `Each` stays indexed with one member. So a bare `ES1.contact` is `bare-family`, "ES1.contact names 1 part", and its hint says to write `ES1.contact[1]` (#228). [dsl]
 - What moves the matching family on the host moves the block's part, and the part draws as the host's part (#160). The block's own `moves` hold on the host too, so `coil[2]` moves `ch[2]` on R5-8 (#220). [engine]
-- Add to a device before you use it. A `.mount()` that puts a plug into a socket of a device that a row, a `.pin()` or an `.unused()` has used is `mount-late`. The device that plugs in may be used first (#219). [dsl]
+- Add to a device before you use it. A `.mount()` that puts a plug into a socket of a device that a row, a `.pin()` or a `.spare()` has used is `mount-late`. The device that plugs in may be used first (#219). [dsl]
 - Devices mounted on each other in a cycle are `mount-cycle` (#216, #218). [engine]
 - A part class may mount its own accessories with `self.mount(...)` in `__post_init__` (#216). They ship with the part, and the BOM lists them after it with no quantity, such as "4 included with R5-8" (#220). [dsl]
 - A finding about a device that a part class ships points at the line that declares the part (#220). [engine]
@@ -310,7 +314,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A terminal accepts the number of wires in its item's `wires=`, else the `wires` that its part states, else two. More is the warning `terminal-full`, whose hint says that one wire per clamp is shop practice (#95, #105, #168, #232). [engine]
 - Different circuits on one terminal are `rows-joined` (#88). [engine]
 - The build picks terminals left to right, in source order (#94). Sam has not ruled on this order, and design §12 keeps it open. [engine]
-- `TB.unused()` marks a terminal that has one side empty on purpose (#110). [dsl]
+- `TB.spare()` marks a terminal that has one side empty on purpose (#110). [dsl]
 - A strip item takes no `part=` keyword (#209). [dsl]
 - A strip item can be a part class: a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). A bank of them is `Bank("P", KN_T12(10))`, which Sam chose on 2026-12-18. The item inside gives the count and the part, and `wires=` goes on the Bank. `Bank("P", Terminals(4))`, with no part, is `strip-item`. [dsl]
 
@@ -341,11 +345,11 @@ A tag ends the first line of each entry in T1 to T16:
   - The build never picks a module terminal for a bare `ZL1`, because each one carries a pin of the card. `strip-too-small` then names the tied terminal on the row's own point, such as `ZL1.X2`, or suggests a terminal strip of its own when none is on it (#227).
   - The cable takes the module's tag. The BOM lists the module and the cable each on a line (Sam, #227).
   - The same module and cable serve the C0-16ND3 and the C0-16TD2 (#233). AutomationDirect's CLICK ZIPLink selector pairs them.
-  - A pin of the card that nothing wires is `unconnected-pin`, as it is with no ZIPLink. `ZL1.unused(14)` marks the card's pin under terminal 14 as a spare too (#227).
+  - A pin of the card that nothing wires is `unconnected-pin`, as it is with no ZIPLink. `ZL1.spare(14)` marks the card's pin under terminal 14 as a spare too (#227).
   - A pre-made cable that a `.mount()` call joins at one end only, such as a ZIPLink cable on its module with no card, is the error `cable-open` at the mount: "ZL1's ZL_C0_CBL20 has nothing mounted on its card end". The pins of its open end are not `unconnected-pin` too, because a row can't name them. An extension whose far end waits for a cordset is `cordset-missing` alone. (#227) [engine]
 - A strip part class states `part`, `maker`, `catalog` and its terminals in `items`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]
   - A declaration's own list only says how you group the part's terminals. A list that puts a terminal of the face in a bank is `strip-item` (#227).
-  - On a strip part, a number in brackets or in `.unused()` names a place, whatever the terminal's marking, and a bank's terminals too. A hint that writes a terminal by its number writes its place. A number that is no place is `unknown-part`, "TB has no place 10" (#227, #233).
+  - On a strip part, a number in brackets or in `.spare()` names a place, whatever the terminal's marking, and a bank's terminals too. A hint that writes a terminal by its number writes its place. A number that is no place is `unknown-part`, "TB has no place 10" (#227, #233).
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
   - The build's bars stop at the last used terminal. In the panel, and in the BOM's line for the bank, the bars cover the whole bank.
@@ -366,16 +370,17 @@ A tag ends the first line of each entry in T1 to T16:
 - A page draws the cores of a cable on rows that follow each other in one capsule, in one lane (Sam, #229). [engine]
   - Each core has a slash and its marking. The tag stands over the capsule, and the description between the tag and the capsule.
   - A cable on rows that do not follow each other has a capsule for each run, and each prints the tag. A capsule never crosses a row whose line is not a core of its cable.
-  - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
-  - A spare core is a stub in the capsule that ends in "NC", on a track under the capsule that holds only spares. The spares of two cables share those tracks, each under its own capsule (#235). The first sheet whose rows draw a core of the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
+  - A core is a lone core, a slash and one text such as W5-BK, when it is the only core of its cable that the sheet draws and the sheet draws none of the cable's spares and prints none of its notes. A run on the second line of a row is lone cores too, since a tag over it would stand on the line above.
+  - A spare core is a stub in the capsule that ends in "spare", on a track under the capsule that holds only spares. The spares of two cables share those tracks, each under its own capsule (#235). The first sheet whose rows draw a core of the cable draws its spares. Spares that do not fit under the capsule on the page go on to the next page, with the warning `cable-spares-split`.
+  - A spare core with a note draws no stub. Each note is a line over the cable's first capsule, with its cores: "RD, WH cut". It prints with the spares off too (#236).
   - A shielded cable's capsule is dashed. The page draws only the drain rows that the build states, and adds no earth of its own (Sam: "Yeah I think it should only draw what the build states.").
   - A core that ends a row, such as a drain, is drawn in a capsule too. It shares a capsule only with other cores that end their rows.
   - The cut splits a capsule where a page ends, and each piece prints the tag.
 - A pin has a chevron for each molded plug that its lead meets, such as one for a sensor on a cordset, and two for a sensor on an extension in a bulkhead's receptacle. Only a face of the kind `connector` counts. So a PLC card or a ZIPLink module, whose card end is a terminal block, has none (Sam, #229, #235). [engine]
-- A cordset, an extension and a receptacle draw no oval and no core. Each lead prints its connector pin and its colour at the device's pin, such as "4 BK", the Return lead too. A spare lead, one that no pin of the sensor is on, prints in a note under the sensor, such as "WH spare". The page prints no tag of a cordset. A pigtail is not drawn yet (Sam, #235). [engine]
+- A cordset, an extension and a receptacle draw no oval and no core. Each lead prints its connector pin and its colour at the device's pin, such as "4 BK", the Return lead too. A spare lead, one that no pin of the sensor is on, prints in a line under the sensor, such as "WH spare", or with its note, such as "WH cut" (#236). The page prints no tag of a cordset. A pigtail is not drawn yet (Sam, #235). [engine]
 - A page draws a ZIPLink cable as it draws a field cable, though no row names it. The page draws it from what the build knows (Sam, #235). [engine]
   - A core of the cable stands between the card's pin and the module's terminal, which the page draws where the wire lands. The terminal stands outermost, even where a row names it, unless the line comes from it already.
-  - Each pin of a drawn cable is on a page. A pin that no row draws stands on a row of its own under the capsule, on the first sheet, by number, whose rows draw a pin of the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "NC". The card's pins join the card's box above them.
+  - Each pin of a drawn cable is on a page. A pin that no row draws stands on a row of its own under the capsule, on the first sheet, by number, whose rows draw a pin of the cable. Its line joins the module terminal, the core and the card's pin, and no stub ends "spare". The card's pins join the card's box above them.
   - Pins that no row draws stand closer together than rows do, each on a line of its own (Sam, #237). The pitch is the least one on the grid that keeps their texts clear of each other: 0.2 inch in the us preset and 0.3 inch in the iec preset. Sam chose both from a sheet that compared them with wider and closer ones. No setting changes the pitch, and a cable has one pitch on all the pages of its sheet.
   - The first of them on each page prints the tag of the module over its marking. The others print only their marking (#237).
   - When a wire ends at the terminal of such a pin, as `PLC1.pin("C1", N1)` asks, the line goes on to the name of the wire's point, "N1". Such a pin stands at the same pitch. It prints the module's tag only when it is the first on the page (#237).
@@ -504,6 +509,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - A project setting that limits jumper bars to the sizes that a shop stocks, and "never cut a bar" (#87, #232).
 - The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
 - The page draws a pigtail, with a capsule on its leads (#229, #235).
-- The word on a module terminal that no field wire uses, and the final word of a cordset's spare lead, such as "cut WH" with `cut=True` (#235).
+- The word on a module terminal that no field wire uses (#235).
+- Upright paths in the `iec` preset: power across the top, circuits down the page. A ladder with IEC symbols is a separate look (#236). [style: orientation]
+- Contact images, which list every contact that a coil moves. Until then, a spare contact has no line under its coil (#236).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

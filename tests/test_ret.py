@@ -34,7 +34,7 @@ def panel(devices: str, sheet: str, after: str = "") -> str:
     )
 
 
-R = 'R{n} = ControlRelay("R{n}").unused("contact")'
+R = 'R{n} = ControlRelay("R{n}").spare("contact")'
 R1, R2, R3 = (R.format(n=n) for n in (1, 2, 3))
 LS1 = 'LS1 = LimitSwitch("LS1")'
 TS1 = 'TS1 = TempSwitch("TS1")'
@@ -168,7 +168,7 @@ CARD = "from ferrule.hardware.automationdirect import RS4N_DE\n"
 # Line 7 jumpers the coil commons 1 to 4 to N2. Line 13 puts coil 2's common, K:2, on N1.
 JUMPERED = panel(
     CARD + 'K = RS4N_DE("K").pin("1..4", N2, jumpered=True)'
-    '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
+    '.spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
     "with power(P):\n"
     "    load(K.coil[1])\n"
     "    load(K.coil[3])\n"
@@ -204,7 +204,7 @@ class Card(Device):
 MAIN = Location("Main")
 DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
 with MAIN:
-    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).unused().pin(Earth, PE)
+    PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare().pin(Earth, PE)
     DC_0V = PWS1.neg("0vdc")
     LS1 = LimitSwitch("LS1")
     H1 = Lamp("H1")
@@ -257,8 +257,8 @@ class Pair(Device):
 MAIN = Location("Main")
 P = Rail("P")
 with MAIN:
-    S1 = Pair("S1").unused()
-    R1 = ControlRelay("R1").unused("contact")
+    S1 = Pair("S1").spare()
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=S1): load(R1)
 """
@@ -569,7 +569,7 @@ BY_STACK = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID")\nTOP = Top("TOP")\n'
     'C1 = Host("C1").mount(MID, TOP)',
     "with power(N2):\n    with wire(~TS1, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
-    'MID.unused("1")\n',
+    'MID.spare("1")\n',
 )
 BY_JOINS = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nK = Joined("K")',
@@ -581,17 +581,17 @@ BY_JOINS_DIRECT = typed(
 )
 AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
 AS_STACK = typed(
-    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").unused("3")\nC1 = Host("C1").mount(MID, TOP)',
+    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").spare("3")\nC1 = Host("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
-    'MID.unused("1")\nTOP.pin("2", RET)\n',
+    'MID.spare("1")\nTOP.pin("2", RET)\n',
 )
 AS_JUMPER = typed(
-    f'{TS1}\nK = Jmp("K").unused("4")',
+    f'{TS1}\nK = Jmp("K").spare("4")',
     AS_RET + "with power(P, ret=N1): load(K)",
     'K.pin("3", RET)\n',
 )
 AS_JOINS = typed(
-    f'{TS1}\nK = Joined("K").unused("D")',
+    f'{TS1}\nK = Joined("K").spare("D")',
     AS_RET + "with power(P, ret=N1): load(K)",
     'K.pin("C", RET)\n',
 )
@@ -626,8 +626,8 @@ def test_a_return_switched_through_a_tie_keeps_its_row(tmp_path: Path, name: str
 
 
 # ret= stands on a tied pin when nothing else places it.
-TIED_PIN = typed('K = Jmp("K").unused("4")', "with power(P, ret=N1): load(K)")
-TIED_WRONG_PIN = TIED_PIN.replace('.unused("4")', '.unused("4").pin("3", N2)')
+TIED_PIN = typed('K = Jmp("K").spare("4")', "with power(P, ret=N1): load(K)")
+TIED_WRONG_PIN = TIED_PIN.replace('.spare("4")', '.spare("4").pin("3", N2)')
 
 
 def test_a_pin_on_a_tied_pin_stays(tmp_path: Path) -> None:
@@ -724,7 +724,7 @@ def run(rets: list[str]) -> str:
     """Return a drawing with a run of four coil commons on N2, and a block for each ret=."""
     devices = (
         CARD + 'K = RS4N_DE("K").pin("1..4", N2, jumpered=True)'
-        '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
+        '.spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
     )
     rows = [f"with power(P{ret}): load(K.coil[{n}])" for n, ret in enumerate(rets, start=1)]
     return panel(devices, "\n".join(rows))
@@ -768,7 +768,7 @@ def test_ret_by_another_name_adds_no_wire_to_tumblers_run(tmp_path: Path) -> Non
 
 # A row's line runs through the junction that the block's return is tied to.
 CROSSED = typed(
-    'S1 = Series("S1")\nR1 = ControlRelay("R1").pin(Return, N2).unused("contact")',
+    'S1 = Series("S1")\nR1 = ControlRelay("R1").pin(Return, N2).spare("contact")',
     "with power(P):\n    with wire(S1): load(R1)\nwith power(P, ret=N1): load(S1.coil)",
 )
 
@@ -784,7 +784,7 @@ def test_ret_leaves_a_junction_that_a_row_runs_through(tmp_path: Path) -> None:
 # An accessory is mounted on each of two joined Return pins.
 def two_accessories(sheet: str, devices: str = "") -> str:
     return typed(
-        'LEDA = Led("LEDA").unused("1")\nLEDB = LedB("LEDB").unused("1")\n'
+        'LEDA = Led("LEDA").spare("1")\nLEDB = LedB("LEDB").spare("1")\n'
         f'K = TwoHosts("K").mount(LEDA, LEDB){devices}',
         sheet,
     )
@@ -942,7 +942,7 @@ def test_a_nested_power_of_several_lines_does_not_inherit_ret(tmp_path: Path) ->
 # The list has one wire when ret= and a .pin() put a pin on one point.
 PIN_BY_SOURCE = panel(
     'PE = Rail("PE", earth=True)\n'
-    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).unused("input", "pos").pin(Earth, PE)\n'
+    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{R1}.pin(Return, PWS1.neg)',
     "with power(P, ret=DC_0V): load(R1)",
 )
@@ -954,20 +954,20 @@ NAMED_AND_BARE = PIN_BY_SOURCE.replace(".pin(Return, PWS1.neg)", "").replace(
 # R1's ret= names the output, and a .pin() keeps R1 elsewhere. R2 returns to the bare output.
 NAME_THAT_DOES_NOT_LAND = panel(
     'PE = Rail("PE", earth=True)\n'
-    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).unused("input", "pos").pin(Earth, PE)\n'
+    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{R1}.pin(Return, N1)\n{R2}',
     "with power(P, ret=DC_0V): load(R1)\nwith power(P, ret=PWS1.neg): load(R2)",
 )
 # R1's return is switched, so nothing connects the output that ret= names.
 NAME_WITH_NO_WIRE = panel(
     'PE = Rail("PE", earth=True)\n'
-    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).unused("input", "pos").pin(Earth, PE)\n'
+    'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{TS1}\n{R1}',
     "with power(N1):\n    with wire(~TS1) as RET: ...\nwith power(P, ret=DC_0V): load(R1)",
     "R1.pin(Return, RET)\n",
 )
 PIN_ON_MOUNT = typed(
-    'LED = Led("LED").unused("1").pin("2", N1)\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED").spare("1").pin("2", N1)\nC1 = Host("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)",
 )
 
@@ -1013,7 +1013,7 @@ def test_ret_and_a_pin_on_one_point_make_one_wire(tmp_path: Path) -> None:
 # Two 3-wire proxes in rows' headers. No part holds a prox's BU. Line 11 writes ret=.
 PROX = panel(
     'PX1 = Sensor("PX1")\nPX2 = Sensor("PX2")\n'
-    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")',
+    'R1 = ControlRelay("R1").spare("contact")\nR2 = ControlRelay("R2").spare("contact")',
     "with power(P, ret=N1):\n    with wire(PX1): load(R1)\nwith power(P):\n    with wire(PX2): load(R2)",
 )
 

@@ -49,7 +49,7 @@ class M8Ext(Extension, connector=M8_3):
 MAIN = Location("Main")
 P, N = Rail("P"), Rail("N")
 with MAIN:
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 """
 
 
@@ -168,7 +168,7 @@ def test_a_cordset_for_another_connector_is_an_error(tmp_path: Path) -> None:
 def test_a_lead_that_the_cordset_lacks_is_an_error(tmp_path: Path) -> None:
     # The 3-wire cordset has no lead on pin 2, and the NC output of the sensor is on WH.
     text = drawing(
-        'LS1 = DualProx("LS1").mount(M12Cord3()).unused("BK")',
+        'LS1 = DualProx("LS1").mount(M12Cord3()).spare("BK")',
         "    with power(P, ret=N):\n        with wire(~LS1.contact[2]): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
@@ -184,7 +184,7 @@ def test_a_lead_that_the_connector_lacks_is_an_error(tmp_path: Path) -> None:
         "class M12Cord(",
         'class Dual8(Sensor, contacts="NO NC", connector=M8_3):\n    pass\nclass M12Cord(',
     )
-    text += '    LS1 = Dual8("LS1").mount(M8Cord()).unused("BK")\n'
+    text += '    LS1 = Dual8("LS1").mount(M8Cord()).spare("BK")\n'
     text += 'with Sheet("S"):\n    with power(P, ret=N):\n        with wire(~LS1.contact[2]): load(R1)\n'
     _, built = build_all(tmp_path, text)
     assert problems(built) == [("cordset-pin", "error", "LS1:WH has no pin on the M8_3 connector")]
@@ -332,7 +332,7 @@ def test_a_three_wire_cordset_after_an_extension_builds_clean(tmp_path: Path) ->
 
 def test_a_lead_that_the_end_of_a_chain_lacks_is_an_error(tmp_path: Path) -> None:
     text = drawing(
-        'LS1 = DualProx("LS1").mount([M12Ext(), M12Cord3()]).unused("BK")',
+        'LS1 = DualProx("LS1").mount([M12Ext(), M12Cord3()]).spare("BK")',
         "    with power(P, ret=N):\n        with wire(~LS1.contact[2]): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)

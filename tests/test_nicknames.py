@@ -178,14 +178,14 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 PE = Rail("PE", earth=True)
 with MAIN:
-    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc", phases=3).pin(Earth, PE).unused("L1", "L2", "L3")
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc", phases=3).pin(Earth, PE).spare("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
     PLC1 = (C0_10DD2E_D("PLC1")
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
-            .unused("X2", "X3", "X4", "X5", "X6", "X7", "X8", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+            .spare("X2", "X3", "X4", "X5", "X6", "X7", "X8", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
     PLC2 = (C0_10DD2E_D("PLC2")
             .pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
-            .unused("X2", "X3", "X4", "X5", "X6", "X7", "X8", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+            .spare("X2", "X3", "X4", "X5", "X6", "X7", "X8", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
     LS1 = LimitSwitch("LS1", "Door one")
     LS5 = LimitSwitch("LS5", "Door two")
 with Sheet("S"):

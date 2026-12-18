@@ -31,7 +31,7 @@ with PANEL:
 
     PLC            = (C0_10DD2E_D("PLC1")
                       .pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
-                      .unused("X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+                      .spare("X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 
 with FIELD:
     PUMP           = Motor("MTR1", "Pump").pin(Earth, PE)

@@ -153,9 +153,9 @@ L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 """
 
-RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).unused("13", "14")\n'
+RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).spare("13", "14")\n'
 
-MOTOR = '    M1 = AuxContactor("M1").mount({fitted}).pin(Return, DC_0V).unused("{unused}")\n'
+MOTOR = '    M1 = AuxContactor("M1").mount({fitted}).pin(Return, DC_0V).spare("{unused}")\n'
 
 
 def line_of(text: str, needle: str) -> int:
@@ -216,7 +216,7 @@ ONE_BLOCK = bare('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1")
         ('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1", "PB1:13"),
         ('PB1 = Operator("PB1").mount(NOBlock("B1"))', "PB1.block", "PB1:13"),
         ('PB1 = Operator("PB1").mount(NCBlock("B1"))', "~PB1", "PB1:21"),
-        ('H1 = Selector("H1").mount(NOBlock("B1")).unused("13", "14")', "H1", "H1:1"),
+        ('H1 = Selector("H1").mount(NOBlock("B1")).spare("13", "14")', "H1", "H1:1"),
     ],
     ids=["one block, bare", "one block, named", "one NC block, bare", "own part beside a block"],
 )
@@ -284,7 +284,7 @@ def test_a_stack_of_three_blocks_adds_their_parts_to_the_operator(tmp_path: Path
 NO_ROOM = TYPES + (
     "with MAIN:\n"
     '    B1, B2, B3, B4 = NOBlock("B1"), NCBlock("B2"), EndBlock("B3"), OtherNOBlock("B4")\n'
-    '    PB1 = Operator("PB1").mount({fitted}).unused()\n'
+    '    PB1 = Operator("PB1").mount({fitted}).spare()\n'
 )
 
 
@@ -310,7 +310,7 @@ def test_a_block_with_no_free_socket(tmp_path: Path, fitted: str, message: str) 
 
 def test_a_block_that_fits_no_socket_of_its_host(tmp_path: Path) -> None:
     text = TYPES + (
-        'with MAIN:\n    AUX1 = AuxBlock("AUX1")\n    PB1 = Operator("PB1").mount(AUX1).unused()\n'
+        'with MAIN:\n    AUX1 = AuxBlock("AUX1")\n    PB1 = Operator("PB1").mount(AUX1).spare()\n'
     )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "mount-misfit", path, line_of(text, "PB1 = "))
@@ -323,7 +323,7 @@ def test_a_block_that_fits_no_socket_of_its_host(tmp_path: Path) -> None:
 
 def test_a_fitted_device_with_no_plug(tmp_path: Path) -> None:
     text = TYPES + (
-        'with MAIN:\n    PB2 = Operator("PB2")\n    PB1 = Operator("PB1").mount(PB2).unused()\n'
+        'with MAIN:\n    PB2 = Operator("PB2")\n    PB1 = Operator("PB1").mount(PB2).spare()\n'
     )
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "mount-misfit", path, line_of(text, "PB1 = "))
@@ -371,25 +371,29 @@ def test_a_block_adds_its_contact_to_the_hosts_family(tmp_path: Path) -> None:
     assert ("7", "M1:54", "R1:A1") in wires
 
 
-def test_a_block_declared_unused(tmp_path: Path) -> None:
+def test_a_block_whose_contact_no_row_uses(tmp_path: Path) -> None:
     text = AUX.replace('with wire(M1.aux[2]("7")): load(R1)', "load(R1)")
-    path, built = build_text(tmp_path, text, "panel.py")
-    # The finding shows the pin under M1 and points at the block, where a declaration fixes it.
+    # The drawing says nothing of the contact, and its pins are spare (decisions #236).
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert built.findings == []
+    assert {"M1:53", "M1:54"} <= set(printed(built.spares))
+    # A contact with one pin wired is not spare. The finding shows the other pin under M1 and
+    # points at the block, where a declaration fixes it.
+    path, built = build_text(tmp_path, text + 'AUX1.pin("53", DC_24V)\n', "panel.py")
     line = line_of(text, 'AuxBlock("AUX1")')
     assert [(f.code, f.where.line, f.message) for f in built.findings] == [
-        ("unconnected-pin", line, "M1:53 is unconnected"),
         ("unconnected-pin", line, "M1:54 is unconnected"),
     ]
     assert built.findings[0].hint == (
-        'connect it in a row, or declare AUX1.pin("53", point), or AUX1.unused("53") if it '
+        'connect it in a row, or declare AUX1.pin("54", point), or AUX1.spare("54") if it '
         "stays unwired"
     )
-    unused = text.replace('AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),')
+    unused = text.replace('AuxBlock("AUX1"),', 'AuxBlock("AUX1").spare(),')
     _, built = build_text(tmp_path, unused, "panel.py")
     assert built.findings == []
     assert {"M1:53", "M1:54"} <= set(printed(built.spares))
     # A declaration on the block after its host, or on the host by the name rows use, does too.
-    for later in ("AUX1.unused()\n", 'AUX1.unused("53", "54")\n', 'M1.unused("aux[2]")\n'):
+    for later in ("AUX1.spare()\n", 'AUX1.spare("53", "54")\n', 'M1.spare("aux[2]")\n'):
         _, built = build_text(tmp_path, text + later, "panel.py")
         assert built.findings == []
         assert {"M1:53", "M1:54"} <= set(printed(built.spares))
@@ -560,16 +564,18 @@ def apart(more: str) -> str:
 def test_the_hints_for_the_pins_of_a_block_that_stands_apart_name_them_with_the_prefix(
     tmp_path: Path,
 ) -> None:
-    _, built = build_all(tmp_path, apart('", "A1'))
+    # One pin of each contact is wired, so the other needs a connection or a `.spare()`.
+    wired = 'M1.pin("13", DC_24V)\nM1.pin("M1:13", DC_24V)\n'
+    _, built = build_all(tmp_path, apart('", "A1') + wired)
     hints = sorted(f.hint for f in built.findings if f.code == "unconnected-pin")
     assert hints == [
         f'connect it in a row, or declare M1.pin("{pin}", point), '
-        f'or M1.unused("{pin}") if it stays unwired'
-        for pin in ("13", "14", "M1:13", "M1:14")
+        f'or M1.spare("{pin}") if it stays unwired'
+        for pin in ("14", "M1:14")
     ]
-    # Following the hints for the block's pins clears their findings.
-    _, built = build_all(tmp_path, apart('", "A1", "M1:13", "M1:14'))
-    assert not [f for f in built.findings if "M1:13" in f.hint or "M1:14" in f.hint]
+    # Following the hint for the block's pin clears its finding.
+    _, built = build_all(tmp_path, apart('", "A1", "M1:14') + wired)
+    assert not [f for f in built.findings if "M1:14" in f.hint]
 
 
 def test_an_untagged_block_whose_pins_print_like_its_hosts_pins_is_a_pin_clash(
@@ -597,7 +603,7 @@ def test_two_untagged_blocks_whose_pins_print_one_id_are_a_pin_clash(tmp_path: P
         '    plug = Attach(kind="pb-block", plug=True)\n'
         "\n\nwith MAIN:\n"
         '    PB1 = Operator("PB1").mount([NOBlock(), Relabelled()])'
-        '.unused("13", "14", "PB1:13", "PB1:14")\n'
+        '.spare("13", "14", "PB1:13", "PB1:14")\n'
     )
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
@@ -802,7 +808,7 @@ def test_a_block_fitted_inside_a_block(tmp_path: Path) -> None:
 
 def test_a_declaration_on_a_block_inside_a_block_stays_on_it(tmp_path: Path) -> None:
     text = CHAIN.replace("        with wire(PB1.block[2]): load(R2)\n", "        load(R2)\n")
-    _, built = build_text(tmp_path, text + "B3.unused()\n", "panel.py")
+    _, built = build_text(tmp_path, text + "B3.spare()\n", "panel.py")
     assert built.findings == []
     assert {"PB1:33", "PB1:34"} <= set(printed(built.spares))
 
@@ -816,22 +822,25 @@ UNROWED = CHAIN.replace(
 @pytest.mark.parametrize(
     "declared",
     [
-        ('    B2 = NCBlock("B2").mount(B3)\n', '.pin("21", DC_24V).unused("22")'),
-        ('    PB1 = Operator("PB1").mount(B2)\n', '.pin("21", DC_24V).unused("22")'),
+        ('    B2 = NCBlock("B2").mount(B3)\n', '.pin("21", DC_24V).spare("22")'),
+        ('    PB1 = Operator("PB1").mount(B2)\n', '.pin("21", DC_24V).spare("22")'),
     ],
     ids=["on the middle block", "on the host"],
 )
 def test_a_declaration_on_one_device_of_a_stack_uses_the_whole_stack(
     tmp_path: Path, declared: tuple[str, str]
 ) -> None:
-    # No row names PB1, so only the declaration uses the stack. B3 is in use too, so the
-    # build checks its pins rather than report it as unused.
+    # No row names PB1, so only the declarations use the stack. B3 is in use too, so the
+    # build checks its pins rather than report it as unused. The first text wires no pin of
+    # B3, so its contact is spare (decisions #236). The second wires one of its two pins.
     line, tail = declared
     text = UNROWED.replace(line, line.removesuffix("\n") + tail + "\n")
     _, built = build_text(tmp_path, text, "panel.py")
-    assert sorted((f.code, f.message) for f in built.findings) == [
-        ("unconnected-pin", "PB1:33 is unconnected"),
-        ("unconnected-pin", "PB1:34 is unconnected"),
+    assert built.findings == []
+    assert {"PB1:33", "PB1:34"} <= set(printed(built.spares))
+    _, built = build_text(tmp_path, text + 'B3.pin("33", DC_24V)\n', "panel.py")
+    assert [(f.code, f.message) for f in built.findings] == [
+        ("unconnected-pin", "PB1:34 is unconnected")
     ]
 
 
@@ -882,15 +891,11 @@ AUX_HOST = MOTOR.format(
     fitted="AUX1, AUX2", unused='aux[1]", "aux[3]", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3'
 )
 TWO_HOSTS = (
-    '    PB1 = Operator("PB1").mount(B1).unused()\n',
-    '    PB2 = Operator("PB2").mount(B1).unused()\n',
+    '    PB1 = Operator("PB1").mount(B1).spare()\n',
+    '    PB2 = Operator("PB2").mount(B1).spare()\n',
 )
-M1_A1 = (
-    'connect it in a row, or declare M1.pin("A1", point), or M1.unused("A1") if it stays unwired'
-)
-R1_A1 = (
-    'connect it in a row, or declare R1.pin("A1", point), or R1.unused("A1") if it stays unwired'
-)
+M1_A1 = 'connect it in a row, or declare M1.pin("A1", point), or M1.spare("A1") if it stays unwired'
+R1_A1 = 'connect it in a row, or declare R1.pin("A1", point), or R1.spare("A1") if it stays unwired'
 # M1's own row is left out, because M1 may come after the rows.
 AUX_ROWS = AUX.replace("        load(M1)\n", "")
 TWIN_HOST = MOTOR.format(fitted="TW1", unused='aux", "1L1", "3L2", "5L3", "2T1", "4T2", "6T3')
@@ -956,7 +961,7 @@ NAMED_THROUGH = {
             (
                 "unconnected-pin",
                 "M1:54 is unconnected",
-                'connect it in a row, or declare AUX1.pin("54", point), or AUX1.unused("54") '
+                'connect it in a row, or declare AUX1.pin("54", point), or AUX1.spare("54") '
                 "if it stays unwired",
             ),
             ("unconnected-pin", "M1:A1 is unconnected", M1_A1),
@@ -1038,7 +1043,7 @@ def test_a_row_through_a_fitted_block_has_the_same_findings_wherever_its_host_is
 
 
 BRIDGED = TYPES + (
-    "with MAIN:\n" + RELAY.format(n=1) + '    B2 = BridgeBlock("B2").unused("24")\n'
+    "with MAIN:\n" + RELAY.format(n=1) + '    B2 = BridgeBlock("B2").spare("24")\n'
     '    B1 = NOBlock("B1").mount(B2)\n'
     '    PB1 = Operator("PB1").mount(B1)\n'
     'with Sheet("S"):\n'
@@ -1138,11 +1143,9 @@ def test_a_coil_only_host_whose_block_is_in_no_row(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, BLOCK_UNREAD, "panel.py")
     finding = found(built.findings, "contacts-unused", path, line_of(BLOCK_UNREAD, "K1 = "))
     assert finding.message == "K1.coil is in a row, and K1.aux is in none"
-    assert finding.hint == 'use K1.aux in a row, or declare K1.unused("aux") if it stays unwired'
-    assert [f.message for f in built.findings if f.code == "unconnected-pin"] == [
-        "K1:53 is unconnected",
-        "K1:54 is unconnected",
-    ]
+    assert finding.hint == 'use K1.aux in a row, or declare K1.spare("aux") if it stays unwired'
+    # The contact's pins have no finding of their own (decisions #236).
+    assert "unconnected-pin" not in [f.code for f in built.findings]
 
 
 def test_a_host_and_its_block_with_no_contact_in_a_row(tmp_path: Path) -> None:
@@ -1153,10 +1156,10 @@ def test_a_host_and_its_block_with_no_contact_in_a_row(tmp_path: Path) -> None:
     )
     assert finding.hint == (
         "use one of them in a row, or declare "
-        'M1.unused("poles", "aux[1]", "aux[2]") if they stay unwired'
+        'M1.spare("poles", "aux[1]", "aux[2]") if they stay unwired'
     )
-    # The names in the hint are the ones that .unused() reads on M1.
-    text = ALL_UNREAD.replace(".pin(Return, DC_0V)", '.pin(Return, DC_0V).unused("aux[2]")')
+    # The names in the hint are the ones that .spare() reads on M1.
+    text = ALL_UNREAD.replace(".pin(Return, DC_0V)", '.pin(Return, DC_0V).spare("aux[2]")')
     _, built = build_text(tmp_path, text, "panel.py")
     assert "contacts-unused" not in [f.code for f in built.findings]
 
@@ -1173,7 +1176,7 @@ def test_a_blocks_check_reads_the_block(tmp_path: Path) -> None:
 SUPPRESSED = TYPES + (
     "with MAIN:\n"
     '    SUP1 = Suppressor("SUP1")\n'
-    '    C1 = Contactor("C1").mount(SUP1).pin(Return, DC_0V).unused("poles")\n'
+    '    C1 = Contactor("C1").mount(SUP1).pin(Return, DC_0V).spare("poles")\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V): load(C1)\n"
 )
@@ -1222,12 +1225,12 @@ def test_a_fitted_suppressor_does_not_hide_a_coil_with_no_wire(tmp_path: Path) -
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        (".mount(SUP1)", '.mount(SUP1).unused("A1", "A2")'),
-        ('Suppressor("SUP1")', 'Suppressor("SUP1").unused("1", "2")'),
+        (".mount(SUP1)", '.mount(SUP1).spare("A1", "A2")'),
+        ('Suppressor("SUP1")', 'Suppressor("SUP1").spare("1", "2")'),
     ],
     ids=["host", "suppressor"],
 )
-def test_unused_on_either_device_settles_a_coil_with_no_wire(
+def test_spare_on_either_device_settles_a_coil_with_no_wire(
     tmp_path: Path, old: str, new: str
 ) -> None:
     assert NO_COIL_WIRE.count(old) == 1
@@ -1295,7 +1298,7 @@ GOOD_FITS = {
     ),
     "coil driver": (
         '    D1 = Driver("D1")\n'
-        '    C1 = Contactor("C1").mount(D1).unused("poles")\n' + RELAY.format(n=1),
+        '    C1 = Contactor("C1").mount(D1).spare("poles")\n' + RELAY.format(n=1),
         "    with power(DC_24V): load(R1)\n",
     ),
     "socket, NO side": (
@@ -1309,7 +1312,7 @@ GOOD_FITS = {
         "    with power(DC_24V):\n        with wire(~K1.contact): load(R1)\n",
     ),
     "LED module on a coil whose return is wired": (
-        '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).unused("poles")\n',
+        '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).spare("poles")\n',
         "    with power(DC_24V, ret=DC_0V): load(C1)\n",
     ),
     "overload, motor wired": (
@@ -1345,7 +1348,7 @@ def fit_text(devices: str, rows: str) -> str:
 
 # An LED module across C1's coil. A row reaches A1, and nothing else reaches A2.
 LED_ON_COIL = (
-    '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).unused("poles")\n',
+    '    LED1 = LedModule("LED1")\n    C1 = Contactor("C1").mount(LED1).spare("poles")\n',
     "    with power(DC_24V): load(C1)\n",
 )
 
@@ -1374,15 +1377,15 @@ NO_MOTOR = OVERLOADED.replace('    MTR1 = Pump("MTR1")\n', "")
     ("overload", "pins"),
     [
         ('Overload("OL1")', ["OL1:2T1", "OL1:4T2", "OL1:6T3"]),
-        ('Overload("OL1").unused("2T1", "4T2", "6T3")', []),
+        ('Overload("OL1").spare("2T1", "4T2", "6T3")', []),
     ],
-    ids=["outputs open", "outputs unused"],
+    ids=["outputs open", "outputs spare"],
 )
 def test_an_overload_with_nothing_wired_past_it(
     tmp_path: Path, overload: str, pins: list[str]
 ) -> None:
     # With its outputs open, the overload leads to pins that need a wire, and the finding is
-    # on them, not on C1. With its outputs unused, each pole leads to a spare pin, so C1's load
+    # on them, not on C1. With its outputs spare, each pole leads to a spare pin, so C1's load
     # side is open on purpose.
     devices = NO_MOTOR.replace('Overload("OL1")', overload)
     _, built = build_all(tmp_path, fit_text(devices, NOTHING_PAST))
@@ -1413,8 +1416,8 @@ def test_following_the_hint_on_a_cordsets_open_lead_adds_no_finding(
     assert [(f.code, f.message) for f in built.findings] == [
         ("unconnected-pin", "CS1:BU is unconnected")
     ]
-    assert 'CS1.unused("BU")' in built.findings[0].hint
-    followed = devices.replace(f'{kind}("CS1")', f'{kind}("CS1").unused("BU")')
+    assert 'CS1.spare("BU")' in built.findings[0].hint
+    followed = devices.replace(f'{kind}("CS1")', f'{kind}("CS1").spare("BU")')
     _, after = build_text(tmp_path, fit_text(followed, rows), "panel.py")
     assert after.findings == []
 
@@ -1484,8 +1487,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
-    OL1 = Overload("OL1").unused("95", "96", "97", "98", "2T1", "4T2", "6T3")
-    C1 = Contactor("C1").mount(OL1).unused("A1", "A2")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98", "2T1", "4T2", "6T3")
+    C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(C1) as (A, B, C): ...
@@ -1529,13 +1532,13 @@ def test_a_pin_on_an_overloads_line_side_in_a_row(tmp_path: Path) -> None:
 
 
 TWO_WAYS = TYPES + (
-    'with MAIN:\n    SUP1 = Suppressor("SUP1")\n    K1 = Latching("K1").mount(SUP1).unused()\n'
+    'with MAIN:\n    SUP1 = Suppressor("SUP1")\n    K1 = Latching("K1").mount(SUP1).spare()\n'
 )
 
 
 def test_a_hint_writes_a_call_of_the_type_for_a_device_with_no_tag(tmp_path: Path) -> None:
     # The build knows no name that the suppressor is bound to, so the hint writes Suppressor().
-    text = TYPES + 'with MAIN:\n    K1 = Latching("K1").mount(Suppressor()).unused()\n'
+    text = TYPES + 'with MAIN:\n    K1 = Latching("K1").mount(Suppressor()).spare()\n'
     path, built = build_text(tmp_path, text, "panel.py")
     finding = found(built.findings, "mount-misfit", path, line_of(text, "K1 = "))
     assert finding.hint == (

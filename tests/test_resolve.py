@@ -2,7 +2,7 @@
 
 Each order test records a drawing file, then reverses its sheets, the rows
 in every block, and the declarations of its locations, rails, devices,
-strips and cables, with its `.pin()` and `.unused()` declarations. It
+strips and cables, with its `.pin()` and `.spare()` declarations. It
 builds both. The branches of an Or stay in order: they say how the
 parallel parts are wired to each other. Only derived numbers and the line
 a finding points at may differ.
@@ -171,7 +171,7 @@ def reverse(project: RecordedProject) -> RecordedProject:
     project.strips.reverse()
     project.cables.reverse()
     project.pin_decls.reverse()
-    project.unused_decls.reverse()
+    project.spare_decls.reverse()
     return project
 
 
@@ -199,7 +199,7 @@ def shuffle(project: RecordedProject, seed: int) -> RecordedProject:
     rng.shuffle(project.strips)
     rng.shuffle(project.cables)
     rng.shuffle(project.pin_decls)
-    rng.shuffle(project.unused_decls)
+    rng.shuffle(project.spare_decls)
     return project
 
 
@@ -328,8 +328,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
-    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
+    R2 = ControlRelay("R2").pin(Return, DC_0V).spare("13", "14")
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
 with Sheet("S"):
@@ -346,8 +346,8 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14").pin("A1", DC_0V)
-    R2 = ControlRelay("R2").pin(Return, DC_0V).unused("13", "14").pin("A1", DC_0V)
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14").pin("A1", DC_0V)
+    R2 = ControlRelay("R2").pin(Return, DC_0V).spare("13", "14").pin("A1", DC_0V)
 with Sheet("S"):
     with power(DC_24V): load(R1)
     with power(DC_24V): load(R2)
@@ -359,7 +359,7 @@ from ferrule.hardware.generic import *
 MAIN = Location("Main")
 L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
 with MAIN:
-    C1 = Contactor("C1").unused("A1", "A2")
+    C1 = Contactor("C1").spare("A1", "A2")
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
     with power(L1, L2, L3):
@@ -412,7 +412,7 @@ ORDERS = {
     "return pin on the earth rail": BOND.replace("{Return: DC_0V,", "{Return: PE,"),
     "row from the earth rail": BOND.replace(
         '    HMI1 = HMI("HMI1")',
-        '    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")\n    HMI1 = HMI("HMI1")',
+        '    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")\n    HMI1 = HMI("HMI1")',
     )
     + "    with power(PE): load(R1)\n",
     "shield pin on the earth rail": SHIELD,
@@ -432,18 +432,18 @@ ORDERS = {
     .replace(".mount(OL1)", "")
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
-        (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").unused("95", "96")'),
+        (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").spare("95", "96")'),
         (146, ', ~OL1.trip("17")', ""),
     ),
     "joined pins": tumbler(
-        (66, AI2, '.pin("Common-1", DC_0V).unused("tc[2]", "tc[3]", "tc[4]", "Common-2")')
+        (66, AI2, '.pin("Common-1", DC_0V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")')
     ),
     "joined pins on two points": tumbler(
         (
             66,
             AI2,
             '.pin("Common-1", DC_0V).pin("Common-3", DC_24V)'
-            '.unused("tc[2]", "tc[3]", "tc[4]", "Common-2")',
+            '.spare("tc[2]", "tc[3]", "tc[4]", "Common-2")',
         )
     ),
     "coil whose contacts are never used": NEVER_READ,
@@ -452,7 +452,7 @@ ORDERS = {
         'FormC("CR3")', 'SharedCommon("CR3")'
     ),
     **{
-        f"contact used or declared unused: {how}": UNREAD.format(decl=decl, rows=rows)
+        f"contact used or declared spare: {how}": UNREAD.format(decl=decl, rows=rows)
         for how, (decl, rows) in READ.items()
     },
     "one block, bare name": ONE_BLOCK,
@@ -466,8 +466,8 @@ ORDERS = {
     "coil-only host whose block is in no row": BLOCK_UNREAD,
     "host and block with no contact in a row": ALL_UNREAD,
     "blocks on a contactor with a built-in aux": BLOCK_AUX,
-    "block declared unused": BLOCK_AUX.replace(
-        'AuxBlock("AUX1"),', 'AuxBlock("AUX1").unused(),'
+    "block declared spare": BLOCK_AUX.replace(
+        'AuxBlock("AUX1"),', 'AuxBlock("AUX1").spare(),'
     ).replace('with wire(M1.aux[2]("7")): load(R1)', "load(R1)"),
     "suppressor on a coil whose return is pinned": SUPPRESSED,
     "pin on an overload that agrees": OVERLOAD + 'OL1.pin("1L1", A).pin("3L2", B).pin("5L3", C)\n',
@@ -620,7 +620,7 @@ IDS = {
         + """\
 with Location("Main"):
     K = Jumpered("K")
-    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")
+    R1 = ControlRelay("R1").pin(Return, N1).spare("contact")
 with Sheet("S"):
     with power(P, ret=N1): load(K)
     with power(K["A2"]):
@@ -633,8 +633,8 @@ with Sheet("S"):
         IDS_HEAD
         + """\
 with Location("Main"):
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 R1.pin(Return, R2["A2"])
 R2.pin(Return, R1["A2"])
 with Sheet("S"):
@@ -698,14 +698,14 @@ def _lines(*lines: str) -> str:
     return "".join(f"{line}\n" for line in lines)
 
 
-_RINGS = [f'    R{n} = ControlRelay("R{n}").unused("contact")' for n in (1, 2, 3, 4)]
+_RINGS = [f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in (1, 2, 3, 4)]
 _ELEVEN = ", ".join(f'"{n}"' for n in range(1, 12))
 _RUNS = [
     "    from ferrule.hardware.automationdirect import RS4N_DE\n"
-    f'    {r} = RS4N_DE("{r}")\n    {r}.unused({_ELEVEN})'
+    f'    {r} = RS4N_DE("{r}")\n    {r}.spare({_ELEVEN})'
     for r in ("R5", "R6")
 ]
-_STARS = [f'    R{n} = ControlRelay("R{n}").pin(Return, N1).unused("contact")' for n in (1, 2, 3)]
+_STARS = [f'    R{n} = ControlRelay("R{n}").pin(Return, N1).spare("contact")' for n in (1, 2, 3)]
 _SS1 = '    SS1 = LimitSwitch("SS1")'
 _FIELD = 'FIELD = Location("Field")\nwith FIELD:\n' + _lines(_SS1)
 _ACROSS = ORDERS["chain, rows that name the screw"].replace(_lines(_SS1), "")

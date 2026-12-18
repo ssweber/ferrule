@@ -23,7 +23,7 @@ from ferrule.grid.refs import PART_KINDS, end
 from ferrule.ids import PinId
 from ferrule.scene import Group, Text
 from ferrule.style import IEC, PRESETS, STYLE, Style
-from ferrule.xref import NOT_DRAWN, SPARE
+from ferrule.xref import NOT_DRAWN
 
 # The references that these tests read are by zone, as the Tumbler PDF prints them.
 ZONES = Style(border=IEC)
@@ -68,6 +68,13 @@ def after(found: Package) -> dict[tuple[int, str], str]:
             for point in arrow.points:
                 out[page.number, str(point)] = entry.text
     return out
+
+
+def printed_words(found: Package) -> set[str]:
+    """Return the text of each entry that the pages of *found* print."""
+    return {
+        put.entries[p.entry].text for page in found.pages for put in [page.placed] for p in put.puts
+    }
 
 
 def arrows(found: Package, number: int, side: str) -> list[str]:
@@ -205,7 +212,7 @@ with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
     R1 = ControlRelay("R1")
-    R2 = ControlRelay("R2").unused("contact")
+    R2 = ControlRelay("R2").spare("contact")
 
 with Sheet("Coils"):
     with power(P, ret=N1):
@@ -219,13 +226,18 @@ with Sheet("Contacts"):
 """
 
 
-def test_a_contact_that_no_row_names_reads_spare(tmp_path: Path) -> None:
-    built = build_text(tmp_path, RELAYS, "panel.py")[1]
+@pytest.mark.parametrize("marked", ['.spare("contact")', ""], ids=["marked", "not marked"])
+def test_a_contact_that_no_row_names_has_no_line(tmp_path: Path, marked: str) -> None:
+    """The pages print no word for a spare contact, with a `.spare()` or without (decisions #236)."""
+    text = RELAYS.replace('.spare("contact")', marked)
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert "unconnected-pin" not in [f.code for f in built.findings]
     found = package(built)
     texts = refs(found)
     # The package's first sheet is the cover, so "Coils" is sheet 2 and "Contacts" sheet 3.
-    assert texts[2, "R2.coil"] == [(None, SPARE)]
-    assert texts[3, "R2.coil"] == [(None, SPARE)]
+    assert (2, "R1.coil") in texts
+    assert (2, "R2.coil") not in texts and (3, "R2.coil") not in texts
+    assert "spare" not in printed_words(found)
     named(built, found)
 
 
@@ -236,9 +248,9 @@ from ferrule.hardware.generic import AuxBlock, Contactor, ControlRelay
 MAIN = Location("Main")
 DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
 with MAIN:
-    R1 = ControlRelay("R1").pin(Return, DC_0V).unused("13", "14")
+    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     M1 = (Contactor("M1", "Pump", aux="NO").mount(AuxBlock("AUX1"))
-          .pin(Return, DC_0V).unused("1L1", "3L2", "5L3", "2T1", "4T2", "6T3", "aux[1]"))
+          .pin(Return, DC_0V).spare("1L1", "3L2", "5L3", "2T1", "4T2", "6T3", "aux[1]"))
 with Sheet("S"):
     with power(DC_24V):
         with wire(M1.aux[2]("7")): load(R1)
@@ -262,12 +274,11 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
     ]
     assert "M1.aux[2]" in names
     assert not any(name.startswith("AUX1") for name in names)
-    # The poles and the built-in aux are spare. The block's contact is drawn.
+    # The poles and the built-in aux are spare, so they have no line. The block's contact is drawn.
     (sheet,) = {page.number for page in found.pages if page.placed.grid.glyphs}
     coil = refs(found)[sheet, "M1.coil"]
-    assert [contact for contact, _ in coil] == [None, None, "no"]
-    assert [text for _, text in coil[:2]] == [SPARE, SPARE]
-    assert coil[2][1].startswith(f"({sheet}-")
+    assert [contact for contact, _ in coil] == ["no"]
+    assert coil[0][1].startswith(f"({sheet}-")
     # The block's contact cites the zone of its host's coil.
     ((contact, text),) = refs(found)[sheet, "M1.aux[2]"]
     assert contact is None
@@ -276,7 +287,7 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
 
 
 def test_a_contact_whose_coil_no_row_draws_reads_not_drawn(tmp_path: Path) -> None:
-    text = RELAYS.replace('R1 = ControlRelay("R1")', 'R1 = ControlRelay("R1").unused("A1", "A2")')
+    text = RELAYS.replace('R1 = ControlRelay("R1")', 'R1 = ControlRelay("R1").spare("A1", "A2")')
     text = text.replace("    with power(P, ret=N1):\n        with wire(LS1): load(R1)\n", "")
     text = text.replace('    LS1 = LimitSwitch("LS1")\n', "")
     built = build_text(tmp_path, text, "panel.py")[1]
@@ -294,8 +305,8 @@ P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
-    R1 = ControlRelay("R1").unused("contact")
-    R2 = ControlRelay("R2").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
 
 with Sheet("One"):
     with power(P, ret=N1):
@@ -319,7 +330,7 @@ def test_a_row_with_a_body_whose_point_goes_on_elsewhere_gets_arrows_with_refere
     texts = after(found)
     assert texts[2, to].startswith("(3-")
     assert texts[3, come].startswith("(2-")
-    named(built, found)
+    assert unnamed_references(built, found, STYLE) == []
 
 
 TWIN = """\
@@ -451,7 +462,7 @@ P, N1, Q = Rail("P"), Rail("N1"), Rail("Q")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").pin("13", P).pin("14", Q)
-    R2 = ControlRelay("R2").unused("contact")
+    R2 = ControlRelay("R2").spare("contact")
 
 with Sheet("S"):
     with power(P, ret=N1):
@@ -465,9 +476,9 @@ def test_a_contact_that_pin_wires_and_no_row_draws_reads_not_drawn(tmp_path: Pat
     assert not [f for f in built.findings if f.level == "error"]
     found = package(built)
     texts = refs(found)
-    # The contact joins P to Q, so it is not free. Only R2's unused contact is spare.
+    # The contact joins P to Q, so it is not spare. R2's contact is, and it has no line.
     assert texts[2, "R1.coil"] == [(None, NOT_DRAWN)]
-    assert texts[2, "R2.coil"] == [(None, SPARE)]
+    assert (2, "R2.coil") not in texts
     named(built, found)
 
 

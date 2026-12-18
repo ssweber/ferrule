@@ -20,6 +20,11 @@ _active: ContextVar[RecordedProject | None] = ContextVar("ferrule_project", defa
 _ambient: list[RecordedProject] = []
 
 
+def recording() -> RecordedProject | None:
+    """Return the project that `record()` is recording, or None outside `record()`."""
+    return _active.get()
+
+
 def current() -> RecordedProject:
     """Return the project being recorded.
 

@@ -203,8 +203,8 @@ COLON_PINS = (
     'P, N = Rail("P"), Rail("N")\n'
     'with Location("Main"):\n'
     '    R1 = Card("R1").pin(Return, N)\n'
-    '    R2 = Card("R2").pin(Return, N).unused("contact")\n'
-    '    R3 = ControlRelay("R3").pin(Return, N).unused("contact")\n'
+    '    R2 = Card("R2").pin(Return, N).spare("contact")\n'
+    '    R3 = ControlRelay("R3").pin(Return, N).spare("contact")\n'
     '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
@@ -239,7 +239,7 @@ def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_pat
     assert warnings(built) == expected
     assert built.findings[0].hint == COLON_HINT
     r1 = '    R1 = Card("R1").pin(Return, N)\n'
-    r2 = '    R2 = Card("R2").pin(Return, N).unused("contact")\n'
+    r2 = '    R2 = Card("R2").pin(Return, N).spare("contact")\n'
     swapped = COLON_PINS.replace(r1, "").replace(r2, r2 + r1)
     assert swapped.index(r2) < swapped.index(r1)
     assert warnings(build(tmp_path / "panel.py", swapped)) == expected
@@ -263,8 +263,8 @@ REPLACED = (
     "\n"
     'P, N = Rail("P"), Rail("N")\n'
     'with Location("Main"):\n'
-    '    K1 = Card("K1").pin(Return, N).unused("contact")\n'
-    '    K2 = Card("K2").pin(Return, N).unused("contact")\n'
+    '    K1 = Card("K1").pin(Return, N).spare("contact")\n'
+    '    K2 = Card("K2").pin(Return, N).spare("contact")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
     "        load(K1)\n"
@@ -379,9 +379,9 @@ COLON_CHAIN = (
     'P, N1 = Rail("P"), Rail("N1")\n'
     'with Location("Main"):\n'
     '    SS1 = LimitSwitch("SS1")\n'
-    '    R1 = ControlRelay("R1").pin(Return, N1).unused("contact")\n'
+    '    R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
     '    R2 = Card("R2").pin(Return, N1)\n'
-    '    R3 = ControlRelay("R3").pin(Return, N1).unused("contact")\n'
+    '    R3 = ControlRelay("R3").pin(Return, N1).spare("contact")\n'
     'with Sheet("S"):\n'
     "    with power(P):\n"
     "        with wire(SS1):\n"

@@ -20,7 +20,7 @@ class _Wrong:
     ref: str
     feeds: frozenset[Feed]
     where: Where
-    unused: bool
+    marked: bool
     pins: list[str]
 
 
@@ -34,7 +34,7 @@ def reference_supply(model: Model) -> list[Finding]:
     voltage between the two pins. That covers a reference pin on the same
     supply point, on a point that the same supply reaches through a fuse or
     a contact, on another supply, or on an AC line next to a DC supply. It
-    also covers a reference pin that `.unused()` marks. The check says
+    also covers a reference pin that `.spare()` marks. The check says
     nothing about which pin is +, because a sinking module and a sourcing
     module differ there. It skips an unconnected reference pin, which the
     `unconnected-pin` check reports, and a pin that another finding covers.
@@ -59,14 +59,14 @@ def reference_supply(model: Model) -> list[Finding]:
             if ref in model.point_of:
                 if across(model, worked.feeds, rec, (part.pin, part.ref)) is not None:
                     continue
-                where, unused = _ref_at(model, rec, ref), False
-            elif ref in model.unused:
-                decl = model.unused[ref]
-                where, unused = decl.places.get(part.ref, (decl.where, ""))[0], True
+                where, marked = _ref_at(model, rec, ref), False
+            elif ref in model.spared:
+                decl = model.spared[ref]
+                where, marked = decl.places.get(part.ref, (decl.where, ""))[0], True
             else:
                 continue
             key = (ref, part.ref, feeds)
-            entry = wrong.setdefault(key, _Wrong(rec, part.ref, feeds, where, unused, []))
+            entry = wrong.setdefault(key, _Wrong(rec, part.ref, feeds, where, marked, []))
             entry.pins.append(part.pin)
     return [_found(model, entry) for entry in wrong.values()]
 
@@ -108,6 +108,6 @@ def _found(model: Model, wrong: _Wrong) -> Finding:
     supply = f"the supply that {pins} {verb} on"
     label = f"{ref} is not on the other side of {supply}"
     hint = f"connect {ref} to the other side of {feeds_text(wrong.feeds)}, {supply}"
-    if wrong.unused:
-        hint = f'remove "{wrong.ref}" from .unused(), and {hint}'
+    if wrong.marked:
+        hint = f'remove "{wrong.ref}" from .spare(), and {hint}'
     return finding("reference-supply", site(wrong.where, label), hint=hint)

@@ -147,10 +147,10 @@ def test_a_motor_draws_its_fla_and_its_hp_is_no_draw(
 def test_a_coil_across_two_reversing_motor_leads_is_single_phase(tmp_path: Path) -> None:
     # C1 runs the motor forward and C2 in reverse, so lead U carries L1 or L3.
     devices = (
-        'C1 = Contactor("C1").unused("coil")\n'
-        'C2 = Contactor("C2").unused("coil")\n'
+        'C1 = Contactor("C1").spare("coil")\n'
+        'C2 = Contactor("C2").spare("coil")\n'
         'MTR1 = Motor("MTR1", fla=7.6, volts="480vac")\n'
-        'BK1 = ControlRelay("BK1", va=48, volts="480vac").unused("contact")'
+        'BK1 = ControlRelay("BK1", va=48, volts="480vac").spare("contact")'
     )
     sheet = (
         "with power(L1, L2, L3):\n"
@@ -594,7 +594,7 @@ def test_a_rail_name_with_a_colon_is_a_warning_and_the_rail_keeps_it(
 
 # Two relays, each fed by a rail of its own. The file declares both rails A and B with one name.
 TWO_RAILS = (
-    'R1 = ControlRelay("R1").unused("contact")\nR2 = ControlRelay("R2").unused("contact")',
+    'R1 = ControlRelay("R1").spare("contact")\nR2 = ControlRelay("R2").spare("contact")',
     "with power(A, ret=N): load(R1)\nwith power(B, ret=N): load(R2)",
 )
 
@@ -627,10 +627,10 @@ def test_a_rail_named_like_a_supply_output_keeps_its_name_as_its_id(
     tmp_path: Path,
 ) -> None:
     devices = (
-        'PWS1 = PowerSupply("PWS1", phases=3).unused("L1", "L2", "L3").pin(Earth, PE)\n'
+        'PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3").pin(Earth, PE)\n'
         'DC, OV = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
-        'R1 = ControlRelay("R1").unused("contact")\n'
-        'R2 = ControlRelay("R2").unused("contact")'
+        'R1 = ControlRelay("R1").spare("contact")\n'
+        'R2 = ControlRelay("R2").spare("contact")'
     )
     sheet = "with power(X, ret=N): load(R1)\nwith power(DC, ret=OV): load(R2)"
     rails = 'X, N = Rail("24vdc"), Rail("N")\nPE = Rail("PE", earth=True)'
@@ -646,8 +646,8 @@ def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_pat
     devices = (
         'PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3)\n'
         'DC, OV = PWS1.pos("R2:A1"), PWS1.neg("0vdc")\n'
-        'R1 = ControlRelay("R1").unused("contact")\n'
-        'R2 = ControlRelay("R2").unused("contact")'
+        'R1 = ControlRelay("R1").spare("contact")\n'
+        'R2 = ControlRelay("R2").spare("contact")'
     )
     # Two rows use the name, and the finding is reported once, at its declaration.
     sheet = "with power(DC, ret=OV):\n    load(R1)\n    load(R2)\nwith power(DC, ret=OV): ..."
@@ -682,7 +682,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_in_ret_and_in_a_pin(
 ) -> None:
     devices = (
         f'PWS1 = PowerSupply("{tag}", volts_out="24vdc", phases=3)\n'
-        f'R1 = ControlRelay("R1").unused("contact"){pinned}'
+        f'R1 = ControlRelay("R1").spare("contact"){pinned}'
     )
     sheet = f'with power(PWS1.pos("DC"){ret}): load(R1)'
     built = build(tmp_path, panel(devices, sheet, ""))
@@ -728,7 +728,7 @@ def test_a_supply_name_with_a_colon_on_any_source_part_is_a_warning(
     tmp_path: Path, declared: str, output: str
 ) -> None:
     devices = (
-        f'{declared}\nR1 = ControlRelay("R1").unused("contact")\nDC, OV = {output}, PS.neg("0v")'
+        f'{declared}\nR1 = ControlRelay("R1").spare("contact")\nDC, OV = {output}, PS.neg("0v")'
     )
     sheet = "with power(L1, ret=N): load(PS.input)\nwith power(DC, ret=OV): load(R1)"
     text = panel(devices, sheet, SUPPLY_TYPE)
@@ -759,7 +759,7 @@ def test_a_bare_supply_name_with_a_colon_is_a_warning_only_where_it_names_an_out
     tmp_path: Path,
 ) -> None:
     # In load(), PS means the Transform. Its "W:1" is a wire number, so no name-colon.
-    devices = 'PS = Supply("PS")\nR1 = ControlRelay("R1").unused("contact")'
+    devices = 'PS = Supply("PS")\nR1 = ControlRelay("R1").spare("contact")'
     sheet = 'with power(L1, ret=N): load(PS("W:1"))'
     built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
     assert "name-colon" not in {f.code for f in built.findings}
@@ -942,7 +942,7 @@ def test_a_sensor_counts_its_return_pin(tmp_path: Path) -> None:
     devices = (
         f"{DC}\n"
         'PRS1 = Sensor("PRS1", ma=15, volts="10..30vdc").pin(Return, DC_0V)\n'
-        'R9 = ControlRelay("R9").unused("contact")'
+        'R9 = ControlRelay("R9").spare("contact")'
     )
     sheet = "with power(DC_24V, ret=DC_0V):\n    with wire(PRS1): load(R9)"
     built = build(tmp_path, panel(devices, sheet))
@@ -980,7 +980,7 @@ def test_watts_on_ac_give_no_current(tmp_path: Path) -> None:
 
 def test_the_output_of_a_device_that_is_not_a_supply_has_no_voltage(tmp_path: Path) -> None:
     devices = (
-        f'{AC}\nR3 = IgnitionControl("R3").unused("call")\nSV1 = GasValve("SV1", volts="24vdc")'
+        f'{AC}\nR3 = IgnitionControl("R3").spare("call")\nSV1 = GasValve("SV1", volts="24vdc")'
     )
     built = build(tmp_path, panel(devices, 'with power(R3.valve("8"), ret=AC_B): load(SV1)'))
     assert built.point("8").volts is None
@@ -1042,14 +1042,14 @@ def test_a_load_built_for_another_voltage_is_an_error(
 def test_a_load_whose_voltage_holds_the_supply_is_not_reported(
     tmp_path: Path, supply: str, sheet: str, volts: str
 ) -> None:
-    devices = f'{supply}\nR9 = ControlRelay("R9", volts="{volts}").unused("contact")'
+    devices = f'{supply}\nR9 = ControlRelay("R9", volts="{volts}").spare("contact")'
     built = build(tmp_path, panel(devices, sheet))
     assert load(built, "R9").volts is not None
     assert mismatches(built) == []
 
 
 def test_a_supply_input_is_checked_like_a_load(tmp_path: Path) -> None:
-    devices = 'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", phases=3).unused("pos", "neg")'
+    devices = 'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", phases=3).spare("pos", "neg")'
     built = build(tmp_path, panel(devices, "with power(L1, L2, L3): load(PWS1)"))
     assert mismatches(built) == [
         (
@@ -1415,7 +1415,7 @@ def test_the_rail_advice_comes_only_when_the_band_holds_the_load_number(
 
 
 def test_a_contactor_coil_for_120v_runs_on_a_115v_secondary(tmp_path: Path) -> None:
-    devices = f'{SECONDARY_115}\nC1 = Contactor("C1", volts="120vac").unused("poles")'
+    devices = f'{SECONDARY_115}\nC1 = Contactor("C1", volts="120vac").spare("poles")'
     built = build(tmp_path, panel(devices, "with power(X1, ret=X2): load(C1)"))
     assert load(built, "C1").volts == ac(115)
     assert mismatches(built) == []
@@ -1502,7 +1502,7 @@ def test_a_wrong_tolerance_is_a_rating_value(tmp_path: Path, given: str, shown: 
 
 
 def test_a_tolerance_on_a_type_that_takes_no_volts_is_a_rating_keyword(tmp_path: Path) -> None:
-    built = build(tmp_path, panel('LS1 = LimitSwitch("LS1", tolerance=0.1).unused()', "pass"))
+    built = build(tmp_path, panel('LS1 = LimitSwitch("LS1", tolerance=0.1).spare()', "pass"))
     (found,) = [f for f in built.findings if f.code == "rating-keyword"]
     assert (found.message, found.hint) == ("LimitSwitch takes no tolerance=", "remove tolerance=")
 
@@ -1623,7 +1623,7 @@ def test_the_order_of_rows_and_declarations_changes_no_voltage(tmp_path: Path) -
         AC,
         'LS1 = LimitSwitch("LS1")',
         'SV1 = GasValve("SV1", watts=12, volts="24vac")',
-        'R9 = ControlRelay("R9", va=6, volts="24vac").unused("contact")',
+        'R9 = ControlRelay("R9", va=6, volts="24vac").spare("contact")',
     ]
     rows = [
         "with power(DC_24V, ret=DC_0V):\n    with wire(LS1): load(SV1)",

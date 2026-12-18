@@ -152,7 +152,7 @@ The table also draws an illuminated button. ferrule has no symbol for it. An ill
 A page draws the cores of a field cable with three symbols (decisions #229):
 
 - `core` is a core on its own: the line through, with a slash in the middle. The page prints its marking as one text, such as `W5-BK`.
-- `cable` is a capsule over the cores of one cable on rows that follow each other. Each core runs straight through and has a slash. The last lines can be spare cores. A spare is a short line with a slash, which ends at pin "spare" past its widest marking. The page prints "NC" past that end.
+- `cable` is a capsule over the cores of one cable on rows that follow each other. Each core runs straight through and has a slash. The last lines can be spare cores. A spare is a short line with a slash, which ends at pin "spare" past its widest marking. The page prints "spare" past that end.
 - `shielded_cable` is `cable` with the capsule dashed.
 
 The capsule stands in the middle of the width, so that its tag and its references are centred as on every symbol. Each slash stands `slash_offset` past the middle of the capsule. `symbols.plugged()` adds a chevron at a pin for each molded plug that the glyph states at the pin. The point of the first chevron is at the pin, and each next one stands `chevron_pitch` further out. The name of the pin moves out past them. `SymbolSizes` holds every size of these marks: `capsule_half`, `capsule_reach`, `slash_offset`, `core_slash_half`, `core_slash_rise`, `spare_tail`, `chevron_half` and `chevron_pitch`.

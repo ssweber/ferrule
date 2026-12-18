@@ -303,7 +303,7 @@ class Odd(Device):
 P, N1 = Rail("P"), Rail("N1")
 with Location("Main"):
     S1 = Odd("S1")
-    R1 = ControlRelay("R1").unused("contact")
+    R1 = ControlRelay("R1").spare("contact")
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(S1): load(R1)

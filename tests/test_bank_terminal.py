@@ -61,7 +61,7 @@ JUMPERED = panel(
     'TB = Strip("TB", [Bank("N", ["N1", "N2"])])\n'
     "from ferrule.hardware.automationdirect import RS4N_DE\n"
     'K = RS4N_DE("K").pin("1..4", TB.N2, jumpered=True)'
-    '.unused("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
+    '.spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
     "with power(N2): feed(TB.N1)\n"
     "with power(P):\n"
     "    load(K.coil[1])\n"

@@ -62,7 +62,7 @@ def test_a_sensor_switches_its_outputs_from_the_lead_that_its_switching_names(
     tmp_path: Path, options: str, contacts: dict[str, object]
 ) -> None:
     unused = ", ".join(f'"{name}"' for name in contacts)
-    found = parts_of(tmp_path, f'PX1 = Sensor("PX1", {options}).unused({unused})')
+    found = parts_of(tmp_path, f'PX1 = Sensor("PX1", {options}).spare({unused})')
     power = found.pop("power")
     assert isinstance(power, Load)
     assert [(p.name, p.function) for p in power.pins] == [("BN", "Supply"), ("BU", "Return")]
@@ -70,20 +70,20 @@ def test_a_sensor_switches_its_outputs_from_the_lead_that_its_switching_names(
 
 
 def test_a_2_wire_sensor_is_one_contact_on_bn_and_bu(tmp_path: Path) -> None:
-    found = parts_of(tmp_path, 'PX1 = Sensor2W("PX1", contacts="NC").unused("contact")')
+    found = parts_of(tmp_path, 'PX1 = Sensor2W("PX1", contacts="NC").spare("contact")')
     assert {name: sides(part) for name, part in found.items()} == {"contact": ((), (("BN", "BU"),))}
 
 
 def test_the_transmitters_and_the_rtd_have_their_pins(tmp_path: Path) -> None:
-    loop = parts_of(tmp_path, 'PX1 = LoopTransmitter("PX1").unused("loop")')["loop"]
+    loop = parts_of(tmp_path, 'PX1 = LoopTransmitter("PX1").spare("loop")')["loop"]
     assert isinstance(loop, Through)
     assert [(p.name, p.function) for p in loop.pins] == [("+", "Supply"), ("-", None)]
-    three = parts_of(tmp_path, 'PX1 = Transmitter("PX1").unused("power", "out")')
+    three = parts_of(tmp_path, 'PX1 = Transmitter("PX1").spare("power", "out")')
     assert {name: [p.name for p in part.pins] for name, part in three.items()} == {  # ty: ignore[missing-attribute]
         "power": ["+", "0V"],
         "out": ["OUT"],
     }
-    rtd = parts_of(tmp_path, 'PX1 = Rtd("PX1").unused("element")')
+    rtd = parts_of(tmp_path, 'PX1 = Rtd("PX1").spare("element")')
     assert [p.name for p in rtd["element"].pins] == ["A", "B", "B'"]  # ty: ignore[missing-attribute]
 
 
@@ -157,7 +157,7 @@ def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
 def test_a_part_class_fixes_or_narrows_an_option(
     tmp_path: Path, declaration: str, options: dict[str, str], settings: dict[str, str]
 ) -> None:
-    text = part_text(f'PX1 = {declaration}.unused("BK")')
+    text = part_text(f'PX1 = {declaration}.spare("BK")')
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     project = ferrule.record(path)
@@ -359,7 +359,7 @@ def test_a_required_part_option_reports_a_default_once_a_part_class_fixes_it() -
 def test_a_part_class_that_fixes_a_required_part_option_declares_with_no_keyword(
     tmp_path: Path,
 ) -> None:
-    text = panel('CB1 = QO120("CB1").unused("poles")', "pass").replace(
+    text = panel('CB1 = QO120("CB1").spare("poles")', "pass").replace(
         "MAIN = ", f"{ONE_POLE}MAIN = ", 1
     )
     path = tmp_path / "panel.py"

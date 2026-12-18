@@ -191,6 +191,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     findings = [f for found in cuts.values() for f in found.findings]
     findings += _crowded(built, pages)
     findings += _earths(built, list(grids.values()), style)
+    findings += _notes_left(built, pages)
     findings += _principles(built, style)
     findings += _borders(built, style)
     findings += _titles(built, pages, style)
@@ -484,6 +485,42 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
                     level="warning",
                 )
             )
+    return found
+
+
+def _notes_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
+    """Return a warning for each `note=` on a spare conductor that no page prints (decisions #236).
+
+    The check reads the notes on the pages. So it covers every reason that
+    a note can be left out, such as a cable or a sensor that no row draws.
+    """
+    printed = {
+        (glyph.device, line)
+        for page in pages
+        for glyph in page.placed.grid.glyphs
+        for line in glyph.notes
+    }
+    cables = {cable.tag for cable in built.cables}
+    cords = {device.tag for device in built.devices if device.premade}
+    found = []
+    for note in built.notes:
+        if (note.tag, note.printed) in printed:
+            continue
+        if note.tag in cables:
+            draw = f"name a core of {note.tag} in a wire() header"
+        elif note.tag in cords:
+            draw = f"mount {note.tag} on a device that a row names"
+        else:
+            draw = f"name {note.tag} in a row"
+        found.append(
+            finding(
+                "note-not-drawn",
+                Where(note.file, note.line),
+                problem=f'no page prints the note "{note.printed}" of {note.tag}',
+                hint=f"{draw}, or remove note= from .spare()",
+                level="warning",
+            )
+        )
     return found
 
 

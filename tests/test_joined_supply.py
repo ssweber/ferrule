@@ -153,7 +153,7 @@ MISTAKES = {
     # The .pin() and the row from PS2's other + screw reach the same point.
     "another supply on one load through its join": (
         panel(
-            f'{SUPPLY}\n{PS2}\n{R1}\nPS2.pin("+V1", PS1["+V2"])\nPS2.unused("-V1", "-V2")',
+            f'{SUPPLY}\n{PS2}\n{R1}\nPS2.pin("+V1", PS1["+V2"])\nPS2.spare("-V1", "-V2")',
             FEED + "with power(P, N1): load(PS2)\n"
             'with power(PS1["+V1"], ret=PS1["-V1"]): load(R1)\n'
             'with power(PS2["+V2"]): load(R1)',
@@ -165,7 +165,7 @@ MISTAKES = {
     ),
     "a load across the two + screws": (
         panel(
-            f'{SUPPLY}\n{R1}\nPS1.unused("-V1", "-V2")',
+            f'{SUPPLY}\n{R1}\nPS1.spare("-V1", "-V2")',
             FEED + 'with power(PS1["+V1"], ret=PS1["+V2"]): load(R1)',
         ),
         "same-supply",

@@ -443,8 +443,31 @@ def unspanned(
     return out
 
 
+def _noted_cores(built: BuiltProject) -> dict[str, dict[str, tuple[str, ...]]]:
+    """Return the spare cores of each cable of *built* that have a note, by its tag and the note."""
+    free = _open_cores(built)
+    return {
+        c.tag: {
+            note.text: cores
+            for note in built.notes
+            if note.tag == c.tag
+            and (cores := tuple(core for core in note.cores if core in free[c.tag]))
+        }
+        for c in built.cables
+    }
+
+
 def _spare_cores(built: BuiltProject) -> dict[str, tuple[str, ...]]:
-    """Return the spare cores of each cable of *built*, by its tag: the cores that no wire ends at."""
+    """Return the spare cores of each cable of *built* that have no note, by its tag."""
+    noted = _noted_cores(built)
+    return {
+        tag: tuple(c for c in cores if not any(c in each for each in noted[tag].values()))
+        for tag, cores in _open_cores(built).items()
+    }
+
+
+def _open_cores(built: BuiltProject) -> dict[str, tuple[str, ...]]:
+    """Return the cores that no wire ends at of each cable of *built*, by its tag."""
     used: defaultdict[str, set[str]] = defaultdict(set)
     for wire in built.wires:
         for end in (wire.start, wire.end):
@@ -548,7 +571,9 @@ def _meets(
     return None
 
 
-def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+def premade_rules(
+    pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = True
+) -> list[str]:
     """Return each place where *pages* break Sam's ruling on pre-made cables, as a sentence (#235).
 
     *pages* are the pages of every sheet of *built*. Sam ruled on 2026-12-18:
@@ -556,7 +581,7 @@ def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     - No core and no capsule stands for a cordset, an extension or a
       receptacle. Its molded connector draws chevrons at the device's pin
       (`_plug_rules`), and its spare leads print as a note (`_note_rules`).
-    - No spare core with an "NC" stub belongs to a pre-made cable.
+    - No spare core with a stub belongs to a pre-made cable.
     - A ZIPLink cable is plugged in at both ends. When the pages draw a
       pin of the cable, or a pin of the card that is in it, they draw each
       pin that the cable's class lists. A pin that no row draws stands once
@@ -646,7 +671,7 @@ def premade_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
                     f"the pages of {len(sheets[core])} sheets draw the pin {core}, and the rows"
                     f" of {rowed[core]} sheets draw it"
                 )
-    return out + _plug_rules(pages, built) + _note_rules(pages, built)
+    return out + _plug_rules(pages, built) + _note_rules(pages, built, draw_spares)
 
 
 def _plug_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
@@ -685,13 +710,17 @@ def _plug_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     return out
 
 
-def _note_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
-    """Return each device on *pages* whose note does not list the spare leads of its cordsets, as a sentence.
+def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -> list[str]:
+    """Return each device on *pages* whose lines do not list its spare leads, as a sentence.
 
-    A lead is spare when the device has no pin on it and no wire ends at
-    it. The pages print the note once when a row of theirs draws the
-    device, on whichever sheet.
+    A lead is spare when no wire ends at it and the device has no pin on
+    it, or only a spare pin. Each lead with a note, of a cordset or of a
+    pigtail, is in the line of its note. The others are in the line
+    "spare" when the pages draw the spares (decisions #236). The pages
+    print the lines once when a row of theirs draws the device, on
+    whichever sheet.
     """
+    open_pins = set(built.spares)
     cored = drawn_cords(built)
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
     shown = {
@@ -700,15 +729,40 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     out: list[str] = []
     for d in built.devices:
         corded = {name: cords for name, cords in d.cords.items() if PinId(d.tag, name) not in cored}
-        if not corded:
+        stated = [note for note in built.notes if note.tag == d.tag]
+        if d.premade or not (corded or stated):
             continue
         under = [cord for cords in corded.values() for cord in cords.cords]
-        taken = {cord.core for cord in under}
+        taken = {
+            cord.core
+            for name, cords in corded.items()
+            if PinId(d.tag, name) not in open_pins
+            for cord in cords.cords
+        }
         leads = {lead for cord in under for lead in cord.cores} - taken
         spare = {lead for lead in leads if PinId(d.tag, lead) not in ends}
-        notes = [g.note for page in pages for g in page.glyphs if g.device == d.tag and g.note]
-        listed = {lead for note in notes for lead in note.removesuffix(" spare").split(", ")}
-        if len(notes) != (1 if spare and d.tag in shown else 0) or (notes and listed != spare):
+        wanted: dict[str, set[str]] = {}
+        for note in stated:
+            if wired := [core for core in note.cores if PinId(d.tag, core) in ends]:
+                out.append(f"a wire ends at {wired} of {d.tag}, which have a note")
+            wanted[f"{{}} {note.text}"] = set(note.cores)
+        if rest := spare.difference(*wanted.values()) if draw_spares else set():
+            wanted["{} spare"] = rest
+        notes = [n for page in pages for g in page.glyphs if g.device == d.tag for n in g.notes]
+        left = list(notes)
+        for form, leads in wanted.items() if d.tag in shown else ():
+            before, after = form.split("{}")
+            match = [
+                n
+                for n in left
+                if n.startswith(before)
+                and n.endswith(after)
+                and set(n[len(before) : len(n) - len(after)].split(", ")) == leads
+            ]
+            if len(match) != 1:
+                out.append(f"the notes of {d.tag} are {notes}, and it has {form.format(leads)}")
+            left = [n for n in left if n not in match]
+        if left:
             out.append(f"the notes of {d.tag} are {notes}, and its spare leads are {sorted(spare)}")
     return out
 
@@ -721,16 +775,18 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
     must be one capsule, and each capsule such a run, with the spare
     cores that it draws under the run. A run of one core may stand alone,
     a lone core with no capsule, when it is the only core of its cable
-    that *found* draws and *found* draws none of the cable's spares. A run
+    that *found* draws and *found* draws none of the cable's spares and
+    prints none of its notes. A run
     that starts one line gap under the line above it is lone cores, since
     no tag has room over it (`fixed_tracks`). Each
     core of a capsule is a core of the cable that the capsule names.
     Each spare is a core of the cable that no wire ends at, on one of the
     capsule's last lines. A capsule that holds spares only stands under
-    the rows of its cable, so it names no run.
+    the rows of its cable, so it names no run. A core with a note is a
+    spare only there, when the capsule prints the notes (decisions #236).
     """
     cables = {cable.tag: cable for cable in built.cables}
-    spare = _spare_cores(built)
+    spare, noted = _spare_cores(built), _noted_cores(built)
     lines: defaultdict[tuple[str, str, int], list[tuple[int, str]]] = defaultdict(list)
     capsules: set[tuple[str, int, int, tuple[str, ...]]] = set()
     lone: set[tuple[str, int, int, tuple[str, ...]]] = set()
@@ -745,8 +801,11 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
         cores = tuple(part or "" for _, part in parts_of(glyph))
         for line, part in enumerate(cores):
             lines[glyph.device, glyph.kind, glyph.column].append((glyph.track + line, part))
-        if glyph.spares:
+        if glyph.spares or glyph.notes:
             spared.add(glyph.device)
+        free = set(spare[glyph.device])
+        if glyph.notes and not cores:
+            free.update(*noted[glyph.device].values())
         if cores:
             at = (glyph.device, glyph.column, glyph.track, cores)
             (capsules if glyph.parts else lone).add(at)
@@ -759,9 +818,7 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
         drawn = {pin for line in glyph.pins for pin in line if pin}
         if not drawn <= set(cables[glyph.device].cores):
             out.append(f"the capsule of {glyph.device} draws the cores {drawn}")
-        if glyph.parts[len(cores) :] != glyph.spares or not set(glyph.spares) <= set(
-            spare[glyph.device]
-        ):
+        if glyph.parts[len(cores) :] != glyph.spares or not set(glyph.spares) <= free:
             out.append(
                 f"the capsule of {glyph.device} at track {glyph.track} of page {found.label}"
                 f" draws the spares {glyph.spares} on the lines {glyph.parts[len(cores) :]},"
@@ -806,8 +863,8 @@ def spare_faults(found: Grid) -> list[str]:
 
     A spare stands on a track that holds only spares, with a cell of its
     own in the capsule's column. That cell joins nothing. No cell on the
-    track joins a level line, so neither the spare's stub nor its "NC"
-    stands on a line of another row. The capsule's ink reaches over its
+    track joins a level line, so neither the spare's stub nor its word
+    "spare" stands on a line of another row. The capsule's ink reaches over its
     own cells only, which `span_faults` asks.
 
     The spares stand in a capsule of their own only when no capsule of
@@ -953,12 +1010,21 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
     return out
 
 
-def spares_once(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+def spares_once(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = True) -> list[str]:
     """Return each spare core of a cable that *pages* do not draw once, as a sentence (decisions #229).
 
     When the pages draw a core of a cable, they draw each of its spare
-    cores once, on the first sheet that draws a core of the cable.
+    cores once, on the first sheet that draws a core of the cable. They
+    draw none when *draw_spares* is False.
+
+    That sheet prints a line for each note, once, with every core that has
+    the note, whatever *draw_spares* is. A core with a note draws no stub,
+    unless its stub is in the capsule that prints the notes and holds no
+    core of a row (decisions #236).
     """
+    noted = _noted_cores(built)
+    lines: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
+    spare = _spare_cores(built)
     drawn: Counter[tuple[str, str]] = Counter()
     first: dict[str, int] = {}
     sheets: defaultdict[str, set[str]] = defaultdict(set)
@@ -968,12 +1034,31 @@ def spares_once(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
                 if parts_of(glyph) and (glyph.parts or glyph.symbol == "core"):
                     number = int(page.label.split(".")[0])
                     first[glyph.device] = min(first.get(glyph.device, number), number)
+                number = page.label.split(".")[0]
+                lines[glyph.device] += [(number, line) for line in glyph.notes]
                 for marking in glyph.spares:
+                    if glyph.notes and not parts_of(glyph) and marking not in spare[glyph.device]:
+                        continue
                     drawn[glyph.device, marking] += 1
                     sheets[glyph.device].add(page.label.split(".")[0])
     out: list[str] = []
-    for tag, cores in sorted(_spare_cores(built).items()):
+    for tag, notes in sorted(noted.items()):
+        wanted = [
+            (str(first[tag]), f"{', '.join(c)} {n}") for n, c in notes.items() if tag in first
+        ]
+        if sorted(lines[tag]) != sorted(wanted):
+            out.append(f"the pages print the notes {lines[tag]} of {tag}, not {wanted}")
+        out += [
+            f"the pages draw a stub for the core {core} of {tag}, which has the note {note!r}"
+            for note, cores in notes.items()
+            for core in cores
+            if drawn[tag, core]
+        ]
+    for tag, cores in sorted(spare.items()):
         if tag not in first:
+            continue
+        if not draw_spares:
+            out += [f"the pages draw the spare {c} of {tag}" for c in cores if drawn[tag, c]]
             continue
         for core in cores:
             if drawn[tag, core] != 1:

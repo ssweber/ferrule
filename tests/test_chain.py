@@ -22,7 +22,7 @@ from ferrule.built import BuiltProject
 from ferrule.cli import main
 from ferrule.lock import lock_entry, read_lock
 
-RELAY = 'R{n} = ControlRelay("R{n}").pin(Return, N1).unused("contact")'
+RELAY = 'R{n} = ControlRelay("R{n}").pin(Return, N1).spare("contact")'
 R1, R2, R3, R4 = (RELAY.format(n=n) for n in (1, 2, 3, 4))
 SS1 = 'SS1 = LimitSwitch("SS1")'
 LS = "\n".join(f'LS{n} = LimitSwitch("LS{n}")' for n in (1, 2, 3))

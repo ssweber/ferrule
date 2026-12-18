@@ -52,8 +52,8 @@ def drawing(devices: str, rows: str) -> str:
         + 'MAIN = Location("Main")\n'
         + 'P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)\n'
         + "with MAIN:\n"
-        + '    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).unused()\n'
-        + '    AI1 = C0_04AD_1("AI1", cpu=PLC1).pin({"0V": N, "24V": P}).unused("ch[2..4]")\n'
+        + '    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare()\n'
+        + '    AI1 = C0_04AD_1("AI1", cpu=PLC1).pin({"0V": N, "24V": P}).spare("ch[2..4]")\n'
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
         + "".join(f"    {line}\n" for line in (rows or "pass").splitlines())
@@ -236,7 +236,7 @@ def test_an_output_within_the_input_fits(tmp_path: Path, devices: str, rows: str
         # An input that states no signal.
         (
             f'PT2 = Transmitter("PT2", signal="0..10vdc"){POWERED}\n'
-            'AI3 = Card("AI3").unused("ch[2]")',
+            'AI3 = Card("AI3").spare("ch[2]")',
             "with power(PT2.out):  sense(AI3.ch[1])",
         ),
     ],
@@ -250,7 +250,7 @@ def test_a_side_that_states_no_signal_is_not_checked(
 
 def test_a_signal_that_the_type_writes_on_the_input_is_checked(tmp_path: Path) -> None:
     # Card's CH2 reads 0..10 VDC, so a loop transmitter of 4..20 mA on it is an error.
-    devices = 'PT1 = LoopTransmitter("PT1")\nAI3 = Card("AI3").unused("ch[1]")'
+    devices = 'PT1 = LoopTransmitter("PT1")\nAI3 = Card("AI3").spare("ch[1]")'
     rows = "with power(P):\n    with wire(PT1):  sense(AI3.ch[2])"
     built = build(tmp_path, drawing(devices, rows))
     assert [m[:2] for m in mismatches(built)] == [
@@ -412,7 +412,7 @@ def test_a_part_that_fixes_its_signal_puts_it_out(tmp_path: Path) -> None:
 def test_a_signal_that_the_class_leaves_open_is_a_setting(
     tmp_path: Path, declaration: str, settings: dict[str, str]
 ) -> None:
-    built = build(tmp_path, drawing(f"PT1 = {declaration}.unused()", ""))
+    built = build(tmp_path, drawing(f"PT1 = {declaration}.spare()", ""))
     assert next(d for d in built.devices if d.tag == "PT1").settings == settings
 
 

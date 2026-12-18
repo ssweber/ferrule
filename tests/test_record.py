@@ -155,7 +155,7 @@ def test_tumbler_pin_declarations(tumbler: ferrule.RecordedProject) -> None:
     assert ("PLC1", ("GRD",), 62) in by_line
     r58 = [d for d in tumbler.pin_decls if d.device.tag == "R5-8"]
     assert all(d.jumpered for d in r58)
-    unused = [(d.device.tag, d.pins, d.where.line) for d in tumbler.unused_decls]
+    unused = [(d.device.tag, d.pins, d.where.line) for d in tumbler.spare_decls]
     assert unused == [
         ("PLC1", ("X7", "X8", "Y5", "Y6"), 65),
         (

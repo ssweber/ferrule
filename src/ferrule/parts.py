@@ -89,7 +89,7 @@ Return = PinFunction("Return")
 Supply = PinFunction("Supply")
 """A device's own power: sensor BN, V+."""
 Earth = PinFunction("Earth")
-"""Protective earth. An earth pin can't be declared unused."""
+"""Protective earth. An earth pin can't be a spare."""
 Shield = PinFunction("Shield")
 """A cable shield or drain."""
 
@@ -442,6 +442,11 @@ class Contact(Through):
             self, _unique(self.poles + self.nc), symbol=symbol, default=default, guards=guards
         )
         self._state("rating", rating, (Amps, HP))
+
+
+def is_contact_set(part: Part) -> bool:
+    """Say whether *part* is a contact set, such as a relay's, and not a transistor output."""
+    return isinstance(part, Contact) and not part.solid_state
 
 
 def _side(value: Any) -> Sequence[Any]:
