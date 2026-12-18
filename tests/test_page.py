@@ -531,8 +531,10 @@ def test_the_pages_do_not_depend_on_the_order_of_the_glyphs_of_a_grid(
             (page.label, picture(page.placed), page.figures, page.lines) for page in found.pages
         ]
 
-    def shuffled(built: BuiltProject, sheet: BuiltSheet, style: Style = STYLE) -> Grid:
-        return permuted(composed(built, sheet, style), sheet.number)
+    def shuffled(
+        built: BuiltProject, sheet: BuiltSheet, style: Style = STYLE, upright: bool = False
+    ) -> Grid:
+        return permuted(composed(built, sheet, style, upright), sheet.number)
 
     crossing = ferrule.build(shapes._record(SHAPES[CROSSING]))
     thirty = build_text(tmp_path, pages.panel(pages.block(1, 30)), "panel.py")[1]

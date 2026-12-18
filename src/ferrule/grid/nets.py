@@ -25,9 +25,11 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "loose": an open side with no open side facing it, or an open side
   that no net of its cell joins, such as a line into a part from above.
   A pin of a part, a terminal or a core that a row goes on from is
-  "loose" too when a wire of the build ends at it and its net has no
-  other port. A row's line ends at a symbol or at a name, and never in
-  the air (decisions #237).
+  "loose" too when a wire of the build ends at it and no cell of the pin
+  is on a net with another port. A row's line ends at a symbol or at a
+  name, and never in the air (decisions #237). A drawing can name one
+  contact twice, which the build reports. One line then draws the wire,
+  and the other cell of the pin needs none.
 - "false": a stretch of line that the build has no wire for. A stretch
   is the wire cells that are joined with no pin between them. A W port
   whose wire the build does not bring into its pin is "false" too, and
@@ -618,14 +620,22 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
     wired = {pin for wire in built.wires for pin in wire.drawn or (wire.start, wire.end)}
+    # The pins that a line joins to another port, and the cells of the others.
+    reached: set[NodeId] = set()
+    in_air: dict[NodeId, Fault] = {}
     for k, (track, column), cell in every:
-        if cell.glyph is None or pages[k].glyphs[cell.glyph].kind not in _ON:
-            continue
+        kind = pages[k].glyphs[cell.glyph].kind if cell.glyph is not None else None
         for port, group in _sides(cell):
+            if port.pin is None or port.pin not in wired:
+                continue
             net = of.get((k, (track, column, group))) if group is not None else None
-            if port.pin in wired and (net is None or len(net.ports) < 2):
+            if net is not None and len(net.ports) > 1:
+                reached.add(port.pin)
+            elif kind in _ON:
                 text = f"the line at {port.pin}, which ends in the air"
-                found.append(Fault("loose", text, (track, column), pages[k].label))
+                fault = Fault("loose", text, (track, column), pages[k].label)
+                in_air.setdefault(port.pin, fault)
+    found += [fault for pin, fault in in_air.items() if pin not in reached]
     reasons = _Reasons(built)
     for stretch, ends in _stretches(pages, edges_of):
         if not reasons.wired(ends):
