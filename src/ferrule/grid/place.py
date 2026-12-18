@@ -101,6 +101,7 @@ from ferrule.grid.cells import (
     Problem,
     Side,
     cells_of,
+    close_tracks,
     fixed_tracks,
     lead_sides,
 )
@@ -632,6 +633,12 @@ class _Placer:
         for t, fixed in enumerate(self.fixed):
             if fixed:
                 self.below[t - 1] = self.above[t] = st.line_gap / 2
+        # A free pin that stands close under another gets its room from their texts
+        # (`_fit_close`).
+        self.close = close_tracks(grid)
+        for t, close in enumerate(self.close):
+            if close:
+                self.below[t - 1] = self.above[t] = 0.0
         for glyph in grid.glyphs:
             if glyph.kind not in NAME_KINDS and self.fixed[glyph.track]:
                 text = (
@@ -834,6 +841,9 @@ class _Placer:
             if not isinstance(at, AtSlot):
                 continue
             slot = self._slot(at)
+            if self.entries[i].apart and slot.into is not None:
+                # The text stands on a line of its own over the slot that it would join.
+                slot = replace(slot, into=None, after=slot.into, grow="up")
             if slot.into is not None and slot.into in taken:
                 joined[slot.into] = self.entries[i].text
                 out[i] = _Laid(i, (), (), ())
@@ -1042,10 +1052,78 @@ class _Placer:
             top, bottom = self._ends(first)[0], self._ends(rows[-1])[1]
             lo = min(c0 for _, _, c0, _ in spans)
             hi = max(c1 for _, _, _, c1 in spans)
-            need = self._snap(-lo - (first - top) * gap + pad)
-            self.above[top] = max(self.above[top], need)
-            need = self._snap(hi - (bottom - first) * gap + pad)
-            self.below[bottom] = max(self.below[bottom], need)
+            if not self.close[top]:
+                need = self._snap(-lo - (first - top) * gap + pad)
+                self.above[top] = max(self.above[top], need)
+            if bottom + 1 == len(self.close) or not self.close[bottom + 1]:
+                need = self._snap(hi - (bottom - first) * gap + pad)
+                self.below[bottom] = max(self.below[bottom], need)
+        self._fit_close(laid)
+
+    def _fit_close(self, laid: dict[int, list[_Laid]]) -> None:
+        """Set each track that stands close under another at the least pitch on the grid that its texts allow.
+
+        Two things in one column, one on each track, need
+        `Style.text_gap` between them when they stand over each other, as two
+        lines of text do. So do each text and the line of the other track
+        (decisions #237).
+        """
+        if not any(self.close):
+            return
+        st = self.st
+        reach = self._line_boxes(laid)
+        for t, close in enumerate(self.close):
+            if not close:
+                continue
+            over, under = reach.get(t - 1, []), reach.get(t, [])
+            need = max(
+                [0.0, *(down for _, _, _, _, down in over), *(up for _, _, _, up, _ in under)]
+            )
+            for column, a0, a1, _, down in over:
+                for other, b0, b1, up, _ in under:
+                    if column == other and a0 < b1 and b0 < a1:
+                        need = max(need, down + up)
+            half = self._snap(need + st.text_gap) / 2
+            self.below[t - 1] = max(self.below[t - 1], half)
+            self.above[t] = max(self.above[t], half)
+
+    def _line_boxes(
+        self, laid: dict[int, list[_Laid]]
+    ) -> dict[int, list[tuple[int, float, float, float, float]]]:
+        """Return what stands at the line of each track: each text, and each shape of a symbol.
+
+        Each is its column, where it starts and ends along the rows, and
+        how far it reaches over the line and under it. A text that names
+        no line of its glyph, such as a tag, and a shape over several
+        lines, such as the outline of a capsule, reach over the first of
+        the lines and under the last.
+        """
+        found: dict[int, list[tuple[int, float, float, float, float]]] = {}
+        gap = self.st.line_gap
+        for index, glyph in enumerate(self.grid.glyphs):
+            rows = _tracks_of(glyph)
+
+            end = len(rows) - 1
+
+            def put(box: Box, first: int, last: int) -> None:
+                a0, a1, c0, c1 = self._aa(box)
+                a0, a1 = a0 + self.off[index], a1 + self.off[index]
+                up, down = first * gap - c0, c1 - last * gap
+                found.setdefault(rows[first], []).append((glyph.column, a0, a1, up, 0.0))
+                found.setdefault(rows[last], []).append((glyph.column, a0, a1, 0.0, down))
+
+            for shape in self.syms[index].shapes:
+                box = symbols.ink([shape], self.st)
+                _, _, c0, c1 = self._aa(box)
+                lines = [i for i in range(end + 1) if c0 <= i * gap <= c1]
+                put(box, min(lines, default=0), max(lines, default=end))
+            for each in laid.get(index, ()):
+                at = self.entries[each.entry].at
+                lined = isinstance(at, AtLead) or (isinstance(at, AtSlot) and at.name == "pin")
+                ends = (at.line, at.line) if lined and not glyph.across else (0, end)
+                for box in each.boxes:
+                    put(box, *ends)
+        return found
 
     def _starts(self, sizes: list[float], along: bool) -> list[float]:
         """Return where each band of *sizes* starts, from the corner of the room for the rows (`Frame.rows`).
@@ -1126,8 +1204,9 @@ class _Placer:
         if self.upright:
             # A symbol on an upright path has its labels beside it.
             for glyph in grid.glyphs:
-                if glyph.kind not in NAME_KINDS and not self.fixed[glyph.track]:
-                    self.above[glyph.track] = max(self.above[glyph.track], st.label_room)
+                t = glyph.track
+                if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
+                    self.above[t] = max(self.above[t], st.label_room)
         self._past(limit)
         # The bands that a line of text runs along come first, and each text wraps to them.
         self._fit(not self.upright, self._lay(wrapped=False))

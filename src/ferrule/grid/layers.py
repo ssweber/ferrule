@@ -39,12 +39,12 @@ has no slot for it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
-from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of
+from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, close_tracks
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
 from ferrule.ids import BankId, PinId
@@ -125,6 +125,10 @@ class Entry:
     normally open ("no") or closed ("nc"), or the box of a figure. `stub`
     is the index in `Grid.stubs` of the stub that an entry of layer "stubs"
     draws at a port. `to` is the second anchor of a link.
+
+    `apart` is True for the strip of a terminal that prints on a line of
+    its own over the screw, in a style that prints the two as one text
+    (decisions #237).
     """
 
     layer: Layer
@@ -134,12 +138,14 @@ class Entry:
     mark: RefMark | None = None
     stub: int | None = None
     to: Anchor | None = None
+    apart: bool = False
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     """Return the entries of the labels, pins, numbers and stubs of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
+    tags = _run_tags(grid)
     found: list[Entry] = []
     for index, glyph in enumerate(grid.glyphs):
         cells = [grid.cells[at] for at in cells_of(glyph)]
@@ -157,12 +163,55 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
                 found.append(Entry("references", AtSlot(index, "refs"), glyph.page))
         else:
             into = [True] * len(cells)
-            found += _part(index, glyph, under, screws, style)
+            entries = _part(index, glyph, under, screws, style)
+            if index in tags:
+                entries = [_tagged(entry, tags[index]) for entry in entries]
+            found += [entry for entry in entries if entry is not None]
         for line, cell in enumerate(cells):
             if cell.number and into[line]:
                 found.append(Entry("numbers", AtLead(index, line), cell.number))
     found += _stubs(grid, built, style)
     return tuple(found)
+
+
+def _run_tags(grid: Grid) -> dict[int, bool]:
+    """Return each module terminal in a run of free pins, and whether it prints the module's tag.
+
+    A run is the tracks that stand close under each other, with the track
+    over them (`close_tracks`, decisions #237). The first terminal of a
+    run prints the tag, and so does a terminal of another module than the
+    one above it. Each other terminal prints only its marking. A page cut
+    starts a run, so the tag stands on each page of the run.
+    """
+    close = close_tracks(grid)
+    on = {
+        glyph.track: index
+        for index, glyph in enumerate(grid.glyphs)
+        if glyph.kind == "derived" and glyph.symbol == "terminal"
+    }
+    found: dict[int, bool] = {}
+    last: str | None = None
+    for t in range(len(close)):
+        if not close[t]:
+            last = None
+            if t + 1 == len(close) or not close[t + 1]:
+                continue
+        if t in on:
+            tag = grid.glyphs[on[t]].device
+            found[on[t]] = tag != last
+            last = tag
+    return found
+
+
+def _tagged(entry: Entry, tag: bool) -> Entry | None:
+    """Return *entry* of a terminal in a run of free pins, or None when it is a tag that does not print.
+
+    The terminal prints its strip on a line of its own when *tag* is True
+    and leaves it out otherwise.
+    """
+    if not isinstance(entry.at, AtSlot) or entry.at.name != "strip":
+        return entry
+    return replace(entry, apart=True) if tag else None
 
 
 def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) -> list[Entry]:

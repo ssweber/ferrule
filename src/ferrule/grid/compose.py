@@ -412,6 +412,8 @@ class _Composer:
             for block in other.blocks:
                 for name in _started(block):
                     self.starts[name] = self.starts.get(name, 0) + 1
+        # The points of the wires that only a free pin of a ZIPLink cable draws (decisions #235).
+        self.pinned = {p.point for each in built.free_pins for p in each.pins if p.alone}
         # The odd return of each Return pin that has one, by the pin (decisions #166).
         self.switched = odd_returns(built)
         # The pins that the loads, senses and feeds of the sheet draw, with the pins of the
@@ -773,12 +775,12 @@ class _Composer:
             new = replace(glyph, symbol=look[0], description=look[1])
             found = _added(found, last, column, markings, None, new)
             index = len(found.glyphs) - 1
-        # Each text of these rows needs the room that a row has.
-        tracks = list(found.tracks)
+        # The first of these rows needs the room that a row has. The others stand close under
+        # it, because no text of theirs stands over another (decisions #237).
         rows = range(last + 1, last + 1 + len(positions))
-        for t in rows:
-            tracks[t] = Track("row")
-        found = replace(found, tracks=tuple(tracks))
+        kinds = (Track("row"), *(Track("close"),) * (len(rows) - 1))
+        tracks = (*found.tracks[: rows.start], *kinds, *found.tracks[rows.stop :])
+        found = replace(found, tracks=tracks)
         return self._joined(found, rows, column, index, positions, left)
 
     def _joined(
@@ -948,12 +950,6 @@ class _Composer:
                 and all(away not in found.cells[at].sides for at in cells_of(glyph))
             ):
                 runs[0].insert(0, above.glyph)
-            elif found.glyphs[runs[0][0]].track == last + 1:
-                # A text under the glyph above, such as the reference to its figure, needs the
-                # room that a row leaves over its first line.
-                tracks = list(found.tracks)
-                tracks[last + 1] = Track("row")
-                found = replace(found, tracks=tuple(tracks))
         runs = [
             run
             for run in runs
@@ -1568,9 +1564,16 @@ class _Composer:
         return below
 
     def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
-        """Say whether a block outside *row* starts from *name*, so that the row ends at an arrow."""
+        """Say whether *row* ends at *name*, because its line goes on somewhere else.
+
+        A block outside the row that starts from the name is such a
+        place. So is a free pin that draws a wire of the name's point,
+        when nothing else ends the row's line (decisions #237).
+        """
         if name.name is None:
             return False
+        if not row.body and not self.pinned.isdisjoint(name.points):
+            return True
         inside = sum(found == name.name for item in row.body for found in _started(item))
         return self.starts.get(name.name, 0) > inside
 
