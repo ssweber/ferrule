@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from ferrule.findings import Finding, Frame, Level, Where, finding, site
+from ferrule.findings import Finding, Frame, Level, RecordError, Where, finding, site
 from ferrule.ids import PinId, TerminalId
 from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
@@ -713,6 +713,7 @@ class RecordedProject:
     `named` lists the devices whose parts a row names as a family with no
     index, such as `M1.aux`. The row connects none of them, and the build
     counts each one as used, so it reports no device as unused for it.
+    `cover()` adds to both lists for a statement that a finding left out.
     `mounts` lists each device that a `.mount()` call mounts, in the order
     of the calls (`ferrule.mount.Request`).
     The attributes that start with an underscore hold recording state and
@@ -763,6 +764,30 @@ class RecordedProject:
         self._mount_calls = 0
         self._clashes: list[Finding] = []
         self._used: dict[int, Use] = {}
+        # The findings that may explain a statement that `refuse()` left out, which
+        # `finish()` adds when no other finding is the same.
+        self._related: list[Finding] = []
+        # The blocks that record nothing, because a finding reports a mistake in their
+        # header, or in the header of a block around them (`grammar._Block`).
+        self._spoiled: set[PowerBlock | WireBlock] = set()
+
+    def refuse(self, err: RecordError) -> None:
+        """Report *err*, the mistake that stops the recorder from recording a statement.
+
+        The caller leaves the statement out. This is the one way that a
+        `RecordError` becomes a finding (decisions #230).
+        """
+        self.findings.append(err.finding)
+        self._related += err.related
+
+    def cover(self, pins: Sequence[tuple[DeviceRec, str]], devices: Sequence[DeviceRec]) -> None:
+        """Count *pins* as connected and *devices* as used, after a finding left a statement out.
+
+        The build can't tell which pins the statement meant. So it reports
+        none of them as unconnected, and none of the devices as unused.
+        """
+        self.covered += pins
+        self.named += devices
 
     def use(self, rec: DeviceRec, at: Where, how: str) -> None:
         """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.unused()`.

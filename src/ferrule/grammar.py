@@ -34,9 +34,10 @@ from ferrule.device import (
     is_point,
     report_labels,
     report_untagged,
+    spoiled,
     to_element,
 )
-from ferrule.findings import RecordError, Where, site
+from ferrule.findings import STAND_IN, RecordError, Where, site
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through
 from ferrule.project import (
@@ -106,6 +107,10 @@ class And(_Group):
         self.strays: list[tuple[Rail | Point, Written]] = []
         self.dropped = False
         for i, (item, arg) in enumerate(zip(items, args, strict=True)):
+            if spoiled(item):
+                # A finding reports the item, and a row that names the And records nothing.
+                self._dead = True
+                continue
             if 0 < i == len(items) - 1 and is_point(item):
                 self.end, self.end_arg = item, arg
                 continue
@@ -137,6 +142,10 @@ class Or(_Group):
         args = _args(project, "Or", len(branches))
         self.branches: list[_Item | Or | And] = []
         for branch, arg in zip(branches, args, strict=True):
+            if spoiled(branch):
+                # A finding reports the branch, and a row that names the Or records nothing.
+                self._dead = True
+                continue
             converted = _header_item(
                 project, branch, "Or", allow_point=True, at=self.where, arg=arg
             )
@@ -375,6 +384,8 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             )
         sources: list[_Item] = []
         for item, arg in zip(self._sources, self._args, strict=True):
+            if spoiled(item):
+                continue
             if isinstance(item, tuple):
                 sources += _source_lines(project, item, self.where, arg)
                 continue
@@ -384,13 +395,11 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         block = PowerBlock(
             sources, self.where, project.next_seq(), comment=_take_comment(project, parent)
         )
-        if self._ret is not None:
+        if self._ret is not None and not spoiled(self._ret):
             block.ret_at = self._ret_arg.at or self.where
             block.ret = _ret(project, self._ret, self.where, self._ret_arg)
-        if parent is not None:
-            parent.body.append(block)
-        project._blocks.append(block)
-        project._stack.append(block)
+        spoils = spoiled([*self._sources, self._ret]) or parent in project._spoiled
+        _open(project, parent, block, spoils)
         self._block = block
 
     def __exit__(self, exc_type: object, *exc: object) -> None:
@@ -399,6 +408,8 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         if exc_type is not None:
             return
         _dangling(project, self._block)
+        if _close(project, self._block):
+            return
         if not self._block.body and self._block not in project._tried:
             project.report(
                 "empty-power",
@@ -429,13 +440,18 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         project = current()
         frame = sys._getframe(1)
         parent = project._stack[-1] if project._stack else None
+        spoils = parent in project._spoiled or spoiled(self._items)
         if not isinstance(parent, PowerBlock | WireBlock):
-            raise RecordError(
-                "wire-outside-power",
-                self.where,
-                "not inside a power block, so nothing says where the circuit starts",
-                "put it in one: with power(DC_24V): with wire(...): ...",
+            # The recorder can't say where the wire starts, so it records nothing.
+            project.refuse(
+                RecordError(
+                    "wire-outside-power",
+                    self.where,
+                    "not inside a power block, so nothing says where the circuit starts",
+                    "put it in one: with power(DC_24V): with wire(...): ...",
+                )
             )
+            spoils = True
         if project._locations:
             _in_location(project, "wire()", self.where)
         if not self._items:
@@ -446,6 +462,8 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
             )
         header: list[Element | Lines | Or | And] = []
         for item, arg in zip(self._items, self._args, strict=True):
+            if spoiled(item):
+                continue
             converted = _header_item(
                 project, item, "wire", allow_point=False, at=self.where, arg=arg
             )
@@ -454,10 +472,14 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
         block = WireBlock(
             header, self.where, project.next_seq(), comment=_take_comment(project, parent)
         )
-        parent.body.append(block)
-        project._blocks.append(block)
-        project._stack.append(block)
+        _open(project, parent, block, spoils)
         self._block = block
+        if spoils:
+            # A name after `as` stands for a point that the build never makes.
+            target = with_target(project, frame)
+            if isinstance(target, ast.Tuple | ast.List):
+                return _unnamed(target, lambda _: STAND_IN)
+            return None if target is None else STAND_IN
         return self._bind(project, frame)
 
     def _bind(self, project: RecordedProject, frame: Any) -> Any:
@@ -511,7 +533,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
             return
         block = self._block
         _dangling(project, block)
-        if block.body or block in project._tried:
+        if _close(project, block) or block.body or block in project._tried:
             return
         if not any(p.name for p in block.points):
             project.report(
@@ -520,6 +542,90 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
                 hint="add what it feeds to the body, or name its end with `as NAME` and start "
                 "from it with power(NAME)",
             )
+
+
+def _open(
+    project: RecordedProject,
+    parent: SheetBlock | PowerBlock | WireBlock | None,
+    block: PowerBlock | WireBlock,
+    spoils: bool,
+) -> None:
+    """Add *block* to *parent* and start its body, or keep it apart when *spoils* is True.
+
+    A block that a finding spoils records nothing. Its body still runs into
+    it, so that `_close()` can count the pins that the body names as
+    connected. The parent loses what it feeds (`_left_out()`).
+    """
+    if spoils:
+        project._spoiled.add(block)
+        _left_out(project, parent)
+    else:
+        if isinstance(parent, SheetBlock):
+            # A sheet holds power blocks only, because a wire outside one spoils itself.
+            assert isinstance(block, PowerBlock)
+            parent.body.append(block)
+        elif parent is not None:
+            parent.body.append(block)
+        project._blocks.append(block)
+    project._stack.append(block)
+
+
+def _close(project: RecordedProject, block: PowerBlock | WireBlock) -> bool:
+    """Say whether a finding spoils *block*, after counting each pin that it names as connected.
+
+    The build can't tell what the block meant, so it reports none of these
+    pins as unconnected and none of their devices as unused. A spoiled block
+    inside it counts its own pins.
+    """
+    if block not in project._spoiled:
+        return False
+    items: list[Any] = (
+        [*block.header] if isinstance(block, WireBlock) else [*block.sources, block.ret]
+    )
+    items += [end.element for end in block.body if isinstance(end, Endpoint)]
+    _cover(project, items)
+    return True
+
+
+def _left_out(project: RecordedProject, parent: object) -> None:
+    """Note that a finding left out a block or a row end in the body of *parent*.
+
+    A row of *parent* tried to feed it, so *parent* reports no empty body.
+    The end of a wire's header then reaches nothing, so its pins count as
+    connected.
+    """
+    if isinstance(parent, PowerBlock | WireBlock):
+        project._tried.add(parent)
+    if isinstance(parent, WireBlock) and parent not in project._spoiled:
+        _cover(project, parent.header)
+
+
+def _cover(project: RecordedProject, items: Sequence[Any]) -> None:
+    """Count each pin of the parts that *items* name as connected, and their devices as used."""
+    elements = _elements(items)
+    pins = [
+        (el.device, name)
+        for el in elements
+        for name in (
+            el.device.parts[el.part].pin_names if el.part in el.device.parts else el.device.pins
+        )
+    ]
+    project.cover(pins, [el.device for el in elements])
+
+
+def _elements(items: Sequence[Any]) -> list[Element]:
+    """Return the Elements in *items*, and in the Lines, And and Or among them."""
+    out: list[Element] = []
+    for item in items:
+        if isinstance(item, Element):
+            out.append(item)
+        elif isinstance(item, Lines):
+            out += item.places
+        elif isinstance(item, And):
+            out += _elements(item.items)
+        elif isinstance(item, Or):
+            out += _elements(item.branches)
+    return out
 
 
 def _unnamed(target: ast.expr, point: Any) -> Any:
@@ -594,6 +700,13 @@ def finish(project: RecordedProject) -> None:
     project._clashes = []
     project.report_colon_pins()
     report_labels(project)
+    # A finding that may explain a statement that `refuse()` left out is added once.
+    seen = {(f.code, f.problem, f.frames) for f in project.findings}
+    for found in project._related:
+        if (found.code, found.problem, found.frames) not in seen:
+            seen.add((found.code, found.problem, found.frames))
+            project.findings.append(found)
+    project._related = []
     report_untagged(project)
     _report_families(project)
     _name_again(project)
@@ -795,6 +908,10 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
     if isinstance(parent, PowerBlock | WireBlock):
         # Whatever goes wrong below, the row tried to feed this block.
         project._tried.add(parent)
+    if spoiled(items):
+        # A finding reports the item, and the row ends on nothing that the build can tell.
+        _left_out(project, parent)
+        return
     if project._locations:
         _in_location(project, f"{verb}()", at)
         return
