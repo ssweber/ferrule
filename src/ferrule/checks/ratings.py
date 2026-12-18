@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import fields
+from typing import Literal
 from functools import partial
 
 from ferrule.checks._common import amps_text, joined
@@ -177,11 +178,13 @@ def part_twice(model: Model) -> list[Finding]:
 
     A part number names one part that you can buy, so one class describes
     it. Two classes may state other ratings or other text for it, and the
-    BOM puts both on one line. A subclass that keeps its parent's part
-    number is the same part class, so it is not reported. The finding has
-    a site at the `part = "..."` line of each class, in the order of the
-    class names. When the line can't be found, the site is the first
-    declaration of the class.
+    BOM puts both on one line when they are of one kind. A subclass that
+    keeps its parent's part number is the same part class, so it is not
+    reported. The finding has a site at the `part = "..."` line of each
+    class, in the order of the class names. When the line can't be found,
+    the site is the first declaration of the class. When the classes are
+    of two kinds, such as a device and a strip item, the hint asks for a
+    part number for each, because one can't be a subclass of the other.
 
     A subclass that keeps the part number and writes a rating on a part
     describes that part a second time, so it gets the warning too, once
@@ -196,45 +199,56 @@ def part_twice(model: Model) -> list[Finding]:
         if len(first) < 2:
             continue
         keys = sorted(first, key=lambda key: (names[key], key))
-        sites = [first[key](f"{names[key]} states part number {part}") for key in keys]
+        sites = [first[key][1](f"{names[key]} states part number {part}") for key in keys]
         shown = [names[key] for key in keys]
-        hint = (
-            f"keep one class for {part}: declare these items with one of "
-            f"{joined(shown)}, or make the others subclasses of it that leave out part"
-        )
+        if len({first[key][0] for key in keys}) == 1:
+            hint = (
+                f"keep one class for {part}: declare these items with one of "
+                f"{joined(shown)}, or make the others subclasses of it that leave out part"
+            )
+        else:
+            # A strip item can't be a subclass of a device's class, so one class can't serve both.
+            hint = f"give each of {joined(shown)} its own part number, from the part's sheet"
         found.append(finding("part-twice", *sites, hint=hint, level="warning"))
     return found + _kept(model, names)
 
 
-def _part_classes(model: Model) -> dict[str, dict[str, Callable[[str], Frame]]]:
-    """Map each part number to the part classes that state it, each with its site maker.
+# What a part class is a part class of: one of these words. Classes of two kinds can't share
+# one class, so the hint of `part-twice` differs.
+_Kind = Literal["device", "strip", "terminals", "cable"]
+
+
+def _part_classes(model: Model) -> dict[str, dict[str, tuple[_Kind, Callable[[str], Frame]]]]:
+    """Map each part number to the part classes that state it, each with its kind and site maker.
 
     The classes are those of devices, of strips, of the terminals on a
     strip (#232) and of cables (#227). The site maker takes a label and
     returns the frame at the class's `part = "..."` line, or at the first
     declaration that uses the class when that line can't be found.
     """
-    classes: dict[str, dict[str, Callable[[str], Frame]]] = {}
+    classes: dict[str, dict[str, tuple[_Kind, Callable[[str], Frame]]]] = {}
 
-    def add(part: str, key: str, at: Callable[[str], Frame]) -> None:
-        classes.setdefault(part, {}).setdefault(key, at)
+    def add(part: str, key: str, kind: _Kind, at: Callable[[str], Frame]) -> None:
+        classes.setdefault(part, {}).setdefault(key, (kind, at))
 
     for rec in sorted(model.project.devices, key=lambda r: name_order(r.tag)):
         if rec.part is not None and rec.part_class is not None:
-            add(rec.part, rec.part_class, partial(_part_site, rec))
+            add(rec.part, rec.part_class, "device", partial(_part_site, rec))
     owners: list[Strip | Cable] = [*model.project.strips, *model.project.cables]
     for owner in sorted(owners, key=lambda o: name_order(o.tag)):
         stated = type(owner)._part_line
+        kind: _Kind = "strip" if isinstance(owner, Strip) else "cable"
         if stated is not None:
-            token = type(owner).__name__
-            add(stated.part, stated.part_class, partial(_line_site, stated.part_at, owner, token))
+            at = partial(_line_site, stated.part_at, owner, type(owner).__name__)
+            add(stated.part, stated.part_class, kind, at)
         if not isinstance(owner, Strip):
             continue
         rated = [*owner._terminal_parts.values(), *(b.part for b in owner._banks)]
         for part in rated:
             if part is not None:
                 token = part.part_class.rsplit(".", 1)[-1]
-                add(part.part, part.part_class, partial(_line_site, part.part_at, owner, token))
+                at = partial(_line_site, part.part_at, owner, token)
+                add(part.part, part.part_class, "terminals", at)
     return classes
 
 

@@ -313,6 +313,20 @@ def test_two_terminal_classes_with_one_part_number_warn(tmp_path: Path) -> None:
     assert [caret_text(found, n) for n in range(2)] == ["part", "part"]
 
 
+def test_a_device_class_and_a_terminal_class_with_one_part_number_warn(tmp_path: Path) -> None:
+    # A terminal class can't be a subclass of a relay's class, so the hint asks for two numbers.
+    classes = (
+        'class Z(Terminals):\n    part = "CR-9"\n'
+        'class CR9(ControlRelay):\n    part = "CR-9"\n\n'
+    )
+    text = drawing("Z(2)", 1, classes).replace(
+        'R1 = ControlRelay("R1")', 'R1 = CR9("R1")'
+    )
+    _, built = build(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "part-twice"]
+    assert found.hint == "give each of CR9 and Z its own part number, from the part's sheet"
+
+
 def test_two_cable_classes_with_one_part_number_warn(tmp_path: Path) -> None:
     text = (
         "from ferrule import *\n"
