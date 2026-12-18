@@ -629,9 +629,10 @@ def test_a_numbered_label_that_clashes_with_a_kept_number_is_a_finding(tmp_path:
 
 def test_a_ziplink_cable_with_no_card_is_one_finding(tmp_path: Path) -> None:
     # A row can't name the cable's pins, so they are no unconnected-pin findings.
-    text = NUMBERED.replace("ZL1 = ZL_RTB20(\"ZL1\").mount([ZL_C0_CBL20(), D1])", (
-        'ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())'
-    ))
+    text = NUMBERED.replace(
+        'ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])',
+        ('ZL1 = ZL_RTB20("ZL1").mount(ZL_C0_CBL20())'),
+    )
     text = text.replace('    D1 = Card("D1")\n', "")
     _, built = build_all(tmp_path, text)
     found = [(f.code, f.message, f.hint) for f in built.findings if f.level == "error"]
