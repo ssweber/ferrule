@@ -814,7 +814,9 @@ class ZL_C0_CBL20_2(ZL_C0_CBL20):
 # The catalog text is composed from the heading and the "Technical Specifications" table of
 # page tTBL-3 of AutomationDirect's single-level terminal block sheet, read on 2026-12-17:
 # https://cdn.automationdirect.com/static/specs/konnectsinglereva.pdf
-# The sheet's order numbers add a colour and a pack size, such as KN-T12GRY-100.
+# The sheet's order numbers add a colour and a pack size, such as KN-T12GRY-100, and it sells
+# the jumper bars in packs, such as KN-10J12 at 5 a pack. The part number here is the model,
+# and the BOM counts blocks and bars, not packs. Sam has not ruled on either (decisions #232).
 class KN_T12(Terminals):
     """An AutomationDirect KN-T12: a single-level screw terminal block for 26-12 AWG wire.
 
@@ -827,10 +829,13 @@ class KN_T12(Terminals):
     maker = "AutomationDirect"
     catalog = "Single-level screw connection terminal block, 26-12 AWG, 5 mm wide"
     # Page tTBL-3 says "One conductor in terminal only", under the UL listing. Page tTBL-24
-    # gives the KN-T12 a line conductor and a load conductor, so one wire on each side.
+    # lists a line-side and a load-side conductor range for the KN-T12. So the block accepts
+    # one wire on each side.
     wires = 2
     # Page tTBL-3: "Single-Level Terminal Blocks".
     levels = 1
+    # Page tTBL-3 calls the block a "Screw connection terminal". It has no fuse and no
+    # disconnect, and the ground blocks are on a sheet of their own (konnectgnd.pdf).
     kind = "plain"
     # Page tTBL-3, the UL/CSA row: 600 V, 20 A, 26-12 AWG. The VDE and CE rows give 24 A.
     amps = 20

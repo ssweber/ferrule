@@ -2000,9 +2000,10 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
   - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?
 - Terminal strips (#87, #232). These are not settled:
   - how `Project` writes the "never cut a bar" setting and the stocked bar sizes;
-  - whether two bars in a long bank overlap on one terminal, as the BOM assumes, or meet in another way;
+  - whether two bars in a long bank overlap on one terminal, as the BOM assumes, or meet in another way. The BOM overlaps bars only past the longest bar. With bars of 2, 3, 4 and 10 poles, it cuts a 10-pole bar for a bank of 5 or 6, where 3 + 3 or 4 + 3 would overlap and fit. It cuts a second 10-pole bar for a bank of 15, where 10 + 4 + 3 would fit. If bars overlap, "never cut a bar" would want that exact cover;
   - how a drawing lists the terminals of a block with two levels or more. The part class states `levels`, and the build only records it;
   - how a colour of one terminal block, such as KN-T12GRY-100, keeps the ratings of its model. A subclass with its own part number inherits none (#210);
+  - whether the BOM counts packs. The sheet sells KN-T12GRY-100 in a pack of 100 and KN-10J12 in a pack of 5, and the BOM counts blocks and bars;
   - which part number a strip item with no part class is. Until it has one, the BOM gives it a line with an empty part (#204).
 - Terminal strips, not built yet. Rows can land on a terminal or bank, and start from one that they name. The build picks the terminals that the rows do not name. These parts of sections 2 and 6 are missing:
   - The built project lists the terminals that the build picked, and no others.
