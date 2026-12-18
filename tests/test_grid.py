@@ -33,7 +33,7 @@ from crossed import HYPOTHESIS, covering
 from grid_shapes import FOUND, ORACLE, ORDERS, OVERLAPS, REWRITES, RINGS, SHORTS
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from once import drawn_twice, shared_faults, span_faults, undrawn, unspanned
+from once import drawn_twice, shared_faults, span_faults, uncabled, undrawn, unspanned
 from random_shapes import drawings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
@@ -179,6 +179,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - The parts of a block device on rows that follow each other are one
       span, which draws each of them on a line of its own (decisions
       #190, `span_faults`, `unspanned`).
+    - The cores of a cable on rows that follow each other are one
+      capsule (decisions #229, `uncabled`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
     """
@@ -234,6 +236,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += undrawn([found], built, sheet)
     out += span_faults(found)
     out += unspanned(found, built, sheet, lambda _: True)
+    out += uncabled(found, built)
     out += leg_faults(found, built)
     out += link_faults(found)
     drawn = [p.pin for cell in found.cells.values() for p in cell.ports if p.pin is not None]

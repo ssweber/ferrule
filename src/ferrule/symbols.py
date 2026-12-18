@@ -1491,10 +1491,16 @@ def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shap
 # ── Cables ─────────────────────────────────────────────────────────────
 
 
-def _capsule_x(k: SymbolSizes) -> tuple[float, float]:
-    """Return where a cable's capsule has its middle, and where each core has its slash, along the row."""
-    cx = 2 * k.capsule_half
-    return cx, cx + k.slash_offset
+def _capsule_x(style: Style) -> tuple[float, float, float]:
+    """Return the width of a cable's capsule, and where its middle and each core's slash stand, along the row.
+
+    The capsule stands in the middle of the width, so that the tag over it
+    and the references under it are centred as on every symbol. Each
+    slash stands `slash_offset` past the middle.
+    """
+    k = style.sizes
+    w = _snap(2 * (k.slash_offset + k.core_slash_half), style)
+    return w, w / 2, w / 2 + k.slash_offset
 
 
 def _core_slash(x: float, y: float, k: SymbolSizes) -> Line:
@@ -1530,23 +1536,22 @@ def _cable(dashed: bool) -> Spread:
 
     Each core runs straight through, with a pin at each end, and has a
     slash. Each spare core is a stub of its own under the last core, one
-    line gap below the line before it. It starts where the cores start and
-    ends `spare_tail` past its slash, at pin "spare". The capsule reaches
-    over every core and every spare (decisions #229).
+    line gap below the line before it. It starts a capsule's width before
+    the capsule and ends `spare_tail` past its slash, at pin "spare". The
+    capsule reaches over every core and every spare (decisions #229).
     """
 
     def spread(ys: Sequence[float], style: Style, spares: int) -> Symbol:
         k = style.sizes
-        cx, sx = _capsule_x(k)
-        w = _snap(sx + k.core_slash_half, style)
+        w, cx, sx = _capsule_x(style)
         shapes: list[Shape] = []
         for y in ys:
             shapes += [Line(0, y, w, y), _core_slash(sx, y, k)]
         pins = _pins(len(ys), w, style, ys=ys)
-        end = _snap(sx + k.spare_tail, style)
+        start, end = cx - 2 * k.capsule_half, _snap(sx + k.spare_tail, style)
         for i in range(spares):
             y = ys[-1] + (i + 1) * style.line_gap
-            shapes += [Line(0, y, end, y), _core_slash(sx, y, k)]
+            shapes += [Line(start, y, end, y), _core_slash(sx, y, k)]
             pins.append(Pin("spare", len(ys) + i, end, y, "right"))
         last = ys[-1] + spares * style.line_gap
         shapes += _capsule(cx, ys[0], last, dashed, k)
@@ -1563,26 +1568,33 @@ def _cable_slots(box: Box, pins: Sequence[Pin], style: Style, upright: bool) -> 
     colour of each core, and of each spare, stands over its line, just past
     its slash. "NC" stands past the end of each spare. On an upright path,
     the tag, the description and the references stand in one stack left of
-    the ink, from its top down. The colour stands right of its line, by its
-    slash, and "NC" under the end of each spare.
+    the ink, from its top down. The colour stands beside its line, by its
+    slash, on the side that `Style.texts.upright_pins` names, and the stack
+    stays clear of it. "NC" stands under the end of each spare.
     """
     k = style.sizes
     pin_size = style.types["pin"].size
-    cx, sx = _capsule_x(k)
+    _, cx, sx = _capsule_x(style)
     lines = sorted({(p.line, p.x if upright else p.y) for p in pins if p.name in ("in", "spare")})
     spares = [p for p in pins if p.name == "spare"]
     slots: list[Slot] = []
     if upright:
         left = box.x - style.label_gap
         top = box.y
+        on_left = style.texts.upright_pins == "left"
+        clear: SlotName | None = "pin" if on_left else None
+        tag, description, xref = (style.types[f].size for f in ("tag", "description", "xref"))
         slots += [
-            Slot("tag", left, top + style.types["tag"].size, "end"),
-            Slot("description", left, top + style.types["description"].size, "end", after="tag"),
-            Slot("refs", left, top + style.types["xref"].size, "end", after="description"),
+            Slot("tag", left, top + tag, "end", clear=clear),
+            Slot("description", left, top + description, "end", after="tag", clear=clear),
+            Slot("refs", left, top + xref, "end", after="description", clear=clear),
         ]
         beside = k.core_slash_rise + style.pin_gap
+        anchor: Anchor = "end" if on_left else "start"
+        way = -1 if on_left else 1
         slots += [
-            Slot("pin", x + beside, sx + pin_size / 3, "start", None, line) for line, x in lines
+            Slot("pin", x + way * beside, sx + pin_size / 3, anchor, None, line)
+            for line, x in lines
         ]
         under = style.pin_gap + pin_size
         slots += [Slot("pin", p.x, p.y + under, "middle", "spare", p.line) for p in spares]
@@ -1971,9 +1983,8 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Symbol:
 _BOX = _box(_rect)
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
-_LONE_CORE = _poles(_core, link=False, width=lambda k: 2 * k.capsule_half, names="marking")
-_CORE = Entry(_LONE_CORE, per_line=True, spread=_cable(dashed=False))
-_SHIELDED_CORE = Entry(_LONE_CORE, per_line=True, spread=_cable(dashed=True))
+_CABLE = _cable(dashed=False)
+_SHIELDED_CABLE = _cable(dashed=True)
 
 ANSI: Mapping[str, Entry] = MappingProxyType(
     {
@@ -1997,10 +2008,15 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
             _poles(_terminal, link=False, width=lambda k: 2 * k.terminal_radius, names="marking"),
             per_line=True,
         ),
-        # A core of a cable: a slash on its line, and a capsule over the cores of a run. The
-        # IEC set draws a cable this way too (decisions #229).
-        "core": _CORE,
-        "shielded_core": _SHIELDED_CORE,
+        # A core of a cable that a sheet draws alone is a slash on its line. A run of cores
+        # is a capsule over them, with a slash on each, and a shielded cable's capsule is
+        # dashed. The IEC set draws them so too (decisions #229).
+        "core": Entry(
+            _poles(_core, link=False, width=lambda k: 2 * k.capsule_half, names="marking"),
+            per_line=True,
+        ),
+        "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),
+        "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         "coil": _COIL,
         "lamp": Entry(_round(lambda k: k.coil_radius, _lamp_rays), per_line=False),
         "motor": Entry(_round(lambda k: k.motor_radius, _motor_mark, right=False), per_line=False),

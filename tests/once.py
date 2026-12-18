@@ -45,6 +45,9 @@ from ferrule.ids import NodeId, WireId
 # The kinds of glyph that draw a part reference of a row.
 PARTS = ("part", "terminal", "core", "end")
 
+# The kinds of glyph that draw a core of a cable, alone or in its capsule (decisions #229).
+CABLE_KINDS = ("core", "derived")
+
 
 @dataclass(frozen=True)
 class Takes:
@@ -299,7 +302,7 @@ def span_faults(found: Grid) -> list[str]:
     """Return each span of *found* that breaks a rule of decisions #190, as a sentence.
 
     - A span has a line for each of its parts, two or more, and no part
-      appears twice.
+      appears twice. A cable's capsule can have one line (decisions #229).
     - Each of its cells is on the page, so no span reaches past a page.
     - No line enters a cell of a span from above or below.
     """
@@ -308,7 +311,8 @@ def span_faults(found: Grid) -> list[str]:
         if not glyph.parts:
             continue
         name = f"the span {glyph.text} at track {glyph.track} of page {found.label}"
-        if glyph.lines != len(glyph.parts) or glyph.lines < 2:
+        least = 1 if glyph.kind in CABLE_KINDS else 2
+        if glyph.lines != len(glyph.parts) or glyph.lines < least:
             out.append(f"{name} has {glyph.lines} lines and the parts {glyph.parts}")
         if len(set(glyph.parts)) != len(glyph.parts):
             out.append(f"{name} draws a part twice: {glyph.parts}")
@@ -392,7 +396,11 @@ def unspanned(
             for run in found_runs
             if len(run) > 1
         }
-    spans = {(g.device, g.column, g.track, g.parts) for g in found.glyphs if g.parts and g.device}
+    spans = {
+        (g.device, g.column, g.track, g.parts)
+        for g in found.glyphs
+        if g.parts and g.device and g.kind not in CABLE_KINDS
+    }
     out = [
         f"{device}.{parts[0]} to {device}.{parts[-1]} from track {track} of page {found.label}"
         " are not one span"
@@ -402,6 +410,61 @@ def unspanned(
         f"the span of {device} {', '.join(parts)} at track {track} of page {found.label}"
         " is no run of decisions #190"
         for device, _, track, parts in sorted(spans - runs)
+    ]
+    return out
+
+
+def uncabled(found: Grid, built: BuiltProject) -> list[str]:
+    """Return each run of cores that decisions #229 makes a capsule and *found* does not, as a sentence.
+
+    A run is the cores of one cable, of one kind of glyph, each alone on
+    its line, in one column, on tracks that follow each other. Each run
+    must be one capsule, and each capsule such a run. A run of one core
+    may stand alone, a lone core with no capsule, when it is the only
+    core of its cable that *found* draws. Each core of a capsule is a
+    core of the cable that the capsule names.
+    """
+    cables = {cable.tag: cable for cable in built.cables}
+    lines: defaultdict[tuple[str, str, int], list[tuple[int, str]]] = defaultdict(list)
+    capsules: set[tuple[str, int, int, tuple[str, ...]]] = set()
+    lone: set[tuple[str, int, int, tuple[str, ...]]] = set()
+    out: list[str] = []
+    for glyph in found.glyphs:
+        if glyph.kind not in CABLE_KINDS or glyph.device not in cables:
+            continue
+        if not glyph.parts and glyph.lines != 1:
+            continue
+        for line, part in parts_of(glyph):
+            lines[glyph.device, glyph.kind, glyph.column].append((glyph.track + line, part or ""))
+        at = (glyph.device, glyph.column, glyph.track, glyph.parts or (glyph.part or "",))
+        (capsules if glyph.parts else lone).add(at)
+        if glyph.symbol not in (("cable", "shielded_cable") if glyph.parts else ("core",)):
+            out.append(f"{glyph.text} at track {glyph.track} draws the symbol {glyph.symbol}")
+        cores = set(cables[glyph.device].cores)
+        if not set(glyph.parts) <= cores or not set(glyph.spares) <= cores:
+            out.append(f"the capsule of {glyph.device} draws {glyph.parts} {glyph.spares}")
+    runs: set[tuple[str, int, int, tuple[str, ...]]] = set()
+    count: Counter[str] = Counter()
+    for (tag, _, column), cores in lines.items():
+        cores.sort()
+        count[tag] += len(cores)
+        run = [cores[0]]
+        for track, core in cores[1:]:
+            if track != run[-1][0] + 1:
+                runs.add((tag, column, run[0][0], tuple(c for _, c in run)))
+                run = []
+            run.append((track, core))
+        runs.add((tag, column, run[0][0], tuple(c for _, c in run)))
+    alone = {run for run in lone if count[run[0]] == 1}
+    out += [
+        f"the cores {', '.join(parts)} of {tag} from track {track} of page {found.label}"
+        " are not one capsule"
+        for tag, _, track, parts in sorted(runs - capsules - alone)
+    ]
+    out += [
+        f"the capsule of {tag} {', '.join(parts)} at track {track} of page {found.label}"
+        " is no run of decisions #229"
+        for tag, _, track, parts in sorted(capsules - runs)
     ]
     return out
 

@@ -31,7 +31,7 @@ import pytest
 from anchored import astray
 from crossed import HYPOTHESIS, covering
 from hypothesis import HealthCheck, given, settings
-from once import drawn_twice, pieces, shared_faults, span_faults, undrawn, unspanned
+from once import drawn_twice, pieces, shared_faults, span_faults, uncabled, undrawn, unspanned
 from pinned_shapes import PINNED
 from probes import bank_blocks
 from random_shapes import drawings
@@ -823,7 +823,9 @@ def check_grid(text: str) -> None:
     (`shared_faults`). The parts of a block device on rows that follow
     each other on the sheet are one span, in one column, and no line
     enters a span from above or below (`span_faults`, `unspanned`,
-    decisions #190). A span splits only where a page ends (`pieces`).
+    decisions #190). The cores of a cable on rows that follow each other
+    are one capsule (`uncabled`, decisions #229). A span splits only
+    where a page ends (`pieces`).
     When the build finds no error, each reference stands by the glyph
     that prints it (`astray`). No text of a page stands on a text or on
     ink where the page had room to keep them apart. Each line that a cell
@@ -858,6 +860,7 @@ def check_grid(text: str) -> None:
                 assert span_faults(each) == [], each.label
                 assert leg_faults(each, built, whole) == [], each.label
             assert unspanned(whole, built, sheet, lambda name: spreads(name, STYLE)) == []
+            assert uncabled(whole, built) == []
             assert pieces(grids, whole) == [], labels
     for page in found.pages:
         # Where a reference stands on a drawing that the build rejects needs no rule.

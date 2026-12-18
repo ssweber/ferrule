@@ -151,7 +151,12 @@ def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
 
 
 # Each fuse opens alone, and each terminal is a terminal of its own, so no link joins them.
-UNLINKED = {"fuse", "terminal"}
+# Each core drawn alone is a core of its own too (decisions #229).
+UNLINKED = {"fuse", "terminal", "core"}
+
+# A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
+# colour of each core by its slash instead (decisions #229).
+UNNAMED = {"marking", "cable"}
 
 
 def whole_units(size: float, unit: float = STYLE.grid) -> bool:
@@ -415,6 +420,16 @@ def test_the_scaled_style_scales_every_size_that_a_symbol_reads() -> None:
     assert isinstance(big.pitch, Pitch) and isinstance(big.symbols, SymbolSizes)
 
 
+def dashed(shape: Shape, sym: Symbol) -> bool:
+    """Say whether *shape* is a dashed line that *sym* may draw: the link between its poles.
+
+    The link stands upright. The capsule of a shielded cable is dashed too,
+    with an arc at each end (decisions #229).
+    """
+    upright = isinstance(shape, Line) and shape.x1 == shape.x2
+    return upright or (sym.names == "cable" and isinstance(shape, Arc))
+
+
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
@@ -425,7 +440,7 @@ def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
         if isinstance(shape, Text):
             assert shape.role == "mark", shape
         elif shape.role == "link":
-            assert isinstance(shape, Line) and shape.x1 == shape.x2, shape
+            assert dashed(shape, sym), shape
         else:
             assert shape.role == "symbol", shape
 
@@ -500,6 +515,13 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     assert refs.y - size > box.y + box.h
     tags = [s for s in sym.slots if s.name == "tag"]
     descriptions = [s for s in sym.slots if s.name == "description"]
+    if sym.names == "cable":
+        # A cable's description stands between its tag and its capsule (decisions #229).
+        (tag,), (description,) = tags, descriptions
+        assert (description.x, description.anchor, description.grow) == (sym.width / 2, "middle", "up")
+        assert (tag.x, tag.anchor, tag.grow, tag.after) == (sym.width / 2, "middle", "up", "description")
+        assert description.y < box.y and refs.after is None
+        return
     if sym.names != "outside":
         # A box and a terminal print no description, so they have no slot for one, and their
         # references start under the ink. A terminal prints no tag either.
@@ -568,7 +590,7 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
     inside = sym.names == "inside"
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
-    side = [p for p in sym.pins if p.side != "bottom" and sym.names != "marking"]
+    side = [p for p in sym.pins if p.side != "bottom" and sym.names not in UNNAMED]
     assert set(named) == {(p.name, p.line) for p in side}
     for pin in side:
         slot = named[pin.name, pin.line]
@@ -585,6 +607,12 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
         # Each line of a box has a slot in the middle, for a line whose pins have one name.
         expected = [(sym.width / 2, i, "middle") for i in range(lines)]
         assert [(s.x, s.line, s.anchor) for s in middles] == expected
+    elif sym.names == "cable":
+        # The colour of each core stands over its line, past the middle of the capsule.
+        ys = {p.line: p.y for p in sym.pins if p.name == "in"}
+        assert [s.line for s in middles] == list(range(lines))
+        for slot in middles:
+            assert slot.x > sym.width / 2 and slot.y < ys[slot.line] and slot.anchor == "start"
     else:
         assert middles == []
 
@@ -758,6 +786,7 @@ REQUIRED: dict[str, set[str]] = {
     "outside": {"tag", "description", "refs", "pin"},
     "inside": {"tag", "refs", "pin"},
     "marking": {"refs", "strip", "screw"},
+    "cable": {"tag", "description", "refs", "pin"},
 }
 """The slots of a symbol of every set, by where it prints its pins' names, on a level path and on an upright path.
 
@@ -852,14 +881,16 @@ def test_the_style_picks_the_set_that_draws_each_symbol(flipped: Style) -> None:
 def test_a_symbol_spreads_over_the_rows_of_a_span_only_when_it_draws_as_a_box(
     symbol_set: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Only a part whose symbol draws as a box joins a span (decisions #190).
+    # Only a part whose symbol draws as a box joins a span (decisions #190). A cable's
+    # capsule spreads over the rows of its cores too (decisions #229).
     if symbol_set == "flipped":
         style = use_flipped(monkeypatch)
     else:
         style = styled(cast(SymbolSet, symbol_set))
     for name, entry in symbols.SYMBOLS[style.symbol_set].items():
-        assert (entry.spread is not None) == boxed(name, style), name
-        assert spreads(name, style) == boxed(name, style), name
+        spanned = boxed(name, style) or symbols.symbol(name, style=style).names == "cable"
+        assert (entry.spread is not None) == spanned, name
+        assert spreads(name, style) == spanned, name
 
 
 def test_the_flipped_set_spreads_the_symbols_that_it_draws_as_a_box(flipped: Style) -> None:
@@ -962,7 +993,7 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     sym = symbols.symbol(name, lines, nc, style, True, style.texts)
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
-    ends = [p for p in sym.pins if p.side in ("top", "bottom") and sym.names != "marking"]
+    ends = [p for p in sym.pins if p.side in ("top", "bottom") and sym.names not in UNNAMED]
     assert set(named) == {(p.name, p.line) for p in ends}
     size = STYLE.types["pin"].size
     for pin in ends:
@@ -1395,6 +1426,9 @@ REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry
     "valve",
     "horn",
     "thermocouple",
+    "core",
+    "cable",
+    "shielded_cable",
 }
 """The symbols that the IEC set draws as the ANSI set does. docs/symbols.md says why for each."""
 
@@ -1589,7 +1623,7 @@ def test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_l
         if isinstance(shape, Text):
             assert shape.role == "mark", shape
         elif shape.role == "link":
-            assert isinstance(shape, Line) and shape.x1 == shape.x2, shape
+            assert dashed(shape, sym), shape
         else:
             assert shape.role == "symbol", shape
 

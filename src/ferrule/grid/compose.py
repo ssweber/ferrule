@@ -606,7 +606,7 @@ class _Composer:
             cable = cables[glyph.device]
             return replace(
                 glyph,
-                symbol="core" if cable.shield is None else "shielded_core",
+                symbol="cable" if cable.shield is None else "shielded_cable",
                 parts=tuple(found.glyphs[i].part or "" for i in run),
                 description=cable.description or cable.part,
                 spares=extra.get(run[0], ()),
@@ -687,8 +687,9 @@ class _Composer:
         """
         if not runs:
             return found
-        # Each glyph of a span moves to the span, which takes the place of its first part.
-        where: dict[int, tuple[int, int]] = {}
+        # Each glyph of a span moves to the span, which takes the place of its first part. Any
+        # other glyph keeps the lines of its cells (`None`).
+        where: dict[int, tuple[int, int | None]] = {}
         glyphs: list[Glyph] = []
         firsts = {run[0]: run for run in runs}
         joined = {index for run in runs for index in run[1:]}
@@ -697,7 +698,7 @@ class _Composer:
                 continue
             run = firsts.get(index)
             if run is None:
-                where[index] = (len(glyphs), 0)
+                where[index] = (len(glyphs), None)
                 glyphs.append(glyph)
                 continue
             members = [found.glyphs[i] for i in run]
@@ -711,12 +712,11 @@ class _Composer:
                     parts=tuple(member.part or "" for member in members),
                 )
             )
-        cells = {
-            at: cell
-            if cell.glyph is None
-            else replace(cell, glyph=where[cell.glyph][0], line=where[cell.glyph][1])
-            for at, cell in found.cells.items()
-        }
+        cells = dict(found.cells)
+        for at, cell in found.cells.items():
+            if cell.glyph is not None:
+                index, line = where[cell.glyph]
+                cells[at] = replace(cell, glyph=index, line=cell.line if line is None else line)
         stubs = tuple(replace(stub, glyph=where[stub.glyph][0]) for stub in found.stubs)
         return replace(found, cells=cells, glyphs=tuple(glyphs), stubs=stubs)
 
