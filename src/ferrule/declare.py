@@ -926,22 +926,37 @@ def _holds_stand_in(item: object) -> bool:
 
 @dataclass(frozen=True)
 class ItemPlace:
-    """Where a strip's call writes one item of its list, and the item inside it, for a Bank.
+    """Where a strip's call writes one item of its list, and each part of it that a finding marks.
 
-    `inner` is the place of the second argument of a Bank call, such as
-    `KN_T12(10)` in `Bank("P", KN_T12(10))`, or None.
+    A finding about the item puts its caret on one of these spans, taken
+    from the source's syntax tree, and never searches the line for text.
+    `item` is the whole item. `name` is the class name that the item's call
+    writes, and `wires` its `wires=` keyword. `inner`, `inner_name` and
+    `inner_wires` are the same for the item inside a Bank, such as
+    `KN_T12(10)` in `Bank("P", KN_T12(10))`. Each is None when the source
+    doesn't write it there, as for an item that a variable holds.
     """
 
     item: Where
-    inner: Where | None
+    name: Where | None = None
+    wires: Where | None = None
+    inner: Where | None = None
+    inner_name: Where | None = None
+    inner_wires: Where | None = None
+
+    @property
+    def the_inner(self) -> Where:
+        """Return the span of the item inside the Bank, else of the whole item."""
+        return self.inner or self.item
 
 
 def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
     """Return where the running call to *name* writes each item of its list.
 
     The list is the second argument, or the keyword `items=`. Return no
-    places when the call can't be found, or when it doesn't write the list
-    in place.
+    places when the call can't be found, when it doesn't write the list in
+    place, or when the list unpacks another one with `*`, because then its
+    elements don't line up with the items.
     """
     frame = user_frame()
     found = call_node(project, frame, name) if frame is not None else None
@@ -953,12 +968,42 @@ def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
     given = next((k.value for k in call.keywords if k.arg == "items"), given)
     if not isinstance(given, ast.List | ast.Tuple):
         return []
+    if any(isinstance(node, ast.Starred) for node in given.elts):
+        return []
+
+    def at(node: ast.expr | ast.keyword | None) -> Where | None:
+        return None if node is None else node_where(source, file, node)
+
     places = []
     for node in given.elts:
-        inner = node.args[1] if isinstance(node, ast.Call) and len(node.args) > 1 else None
-        inner_at = node_where(source, file, inner) if inner is not None else None
-        places.append(ItemPlace(node_where(source, file, node), inner_at))
+        inner = _argument(node, 1, "size")
+        places.append(
+            ItemPlace(
+                item=node_where(source, file, node),
+                name=at(node.func if isinstance(node, ast.Call) else None),
+                wires=at(_keyword(node, "wires")),
+                inner=at(inner),
+                inner_name=at(inner.func if isinstance(inner, ast.Call) else None),
+                inner_wires=at(_keyword(inner, "wires")),
+            )
+        )
     return places
+
+
+def _argument(node: ast.expr | None, index: int, keyword: str) -> ast.expr | None:
+    """Return the argument of the call *node* at *index*, or the one named *keyword*."""
+    if not isinstance(node, ast.Call):
+        return None
+    given = node.args[index] if len(node.args) > index else None
+    kw = _keyword(node, keyword)
+    return kw.value if kw is not None else given
+
+
+def _keyword(node: ast.expr | None, name: str) -> ast.keyword | None:
+    """Return the keyword *name* of the call *node*, or None."""
+    if not isinstance(node, ast.Call):
+        return None
+    return next((k for k in node.keywords if k.arg == name), None)
 
 
 class Strip(Places):
@@ -1263,18 +1308,19 @@ class Strip(Places):
             )
             # A finding about the item points at the item, or at the strip when the source
             # can't be read.
-            place = places[i] if places else None
-            at = place.item if place is not None else self.where
-            inner_at = place.inner if place is not None and place.inner is not None else at
+            place = places[i] if places else ItemPlace(self.where)
             if isinstance(item, Bank) and inner is not None:
-                self._check_inner(project, item, inner, inner_at)
+                self._check_inner(project, item, inner, place)
             source = inner if inner is not None else item if isinstance(item, Terminals) else None
             rated = type(source)._rated if source is not None else None
             size = inner.size if inner is not None else item.size
             declared = item.wires
-            wires = self._wires_of(project, declared, rated, source, at)
+            wires = self._wires_of(project, declared, rated, source, place.wires or place.item)
             if rated is not None and source is not None:
-                kind_at = inner_at if inner is not None else at
+                if inner is not None:
+                    kind_at = place.inner_name or place.the_inner
+                else:
+                    kind_at = place.name or place.item
                 self._check_kind(project, rated, type(source).__name__, kind_at)
             example, listing = "Terminals(10)", 'Terminals([12, "GND"])'
             if isinstance(item, Bank):
@@ -1380,11 +1426,7 @@ class Strip(Places):
             return None
         if rated is not None and rated.wires is not None and declared != rated.wires:
             name = type(source).__name__
-            frames = [
-                site(
-                    at, f"wires={declared}, but {name} states {rated.wires}", f"wires={declared!r}"
-                )
-            ]
+            frames = [site(at, f"wires={declared}, but {name} states {rated.wires}")]
             if rated.wires_at is not None:
                 frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
             project.report(
@@ -1397,27 +1439,33 @@ class Strip(Places):
         return declared
 
     def _check_inner(
-        self, project: RecordedProject, bank: Bank, inner: Terminals, at: Where
+        self, project: RecordedProject, bank: Bank, inner: Terminals, place: ItemPlace
     ) -> None:
         """Report what the item inside a Bank may not say: its own `wires=`, or no part (#232).
 
         A bank holds a strip item only to give its terminals a part, so
         `Bank("P", Terminals(4))` is `Bank("P", 4)` written another way. The
         wires of a bank are written on the Bank, so each value has one place.
-        *at* is where the Bank writes the item inside it.
+        *place* is where the strip's list writes the Bank.
         """
         name = type(inner).__name__
         if inner.wires is not None:
             written = f"wires={inner.wires!r}"
             project.report(
                 "strip-item",
-                site(at, f"{written} on the item inside the Bank", written),
+                site(
+                    place.inner_wires or place.the_inner,
+                    f"{written} on the item inside the Bank",
+                ),
                 hint=f'write it on the Bank: Bank("{bank.name}", {name}(...), {written})',
             )
         if type(inner)._rated is None:
             project.report(
                 "strip-item",
-                site(at, f"{name}(...) inside a Bank states no part", name),
+                site(
+                    place.inner_name or place.the_inner,
+                    f"{name}(...) inside a Bank states no part",
+                ),
                 hint=f'write Bank("{bank.name}", {inner.size!r}), or put a part class of '
                 "terminals inside the Bank",
             )
@@ -1435,11 +1483,7 @@ class Strip(Places):
             return
         project.report(
             "strip-kind",
-            site(
-                at,
-                f"{name} is a {rated.kind} terminal, and the build treats it as a plain one",
-                name,
-            ),
+            site(at, f"{name} is a {rated.kind} terminal, and the build treats it as a plain one"),
             hint=f"{rated.kind} terminals are not built yet: draw the {rated.kind} as a device, "
             "such as Fuse(...), and land its wires on plain terminals",
             level="warning",

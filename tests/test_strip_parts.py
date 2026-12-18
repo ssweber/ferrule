@@ -178,6 +178,51 @@ def test_two_fuse_items_give_a_finding_each(tmp_path: Path) -> None:
     assert [f.frames[0].where.col for f in kinds] == [col_of(items, "ONE"), col_of(items, "ONE", 1)]
 
 
+def test_a_variable_wires_is_marked_where_it_is_written(tmp_path: Path) -> None:
+    # The caret is the keyword in the item's own call, not a copy of its value in a later item.
+    items = "KN_T12(4, wires=W), KN_T12(2, wires=3)"
+    path, built = build(tmp_path, drawing(items, 1, "W = 3\n\n\n\n\n"))
+    differs = [f for f in built.findings if f.code == "rating-differs"]
+    assert [(caret_text(f), f.frames[0].where.col) for f in differs] == [
+        ("wires=W", col_of(items, "wires=W")),
+        ("wires=3", col_of(items, "wires=3")),
+    ]
+
+
+def test_a_bank_in_a_variable_is_marked_where_the_list_names_it(tmp_path: Path) -> None:
+    # The item has no call to mark, so the caret is the item, never a later item of its class.
+    fuse = (
+        ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n') + 'P_BANK = Bank("P", ONE(3))\n'
+    )
+    items = "P_BANK, ONE(2)"
+    path, built = build(tmp_path, drawing(items, 1, fuse))
+    kinds = [f for f in built.findings if f.code == "strip-kind"]
+    assert [(caret_text(f), f.frames[0].where.col) for f in kinds] == [
+        ("P_BANK", col_of(items, "P_BANK")),
+        ("ONE", col_of(items, "ONE")),
+    ]
+    assert {f.frames[0].where.line for f in kinds} == {13}
+
+
+def test_wires_written_with_spaces_is_marked_in_its_item(tmp_path: Path) -> None:
+    items = "KN_T12(4, wires = 3), Terminals(2, wires=3)"
+    path, built = build(tmp_path, drawing(items, 1))
+    (differs,) = [f for f in built.findings if f.code == "rating-differs"]
+    assert (caret_text(differs), differs.frames[0].where.col) == (
+        "wires = 3",
+        col_of(items, "wires = 3"),
+    )
+
+
+def test_a_list_that_unpacks_another_marks_the_strip(tmp_path: Path) -> None:
+    # The elements of a list with * don't line up with its items, so the caret is the strip.
+    items = "*NONE, KN_T12(4, wires=3), *TWO"
+    head = "NONE = []\nTWO = [Terminals(2), Terminals(2)]\n\n\n\n"
+    path, built = build(tmp_path, drawing(items, 1, head))
+    differs = found(built.findings, "rating-differs", path, 12)
+    assert caret_text(differs) == f'Strip("TB", [{items}])'
+
+
 def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
     items = 'Bank("A", KN_T12(10)), Bank("B", KN_T12(3)), Bank("C", KN_T12(3)), KN_T12(2)'
     _, built = build(tmp_path, drawing(items, 1, land="TB.A"))
