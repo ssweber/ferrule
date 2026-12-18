@@ -311,10 +311,11 @@ class C0_16ND3(PlcModule):
             **{f"x[{n}]": Input(str(n), symbol="plc_input") for n in range(1, 17)},
         }
         # The same table lists 4 isolated commons with 4 points each, and the wiring diagram
-        # puts 1-4 on C1, 5-8 on C2, 9-12 on C3 and 13-16 on C4.
+        # puts 1-4 on C1, 5-8 on C2, 9-12 on C3 and 13-16 on C4. The groups are named as the
+        # CPU's are: inputs, then inputs2 to inputs4.
         for c in range(1, 5):
             group = (f"x[{n}]" for n in range(4 * c - 3, 4 * c + 1))
-            parts[f"inputs{c}"] = Group(*group, common=f"C{c}")
+            parts["inputs" if c == 1 else f"inputs{c}"] = Group(*group, common=f"C{c}")
         # The connector takes a ZIPLink cable. Page tCLP-142 names ZL-C0-CBL20 and ZL-RTB20,
         # and the label sheet of that cable prints these marks for the C0-16ND3. The comment
         # above _CBL20_TERMINALS names the sheet.
@@ -350,12 +351,13 @@ class C0_16TD2(PlcModule):
         # The wiring diagram puts the + of a 12-24 VDC supply on V1 and its - on C1, with the
         # loads of 1-8 on that -. V2 and C2 do the same for 9-16. The Output Specifications
         # table lists 2 isolated commons with 8 points each. It rates each output at 0.1 A and
-        # each common at 0.8 A.
+        # each common at 0.8 A. The groups are named as the CPU's are: outputs, then outputs2.
+        # The references are outputs_v1 and outputs_v2, as on the CPU.
         for c in (1, 2):
             v, numbers = f"V{c}", range(8 * c - 7, 8 * c + 1)
             for n in numbers:
                 parts[f"y[{n}]"] = Through(v, str(n), symbol="plc_output")
-            parts[f"outputs{c}"] = Group(
+            parts["outputs" if c == 1 else f"outputs{c}"] = Group(
                 *(f"y[{n}]" for n in numbers),
                 common=v,
                 per_point=Amps(0.1),

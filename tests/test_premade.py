@@ -485,7 +485,8 @@ with Sheet("S", show=[PLC1]):
 # The marks for each card on the ZL-C0-CBL20 label sheet, page 1, terminals 1-20: the upper
 # row, then the lower row.
 # https://cdn.automationdirect.com/static/manuals/ziplinks/labelsheets/ZL-C0-CBL20.pdf
-# The C0-16TD2's spares name the outputs by their pins, because the part y[2] holds V1 too.
+# The C0-16TD2's spares name output pins, such as "2", not parts. Each part y[n] includes V1,
+# so `.unused("y[2]")` would mark V1 as a spare too.
 CARDS = {
     "C0_16ND3": (
         "C2 5 6 7 8 C4 13 14 15 16 C1 1 2 3 4 C3 9 10 11 12",
@@ -531,6 +532,41 @@ def test_a_16_point_card_has_its_bom_line_and_the_ziplink_lines(tmp_path: Path, 
         (part, "PlcModule"),
         ("ZL-RTB20", "Strip"),
         ("ZL-C0-CBL20", "BreakoutCable"),
+    ]
+
+
+def nd3_spare(spare: str) -> str:
+    """Return the C0-16ND3 drawing with input 3 left out of the card's spares, and `ZL1.unused(spare)`."""
+    text = card_text("C0_16ND3").replace('"x[2..16]"', '"x[2]", "x[4..16]"')
+    mounted = ".mount([ZL_C0_CBL20(), D1])\n"
+    return text.replace(mounted, f"{mounted}    ZL1.unused({spare})\n")
+
+
+@pytest.mark.parametrize(
+    ("spare", "code"),
+    [('"3"', "unknown-part"), ("ZL1[14]", "pin-what")],
+    ids=["string", "terminal"],
+)
+def test_a_spare_hint_on_a_numbered_card_gives_the_place_that_the_label_is_on(
+    tmp_path: Path, spare: str, code: str
+) -> None:
+    # Terminal 14 is marked 3, and terminal 3 is marked 6. A number names the place, so the
+    # hint writes 14. Following a hint of 3 would mark input 6 as the spare.
+    text = nd3_spare(spare)
+    _, built = build_all(tmp_path, text)
+    hints = [f.hint for f in built.findings if f.code == code]
+    assert hints == ["write 14"]
+    _, built = build_all(tmp_path, text.replace(f".unused({spare})", ".unused(14)"))
+    assert built.findings == []
+
+
+def test_the_spares_that_a_hint_lists_on_a_numbered_card_are_places(tmp_path: Path) -> None:
+    # Each label of the card, as .unused() reads it: the text for C1 to C4, and the place for
+    # each number. So input 3 is listed as 14.
+    _, built = build_all(tmp_path, nd3_spare('"Z9"'))
+    hints = [f.hint for f in built.findings if f.code == "unknown-part"]
+    assert hints == [
+        'mark one of its terminals: "C2", 2 to 5, "C4", 7 to 10, "C1", 12 to 15, "C3", 17 to 20'
     ]
 
 

@@ -1116,7 +1116,7 @@ class Strip(Places):
         at = where()
         if not markings:
             listed = self._spare_marks()
-            example = _token(listed[0]) if listed else "6"
+            example = _token(self._as_written(listed[0])) if listed else "6"
             project.report(
                 "pin-what",
                 site(at, "names no terminal"),
@@ -1145,7 +1145,8 @@ class Strip(Places):
                 listed = [m for m, key in self._keys.items() if key == marking.part]
                 listed = listed if marking.part in self._rec.separate else []
             if listed:
-                wrong("pin-what", "a terminal, not its marking", f"write {_token(listed[0])}")
+                written = _token(self._as_written(listed[0]))
+                wrong("pin-what", "a terminal, not its marking", f"write {written}")
                 return None
         if (
             isinstance(marking, bool)
@@ -1178,7 +1179,7 @@ class Strip(Places):
             own = [m for m in bank.marks if bank.marks.count(m) == 1] if bank else []
             hint = "give one terminal of the bank a marking of its own"
             if own:
-                hint = f"mark one terminal of the bank: {_runs(own)}"
+                hint = f"mark one terminal of the bank: {_runs(list(map(self._as_written, own)))}"
             wrong(
                 "pin-what",
                 f"{part_name(self.tag, key)} is a bank, and .unused() marks one terminal",
@@ -1189,13 +1190,28 @@ class Strip(Places):
         # A marking may be written in the wrong way, such as "6" for 6.
         alike = [m for m in listed if str(m) == str(marking)]
         if alike:
-            hint = f"write {_token(alike[0])}"
+            hint = f"write {_token(self._as_written(alike[0]))}"
         elif listed:
-            hint = f"mark one of its terminals: {_runs(listed)}"
+            hint = f"mark one of its terminals: {_runs(list(map(self._as_written, listed)))}"
         else:
             hint = self._use()
         wrong("unknown-part", f"{self.tag} has no terminal marked {token}", hint)
         return None
+
+    def _as_written(self, marking: int | str) -> int | str:
+        """Return what `.unused()` and brackets read as the terminal marked *marking*.
+
+        On a strip part, a number names a place, not a marking. So when a
+        card's labels mark terminal 14 as 3, a hint writes 14 for it, and
+        never 3, which names terminal 3 (decisions #227, #233).
+        """
+        if not self._names_place(marking):
+            return marking
+        places = {key: place for place, key in self._places.items()}
+        if (place := places.get(self._keys.get(marking, ""))) is not None:
+            return place
+        banked = [place for place, mark in self._bank_marks.items() if mark == marking]
+        return banked[0] if banked else marking
 
     def _spare_marks(self) -> list[int | str]:
         """Return the markings that `.unused()` accepts: the separate terminals, then the banks.
