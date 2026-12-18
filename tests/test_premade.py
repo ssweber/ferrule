@@ -494,60 +494,91 @@ def test_brackets_name_the_place_when_a_card_pin_is_a_number(tmp_path: Path) -> 
     assert ("P", "ZL1:7") in ends(built)
 
 
-@pytest.mark.parametrize(
-    ("row", "hint"),
-    [
-        ("sense(PLC1.x[2])", "ZL1.X2"),
-        ("load(H1)", "ZL1.C2"),
-    ],
-    ids=["to-a-card-pin", "to-a-load"],
-)
-def test_a_bare_module_picks_no_terminal_that_the_cable_ties_to_a_pin(
-    tmp_path: Path, row: str, hint: str
+H1 = '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n'
+NO_FREE = "ZL1 has no free terminal for 1 row, because mounting ties its terminals to pins."
+
+
+def test_a_bare_module_picks_the_terminal_tied_to_no_pin_and_names_the_row_pins(
+    tmp_path: Path,
 ) -> None:
     # Each terminal of the module carries a pin of the CPU, so a pick would join that pin to the
-    # row. The build picks none, and the hint names a terminal to write.
-    text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", row)
-    text = text.replace(
-        '    LS2 = LimitSwitch("LS2")\n', '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n'
-    )
+    # row. The build picks none, and the hint names the terminal on the row's own point.
+    text = zip_text(second="ZL1")
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
+    assert found == [
+        ("strip-too-small", NO_FREE, "name the terminal that the row lands on, ZL1.X2")
+    ]
+    tied = {f"ZL1:{mark}" for mark in LABELS}
+    assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
+
+
+def test_a_bare_module_on_a_row_to_a_load_suggests_no_tied_terminal(tmp_path: Path) -> None:
+    # No terminal of the module is on the horn's point, and each one carries another pin.
+    text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", "load(H1)")
+    text = text.replace('    LS2 = LimitSwitch("LS2")\n', H1)
     _, built = build_all(tmp_path, text)
     found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
     assert found == [
         (
             "strip-too-small",
-            "ZL1 has no free terminal for 1 row, because mounting ties its terminals to pins.",
-            f"name the terminal that the row lands on, such as {hint}",
+            NO_FREE,
+            "each terminal of ZL1 carries a pin that mounting ties to it, such as a card's pin, "
+            "so land the row on a terminal strip of its own, or name the terminal of the pin "
+            "that the row means",
         )
     ]
     tied = {f"ZL1:{mark}" for mark in LABELS}
     assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
 
 
-@pytest.mark.parametrize("first", ["module", "card"])
-def test_the_card_labels_do_not_depend_on_the_order_of_the_mounts(
-    tmp_path: Path, first: str
+# Three orders of the mounts and of a row that names terminal 14 by its place. Each joins the
+# module to the card in the end, so each gives the card's labels and the same wires.
+DECLARED = '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n'
+ORDERS = {
+    "card-then-module": (
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    PLC1.mount(CB)\n    ZL1.mount(CB)\n',
+        "",
+    ),
+    "module-then-card": (
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n    PLC1.mount(CB)\n',
+        "",
+    ),
+    "card-after-the-row": (
+        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n',
+        "PLC1.mount(CB)\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("order", list(ORDERS))
+def test_the_card_labels_come_with_whichever_mount_joins_the_module_to_the_card(
+    tmp_path: Path, order: str
 ) -> None:
-    calls = ["ZL1.mount(CB)", "PLC1.mount(CB)"]
-    mounts = "\n".join(f"    {call}" for call in (calls if first == "module" else calls[::-1]))
-    text = zip_text(second="ZL1.X2").replace(
-        '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n',
-        f'    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n{mounts}\n',
+    declared, after = ORDERS[order]
+    text = zip_text(second="ZL1[13]").replace(DECLARED, declared)
+    text = text.replace(
+        '    PLC1.pin("C1", N)\n',
+        '    PLC1.pin("C1", N)\n    with power(P):\n        with wire(ZL1[14]): sense(PLC1.x[3])\n'
+        + after,
     )
+    text = text.replace('SPARE = ("X3", ', "SPARE = (")
     _, built = build_all(tmp_path, text)
     assert built.findings == []
     strip = next(s for s in built.strips if s.tag == "ZL1")
     assert [t.marking for t in strip.terminals] == LABELS
-    assert {("LS1:14", "ZL1:X1"), ("LS2:14", "ZL1:X2"), ("N", "ZL1:C1")} <= ends(built)
+    assert {
+        ("LS1:14", "ZL1:X1"),
+        ("LS2:14", "ZL1:X2"),
+        ("N", "ZL1:C1"),
+        ("P", "ZL1:X3"),
+    } <= ends(built)
 
 
-def test_a_module_that_a_row_uses_before_its_mount_keeps_its_numbers(tmp_path: Path) -> None:
-    # The row named terminal 14 before the cable was mounted. The strip keeps its marks, so the
-    # wire stays on terminal 14, and the mount is mount-late.
-    text = zip_text().replace(
-        '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n',
-        '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n',
-    )
+def test_a_module_that_a_row_uses_before_its_mount_takes_the_labels_too(tmp_path: Path) -> None:
+    # The row names terminal 14 by its place before the mount. The mount is still mount-late
+    # (#219), and the terminal takes the label X3 and keeps the wire.
+    text = zip_text().replace(DECLARED, '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n')
     text = text.replace(
         '    PLC1.pin("C1", N)\n',
         '    PLC1.pin("C1", N)\n    with power(P):\n        feed(ZL1[14])\nZL1.mount([CB, PLC1])\n',
@@ -555,5 +586,30 @@ def test_a_module_that_a_row_uses_before_its_mount_keeps_its_numbers(tmp_path: P
     _, built = build_all(tmp_path, text)
     assert "mount-late" in {f.code for f in built.findings}
     strip = next(s for s in built.strips if s.tag == "ZL1")
-    assert [t.marking for t in strip.terminals] == [str(n) for n in range(1, 21)]
-    assert ("P", "ZL1:14") in ends(built)
+    assert [t.marking for t in strip.terminals] == LABELS
+    assert ("P", "ZL1:X3") in ends(built)
+
+
+def test_a_label_named_before_the_card_is_mounted_is_unknown(tmp_path: Path) -> None:
+    text = zip_text(second="ZL1.X2").replace(
+        DECLARED, '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n    ZL1.mount(CB)\n'
+    )
+    text = text.replace('    PLC1.pin("C1", N)\n', '    PLC1.pin("C1", N)\nPLC1.mount(CB)\n')
+    with pytest.raises(ferrule.UnknownName) as caught:
+        build_all(tmp_path, text)
+    found = caught.value.finding
+    assert [(found.code, found.message, found.hint)] == [
+        (
+            "unknown-part",
+            "ZL1 has no ZL1.X2",
+            "mount the cable and its card on ZL1 before this row, so that its terminals take "
+            "the card's labels, or name the terminal by its place, ZL1[1] to ZL1[20]",
+        )
+    ]
+
+
+def test_brackets_do_not_name_a_card_label(tmp_path: Path) -> None:
+    with pytest.raises(ferrule.UnknownName) as caught:
+        build_all(tmp_path, zip_text(second='ZL1["X2"]'))
+    found = caught.value.finding
+    assert (found.code, found.hint) == ("unknown-part", "write ZL1.X2")

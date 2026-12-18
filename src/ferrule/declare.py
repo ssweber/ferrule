@@ -11,7 +11,7 @@ import math
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from keyword import iskeyword
 from types import MethodType
 from typing import Any, ClassVar, NoReturn, Self, TypeGuard, overload
@@ -21,7 +21,6 @@ from ferrule.device import (
     Device,
     Ref,
     _arg_places,
-    _name_mounted,
     check_fact_texts,
     mount_on,
     to_element,
@@ -732,6 +731,8 @@ class Strip(Places):
         self._places: dict[int, str] = {}
         self._banked: dict[int, str] = {}
         self._bank_marks: dict[int, int | str] = {}
+        # The part of each card label that a row writes after a dot, such as "[14]" for X3.
+        self._dots: dict[str, str] = {}
 
     def _names_place(self, number: object) -> bool:
         """Say whether *number* names a terminal of a strip part by its place.
@@ -754,42 +755,47 @@ class Strip(Places):
 
         Each `.mount()` call runs this on every strip, so the labels come
         with the call that joins the strip to the card, whichever of the
-        calls that is. The strip keeps its marks once a row has used it,
-        so the row's terminal stays the one that the row named, and the
-        call is `mount-late`.
+        calls that is. A label changes only what the terminal prints and
+        the name after a dot. Its part keeps the place in brackets, such
+        as "[14]" for X3, so a row that named `ZL1[14]` before the labels
+        still lands on that terminal.
         """
         stated = type(self).items
         if self._own_list or len(stated) != 1 or not isinstance(stated[0], Terminals):
             return
-        if self._labelled or id(self._rec) in project._used:
+        if self._labelled:
             return
         labels = self._card_labels()
         if not labels:
             return
         self._labelled = True
-        old = dict(self._places)
+        marking = {key: mark for mark, key in self._keys.items()}
         # A card pin named by a number, such as 5 on a 16-point card, marks its terminal with
         # that number. A row names that terminal by its place, as it names any terminal of a
         # strip part in brackets.
-        marks: list[int | str] = [
-            int(label) if label.isdecimal() else label
-            for place in sorted(old)
-            for label in (labels.get(place, str(place)),)
-        ]
-        self._clear()
-        parts = self._read(project, [Terminals(marks, wires=stated[0].wires)])
-        self._rec.parts = dict(parts)
-        self._rec.pins = {name: part.pins[0] for name, part in parts.items()}
-        self._rec.attach = {}
-        self._fill_faces(project)
-        # A terminal that `.unused()` marked before keeps its mark under its new part.
-        moved = {key: self._places[place] for place, key in old.items()}
-        self._spares = {
-            (new, terminal): replace(spare, part=new, text=part_name(self.tag, new))
-            for (part, terminal), spare in self._spares.items()
-            for new in (moved.get(part, part),)
+        marks: dict[str, int | str] = {
+            key: marking[key] if label is None else int(label) if label.isdecimal() else label
+            for place, key in self._places.items()
+            for label in (labels.get(place),)
         }
-        _name_mounted(project)
+        texts = Counter(str(mark) for mark in marks.values())
+        if clash := sorted(text for text, n in texts.items() if n > 1):
+            project.report(
+                "strip-item",
+                site(self.where, f"the card's labels and the strip's numbers both mark {clash[0]}"),
+                hint=f"give {self.tag} a list of its own with Terminals([...])",
+            )
+            return
+        self._keys = {mark: key for key, mark in marks.items()} | {
+            mark: key for mark, key in self._keys.items() if key not in marks
+        }
+        for key, mark in marks.items():
+            pin = Pin(key, label=str(mark))
+            self._rec.parts[key] = Terminal(pin)
+            self._rec.pins[key] = pin
+            name = dot_name(self, mark) if isinstance(mark, str) else None
+            if name is not None:
+                self._dots[name] = key
 
     def _card_labels(self) -> dict[int, str]:
         """Return the name of the card pin that reaches each place, through a pre-made cable."""
@@ -1000,17 +1006,27 @@ class Strip(Places):
             if marking in self._bank_marks:
                 return self._marks.get(self._bank_marks[marking], "")
             return self._places.get(marking, "")
+        if isinstance(marking, str) and marking in self._dots:
+            # A card's label is named after a dot, so brackets do not name it.
+            return marking
         return self._marks.get(marking) or super()._key_of(marking)
 
     def _find(self, key: str) -> Ref | None:
         if key in self._spots and key not in self._rec.parts:
             bank, text = self._spots[key]
             return BankTerminalRef(self, bank, key, text)
-        return super()._find(key)
+        return super()._find(self._dots.get(key, key))
 
     def _found(self) -> dict[str, str]:
         spots = {key: key for key in self._spots}
-        return super()._found() | spots | {str(m): key for m, key in self._marks.items()}
+        dots = {name: name for name in self._dots}
+        marks = {str(m): key for m, key in self._marks.items()}
+        return super()._found() | spots | marks | dots
+
+    def _row_name(self, key: str) -> str:
+        """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
+        names = [name for name, part in self._dots.items() if part == key]
+        return part_name(self.tag, names[0] if names else key)
 
     def _wrong_name(self, name: str) -> NoReturn:
         if name in self._alike:
@@ -1023,6 +1039,17 @@ class Strip(Places):
                 where(),
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
                 f"write {' or '.join(part_name(self.tag, key) for key in keys)}",
+            )
+        if _faces(type(self)) and not self._own_list and not self._labelled:
+            # The card's labels come with the mount that joins the strip to the card (#227).
+            first, last = sorted(self._places)[0], sorted(self._places)[-1]
+            tag = py_name(self.tag)
+            self._unknown(
+                f".{name}",
+                where(),
+                f"mount the cable and its card on {tag} before this row, so that its terminals "
+                f"take the card's labels, or name the terminal by its place, {tag}[{first}] "
+                f"to {tag}[{last}]",
             )
         super()._wrong_name(name)
 

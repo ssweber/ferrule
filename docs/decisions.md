@@ -314,9 +314,9 @@ A tag ends the first line of each entry in T1 to T16:
 
   - A wire to a pin of the card lands on the module terminal under it. The header may name the terminal too, like any terminal. There is no `.via()` (Sam, #227).
   - A module's terminals take the labels of the card that the cable joins them to, as the label sheet prints them: C1 on 11, X1 on 12. The names come from the card's part class. A module with no card keeps 1 to 20, and a list in the declaration wins (Sam, #227).
-  - The labels come with whichever `.mount()` call joins the module to the card. A module that a row has used keeps its marks, and the late mount is `mount-late` (#227).
+  - Whichever `.mount()` call completes the chain from the module to the card applies the labels, even after a row has used the module. A label changes what a terminal prints and its name after a dot. It never moves a wire, because a number in brackets names the place: a wire to `ZL1[14]` stays on terminal 14, which then prints X3. A row that names `ZL1.X3` before the chain is complete gets `unknown-part`, whose hint says to mount the cable and its card first or to name the place in brackets. (#227)
   - A row names a terminal after a dot, `ZL1.X1`, or by its number, `ZL1[12]`. A number in brackets always names the place printed on the module, even where it is another terminal's label. `ZL1["X1"]` is replaced (Sam, #101, #227).
-  - The build never picks a module terminal for a bare `ZL1`, because each one carries a pin of the card. `strip-too-small` then names a terminal to write, such as `ZL1.X2` (#227).
+  - The build never picks a module terminal for a bare `ZL1`, because each one carries a pin of the card. `strip-too-small` then names the tied terminal on the row's own point, such as `ZL1.X2`, or suggests a terminal strip of its own when none is on it (#227).
   - The cable takes the module's tag. The BOM lists the module and the cable each on a line (Sam, #227).
   - A pin of the card that nothing wires is `unconnected-pin`, as it is with no ZIPLink. `ZL1.unused(14)` marks the card's pin under terminal 14 as a spare too (#227).
 - A strip part class states `part`, `maker`, `catalog` and its terminals in `items`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]

@@ -85,8 +85,9 @@ class Picks:
 
     `bare` maps the node of a bare strip to its pick. `banks` maps a wire and
     the bank node that it lands on to the wire's pick. `no_free` lists, for
-    each strip, the bare strips that found no free terminal, and how a row
-    names a terminal that mounting ties to a pin, or None when the strip has
+    each strip, the bare strips that found no free terminal, whether
+    mounting ties the strip's terminals to pins, and how a row names the
+    tied terminal on the point of one of those rows, or None when there is
     none. `no_room` lists,
     for each bank node, the wires that found no room. `no_comb` lists the
     banks that have no room for the combs beside them. `alike` lists the bare
@@ -103,7 +104,9 @@ class Picks:
 
     bare: dict[int, Pick] = field(default_factory=dict)
     banks: dict[tuple[ModelWire, int], Pick] = field(default_factory=dict)
-    no_free: list[tuple[DeviceRec, list[Element], str | None]] = field(default_factory=list)
+    no_free: list[tuple[DeviceRec, list[Element], bool, str | None]] = field(
+        default_factory=list
+    )
     no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
     no_comb: list[tuple[DeviceRec, BankRec]] = field(default_factory=list)
     alike: list[list[Element]] = field(default_factory=list)
@@ -239,26 +242,27 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
         else:
             short.append(node)
     if short:
-        tied = _tied_name(model, strip, [ends[node] for node in short])
-        picks.no_free.append((rec, [col.bare[node] for node in short], tied))
+        tied = any(col.pin(rec, part) in col.tied for part in rec.separate)
+        near = _tied_name(model, strip, [ends[node] for node in short])
+        picks.no_free.append((rec, [col.bare[node] for node in short], tied, near))
     return set(match.values())
 
 
 def _tied_name(model: Model, strip: Strip, wired: list[tuple[int, ...]]) -> str | None:
-    """Return how a row names a terminal of *strip* that mounting ties to a pin, or None.
+    """Return how a row names the terminal of *strip* that mounting ties to an end of *wired*.
 
-    The terminal is the one tied to an end that *wired* lists, such as
-    `ZL1.X2` for a row that runs to `PLC1.x[2]`, else the first tied terminal.
+    A row that runs to `PLC1.x[2]` means `ZL1.X2`, the terminal that the
+    cable ties to that pin. Return None when no tied terminal is on the
+    point of an end that *wired* lists, because any other tied terminal
+    carries another pin.
     """
     col, rec = model.collected, strip._rec
     parts = {col.pin(rec, part): part for part in rec.separate}
     tied = [node for node in parts if node in col.tied]
-    if not tied:
-        return None
     find = groups([(c.a, c.b) for c in col.connections if c.kind == "mount"])
     by_group = {find(node): node for node in reversed(tied)}
     near = [by_group[find(n)] for ends in wired for n in ends if find(n) in by_group]
-    return part_name(rec.tag, parts[(near or tied)[0]])
+    return strip._row_name(parts[near[0]]) if near else None
 
 
 def _match(
