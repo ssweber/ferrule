@@ -31,7 +31,7 @@ def loads(items: str, n: int, joins: str = "") -> str:
     """Return a drawing with the strip TB of *items* on line 6, and n + 1 wires on its bank A."""
     rows = "".join(f"    load(R{i})\n" for i in range(1, n + 1))
     return panel(
-        f'TB = Strip("TB", [{items}])\n{relays(n)}',
+        f'TB = Strip("TB", {items})\n{relays(n)}',
         f"with power(P): feed(TB.A)\n{joins}with power(TB.A):\n{rows}",
     )
 
@@ -44,16 +44,16 @@ def on_a(built: ferrule.BuiltProject, n: int) -> list[int | str]:
 
 JOIN = "with power(TB.A): feed(TB.B)\n"
 GOOD = {
-    "wires": loads('Bank("A", 2, wires=4)', 7),
-    "repeat": loads('Bank("A", [3] * 4)', 7),
-    "dots": loads('Bank("A", ["1.1", "2.1", "3.1"])', 5),
-    "repeat apart": loads('Bank("A", ["U", "V", "U"])', 5),
-    "comb": loads('Bank("A", [3, 3]), Comb(), Bank("B", [4], wires=4)', 5),
-    "joined by a wire": loads('Bank("A", [3], wires=3), Bank("B", [4, 4])', 4, JOIN).replace(
+    "wires": loads('A=Bank(2, wires=4)', 7),
+    "repeat": loads('A=Bank([3] * 4)', 7),
+    "dots": loads('A=Bank(["1.1", "2.1", "3.1"])', 5),
+    "repeat apart": loads('A=Bank(["U", "V", "U"])', 5),
+    "comb": loads('A=Bank([3, 3]), J=Comb(), B=Bank([4], wires=4)', 5),
+    "joined by a wire": loads('A=Bank([3], wires=3), B=Bank([4, 4])', 4, JOIN).replace(
         "    load(R4)", "with power(TB.B): load(R4)"
     ),
     "bare strip": panel(
-        'TB = Strip("TB", [Bank("A", [30, 30], wires=3), Terminals(2)])\n' + f"{LS1}\n{relays(1)}",
+        'TB = Strip("TB", A=Bank([30, 30], wires=3), T=Terminals(2))\n' + f"{LS1}\n{relays(1)}",
         "with power(P): feed(TB.A)\nwith power(TB.A):\n    with wire(LS1, TB): load(R1)",
     ),
 }
@@ -76,7 +76,7 @@ def test_a_second_build_changes_nothing(tmp_path: Path, text: str) -> None:
 
 
 def listed(text: str, repeat: bool) -> tuple[str, dict[str, str]]:
-    """Return *text* with a list in each Bank("X", n), and the marking of each bank terminal.
+    """Return *text* with a list in each X=Bank(n), and the marking of each bank terminal.
 
     The terminals of one bank have one marking if *repeat* is true.
     """
@@ -90,7 +90,7 @@ def listed(text: str, repeat: bool) -> tuple[str, dict[str, str]]:
             size = int(part[2])
             spots = range(place, place + size)
             place += size
-            if part[1] == "Terminals(":
+            if part[1] == "T=Terminals(":
                 return part[0]
             own = [f"{spots[0] if repeat else n}.1" for n in spots]
             marks.update(
@@ -147,16 +147,16 @@ def test_the_drawings_compared_have_banks() -> None:
 @pytest.mark.parametrize(
     ("items", "room", "each"),
     [
-        ('Bank("A", 2)', 4, "2 wires"),
-        ('Bank("A", 2, wires=4)', 8, "4 wires"),
-        ('Bank("A", 2, wires=1)', 2, "1 wire"),
-        ('Bank("A", [3, 3, 3])', 6, "2 wires"),
-        ('Bank("A", [3, 3, 3], wires=3)', 9, "3 wires"),
-        ('Bank("A", ["U", "V", "U"])', 6, "2 wires"),
-        ('Bank("A", [1, 1, 2]), Terminals([9], wires=8)', 6, "2 wires"),
+        ('A=Bank(2)', 4, "2 wires"),
+        ('A=Bank(2, wires=4)', 8, "4 wires"),
+        ('A=Bank(2, wires=1)', 2, "1 wire"),
+        ('A=Bank([3, 3, 3])', 6, "2 wires"),
+        ('A=Bank([3, 3, 3], wires=3)', 9, "3 wires"),
+        ('A=Bank(["U", "V", "U"])', 6, "2 wires"),
+        ('A=Bank([1, 1, 2]), T=Terminals([9], wires=8)', 6, "2 wires"),
         # The comb uses one place, and the bank B has one wire for two terminals.
-        ('Bank("A", [3, 3]), Comb(), Bank("B", [4, 4], wires=1)', 4, "2 wires"),
-        ('Bank("A", [3, 3], wires=1), Comb(), Bank("B", [4, 4], wires=4)', 8, "1 wire"),
+        ('A=Bank([3, 3]), J=Comb(), B=Bank([4, 4], wires=1)', 4, "2 wires"),
+        ('A=Bank([3, 3], wires=1), J=Comb(), B=Bank([4, 4], wires=4)', 8, "1 wire"),
     ],
 )
 def test_terminals_times_wires_fit(tmp_path: Path, items: str, room: int, each: str) -> None:
@@ -172,17 +172,17 @@ def test_terminals_times_wires_fit(tmp_path: Path, items: str, room: int, each: 
 
 def test_the_build_fills_one_terminal_at_a_time(tmp_path: Path) -> None:
     for items, expected in {
-        'Bank("A", 2, wires=3)': [1, 1, 1, 2, 2, 2],
-        'Bank("A", [30, 20], wires=3)': [30, 30, 30, 20, 20, 20],
-        'Bank("A", ["1.1", "2.1", "3.1"])': ["1.1", "1.1", "2.1", "2.1", "3.1", "3.1"],
-        'Bank("A", ["U", "V", "U"])': ["U", "U", "V", "V", "U", "U"],
+        'A=Bank(2, wires=3)': [1, 1, 1, 2, 2, 2],
+        'A=Bank([30, 20], wires=3)': [30, 30, 30, 20, 20, 20],
+        'A=Bank(["1.1", "2.1", "3.1"])': ["1.1", "1.1", "2.1", "2.1", "3.1", "3.1"],
+        'A=Bank(["U", "V", "U"])': ["U", "U", "V", "V", "U", "U"],
     }.items():
         _, built = build_any(tmp_path, loads(items, 5))
         assert on_a(built, 5) == expected
 
 
 def test_a_wire_to_a_joined_bank_uses_the_wires_of_that_bank(tmp_path: Path) -> None:
-    items = 'Bank("A", [3], wires=2), Bank("B", [4, 5], wires=3)'
+    items = 'A=Bank([3], wires=2), B=Bank([4, 5], wires=3)'
     _, built = build_any(tmp_path, loads(items, 4, JOIN) + "    with power(TB.B): load(R4)\n")
     got = picks(built)
     assert (got["TB:A TB:B"], got["TB:B TB:A"]) == (3, 4)
@@ -190,7 +190,7 @@ def test_a_wire_to_a_joined_bank_uses_the_wires_of_that_bank(tmp_path: Path) -> 
 
 
 def test_two_combs_on_one_place(tmp_path: Path) -> None:
-    items = 'Bank("A", 2), Comb(), Bank("M", 1, wires={}), Comb(), Bank("B", 2)'
+    items = 'A=Bank(2), J=Comb(), M=Bank(1, wires={}), J2=Comb(), B=Bank(2)'
     _, built = build_any(tmp_path, loads(items.format(2), 2))
     assert built.findings == []
     path, built = build_any(tmp_path, loads(items.format(1), 2))
@@ -202,7 +202,7 @@ def test_two_combs_on_one_place(tmp_path: Path) -> None:
 
 def test_the_wires_of_a_bank_are_not_those_of_a_bare_strip(tmp_path: Path) -> None:
     text = panel(
-        f'TB = Strip("TB", [Bank("A", 2, wires=1), Terminals(2, wires=3)])\n{relays(2)}',
+        f'TB = Strip("TB", A=Bank(2, wires=1), T=Terminals(2, wires=3))\n{relays(2)}',
         "with power(P):\n    with wire(TB):\n        load(R1)\n        load(R2)",
     )
     _, built = build_any(tmp_path, text)
@@ -255,14 +255,14 @@ def test_entries_with_one_marking_use_as_many_places_as_it_has(tmp_path: Path) -
 
 def test_an_entry_that_matches_nothing_uses_a_place(tmp_path: Path) -> None:
     locked(tmp_path, 'R9:A1" = "3"')
-    _, built = build_any(tmp_path, loads('Bank("A", [3, 3])', 3))
+    _, built = build_any(tmp_path, loads('A=Bank([3, 3])', 3))
     assert sorted(f.code for f in built.findings) == ["lock-stale", "strip-too-small"]
 
 
 @pytest.mark.parametrize("value", ["1", "B"])
 def test_a_marking_that_the_bank_does_not_have(tmp_path: Path, value: str) -> None:
     locked(tmp_path, f'R1:A1" = "{value}"')
-    _, built = build_any(tmp_path, loads('Bank("A", [3, 3])', 2))
+    _, built = build_any(tmp_path, loads('A=Bank([3, 3])', 2))
     assert [f.code for f in built.errors] == ["lock-terminal"]
 
 
@@ -281,7 +281,7 @@ def test_a_marking_keeps_its_wires_when_the_list_changes(tmp_path: Path) -> None
 
 def test_a_number_and_its_text_are_one_marking(tmp_path: Path) -> None:
     results = []
-    for items in ('Bank("A", ["3", 3])', 'Bank("A", [3, "3"])', 'Bank("A", [3, 3])'):
+    for items in ('A=Bank(["3", 3])', 'A=Bank([3, "3"])', 'A=Bank([3, 3])'):
         _, built = build_any(tmp_path, loads(items, 3))
         assert built.findings == []
         assert len({type(t.number) for t in built.terminals}) == 1
@@ -291,7 +291,7 @@ def test_a_number_and_its_text_are_one_marking(tmp_path: Path) -> None:
 
 def test_a_list_uses_up_places(tmp_path: Path) -> None:
     text = panel(
-        f'TB = Strip("TB", [Bank("A", [30] * 3), Terminals(2)])\n{LS1}\n{LS2}\n{relays(1)}',
+        f'TB = Strip("TB", A=Bank([30] * 3), T=Terminals(2))\n{LS1}\n{LS2}\n{relays(1)}',
         "with power(P):\n    with wire(TB[5], LS1, LS2, TB): load(R1)\n"
         "    feed(TB.A)\nwith power(TB.A): feed(TB[5])",
     )
@@ -307,55 +307,55 @@ NOT_A_LIST = "is not a number of terminals or a list of them"
 @pytest.mark.parametrize(
     ("items", "label", "hint"),
     [
-        ("Bank('A', [])", f"[] {NOT_A_LIST}", 'Bank("P", [3, 3, 3])'),
-        ("Bank('A', True)", f"True {NOT_A_LIST}", 'Bank("P", 6)'),
-        ("Bank('A', 2.0)", f"2.0 {NOT_A_LIST}", 'Bank("P", 6)'),
-        ("Bank('A', None)", f"None {NOT_A_LIST}", 'Bank("P", 6)'),
-        ("Bank('A', 'UV')", f"'UV' {NOT_A_LIST}", 'Bank("P", 6)'),
-        ("Bank('A', {1})", f"{{1}} {NOT_A_LIST}", 'Bank("P", 6)'),
-        ("Bank('A', 0)", "0 is not a number of terminals", 'Bank("P", 6)'),
-        ("Bank('A', []), Comb(), Bank('B', 1)", f"[] {NOT_A_LIST}", 'Bank("P", 6)'),
-        ("Bank('A', [1, None])", "None is not a marking", "a number or a string"),
-        ("Bank('A', [None] * 9)", "None is not a marking", "a number or a string"),
-        ("Bank('A', [1, True])", "True is not a marking", "a number or a string"),
-        ("Bank('A', [1, [2]])", "[2] is not a marking", "a number or a string"),
-        ("Bank('A', [' ']), Comb(), Bank('B', 1)", "' ' is not a marking", "a number or a string"),
-        ("Bank('A', ['1.1', 2.1])", "2.1 is not a marking", "in quotes"),
-        ("Terminals([2.5]), Bank('A', 1)", "2.5 is not a marking", "in quotes"),
-        ("Bank('A', [3, 3]), Bank('B', [3])", "two terminals are marked 3", "only inside one bank"),
+        ("A=Bank([])", f"[] {NOT_A_LIST}", 'P=Bank([3, 3, 3])'),
+        ("A=Bank(True)", f"True {NOT_A_LIST}", 'P=Bank(6)'),
+        ("A=Bank(2.0)", f"2.0 {NOT_A_LIST}", 'P=Bank(6)'),
+        ("A=Bank(None)", f"None {NOT_A_LIST}", 'P=Bank(6)'),
+        ("A=Bank('UV')", f"'UV' {NOT_A_LIST}", 'P=Bank(6)'),
+        ("A=Bank({1})", f"{{1}} {NOT_A_LIST}", 'P=Bank(6)'),
+        ("A=Bank(0)", "0 is not a number of terminals", 'P=Bank(6)'),
+        ("A=Bank([]), J=Comb(), B=Bank(1)", f"[] {NOT_A_LIST}", 'P=Bank(6)'),
+        ("A=Bank([1, None])", "None is not a marking", "a number or a string"),
+        ("A=Bank([None] * 9)", "None is not a marking", "a number or a string"),
+        ("A=Bank([1, True])", "True is not a marking", "a number or a string"),
+        ("A=Bank([1, [2]])", "[2] is not a marking", "a number or a string"),
+        ("A=Bank([' ']), J=Comb(), B=Bank(1)", "' ' is not a marking", "a number or a string"),
+        ("A=Bank(['1.1', 2.1])", "2.1 is not a marking", "in quotes"),
+        ("T=Terminals([2.5]), A=Bank(1)", "2.5 is not a marking", "in quotes"),
+        ("A=Bank([3, 3]), B=Bank([3])", "two terminals are marked 3", "only inside one bank"),
         (
-            "Bank('A', [3, 3]), Bank('B', ['3'])",
+            "A=Bank([3, 3]), B=Bank(['3'])",
             "two terminals are marked 3",
             "only inside one bank",
         ),
-        ("Bank('A', [2]), Bank('B', 1)", "two terminals are marked 2", "by place on the strip"),
-        ("Bank('A', [2, 2]), Terminals([2])", "two terminals are marked 2", "only inside one bank"),
+        ("A=Bank([2]), B=Bank(1)", "two terminals are marked 2", "by place on the strip"),
+        ("A=Bank([2, 2]), T=Terminals([2])", "two terminals are marked 2", "only inside one bank"),
         (
-            "Terminals([2, 4]), Bank('A', [2, 2])",
+            "T=Terminals([2, 4]), A=Bank([2, 2])",
             "two terminals are marked 2",
             "only inside one bank",
         ),
-        ("Bank('A', [3, 3]), Terminals(1)", "two terminals are marked 3", "by place on the strip"),
+        ("A=Bank([3, 3]), T=Terminals(1)", "two terminals are marked 3", "by place on the strip"),
         (
-            "Bank('A', ['B', 1]), Bank('B', 2)",
+            "A=Bank(['B', 1]), B=Bank(2)",
             "a terminal and a bank are both called B",
             "give the bank B another name",
         ),
         # Only the bank B itself may have a terminal marked B.
         (
-            "Bank('A', ['B']), Bank('B', ['C'])",
+            "A=Bank(['B']), B=Bank(['C'])",
             "a terminal and a bank are both called B",
             "mark the terminal with something else",
         ),
         (
-            "Terminals(['U/V']), Bank('A', ['U_V'])",
+            "T=Terminals(['U/V']), A=Bank(['U_V'])",
             "U/V and U_V would both be TB.U_V",
             "change one marking",
         ),
-        ("Bank('A', 2, wires=0)", "0 is not a number of wires", "wires=4"),
-        ("Bank('A', 2, wires=True)", "True is not a number of wires", "wires=4"),
-        ("Bank('A', [3, 3], wires=-1)", "-1 is not a number of wires", "wires=4"),
-        ("Bank('A', 1, wires='4'), Comb(), Bank('B', 1)", "'4' is not a number", "wires=4"),
+        ("A=Bank(2, wires=0)", "0 is not a number of wires", "wires=4"),
+        ("A=Bank(2, wires=True)", "True is not a number of wires", "wires=4"),
+        ("A=Bank([3, 3], wires=-1)", "-1 is not a number of wires", "wires=4"),
+        ("A=Bank(1, wires='4'), J=Comb(), B=Bank(1)", "'4' is not a number", "wires=4"),
     ],
 )
 def test_mistake_in_a_bank(tmp_path: Path, items: str, label: str, hint: str) -> None:
@@ -371,17 +371,17 @@ def test_mistake_in_a_bank(tmp_path: Path, items: str, label: str, hint: str) ->
 @pytest.mark.parametrize(
     "items",
     [
-        "Bank('A', [3] * 9)",
-        "Bank('A', ['U/V', 'U-V', 'U_V'])",
-        "Bank('A', range(5, 8))",
-        "Bank('A', ['U/V']), Bank('B', ['U-V'])",
+        "A=Bank([3] * 9)",
+        "A=Bank(['U/V', 'U-V', 'U_V'])",
+        "A=Bank(range(5, 8))",
+        "A=Bank(['U/V']), B=Bank(['U-V'])",
         # The dot form of these markings is the name of a bank.
-        "Bank('A', 1), Bank('N_PE', ['N/PE'] * 3)",
-        "Bank('A', 1), Bank('L_', ['L+'] * 4)",
-        "Bank('N_PE', 2), Bank('A', ['N/PE'])",
+        "A=Bank(1), N_PE=Bank(['N/PE'] * 3)",
+        "A=Bank(1), L_=Bank(['L+'] * 4)",
+        "N_PE=Bank(2), A=Bank(['N/PE'])",
         # A marking may be the name of its own bank (decisions #107).
-        "Bank('A', ['A'] * 3)",
-        "Bank('A', ['A', 'B']), Bank('C', 1)",
+        "A=Bank(['A'] * 3)",
+        "A=Bank(['A', 'B']), C=Bank(1)",
     ],
 )
 def test_markings_that_one_bank_may_have(tmp_path: Path, items: str) -> None:
@@ -397,9 +397,9 @@ def bars(built: ferrule.BuiltProject) -> dict[str, BuiltWire]:
     return {str(wire.id): wire for wire in built.wires if wire.kind == "bar"}
 
 
-def sheets(rows: list[str], items: str = 'Bank("A", 4)', n: int = 3) -> str:
+def sheets(rows: list[str], items: str = 'A=Bank(4)', n: int = 3) -> str:
     """Return a drawing of the strip TB of *items* and *n* relays, with a sheet for each of *rows*."""
-    text = panel(f'TB = Strip("TB", [{items}])\n{relays(n)}', rows[0])
+    text = panel(f'TB = Strip("TB", {items})\n{relays(n)}', rows[0])
     for i, row in enumerate(rows[1:], start=2):
         body = "".join(f"    {line}\n" for line in row.splitlines())
         text += f'with Sheet("S{i}"):\n{body}'
@@ -428,7 +428,7 @@ def test_a_bar_joins_each_used_terminal_of_a_bank_to_the_next_with_a_spare_under
 def test_a_bar_runs_from_the_last_terminal_into_a_full_bank_itself(tmp_path: Path) -> None:
     # A bank of one terminal is full after two wires, so the third lands on TB:A itself. The
     # bank's pin stands for the terminal that the bank lacks, so the chain goes on into it.
-    _, built = build_any(tmp_path, loads('Bank("A", 1)', 2))
+    _, built = build_any(tmp_path, loads('A=Bank(1)', 2))
     assert "strip-too-small" in {f.code for f in built.findings}
     assert any("TB:A" in (str(w.start), str(w.end)) for w in built.wires if w.kind == "wire")
     (bar,) = bars(built).values()

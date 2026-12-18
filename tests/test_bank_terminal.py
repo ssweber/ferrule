@@ -22,7 +22,7 @@ import ferrule
 from ferrule.wirelist import wire_list
 
 # The bank A has two terminals marked 3, and one each marked 1.1, GND and U/V.
-STRIP = 'Bank("A", [3, 3, "1.1", "GND", "U/V"]), Terminals([9])'
+STRIP = 'A=Bank([3, 3, "1.1", "GND", "U/V"]), T=Terminals([9])'
 # The end of each hint of `terminal-full` (decisions #168).
 ONE_PER_CLAMP = (
     "one wire per clamp is shop practice: join two wires in a twin ferrule, or jumper to "
@@ -31,7 +31,7 @@ ONE_PER_CLAMP = (
 
 # A terminal of a bank in feed(), power(), a wire() header, ret= and .pin().
 EVERY_VERB = panel(
-    'TB = Strip("TB", [Bank("A", [1, 1, 2]), Bank("B", ["B1", "B2"]), Bank("N", ["N1", "N2"])])\n'
+    'TB = Strip("TB", A=Bank([1, 1, 2]), B=Bank(["B1", "B2"]), N=Bank(["N1", "N2"]))\n'
     f"{LS1}\n{R1}\n{R2}\nR2.pin(Return, TB.N2)",
     "with power(P): feed(TB[1])\n"
     "with power(TB[2], ret=TB.N1):\n"
@@ -47,18 +47,18 @@ LOOP = (
 )
 # Screws of R1 and R2 lead back to the bank N, as in test_screws.py.
 SCREWS = panel(
-    f'TB = Strip("TB", [Bank("N", 8)])\n{R1}\n{R2}',
+    f'TB = Strip("TB", N=Bank(8))\n{R1}\n{R2}',
     "with power(P): feed(TB[1])\n"
     "with power(TB[2], ret=N1): load(R1)\n"
     'with power(R1["A1"], ret=N1): load(R2)\n'
     'with power(R2["A1"]): feed(TB[8])',
 )
 CABLE = drawing(
-    f'TB = Strip("TB", [Bank("A", ["1.1", "1.2"])])\n{R1N}',
+    f'TB = Strip("TB", A=Bank(["1.1", "1.2"]))\n{R1N}',
     'with power(P): feed(TB["1.1"])\nwith power(TB["1.2"]):\n    with wire(CBL1[1]): load(R1)',
 )
 JUMPERED = panel(
-    'TB = Strip("TB", [Bank("N", ["N1", "N2"])])\n'
+    'TB = Strip("TB", N=Bank(["N1", "N2"]))\n'
     "from ferrule.hardware.automationdirect import RS4N_DE\n"
     'K = RS4N_DE("K").pin("1..4", TB.N2, jumpered=True)'
     '.spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")',
@@ -74,7 +74,7 @@ JUMPERED = panel(
 def or_ends(*branches: str) -> str:
     """Return a drawing whose Or has *branches*, which end on the terminals of the bank B."""
     return panel(
-        f'TB = Strip("TB", [Terminals(2), Bank("B", ["B1", "B2"])])\n{LS1}\n{M1}\n{START}',
+        f'TB = Strip("TB", T=Terminals(2), B=Bank(["B1", "B2"]))\n{LS1}\n{M1}\n{START}',
         f"with power(P):\n    with wire(TB[1], LS1, Or({', '.join(branches)})): load(M1)",
     )
 
@@ -91,9 +91,9 @@ GOOD = {
     "screws": SCREWS,
     "cable": CABLE,
     "jumpered run": JUMPERED,
-    "repeated marking": loads('Bank("A", [3, 3])', 3).replace("TB.A", "TB[3]"),
-    "named and picked": loads('Bank("A", 2)', 3).replace("feed(TB.A)", "feed(TB[1])"),
-    "own name": loads('Bank("A", ["A"] * 2)', 1).replace("feed(TB.A)", 'feed(TB["A"])'),
+    "repeated marking": loads('A=Bank([3, 3])', 3).replace("TB.A", "TB[3]"),
+    "named and picked": loads('A=Bank(2)', 3).replace("feed(TB.A)", "feed(TB[1])"),
+    "own name": loads('A=Bank(["A"] * 2)', 1).replace("feed(TB.A)", 'feed(TB["A"])'),
 }
 
 
@@ -151,13 +151,13 @@ def test_the_wire_lands_on_the_terminal_that_the_row_names(
         (STRIP, 'TB[9, "1.1"]', "TB has no TB[9, '1.1']", 'write (TB[9], TB["1.1"])'),
         (STRIP, "TB.U", "TB has no TB.U", "name one terminal or bank: TB.A, TB[9]"),
         (
-            "Bank('A', ['U/V', 'U-V'])",
+            "A=Bank(['U/V', 'U-V'])",
             "TB.U_V",
             "U/V and U-V would both be TB.U_V",
             'write TB["U/V"] or TB["U-V"]',
         ),
         (
-            "Bank('A', ['U/V', 'U-V', 'U_V'])",
+            "A=Bank(['U/V', 'U-V', 'U_V'])",
             "TB.U_V",
             "U/V, U-V and U_V would all be TB.U_V",
             'write TB["U/V"] or TB["U-V"] or TB["U_V"]',
@@ -177,11 +177,11 @@ def test_a_name_that_the_bank_does_not_have(
     ("items", "item", "terminal", "picked"),
     [
         # The dot name N_PE is the bank's, so the marking N/PE is written in brackets.
-        ("Bank('N_PE', 2), Bank('A', ['N/PE'])", 'TB["N/PE"]', "TB:N/PE", "N/PE"),
+        ("N_PE=Bank(2), A=Bank(['N/PE'])", 'TB["N/PE"]', "TB:N/PE", "N/PE"),
         # A marking may be the name of its own bank. TB.A is the bank.
-        ('Bank("A", ["A"] * 2)', 'TB["A"]', "TB:A", "A"),
-        ('Bank("A", ["A", "B"])', 'TB["A"]', "TB:A", "A"),
-        ('Bank("A", ["A", "B"])', "TB.B", "TB:B", "A"),
+        ('A=Bank(["A"] * 2)', 'TB["A"]', "TB:A", "A"),
+        ('A=Bank(["A", "B"])', 'TB["A"]', "TB:A", "A"),
+        ('A=Bank(["A", "B"])', "TB.B", "TB:B", "A"),
     ],
 )
 def test_a_marking_in_brackets(
@@ -228,9 +228,9 @@ def named(items: str, n: int, item: str) -> str:
 
 
 def test_a_repeated_marking_is_any_terminal_with_it(tmp_path: Path) -> None:
-    _, built = build_any(tmp_path, named('Bank("A", [3, 3])', 3, "TB[3]"))
+    _, built = build_any(tmp_path, named('A=Bank([3, 3])', 3, "TB[3]"))
     assert built.findings == []
-    path, built = build_any(tmp_path, named('Bank("A", [3, 3])', 4, "TB[3]"))
+    path, built = build_any(tmp_path, named('A=Bank([3, 3])', 4, "TB[3]"))
     (finding,) = built.findings
     assert finding.code == "terminal-full"
     assert (
@@ -245,16 +245,16 @@ def test_a_repeated_marking_is_any_terminal_with_it(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("items", "n", "item", "problem", "wires"),
     [
-        ('Bank("A", [3, 4])', 2, "TB[3]", "TB:3 has 3 wires, and it has room for 2 wires.", 3),
+        ('A=Bank([3, 4])', 2, "TB[3]", "TB:3 has 3 wires, and it has room for 2 wires.", 3),
         (
-            'Bank("A", [3, 4]), Comb(), Bank("B", 1)',
+            'A=Bank([3, 4]), J=Comb(), B=Bank(1)',
             1,
             "TB[4]",
             "TB:4 has 2 wires, and it has room for 1 wire. A comb takes the place of a wire.",
             3,
         ),
         (
-            'Bank("A", [3, 4], wires=1), Comb(), Bank("B", 1)',
+            'A=Bank([3, 4], wires=1), J=Comb(), B=Bank(1)',
             1,
             "TB[4]",
             "TB:4 has 2 wires, and it has no room. A comb takes the place of a wire.",
@@ -285,7 +285,7 @@ def test_a_named_wire_takes_its_room_first(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, GOOD["named and picked"])
     assert picks(built) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2, "TB:A R3:A1": 2}
     # A fourth wire finds no room. The named wire keeps its terminal.
-    text = loads('Bank("A", 2)', 4).replace("feed(TB.A)", "feed(TB[1])")
+    text = loads('A=Bank(2)', 4).replace("feed(TB.A)", "feed(TB[1])")
     _, built = build_any(tmp_path, text)
     assert [f.code for f in built.findings] == ["strip-too-small"]
     assert ("P", "TB:1") in ends(built)
@@ -294,7 +294,7 @@ def test_a_named_wire_takes_its_room_first(tmp_path: Path) -> None:
 def test_a_named_wire_takes_the_room_of_a_lock_entry(tmp_path: Path) -> None:
     lock = tmp_path / "ferrule.lock"
     lock.write_text('[terminals]\n"TB:A R1:A1" = "1"\n"TB:A R2:A1" = "1"\n', encoding="utf-8")
-    text = loads('Bank("A", 2)', 2).replace("feed(TB.A)", "feed(TB[1])")
+    text = loads('A=Bank(2)', 2).replace("feed(TB.A)", "feed(TB[1])")
     _, built = build_any(tmp_path, text)
     (error,) = built.errors
     assert (error.code, error.where.file, error.where.line) == ("lock-terminal", str(lock), 3)
@@ -305,13 +305,13 @@ def test_a_named_wire_takes_the_room_of_a_lock_entry(tmp_path: Path) -> None:
 
 
 def test_the_lock_has_no_entry_for_a_named_wire(tmp_path: Path) -> None:
-    text = loads('Bank("A", 2)', 2).replace("feed(TB.A)", "feed(TB[2])")
+    text = loads('A=Bank(2)', 2).replace("feed(TB.A)", "feed(TB[2])")
     assert lock_of(tmp_path, text) == {"TB:A R1:A1": 1, "TB:A R2:A1": 1}
     assert "TB:A P" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
 
 
 def test_an_entry_for_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
-    text = loads('Bank("A", 2)', 3)
+    text = loads('A=Bank(2)', 3)
     assert lock_of(tmp_path, text) == {
         "TB:A P": 1,
         "TB:A R1:A1": 1,
@@ -390,7 +390,7 @@ def test_an_or_that_ends_on_a_bank_terminal_and_a_separate_one(tmp_path: Path, o
     # leaves the Or go to the bank, so B2 keeps room and nothing is full.
     branches = ", ".join(["And(START, TB.B2)", "And(M1.contact, TB[1])"][::order])
     text = panel(
-        f'TB = Strip("TB", [Terminals(3), Bank("B", ["B1", "B2", "B3"])])\n{LS1}\n{M1}\n{START}',
+        f'TB = Strip("TB", T=Terminals(3), B=Bank(["B1", "B2", "B3"]))\n{LS1}\n{M1}\n{START}',
         f"with power(P):\n    with wire(TB[3], LS1, Or({branches})): load(M1)",
     )
     _, built = build_any(tmp_path, text)
@@ -405,7 +405,7 @@ def test_an_or_that_ends_on_a_bank_terminal_and_a_part(tmp_path: Path, order: in
     # to the bank, so B2 has only the two wires that the drawing puts on it.
     branches = ", ".join(["And(START, TB.B2)", "M1.contact"][::order])
     text = panel(
-        f'TB = Strip("TB", [Terminals(3), Bank("B", ["B1", "B2", "B3"])])\n{LS1}\n{M1}\n{START}\n{R2}',
+        f'TB = Strip("TB", T=Terminals(3), B=Bank(["B1", "B2", "B3"]))\n{LS1}\n{M1}\n{START}\n{R2}',
         f"with power(P):\n    with wire(TB[3], LS1, Or({branches})): load(M1)\n"
         "with power(TB.B2, ret=N1): load(R2)",
     )

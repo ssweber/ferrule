@@ -278,7 +278,7 @@ with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
     MTR1 = Motor("MTR1").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(12, wires=4)])
+    TB = Strip("TB", T=Terminals(12, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(Or(TB[1, 2, 3], TB[4, 5, 6])): load(MTR1)

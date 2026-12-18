@@ -22,9 +22,9 @@ FU1 = 'FU1 = Fuse("FU1")'
 FU2 = FU1.replace("FU1", "FU2")
 R1N = R1.replace(".spare", ".pin(Return, N1).spare")
 R2N = R1N.replace("R1", "R2")
-TB = 'TB = Strip("TB", [Terminals(4)])'
-BANKS = 'TB = Strip("TB", [Bank("P", 6), Bank("N", 4), Terminals(3)])'
-COMB = 'TB = Strip("TB", [Bank("A", 2), Comb(), Bank("B", 3)])'
+TB = 'TB = Strip("TB", T=Terminals(4))'
+BANKS = 'TB = Strip("TB", P=Bank(6), N=Bank(4), T=Terminals(3))'
+COMB = 'TB = Strip("TB", A=Bank(2), J=Comb(), B=Bank(3))'
 
 
 def build_any(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
@@ -65,7 +65,7 @@ CHAIN = panel(
 )
 COMBED = panel(f"{COMB}\n{R1N}", "with power(P): feed(TB.A)\nwith power(TB.B): load(R1)")
 JOINED_BY_WIRE = panel(
-    f"{COMB.replace('Comb(), ', '')}\n{R1N}",
+    f"{COMB.replace('J=Comb()', '')}\n{R1N}",
     "with power(P): feed(TB.A)\nwith power(TB.A): feed(TB.B)\nwith power(TB.B): load(R1)",
 )
 # Two rows bring one circuit to one bank, and one of them comes through a terminal.
@@ -92,9 +92,9 @@ M1 = R1.replace("R1", "M1").replace('.spare("contact")', ".pin(Return, N1)")
 LS3 = LS1.replace("LS1", "LS3")
 
 
-def or_row(*branches: str, items: str = "Terminals(6)", after: str = "", more: str = "") -> str:
+def or_row(*branches: str, items: str = "T=Terminals(6)", after: str = "", more: str = "") -> str:
     """Return a drawing with *branches* in an Or, *more* devices and the rows *after* it."""
-    strip = f'TB = Strip("TB", [{items}, Bank("B", 4)])'
+    strip = f'TB = Strip("TB", {items}, B=Bank(4))'
     return panel(
         "\n".join([strip, LS1, M1, START, more]).rstrip(),
         f"with power(P):\n    with wire(TB[1], LS1, Or({', '.join(branches)})) as X: load(M1)\n"
@@ -104,7 +104,7 @@ def or_row(*branches: str, items: str = "Terminals(6)", after: str = "", more: s
 
 START_4, SEAL_3 = 'And(START("4"), TB[4])', "And(TB[3], M1.contact)"
 START_END, SEAL_END = "And(START, TB[4])", "And(M1.contact, TB[2])"
-THREE_WIRES = "Terminals(6, wires=3)"
+THREE_WIRES = "T=Terminals(6, wires=3)"
 OR_GOOD = {
     "seal-in": or_row(START_4, SEAL_3),
     "seal-in, other order": or_row(SEAL_3, START_4),
@@ -117,7 +117,7 @@ OR_GOOD = {
     ),
     "two ends": or_row(START_END, SEAL_END, items=THREE_WIRES),
     "room on one": or_row(
-        "And(START, TB[2])", "And(M1.contact, TB[4])", items="Terminals(3), Terminals(3, wires=3)"
+        "And(START, TB[2])", "And(M1.contact, TB[4])", items="T=Terminals(3), T2=Terminals(3, wires=3)"
     ),
     "three ends": or_row(START_END, SEAL_END, "And(LS2, TB[3])", items=THREE_WIRES, more=LS2),
     "other row": or_row(
@@ -128,7 +128,7 @@ OR_GOOD = {
 THREE = (
     'L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)\n'
     'CB1 = Breaker("CB1", poles=3)\nC1 = Contactor("C1").pin(Return, N1)\n'
-    'TB = Strip("TB", [Terminals(6), Bank("G", 2)])\nMTR1 = Motor("MTR1").pin(Earth, TB.G)'
+    'TB = Strip("TB", T=Terminals(6), G=Bank(2))\nMTR1 = Motor("MTR1").pin(Earth, TB.G)'
 )
 MOTOR = panel(
     THREE,
@@ -355,7 +355,7 @@ STARTERS = {
 @pytest.mark.parametrize("name", STARTERS)
 def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip: bool) -> None:
     first, second, more = STARTERS[name]
-    devices = ['TB = Strip("TB", [Terminals(12, wires=4), Bank("B", 6)])']
+    devices = ['TB = Strip("TB", T=Terminals(12, wires=4), B=Bank(6))']
     for n in (1, 2):
         devices += [M1.replace("M1", f"M{n}")]
         devices += [LS1.replace("LS1", f"{tag}{n}") for tag in ("START", "STOP")]
@@ -436,7 +436,7 @@ SHARED = {
     "with power(P):\n    with wire(Or(X, B)): load(R1)\n"
     "with power(N2):\n    with wire(Or(Y, B)): load(R2)",
 }
-SHARED_DEVICES = 'TB = Strip("TB", [Terminals(12, wires=6), Bank("B", 6)])\n' + "\n".join(
+SHARED_DEVICES = 'TB = Strip("TB", T=Terminals(12, wires=6), B=Bank(6))\n' + "\n".join(
     [LS1, LS2, LS3, LS1.replace("LS1", "LS4"), R1N, R2N]
 )
 SHARED_TEXTS = {
@@ -467,7 +467,7 @@ PASSED_ROWS = (
     "with power(P):\n    with wire(FU1, Or(LS3, B)) as Y: ...\n"
     "with power(X): feed(TB[2])\nwith power(Y): feed(TB[2])\nwith power(TB[2]): load(R1)"
 )
-PASSED_DEVICES = f"TB = Strip('TB', [Terminals(4, wires=3)])\n{LS1}\n{FU1}\n{LS3}\n{R1N}"
+PASSED_DEVICES = f"TB = Strip('TB', T=Terminals(4, wires=3))\n{LS1}\n{FU1}\n{LS3}\n{R1N}"
 PASSED = panel(PASSED_DEVICES, PASSED_ROWS)
 
 
@@ -661,7 +661,7 @@ MISTAKES = {
         "the row has 3 lines, and this is 1 place: TB[1]. Add 2",
     ),
     "bare strip of banks": (
-        f'TB = Strip("TB", [Bank("P", 2)])\n{LS1}\n{R1N}',
+        f'TB = Strip("TB", P=Bank(2))\n{LS1}\n{R1N}',
         "with power(P):\n    with wire(LS1, TB): load(R1)",
         "bare-strip",
         11,
@@ -726,7 +726,7 @@ MISTAKES = {
         "LS1",
     ),
     "tag of a device": (
-        f'TB = Strip("R1", [Terminals(1)])\n{R1N}',
+        f'TB = Strip("R1", T=Terminals(1))\n{R1N}',
         "with power(P):\n    with wire(TB[1]): load(R1)",
         "duplicate-tag",
         6,
@@ -752,16 +752,16 @@ def test_mistake(tmp_path: Path, name: str) -> None:
 @pytest.mark.parametrize(
     ("items", "hint"),
     [
-        ('Bank("A", 2), Comb()', "between two Bank()"),
-        ('Comb(), Bank("A", 2)', "between two Bank()"),
-        ('Bank("A", 2), Comb(), Terminals(2)', "between two Bank()"),
-        ("Terminals(0)", "Terminals(10)"),
-        ("4", "Terminals(...)"),
-        ('Bank("A", 4), Bank("A", 2)', "its own name"),
+        ('A=Bank(2), J=Comb()', "between two Bank()"),
+        ('J=Comb(), A=Bank(2)', "between two Bank()"),
+        ('A=Bank(2), J=Comb(), T=Terminals(2)', "between two Bank()"),
+        ("T=Terminals(0)", "T=Terminals(10)"),
+        ("4", "T=Terminals(...)"),
+        ('A=Bank(4), A=Bank(2)', "its own name"),
     ],
 )
 def test_mistake_in_the_list(tmp_path: Path, items: str, hint: str) -> None:
-    text = panel(f'{R1N}\nTX = Strip("TX", [{items}])', "with power(P): load(R1)")
+    text = panel(f'{R1N}\nTX = Strip("TX", {items})', "with power(P): load(R1)")
     path, built = build_any(tmp_path, text)
     assert codes(built) == [("strip-item", 7)]
     assert hint in found(built.findings, "strip-item", path, 7).hint
@@ -771,7 +771,7 @@ def test_two_strips_with_one_tag_in_two_locations(tmp_path: Path) -> None:
     text = panel(
         f"{TB}\n{R1N}",
         "with power(P):\n    with wire(TB[1]): load(R1)",
-        'with Location("Field"): TX = Strip("TB", [Terminals(1)])\n',
+        'with Location("Field"): TX = Strip("TB", T=Terminals(1))\n',
     )
     _, built = build_text(tmp_path, text, "panel.py")
     assert codes(built) == [("duplicate-tag", 11)]
@@ -785,8 +785,8 @@ def test_two_strips_with_one_tag_in_two_locations(tmp_path: Path) -> None:
         ("TB['P']", "TB has no TB['P']", "write TB.P"),
         ("TB.Q", "TB has no TB.Q", "TB.P, TB.N"),
         ("TB['7']", "TB has no TB['7']", "write TB[7]"),
-        ('T2 = Strip("T2"); T2[1]', "T2 has no T2[1]", 'Strip("T2", [Terminals(10)])'),
-        ('Strip("T2", [Bank("tag", 2)])', "a bank can't be called 'tag'", "short Python name"),
+        ('T2 = Strip("T2"); T2[1]', "T2 has no T2[1]", 'Strip("T2", T=Terminals(10))'),
+        ('Strip("T2", tag=Bank(2))', "a bank can't be called 'tag'", "short Python name"),
         ('Strip("T2", [Bank("24V", 2)])', "a bank can't be called '24V'", "short Python name"),
     ],
 )
@@ -801,7 +801,7 @@ def test_unknown_name_is_a_finding(tmp_path: Path, line: str, label: str, hint: 
 def test_a_strip_says_how_many_wires_a_terminal_accepts(
     tmp_path: Path, name: str, wires: int, codes: list[str]
 ) -> None:
-    declare = f'TB = Strip("TB", [Terminals(4, wires={wires})])\n{R1N}\n{R2N}'
+    declare = f'TB = Strip("TB", T=Terminals(4, wires={wires}))\n{R1N}\n{R2N}'
     row = f"with power(P):\n    with wire({name}):\n        load(R1)\n        load(R2)"
     _, built = build_any(tmp_path, panel(declare, row))
     assert [f.code for f in built.findings] == codes
@@ -809,18 +809,18 @@ def test_a_strip_says_how_many_wires_a_terminal_accepts(
 
 @pytest.mark.parametrize("wires", ["0", "True", "'4'"])
 def test_wires_is_a_number(tmp_path: Path, wires: str) -> None:
-    text = f'TB = Strip("TB", [Terminals(4, wires={wires}), Terminals(2)])\n{R1N}'
+    text = f'TB = Strip("TB", T=Terminals(4, wires={wires}), T2=Terminals(2))\n{R1N}'
     row = "with power(P):\n    with wire(TB[1], TB[5]): load(R1)"
     _, built = build_any(tmp_path, panel(text, row))
     assert [f.code for f in built.findings] == ["strip-item"]
     # The row names a bare strip, and no terminal of the strip has a valid number.
-    text = text.replace(", Terminals(2)", "")
+    text = text.replace(", T=Terminals(2)", "")
     _, built = build_any(tmp_path, panel(text, row.replace("TB[1], TB[5]", "TB")))
     assert [f.code for f in built.findings] == ["strip-item"]
 
 
 def test_a_bare_strip_accepts_the_smallest_number_of_wires(tmp_path: Path) -> None:
-    text = f'TB = Strip("TB", [Terminals(1), Terminals(2, wires=4)])\n{R1N}\n{R2N}'
+    text = f'TB = Strip("TB", T=Terminals(1), T2=Terminals(2, wires=4))\n{R1N}\n{R2N}'
     row = "with power(P):\n    with wire({}):\n        load(R1)\n        load(R2)"
     _, built = build_any(tmp_path, panel(text, row.format("TB")))
     (finding,) = built.findings

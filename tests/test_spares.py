@@ -58,7 +58,7 @@ PE = Rail("PE", earth=True)
 W4 = Cable("W4", "6C", cores=["BK", "WH", "RD"], ends=(PANEL, FIELD)){more}
 with PANEL:
     CB1 = Breaker("CB1", poles=3)
-    TB1 = Strip("TB1", [Terminals(3)])
+    TB1 = Strip("TB1", T=Terminals(3))
 with FIELD:
     MTR1 = Motor("MTR1").pin(Earth, PE)
 with Sheet("S"):
@@ -314,7 +314,7 @@ def test_a_note_on_a_lead_that_no_page_prints_is_a_warning(
             "take no note",
         ),
         (
-            SENSORS.format(more='\n    TB1 = Strip("TB1", [Terminals(2)]).spare(1, note="cut")'),
+            SENSORS.format(more='\n    TB1 = Strip("TB1", T=Terminals(2)).spare(1, note="cut")'),
             "spare-note",
             "a terminal takes no note",
         ),

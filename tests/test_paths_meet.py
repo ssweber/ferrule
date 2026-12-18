@@ -15,7 +15,7 @@ from test_strips import FORM_C, wires
 
 import ferrule
 
-TB1 = 'TB1 = Strip("TB1", [Terminals(8, wires=6), Bank("A", 4), Comb(), Bank("B", 4)])'
+TB1 = 'TB1 = Strip("TB1", T=Terminals(8, wires=6), A=Bank(4), J=Comb(), B=Bank(4))'
 MOTOR = (
     'M1 = Contactor("M1", aux="NO").spare("poles")\n'
     'START, STOP = LimitSwitch("START"), TempSwitch("STOP")'
@@ -464,7 +464,7 @@ def test_two_bare_strips_have_the_terminals_that_the_build_picks(tmp_path: Path)
 
 
 def test_the_order_of_the_strips_does_not_change_the_message(tmp_path: Path) -> None:
-    strips = ['TC = Strip("TC", [Terminals(4)])', 'TD = Strip("TD", [Terminals(4)])']
+    strips = ['TC = Strip("TC", T=Terminals(4))', 'TD = Strip("TD", T=Terminals(4))']
     rows = """\
 with power(P):
     feed(TD[2])
@@ -505,14 +505,14 @@ def test_rows_that_stand_are_one_circuit_farther_along(tmp_path: Path) -> None:
         "with wire(LS2): feed(~CR1.contact)",
         "with wire(LS2) as Y:\n            feed(TB[1])\n            feed(~CR1.contact)",
     )
-    drawing = drawing.replace("Terminals(4)", "Terminals(4, wires=4)")
+    drawing = drawing.replace("T=Terminals(4)", "T=Terminals(4, wires=4)")
     _, built = build_text(tmp_path, drawing, "panel.py")
     assert "paths-meet" in {f.code for f in built.findings}
     assert "rows-joined" not in {f.code for f in built.findings}
 
 
 def test_the_places_in_the_message_do_not_follow_the_declarations(tmp_path: Path) -> None:
-    strips = [f'{tag} = Strip("{tag}", [Terminals(12, wires=6)])' for tag in ("TA", "TB")]
+    strips = [f'{tag} = Strip("{tag}", T=Terminals(12, wires=6))' for tag in ("TA", "TB")]
     rows = (
         "with power(P):\n    with wire(LS1): feed(TB[10])\n    with wire(LS2): feed(TA[9])\n"
         "with power(TB[10]): feed(TB[9])\nwith power(TB[9]): feed(TA[9])\n"

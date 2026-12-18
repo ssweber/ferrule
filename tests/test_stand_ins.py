@@ -109,11 +109,11 @@ CASES = {
         'declare it inside one: with MAIN: LS9 = LimitSwitch("LS9", ...)',
     ),
     "a strip outside a Location block": (
-        "TB3 = Strip('TB3', [Terminals(4)])  # here\n"
+        "TB3 = Strip('TB3', T=Terminals(4))  # here\n"
         + ROWS
         + "    with power(DC_24V, ret=DC_0V):\n        with wire(TB3[1]):\n            load(R1)\n",
         "outside-location",
-        "Strip('TB3', [Terminals(4)])",
+        "Strip('TB3', T=Terminals(4))",
         'declare it inside one: with MAIN: TB3 = Strip("TB3")',
     ),
     "a bank name that Python cannot use": (
@@ -223,7 +223,7 @@ def test_the_command_reports_a_stand_in_and_goes_on(tmp_path: Path, capsys) -> N
 POINT = "    with power(DC_24V, ret=DC_0V):\n        with wire(LS3) as P: pass\n"
 LS3 = 'LS3 = LimitSwitch("LS3")'
 R5 = 'R5 = ControlRelay("R5").spare("13", "14")'
-TB1 = 'TB1 = Strip("TB1", [Terminals(2)])'
+TB1 = 'TB1 = Strip("TB1", T=Terminals(2))'
 FED = "    with power(DC_24V): feed(TB1[1])\n"
 BESIDE = {
     "a part in an Or": (

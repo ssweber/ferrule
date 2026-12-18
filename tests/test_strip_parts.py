@@ -44,7 +44,7 @@ def drawing(items: str, n: int, classes: str = "", land: str = "TB[1]") -> str:
     return (
         f"{head}{body}"
         'MAIN = Location("Main")\n'
-        f'P, N = Rail("P"), Rail("N")\nwith MAIN:\n    TB = Strip("TB", [{items}])\n{relays}'
+        f'P, N = Rail("P"), Rail("N")\nwith MAIN:\n    TB = Strip("TB", {items})\n{relays}'
         f'with Sheet("S"):\n    with power(P): feed({land})\n    with power({land}):\n'
         + "".join(f"    {row}\n" for row in rows.splitlines())
     )
@@ -68,7 +68,7 @@ def test_the_kn_t12_states_its_sheet() -> None:
 
 
 def test_a_terminal_with_no_part_accepts_two(tmp_path: Path) -> None:
-    path, built = build(tmp_path, drawing("Terminals(4)", 2))
+    path, built = build(tmp_path, drawing("T=Terminals(4)", 2))
     finding = found(built.findings, "terminal-full", path, 16)
     assert finding.level == "warning"
     assert finding.problem == "TB:1 has 3 wires, and the terminal accepts 2."
@@ -81,14 +81,14 @@ def test_a_terminal_with_no_part_accepts_two(tmp_path: Path) -> None:
 
 
 def test_wires_written_on_a_terminal_with_no_part(tmp_path: Path) -> None:
-    _, built = build(tmp_path, drawing("Terminals(4, wires=3)", 2))
+    _, built = build(tmp_path, drawing("T=Terminals(4, wires=3)", 2))
     assert built.findings == []
 
 
 def test_a_terminal_takes_its_wires_from_its_part(tmp_path: Path) -> None:
-    _, built = build(tmp_path, drawing("KN_T12(4)", 1))
+    _, built = build(tmp_path, drawing("T=Terminals(KN_T12(4))", 1))
     assert built.findings == []
-    path, built = build(tmp_path, drawing("ONE(4)", 1, ONE_WIRE))
+    path, built = build(tmp_path, drawing("T=Terminals(ONE(4))", 1, ONE_WIRE))
     (finding,) = built.findings
     assert (finding.code, finding.level) == ("terminal-full", "warning")
     assert finding.problem == "TB:1 has 2 wires, and the terminal accepts 1."
@@ -97,7 +97,7 @@ def test_a_terminal_takes_its_wires_from_its_part(tmp_path: Path) -> None:
 
 
 def test_a_bank_takes_its_wires_from_its_part(tmp_path: Path) -> None:
-    text = drawing('Bank("A", ONE([3]))', 1, ONE_WIRE, land="TB[3]")
+    text = drawing('A=Bank(ONE([3]))', 1, ONE_WIRE, land="TB[3]")
     _, built = build(tmp_path, text)
     (finding,) = built.findings
     assert (finding.code, finding.level) == ("terminal-full", "warning")
@@ -106,7 +106,7 @@ def test_a_bank_takes_its_wires_from_its_part(tmp_path: Path) -> None:
 
 
 def test_wires_written_on_a_part_replace_its_rating_with_a_warning(tmp_path: Path) -> None:
-    path, built = build(tmp_path, drawing("ONE(4, wires=2)", 1, ONE_WIRE))
+    path, built = build(tmp_path, drawing("T=Terminals(ONE(4), wires=2)", 1, ONE_WIRE))
     finding = found(built.findings, "rating-differs", path, 12)
     assert finding.level == "warning"
     assert caret_text(finding) == "wires=2"
@@ -119,7 +119,7 @@ def test_wires_written_on_a_part_replace_its_rating_with_a_warning(tmp_path: Pat
 
 def test_wires_on_the_item_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
     # A bank's wires= has one place, the Bank (#232).
-    items = 'Bank("A", KN_T12(4, wires=3), wires=4)'
+    items = 'A=Bank(KN_T12(4, wires=3), wires=4)'
     path, built = build(tmp_path, drawing(items, 1, land="TB.A"))
     finding = found(built.findings, "strip-item", path, 12)
     assert finding.level == "error"
@@ -132,17 +132,17 @@ def test_wires_on_the_item_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
 
 def test_a_plain_terminals_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
     # Bank("A", Terminals(4)) is Bank("A", 4) written another way (#232).
-    path, built = build(tmp_path, drawing('Bank("A", Terminals(4))', 1, land="TB.A"))
+    path, built = build(tmp_path, drawing('A=Bank(Terminals(4))', 1, land="TB.A"))
     finding = found(built.findings, "strip-item", path, 12)
     assert caret_text(finding) == "Terminals"
-    assert finding.frames[0].label == "Terminals(...) inside a Bank states no part"
+    assert finding.frames[0].label == "T=Terminals(...) inside a Bank states no part"
     assert finding.hint == ('write Bank("A", 4), or put a part class of terminals inside the Bank')
     assert [f.code for f in built.findings] == ["strip-item"]
 
 
 def col_of(items: str, text: str, nth: int = 0) -> int:
     """Return the 1-based column of the *nth* copy of *text* on the strip line of `drawing`."""
-    line = f'    TB = Strip("TB", [{items}])'
+    line = f'    TB = Strip("TB", {items})'
     at = -1
     for _ in range(nth + 1):
         at = line.index(text, at + 1)
@@ -151,7 +151,7 @@ def col_of(items: str, text: str, nth: int = 0) -> int:
 
 def test_a_finding_about_an_item_points_at_that_item(tmp_path: Path) -> None:
     # Another item writes wires= first, and the caret still marks the item that the label names.
-    items = "Terminals(2, wires=4), KN_T12(4, wires=3)"
+    items = "T=Terminals(2, wires=4), T2=Terminals(KN_T12(4), wires=3)"
     path, built = build(tmp_path, drawing(items, 1))
     finding = found(built.findings, "rating-differs", path, 12)
     assert caret_text(finding) == "wires=3"
@@ -159,7 +159,7 @@ def test_a_finding_about_an_item_points_at_that_item(tmp_path: Path) -> None:
 
 
 def test_the_findings_of_a_bank_and_its_inner_item_point_at_each(tmp_path: Path) -> None:
-    items = 'Bank("A", KN_T12(4, wires=3), wires=4)'
+    items = 'A=Bank(KN_T12(4, wires=3), wires=4)'
     path, built = build(tmp_path, drawing(items, 1, land="TB.A"))
     differs = found(built.findings, "rating-differs", path, 12)
     assert (caret_text(differs), differs.frames[0].where.col) == (
@@ -172,7 +172,7 @@ def test_the_findings_of_a_bank_and_its_inner_item_point_at_each(tmp_path: Path)
 
 def test_two_fuse_items_give_a_finding_each(tmp_path: Path) -> None:
     fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
-    items = "ONE(2), ONE(3)"
+    items = "T=Terminals(ONE(2)), T2=Terminals(ONE(3))"
     _, built = build(tmp_path, drawing(items, 1, fuse))
     kinds = [f for f in built.findings if f.code == "strip-kind"]
     assert [f.frames[0].where.col for f in kinds] == [col_of(items, "ONE"), col_of(items, "ONE", 1)]
@@ -180,7 +180,7 @@ def test_two_fuse_items_give_a_finding_each(tmp_path: Path) -> None:
 
 def test_a_variable_wires_is_marked_where_it_is_written(tmp_path: Path) -> None:
     # The caret is the keyword in the item's own call, not a copy of its value in a later item.
-    items = "KN_T12(4, wires=W), KN_T12(2, wires=3)"
+    items = "T=Terminals(KN_T12(4), wires=W), T2=Terminals(KN_T12(2), wires=3)"
     path, built = build(tmp_path, drawing(items, 1, "W = 3\n\n\n\n\n"))
     differs = [f for f in built.findings if f.code == "rating-differs"]
     assert [(caret_text(f), f.frames[0].where.col) for f in differs] == [
@@ -205,7 +205,7 @@ def test_a_bank_in_a_variable_is_marked_where_the_list_names_it(tmp_path: Path) 
 
 
 def test_wires_written_with_spaces_is_marked_in_its_item(tmp_path: Path) -> None:
-    items = "KN_T12(4, wires = 3), Terminals(2, wires=3)"
+    items = "T=Terminals(KN_T12(4, wires = 3)), T2=Terminals(2, wires=3)"
     path, built = build(tmp_path, drawing(items, 1))
     (differs,) = [f for f in built.findings if f.code == "rating-differs"]
     assert (caret_text(differs), differs.frames[0].where.col) == (
@@ -220,7 +220,7 @@ def test_a_list_that_unpacks_another_marks_the_strip(tmp_path: Path) -> None:
     head = "NONE = []\nTWO = [Terminals(2), Terminals(2)]\n\n\n\n"
     path, built = build(tmp_path, drawing(items, 1, head))
     differs = found(built.findings, "rating-differs", path, 12)
-    assert caret_text(differs) == f'Strip("TB", [{items}])'
+    assert caret_text(differs) == f'Strip("TB", {items})'
     assert differs.frames[0].label == "item 1 (TB:1-4): wires=3, but KN_T12 states 2"
 
 
@@ -245,7 +245,7 @@ def test_items_that_a_strip_class_lists_are_marked_in_the_class(tmp_path: Path) 
 def test_items_of_a_list_the_build_cant_read_are_named_in_the_label(tmp_path: Path) -> None:
     # The caret can only mark the strip, so the label names each item, and none merge.
     fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
-    items = 'Bank("P", ONE(2))] + [KN_T12(n, wires=3) for n in (2, 3)] + [ONE(1)'
+    items = 'P=Bank(ONE(2))] + [KN_T12(n, wires=3) for n in (2, 3)] + [ONE(1)'
     path, built = build(tmp_path, drawing(items, 1, fuse))
     labels = sorted(f.frames[0].label for f in built.findings if f.level == "warning")
     assert labels == [
@@ -257,7 +257,7 @@ def test_items_of_a_list_the_build_cant_read_are_named_in_the_label(tmp_path: Pa
 
 
 def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
-    items = 'Bank("A", KN_T12(10)), Bank("B", KN_T12(3)), Bank("C", KN_T12(3)), KN_T12(2)'
+    items = 'A=Bank(KN_T12(10)), B=Bank(KN_T12(3)), C=Bank(KN_T12(3)), T=Terminals(KN_T12(2))'
     _, built = build(tmp_path, drawing(items, 1, land="TB.A"))
     assert built.findings == []
     lines = [line for line in bom(built) if line[1] != "ControlRelay"]
@@ -291,7 +291,7 @@ def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
 
 def test_bars_cover_the_whole_bank(tmp_path: Path) -> None:
     # One wire lands on the bank of 7, and the BOM still sizes the bar from all 7 terminals.
-    path, built = build(tmp_path, drawing('Bank("A", KN_T12(7))', 1, land="TB.A"))
+    path, built = build(tmp_path, drawing('A=Bank(KN_T12(7))', 1, land="TB.A"))
     assert [(b.bank, b.part, b.poles, b.joins) for b in built.strips[0].bars] == [
         ("A", "KN-10J12", 10, 7)
     ]
@@ -308,7 +308,7 @@ def test_bars_cover_the_whole_bank(tmp_path: Path) -> None:
 
 
 def test_a_bank_with_no_part_keeps_a_line_with_no_part(tmp_path: Path) -> None:
-    _, built = build(tmp_path, drawing('Bank("A", 4)', 1, land="TB.A"))
+    _, built = build(tmp_path, drawing('A=Bank(4)', 1, land="TB.A"))
     assert built.strips[0].bars == ()
     lines = [line for line in bom(built) if line[1] != "ControlRelay"]
     assert lines == [("", "Strip", "", "", "4", "TB"), ("", "Jumper bars", "", "", "1", "TB:A")]
@@ -337,7 +337,7 @@ def test_a_part_with_no_bars_names_none() -> None:
 
 def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
     fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
-    path, built = build(tmp_path, drawing("ONE(4)", 1, fuse))
+    path, built = build(tmp_path, drawing("T=Terminals(ONE(4))", 1, fuse))
     finding = found(built.findings, "strip-kind", path, 12)
     assert finding.level == "warning"
     assert (
@@ -349,23 +349,23 @@ def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "items",
     [
-        'Bank("P", KN_T12(X.nope))',
-        'Bank("P", X.nope)',
-        "KN_T12(4, wires=X.nope)",
+        'P=Bank(KN_T12(X.nope))',
+        'P=Bank(X.nope)',
+        "T=Terminals(KN_T12(4), wires=X.nope)",
         "Bank(X.nope, 4)",
         "Bank(X.nope, KN_T12(4))",
     ],
 )
 def test_a_stand_in_in_a_strip_item_gives_one_finding(tmp_path: Path, items: str) -> None:
     # The unknown name is the one finding, and the strip is left out with nothing more (#230).
-    other = 'OTHER = Location("Other")\nwith OTHER:\n    X = Strip("X", [Terminals(2)])\n\n\n'
+    other = 'OTHER = Location("Other")\nwith OTHER:\n    X = Strip("X", T=Terminals(2))\n\n\n'
     _, built = build(tmp_path, drawing(items, 1, other))
     assert [f.code for f in built.findings if f.level != "info"] == ["unknown-part"]
 
 
 @pytest.mark.parametrize(
     ("stated", "listed"),
-    [('Bank("P", KN_T12(4))', 'Bank("P", 4)'), ("Terminals(4)", 'Bank("P", KN_T12(4))')],
+    [('P=Bank(KN_T12(4))', 'P=Bank(4)'), ("T=Terminals(4)", 'P=Bank(KN_T12(4))')],
 )
 def test_a_bank_of_a_part_counts_its_terminals(tmp_path: Path, stated: str, listed: str) -> None:
     # A strip part class and its declaration count the terminals in a bank of a part.

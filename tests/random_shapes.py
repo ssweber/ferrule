@@ -219,6 +219,6 @@ class _Drawing:
         text = HEAD + (SECOND_EARTH if self.second_earth else "")
         text += 'with Location("Main"):\n' + "\n".join(self.declared) + "\n"
         if self.terminals:
-            text += f'    TB = Strip("TB", [Terminals({self.terminals}, wires=4)])\n'
+            text += f'    TB = Strip("TB", T=Terminals({self.terminals}, wires=4))\n'
         text += 'with Sheet("S"):\n' + "".join(self.before) + "\n".join(lines) + "\n"
         return text + "".join(self.after)

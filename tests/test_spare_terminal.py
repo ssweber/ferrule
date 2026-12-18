@@ -21,8 +21,8 @@ from test_terminals import picks
 import ferrule
 from ferrule.wirelist import wire_list
 
-STRIP = 'TB = Strip("TB", [Terminals(4), Bank("N", ["6.1", "6.2", "6.3"])])'
-NAMED = 'TB = Strip("TB", [Terminals(["SP1", 7]), Bank("N", 2)])'
+STRIP = 'TB = Strip("TB", T=Terminals(4), N=Bank(["6.1", "6.2", "6.3"]))'
+NAMED = 'TB = Strip("TB", T=Terminals(["SP1", 7]), N=Bank(2))'
 
 
 def spare(marks: str, rows: str, devices: str = R1N, strip: str = STRIP) -> str:
@@ -82,7 +82,7 @@ GOOD["bank"] = spare(
 # The drawing in design.md §2: a spare input on TB:5, and a dry contact from TB:6 to TB:7.
 DRY_ROWS = "with power(TB[5]): load(R1)\nwith power(TB[6]):\n    with wire(LS1): feed(TB[7])"
 GOOD["spare input and dry contact"] = spare(
-    "5, 6, 7", DRY_ROWS, SWITCHED, 'TB = Strip("TB", [Terminals(8)])'
+    "5, 6, 7", DRY_ROWS, SWITCHED, 'TB = Strip("TB", T=Terminals(8))'
 )
 
 
@@ -460,7 +460,7 @@ def test_a_wrong_marking_is_a_finding_and_the_run_goes_on(
 
 
 def test_a_marking_that_terminals_of_a_bank_share_is_a_finding(tmp_path: Path) -> None:
-    strip = 'TB = Strip("TB", [Bank("N", [3, 3, 4])])'
+    strip = 'TB = Strip("TB", N=Bank([3, 3, 4]))'
     path, built = build_any(tmp_path, spare("3", "with power(TB[4]): load(R1)", strip=strip))
     assert sorted(f.code for f in built.findings) == ["not-fed", "pin-what"]
     mistake = found(built.findings, "pin-what", path, 6)
@@ -473,7 +473,7 @@ def test_a_strip_with_no_list_has_no_terminal_to_mark(tmp_path: Path) -> None:
         tmp_path, spare("1", "with power(P): load(R1)", strip='TB = Strip("TB")')
     )
     mistake = found(built.findings, "unknown-part", path, 6)
-    assert mistake.hint == 'list its terminals: TB = Strip("TB", [Terminals(10)])'
+    assert mistake.hint == 'list its terminals: TB = Strip("TB", T=Terminals(10))'
 
 
 @pytest.mark.parametrize(
@@ -496,15 +496,15 @@ def test_a_terminal_in_place_of_its_marking_is_a_finding(
 
 
 def test_a_bank_cannot_be_called_spare(tmp_path: Path) -> None:
-    strip = 'TB = Strip("TB", [Bank("spare", 2)])'
+    strip = 'TB = Strip("TB", spare=Bank(2))'
     caught = refused(build_any(tmp_path, spare("", "with power(P): load(R1)", strip=strip)))
     assert caught.frames[0].label == "a bank can't be called 'spare'"
     assert caught.hint == ("give the bank another name, because .spare() already uses that name")
 
 
 SPARE_MARKED = {
-    "separate": 'TB = Strip("TB", [Terminals(["spare", "A"])])',
-    "bank": 'TB = Strip("TB", [Bank("N", ["spare", "x"])])',
+    "separate": 'TB = Strip("TB", T=Terminals(["spare", "A"]))',
+    "bank": 'TB = Strip("TB", N=Bank(["spare", "x"]))',
 }
 
 

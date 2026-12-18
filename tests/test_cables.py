@@ -71,7 +71,7 @@ def drawing(devices: str, sheet: str, cables: str = CABLES) -> str:
 
 
 # A strip with ten separate terminals and two banks.
-BOARD = 'with PANEL: TB = Strip("TB", [Terminals(10), Bank("A", 2), Bank("B", 2)])\n'
+BOARD = 'with PANEL: TB = Strip("TB", T=Terminals(10), A=Bank(2), B=Bank(2))\n'
 
 TB10 = "name one terminal or bank for each line, in parentheses: TB.A, TB.B, TB[1] to TB[10]"
 
@@ -389,10 +389,10 @@ def test_a_core_that_only_pin_names_needs_a_feed(tmp_path: Path) -> None:
 
 def as_cable(text: str) -> str:
     """Return *text* with a cable TB in place of the strip TB of separate terminals."""
-    made = re.search(r' *TB = Strip\("TB", \[Terminals\((\d+).*\n', text)
+    made = re.search(r' *TB = Strip\("TB", T=Terminals\((\d+).*\n', text)
     if (
         made is None
-        or text.count("Terminals(") > 1
+        or text.count("T=Terminals(") > 1
         or re.search(r"TB\.[A-Z]|\bTB\b(?![\[ \"])", text)
     ):
         # A cable has no banks or wire limits, and a row does not name a bare cable.
@@ -450,7 +450,7 @@ CONTACTORS = (
     'C1, C2 = Contactor("C1"), Contactor("C2")\n'
     'for c in (C1, C2): c.pin("A1", P).pin("A2", N1)\n' + MOTOR1
 )
-STRIP = 'TB = Strip("TB", [Bank("A", 2), Comb(), Bank("B", 2), Terminals(5)])\n'
+STRIP = 'TB = Strip("TB", A=Bank(2), J=Comb(), B=Bank(2), T=Terminals(5))\n'
 
 # The devices, the sheet, the cores that each finding names, and how many frames each has.
 JOINS = {
@@ -536,12 +536,12 @@ JOINS = {
 FORMS = {
     "cores": (C12, "C[{}]", "C:{}"),
     "terminals": (
-        'with PANEL: C = Strip("C", [Terminals(12, wires=9)])\n',
+        'with PANEL: C = Strip("C", T=Terminals(12, wires=9))\n',
         "C[{}]",
         "C:{}",
     ),
     "cores and terminals": (
-        C12 + 'with PANEL: T = Strip("T", [Terminals(12, wires=9)])\n',
+        C12 + 'with PANEL: T = Strip("T", T=Terminals(12, wires=9))\n',
         "T[{}]",
         "T:{}",
     ),
@@ -1162,7 +1162,7 @@ def test_a_message_prints_the_marking_and_a_hint_the_dot_name(tmp_path: Path) ->
 def test_the_lock_prints_the_marking(tmp_path: Path) -> None:
     cable = 'C = Cable("C", cores=["BU/WH"], ends=(PANEL, FIELD))\n'
     row = "with power(P):\n    with wire(LS1, TB, C.BU_WH): load(R1)"
-    devices = f'TB = Strip("TB", [Terminals(4)])\n{LS1}\n{R1N}'
+    devices = f'TB = Strip("TB", T=Terminals(4))\n{LS1}\n{R1N}'
     _, built = build_any(tmp_path, drawing(devices, row, cable))
     assert list(new_terminals(built)) == ["TB LS1:14 C:BU/WH"]
 
@@ -1341,12 +1341,12 @@ def test_the_core_that_a_hint_writes_builds(tmp_path: Path, item: str) -> None:
         ("TB[[1, 2]]", "names several terminals in one item", "write TB[1, 2]"),
         ("TB['1']", "TB has no TB['1']", "write TB[1]"),
         ("TB['[1]']", "TB has no TB['[1]']", "write TB[1]"),
-        ("NO[1, 2]", "NO has no NO[1]", 'Strip("NO", [Terminals(10)])'),
+        ("NO[1, 2]", "NO has no NO[1]", 'Strip("NO", T=Terminals(10))'),
         ("BB['X', 'Y']", "BB has no BB['X']", "bank for each line, in parentheses: BB.A"),
     ],
 )
 def test_unknown_terminal_is_a_finding(tmp_path: Path, item: str, label: str, hint: str) -> None:
-    strips = BOARD + "with PANEL: NO, BB = Strip('NO'), Strip('BB', [Bank('A', 2)])\n"
+    strips = BOARD + "with PANEL: NO, BB = Strip('NO'), Strip('BB', A=Bank(2))\n"
     caught = refused(build_all(tmp_path, drawing(R1N, f"with power(P): feed({item})", strips)))
     assert caught.frames[0].label == label
     assert hint in caught.hint
@@ -1368,7 +1368,7 @@ def test_a_row_with_no_lines_has_one_finding(tmp_path: Path, item: str) -> None:
     ],
 )
 def test_too_few_places_for_the_lines(tmp_path: Path, item: str, hint: str) -> None:
-    strips = "with PANEL: T1, T2 = (Strip(t, [Terminals(1)]) for t in ('T1', 'T2'))\n"
+    strips = "with PANEL: T1, T2 = (Strip(t, T=Terminals(1)) for t in ('T1', 'T2'))\n"
     sheet = f"with power(L1, L2, L3):\n    with wire({item}): load(MTR1)"
     _, built = build_any(tmp_path, drawing(MOTOR1, sheet, strips))
     (finding,) = [f for f in built.findings if f.level == "error"]
@@ -1467,7 +1467,7 @@ def test_the_places_in_a_message_do_not_follow_the_declarations(tmp_path: Path, 
     one, two = (
         (f'{tag} = Cable("{tag}", cores=12, ends=(PANEL, FIELD))\n' for tag in "CD")
         if kind == "cores"
-        else (f'with PANEL: {tag} = Strip("{tag}", [Terminals(12)])\n' for tag in "CD")
+        else (f'with PANEL: {tag} = Strip("{tag}", T=Terminals(12))\n' for tag in "CD")
     )
     row = "with power(L1):\n    feed(C[10])\n    feed(C[9])\nwith power(L2): feed(D[2])\n"
     row += "with power(C[10]): feed(D[2])\nwith power(C[9]): feed(D[2])"
@@ -1621,7 +1621,7 @@ def test_a_marking_with_no_dot_name_has_brackets(tmp_path: Path, marking: str) -
 
 @pytest.mark.parametrize(
     "other",
-    ['CBL1 = LimitSwitch("CBL1").spare()', 'T = Strip("CBL1", [Terminals(2)])'],
+    ['CBL1 = LimitSwitch("CBL1").spare()', 'T = Strip("CBL1", T=Terminals(2))'],
     ids=["device", "strip"],
 )
 def test_a_tag_is_one_thing_when_rows_name_the_cores(tmp_path: Path, other: str) -> None:

@@ -32,7 +32,7 @@ SUPPLY = (
     'PS1 = Psp("PS1")'
 )
 PS2 = 'PS2 = Psp("PS2")'
-TB = 'TB = Strip("TB", [Terminals(1, wires=3)])'
+TB = 'TB = Strip("TB", T=Terminals(1, wires=3))'
 FEED = "with power(P, N1): load(PS1)\n"
 
 GOOD = {

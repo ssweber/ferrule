@@ -65,7 +65,7 @@ with Location("Main"):
     R19 = ControlRelay("R19").spare("contact")
     R20 = ControlRelay("R20").spare("contact")
     R21 = ControlRelay("R21").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -184,7 +184,7 @@ with Location("Main"):
     R27 = ControlRelay("R27").spare("contact")
     R28 = ControlRelay("R28").spare("contact")
     R29 = ControlRelay("R29").spare("contact")
-    TB = Strip("TB", [Terminals(5, wires=4)])
+    TB = Strip("TB", T=Terminals(5, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -274,7 +274,7 @@ with Location("Main"):
     R11 = ControlRelay("R11").spare("contact")
     LS16 = LimitSwitch("LS16")
     R12 = ControlRelay("R12").spare("contact")
-    TB = Strip("TB", [Terminals(4, wires=4)])
+    TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -357,7 +357,7 @@ with Location("Main"):
     LS35 = LimitSwitch("LS35")
     R12 = ControlRelay("R12").spare("contact")
     R13 = ControlRelay("R13").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS14) as X1: load(R1)
@@ -431,7 +431,7 @@ with Location("Main"):
     LS22 = LimitSwitch("LS22")
     LS23 = LimitSwitch("LS23")
     R14 = ControlRelay("R14").spare("contact")
-    TB = Strip("TB", [Terminals(2, wires=4)])
+    TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS2) as X1: load(R3)
@@ -510,7 +510,7 @@ with Location("Main"):
     CB32 = Breaker("CB32", poles=3)
     MTR7 = Motor("MTR7").pin(Earth, PE)
     MTR8 = Motor("MTR8").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(6, wires=4)])
+    TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T1: ...
@@ -555,7 +555,7 @@ with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
     R3 = ControlRelay("R3").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -589,7 +589,7 @@ with Location("Main"):
     LS9 = LimitSwitch("LS9")
     LS10 = LimitSwitch("LS10")
     R7 = ControlRelay("R7").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS4) as X1: load(R3)
@@ -630,7 +630,7 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
     R8 = ControlRelay("R8").spare("contact")
     R9 = ControlRelay("R9").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS2) as X1: load(R2)
@@ -667,7 +667,7 @@ with Location("Main"):
     LS5 = LimitSwitch("LS5")
     R4 = ControlRelay("R4").spare("contact")
     R5 = ControlRelay("R5").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R2)
@@ -692,7 +692,7 @@ with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -726,7 +726,7 @@ with Location("Main"):
     R5 = ControlRelay("R5").spare("contact")
     R6 = ControlRelay("R6").spare("contact")
     R7 = ControlRelay("R7").spare("contact")
-    TB = Strip("TB", [Terminals(2, wires=4)])
+    TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS6) as X1: load(R3)
@@ -891,7 +891,7 @@ with Location("Main"):
     R8 = ControlRelay("R8").spare("contact")
     R9 = ControlRelay("R9").spare("contact")
     R10 = ControlRelay("R10").spare("contact")
-    TB = Strip("TB", [Terminals(6, wires=4)])
+    TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS3) as X1: load(R3)
@@ -938,7 +938,7 @@ with Location("Main"):
     MTR5 = Motor("MTR5").pin(Earth, PE)
     MTR6 = Motor("MTR6").pin(Earth, PE)
     MTR7 = Motor("MTR7").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB2) as T1: ...
@@ -1026,7 +1026,7 @@ with Location("Main"):
     LS41 = LimitSwitch("LS41")
     R15 = ControlRelay("R15").spare("contact")
     R16 = ControlRelay("R16").spare("contact")
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -1415,7 +1415,7 @@ with Location("Main"):
     CB24 = Breaker("CB24", poles=3)
     CB25 = Breaker("CB25", poles=3)
     MTR2 = Motor("MTR2", "BlowerMotorDrive").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T1: ...
@@ -1495,7 +1495,7 @@ with Location("Main"):
     MTR9 = Motor("MTR9").pin(Earth, PE)
     MTR10 = Motor("MTR10").pin(Earth, PE)
     MTR11 = Motor("MTR11").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T1: ...
@@ -1590,7 +1590,7 @@ with Location("Main"):
     LS10 = LimitSwitch("LS10")
     R5 = ControlRelay("R5").spare("contact")
     R6 = ControlRelay("R6").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -1641,7 +1641,7 @@ with Location("Main"):
     R9 = ControlRelay("R9").spare("contact")
     LS13 = LimitSwitch("LS13")
     R10 = ControlRelay("R10").spare("contact")
-    TB = Strip("TB", [Terminals(2, wires=4)])
+    TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS7) as X1: load(R2)
@@ -1717,7 +1717,7 @@ with Location("Main"):
     R15 = ControlRelay("R15").spare("contact")
     R16 = ControlRelay("R16").spare("contact")
     R17 = ControlRelay("R17").spare("contact")
-    TB = Strip("TB", [Terminals(4, wires=4)])
+    TB = Strip("TB", T=Terminals(4, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -1807,7 +1807,7 @@ with Location("Main"):
     MTR5 = Motor("MTR5").pin(Earth, PE)
     MTR6 = Motor("MTR6").pin(Earth, PE)
     MTR7 = Motor("MTR7").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T1: ...
@@ -1999,7 +1999,7 @@ with Location("Main"):
     MTR5 = Motor("MTR5").pin(Earth, PE)
     CB25 = Breaker("CB25", poles=3)
     MTR6 = Motor("MTR6", "BlowerMotorDrive").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(12, wires=4)])
+    TB = Strip("TB", T=Terminals(12, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB3) as T1: ...
@@ -2119,7 +2119,7 @@ with Location("Main"):
     R7 = ControlRelay("R7").spare("contact")
     R8 = ControlRelay("R8").spare("contact")
     R9 = ControlRelay("R9").spare("contact")
-    TB = Strip("TB", [Terminals(1, wires=4)])
+    TB = Strip("TB", T=Terminals(1, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -2150,7 +2150,7 @@ with Location("Main"):
     CB2 = Breaker("CB2", poles=3)
     MTR4 = Motor("MTR4").pin(Earth, PE)
     MTR5 = Motor("MTR5").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB2) as T1: ...
@@ -2172,7 +2172,7 @@ PE = Rail("PE", earth=True)
 with Location("Main"):
     MTR3 = Motor("MTR3").pin(Earth, PE)
     MTR4 = Motor("MTR4").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(6, wires=4)])
+    TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(Or(TB[1, 2, 3], TB[4, 5, 6])) as Z1:
@@ -2189,7 +2189,7 @@ with Location("Main"):
     LS1 = LimitSwitch("LS1")
     MTR1 = Motor("MTR1").pin(Earth, PE)
     MTR2 = Motor("MTR2").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(3, wires=4)])
+    TB = Strip("TB", T=Terminals(3, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(Or(And(CB1, TB[1, 2, 3]), LS1)):
@@ -2207,7 +2207,7 @@ with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
     R2 = ControlRelay("R2").spare("contact")
-    TB = Strip("TB", [Terminals(2, wires=4)])
+    TB = Strip("TB", T=Terminals(2, wires=4))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(LS1) as X1: load(R1)
@@ -2226,7 +2226,7 @@ EARTH2 = Rail("EARTH2", earth=True)
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)
-    TB = Strip("TB", [Terminals(6, wires=4)])
+    TB = Strip("TB", T=Terminals(6, wires=4))
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(CB1) as T1: ...

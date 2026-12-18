@@ -303,7 +303,7 @@ def test_the_module_takes_the_labels_of_its_card(tmp_path: Path) -> None:
 
 def test_a_list_in_the_declaration_wins_over_the_card_labels(tmp_path: Path) -> None:
     marks = [f"T{n}" for n in range(1, 21)]
-    module = f'ZL_RTB20("ZL1", [Terminals({marks!r})])'
+    module = f'ZL_RTB20("ZL1", T=Terminals({marks!r}))'
     _, built = build_all(tmp_path, zip_text(module, "ZL1.T13"))
     assert built.findings == []
     assert {("LS1:14", "ZL1:T12"), ("LS2:14", "ZL1:T13"), ("N", "ZL1:T11")} <= ends(built)
@@ -322,7 +322,7 @@ def test_a_module_with_no_card_keeps_its_numbers(tmp_path: Path) -> None:
 
 
 def test_a_label_list_of_the_wrong_length_is_a_finding(tmp_path: Path) -> None:
-    _, built = build_all(tmp_path, zip_text('ZL_RTB20("ZL1", [Terminals(19)])', "ZL1[13]"))
+    _, built = build_all(tmp_path, zip_text('ZL_RTB20("ZL1", T=Terminals(19))', "ZL1[13]"))
     found = [(f.code, f.message) for f in built.findings if f.code == "strip-item"]
     assert found == [("strip-item", "ZL_RTB20 has 20 terminals, and the list holds 19")]
 
@@ -380,7 +380,7 @@ def test_a_cpu_whose_connector_holds_no_cable_is_fine(tmp_path: Path) -> None:
 
 
 def test_a_device_mounted_on_a_strip_without_a_face_misfits(tmp_path: Path) -> None:
-    text = zip_text('Strip("ZL1", [Terminals(20)])')
+    text = zip_text('Strip("ZL1", T=Terminals(20))')
     _, built = build_all(tmp_path, text)
     assert "mount-misfit" in {f.code for f in built.findings}
 
@@ -393,11 +393,11 @@ BANKED = "ZL_RTB20 takes a plug on each terminal, and the list puts terminals {}
 @pytest.mark.parametrize(
     ("items", "banks", "landed"),
     [
-        ('Bank("S", 2), Terminals(18)', [("1, 2", "S")], True),
-        ('Bank("N", 20)', [(", ".join(map(str, range(1, 21))), "N")], False),
-        ('Terminals(10), Bank("N", 10)', [(", ".join(map(str, range(11, 21))), "N")], False),
+        ('S=Bank(2), T=Terminals(18)', [("1, 2", "S")], True),
+        ('N=Bank(20)', [(", ".join(map(str, range(1, 21))), "N")], False),
+        ('T=Terminals(10), N=Bank(10)', [(", ".join(map(str, range(11, 21))), "N")], False),
         (
-            'Bank("A", 10), Comb(), Bank("B", 10)',
+            'A=Bank(10), J=Comb(), B=Bank(10)',
             [(", ".join(map(str, range(1, 11))), "A"), (", ".join(map(str, range(11, 21))), "B")],
             False,
         ),
@@ -407,7 +407,7 @@ BANKED = "ZL_RTB20 takes a plug on each terminal, and the list puts terminals {}
 def test_a_list_with_a_bank_keeps_each_terminal_at_its_place(
     tmp_path: Path, items: str, banks: list[tuple[str, str]], landed: bool
 ) -> None:
-    _, built = build_all(tmp_path, zip_text(f'ZL_RTB20("ZL1", [{items}])', "ZL1[13]"))
+    _, built = build_all(tmp_path, zip_text(f'ZL_RTB20("ZL1", {items})', "ZL1[13]"))
     found = [f.message for f in built.findings if f.code == "strip-item"]
     assert found == [BANKED.format(places, bank) for places, bank in banks]
     if landed:
@@ -587,7 +587,7 @@ with MAIN:
     TB.spare({spare})
 """
 BANK_PART = 'BankPart("TB")'
-OWN_LIST = 'ZL_RTB20("TB", [Terminals(range(101, 121))])'
+OWN_LIST = 'ZL_RTB20("TB", T=Terminals(range(101, 121)))'
 
 
 def spare_findings(tmp_path: Path, strip: str, spare: str) -> list[tuple[str, str, str]]:

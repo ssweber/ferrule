@@ -34,12 +34,12 @@ from test_terminals import again, lock_of, picks
 import ferrule
 from ferrule.wirelist import wire_list
 
-LISTED = 'TB = Strip("TB", [Terminals([12, 30, 31, "GND"])])'
+LISTED = 'TB = Strip("TB", T=Terminals([12, 30, 31, "GND"]))'
 
 
 def one(items: str, row: str = "with power(P): load(R1)") -> str:
     """Return a drawing with the strip TB of *items* on line 8, and R1 in *row*."""
-    return panel(f'{LS1 if "LS1" in row else ""}\n{R1N}\nTB = Strip("TB", [{items}])', row)
+    return panel(f'{LS1 if "LS1" in row else ""}\n{R1N}\nTB = Strip("TB", {items})', row)
 
 
 # ── a listed terminal against a counted one ─────────────────────────────
@@ -92,7 +92,7 @@ TWINS = {
         **{f"meet, {n}": t for n, t in MEET_TEXTS.items()},
     }.items()
     # One strip has a device tag, so its tag is not the name that the rows use.
-    if isinstance(text, str) and "Terminals(" in text and name != "mistake, tag of a device"
+    if isinstance(text, str) and "T=Terminals(" in text and name != "mistake, tag of a device"
 }
 
 
@@ -134,7 +134,7 @@ def test_the_drawings_compared_include_each_file() -> None:
 def test_a_list_of_the_places_is_the_count(tmp_path: Path) -> None:
     row = "with power(P):\n    with wire(LS1, TB[9]): load(R1)"
     hints = []
-    for items in ('Bank("P", 2), Terminals(4)', 'Bank("P", 2), Terminals([3, 4, 5, 6])'):
+    for items in ('P=Bank(2), T=Terminals(4)', 'P=Bank(2), T=Terminals([3, 4, 5, 6])'):
         caught = refused(build_any(tmp_path, one(items, row)))
         hints.append(caught.hint)
     assert hints == ["name one terminal or bank: TB.P, TB[3] to TB[6]"] * 2
@@ -145,7 +145,7 @@ def test_a_list_of_the_places_is_the_count(tmp_path: Path) -> None:
 
 def test_rows_name_the_marking(tmp_path: Path) -> None:
     text = one(
-        'Terminals([12, "GND", "BU/WH", "24V", "location", 31])',
+        'T=Terminals([12, "GND", "BU/WH", "24V", "location", 31])',
         "with power(P):\n"
         '    with wire(TB[12], TB.GND, TB.BU_WH, TB["24V"], LS1, TB["location"]): load(R1)\n',
     )
@@ -193,7 +193,7 @@ def test_a_message_prints_the_marking(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "items",
-    ['Terminals(["A:1", 2])', 'Bank("P", ["A:1", "A:1"])'],
+    ['T=Terminals(["A:1", 2])', 'P=Bank(["A:1", "A:1"])'],
     ids=["a separate terminal", "a bank that repeats the marking"],
 )
 def test_a_marking_with_a_colon_is_one_warning(tmp_path: Path, items: str) -> None:
@@ -263,7 +263,7 @@ def test_the_wire_limit_of_a_list(tmp_path: Path) -> None:
 ORDER = {
     "picks": TWO_PICKS,
     "or": panel(
-        'TB = Strip("TB", [Terminals(["Z", "B/1", 7, "A"], wires=3), Bank("P", 2), Terminals(2)])\n'
+        'TB = Strip("TB", T=Terminals(["Z", "B/1", 7, "A"], wires=3), P=Bank(2), T2=Terminals(2))\n'
         f"{LS1}\n{LS2}\n{R1N}",
         "with power(P): feed(TB.P)\nwith power(TB.P):\n"
         "    with wire(Or(And(LS1, TB.Z), And(LS2, TB.A)), TB[7], TB): load(R1)",
@@ -285,7 +285,7 @@ def test_the_order_of_the_rows_changes_nothing(tmp_path: Path, name: str) -> Non
 
 
 TIE = panel(
-    f'TB = Strip("TB", [Terminals([10, 11, 12, 13, 14, 15, 16, "A", "B"], wires=3)])\n'
+    f'TB = Strip("TB", T=Terminals([10, 11, 12, 13, 14, 15, 16, "A", "B"], wires=3))\n'
     f"{LS1}\n{LS2}\n{R1N}",
     "with power(P):\n    with wire(Or(And(LS1, TB.A), And(LS2, TB.B))): load(R1)",
 )
@@ -310,7 +310,7 @@ def test_a_wire_stays_on_its_marking_when_the_list_changes(
 
 
 def test_a_range_of_markings(tmp_path: Path) -> None:
-    devices = f'TB = Strip("TB", [Terminals(range(101, 121))])\n{LS1}\n{R1N}'
+    devices = f'TB = Strip("TB", T=Terminals(range(101, 121)))\n{LS1}\n{R1N}'
     rows = "with power(P):\n    with wire(TB[120], LS1, TB): load(R1)"
     _, built = build_any(tmp_path, panel(devices, rows))
     assert built.findings == []
@@ -323,7 +323,7 @@ def test_a_range_of_markings(tmp_path: Path) -> None:
 
 def test_counted_terminals_are_numbered_by_place(tmp_path: Path) -> None:
     # The list has places 3 and 4, so the next bank starts at 5.
-    items = 'Bank("P", 2), Terminals([12, "GND"]), Bank("N", 2), Terminals(2)'
+    items = 'P=Bank(2), T=Terminals([12, "GND"]), N=Bank(2), T2=Terminals(2)'
     rows = "with power(P): feed(TB.N)\nwith power(TB.N):\n    with wire(TB[7], LS1, TB): load(R1)\n"
     _, built = build_any(tmp_path, one(items, rows))
     assert built.findings == []
@@ -333,24 +333,24 @@ def test_counted_terminals_are_numbered_by_place(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("items", "label"),
     [
-        ("Terminals([12, 12])", "two terminals are marked 12"),
-        ("Terminals([1, '1'])", "two terminals are marked 1"),
-        ("Terminals(['GND']), Terminals(['GND'])", "two terminals are marked GND"),
-        ("Terminals([2]), Terminals(1)", "two terminals are marked 2"),
-        ("Terminals(1), Terminals([1])", "two terminals are marked 1"),
-        ("Terminals([2]), Bank('P', 1)", "two terminals are marked 2"),
-        ("Bank('P', 2), Terminals([2])", "two terminals are marked 2"),
-        ("Bank('P', 2), Terminals(['2'])", "two terminals are marked 2"),
-        ("Bank('P', 2), Terminals(['P'])", "two terminals are marked P"),
-        ("Terminals(['P']), Bank('P', 2)", "two terminals are marked P"),
-        ("Terminals(['A/B', 'A-B'])", "A/B and A-B would both be TB.A_B"),
-        ("Terminals(['A/B']), Bank('A_B', 2)", "A/B and A_B would both be TB.A_B"),
-        ("Bank('A_B', 2), Terminals(['A/B'])", "A_B and A/B would both be TB.A_B"),
-        ("Terminals([1, None])", "None is not a marking"),
-        ("Terminals([1, True])", "True is not a marking"),
-        ("Terminals([' '])", "' ' is not a marking"),
-        ("Terminals([])", "[] is not a number of terminals or a list of them"),
-        ("Terminals('GND')", "'GND' is not a number of terminals or a list of them"),
+        ("T=Terminals([12, 12])", "two terminals are marked 12"),
+        ("T=Terminals([1, '1'])", "two terminals are marked 1"),
+        ("T=Terminals(['GND']), T2=Terminals(['GND'])", "two terminals are marked GND"),
+        ("T=Terminals([2]), T2=Terminals(1)", "two terminals are marked 2"),
+        ("T=Terminals(1), T2=Terminals([1])", "two terminals are marked 1"),
+        ("T=Terminals([2]), P=Bank(1)", "two terminals are marked 2"),
+        ("P=Bank(2), T=Terminals([2])", "two terminals are marked 2"),
+        ("P=Bank(2), T=Terminals(['2'])", "two terminals are marked 2"),
+        ("P=Bank(2), T=Terminals(['P'])", "two terminals are marked P"),
+        ("T=Terminals(['P']), P=Bank(2)", "two terminals are marked P"),
+        ("T=Terminals(['A/B', 'A-B'])", "A/B and A-B would both be TB.A_B"),
+        ("T=Terminals(['A/B']), A_B=Bank(2)", "A/B and A_B would both be TB.A_B"),
+        ("A_B=Bank(2), T=Terminals(['A/B'])", "A_B and A/B would both be TB.A_B"),
+        ("T=Terminals([1, None])", "None is not a marking"),
+        ("T=Terminals([1, True])", "True is not a marking"),
+        ("T=Terminals([' '])", "' ' is not a marking"),
+        ("T=Terminals([])", "[] is not a number of terminals or a list of them"),
+        ("T=Terminals('GND')", "'GND' is not a number of terminals or a list of them"),
     ],
 )
 def test_mistake_in_a_list(tmp_path: Path, items: str, label: str) -> None:
@@ -360,14 +360,14 @@ def test_mistake_in_a_list(tmp_path: Path, items: str, label: str) -> None:
 
 
 def test_the_hint_for_a_number_taken_twice_says_how_numbers_are_counted(tmp_path: Path) -> None:
-    _, built = build_any(tmp_path, one("Terminals([3, 4]), Terminals(2)"))
+    _, built = build_any(tmp_path, one("T=Terminals([3, 4]), T2=Terminals(2)"))
     hints = [f.hint for f in built.findings if f.code == "strip-item"]
     assert len(hints) == 2
     assert "numbered by place on the strip" in hints[0]
 
 
 def test_the_hint_for_a_marking_twice_in_one_list(tmp_path: Path) -> None:
-    path, built = build_any(tmp_path, one('Terminals(["GND", "GND"])'))
+    path, built = build_any(tmp_path, one('T=Terminals(["GND", "GND"])'))
     assert found(built.findings, "strip-item", path, 8).hint == "remove one of them"
 
 
@@ -391,7 +391,7 @@ def test_the_hint_for_a_marking_twice_in_one_list(tmp_path: Path) -> None:
     ],
 )
 def test_unknown_name_is_a_finding(tmp_path: Path, item: str, label: str, hint: str) -> None:
-    items = 'Terminals([12, 30, "GND", "24V"]), Bank("P", 2), Terminals(1)'
+    items = 'T=Terminals([12, 30, "GND", "24V"]), P=Bank(2), T2=Terminals(1)'
     caught = refused(build_any(tmp_path, one(items, f"with power(P): feed({item})")))
     assert caught.frames[0].label == label
     assert hint in caught.hint

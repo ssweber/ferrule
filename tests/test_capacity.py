@@ -349,7 +349,7 @@ def test_a_load_through_a_contact_and_a_terminal_counts_on_its_output(tmp_path: 
     devices = (
         f"{PLC}\n"
         'LS1 = LimitSwitch("LS1")\n'
-        'TB = Strip("TB", [Terminals(2)])\n'
+        'TB = Strip("TB", T=Terminals(2))\n'
         'SV1 = GasValve("SV1", ma=60)\n'
         'SV2 = GasValve("SV2", ma=60)'
     )
@@ -473,7 +473,7 @@ def test_an_output_that_feeds_another_common_of_its_group_carries_its_loads(
 
 def test_a_fuse_that_only_pins_connect_is_listed_as_not_counted(tmp_path: Path) -> None:
     # No row passes FU3, so the walk stops at it, and SV2 behind it is missing from the sum.
-    devices = f'{FED_ELSEWHERE}\nFU3 = Fuse("FU3")\nTB = Strip("TB", [Terminals(1)])'
+    devices = f'{FED_ELSEWHERE}\nFU3 = Fuse("FU3")\nTB = Strip("TB", T=Terminals(1))'
     sheet = (
         "with power(DC_24V, ret=DC_0V):\n"
         "    with wire(PLC1.y[1]) as Y1: load(SV1)\n"
