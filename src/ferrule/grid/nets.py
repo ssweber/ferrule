@@ -51,6 +51,9 @@ A sheet asks its pages for each of these:
   The composer draws a wire
   into a shared pin of a block device once on the sheet. The other
   lines into that pin have no W port.
+- A cell for each core of the pre-made cables of a pin that the sheet
+  names, when a wire of the sheet lands past them (`_cores_undrawn`).
+  The line through a core is a tie, so no wire asks for it.
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it, and so
@@ -492,6 +495,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     given |= {name for stub in stubs for name in stub.to.names}
     asked = _asked(built, sheet)
     found += [Fault("undrawn", str(pin)) for pin in sorted(asked.named - cells)]
+    found += _cores_undrawn(pages, every, built, sheet, asked.named)
     found += [
         Fault("undrawn", str(pin)) for pin in sorted(asked.started - asked.named - cells - given)
     ]
@@ -754,6 +758,44 @@ class _Asked:
     away: set[NodeId] = field(default_factory=set)
     screws: set[NodeId] = field(default_factory=set)
     into: dict[NodeId, set[WireId]] = field(default_factory=dict)
+
+
+def _cores_undrawn(
+    pages: Sequence[Grid],
+    every: Sequence[tuple[int, tuple[int, int], Cell]],
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    named: set[NodeId],
+) -> list[Fault]:
+    """Return a fault for each core of a pre-made cable that *pages* leave out (decisions #235).
+
+    A pin that the sheet names (*named*) has a core of each pre-made cable
+    that its wire runs through (`BuiltDevice.cords`), when a wire of the
+    sheet lands past them. The line through a core is a tie of mounting
+    and no wire, so no other rule asks for it.
+    """
+    ends = {
+        end for wire in built.wires if sheet.number in wire.sheets for end in (wire.start, wire.end)
+    }
+    drawn: set[tuple[str | None, str, NodeId | None]] = set()
+    for k, _, cell in every:
+        if cell.glyph is None or cell.w is None:
+            continue
+        glyph = pages[k].glyphs[cell.glyph]
+        if glyph.cable is not None:
+            drawn.add((glyph.device, glyph.cable, cell.w.pin))
+    found: list[Fault] = []
+    for device in built.devices:
+        for name, cords in device.cords.items():
+            pin = PinId(device.tag, name)
+            if pin not in named or cords.lands not in ends:
+                continue
+            found += [
+                Fault("undrawn", f"the core {cord.core} of {cord.tag}'s {cord.type} for {pin}")
+                for cord in cords.cords
+                if (cord.tag, cord.type, cord.pin) not in drawn
+            ]
+    return found
 
 
 def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:

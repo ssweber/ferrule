@@ -47,7 +47,7 @@ import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import Cut, Measure, Over, _feet, cut, kept, splice, split
+from ferrule.grid.cut import Cut, Measure, Over, _feet, _spare_tracks, cut, kept, splice, split
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, check_pages, joined
 from ferrule.grid.page import package
@@ -243,8 +243,12 @@ def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
     """Return *cell* of a span as the cell of a part of its own, with that part.
 
     A cut through a span splits it (decisions #190), so the pages and the
-    sheet agree once each line of a span is a part.
+    sheet agree once each line of a span is a part. A cut gives each
+    piece of a capsule the spare cores that it draws (decisions #229),
+    so the part keeps none. `spares_once()` checks the spares.
     """
+    if glyph is not None and glyph.spares:
+        glyph = replace(glyph, spares=())
     if glyph is None or not glyph.parts:
         return cell, glyph
     line = cell.line or 0
@@ -343,6 +347,8 @@ def track_stops(whole: Grid) -> set[int]:
 
 # The warning of a block or a row that the cut breaks between rows (decisions #195, ruling 3).
 SPLIT = ("block-split-between-rows", "warning")
+# The spare cores of a cable go on to the next page (decisions #229).
+SPARES_SPLIT = ("cable-spares-split", "warning")
 
 
 def children(whole: Grid, parent: Range) -> list[Range]:
@@ -418,6 +424,8 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
     because a page that ends there can lack some of the arrows at the
     cut. No page ends after a heading alone or after a heading and a
     first row alone, unless no other end fits on the page (ruling 5).
+    A page that ends among the spare cores of a cable needs the warning
+    `cable-spares-split` instead (decisions #229).
     """
     bounds, orphans = rule_breaks(whole)
     count = len(whole.tracks)
@@ -441,8 +449,18 @@ def rulings(found: Cut, whole: Grid, built: BuiltProject, over: Measure) -> None
             if page.piece[0] == piece
         )
 
+    spares = _spare_tracks(whole)
     for k, track in enumerate(found.tracks, start=1):
         top = tops[k - 1]
+        if track in spares:
+            # The spare cores of a cable go on to the next page with their own warning
+            # (decisions #229), and a long ZIPLink cable has many (#235).
+            goes = f"from sheet {labels[k - 1]} to sheet {labels[k]}"
+            assert any(
+                f.code == "cable-spares-split" and goes in f.problem and spares[track] in f.problem
+                for f in found.findings
+            ), f"the spares of {spares[track]} go on at track {track} with no warning"
+            continue
         groups = [g for g in whole.ranges if g.depth == 0 and g.track < track < g.stop]
         own = next(g for g in whole.ranges if g.depth == 0 and g.track <= track < g.stop)
         if groups:
@@ -1133,13 +1151,14 @@ def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
     # between two columns goes through it.
     # A block taller than a sheet that the cut breaks between rows gets a warning (decisions
     # #195), which `cut_clean` checks.
-    assert {(f.code, f.level) for f in found.findings} - {SPLIT} == (
+    assert {(f.code, f.level) for f in found.findings} - {SPLIT, SPARES_SPLIT} == (
         {("row-too-wide", "info")} if found.columns else set()
     )
     small = cut_clean(built, sheet, SMALL)
     codes = {(f.code, f.level) for f in small.findings}
     assert codes <= {
         SPLIT,
+        SPARES_SPLIT,
         ("row-not-drawn", "error"),
         ("block-too-tall", "error"),
         ("row-too-wide", "info"),
