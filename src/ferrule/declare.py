@@ -6,6 +6,7 @@ project records.
 
 from __future__ import annotations
 
+import ast
 import inspect
 import json
 import math
@@ -18,7 +19,7 @@ from types import MethodType
 from typing import Any, ClassVar, Literal, NoReturn, Self, TypeGuard, get_args, overload
 
 from ferrule.carets import line_of
-from ferrule.context import current, where
+from ferrule.context import current, user_frame, where
 from ferrule.device import (
     Device,
     Ref,
@@ -32,6 +33,7 @@ from ferrule.device import (
 )
 from ferrule.findings import UnknownName, Where, site
 from ferrule.ids import TerminalId
+from ferrule.names import call_node, node_where
 from ferrule.parts import Attach, Core, Pin, Terminal
 from ferrule.project import (
     NUMBERINGS,
@@ -922,6 +924,43 @@ def _holds_stand_in(item: object) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class ItemPlace:
+    """Where a strip's call writes one item of its list, and the item inside it, for a Bank.
+
+    `inner` is the place of the second argument of a Bank call, such as
+    `KN_T12(10)` in `Bank("P", KN_T12(10))`, or None.
+    """
+
+    item: Where
+    inner: Where | None
+
+
+def _item_places(project: RecordedProject, name: str) -> list[ItemPlace]:
+    """Return where the running call to *name* writes each item of its list.
+
+    The list is the second argument, or the keyword `items=`. Return no
+    places when the call can't be found, or when it doesn't write the list
+    in place.
+    """
+    frame = user_frame()
+    found = call_node(project, frame, name) if frame is not None else None
+    if frame is None or found is None:
+        return []
+    source, call = found
+    file = frame.f_code.co_filename
+    given = call.args[1] if len(call.args) > 1 else None
+    given = next((k.value for k in call.keywords if k.arg == "items"), given)
+    if not isinstance(given, ast.List | ast.Tuple):
+        return []
+    places = []
+    for node in given.elts:
+        inner = node.args[1] if isinstance(node, ast.Call) and len(node.args) > 1 else None
+        inner_at = node_where(source, file, inner) if inner is not None else None
+        places.append(ItemPlace(node_where(source, file, node), inner_at))
+    return places
+
+
 class Strip(Places):
     """A terminal strip: `Strip("TB2", [Bank("P", 6), Terminals(10)])`.
 
@@ -1005,6 +1044,9 @@ class Strip(Places):
         # Whether the strip took a card's labels (`_take_card_labels`).
         self._labelled = False
         stated = type(self).items
+        # Where the call writes each item of its list, so that a finding about one item points
+        # at it. A list that the class states has no places in the call.
+        self._item_places = _item_places(project, type(self).__name__) if items else []
         parts = self._read(project, items or stated)
         if items and stated and _count(items) != _count(stated):
             project.report(
@@ -1192,6 +1234,8 @@ class Strip(Places):
             "bank, and counted terminals are numbered by place on the strip"
         )
         listed = list(items) if isinstance(items, list | tuple) else [items]
+        found = self._item_places
+        places = found if len(found) == len(listed) else []
         parts: dict[str, Terminal] = {}
         # A marking that repeats has one warning for its colon.
         colons: set[str] = set()
@@ -1217,15 +1261,21 @@ class Strip(Places):
             inner = (
                 item.size if isinstance(item, Bank) and isinstance(item.size, Terminals) else None
             )
+            # A finding about the item points at the item, or at the strip when the source
+            # can't be read.
+            place = places[i] if places else None
+            at = place.item if place is not None else self.where
+            inner_at = place.inner if place is not None and place.inner is not None else at
             if isinstance(item, Bank) and inner is not None:
-                self._check_inner(project, item, inner)
+                self._check_inner(project, item, inner, inner_at)
             source = inner if inner is not None else item if isinstance(item, Terminals) else None
             rated = type(source)._rated if source is not None else None
             size = inner.size if inner is not None else item.size
             declared = item.wires
-            wires = self._wires_of(project, declared, rated, source)
+            wires = self._wires_of(project, declared, rated, source, at)
             if rated is not None and source is not None:
-                self._check_kind(project, rated, type(source).__name__)
+                kind_at = inner_at if inner is not None else at
+                self._check_kind(project, rated, type(source).__name__, kind_at)
             example, listing = "Terminals(10)", 'Terminals([12, "GND"])'
             if isinstance(item, Bank):
                 example, listing = 'Bank("P", 6)', 'Bank("P", [3, 3, 3])'
@@ -1314,13 +1364,15 @@ class Strip(Places):
         declared: object,
         rated: TerminalPart | None,
         source: Terminals | None,
+        at: Where,
     ) -> int | None:
         """Return how many wires each terminal of an item accepts, or None for a wrong `wires=`.
 
         *declared* is what the item writes in `wires=`, or None. The item's
         value replaces the rating of the part, and the build warns
         `rating-differs` when the two differ, as it does for a device
-        (#210). With neither, a terminal accepts two (#168, #232).
+        (#210). With neither, a terminal accepts two (#168, #232). *at* is
+        where the strip's list writes the item, for the caret.
         """
         if declared is None:
             return rated.wires if rated is not None and rated.wires is not None else WIRES
@@ -1329,7 +1381,7 @@ class Strip(Places):
         if rated is not None and rated.wires is not None and declared != rated.wires:
             name = type(source).__name__
             frames = [
-                site(self.where, f"wires={declared}, but {name} states {rated.wires}", "wires=")
+                site(at, f"wires={declared}, but {name} states {rated.wires}", f"wires={declared!r}")
             ]
             if rated.wires_at is not None:
                 frames.append(site(rated.wires_at, f"{name} states {rated.wires}"))
@@ -1342,41 +1394,47 @@ class Strip(Places):
             )
         return declared
 
-    def _check_inner(self, project: RecordedProject, bank: Bank, inner: Terminals) -> None:
+    def _check_inner(
+        self, project: RecordedProject, bank: Bank, inner: Terminals, at: Where
+    ) -> None:
         """Report what the item inside a Bank may not say: its own `wires=`, or no part (#232).
 
         A bank holds a strip item only to give its terminals a part, so
         `Bank("P", Terminals(4))` is `Bank("P", 4)` written another way. The
         wires of a bank are written on the Bank, so each value has one place.
+        *at* is where the Bank writes the item inside it.
         """
         name = type(inner).__name__
         if inner.wires is not None:
             written = f"wires={inner.wires!r}"
             project.report(
                 "strip-item",
-                site(self.where, f"{written} on the item inside the Bank", written),
+                site(at, f"{written} on the item inside the Bank", written),
                 hint=f'write it on the Bank: Bank("{bank.name}", {name}(...), {written})',
             )
         if type(inner)._rated is None:
             project.report(
                 "strip-item",
-                site(self.where, f"{name}(...) inside a Bank states no part", f'"{bank.name}"'),
+                site(at, f"{name}(...) inside a Bank states no part", name),
                 hint=f'write Bank("{bank.name}", {inner.size!r}), or put a part class of '
                 "terminals inside the Bank",
             )
 
-    def _check_kind(self, project: RecordedProject, rated: TerminalPart, name: str) -> None:
+    def _check_kind(
+        self, project: RecordedProject, rated: TerminalPart, name: str, at: Where
+    ) -> None:
         """Warn when the part of an item is a fuse or a disconnect, which the build draws as plain.
 
         A plain terminal is one point. A fuse or a disconnect sits between its
-        two sides, and the build does not model that yet (decisions #232).
+        two sides, and the build does not model that yet (decisions #232). *at*
+        is where the strip's list writes the item.
         """
         if rated.kind not in ("fuse", "disconnect"):
             return
         project.report(
             "strip-kind",
             site(
-                self.where,
+                at,
                 f"{name} is a {rated.kind} terminal, and the build treats it as a plain one",
                 name,
             ),

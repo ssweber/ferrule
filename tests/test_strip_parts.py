@@ -134,10 +134,45 @@ def test_a_plain_terminals_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
     # Bank("A", Terminals(4)) is Bank("A", 4) written another way (#232).
     path, built = build(tmp_path, drawing('Bank("A", Terminals(4))', 1, land="TB.A"))
     finding = found(built.findings, "strip-item", path, 12)
-    assert caret_text(finding) == '"A"'
+    assert caret_text(finding) == "Terminals"
     assert finding.frames[0].label == "Terminals(...) inside a Bank states no part"
     assert finding.hint == ('write Bank("A", 4), or put a part class of terminals inside the Bank')
     assert [f.code for f in built.findings] == ["strip-item"]
+
+
+def col_of(items: str, text: str, nth: int = 0) -> int:
+    """Return the 1-based column of the *nth* copy of *text* on the strip line of `drawing`."""
+    line = f'    TB = Strip("TB", [{items}])'
+    at = -1
+    for _ in range(nth + 1):
+        at = line.index(text, at + 1)
+    return at + 1
+
+
+def test_a_finding_about_an_item_points_at_that_item(tmp_path: Path) -> None:
+    # Another item writes wires= first, and the caret still marks the item that the label names.
+    items = "Terminals(2, wires=4), KN_T12(4, wires=3)"
+    path, built = build(tmp_path, drawing(items, 1))
+    finding = found(built.findings, "rating-differs", path, 12)
+    assert caret_text(finding) == "wires=3"
+    assert finding.frames[0].where.col == col_of(items, "wires=3")
+
+
+def test_the_findings_of_a_bank_and_its_inner_item_point_at_each(tmp_path: Path) -> None:
+    items = 'Bank("A", KN_T12(4, wires=3), wires=4)'
+    path, built = build(tmp_path, drawing(items, 1, land="TB.A"))
+    differs = found(built.findings, "rating-differs", path, 12)
+    assert (caret_text(differs), differs.frames[0].where.col) == ("wires=4", col_of(items, "wires=4"))
+    inner = found(built.findings, "strip-item", path, 12)
+    assert (caret_text(inner), inner.frames[0].where.col) == ("wires=3", col_of(items, "wires=3"))
+
+
+def test_two_fuse_items_give_a_finding_each(tmp_path: Path) -> None:
+    fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
+    items = "ONE(2), ONE(3)"
+    _, built = build(tmp_path, drawing(items, 1, fuse))
+    kinds = [f for f in built.findings if f.code == "strip-kind"]
+    assert [f.frames[0].where.col for f in kinds] == [col_of(items, "ONE"), col_of(items, "ONE", 1)]
 
 
 def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
