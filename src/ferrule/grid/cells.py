@@ -472,6 +472,17 @@ def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
     return tuple((glyph.track + i, glyph.column) for i in range(glyph.lines))
 
 
+def lead_sides(glyph: Glyph, cell: Cell) -> str:
+    """Return the sides of *cell*, a line of *glyph*, that its line is drawn to.
+
+    They are the open sides of the cell. A core of a ZIPLink cable that
+    the card has no pin for joins nothing on the card's side. Its line
+    runs to that side of the cell too, so it ends past the slash and the
+    marking (decisions #235).
+    """
+    return "EW" if glyph.cable is not None and cell.sides in ("E", "W") else cell.sides
+
+
 def fixed_tracks(grid: Grid) -> list[bool]:
     """Say of each track whether its line stands `Style.line_gap` under the line of the track before.
 

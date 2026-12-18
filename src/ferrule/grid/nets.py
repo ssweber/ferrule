@@ -169,7 +169,6 @@ from ferrule.built import (
     drawn_cords,
     free_pins,
     odd_returns,
-    sheet_ends,
 )
 from ferrule.grid.cells import (
     BACK,
@@ -772,13 +771,12 @@ def _cores_undrawn(
     """Return a fault for each core of a pre-made cable that *pages* leave out (decisions #235).
 
     A pin that the sheet names (*named*) has a core of each pre-made cable
-    that its wire runs through to a terminal (`drawn_cords`), when a wire
-    of the sheet lands past them. Each free pin of such a cable stands
-    with what it is tied to, on the sheet that draws free pins
-    (`free_pins`). The line through a core is a tie of mounting and no
-    wire, so no other rule asks for it.
+    under it (`drawn_cords`). Each pin of such a cable that no row of the
+    drawing draws stands with what it is tied to, on the sheet that
+    `free_pins` gives, and with a name of its point when a wire ends at its
+    terminal. The line through a core is a tie of mounting and no wire, so
+    no other rule asks for it.
     """
-    ends = sheet_ends(built, sheet.number)
     drawn: set[tuple[str | None, str, NodeId | None]] = set()
     for k, _, cell in every:
         if cell.glyph is None or cell.w is None:
@@ -788,19 +786,17 @@ def _cores_undrawn(
             drawn.add((glyph.device, glyph.cable, cell.w.pin))
     found: list[Fault] = []
     for pin, cords in sorted(drawn_cords(built).items(), key=str):
-        if pin not in named or cords.lands not in ends:
+        if pin not in named:
             continue
         found += [
             Fault("undrawn", f"the core {cord.core} of {cord.tag}'s {cord.type} for {pin}")
             for cord in cords.cords
             if (cord.tag, cord.type, cord.pin) not in drawn
         ]
-    # Each free pin of a cable whose cores the pages draw, on the sheet that draws free pins,
-    # stands with the module terminal and the card's pin that it is tied to (`free_pins`).
     ported = {p.pin for _, _, cell in every for p in cell.ports}
-    cables = {(tag, cable) for tag, cable, _ in drawn}
+    given = {p.point for _, _, cell in every for p in cell.ports if p.pin is None}
     for (tag, cable), (number, free) in free_pins(built).items():
-        if number != sheet.number or (tag, cable) not in cables:
+        if number != sheet.number:
             continue
         for each in free:
             if (tag, cable, each.core) not in drawn:
@@ -810,6 +806,8 @@ def _cores_undrawn(
                 for end in (each.terminal, each.card)
                 if end is not None and end not in ported
             ]
+            if each.wired and each.point not in given:
+                found.append(Fault("undrawn", f"the name of the point that {each.terminal} is on"))
     return found
 
 

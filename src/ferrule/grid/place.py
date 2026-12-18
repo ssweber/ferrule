@@ -93,7 +93,7 @@ from typing import assert_never
 
 from ferrule import fonts, symbols
 from ferrule.frame import Frame
-from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of, fixed_tracks
+from ferrule.grid.cells import NAME_KINDS, SIDES, Glyph, Grid, Problem, Side, cells_of, fixed_tracks, lead_sides
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
 from ferrule.grid.symbol import name_mark, spread, symbol
 from ferrule.scene import Anchor as TextAnchor
@@ -422,7 +422,7 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
             for side in SIDES:
                 name = "in" if glyph.kind in NAME_KINDS or side != "E" else "out"
                 pin = sym.pin(name, cell.line or 0)
-                if side in cell.sides and pin is not None:
+                if side in lead_sides(glyph, cell) and pin is not None:
                     ends.append((placed.side(*at, side), (pin.x, pin.y)))
         for a, b in ends:
             if a != b:

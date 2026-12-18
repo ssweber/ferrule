@@ -1320,60 +1320,101 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     }
 
 
+def row_pins(built: BuiltProject, sheet: BuiltSheet) -> frozenset[NodeId]:
+    """Return each pin that a row of *sheet* draws: the pins where a line enters or leaves a part that it names.
+
+    The parts are the ones in the headers, in the loads, senses and feeds,
+    and in the odd return of a load. The pin where a block starts counts
+    too, when the line runs through the part that the block names.
+    """
+    switched = odd_returns(built)
+    found: set[NodeId] = set()
+
+    def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        if isinstance(item, BuiltPower):
+            for ref in (ref for source in item.sources for ref in part_refs(source)):
+                found.update(line[-1].pin for line in ref.pins if len(line) > 1)
+        else:
+            heads = (item.item,) if isinstance(item, BuiltEnd) else item.items
+            refs = [ref for head in heads for ref in part_refs(head)]
+            if isinstance(item, BuiltEnd) and item.kind == "load":
+                ends = {line[-1].pin for ref in refs for line in ref.pins if len(line) > 1}
+                refs += [ref for pin in ends if (ret := switched.get(pin)) for ref in ret.contacts]
+            found.update(at.pin for ref in refs for line in ref.pins for at in line[:1] + line[-1:])
+        for each in () if isinstance(item, BuiltEnd) else item.body:
+            walk(each)
+
+    for block in sheet.blocks:
+        walk(block)
+    return frozenset(found)
+
+
 @dataclass(frozen=True)
 class FreePin:
-    """A pin of a pre-made cable that carries no wire, and what the build ties it to (decisions #235).
+    """A pin of a pre-made cable that no row draws, and what the build ties it to (decisions #235).
 
     `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
     terminal and `card` the card's pin that `BuiltProject.ties` ties it
     to, or None where it is tied to none. `point` is the id of the built
     point that the core is on, or None when the build left it on no point.
+    `wired` is True when a wire of the build ends at the terminal, such as
+    the one that `PLC1.pin("C1", N1)` asks for.
     """
 
     core: PinId
     terminal: TerminalId | None
     card: PinId | None
     point: NodeId | None = None
+    wired: bool = False
 
 
 def free_pins(built: BuiltProject) -> dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]]:
-    """Return the free pins of each cable of `drawn_cords`, with the sheet that draws them, by its tag and class.
+    """Return the pins of each ZIPLink cable that no row draws, with the sheet that draws them, by its tag and class.
 
-    A free pin leads to a place where no wire of the build ends
-    (`BuiltCord.spares`). A ZIPLink cable is plugged in at both ends, so
-    the page draws each free pin joined to its module terminal and to the
-    card's pin. Sam ruled this on 2026-12-18: "we need to show them WIRED
-    to the click, not not connected. They are connected." The first sheet
-    whose wires land past the cable draws them. A cable with no free pin,
-    or whose wires no sheet draws, is left out.
+    A row that names a pin of the card draws the pin of the cable that
+    the card's pin is in (`row_pins`, `drawn_cords`). Every other pin of
+    the cable is free, whether a wire ends at its module terminal or not.
+    The cable is plugged in at both ends, so a page draws each free pin
+    joined to its module terminal and to the card's pin. Sam ruled this
+    on 2026-12-18: "we need to show them WIRED to the click, not not
+    connected. They are connected."
+
+    The first sheet of the drawing file whose rows draw a pin of the
+    cable draws all of its free pins. So each pin of a drawn cable is on
+    a page. A cable that no row draws a pin of is left out, because no
+    sheet draws the cable. The build reports the card with `block-sheet`
+    until a `show=` places it.
     """
-    through: dict[NodeId, list[BuiltCord]] = {}
-    for cords in drawn_cords(built).values():
-        through.setdefault(cords.lands, []).extend(cords.cords)
+    cords = drawn_cords(built)
+    every: dict[tuple[str, str], BuiltCord] = {
+        (cord.tag, cord.type): cord for each in cords.values() for cord in each.cords
+    }
     first: dict[tuple[str, str], int] = {}
-    spares: dict[tuple[str, str], tuple[str, ...]] = {}
-    for wire in built.wires:
-        for end in (wire.start, wire.end) if wire.sheets else ():
-            for cord in through.get(end, ()):
-                key = (cord.tag, cord.type)
-                first[key] = min(first.get(key, wire.sheets[0]), wire.sheets[0])
-                spares[key] = cord.spares
+    drawn: set[NodeId] = set()
+    for sheet in built.sheets if every else ():
+        for pin in sorted(row_pins(built, sheet) & cords.keys(), key=str):
+            for cord in cords[pin].cords:
+                first.setdefault((cord.tag, cord.type), sheet.number)
+                drawn.add(cord.pin)
     tied: dict[NodeId, list[NodeId]] = {}
     for a, b in built.ties:
         tied.setdefault(a, []).append(b)
         tied.setdefault(b, []).append(a)
     on = {pin: point.id for point in built.points for pin in point.pins}
+    landed = {end for wire in built.wires for end in (wire.start, wire.end)}
     found: dict[tuple[str, str], tuple[int, tuple[FreePin, ...]]] = {}
-    for key, sheet in sorted(first.items()):
+    for key, number in sorted(first.items()):
         free: list[FreePin] = []
-        for marking in spares[key]:
+        for marking in every[key].cores:
             core = PinId(key[0], marking)
+            if core in drawn:
+                continue
             ends = tied.get(core, [])
             terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
             card = next((end for end in ends if isinstance(end, PinId) and end.tag != key[0]), None)
-            free.append(FreePin(core, terminal, card, on.get(core)))
+            free.append(FreePin(core, terminal, card, on.get(core), terminal in landed))
         if free:
-            found[key] = (sheet, tuple(free))
+            found[key] = (number, tuple(free))
     return found
 
 
