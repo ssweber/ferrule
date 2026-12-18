@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING, assert_type
 
 import pytest
 from test_build import caret_text
@@ -10,7 +11,8 @@ from test_build import caret_text
 import ferrule
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
-from ferrule.declare import Terminals
+from ferrule.declare import Bank, Strip, TerminalRef, Terminals
+from ferrule.device import Ref
 from ferrule.findings import Finding
 from ferrule.hardware.automationdirect import KN_T12, KN_TL14
 from ferrule.terminallist import terminal_list
@@ -443,6 +445,19 @@ def test_a_third_class_warns(tmp_path: Path) -> None:
 def test_a_part_bought_whole_takes_no_part(tmp_path: Path) -> None:
     (finding,) = mistakes(build(tmp_path, 'ZL1 = ZL_RTB20("ZL1", part=KN_T12)'))
     assert finding.frames[0].label == "ZL_RTB20 is one part that you buy whole"
+
+
+class Typed(Strip):
+    part = KN_T12
+    P = Bank(2)
+
+
+if TYPE_CHECKING:
+    # `make lint` checks these. A group of a class is a terminal, and a group of a call is any
+    # named part of a device.
+    def groups(of_class: Typed, of_call: Strip) -> None:
+        assert_type(of_class.P, TerminalRef)
+        assert_type(of_call.P, Ref)
 
 
 # ── colors and the BOM ──────────────────────────────────────────────────
