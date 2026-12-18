@@ -128,32 +128,25 @@ _UP = -90.0
 
 @dataclass(frozen=True)
 class Band:
-    """One column or one track: where it starts, and the room before its body, of its body and after it.
+    """One column or one track: where it stands, and the room before its body, of its body and after it.
 
-    A track has no body. `at` is where the body starts, which is the line
-    of a track. `mid` is the middle of the body, where an upright line
-    runs through a column.
+    `at` is where the body starts. A track has no body, so its line runs
+    at `at`. `mid` is the middle of the body, where an upright line runs
+    through a column. The next band starts at `end`.
+
+    `start`, `at`, `mid` and `end` are sums of sizes. `_Placer` gives each
+    the exact number of its grid line (`Style.on_grid`), as
+    `symbols.place` does for a pin, so a line ends where the pin on it
+    stands.
     """
 
     start: float
+    at: float
+    mid: float
+    end: float
     before: float
     body: float
     after: float
-
-    @property
-    def at(self) -> float:
-        """Where the body starts: the line of a track."""
-        return self.start + self.before
-
-    @property
-    def mid(self) -> float:
-        """The middle of the body."""
-        return self.start + self.before + self.body / 2
-
-    @property
-    def end(self) -> float:
-        """Where the band ends and the next one starts."""
-        return self.start + self.before + self.body + self.after
 
 
 @dataclass(frozen=True)
@@ -1302,17 +1295,24 @@ class _Placer:
         """Return the columns and the tracks for the sizes that the bands have."""
         sizes = [self._full(c) for c in range(self.grid.columns)]
         columns = tuple(
-            Band(start, b, w, a)
+            self._band(start, b, w, a)
             for start, b, w, a in zip(
                 self._starts(sizes, True), self.before, self.body, self.after, strict=True
             )
         )
         sizes = [a + b for a, b in zip(self.above, self.below, strict=True)]
         tracks = tuple(
-            Band(start, a, 0.0, b)
+            self._band(start, a, 0.0, b)
             for start, a, b in zip(self._starts(sizes, False), self.above, self.below, strict=True)
         )
         return columns, tracks
+
+    def _band(self, start: float, before: float, body: float, after: float) -> Band:
+        """Return the band of these sizes at *start*, with each of its places on the grid."""
+        on = self.st.on_grid
+        at = start + before
+        end = start + (before + body + after)
+        return Band(on(start), on(at), on(at + body / 2), on(end), before, body, after)
 
     def _corner(self, columns: tuple[Band, ...], tracks: tuple[Band, ...]) -> tuple[float, float]:
         """Return where the last column and the last track end, on the page."""
