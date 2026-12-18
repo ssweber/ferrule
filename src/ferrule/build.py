@@ -534,9 +534,9 @@ def _plugs(rec: DeviceRec) -> dict[str, int]:
     sensor's lead on a cordset counts 1, and on an extension and then a
     cordset 1 too. The chevron of each further plug goes where that plug
     meets its receptacle, such as at a bulkhead (`BuiltCord.plug`,
-    decisions #235). A plug of any other kind, such as a CLICK card's connector in
-    a ZIPLink cable, counts nothing. A pin with no such plug is left out
-    (decisions #229).
+    decisions #235). A plug of any other kind, such as a CLICK card's
+    connector in a ZIPLink cable, counts nothing. A pin with no such plug
+    is left out (decisions #229).
     """
     found: dict[str, int] = {}
     for name in rec.pins:

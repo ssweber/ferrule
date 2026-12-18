@@ -1392,15 +1392,16 @@ class _Composer:
 
         That is the core of each pre-made cable under the pin, from the
         outermost in. When the wire lands on a terminal, such as a ZIPLink
-        module's terminal, and the line *at* does not leave it, the terminal
-        stands first.
+        module's terminal, and the line *at* feeds the pin and does not
+        leave that terminal, the terminal stands first.
         """
         cords = self.cords.get(line[0].pin) if line else None
         if cords is None:
             return []
         pieces: list[_Piece] = list(reversed(cords.cords))
         lands = cords.lands
-        if at is not None and self.screws.terminal(lands) and lands not in at.pins:
+        fed = at is not None and _same(at.point, line[0].point)
+        if fed and at is not None and self.screws.terminal(lands) and lands not in at.pins:
             pieces.insert(0, lands)
         return pieces
 

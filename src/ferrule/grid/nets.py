@@ -1049,9 +1049,8 @@ class _Reasons:
         mounting between them, such as a ZIPLink cable's pin in the card
         (decisions #235), or a point that the build gave no wire, such as an
         overload mounted on its contactor. A name or an arrow stands for
-        every pin of its point. A
-        line between two cells of one pin needs no wire: a header that names
-        a contact twice draws it twice.
+        every pin of its point. A line between two cells of one pin needs
+        no wire: a header that names a contact twice draws it twice.
         """
         if (
             len(ports) > 1
