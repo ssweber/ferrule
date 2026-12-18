@@ -441,8 +441,9 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
         if glyph.symbol not in (("cable", "shielded_cable") if glyph.parts else ("core",)):
             out.append(f"{glyph.text} at track {glyph.track} draws the symbol {glyph.symbol}")
         cores = set(cables[glyph.device].cores)
-        if not set(glyph.parts) <= cores or not set(glyph.spares) <= cores:
-            out.append(f"the capsule of {glyph.device} draws {glyph.parts} {glyph.spares}")
+        drawn = {pin for line in glyph.pins for pin in line if pin}
+        if not drawn <= cores or not set(glyph.spares) <= cores:
+            out.append(f"the capsule of {glyph.device} draws {drawn} {glyph.spares}")
     runs: set[tuple[str, int, int, tuple[str, ...]]] = set()
     count: Counter[str] = Counter()
     for (tag, _, column), cores in lines.items():

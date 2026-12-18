@@ -229,14 +229,16 @@ def _capsule(index: int, glyph: Glyph) -> list[Entry]:
     """Return what the capsule of a cable prints (decisions #229).
 
     The tag and the description stand over the capsule. Each core prints
-    its colour by its slash, and so does each spare, which prints "NC" at
-    the end of its stub.
+    its marking, such as its colour, by its slash, and so does each spare,
+    which prints "NC" at the end of its stub.
     """
     found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
     if glyph.description:
         found.append(Entry("labels", AtSlot(index, "description"), glyph.description))
-    for line, core in enumerate((*glyph.parts, *glyph.spares)):
-        found.append(Entry("pins", AtSlot(index, "pin", None, line), core))
+    cores = [w or e for w, e in glyph.pins]
+    for line, core in enumerate((*cores, *glyph.spares)):
+        if core:
+            found.append(Entry("pins", AtSlot(index, "pin", None, line), core))
     for line in range(glyph.lines, glyph.lines + len(glyph.spares)):
         found.append(Entry("pins", AtSlot(index, "pin", "spare", line), "NC"))
     return found
