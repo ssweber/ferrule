@@ -105,7 +105,7 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
             name
             for name, value in vars(module).items()
             if isinstance(value, type)
-            and issubclass(value, Device | ferrule.Strip)
+            and issubclass(value, Device | ferrule.Strip | ferrule.Terminals)
             and value.__module__ == module.__name__
             and name not in PRIVATE_BASES
         }

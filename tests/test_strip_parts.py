@@ -1,0 +1,250 @@
+"""Part classes of strip items: wires from the part's rating, and jumper bars in the BOM (#232)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import caret_text, found
+
+import ferrule
+from ferrule.bars import Bar, bars
+from ferrule.bom import bom
+from ferrule.built import BuiltProject
+from ferrule.declare import TerminalPart, Terminals
+from ferrule.hardware.automationdirect import KN_T12
+
+# A part of one wire on each terminal, as a drawing's own module would state it.
+ONE_WIRE = (
+    "class ONE(Terminals):\n"
+    '    part = "ONE-1"\n'
+    '    maker = "Shop"\n'
+    "    wires = 1\n"
+    '    jumpers = {2: "ONE-2J", 5: "ONE-5J"}\n'
+)
+
+
+def drawing(items: str, n: int, classes: str = "", land: str = "TB[1]") -> str:
+    """Return a drawing with the strip TB of *items* on line 12, and *n* loads on *land*.
+
+    One wire from P feeds *land*, so *land* has n + 1 wires.
+    """
+    relays = "".join(
+        f'    R{i} = ControlRelay("R{i}").pin(Return, N).unused("contact")\n'
+        for i in range(1, n + 1)
+    )
+    rows = "".join(f"    load(R{i})\n" for i in range(1, n + 1))
+    head = (
+        "from ferrule import *\n"
+        "from ferrule.hardware.generic import *\n"
+        "from ferrule.hardware.automationdirect import KN_T12\n"
+    )
+    # The class body has five lines, so the strip is on line 12 with or without it.
+    body = classes or "\n" * 5
+    return (
+        f"{head}{body}"
+        'MAIN = Location("Main")\n'
+        f'P, N = Rail("P"), Rail("N")\nwith MAIN:\n    TB = Strip("TB", [{items}])\n{relays}'
+        f'with Sheet("S"):\n    with power(P): feed({land})\n    with power({land}):\n'
+        + "".join(f"    {row}\n" for row in rows.splitlines())
+    )
+
+
+def build(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    return path, ferrule.build(ferrule.record(path))
+
+
+def test_the_kn_t12_states_its_sheet() -> None:
+    # Page tTBL-3 of https://cdn.automationdirect.com/static/specs/konnectsinglereva.pdf, and
+    # the jumper chart on page tTBL-73.
+    rated = KN_T12._rated
+    assert rated is not None
+    assert (rated.part, rated.maker, rated.generic) == ("KN-T12", "AutomationDirect", "Terminals")
+    assert (rated.wires, rated.levels, rated.kind, rated.amps) == (2, 1, "plain", 20.0)
+    assert rated.jumpers == ((2, "KN-2J12"), (3, "KN-3J12"), (4, "KN-4J12"), (10, "KN-10J12"))
+    assert rated.part_class == "ferrule.hardware.automationdirect.KN_T12"
+
+
+def test_a_terminal_with_no_part_accepts_two(tmp_path: Path) -> None:
+    path, built = build(tmp_path, drawing("Terminals(4)", 2))
+    finding = found(built.findings, "terminal-full", path, 16)
+    assert finding.level == "warning"
+    assert finding.problem == "TB:1 has 3 wires, and the terminal accepts 2."
+    assert finding.hint == (
+        "land a wire on another terminal, use a Bank for this point, or write wires=3 in its "
+        "Terminals(...) if the part accepts that many; one wire per clamp is shop practice: "
+        "join two wires in a twin ferrule, or jumper to the next terminal"
+    )
+    assert built.errors == []
+
+
+def test_wires_written_on_a_terminal_with_no_part(tmp_path: Path) -> None:
+    _, built = build(tmp_path, drawing("Terminals(4, wires=3)", 2))
+    assert built.findings == []
+
+
+def test_a_terminal_takes_its_wires_from_its_part(tmp_path: Path) -> None:
+    _, built = build(tmp_path, drawing("KN_T12(4)", 1))
+    assert built.findings == []
+    path, built = build(tmp_path, drawing("ONE(4)", 1, ONE_WIRE))
+    (finding,) = built.findings
+    assert (finding.code, finding.level) == ("terminal-full", "warning")
+    assert finding.problem == "TB:1 has 2 wires, and the terminal accepts 1."
+    assert "use a part whose terminals accept 2" in finding.hint
+    assert "twin ferrule" in finding.hint
+
+
+def test_a_bank_takes_its_wires_from_its_part(tmp_path: Path) -> None:
+    text = drawing('Bank("A", ONE([3]))', 1, ONE_WIRE, land="TB[3]")
+    _, built = build(tmp_path, text)
+    (finding,) = built.findings
+    assert (finding.code, finding.level) == ("terminal-full", "warning")
+    assert finding.problem == "TB:3 has 2 wires, and it has room for 1 wire."
+    assert "add terminals to TB.A, or use a part whose terminals accept 2" in finding.hint
+
+
+def test_wires_written_on_a_part_replace_its_rating_with_a_warning(tmp_path: Path) -> None:
+    path, built = build(tmp_path, drawing("ONE(4, wires=2)", 1, ONE_WIRE))
+    finding = found(built.findings, "rating-differs", path, 12)
+    assert finding.level == "warning"
+    assert caret_text(finding) == "wires=2"
+    assert finding.frames[0].label == "wires=2, but ONE states 1"
+    # The second frame points at the class's own line.
+    assert finding.frames[1].where.line == 7
+    # The terminal accepts the two wires that the drawing writes.
+    assert [f.code for f in built.findings] == ["rating-differs"]
+
+
+def test_a_bank_names_the_bars_of_its_size(tmp_path: Path) -> None:
+    items = 'Bank("A", KN_T12(10)), Bank("B", KN_T12(3)), Bank("C", KN_T12(3)), KN_T12(2)'
+    _, built = build(tmp_path, drawing(items, 1, land="TB.A"))
+    assert built.findings == []
+    lines = [line for line in bom(built) if line[1] != "ControlRelay"]
+    assert lines == [
+        (
+            "KN-T12",
+            "Terminals",
+            "AutomationDirect",
+            "Single-level screw connection terminal block, 26-12 AWG, 5 mm wide",
+            "18",
+            "TB",
+        ),
+        (
+            "KN-10J12",
+            "Jumper bar",
+            "AutomationDirect",
+            "10-pole jumper bar for KN-T12",
+            "1",
+            "TB:A",
+        ),
+        (
+            "KN-3J12",
+            "Jumper bar",
+            "AutomationDirect",
+            "3-pole jumper bar for KN-T12",
+            "2",
+            "TB:B, TB:C",
+        ),
+    ]
+
+
+def test_bars_cover_the_whole_bank(tmp_path: Path) -> None:
+    # One wire lands on the bank of 7, and the BOM still sizes the bar from all 7 terminals.
+    path, built = build(tmp_path, drawing('Bank("A", KN_T12(7))', 1, land="TB.A"))
+    assert [(b.bank, b.part, b.poles, b.joins) for b in built.strips[0].bars] == [
+        ("A", "KN-10J12", 10, 7)
+    ]
+    finding = found(built.findings, "bar-cut", path, 12)
+    assert finding.level == "warning"
+    assert caret_text(finding) == '"A"'
+    assert finding.problem == (
+        "TB:A has 7 terminals. The BOM lists a 10-pole KN-10J12, cut to join 7."
+    )
+    assert finding.hint == (
+        "cut the bar, or give the bank a size that the bars of KN-T12 fit: 2, 3, 4, 10 poles"
+    )
+    assert [line[0] for line in bom(built) if line[1] == "Jumper bar"] == ["KN-10J12"]
+
+
+def test_a_bank_with_no_part_keeps_a_line_with_no_part(tmp_path: Path) -> None:
+    _, built = build(tmp_path, drawing('Bank("A", 4)', 1, land="TB.A"))
+    assert built.strips[0].bars == ()
+    lines = [line for line in bom(built) if line[1] != "ControlRelay"]
+    assert lines == [("", "Strip", "", "", "4", "TB"), ("", "Jumper bars", "", "", "1", "TB:A")]
+
+
+@pytest.mark.parametrize(
+    ("terminals", "found_bars"),
+    [
+        (1, []),
+        (2, [Bar("J2", 2, 2)]),
+        (4, [Bar("J5", 5, 4)]),
+        (5, [Bar("J5", 5, 5)]),
+        # Each bar after the first starts on the last terminal of the bar before it.
+        (9, [Bar("J5", 5, 5), Bar("J5", 5, 5)]),
+        (10, [Bar("J5", 5, 5), Bar("J5", 5, 5), Bar("J2", 2, 2)]),
+        (11, [Bar("J5", 5, 5), Bar("J5", 5, 5), Bar("J5", 5, 3)]),
+    ],
+)
+def test_bars_of_a_bank(terminals: int, found_bars: list[Bar]) -> None:
+    assert bars(terminals, ((2, "J2"), (5, "J5"))) == found_bars
+
+
+def test_a_part_with_no_bars_names_none() -> None:
+    assert bars(10, ()) == []
+
+
+def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
+    fuse = ONE_WIRE.replace("    wires = 1\n", '    kind = "fuse"\n')
+    path, built = build(tmp_path, drawing("ONE(4)", 1, fuse))
+    finding = found(built.findings, "strip-item", path, 12)
+    assert finding.level == "warning"
+    assert finding.frames[0].label == "ONE is a fuse terminal, and the build treats it as a plain one"
+    assert built.errors == []
+
+
+def test_a_variant_with_its_own_part_number_states_its_own_ratings() -> None:
+    class KN_T12X(KN_T12):
+        part = "KN-T12X"
+
+    rated = KN_T12X._rated
+    assert isinstance(rated, TerminalPart)
+    assert (rated.part, rated.maker, rated.catalog) == ("KN-T12X", "AutomationDirect", None)
+    assert (rated.wires, rated.amps, rated.jumpers) == (None, None, ())
+
+
+def test_a_subclass_that_keeps_the_part_keeps_its_ratings() -> None:
+    class Grey(KN_T12):
+        pass
+
+    assert Grey._rated is KN_T12._rated
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("wires = 4", "the class states no part number"),
+        ('part = "X"\n    wires = 0', "0 is not a whole number above 0"),
+        ('part = "X"\n    levels = 1.5', "1.5 is not a whole number above 0"),
+        ('part = "X"\n    kind = "relay"', "'relay' is not a kind of terminal"),
+        ('part = "X"\n    amps = -1', "-1 is not a number of amps above 0"),
+        ('part = "X"\n    jumpers = [2, 3]', "write a dict from the number of poles"),
+        ('part = "X"\n    jumpers = {1: "J1"}', "1 is not a number of poles"),
+        ('part = "X"\n    jumpers = {2: ""}', "the 2-pole bar needs its part number"),
+        ('part = "X"\n    wires: int = 2', "with no annotation"),
+        ('part = ""', "the text is blank"),
+    ],
+)
+def test_a_wrong_rating_stops_the_class_statement(body: str, message: str) -> None:
+    namespace = {"Terminals": Terminals}
+    with pytest.raises(TypeError, match=message):
+        exec(f"class X(Terminals):\n    {body}\n", namespace)
+
+
+def test_a_subclass_that_keeps_the_part_states_no_rating() -> None:
+    with pytest.raises(TypeError, match="keeps the part number KN-T12"):
+
+        class Grey(KN_T12):
+            wires = 4

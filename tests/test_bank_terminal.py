@@ -23,6 +23,11 @@ from ferrule.wirelist import wire_list
 
 # The bank A has two terminals marked 3, and one each marked 1.1, GND and U/V.
 STRIP = 'Bank("A", [3, 3, "1.1", "GND", "U/V"]), Terminals([9])'
+# The end of each hint of `terminal-full` (decisions #168).
+ONE_PER_CLAMP = (
+    "one wire per clamp is shop practice: join two wires in a twin ferrule, or jumper to "
+    "the next terminal"
+)
 
 # A terminal of a bank in feed(), power(), a wire() header, ret= and .pin().
 EVERY_VERB = panel(
@@ -232,7 +237,8 @@ def test_a_repeated_marking_is_any_terminal_with_it(tmp_path: Path) -> None:
         finding.problem == "TB has 2 terminals marked 3. They have 5 wires, and room for 4 wires."
     )
     assert finding.hint == (
-        "add terminals to TB.A, or write wires=3 in its Bank(...) if the part accepts that many"
+        "add terminals to TB.A, or write wires=3 in its Bank(...) if the part accepts that many; "
+        f"{ONE_PER_CLAMP}"
     )
 
 
@@ -261,11 +267,12 @@ def test_a_full_terminal(
 ) -> None:
     _, built = build_any(tmp_path, named(items, n, item))
     (finding,) = [f for f in built.findings if f.code == "terminal-full"]
-    assert finding.level == "error"
+    # Too many wires on a terminal is a warning (decisions #168).
+    assert finding.level == "warning"
     assert finding.problem == problem
     assert finding.hint == (
         "name another terminal of TB.A, write TB.A so that the build picks one, or write "
-        f"wires={wires} in its Bank(...) if the part accepts that many"
+        f"wires={wires} in its Bank(...) if the part accepts that many; {ONE_PER_CLAMP}"
     )
     # Each wire on the terminal has a frame: the feed() and each load().
     assert len(finding.frames) == n + 1

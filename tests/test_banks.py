@@ -354,7 +354,7 @@ NOT_A_LIST = "is not a number of terminals or a list of them"
         ),
         ("Bank('A', 2, wires=0)", "0 is not a number of wires", "wires=4"),
         ("Bank('A', 2, wires=True)", "True is not a number of wires", "wires=4"),
-        ("Bank('A', [3, 3], wires=None)", "None is not a number of wires", "wires=4"),
+        ("Bank('A', [3, 3], wires=-1)", "-1 is not a number of wires", "wires=4"),
         ("Bank('A', 1, wires='4'), Comb(), Bank('B', 1)", "'4' is not a number", "wires=4"),
     ],
 )

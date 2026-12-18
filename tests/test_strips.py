@@ -745,7 +745,8 @@ def test_mistake(tmp_path: Path, name: str) -> None:
     assert hint in finding.hint
     assert caret_text(finding) == caret
     errors = [f.code for f in built.findings if f.level == "error"]
-    assert errors == ([] if code == "not-started" else [code])
+    # Too many wires on a terminal is a warning (decisions #168).
+    assert errors == ([] if code in ("not-started", "terminal-full") else [code])
 
 
 @pytest.mark.parametrize(
