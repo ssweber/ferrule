@@ -1084,11 +1084,16 @@ class BuiltProject:
     two ends have one id, such as a relay's pin in its socket under one
     tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
     ZL1:P1-2 and PLC1:X1 (decisions #227).
+
+    `title_block` maps each title-block keyword that `Project(...)` states,
+    such as "job", to its text, in the order of the fields of
+    `ferrule.project.TitleBlock` (decisions #234).
     """
 
     project: str
     file: str | None
     numbering: Numbering
+    title_block: dict[str, str] = field(default_factory=dict)
     points: list[BuiltPoint] = field(default_factory=list)
     wires: list[BuiltWire] = field(default_factory=list)
     bonds: list[BuiltBond] = field(default_factory=list)

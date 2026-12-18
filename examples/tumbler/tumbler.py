@@ -34,7 +34,7 @@ class TumblerHMI(HMI):                      # HMI1, sheet 7. The PDF draws no Et
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
     labels = {"+": "1", "-": "2"}
 
-Project("Tumbler", numbering="sequential")
+Project("Tumbler", numbering="sequential", job="1")   # the PDF prints "Prj nb: 1"
 
 # ── Locations ──────────────────────────────────────────────────────────
 MAIN = Location("MainPanel")

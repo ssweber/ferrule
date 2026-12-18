@@ -52,10 +52,12 @@ RECORDER = {
 # quantities for the rating. The ladder sheet returns a page that the grid draws. The scene
 # imports nothing. The style reads only the scene's role names, and the SVG writer reads only
 # the scene and the style. The fonts module measures text from a data file, for the grid and
-# the figures, and the symbols module measures the text inside a symbol with it. The
+# the figures, and the symbols module measures the text inside a symbol with it. The frame
+# measures the texts of the title band with it, to size the cells of the title-block fields. The
 # principles module measures a style against the principles of its look (#184). It draws
 # symbols to measure them and reads the stems of the font. The nicknames module reads the
-# nickname file of the PLC program and joins it to the channels that the I/O list finds.
+# nickname file of the PLC program and joins it to the channels that the I/O list finds. The
+# config module reads the style preset from a TOML file and reads no drawing.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
@@ -86,7 +88,8 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "principles": {"fonts", "scene", "style", "symbols"},
     "boxes": {"built"},
     "board": set(),
-    "frame": {"scene", "style", "xref"},
+    "frame": {"fonts", "scene", "style", "xref"},
+    "config": {"carets", "findings", "style"},
     "figures": {"board", "built", "fonts", "scene", "style", "symbols", "xref"},
     "under": {"built", "quantities", "style", "symbols"},
     "xref": {"built", "fonts", "scene", "style"},

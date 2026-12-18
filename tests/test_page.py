@@ -310,7 +310,16 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
         (mine,) = groups(draw(tumbler, page).items, "border")
         grid = page.placed.grid
         assert mine.items == tuple(
-            frame.border(tumbler.project, grid.title, grid.label, False, page.lines, span, STYLE)
+            frame.border(
+                tumbler.project,
+                grid.title,
+                grid.label,
+                False,
+                page.lines,
+                span,
+                STYLE,
+                tumbler.title_block,
+            )
         )
 
 

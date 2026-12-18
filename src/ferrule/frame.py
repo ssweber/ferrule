@@ -13,20 +13,35 @@
 
 `border()` returns what the border prints as `Style.border` says
 (decisions #180), with the title band (decisions #132). Both `ferrule.ladder`
-and `ferrule.grid.page` draw the border of a page with it.
+and `ferrule.grid.page` draw the border of a page with it. `title_cells()`
+returns the cells of the title band, with the title-block fields that
+`Project(...)` states (decisions #234). `title_overflow()` returns each
+cell whose text is wider than the cell.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from string import ascii_uppercase
 from typing import assert_never
 
 from ferrule import xref
+from ferrule.fonts import text_width
 from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import STYLE, Style
+
+# The caption of each title-block field of `Project(...)`, by its keyword, in the order that
+# the title band prints the fields from left to right (decisions #234).
+TITLE_CAPTIONS = {
+    "customer": "CUSTOMER",
+    "job": "JOB NO.",
+    "drawing": "DRAWING NO.",
+    "drawn_by": "DRAWN BY",
+    "date": "DATE",
+    "checked_by": "CHECKED BY",
+}
 
 
 @dataclass(frozen=True)
@@ -81,6 +96,7 @@ def border(
     cited: Collection[int],
     span: tuple[int, int],
     style: Style = STYLE,
+    fields: Mapping[str, str] | None = None,
 ) -> list[Shape]:
     """Return the frame of a page, what its bands print as `Style.border` says, and its title band.
 
@@ -88,6 +104,8 @@ def border(
     *continued* says that the page goes on from the page before it.
     *cited* holds the number of each line of the page that a reference
     names, and *span* the first and the last line that the page numbers.
+    *fields* holds the title-block fields that the title band prints
+    (`title_cells`).
     """
     st = style
     settings = st.border
@@ -136,7 +154,7 @@ def border(
         edge = inner + st.zone_band
         shapes.append(Line(edge, inner, edge, h - inner - st.title_height, "grid"))
         shapes += _lines(inner + st.zone_band / 2, edge, -1, cited, span, st)
-    shapes += _title(project, title, label, continued, st)
+    shapes += _title(title_cells(project, title, label, continued, fields or {}, st), st)
     return shapes
 
 
@@ -166,34 +184,89 @@ def _lines(
     return shapes
 
 
-def _title(
-    project: str, title: str | None, label: str, continued: bool, style: Style
-) -> list[Shape]:
-    """Return the title band: the project, the sheet's title and "Sheet n" (decisions #132)."""
+@dataclass(frozen=True)
+class TitleCell:
+    """One cell of the title band: its left edge, its width, its caption and its text."""
+
+    x: float
+    w: float
+    caption: str
+    text: str
+
+
+def title_cells(
+    project: str,
+    title: str | None,
+    label: str,
+    continued: bool,
+    fields: Mapping[str, str],
+    style: Style = STYLE,
+) -> list[TitleCell]:
+    """Return the cells of the title band, from left to right.
+
+    The band holds the project, the sheet's title, a cell for each
+    title-block field of *fields*, and "Sheet n" (decisions #132, #234).
+    *fields* maps a keyword of `TITLE_CAPTIONS` to its text. A field cell
+    is as wide as its caption or its text, whichever is wider, and the
+    field cells stand in the order of `TITLE_CAPTIONS`, left of the sheet
+    number. The title's cell takes the room between the project's cell
+    and the first field cell.
+    """
     st = style
     inner = st.margin + st.zone_band
-    left, right, bottom = inner, st.page_width - inner, st.page_height - inner
-    top = bottom - st.title_height
+    left, right = inner, st.page_width - inner
     split1 = left + (right - left) * st.title_split
     split2 = right - st.title_sheet_width
-    base = top + st.title_height / 2 + st.types["title"].size / 3
-    caption = top + st.types["caption"].size + st.caption_gap
     inset = st.title_inset
     title = title or ""
     if continued:
         # An extra page of a sheet goes on from the sheet before it (decisions #156).
         title = f"{title} (continued)".lstrip()
+    stated: list[TitleCell] = []
+    x = split2
+    for key, caption in reversed(TITLE_CAPTIONS.items()):
+        if key not in fields:
+            continue
+        text = fields[key]
+        wide = max(text_width(caption, "caption", st), text_width(text, "title", st))
+        x -= wide + 2 * inset
+        stated.insert(0, TitleCell(x, wide + 2 * inset, caption, text))
     return [
-        Line(left, top, right, top, "outline"),
-        Line(split1, top, split1, bottom, "grid"),
-        Line(split2, top, split2, bottom, "grid"),
-        Text(left + inset, caption, "PROJECT", "caption"),
-        Text(left + inset, base, project, "title"),
-        Text(split1 + inset, caption, "TITLE", "caption"),
-        Text(split1 + inset, base, title, "title"),
-        Text(split2 + inset, caption, "SHEET", "caption"),
-        Text(split2 + inset, base, f"Sheet {label}", "title"),
+        TitleCell(left, split1 - left, "PROJECT", project),
+        TitleCell(split1, x - split1, "TITLE", title),
+        *stated,
+        TitleCell(split2, right - split2, "SHEET", f"Sheet {label}"),
     ]
+
+
+def title_overflow(cells: Sequence[TitleCell], style: Style = STYLE) -> list[TitleCell]:
+    """Return each cell of *cells* whose caption or text is wider than the cell leaves room for."""
+    st = style
+    return [
+        cell
+        for cell in cells
+        if max(text_width(cell.caption, "caption", st), text_width(cell.text, "title", st))
+        > cell.w - 2 * st.title_inset + 1e-9
+    ]
+
+
+def _title(cells: Sequence[TitleCell], style: Style) -> list[Shape]:
+    """Return the title band: a line at its top, and a line, a caption and a text for each cell."""
+    st = style
+    inner = st.margin + st.zone_band
+    left, right, bottom = inner, st.page_width - inner, st.page_height - inner
+    top = bottom - st.title_height
+    base = top + st.title_height / 2 + st.types["title"].size / 3
+    caption = top + st.types["caption"].size + st.caption_gap
+    inset = st.title_inset
+    shapes: list[Shape] = [Line(left, top, right, top, "outline")]
+    shapes += [Line(cell.x, top, cell.x, bottom, "grid") for cell in cells[1:]]
+    for cell in cells:
+        shapes += [
+            Text(cell.x + inset, caption, cell.caption, "caption"),
+            Text(cell.x + inset, base, cell.text, "title"),
+        ]
+    return shapes
 
 
 def _letters(i: int) -> str:

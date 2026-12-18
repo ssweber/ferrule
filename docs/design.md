@@ -661,6 +661,13 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
 - **Factory lead colours** are declarations, `LimitSwitch("LS3", "Sail", leads={"in": "ORG/BRN", "out": "WHT/ORG"})`: they come with the part, not the wiring.
 
 - **The project.** `Project("Tumbler", numbering="sequential")` names the drawing package and sets its options. It is a plain call under the import, not a block. `numbering` is the wire-number format (#67): `"sequential"` or `"sheet-line"`. Without a `Project`, the name is the file's stem and numbering is sequential. A second `Project` is an error, and so is a format that does not exist. Settings that describe the package live here, and run options such as `--strict` stay on the command line (#73).
+
+  ```python
+  Project("Line 3", customer="Acme Foods", job="1042", drawing="E-100",
+          drawn_by="J. Smith", date="2026-12-17", checked_by="")
+  ```
+
+  The other keywords are the title-block data, each as text (#234): the customer, the job number, the drawing number, who drew the drawing, its date, and who checked or approved it. The title band of every page prints a cell for each keyword that you state, with its caption, between the sheet's title and the sheet number. A keyword that you leave out prints nothing, and empty text prints a blank cell to fill in by hand. A value that is not text, such as `job=1042`, is a `text-value` error, and the band leaves that keyword out.
 - **Where a device is mounted** comes from the `with LOCATION:` block it is declared in (`with MAIN:`, `with MACH:`). A Location block holds declarations only; a `power`, `wire`, `load`, `sense` or `feed` inside it is an error. A device or strip declared outside any Location block is an error. A block can be reopened as often as you like (`with MACH:` again further down), so declarations can follow the machine's sections or functions. A rail declared inside a Location block is mounted there, where its bar is: `with MAIN: PE = Rail("PE", earth=True)`. A rail declared outside every block has no location, and that is not an error, because an incoming line can come from anywhere. Named points have no location. Cables sit outside the blocks, because their `ends=` span two locations (#205). Location is build, not hookup: it frames what you're building, while sheets and the lock say how it connects.
 - **Doors** are sub-locations: `with MAIN.door:`. The rows decide how wires cross the hinge. If a row names a strip on the door, its wire goes through that strip. If it names none, the wire goes straight to the device on the door, and there is no finding (#87). A strip on a door is declared in the door's block, like any other strip.
 - **Configured devices.** Some devices are wired to suit the supply: a 9-lead motor's lead joins, a control transformer's primary and secondary links. The configuration is a declaration option (`Motor("M1", ..., volts="230vac")`, `Transformer("T1", primary="240vac", secondary="24vac")`) from which the device type derives its internal jumpers; a check compares it with the supply actually connected.
@@ -1095,7 +1102,7 @@ ferrule ships no shop's parts. `ferrule.hardware.automationdirect` is an example
 
 ### Drawing
 
-Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). Two presets are in code (#180, #183). The default preset, `us`, draws the ANSI symbols, numbers the lines beside the left rail, and cites lines. The `iec` preset draws the IEC symbols, prints the zones alone, and cites zones, as SkyCAD did when it drew Tumbler. The `us` preset draws a hop where a line crosses another that it does not join, and the `iec` preset a plain cross (`Style.crossing`, #193). `Style.texts` holds three settings for where wire numbers, pin names and terminals print (#183). A page shows:
+Layout is derived from the rows, never from coordinates in the code. A project has one drawing style: the default below, plus options that apply to the whole project, such as the numbering format (#67). Nothing sets the style of one sheet or one wire, and the lock holds no drawing coordinates (#126). Two presets are in code (#180, #183). A project names its preset with `style = "iec"` in a ferrule.toml beside the drawing file, or under `[tool.ferrule]` in its pyproject.toml (§10, #173, #234). The default preset, `us`, draws the ANSI symbols, numbers the lines beside the left rail, and cites lines. The `iec` preset draws the IEC symbols, prints the zones alone, and cites zones, as SkyCAD did when it drew Tumbler. The `us` preset draws a hop where a line crosses another that it does not join, and the `iec` preset a plain cross (`Style.crossing`, #193). `Style.texts` holds three settings for where wire numbers, pin names and terminals print (#183). A page shows:
 
 - **Zone grid and line numbers.** The border carries rows A–K and columns 1–14. `Style.border` sets what else it prints and what a reference names (#180). With the default preset, `us`, a column inside the frame left of the left rail numbers the grid lines, and a reference is sheet-line, `(8-26)`. With `iec`, a reference is sheet-row-column, `(8-E-2)`, as on Tumbler's PDF. The examples in this section use the `iec` form.
 - **Off-page arrows** show the point's Python name, its number and where it continues. On sheet 6 of Tumbler the arrow reads `▸ CALL_HEAT 15 (8-A-1)`, and the rail where the block starts on sheet 8 reads `CALL_HEAT 15` over `(6-D-6)`. Where a row ends at an arrow, the zones of the other end follow the name on its line. Where a block starts under an arrow, the name stands over its zones (#157). A point with no `as` name gets no arrow yet (step 4).
@@ -1118,7 +1125,7 @@ Defaults:
 - References are sheet-line, `(8-26)`, in the default preset `us`, and sheet-row-column, `(8-E-2)`, in the `iec` preset (#60, #180). Wire numbers are sequential (#67).
 - Conductor colours follow §6. Gauge shows in the wire list and on the rail, not on every wire.
 - The sheet is ANSI B (11×17), landscape. The reviewer named this size without a source, as common North American practice.
-- The title block holds the customer, project and job number, the drawing number, the sheet title, the sheet number as "Sheet n" with no "of N" (#132), drawn by and date, checked or approved by, and the current revision. #73 puts this data in `Project(...)`. The reviewer would put the company name, address and logo in a user-level file outside the public repo. Moving them waits on a ruling (§12).
+- The title block holds the customer, project and job number, the drawing number, the sheet title, the sheet number as "Sheet n" with no "of N" (#132), drawn by and date, checked or approved by, and the current revision. The keywords of `Project(...)` state the data other than the titles, the numbers of the sheets and the revision (#73, #234). The revision waits on `ferrule issue` (#59). The reviewer would put the company name, address and logo in a user-level file outside the public repo. Moving them waits on a ruling (§12).
 
 The package is built in this order. After step 5 a user has a package to build a panel from.
 
@@ -1213,8 +1220,9 @@ The package is built in this order. After step 5 a user has a package to build a
    - the panel's full-load amps (§7 totals them only per supply);
    - the panel's SCCR, which no section designs yet;
    - a maker and a description for each part, which the BOM is to read from the part's class (#203);
-   - conductor colours (§6) and gauge (§7);
-   - the title-block keywords of `Project` (#73).
+   - conductor colours (§6) and gauge (§7).
+
+   The title-block keywords of `Project` are built (#73, #234), and the title band of each page prints them.
 
    The BOM and the four lists are built, as CSV files that `ferrule build` writes (§10). Each reads the built project, and none reads a drawing's geometry. The wire list also reads which page carries each wire. The terminal, field connection and I/O lists and the BOM sort their rows by tag with `name_order`, so their order does not depend on the order of the drawing file. A wire's end is a device pin such as `LS1:2`, a terminal such as `TB4:1`, a bare strip or bank such as `TB4` or `TB2:P`, a core such as `CBL3:BN`, or the name of a rail or supply such as `24vdc`.
    - **The wire list**, `tumbler.wires.csv`: Wire, From, To, Sheet, Source. Sheet is the page that prints the wire's number, where the wire runs into its pin. A wire from a rail thus names the page of its pin, and not the first page, where the rail starts. A wire whose number no page prints names the page that carries it and holds the most of its ends as pins. A wire that only a `.pin()` asks for names the page that carries it, or else the page whose figure draws its end with a stub, such as the 0 V terminal of a PLC. Colour and gauge wait on §6 and §7.
@@ -1705,7 +1713,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Text with no room of its own | Warning | The placement of a page finds a text that stands on another text or on a line, and the page has no room to move it, such as the names of two pins of an upright thermocouple one line gap apart (#189). The page still draws. The finding points at the row that holds the place, and `ferrule check` and `ferrule build` print it. The code is `page-crowded` |
 | Shield not grounded | Warning | A shielded cable with no `shield=` end, or grounded at both ends |
 | Wrong `shield=` | Error | `shield="MAIN"` or anything else that is not a Location, or a Location at neither end of the cable. A port end is at its device's Location. The cable then has no shield end. The code is `cable-shield` |
-| Stated text that is not text | Error | `Sheet(5)`, `leads={"1": 5}`, `comment(5)`, or a device or `Cable` description that is not a string. The field then holds None, and a comment describes no row. A wire number that is neither text nor a whole number, such as `C1(2.5)`, is left out, and a call with nothing else writes no wire number. The code is `text-value` |
+| Stated text that is not text | Error | `Sheet(5)`, `leads={"1": 5}`, `comment(5)`, a title-block keyword such as `Project("Line 3", job=1042)`, or a device or `Cable` description that is not a string. The field then holds None, and a comment describes no row. A wire number that is neither text nor a whole number, such as `C1(2.5)`, is left out, and a call with nothing else writes no wire number. The code is `text-value` |
 | Name that is not text | Error | `Location(5)`, `Project(5)`, a device, strip or cable tag, or a `leads=` key that is not a string. The build goes on with a stand-in in angle brackets, such as `<5>`. A rail with a wrong name gets one too (`rail-name`). A `leads=` key that is not text names no pin, and its colour is left out. The code is `text-value` |
 | A declaration outside a Location block | Error | `LS9 = LimitSwitch("LS9")` or `Strip("TB3", [...])` at the top of the file, where nothing says where it is mounted. The code is `outside-location`. The build leaves the device or strip out, with every statement that names it |
 | A `wire` outside a `power` | Error | `with wire(LS1): ...` at the level of the sheet, where nothing says where the circuit starts. The code is `wire-outside-power`. The build leaves the wire and its body out |
@@ -1779,6 +1787,9 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | A name with a colon | Warning | `Rail("R1:A1")`, `PWS1.pos("R2:A1")`, `ControlRelay("K:1")`, `Strip("TB:1")` or `Cable("CBL:1", ...)`. The wire list and the pages print a pin as tag:pin, so the name reads like a pin. A pin name in a type, such as `Load("A:1", ...)`, and the marking of a terminal or a core, such as `Terminals(["A:1"])` or `cores=["A:1"]`, get the warning too. The lock and the wire list print them as R1:A:1, TB:A:1 and CBL1:A:1. The lock reads R1:A:1 as the pin 1 of R1:A. So the lock holds no number and no chain for a pin whose name has a colon, and the number of its point can change from one build to the next. A key that you write on such a pin is `lock-stale`. The warning points at the class body, the strip or the cable that declares the name, once for each declaration. A pin that `define()` makes has its warning at each device's declaration. The build keeps the name. The code is `name-colon` (§4, #208) |
 | Circuit on the earth rail | Error | `with power(PE): load(R1)`, or `R1.pin(Return, PE)`: only earth and shield pins land on the earth rail. Its code is `earth-rail-circuit` |
 | Project declared twice, or an unknown numbering | Error | A second `Project(...)`, or `numbering="by-colour"`: the hint lists the formats |
+| Title band too full | Warning | A text of the title band is wider than its cell, such as a sheet's title that the title-block cells of `Project(..., customer="...")` leave no room for, or a long project name. A project that states no title-block data can get it too. The page still draws. The warning points at the page's sheet and names the captions of the cells. The code is `title-crowded` (#234) |
+| No style preset | Info | No ferrule.toml, and no pyproject.toml with `[tool.ferrule]`, at or above the drawing file names a preset, so the pages draw in `us`. The hint says what to write. The code is `style-default` (§10, #173, #234) |
+| A style preset that ferrule can't use | Error or warning | `style = "ansi"` is the error `style-unknown`, and the hint lists the presets. A key other than `style` is the warning `config-key`. A file that is not TOML is the error `config-unreadable`. The pages draw in `us` after either error (§10, #234) |
 | Linked pins on different points | Error | RS4N-DE commons 13–16 jumpered with 16 on 24 VDC and 13–15 on 24 VAC |
 | Pin put on two points | Error | `PLC1.pin("V1", DC_0V)` when a row already lands 24 VDC on V1, `C1.pin("2T1", B)` when `with wire(C1) as (A, B, C)` names 2T1's point A, or two `.pin()`s that put one pin on different points: the pin goes on neither, and one finding shows both `.pin()`s. `R1.pin(Return, N2)` when R1's row is in `power(P, ret=N1)`: the pin stays on N2, and one finding shows the `.pin()` and the `ret=` |
 | Return pin under two `ret=` points | Error | `with power(P, ret=N1): load(R1)` and `with power(P, ret=N2): load(R1)`: R1:A2 goes on neither point, and one finding shows both rows. A `ret=` that names another point than a Source pin that the device ties to the Return pin is the same error. The code is `ret-two-points` |
@@ -1865,7 +1876,28 @@ ferrule build tumbler.py            # build, add numbers and terminals to ferrul
 ferrule build tumbler.py --nicknames tumbler.nicknames.csv   # also name each I/O point
 ```
 
-Both commands record the file and run the whole build. The build reads only the recorded project, the lock and the nickname file that `--nicknames` names. Both then draw every page of the package and print the findings of the pages, such as a row too long for its page. They draw in the `us` preset, because a project cannot name its preset yet (#173). Neither command writes a page. Each command prints the findings in one of three forms. The form changes only what is printed. The exit code stays the same.
+Both commands record the file and run the whole build. The build reads only the recorded project, the lock and the nickname file that `--nicknames` names. Both then draw every page of the package and print the findings of the pages, such as a row too long for its page. Neither command writes a page.
+
+They draw in the style preset that the project names (#173, #234):
+
+```toml
+# ferrule.toml, beside the drawing file
+style = "iec"
+
+# or in pyproject.toml
+[tool.ferrule]
+style = "iec"
+```
+
+The commands look in the drawing file's folder, then in each folder above it, and take the nearest folder that has a ferrule.toml, or a pyproject.toml with a `[tool.ferrule]` table. In one folder, ferrule.toml comes first. The search stops at the first folder that holds `.git` or `.hg`, after it looks there. Without one, it stops at the home folder. So a file above the project's repository is never read. With no preset, they draw in `us`, and the info `style-default` says so and says what to write. `style` is the only key. Each mistake in the file is a finding:
+
+- `style-unknown`, an error: `style` names no preset, such as `style = "ansi"`. The hint lists the presets, and the pages draw in `us`.
+- `config-key`, a warning: a key other than `style`. The commands skip the key. A `[tool.ferrule]` header in ferrule.toml gets this warning too, and its hint says to write `style` at the top of the file, without the header.
+- `config-unreadable`, an error: the file is not valid TOML, ferrule can't read it, or `tool.ferrule` is not a table. The pages draw in `us`.
+
+`ferrule init` is to ask a few questions, preview each style in the terminal and write the preset (#173). It is not built, because its questions and its preview are not decided.
+
+Each command prints the findings in one of three forms. The form changes only what is printed. The exit code stays the same.
 
 - **Diagnostic**, the default. Each finding prints as §9 shows, with a blank line after it. A count such as `0 errors, 0 warnings, 1 info.` follows. The count always lists errors and warnings, and lists infos when there are some.
 - **`--concise`.** Each finding prints on one line as `file:line:col: level[code]: message`, for CI logs and grep. The message is the problem line if the finding has one, and otherwise the label of its first frame. The count follows.
@@ -1944,7 +1976,6 @@ The wire-number format is not in the lock. It comes from the drawing file's `Pro
 - The language, questions for Sam:
   - How does a row pick a selector's contact by its label (#170)?
   - A row that names no strip or cable is a direct wire. Does a wire that leaves the panel that way need anything more?
-- Is the warning of #172 for each extra page still wanted? A block that breaks between rows already gets `block-split-between-rows`, which names the line to split at (#195). A block that breaks at its boundaries gets no warning, and #195 says that #172's warning is still not built.
 - Terminal strips (#87). These are not settled:
   - how `Project` writes the "never cut a bar" setting and the stocked bar sizes;
   - how a catalog entry writes its jumpers and levels;

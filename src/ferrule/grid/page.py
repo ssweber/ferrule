@@ -58,7 +58,8 @@ each earth `.pin()` of a device whose symbols have no earth pin, and a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `border-*` warning for each
 setting of `Style.border` that leaves a reader unable to follow a
-reference (decisions #180), and the error
+reference (decisions #180), a `title-crowded` warning for each page whose
+title band has a text wider than its cell (decisions #234), and the error
 `pages-not-settled` when the cuts of the sheets do not settle. The pages
 still draw.
 """
@@ -72,7 +73,7 @@ from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
-from ferrule.frame import Frame, border
+from ferrule.frame import Frame, border, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
@@ -188,6 +189,7 @@ def package(built: BuiltProject, style: Style = STYLE, upright: bool = False) ->
     findings += _earths(built, list(grids.values()), style)
     findings += _principles(built, style)
     findings += _borders(built, style)
+    findings += _titles(built, pages, style)
     if not settled:
         # The last pass still changed these pages.
         named = [label for pages in more.values() for label in pages]
@@ -216,7 +218,14 @@ def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
     grid = page.placed.grid
     frame = Frame(style)
     edge = border(
-        built.project, grid.title, grid.label, page.continued, page.lines, frame.span, style
+        built.project,
+        grid.title,
+        grid.label,
+        page.continued,
+        page.lines,
+        frame.span,
+        style,
+        built.title_block,
     )
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items
@@ -537,6 +546,43 @@ def _principles(built: BuiltProject, style: Style) -> list[Finding]:
         )
         for each in principles.broken(style)
     ]
+
+
+def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[Finding]:
+    """Return a `title-crowded` warning for each page whose title band has a text wider than its cell.
+
+    The warning names the captions of those cells and points at the
+    page's sheet. The page still draws, and the text runs over the line
+    at the end of its cell.
+    """
+    sheets = {sheet.number: sheet for sheet in built.sheets}
+    found: list[Finding] = []
+    for page in pages:
+        cells = title_cells(
+            built.project,
+            page.placed.grid.title,
+            page.label,
+            page.continued,
+            built.title_block,
+            style,
+        )
+        if not (over := title_overflow(cells, style)):
+            continue
+        sheet = sheets[page.number]
+        names = ", ".join(cell.caption for cell in over)
+        found.append(
+            finding(
+                "title-crowded",
+                Where(sheet.file, sheet.line),
+                problem=f"on page {page.label}, the title band has no room for the text of {names}",
+                hint=(
+                    "shorten the sheet's title, the project's name, or a title-block text of"
+                    " `Project(...)`. The page draws either way"
+                ),
+                level="warning",
+            )
+        )
+    return found
 
 
 def _borders(built: BuiltProject, style: Style) -> list[Finding]:

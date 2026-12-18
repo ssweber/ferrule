@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.findings import (
@@ -39,6 +39,27 @@ Numbering = Literal["sequential", "sheet-line"]
 Side = Literal["north", "south", "east", "west"]
 """A face of a device that is drawn as a block, as its figure shows it."""
 NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
+
+
+@dataclass(frozen=True)
+class TitleBlock:
+    """The title-block data that `Project(...)` states (decisions #73, #234).
+
+    Each field holds the text as the drawing file writes it, or None when
+    the file does not state it. Empty text is stated, and the title band
+    prints its cell with nothing in it.
+    """
+
+    customer: str | None = None
+    job: str | None = None
+    drawing: str | None = None
+    drawn_by: str | None = None
+    date: str | None = None
+    checked_by: str | None = None
+
+    def stated(self) -> dict[str, str]:
+        """Return the text of each stated field, by the name of its keyword, in the order of the fields."""
+        return {f.name: text for f in fields(self) if (text := getattr(self, f.name)) is not None}
 
 
 def py_name(tag: str) -> str:
@@ -735,6 +756,7 @@ class RecordedProject:
     `name` and `numbering` come from the drawing file's `Project(...)`
     declaration. Without one, `name` is the file's stem and `numbering` is
     `"sequential"`. `declared_at` is the line of that declaration, or None.
+    `title_block` holds the title-block data that the declaration states.
     `findings` lists the mistakes found while recording. `covered` lists the
     pins, as (device, pin name), of a part that a row named in a way that a
     finding reports, so the build does not report them as unconnected too.
@@ -755,6 +777,7 @@ class RecordedProject:
         self.file = file
         self.numbering: Numbering = "sequential"
         self.declared_at: Where | None = None
+        self.title_block = TitleBlock()
         self.locations: list[Location] = []
         self.rails: list[Rail] = []
         self.devices: list[DeviceRec] = []

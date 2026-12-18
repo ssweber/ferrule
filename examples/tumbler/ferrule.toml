@@ -1,0 +1,2 @@
+# The style preset that ferrule check and ferrule build draw the pages in (decisions #173).
+style = "us"
