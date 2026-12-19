@@ -22,7 +22,7 @@ unset_env = ["UV_PROJECT_ENVIRONMENT"]       # dropped from every bounded run an
 # Bash commands that get a hard timeout and a named process group: they are rewritten to
 # `run.py --timeout N --name <agent>@<worktree> -- bash -c '...'` (N from a leading
 # `timeout N`, else default_timeout).
-bash_wrap = ['\bpytest\b', '\bmake\b']
+bash_wrap = ['\bpytest\b', '\bmake\b', '\buv\s+run\b[^;&|]*\bpython', '\b(?:ba)?sh\s+(?:-\S+\s+)*\S+\.sh\b']
 # PowerShell commands that are refused with the fix (run them through run.py, or in Bash).
 powershell_refuse = ['\bpytest\b']
 default_timeout = 600

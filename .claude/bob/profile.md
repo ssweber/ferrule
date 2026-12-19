@@ -85,6 +85,12 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 - Run up to about 3 builders in parallel. `targeted_slots = 3` bounds the test runs that all
   agents start at once. Each run is capped at 8 GB.
+- A run of `tests/` ends any of its processes that uses more than 2 GB, and names the test
+  (`PYTEST_MEMORY_CAP_MB`, in `tests/conftest.py`).
+- Run every script that builds drawings through `R --timeout N`, also a script that a shell script
+  starts. On 2026-12-19 a builder's script ran six processes with no bound on wide sheets. They
+  used about 24 GB, and Windows ran out of memory. The hook wraps `uv run python` and
+  `bash <file>.sh`, but it can't see every way to start a script.
 - Read a command's exit code directly. Never read it through a pipe without `pipefail`.
 - Do not put multi-line content inline in a shell command. Write a file with Write, then run
   it.
