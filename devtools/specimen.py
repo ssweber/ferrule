@@ -188,7 +188,9 @@ def _cell(
     anchors: list[Any] = []
     a = 1.5
     named = any(_name(s) == "pin" and s.pin is not None for s in slots)
-    # A slot of a stack stands under one line of each slot above it.
+    # A slot of a stack stands under one line of each slot above it. A box prints "port" in
+    # place of "tag", and the specimen shows the tag.
+    slots = [slot for slot in slots if _name(slot) != "port"]
     one: dict[Any, int] = {_name(slot): 1 for slot in slots}
     for slot in slots:
         y = placed.baseline(slot, one, style) if hasattr(placed, "baseline") else slot.y

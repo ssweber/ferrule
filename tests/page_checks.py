@@ -32,12 +32,15 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `pitch_faults()` reports free pins that stand closer together than their
   texts allow or further apart than they need, and a cable with more than
   one pitch on its pages (decisions #237).
+- `weight_faults()` reports a connected line that changes its pen along the
+  way (decisions #242).
 """
 
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -54,7 +57,7 @@ from ferrule.grid.place import wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId, TerminalId
-from ferrule.scene import Box, Line, Polyline
+from ferrule.scene import Arc, Box, Group, Item, Line, Polyline, Shape, Text, inked
 from ferrule.style import STYLE, Style
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -713,7 +716,106 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *core_faults(built, pages),
         *tag_faults(built, pages),
         *pitch_faults(built, pages),
+        *weight_faults(built, pages, style),
     ]
+
+
+def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return each place where a connected line changes its pen, as a sentence (decisions #242).
+
+    Sam: "we never make step changes on Connected lines." Two things must
+    hold on each page. Every solid line that ends on another solid line
+    has the width of that line. And the ink of each symbol at each of its
+    pins has the width of a wire. So a wire keeps its pen through a
+    terminal, a chevron, a capsule and a slash, and into a symbol. The stub
+    of a spare core ends at a pin of its capsule, so it has that width too.
+
+    The check leaves out a dashed line, which is a mechanical link or a
+    shield, and the lines of the border. But no line of a wire, a point or
+    a terminal may be dashed, and neither may a stub or a jumper of a
+    figure, because those lines carry a connection.
+    """
+    out: list[str] = []
+    wire = style.pens.line.width
+    for page in pages.pages:
+        items = draw(built, page, style).items
+        out += [
+            f"page {page.label}: a connected line draws dashed, in the role {shape.role}"
+            for shape in _strokes(_connected(items))
+            if not _width(shape, style)
+        ]
+        drawn = [s for s in _strokes(items) if _width(s, style)]
+        # Only two lines of different widths can break the rule, and few lines differ from a wire.
+        fine = [s for s in drawn if _width(s, style) != wire]
+        full = [s for s in drawn if _width(s, style) == wire]
+        for some, others in ((fine, drawn), (full, fine)):
+            for shape in some:
+                for x, y in _tips(shape):
+                    for other in others:
+                        if _width(other, style) != _width(shape, style) and inked([other], x, y):
+                            out.append(
+                                f"page {page.label}: a {shape.role} line meets a {other.role}"
+                                f" line of another width at ({x:.1f}, {y:.1f})"
+                            )
+        for glyph, sym in zip(page.placed.grid.glyphs, page.placed.glyphs, strict=True):
+            leads = [stub.lead for stub in (sym.earth, sym.ret) if stub is not None]
+            for pin in sym.pins:
+                for shape in (*sym.shapes, *leads):
+                    if isinstance(shape, Text) or not inked([shape], pin.x, pin.y):
+                        continue
+                    if _width(shape, style) != wire:
+                        out.append(
+                            f"page {page.label}: {glyph.text} draws its pin {pin.name} of line"
+                            f" {pin.line} in the role {shape.role}, off the pen of a wire"
+                        )
+    return out
+
+
+CONNECTED = frozenset({"wire", "point", "terminal", "pin", "jumper"})
+"""The class of each group of a page whose lines all carry a connection. The last two are on a figure."""
+
+
+def _connected(items: Iterable[Item]) -> Iterator[Group]:
+    """Yield each outermost group of *items* whose lines all carry a connection (`CONNECTED`)."""
+    for item in items:
+        if isinstance(item, Group):
+            if CONNECTED.isdisjoint(item.classes):
+                yield from _connected(item.items)
+            else:
+                yield item
+
+
+def _strokes(items: Iterable[Item]) -> Iterator[Shape]:
+    """Yield each line and outline of *items*, without those of the border."""
+    for item in items:
+        if isinstance(item, Group):
+            if "border" not in item.classes:
+                yield from _strokes(item.items)
+        elif not isinstance(item, Text):
+            yield item
+
+
+def _width(shape: Shape, style: Style) -> float:
+    """Return the width of the pen of *shape*, or 0 for a dashed one."""
+    assert not isinstance(shape, Text)
+    pen = style.pens[shape.role]
+    return 0.0 if pen.dash is not None else pen.width
+
+
+def _tips(shape: Shape) -> tuple[tuple[float, float], ...]:
+    """Return the two ends of a line or an arc, or nothing for a closed shape."""
+    match shape:
+        case Line():
+            return (shape.x1, shape.y1), (shape.x2, shape.y2)
+        case Polyline():
+            return shape.points[0], shape.points[-1]
+        case Arc():
+            turns = (math.radians(shape.start), math.radians(shape.end))
+            return tuple(
+                (shape.cx + shape.r * math.cos(a), shape.cy + shape.r * math.sin(a)) for a in turns
+            )
+        case _:
+            return ()
 
 
 @dataclass(frozen=True)

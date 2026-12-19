@@ -39,7 +39,7 @@ from ferrule.style import Style
 PinName = Literal["in", "out", "earth", "return", "spare"]
 StubName = Literal["earth", "return"]
 """A stub that a sheet can draw from a symbol, by the name of its pin. It leaves the symbol across the lines."""
-SlotName = Literal["tag", "description", "refs", "pin", "strip", "screw", "rail"]
+SlotName = Literal["tag", "port", "cable", "description", "refs", "pin", "strip", "screw", "rail"]
 Names = Literal["outside", "inside", "marking", "cable"]
 """Where a symbol prints the names of its pins.
 
@@ -54,6 +54,8 @@ Names = Literal["outside", "inside", "marking", "cable"]
 
 FONTS: dict[SlotName, Font] = {
     "tag": "tag",
+    "port": "port",
+    "cable": "cable",
     "description": "description",
     "refs": "xref",
     "pin": "pin",
@@ -99,10 +101,12 @@ class Pin:
 class Slot:
     """A place for one text of a part, with the baseline of its first line at y.
 
-    `name` says which text goes there. "tag" is the part's tag,
-    "description" the device's description, "refs" the lines of
-    cross-references, and "pin" the name of a pin. On a "pin" slot, `pin`
-    and `line` name the pin, such as "in" of line 0. A box also has a "pin"
+    `name` says which text goes there. "tag" is the part's tag, and
+    "cable" is the tag of a cable. "port" is the tag and a pin as one
+    text, such as "PLC1:X1". A box prints it in place of the tag when its
+    line has one pin name. "description" is the device's description,
+    "refs" the lines of cross-references, and "pin" the name of a pin. On
+    a "pin" slot, `pin` and `line` name the pin, such as "in" of line 0. A box also has a "pin"
     slot in the middle of each line, with `pin` None, for a line whose two
     pins have one name. A terminal has "strip" and "screw" for the name of
     its strip and of its screw. "rail" is the name of a return, at the end

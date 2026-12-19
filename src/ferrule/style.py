@@ -11,16 +11,20 @@ and weight. A writer reads the sizes from here.
 
 A `Look` holds the relations that the eight principles of docs/symbols.md
 state: the line gap in grid units, the pen as a share of it, and three text
-sizes. `looked()` returns a style whose pens, text sizes and symbol sizes
-are worked out from a look (decisions #184). Both presets of `PRESETS` have
-the look, and `STYLE`, the style of a project that names no preset, is the
-`us` preset. A `Style()` built from the defaults of its fields has no look.
+sizes. `LEVELS` is the one table that says how heavy each kind of line and
+text is (decisions #242). `looked()` returns a style whose pens, text sizes
+and symbol sizes are worked out from a look (decisions #184). Both presets
+of `PRESETS` have the look, and `STYLE`, the style of a project that names no
+preset, is the `us` preset. A `Style()` built from the defaults of its fields
+has no look.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
+from types import MappingProxyType
 from typing import Literal
 
 from ferrule.scene import Font, Stroke
@@ -57,6 +61,7 @@ class Pens:
 
     line: Pen = Pen(0.8)
     symbol: Pen = Pen(0.8)
+    detail: Pen = Pen(0.5)
     link: Pen = Pen(0.5, 2.5)
     outline: Pen = Pen(1.2)
     grid: Pen = Pen(0.5)
@@ -74,6 +79,8 @@ class Types:
     """The type of each text role. `style.types["tag"]` returns the type of role "tag"."""
 
     tag: Type = Type(8.5, bold=True)
+    port: Type = Type(8.5)
+    cable: Type = Type(6.5)
     description: Type = Type(6.5)
     pin: Type = Type(5)
     number: Type = Type(6.5)
@@ -399,6 +406,10 @@ class Look:
     line_gap: int = 3
     # Principle 3: the pen is the line gap over this number.
     strokes: int = 30
+    # Principle 4: the pen of a mark around or across a line, and of the outer frame, as shares
+    # of the wire's pen. `LEVELS` says which lines take each.
+    fine: float = 2 / 3
+    frame: float = 3 / 2
     # Principle 5: an open round mark (a post, a terminal), in pens across.
     open_mark: float = 5
     # Principle 5: a filled round mark (a dot where lines join, a junction), in pens across.
@@ -412,6 +423,75 @@ class Look:
     join: Join = "miter"
     wire_cap: Cap = "square"
 
+
+Weight = Literal["wire", "fine", "frame"]
+"""How heavy a line is: the wire's pen, or `Look.fine` or `Look.frame` of it."""
+
+Size = Literal["small", "middle", "large", "title"]
+"""How big a text is: one of the three sizes of `Look.texts`, or `Look.title`."""
+
+
+@dataclass(frozen=True)
+class LineLevel:
+    """The weight of a kind of line, and whether it is dashed. A dash is half a module long."""
+
+    weight: Weight
+    dashed: bool = False
+
+
+@dataclass(frozen=True)
+class TextLevel:
+    """The size of a kind of text, and whether it is bold."""
+
+    size: Size
+    bold: bool = False
+
+
+@dataclass(frozen=True)
+class Levels:
+    """How heavy each kind of line and text draws. `ferrule.scene` says what each role is."""
+
+    lines: Mapping[Stroke, LineLevel]
+    texts: Mapping[Font, TextLevel]
+
+
+LEVELS = Levels(
+    lines=MappingProxyType(
+        {
+            # A wire runs through a terminal and into a symbol, so the two share one weight.
+            # Sam: "we never make step changes on Connected lines" (decisions #242).
+            "line": LineLevel("wire"),
+            "symbol": LineLevel("wire"),
+            "detail": LineLevel("fine"),
+            "link": LineLevel("fine", dashed=True),
+            "outline": LineLevel("frame"),
+            "grid": LineLevel("fine"),
+        }
+    ),
+    texts=MappingProxyType(
+        {
+            "tag": TextLevel("large", bold=True),
+            "port": TextLevel("large"),
+            "cable": TextLevel("middle"),
+            "description": TextLevel("middle"),
+            "pin": TextLevel("small"),
+            "number": TextLevel("middle"),
+            "rail": TextLevel("middle"),
+            "mark": TextLevel("large"),
+            "note": TextLevel("middle"),
+            "zone": TextLevel("small"),
+            "title": TextLevel("title", bold=True),
+            "caption": TextLevel("small"),
+            "xref": TextLevel("middle"),
+        }
+    ),
+)
+"""How heavy each kind of line and text draws in a style with a look (decisions #242).
+
+To change the look of one kind, change its row. To change every fine line,
+change `Look.fine`, and to change a text size, change `Look.texts`. The
+placement measures each text in the size and the weight that its row gives.
+"""
 
 Measure = Literal["M", "U", "P", "O", "F"]
 """A measure of `LOOK_SIZES`.
@@ -746,12 +826,9 @@ def pen(look: Look) -> float:
 def looked(style: Style, look: Look = Look()) -> Style:
     """Return *style* with *look*, and with every pen, text size and symbol size worked out from it.
 
-    Every wire, every line of a symbol and the dot take one pen. The dashed
-    link and the thin lines of the border take two thirds of a pen, and the
-    outer frame a pen and a half. The texts take the three sizes of
-    `Look.texts`: a pin name, a zone and a caption the smallest, a tag and
-    a mark the largest, and every other text the middle one. No text on the drawing is bold. The gaps between
-    a text and what it labels are shares of the smallest size. A size of a
+    `LEVELS` says which pen each kind of line takes, and which size each
+    kind of text takes and whether it is bold. The gaps between a text and
+    what it labels are shares of the smallest size of `Look.texts`. A size of a
     symbol is its count in `LOOK_SIZES`. The grid unit, the pole pitch and
     every other gap of `Pitch` stay as *style* has them.
     """
@@ -767,29 +844,25 @@ def looked(style: Style, look: Look = Look()) -> Style:
     p = pen(look) * unit
     m = module(look) * unit
     small, middle, large = look.texts
+    weights: dict[Weight, float] = {"wire": p, "fine": look.fine * p, "frame": look.frame * p}
+    sizes: dict[Size, float] = {
+        "small": small,
+        "middle": middle,
+        "large": large,
+        "title": look.title,
+    }
     return replace(
         style,
         look=look,
         symbols=replace(style.symbols, **counts),
         pens=Pens(
-            line=Pen(p),
-            symbol=Pen(p),
-            link=Pen(2 / 3 * p, m / 2),
-            outline=Pen(3 / 2 * p),
-            grid=Pen(2 / 3 * p),
+            **{
+                role: Pen(weights[line.weight], m / 2 if line.dashed else None)
+                for role, line in LEVELS.lines.items()
+            }
         ),
         types=Types(
-            tag=Type(large),
-            description=Type(middle),
-            pin=Type(small),
-            number=Type(middle),
-            rail=Type(middle),
-            mark=Type(large),
-            note=Type(middle),
-            zone=Type(small),
-            title=Type(look.title, bold=True),
-            caption=Type(small),
-            xref=Type(middle),
+            **{role: Type(sizes[text.size], text.bold) for role, text in LEVELS.texts.items()}
         ),
         dot=look.filled_mark / 2 * p,
         hop=m / 2,

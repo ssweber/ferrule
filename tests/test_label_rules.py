@@ -20,7 +20,8 @@ from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stu
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
 from ferrule.labels import LABELS, STACK, name_slots
 from ferrule.scene import Box, Line, Rect, Side, Text
-from ferrule.style import STYLE, Style, Texts
+from ferrule.style import STYLE, Style, Texts, Type
+from ferrule.symbols import Symbol
 
 FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 SETTINGS = pytest.mark.parametrize("side", ["left", "right"])
@@ -243,6 +244,31 @@ def test_the_stack_stands_left_of_an_upright_symbol(side: str) -> None:
         assert (slot.anchor, slot.x) == ("end", -6 - STYLE.label_gap)
         # The pin names stand between the stack and the symbol only when they stand on the left.
         assert slot.clear == ("pin" if side == "left" else None)
+
+
+@FLOWS
+@pytest.mark.parametrize("size", [6, 10])
+def test_a_box_prints_its_tag_and_a_pin_where_its_tag_goes_at_its_own_size(
+    flow: Flow, size: float
+) -> None:
+    style = replace(STYLE, types=replace(STYLE.types, port=Type(size)))
+    found = by_name(slots(flow, "inside", style))
+    tag, port = found["tag"], found["port"]
+    assert (port.x, port.anchor, port.grow) == (tag.x, tag.anchor, tag.grow)
+    if flow == LEVEL:
+        # The two stand on one baseline over the box.
+        assert port.y == tag.y
+    else:
+        # The tops of the two are level with the top of the box.
+        assert port.y - size == tag.y - style.types.tag.size
+    # The references stand under the text that the box prints.
+    sym = Symbol((), Box(0, 0, 1, 1), 1, (), slots(flow, "inside", style), names="inside")
+    refs = found["refs"]
+    under = [sym.baseline(refs, {name: 1}, style) - refs.y for name in ("tag", "port")]
+    sizes = [style.types.tag.size, size]
+    assert under == pytest.approx(
+        [0, 0] if flow == LEVEL else [each + style.text_gap for each in sizes]
+    )
 
 
 @pytest.mark.parametrize("side", list(WAY))

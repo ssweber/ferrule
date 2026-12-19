@@ -437,6 +437,16 @@ def dashed(shape: Shape, sym: Symbol) -> bool:
     return upright or (sym.names == "cable" and isinstance(shape, Arc))
 
 
+def marks_a_cable(shape: Shape, name: str) -> bool:
+    """Say whether *shape* is a solid capsule of a cable or the slash of a core (decisions #242).
+
+    A core itself is a level line, and it keeps the stroke of a symbol.
+    """
+    if name not in ("core", "cable", "shielded_cable"):
+        return False
+    return isinstance(shape, Arc) or (isinstance(shape, Line) and shape.y1 != shape.y2)
+
+
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
@@ -448,6 +458,8 @@ def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
             assert shape.role == "mark", shape
         elif shape.role == "link":
             assert dashed(shape, sym), shape
+        elif shape.role == "detail":
+            assert marks_a_cable(shape, name), shape
         else:
             assert shape.role == "symbol", shape
 
@@ -520,7 +532,7 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     size = STYLE.types["description"].size
     assert (refs.x, refs.anchor) == (sym.width / 2, "middle")
     assert refs.y - size > box.y + box.h
-    tags = [s for s in sym.slots if s.name == "tag"]
+    tags = [s for s in sym.slots if s.name in ("tag", "cable")]
     descriptions = [s for s in sym.slots if s.name == "description"]
     if sym.names == "cable":
         # A cable's description stands between its tag and its capsule (decisions #229).
@@ -729,7 +741,7 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
     # A box puts each pin's name inside. It prints no description, so it has no slot for one.
     box = symbols.symbol("plc_input")
-    assert {s.name for s in box.slots} == {"tag", "pin", "refs"}
+    assert {s.name for s in box.slots} == {"tag", "port", "pin", "refs"}
     assert box.names == "inside"
     # A transformer on one line is drawn as a box, but it is not a module.
     transformer = symbols.symbol("transformer")
@@ -796,9 +808,9 @@ def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
 
 REQUIRED: dict[str, set[str]] = {
     "outside": {"tag", "description", "refs", "pin"},
-    "inside": {"tag", "refs", "pin"},
+    "inside": {"tag", "port", "refs", "pin"},
     "marking": {"refs", "strip", "screw"},
-    "cable": {"tag", "description", "refs", "pin"},
+    "cable": {"cable", "description", "refs", "pin"},
 }
 """The slots of a symbol of every set, by where it prints its pins' names, on a level path and on an upright path.
 
@@ -968,16 +980,20 @@ def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
     assert same((b.x, b.y - third), swapped(a.x, a.y - third))
 
 
+STACKED = ("tag", "port", "cable", "description", "refs")
+"""The slots of the stack of an upright symbol, from the top down. A symbol has "tag" or "cable", and a box has "port" too."""
+
+
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
 def test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set), flow=UPRIGHT)
-    stack = {s.name: s for s in sym.slots if s.name in ("tag", "description", "refs")}
+    stack = {s.name: s for s in sym.slots if s.name in STACKED}
     # Each slot of the stack follows the slot above it that the symbol has.
     order = [s.name for s in sym.slots if s.name in stack]
     assert [stack[n].after for n in order] == [None, *order[:-1]]
-    assert order == [n for n in ("tag", "description", "refs") if n in stack]
+    assert order == [n for n in STACKED if n in stack]
     for slot in stack.values():
         # Right-aligned to the line: each text ends left of the ink, and more lines go down.
         assert (slot.anchor, slot.grow) == ("end", "down")
@@ -1046,7 +1062,7 @@ def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
     """
     style = styled(symbol_set, upright_pins=side)
     sym = symbols.symbol(name, lines, nc, style, UPRIGHT, style.texts)
-    stack = [s for s in sym.slots if s.name in ("tag", "description", "refs")]
+    stack = [s for s in sym.slots if s.name in STACKED]
     named = sym.names in ("outside", "cable")
     assert {s.clear for s in sym.slots if s not in stack} == {None}
     assert {s.clear for s in stack} == {"pin" if side == "left" and named else None}
@@ -1178,6 +1194,7 @@ def test_a_symbol_is_drawn_once_for_each_style() -> None:
 
 SAMPLES = {
     "tag": "CR10",
+    "cable": "W10",
     "description": "Door open",
     "refs": "4.12",
     "pin": "13",
@@ -1208,9 +1225,12 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     sym = moved
     slots = sym.slots_for(stub)
     named = any(s.name == "pin" and s.pin is not None for s in slots)
-    one: dict[Any, int] = {s.name: 1 for s in slots}
+    one: dict[Any, int] = {s.name: 1 for s in slots if s.name != "port"}
     found = []
     for slot in slots:
+        if slot.name == "port":
+            # A box prints this text in place of its tag.
+            continue
         if slot.into is not None or (slot.name == "pin" and slot.pin is None and named):
             # The strip of a level terminal prints in its screw. The middle of a line of a
             # box holds a name in place of the names of its two pins.
@@ -1637,6 +1657,8 @@ def test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_l
             assert shape.role == "mark", shape
         elif shape.role == "link":
             assert dashed(shape, sym), shape
+        elif shape.role == "detail":
+            assert marks_a_cable(shape, name), shape
         else:
             assert shape.role == "symbol", shape
 

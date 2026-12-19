@@ -22,8 +22,8 @@ returns a `Drawing`, with its lines running to the right. Then
 run.
 
 A symbol says where its text goes, and the sheet says what the text is. Each
-`Slot` has a name: "tag", "description", "refs", "pin", and on a terminal
-"strip" and "screw". A symbol has a slot for each text that a sheet prints
+`Slot` has a name: "tag", "description", "refs" and "pin", "port" on a box,
+"cable" on a cable, and "strip" and "screw" on a terminal. A symbol has a slot for each text that a sheet prints
 with it, and for no other. So a box has no "description" slot, and a
 terminal has no "tag" and no "pin" slot. `Drawing.names` says which texts a
 symbol has, and they are the same on both pages. The entry of a symbol says
@@ -996,7 +996,7 @@ def _capsule_x(style: Style) -> tuple[float, float, float]:
 def _core_slash(x: float, y: float, k: SymbolSizes) -> Line:
     """Return the slash of a core, with its middle at (x, y)."""
     half, rise = k.core_slash_half, k.core_slash_rise
-    return Line(x - half, y + rise, x + half, y - rise)
+    return Line(x - half, y + rise, x + half, y - rise, "detail")
 
 
 def _core(y: float, w: float, style: Style) -> list[Shape]:
@@ -1007,11 +1007,12 @@ def _core(y: float, w: float, style: Style) -> list[Shape]:
 def _capsule(cx: float, first: float, last: float, dashed: bool, k: SymbolSizes) -> list[Shape]:
     """Return a capsule with its middle at x = *cx*, from `capsule_reach` over *first* to as far under *last*.
 
-    A dashed capsule is a shielded cable. It takes the pen of the dashed
-    link (`Stroke` "link").
+    A dashed capsule is a shielded cable. It draws in the role "link", and a
+    solid one in the role "detail". A core keeps the role of a symbol, because
+    the line of its wire runs through it (decisions #242).
     """
     half = k.capsule_half
-    role: Stroke = "link" if dashed else "symbol"
+    role: Stroke = "link" if dashed else "detail"
     top, bottom = first - k.capsule_reach + half, last + k.capsule_reach - half
     return [
         Line(cx - half, top, cx - half, bottom, role),
