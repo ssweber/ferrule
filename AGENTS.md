@@ -15,7 +15,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.
-- **Compose shallow.** A type composes small primitives and takes no keyword argument for each variant. The depth is 1 or 2 and never over 3. A proposal for a type states its depth and its number of arguments (#251).
+- **Compose shallow.** A type composes small primitives and takes no keyword argument for each variant. The depth is 1 or 2 and never over 3. (#251).
 - **Standards data from sources.** Ampacity, standard sizes and motor FLA are data files entered from current editions, never typed from memory. A part's ratings, such as a PLC's limits, are on its part class, entered from the maker's spec sheet with the page cited.
 
 ## Implementation notes
@@ -54,7 +54,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
 6. **Rendering.** The package in the order of design §5, "Milestone 6 plan": ANSI symbol set, rows and feeders, cross-references, device blocks, title blocks, then the cover, BOM and lists. Compare visually with the PDF.
 7. **Symbol library.** Batch 0 starts with the parts migration. Part classes with their ratings are built (#209, #210). Standard markings, relay + base and sensor shapes come next (design §5, "The order of the work"). Batch 0 also makes a type easy to write: `poles="NO NO NO NC"` and `contacts="NO NC"` in physical order, a side-aux socket, front blocks that stack, one generic aux block, a stable API for a custom symbol, and a page on writing your own type. Then the kinds that the reference drawings use most, from the survey of 16 packages (#194).
-8. **I/O names.** Read the CLICK nickname file, which pyrung reads and writes too, and join it to the I/O list (#211). There is no TagMap export. WireViz YAML and uniwire JSON are dropped for now (#194).
+8. **I/O names.** Read the CLICK nickname file, which pyrung reads and writes too, and join it to the I/O list (#211). There is no TagMap export. More CLICK work is tabled (#258). WireViz YAML and uniwire JSON are dropped for now (#194).
 
 Work in small vertical steps against Tumbler. Each milestone ends with tests that compare derived output to what the PDF shows.
 

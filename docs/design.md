@@ -785,7 +785,7 @@ PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "2
 
 Fourteen primitives, in four groups. A new device type is a combination of them, not new build code.
 
-A type composes small primitives and takes no keyword argument for each variant. A part class derives from a generic type, and the generic type composes the primitives. The depth is 1 or 2 and never over 3. A proposal for a type states its depth and its number of arguments (Sam, 2026-12-16, #251).
+A type composes small primitives and takes no keyword argument for each variant. The depth is 1 or 2 and never over 3 (Sam, 2026-12-16, #251). For example, a part class derives from a generic type, and the generic type composes the primitives.
 
 **Connections**
 
@@ -2105,7 +2105,7 @@ Open faults, and decided work that is not built, are GitHub issues. This section
 - Wires on a screw (#108), questions for Sam:
   - The leads of a sensor, such as BN and BU, count like screws. Should they?
   - Wires that the wire list starts at a supply's name, such as `24vdc`, do not count on the supply's screw. Should they?
-- Separators, end covers and stops are decided and not built. Shop defaults add them, and a drawing writes only the exceptions. A separator stands between groups at different voltages, and between a bus bank and plain feed-through terminals. They are on the parts list and the strip drawing, with no number. Where the defaults live, in `ferrule.toml` or on the part class, is not decided (Sam, 2026-12-18, #253, issue #212).
+- Separators and end covers are decided and not built. The build records only the end stops (#238). Shop defaults add this hardware, and a drawing writes only the exceptions. A separator stands between groups at different voltages, and between a bus bank and plain feed-through terminals. They are on the parts list and the strip drawing, with no number. Where the defaults live, in `ferrule.toml` or on the part class, is not decided (Sam, 2026-12-18, #253, issue #212).
 - Ideas that Sam has not ruled on:
   - Findings drawn on the page as numbered boxes.
   - Mechanical links, such as a gang bar between two switches, drawn as a dashed line.

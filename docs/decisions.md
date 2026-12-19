@@ -72,7 +72,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A device's bare name means the part that its type marks as the default (#70, #81). [dsl]
 - A contact set that no row uses needs nothing written, on a device that has something hooked up. It makes no pin of another part a spare. A device with nothing hooked up is reported, mounted or not. Once one pin of a contact set is wired, its other pins need a connection or a `.spare()`. A coil, a supply pin and a PLC point always need one of the two (#52, #236). [engine]
 - A device type states its own rules (#55, #77). A switching type lists in `moves` which part moves which (#165). [engine]
-- A type is built by composing small primitives: parts, contact blocks and operators. It takes no keyword argument for each variant. A part class derives from a generic type, which composes the primitives. The depth is 1 or 2 and never over 3, and a proposal for a type states its depth and its number of arguments (Sam, #251). [dsl]
+- A type is built by composing small primitives: parts, contact blocks and operators. It takes no keyword argument for each variant. The depth is 1 or 2 and never over 3 (Sam, #251). For example, a part class derives from a generic type, which composes the primitives. [dsl]
 - A current sensor is a `Window` part that you list in the `wire()` header, such as `with wire(CB3("T1"), CT1): load(M1)`. It adds no word. The wire passes through it with one number and lands on no screw, and the window joins nothing. The page draws it as the CT loop. One part serves a current transformer, a ground-fault transformer, a current switch and a Hall-effect sensor (Sam, #252). [dsl]
   - A window that nothing passes through is an unconnected finding. A window that a `ret=` or a jumper passes is an error. Later, the load current is checked against the range of the transformer (#252). [engine]
 - A part you can buy is a subclass of its device type. The class states `part`, `maker` and `catalog`, and the drawing declares that class (#209). [dsl]
@@ -305,7 +305,7 @@ A tag ends the first line of each entry in T1 to T16:
 
 - The earth rail is declared. Earth pins land only on it. Shield pins and supply outputs may land on it too (#74). [engine]
 - A supply output pinned to earth is a bond, not a short (#74). [engine]
-- Ground terminal blocks on one DIN rail share one point, the rail. The build does not bond them to earth. You land a wire on one to bond it (Sam, #253). [engine]
+- Ground terminal blocks on one DIN rail share one point, the rail. The build does not bond them to earth. You land a wire on one to bond it (Sam, #253). Not built (issue #212). [engine]
 - Two sources on one point are an error, with two exceptions: shared DC minus outputs, and the screws of one output that the supply joins inside (#97, #111). [engine]
 - `Rail.supply(...)` is the only way to state a rail's voltage (#119). [dsl]
 - A load with the same supply on every pin is `same-supply` (#98). The loads under one tag on the same points get one finding that names each of them, such as a coil and the diode beside it. The check does not walk from a load through a load in parallel with it (#221). [engine]
@@ -339,7 +339,7 @@ A tag ends the first line of each entry in T1 to T16:
   - A color is the second argument of a part class, `KN_T12(4, "red")`, or `color` beside `part` on the strip. With none written, the block is gray. The color changes the order number in the BOM and nothing in the wiring (Sam, #238).
   - Two banks side by side are two points. A `Comb()` between them, a wire or a jumper joins them (#87, #238).
   - A strip has an end stop at each end, and `stop_after=True` on a group adds one. The build records them, and no output shows them yet (#238). [engine]
-  - Shop defaults add the stops, the end covers and the separators, and a drawing writes only the exceptions (Sam, #253). A separator stands between groups at different voltages, and between a bus bank and plain feed-through terminals. A stop stands at each end. An end cover stands where a family of terminals ends. Where the defaults live, in `ferrule.toml` or on the part class, is not decided. None of this is built (issue #212).
+  - Shop defaults add the stops, the end covers and the separators, and a drawing writes only the exceptions (Sam, #253). A separator stands between groups at different voltages, and between a bus bank and plain feed-through terminals. A stop stands at each end, and an end cover where a family of terminals ends. Sam ruled the separators, and did not object to the other defaults. Where the defaults live, in `ferrule.toml` or on the part class, is not decided. Only the end stops are built (#238, issue #212).
 - A part class of terminals is a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). [dsl]
 
   ```python
@@ -581,7 +581,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - References as `/6.3`, the sheet and the column, on the upright pages of `iec` (#180, #243). [style: border]
 - Contact images, which list every contact that a coil moves. Until then, a spare contact has no line under its coil (#236, #256, issue #208).
 - The function text, the PLC box and the page text of `comment()` (#256, issues #209 and #210).
-- Strip hardware: separators, end covers, stops on the page, stocked bar lengths and the comb at the seam of two bars (#253, issue #212).
+- Strip hardware: ground blocks that share the rail, separators, end covers, stops on the page, stocked bar lengths and the comb at the seam of two bars (#253, issue #212).
 - The looks of a strip, a fuse block and a knife disconnect (#254), and the ANSI pilot light and selector (#255).
 - The `Window` part of a current sensor (#252).
 - The dash-dot box of a run of one location (#257, issue #211).
