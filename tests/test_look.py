@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import fields, replace
 from functools import cache
+from itertools import combinations
 from typing import Any, cast
 
 import page_checks
@@ -32,7 +34,7 @@ from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
-from ferrule.grid.place import overlaps
+from ferrule.grid.place import Placed, overlaps
 from ferrule.scene import Box, Circle, Font, Group, Item, Line, Rect, Scene, Shape, Text
 from ferrule.style import (
     LEVELS,
@@ -140,35 +142,190 @@ ROWS: dict[str, tuple[Font, TextLevel]] = {
 }
 
 
-@cache
-def drawn_with_rows() -> tuple[BuiltProject, ...]:
-    """Return the builds of drawings that print every kind of text between them."""
-    cable = CABLES["two of four cores, and two spares"]
-    return (
-        built("tumbler"),
-        built("pump"),
-        *(ferrule.build(shapes._record(text)) for text in (cable, PLUGS)),
-    )
+# Long texts side by side. The columns, the stacks and the figures have little room to spare, so
+# a part of the layout that measures a text in another size than the page prints shows a fault.
+LONG_TEXTS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Card(Device):
+    drawn_as = "block"
+    part = "CARD-WITH-A-LONG-PART-NUMBER"
+    a = Through("V", "A")
+    b = Through("V", "B")
+    c = Through("W", "C")
+    outs = Group("a", "b", common="V")
+    more = Group("c", common="W")
+
+class Meter(Device):
+    drawn_as = "block"
+    west = "A1 WESTSUPPLY1 WESTSUPPLY2"
+    east = "A2 EASTSUPPLY1 EASTSUPPLY2"
+    power = Load("A1", Return("A2"), default=True)
+    w1, w2 = Pin("WESTSUPPLY1"), Pin("WESTSUPPLY2")
+    e1, e2 = Pin("EASTSUPPLY1"), Pin("EASTSUPPLY2")
+
+P, N = Rail("CONTROLSUPPLY24VDC"), Rail("CONTROLSUPPLY0VDC")
+with Location("Main"):
+    K1 = Card("CONTROLLER101", "Northernmost entrance controller").pin(("V", "W"), P).spare("C")
+    M1 = Meter("M1").pin(("WESTSUPPLY1", "EASTSUPPLY1"), P).pin(("WESTSUPPLY2", "EASTSUPPLY2"), N)
+    LS1 = LimitSwitch("DOORSWITCH101", "Northernmost entrance closed")
+    LS2 = LimitSwitch("DOORSWITCH102", "Southernmost entrance closed")
+    LS3 = LimitSwitch("DOORSWITCH103", "Easternmost entrance closed")
+    LS4 = LimitSwitch("DOORSWITCH104", "Westernmost entrance closed")
+    R1 = ControlRelay("DOORRELAY101", "Northernmost entrances closed").spare("contact")
+    R2 = ControlRelay("DOORRELAY102", "Southernmost entrances closed").spare("contact")
+    R3 = ControlRelay("DOORRELAY103", "Easternmost entrances closed").spare("contact")
+    R4 = ControlRelay("DOORRELAY104", "Westernmost entrances closed").spare("contact")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1("WIRENUMBER101"), LS2("WIRENUMBER102"), LS3("WIRENUMBER103")): load(R1)
+        with wire(LS4) as ENTRANCES: ...
+        with wire(K1.a("WIRENUMBER104")): load(R2)
+        load(M1)
+with Sheet("Two"):
+    with power(P, ret=N):
+        with wire(K1.b("WIRENUMBER105")): load(R3)
+    with power(ENTRANCES, ret=N): load(R4)
+"""
+
+
+# The note under the figure of sheet "Zero" lists a reference to each of seven sheets. The note is
+# the widest part of that figure, so its references need all the room that the figure gives them.
+MANY_REFERENCES = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Card(Device):
+    drawn_as = "block"
+    west = "V A W C1 C2 C3 C4 C5 C6 C7"
+    a = Through("V", "A")
+    c1, c2, c3, c4, c5, c6, c7 = (Through("W", f"C{n}") for n in range(1, 8))
+    more = Group("c1", "c2", "c3", "c4", "c5", "c6", "c7", common="W")
+
+P, N = Rail("P"), Rail("N")
+with Location("Main"):
+    K1 = Card("K1").pin(("V", "W"), P)
+    R = [ControlRelay(f"R{n}").spare("contact") for n in range(8)]
+with Sheet("Zero"):
+    with power(P, ret=N):
+        with wire(K1.a): load(R[0])
+""" + "".join(
+    f"""\
+with Sheet("Sheet {n}"):
+    with power(P, ret=N):
+        with wire(K1.c{n}): load(R[{n}])
+"""
+    for n in range(1, 8)
+)
 
 
 @cache
-def faults(style: Style, flow: Flow) -> tuple[list[list[str]], set[Font]]:
+def drawn_with_rows() -> dict[str, BuiltProject]:
+    """Return the builds of drawings that print every kind of text between them, by name."""
+    texts = {
+        "cable": CABLES["two of four cores, and two spares"],
+        "ziplink": PLUGS,
+        "long texts": LONG_TEXTS,
+        "many references": MANY_REFERENCES,
+    }
+    composed = {name: ferrule.build(shapes._record(text)) for name, text in texts.items()}
+    return {"tumbler": built("tumbler"), "pump": built("pump"), **composed}
+
+
+@cache
+def faults(style: Style, flow: Flow) -> tuple[dict[str, list[str]], set[Font]]:
     """Return the faults of each drawing of `drawn_with_rows()` in *style*, and the role of each text that they print."""
-    found: list[list[str]] = []
+    found: dict[str, list[str]] = {}
     roles: set[Font] = set()
-    for each in drawn_with_rows():
+    for name, each in drawn_with_rows().items():
         drawn = package(each, style, flow)
-        found.append(
-            [
-                *page_checks.package_faults(each, drawn, style),
-                *(f"{o}" for p in drawn.pages for o in overlaps(p.placed) if not o.tight),
-                *(f.problem for f in drawn.findings if f.code == "look-principle"),
-            ]
-        )
+        found[name] = [
+            *page_checks.package_faults(each, drawn, style),
+            *(f.problem for f in drawn.findings if f.code == "look-principle"),
+            *(warned(f.problem) for f in drawn.findings if f.code == "page-crowded"),
+        ]
         for page in drawn.pages:
             items = draw(each, page, style).items
+            found[name] += [*stood_on(page.placed), *close_lines(page.placed, style)]
+            found[name] += figure_texts(items, style)
             roles |= {s.role for _, s in leaves(items) if isinstance(s, Text)}
     return found, roles
+
+
+def warned(problem: str) -> str:
+    """Return the words of the `page-crowded` warning *problem* that name the texts."""
+    return f"page-crowded: {problem.partition(', ')[2].partition(':')[0]}"
+
+
+def stood_on(placed: Placed) -> list[str]:
+    """Return what each text of *placed* stands on, with the places where no room can grow."""
+    return [
+        f'"{o.text.text}" stands on '
+        + (f'"{o.over.text}"' if o.over else "a line" if o.wire else "a symbol")
+        for o in overlaps(placed)
+    ]
+
+
+def close_lines(placed: Placed, style: Style) -> list[str]:
+    """Return each two lines of text of one entry of *placed* that stand closer than a line of text and the text gap."""
+    return [
+        f"{a.text} close to {b.text}"
+        for put in placed.puts
+        for a, b in combinations(put.texts, 2)
+        if a.role == b.role
+        and a.x == b.x
+        and abs(a.y - b.y) < style.types[a.role].size + style.text_gap - 1e-6
+    ]
+
+
+def figure_texts(items: Sequence[Item], style: Style) -> list[str]:
+    """Return each text of a figure in *items* that stands on another, or outside the room of the figure."""
+    found: list[str] = []
+    for item in items:
+        if not isinstance(item, Group):
+            continue
+        if item.classes[0] != "figure":
+            found += figure_texts(item.items, style)
+            continue
+        assert item.box is not None
+        room = item.box
+        texts = [(s.text, fonts.box(s, style)) for _, s in leaves([item]) if isinstance(s, Text)]
+        for text, box in texts:
+            wide = room.x - 1e-6 <= box.x and box.x + box.w <= room.x + room.w + 1e-6
+            high = room.y - 1e-6 <= box.y and box.y + box.h <= room.y + room.h + 1e-6
+            if not (wide and high):
+                found.append(f"{text} outside its figure")
+        for (one, a), (two, b) in combinations(texts, 2):
+            across = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+            down = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+            if across > 1e-6 and down > 1e-6:
+                found.append(f"{one} on {two} in a figure")
+    return found
+
+
+class NoRoom(AssertionError):
+    """The texts that a case of `NO_ROOM` names have no room."""
+
+
+def crowded(count: int, *texts: str) -> dict[str, int]:
+    """Return the two faults, *count* times each, of each of *texts* on a line: the overlap and its warning."""
+    words = [f'"{text}" stands on a line' for text in texts]
+    return dict.fromkeys([*words, *(f"page-crowded: {each}" for each in words)], count)
+
+
+# The changed rows that an upright page has no room for yet, with the faults that each one adds to
+# each drawing, and how many times. Both presets add the same.
+NO_ROOM: dict[tuple[Font, TextLevel], dict[str, dict[str, int]]] = {
+    ("pin", TextLevel("middle")): {"cable": crowded(1, "RD")},
+    ("pin", TextLevel("large")): {
+        "tumbler": crowded(5, "4T2", "6T3"),
+        "pump": crowded(2, "4T2", "6T3"),
+        "cable": crowded(1, "RD"),
+        # The name of a pin beside a return stub touches the name at the end of the stub.
+        "ziplink": {'"3 BU" stands on "N"': 2},
+    },
+}
 
 
 @pytest.mark.parametrize(
@@ -191,14 +348,29 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
 
     The pages draw with the changed row and have no fault that they lack
     without the change. The style still keeps every principle of the look.
+    `NO_ROOM` lists the rows that add a fault, with the exact texts.
+
+    The test fails when the placement measures the room of a text, or the
+    step between two lines of one text, in the size of the unchanged row.
+    It also fails when a figure measures its texts that way, or its
+    references. The iec preset shows the last one, because its references
+    name a zone. It can't show these two faults:
+
+    - A wrong width of a tag. A tag already has the largest size and is
+      bold, so each change makes it narrower and leaves more room.
+    - A wrong step from one text of a symbol to a text of another kind.
+      The gap between the two takes up the difference of one size.
     """
-    if (role, level.size, flow) == ("pin", "large", UPRIGHT):
-        reason = "a return's stub has a fixed length, so a wide pin name over it reaches its name"
-        request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
+    before = PRESETS[name]
+    # The faults of the unchanged table, before the patch.
+    known, _ = faults(before, flow)
+    no_room = NO_ROOM.get((role, level)) if flow == UPRIGHT else None
+    if no_room:
+        reason = "an upright page has no room for a wider name of a pin"
+        request.applymarker(pytest.mark.xfail(strict=True, raises=NoRoom, reason=reason))
     levels = replace(LEVELS, texts={**LEVELS.texts, role: level})
     for each in (style_module, principles):
         monkeypatch.setattr(each, "LEVELS", levels)
-    before = PRESETS[name]
     style = looked(before)
     look = Look()
     size = look.title if level.size == "title" else look.texts[SIZES.index(level.size)]
@@ -206,8 +378,14 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     found, roles = faults(style, flow)
     # No page prints a "note" yet. The drawings print every other kind of text.
     assert roles == set(LEVELS.texts) - {"note"}
-    known, _ = faults(before, flow)
-    assert [sorted(set(new) - set(old)) for new, old in zip(found, known, strict=True)] == [[]] * 4
+    added = {
+        each: dict(new)
+        for each, faults_of in found.items()
+        if (new := Counter(faults_of) - Counter(known[each]))
+    }
+    if no_room and added == no_room:
+        raise NoRoom(added)
+    assert added == {}
 
 
 # ── Principle 1: one module on a ladder ───────────────────────────────
