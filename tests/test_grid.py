@@ -1242,6 +1242,113 @@ def test_the_names_of_a_row_of_three_lines_stand_on_tracks_of_their_own() -> Non
     assert [found.tracks[going.track + i].kind for i in range(3)] == ["row", "line", "line"]
 
 
+@pytest.mark.parametrize("name", sorted(shapes.UNDER_OTHER_ROWS))
+def test_a_row_ends_at_its_name_when_a_line_inside_it_starts_at_the_name(name: str) -> None:
+    built, found = _one(shapes.UNDER_OTHER_ROWS[name])
+    assert check(found, built, ladders(built)[0]) == []
+    ends = {g.text for g in found.glyphs if g.kind == "point" and g.column == found.end}
+    named = {row.group(1) for row in re.finditer(r" as (\w+):", shapes.UNDER_OTHER_ROWS[name])}
+    assert ends == named
+
+
+@pytest.mark.parametrize("name", sorted(shapes.ON_THE_LINE))
+def test_a_block_that_goes_on_from_the_line_of_its_row_prints_no_name(name: str) -> None:
+    built, found = _one(shapes.ON_THE_LINE[name])
+    assert [f for f in built.findings if f.level == "error"] == []
+    assert [g.text for g in found.glyphs if g.kind == "point"] == []
+
+
+@pytest.mark.parametrize("name", sorted(shapes.PAST_A_TERMINAL))
+def test_a_block_whose_wire_starts_before_a_terminal_leaves_the_line_of_the_terminal(
+    name: str,
+) -> None:
+    built, found = _one(shapes.PAST_A_TERMINAL[name])
+    assert [f for f in built.findings if f.level == "error"] == []
+    assert undrawn([found], built, ladders(built)[0]) == []
+
+
+def test_a_name_that_a_header_prints_on_the_line_of_its_row_stands_at_no_end() -> None:
+    _, found = _one(
+        "    with power(P, ret=N1):\n        with wire(LS1) as X:\n"
+        "            load(R1)\n            with wire(Or(And(X, LS2), LS3)):\n"
+        "                load(R2)\n                with power(X): load(R3)\n"
+    )
+    names = [g for g in found.glyphs if g.kind == "point"]
+    # The header prints one, and the line of R3 starts at the other.
+    assert len(names) == 2
+    assert all(g.column < found.end for g in names)
+
+
+def _needless(built: BuiltProject, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Return each ladder sheet of *built* that prints a name or a line for a block in vain.
+
+    It composes the sheet with every block on the line outside it. When that
+    page draws every wire, the composer must give that page.
+    """
+    sheets = ladders(built)
+    usual = [grid(built, sheet) for sheet in sheets]
+    with monkeypatch.context() as patched:
+        patched.setattr(compose._Composer, "_leaves", lambda *_: True)
+        patched.setattr(compose._Composer, "_passed", lambda *_: False)
+        plain = [grid(built, sheet) for sheet in sheets]
+    return [
+        sheet.number
+        for sheet, a, b in zip(sheets, usual, plain, strict=True)
+        if a != b and undrawn([b], built, sheet) == []
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(SHAPES))
+def test_a_block_goes_on_from_the_line_outside_it_where_that_draws_every_wire(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _needless(ferrule.build(shapes._record(SHAPES[name])), monkeypatch) == []
+
+
+# The header names the point of its own source, and that point's wire starts at a terminal. The
+# line from the terminal to the first branch of the `Or` runs through the switch.
+THROUGH_A_PART = {
+    "a switch": (
+        "    with power(P, ret=N1):\n        with wire(TB[1]) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(LS2, Or(X1, X1)): load(R2)\n"
+    ),
+    # The wires of the motor start at the terminals. Their lines run through the second branch
+    # of the `Or` between the two.
+    "a branch of an or": (
+        "    with power(L1, L2, L3):\n        with wire(CB1) as T1: ...\n"
+        "    with power(T1):\n"
+        "        with wire(TB[1, 2, 3]) as T2:\n"
+        "            with wire(Or(T1, T1)):\n"
+        "                with wire(CB2):\n"
+        "                    with power(T2): load(MTR1)\n"
+    ),
+}
+
+
+@pytest.mark.xfail(strict=True, reason="a line from a terminal runs through a part")
+@pytest.mark.parametrize("name", sorted(THROUGH_A_PART))
+def test_a_line_from_a_terminal_runs_through_no_part_of_the_row(name: str) -> None:
+    built, found = _one(THROUGH_A_PART[name])
+    assert check(found, built, ladders(built)[0]) == []
+
+
+def test_a_row_ends_at_no_name_when_the_block_inside_it_goes_on_from_its_line() -> None:
+    _, found = _one(
+        "    with power(P, ret=N1):\n        with wire(LS1) as X1:\n"
+        "            load(R1)\n            with power(X1): load(R2)\n"
+    )
+    assert [g.text for g in found.glyphs if g.kind == "point"] == []
+
+
+def test_a_block_goes_on_from_a_line_that_joined_its_name_in_an_or() -> None:
+    _, found = _one(
+        "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+        "    with power(P, ret=N1):\n        with wire(Or(X1, LS2)):\n"
+        "            load(R2)\n            with power(X1): load(R3)\n"
+    )
+    assert [g for g in found.glyphs if g.kind == "point" and g.across] == []
+
+
 TWO_SHEETS = """\
 from ferrule import *
 from ferrule.hardware.generic import *

@@ -310,6 +310,221 @@ def _drawing(source: str, item: str, position: str, n: int) -> str:
 
 # ── Shapes that reviews found ─────────────────────────────────────────
 
+# A line that starts at the name of a row that it stands in. The rows or the blocks between the
+# two leave the row's line, so the line starts at the name and the row ends at it (#244).
+UNDER_OTHER_ROWS = {
+    "a block from the row's name under another switch": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2):\n"
+        "                load(R1)\n"
+        "                with power(X): load(R2)\n"
+    ),
+    "a block from the row's name under a block from another rail": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            load(R1)\n"
+        "            with power(Q):\n"
+        "                with power(X): load(R2)\n"
+    ),
+    "a block from the row's name under a switch in a block from it": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with power(X):\n"
+        "                with wire(LS2):\n"
+        "                    load(R1)\n"
+        "                    with power(X): load(R2)\n"
+    ),
+    "a block from each of two names under another switch": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2) as Y:\n"
+        "                with wire(LS3):\n"
+        "                    load(R1)\n"
+        "                    with power(Y): load(R2)\n"
+        "                    with power(X): load(R3)\n"
+    ),
+    "a block from a rail, the row's name and a rail under another switch": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2):\n"
+        "                load(R1)\n"
+        "                with power(L1, X, N1): load(MTR1)\n"
+    ),
+    "a block from the row's name of three points under another breaker": (
+        "    with power(L1, L2, L3):\n"
+        "        with wire(CB1) as T3:\n"
+        "            with wire(CB2):\n"
+        "                load(MTR1)\n"
+        "                with power(T3): load(MTR2)\n"
+    ),
+    "the row's name in an or of a row under another switch": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2):\n"
+        "                with wire(Or(LS3, X)): load(R2)\n"
+    ),
+    "the row's name before a part in an or of a row in it": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2, Or(LS3, And(X, LS4))): load(R2)\n"
+    ),
+    # The terminal is on the row's own point. The wire of the block still starts at LS1.
+    "a block from the row's name under a terminal on its point": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(TB[1]):\n"
+        "                load(R1)\n"
+        "                with power(X): load(R2)\n"
+    ),
+    "the row's name in an or after a terminal on its point": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(TB[1], Or(LS3, X)): load(R1)\n"
+    ),
+    "the row's name twice in an or that ends a row with a name": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(TB[1], Or(X, X)) as Y: ...\n"
+        "    with power(Y, ret=N1): load(R1)\n"
+    ),
+    "the row's name beside another name of its point": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS3) as Y: load(R1)\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2, Or(Y, LS4)):\n"
+        "                with wire(Or(X, Y)) as Z: ...\n"
+        "    with power(Z, ret=N1): load(R2)\n"
+    ),
+    # The build rejects the breaker of three poles, so no wire after the `Or` shows the fault.
+    "the row's name in an or before a part that the build rejects": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS3) as X: load(R1)\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as Y:\n"
+        "            with wire(TB[1], Or(And(X, LS4), Y), CB1) as Z: ...\n"
+        "    with power(Z, ret=N1): load(R2)\n"
+    ),
+    "a ret= that names a row with a body": (
+        "    with power(N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2): load(R2)\n"
+        "    with power(P, ret=X): load(R1)\n"
+        "    R2.pin(Return, N1)\n"
+    ),
+}
+
+# A block from the source of the line outside it, after a terminal on the same point. The wire of
+# the block starts before the terminal, so the block goes on from no line (#244).
+PAST_A_TERMINAL = {
+    "a block from the rail after a terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]):\n"
+        "            load(R1)\n"
+        "            with power(P): load(R2)\n"
+    ),
+    "a row from the rail after a terminal, and a block in it": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]):\n"
+        "            load(R1)\n"
+        "            with power(P):\n"
+        "                with wire(LS1, TB[2]):\n"
+        "                    with power(P): load(R2)\n"
+    ),
+    "a block from three rails after three terminals": (
+        "    with power(L1, L2, L3):\n"
+        "        with wire(TB[1, 2, 3]):\n"
+        "            load(MTR1)\n"
+        "            with power(L1, L2, L3): load(MTR2)\n"
+    ),
+    "a block from another rail after a terminal on it": (
+        "    with power(P, ret=N1):\n"
+        "        load(R1)\n"
+        "        with power(Q):\n"
+        "            with wire(TB[1]):\n"
+        "                load(R2)\n"
+        "                with power(Q): load(R3)\n"
+    ),
+    "a block from a supply output after a terminal": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        with wire(TB[1]):\n"
+        "            load(R1)\n"
+        "            with power(DC): load(R2)\n"
+    ),
+    "a block from a pin after a terminal on its point": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1):\n"
+        "            with wire(TB[1]):\n"
+        "                load(R1)\n"
+        '                with power(LS1["14"]): load(R2)\n'
+    ),
+    "an input on a ZIPLink from the rail after a terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]):\n"
+        "            load(R1)\n"
+        "            with power(P): sense(PLC1.x[1])\n"
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1")
+    ),
+}
+
+# A block from the name of a row that it stands in. The wire of the block starts at a screw that
+# the line leaves, or at a terminal that the line can start at. So the page prints no name (#244).
+ON_THE_LINE = {
+    "a block in the row of an output of a CPU on a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(PLC1.y[1]) as X:\n"
+        "            load(R1)\n"
+        "            with power(X): load(R2)\n"
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 V1 Y1")
+    ),
+    "a block in the row of an output of a card on a ZIPLink": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(DO1.y[1]) as X:\n"
+        "            load(R1)\n"
+        "            with power(X): load(R2)\n"
+        '    DO1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "") + spare("DO1", DO1_PINS, "V1 C1 1")
+    ),
+    "a block from a row that ends at a terminal, after a second one": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1, TB[1]) as X:\n"
+        "            with wire(TB[2]):\n"
+        "                load(R1)\n"
+        "                with power(X): load(R2)\n"
+    ),
+    "a block from the name of a terminal, after a second one": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]) as X:\n"
+        "            with wire(TB[2]):\n"
+        "                load(R1)\n"
+        "                with power(X): load(R2)\n"
+    ),
+    "a block from the name of a terminal on a supply output, after a second one": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        with wire(TB[1]) as X:\n"
+        "            with wire(TB[2]):\n"
+        "                load(R1)\n"
+        "                with power(X): load(R2)\n"
+    ),
+    "a block from the names of three terminals, after three more": (
+        "    with power(L1, L2, L3):\n"
+        "        with wire(TB[1, 2, 3]) as (A, B, C):\n"
+        "            with wire(TB[4, 5, 6]):\n"
+        "                load(MTR1)\n"
+        "                with power(A, B, C): load(MTR2)\n"
+    ),
+    "an input on a ZIPLink from the name of a terminal, after a second one": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]) as X:\n"
+        "            with wire(TB[2]):\n"
+        "                load(R1)\n"
+        "                with power(X): sense(PLC1.x[1])\n"
+        '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1")
+    ),
+}
+
 SHAPES = {
     # An odd return runs through contacts past the load (decisions #166).
     "odd return to a terminal": (
@@ -827,6 +1042,9 @@ SHAPES = {
         "        with wire(Or(And(LS5, TB[1]), TB[2])):\n"
         "            with power(T1): load(MTR1)\n"
     ),
+    **UNDER_OTHER_ROWS,
+    **PAST_A_TERMINAL,
+    **ON_THE_LINE,
 }
 
 
@@ -887,6 +1105,12 @@ SHEETS = {
         + "        with wire(LS2) as A: ...\n"
         + '    PLC1.pin("X2", A)\n'
         + _TWO_INPUTS
+    ),
+    "a ret= that names a row with a body on another sheet": (
+        "    with power(N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2): load(R2)\n"
+        "    R2.pin(Return, N1)\n" + 'with Sheet("T"):\n' + "    with power(P, ret=X): load(R1)\n"
     ),
     "a ZIPLink with rows on three sheets": (
         _FIRST
@@ -1192,6 +1416,20 @@ def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: i
     built = ferrule.build(_record(text))
     assert [w.kind for w in built.wires if w.point is None] == ["bar"]
     check_grid(text)
+
+
+# The row starts at the name that its header uses in an `Or` in an `Or`. The name's text stands on
+# a line, though the page has room to keep them apart.
+LONG_NAME_IN_NESTED_ORS = (
+    "    with power(P, ret=N1):\n        with wire(LS1) as Z1_CALL_FOR_HEAT: load(R1)\n"
+    "    with power(Z1_CALL_FOR_HEAT, ret=N1):\n"
+    "        with wire(Or(Or(And(Z1_CALL_FOR_HEAT, LS5), LS2), LS6)): load(R2)\n"
+)
+
+
+@pytest.mark.xfail(strict=True, reason="the text of a long name stands on a line")
+def test_a_long_name_in_nested_ors_stands_clear_of_every_line() -> None:
+    check_grid(drawing(LONG_NAME_IN_NESTED_ORS))
 
 
 # A supply output named like the coil pin R2:A1, on the point of that pin (decisions #208).
