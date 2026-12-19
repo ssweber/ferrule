@@ -4,7 +4,9 @@
 what the product never does: an `Or` in an `Or`, a name inside a header, a
 row in a row, a power block in a row, a part of another line count. A
 block or a header can start at the name of a row that it stands in, or at
-its rail, under other rows and blocks. It also
+its rail, under other rows and blocks. A block can start at a pin of a
+switch around it, and the main block at the output of a supply. Such
+blocks nest in each other. The grammar also
 varies the texts that stand right of an end column: a long `as` name, a
 motor's description, and the name of a second earth rail at an earth mark.
 A few rows are too long for the sheet. A header can name the contact of a
@@ -37,6 +39,10 @@ P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
 L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
 PE = Rail("PE", earth=True)
 """
+# The output that the main block of some drawings starts at, and the block that feeds its supply.
+SUPPLY = '    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE)'
+OUTPUTS = 'DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
+SUPPLY_FED = "    with power(L1, L2, L3): load(PWS1)\n"
 # The second earth rail of a drawing that has two. Each earth mark then names its rail.
 SECOND_EARTH = 'EARTH2 = Rail("EARTH2", earth=True)\n'
 
@@ -73,8 +79,17 @@ def drawings(draw: st.DrawFn) -> str:
     return _Drawing(_Drawn(draw)).text()
 
 
-# An `Or` with the name of a point in it, such as "Or(LS1, X2)".
-_NAME_IN_AN_OR = re.compile(r"Or\(.*\b[XTZ]\d")
+@st.composite
+def nestings(draw: st.DrawFn) -> str:
+    """Return the text of a small drawing whose rows and blocks nest on few points.
+
+    `drawings()` seldom nests several blocks on one point, with terminals
+    and names between them. Each row here starts with a terminal, a switch
+    or an `Or`, whose branches can start at a name. Each block starts from
+    the rail, from a name of a row around it, or from a pin that a row
+    around it draws.
+    """
+    return _Nesting(_Drawn(draw)).text()
 
 
 class _Drawing:
@@ -97,6 +112,8 @@ class _Drawing:
         self.free: list[str] = []
         self.at: dict[str, int] = {}
         self.second_earth = rng.choice((False, False, False, False, True))
+        # What the main block of one line starts from: the rail P, or the output of a supply.
+        self.source = "P"
 
     def new(self, kind: str) -> str:
         """Declare a new device of *kind* and return its tag."""
@@ -125,7 +142,7 @@ class _Drawing:
         """Return a name of *n* lines that a row around the header or a block before the main one makes."""
         # The page of a long name in an `Or` in an `Or` is known to be wrong
         # (`LONG_NAME_IN_NESTED_ORS` in `test_shapes.py`).
-        around = [each for each in self.outer(n, header=True) if "_" not in each]
+        around = [each for each in self.outer(n) if "_" not in each]
         if around and self.rng.random() < 0.4:
             return self.rng.choice(around)
         pool = self.names[n]
@@ -142,21 +159,9 @@ class _Drawing:
         pool.append(tag)
         return tag
 
-    def outer(self, n: int, header: bool = False) -> list[str]:
-        """Return the names of *n* lines of the rows around the line being made.
-
-        Two kinds of page are known to be wrong (`THROUGH_A_PART` in
-        `test_grid.py`), and both need a row with a terminal in its header.
-        So leave out the name of such a row for a *header*, and for a block
-        when an `Or` between the two has a name in it.
-        """
-        found: list[str] = []
-        for i, (lines, name, items) in enumerate(self.around):
-            between = [each for _, _, each in self.around[i + 1 :]]
-            wrong = header or any(_NAME_IN_AN_OR.search(each) for each in between)
-            if name and lines == n and not ("TB[" in items and wrong):
-                found.append(name)
-        return found
+    def outer(self, n: int) -> list[str]:
+        """Return the names of *n* lines of the rows around the line being made."""
+        return [name for lines, name, _ in self.around if name and lines == n]
 
     def strip(self, n: int) -> str:
         """Return the next *n* terminals of the strip, as a row writes them."""
@@ -203,10 +208,13 @@ class _Drawing:
             outer = [each for each in self.outer(n) if each != name]
             if outer and roll >= 0.9:
                 # A block from the name of a row further out, whose line the rows between leave.
-                out.append(f"{indent}with power({self.rng.choice(outer)}): {self.load(n)}")
+                out += self.block(self.rng.choice(outer), n, depth, indent)
             elif 0.87 <= roll < 0.9:
                 # A block from a rail, which can be the rail of a block around it.
-                out.append(f"{indent}with power({'P' if n == 1 else 'L1, L2, L3'}): {self.load(n)}")
+                out += self.block(self.source if n == 1 else "L1, L2, L3", n, depth, indent)
+            elif n == 1 and 0.85 <= roll < 0.87 and (pins := self.pins()):
+                # A block from a pin that a row around the line draws.
+                out += self.block(self.rng.choice(pins), n, depth, indent)
             elif roll < 0.45 or depth <= 0:
                 out.append(f"{indent}{self.load(n)}")
             elif n == 1 and 0.8 <= roll < 0.85:
@@ -221,6 +229,22 @@ class _Drawing:
                 out.append(f"{indent}with power({name}{ret}):")
                 out += self.body(n, depth - 1, indent + "    ", None)
         return out
+
+    def pins(self) -> list[str]:
+        """Return the pins that the line leaves the switches of the rows around it at."""
+        return [
+            f'{tag}["14"]'
+            for lines, _, items in self.around
+            for tag in re.findall(r"\bLS\d+", items)
+            if lines == 1
+        ]
+
+    def block(self, start: str, n: int, depth: int, indent: str) -> list[str]:
+        """Return the lines of a block from *start* with a load, or with a body of its own."""
+        if depth <= 0 or self.rng.random() < 0.6:
+            return [f"{indent}with power({start}): {self.load(n)}"]
+        body = self.body(n, depth - 1, indent + "    ", None)
+        return [f"{indent}with power({start}):", *body]
 
     def row(self, n: int, depth: int, indent: str) -> list[str]:
         """Return the lines of a row. A row with a name is used by a power block."""
@@ -249,11 +273,17 @@ class _Drawing:
 
     def text(self) -> str:
         n = self.rng.choice((1, 1, 3))
-        if self.rng.random() < 0.7:
+        roll = self.rng.random()
+        if roll < 0.7:
             start = "P" if n == 1 else "L1, L2, L3"
+        elif n == 1 and roll < 0.8:
+            start = self.source = "DC"
+            self.declared.append(SUPPLY)
+            self.before.append(SUPPLY_FED)
         else:
             start = self.name(n)
-        ret = self.rng.choice((", ret=N1", ", ret=N1", "")) if n == 1 else ""
+        rail = "DC0" if self.source == "DC" else "N1"
+        ret = self.rng.choice((f", ret={rail}", f", ret={rail}", "")) if n == 1 else ""
         lines = [f"    with power({start}{ret}):", *self.body(n, 3, "        ", None)]
         if self.rng.random() < 0.3:
             lines += [f"    with power({start}{ret}):", *self.body(n, 2, "        ", None)]
@@ -261,5 +291,100 @@ class _Drawing:
         text += 'with Location("Main"):\n' + "\n".join(self.declared) + "\n"
         if self.terminals:
             text += f'    TB = Strip("TB", T=Terminals({self.terminals}, wires=4))\n'
+        if self.source == "DC":
+            text += OUTPUTS
         text += 'with Sheet("S"):\n' + "".join(self.before) + "\n".join(lines) + "\n"
         return text + "".join(self.after)
+
+
+class _Nesting:
+    """One drawing of `nestings()` in the making."""
+
+    def __init__(self, rng: _Drawn) -> None:
+        self.rng = rng
+        self.lines = rng.choice((1, 1, 1, 3))
+        self.rail = "P" if self.lines == 1 else "L1, L2, L3"
+        self.switches = self.loads = self.terminals = self.names = 0
+        # The names and the pins that the rows around the line being made give it.
+        self.named: list[str] = []
+        self.pinned: list[str] = []
+
+    def part(self, terminals: bool) -> str:
+        """Return a switch or, with *terminals*, terminals too. Note the pins that the line leaves."""
+        if terminals and self.rng.choice((False, True)):
+            first = self.terminals + 1
+            self.terminals += self.lines
+            return f"TB[{', '.join(str(first + k) for k in range(self.lines))}]"
+        self.switches += 1
+        tag = f"LS{self.switches}" if self.lines == 1 else f"CB{self.switches}"
+        outs = ("14",) if self.lines == 1 else ("2", "4", "6")
+        self.pinned.append(", ".join(f'{tag}["{pin}"]' for pin in outs))
+        return tag
+
+    def item(self, depth: int, terminals: bool = True) -> str:
+        """Return an item of a header: a part, or an `Or` with up to *depth* more in it."""
+        if depth > 0 and self.rng.choice((False, False, False, True)):
+            count = self.rng.choice((2, 2, 3))
+            return f"Or({', '.join(self.branch(depth - 1) for _ in range(count))})"
+        return self.part(terminals)
+
+    def branch(self, depth: int) -> str:
+        """Return a branch of an `Or`. A terminal stands only beside a switch, or it would bypass the others."""
+        kind = self.rng.choice(("switch", "switch", "and", "name"))
+        if kind == "name" and self.named:
+            name = self.rng.choice(self.named)
+            return (
+                f"And({name}, {self.item(depth, False)})"
+                if self.rng.choice((False, True))
+                else name
+            )
+        first = self.item(depth, False)
+        if kind != "and":
+            return first
+        pair = (first, self.part(True))
+        return f"And({', '.join(self.rng.choice((pair, pair[::-1])))})"
+
+    def load(self) -> str:
+        self.loads += 1
+        return f"load({'R' if self.lines == 1 else 'MTR'}{self.loads})"
+
+    def body(self, depth: int, indent: str) -> list[str]:
+        """Return the lines of a body of loads, rows and blocks."""
+        out: list[str] = []
+        for _ in range(self.rng.choice((1, 2, 2, 3))):
+            kind = self.rng.choice(("load", "row", "row", "block", "block")) if depth else "load"
+            named, pinned = list(self.named), list(self.pinned)
+            if kind == "load":
+                out.append(f"{indent}{self.load()}")
+                continue
+            if kind == "block":
+                starts = [self.rail, *self.named, *self.named, *self.pinned]
+                out.append(f"{indent}with power({self.rng.choice(starts)}):")
+            else:
+                items = [self.item(2)]
+                if self.rng.choice((False, False, True)):
+                    items.append(self.item(1))
+                name = ""
+                if self.rng.choice((True, False)):
+                    self.names += 1
+                    self.named.append(f"X{self.names}")
+                    name = f" as X{self.names}"
+                out.append(f"{indent}with wire({', '.join(items)}){name}:")
+            out += self.body(depth - 1, indent + "    ")
+            self.named, self.pinned = named, pinned
+        return out
+
+    def text(self) -> str:
+        ret = ", ret=N1" if self.lines == 1 else ""
+        body = self.body(4, "        ")
+        kinds = {"LS": "LimitSwitch('{}')", "R": "ControlRelay('{}').spare('contact')"}
+        if self.lines == 3:
+            kinds = {"CB": "Breaker('{}', poles=3)", "MTR": "Motor('{}').pin(Earth, PE)"}
+        made = zip(kinds.items(), (self.switches, self.loads), strict=True)
+        tags = [(f"{kind}{k + 1}", text) for (kind, text), count in made for k in range(count)]
+        declared = "".join(f"    {tag} = {text.format(tag)}\n" for tag, text in tags)
+        if self.terminals:
+            declared += f"    TB = Strip('TB', T=Terminals({self.terminals}, wires=9))\n"
+        rows = "".join(f"{line}\n" for line in body)
+        sheet = f'with Sheet("S"):\n    with power({self.rail}{ret}):\n{rows}'
+        return f'{HEAD}with Location("Main"):\n{declared}{sheet}'

@@ -20,7 +20,7 @@ import itertools
 import random
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import assert_never, get_args
@@ -46,7 +46,7 @@ from once import (
     undrawn,
     unspanned,
 )
-from random_shapes import drawings
+from random_shapes import drawings, nestings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
 from texts import printed, wire_id_of
@@ -1267,6 +1267,41 @@ def test_a_block_whose_wire_starts_before_a_terminal_leaves_the_line_of_the_term
     assert undrawn([found], built, ladders(built)[0]) == []
 
 
+@pytest.mark.parametrize("name", sorted(shapes.LINE_STARTS))
+def test_a_line_runs_from_where_its_wire_starts_and_prints_the_names_that_it_needs(
+    name: str,
+) -> None:
+    rows, names = shapes.LINE_STARTS[name]
+    built, found = _one(rows)
+    (sheet,) = ladders(built)
+    assert [f for f in built.findings if f.level == "error"] == []
+    assert check(found, built, sheet) == []
+    assert flaws(found, built, sheet) == []
+    printed = [g.text for g in found.glyphs if g.kind in ("point", "rail") and g.text != "N1"]
+    assert sorted(printed) == names
+
+
+# The inner blocks from TC.P pick terminals of a bank that nothing feeds, so the bars of the bank
+# must go on from the line of the block outside.
+BANK_IN_A_BANK = """\
+with power(TC.P, ret=N1):
+    with power(TB.P):
+        with power(TC.P):
+            with power(TC.P):
+                with wire(Or(LS1, LS2, LS3, LS4)): load(R1)
+        load(R2)
+    with wire(LS5): load(R3)
+"""
+
+
+@pytest.mark.parametrize("fed", [False, True])
+def test_a_block_from_a_bank_goes_on_from_the_line_of_the_bank_past_another_bank(
+    fed: bool,
+) -> None:
+    built = ferrule.build(shapes._record(probes.bank_sheet(BANK_IN_A_BANK, fed)))
+    assert problems(built) == []
+
+
 def test_a_name_that_a_header_prints_on_the_line_of_its_row_stands_at_no_end() -> None:
     _, found = _one(
         "    with power(P, ret=N1):\n        with wire(LS1) as X:\n"
@@ -1279,41 +1314,99 @@ def test_a_name_that_a_header_prints_on_the_line_of_its_row_stands_at_no_end() -
     assert all(g.column < found.end for g in names)
 
 
-def _needless(built: BuiltProject, monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Return each ladder sheet of *built* that prints a name or a line for a block in vain.
+def _one_text(
+    steps: Callable[..., Iterator[tuple[object, object, tuple[str, object], str]]],
+) -> Callable[..., Iterator[tuple[object, object, tuple[str, object], str]]]:
+    """Return *steps*, the steps of a wire, without those from a name to a name of another text.
 
-    It composes the sheet with every block on the line outside it. When that
-    page draws every wire, the composer must give that page.
+    The stamper takes such a step when nothing else joins the ends of a
+    wire, because the names of one point stand for one place. A reader who
+    follows a name looks for the same name.
     """
-    sheets = ladders(built)
-    usual = [grid(built, sheet) for sheet in sheets]
+
+    def found(self, place, by):
+        if place == ("across", "name"):
+            yield from (step for step in steps(self, ("across", ""), by) if step[2][0] == "end")
+            return
+        for cost, run, to, how in steps(self, place, by):
+            yield (
+                cost,
+                run,
+                ("across", "name") if place[0] == "text" and to[0] == "across" else to,
+                how,
+            )
+
+    return found
+
+
+def _needless(built: BuiltProject, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Return each decision of the composer that prints a name of *built* in vain.
+
+    There are two kinds: a line of a block starts afresh though a line
+    outside the block is on its point, and a row ends at its name. It
+    undoes one decision at a time and composes the sheet again. A decision
+    is needless when the page then has fewer names and no flaw, a wire can
+    still run from each name to the same name, and no name of a block
+    stands alone. Two names that only work together, such as a block's name and the
+    name at the end of its row, can both be needless without a report. A
+    block from a bank is left out, because it never goes on from the line
+    of another bank.
+    """
+    composer = compose._Composer
+    real_on, lacking = composer._on, composer.lacking.fget
+    assert lacking is not None
+    asked: set[tuple[object, ...]] = set()
+    undone: tuple[object, ...] | None = None
+
+    def on(self, item, point, inherited, block, line):
+        found, outside = real_on(self, item, point, inherited, block, line), inherited.get(point)
+        if found is not None or outside is None or isinstance(item, BuiltBankRef):
+            return found
+        key = ("block", block.file, block.line, line)
+        asked.add(key)
+        return outside if key == undone else None
+
+    def names(self) -> set[str]:
+        found = {("row", name) for name in lacking(self)}
+        asked.update(found)
+        return {name for kind, name in found if (kind, name) != undone}
+
+    def named(found: Grid) -> int:
+        return sum(glyph.kind in ("point", "rail") for glyph in found.glyphs)
+
+    needless: list[str] = []
     with monkeypatch.context() as patched:
-        patched.setattr(compose._Composer, "_leaves", lambda *_: True)
-        patched.setattr(compose._Composer, "_passed", lambda *_: False)
-        plain = [grid(built, sheet) for sheet in sheets]
-    return [
-        sheet.number
-        for sheet, a, b in zip(sheets, usual, plain, strict=True)
-        if a != b and undrawn([b], built, sheet) == []
-    ]
+        patched.setattr(stamp._Ways, "_steps", _one_text(stamp._Ways._steps))
+        patched.setattr(composer, "_on", on)
+        patched.setattr(composer, "lacking", property(names))
+        for sheet in ladders(built):
+            asked.clear()
+            undone = None
+            usual = grid(built, sheet)
+            for undone in sorted(asked, key=str):
+                tried = grid(built, sheet)
+                alone = undone[0] == "row" and any(g.text == undone[1] for g in tried.glyphs)
+                if not alone and named(tried) < named(usual) and not flaws(tried, built, sheet):
+                    needless.append(f"sheet {sheet.number}: {undone}")
+    return needless
 
 
 @pytest.mark.parametrize("name", sorted(SHAPES))
-def test_a_block_goes_on_from_the_line_outside_it_where_that_draws_every_wire(
+def test_a_shape_prints_no_name_that_its_lines_can_do_without(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert _needless(ferrule.build(shapes._record(SHAPES[name])), monkeypatch) == []
 
 
-# The header names the point of its own source, and that point's wire starts at a terminal. The
-# line from the terminal to the first branch of the `Or` runs through the switch.
+# The header names the point of its own source, and that point's wire starts at a terminal. A
+# line from the terminal to the first branch of the `Or` would run through the switch.
 THROUGH_A_PART = {
     "a switch": (
         "    with power(P, ret=N1):\n        with wire(TB[1]) as X1: load(R1)\n"
         "    with power(P, ret=N1):\n        with wire(LS2, Or(X1, X1)): load(R2)\n"
     ),
-    # The wires of the motor start at the terminals. Their lines run through the second branch
-    # of the `Or` between the two.
+    # The wires of the motor start at the terminals. Straight lines would run through the second
+    # branch of the `Or` between the two.
     "a branch of an or": (
         "    with power(L1, L2, L3):\n        with wire(CB1) as T1: ...\n"
         "    with power(T1):\n"
@@ -1325,7 +1418,6 @@ THROUGH_A_PART = {
 }
 
 
-@pytest.mark.xfail(strict=True, reason="a line from a terminal runs through a part")
 @pytest.mark.parametrize("name", sorted(THROUGH_A_PART))
 def test_a_line_from_a_terminal_runs_through_no_part_of_the_row(name: str) -> None:
     built, found = _one(THROUGH_A_PART[name])
@@ -1498,6 +1590,43 @@ def test_a_fixed_set_of_blocks_from_a_bank_composes_to_grids_that_check_clean() 
         _clean(text)
 
     run()
+
+
+def test_a_fixed_set_of_nested_drawings_checks_clean_and_prints_no_name_in_vain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @settings(
+        max_examples=BOUNDED,
+        derandomize=True,
+        database=None,
+        deadline=None,
+        suppress_health_check=shapes.SLOW,
+    )
+    @given(nestings())
+    def run(text: str) -> None:
+        built = ferrule.build(shapes._record(text))
+        if any(finding.level == "error" for finding in built.findings):
+            return
+        seen.append(text)
+        assert problems(built, removals=False) == []
+        assert _needless(built, monkeypatch) == []
+
+    seen: list[str] = []
+    run()
+    assert len(seen) > BOUNDED // 2
+
+
+@settings(max_examples=MANY // SHARDS, deadline=None, suppress_health_check=shapes.SLOW)
+@given(text=nestings())
+def test_every_nested_drawing_draws_each_wire_along_names_of_one_text(text: str) -> None:
+    built = ferrule.build(shapes._record(text))
+    if any(finding.level == "error" for finding in built.findings):
+        return
+    _clean(text, removals=False)
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(stamp._Ways, "_steps", _one_text(stamp._Ways._steps))
+        for sheet in ladders(built):
+            assert flaws(grid(built, sheet), built, sheet) == []
 
 
 @pytest.mark.parametrize("shard", range(SHARDS))
