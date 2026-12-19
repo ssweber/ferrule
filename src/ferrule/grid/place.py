@@ -1135,15 +1135,17 @@ class _Placer:
         for slot, held in lines.items():
             step = st.types[slot.font].size + st.text_gap
             first = sym.baseline(slot, counts, st)
-            x = slot.x
+            # How far the first line stands past the place of the slot, along the text.
+            past = 0.0
             if slot.beside and slot.after in named:
                 # The slot stands past the end of the widest line of the slot that it follows.
                 font = symbols.FONTS[slot.after]
                 wide = max(fonts.text_width(text, font, st) for _, text in named[slot.after])
-                x += (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
+                past = (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
             for k, (i, text) in enumerate(held):
-                y = first - (len(held) - 1 - k) * step if slot.grow == "up" else first + k * step
-                one = self._text(i, x, y, text, slot.font, slot.anchor)
+                down = -(len(held) - 1 - k) * step if slot.grow == "up" else k * step
+                dx, dy = fonts.turned(past, down, slot.angle)
+                one = self._text(i, slot.x + dx, first + dy, text, slot)
                 had = out.get(i)
                 if had is not None:
                     one = _Laid(
@@ -1160,11 +1162,14 @@ class _Placer:
                 out[i] = _Laid(i, (), tuple(shapes), (symbols.ink(shapes, st),))
         return [out[i] for i in found if i in out]
 
-    def _text(
-        self, index: int, x: float, y: float, text: str, font: fonts.Font, anchor: TextAnchor
-    ) -> _Laid:
-        """Return one line of entry *index* at (x, y), with the mark of a reference before it."""
-        texts, shapes, box = _marked(self.entries[index].mark, x, y, text, font, anchor, self.st)
+    def _text(self, index: int, x: float, y: float, text: str, slot: symbols.Slot) -> _Laid:
+        """Return one line of entry *index* at (x, y), as *slot* says, with the mark of a reference before it."""
+        mark, font, anchor = self.entries[index].mark, slot.font, slot.anchor
+        if slot.angle:
+            assert mark is None, "a turned text has no mark"
+            line = Text(x, y, text, font, anchor, slot.angle)
+            return _Laid(index, (line,), (), (fonts.box(line, self.st),))
+        texts, shapes, box = _marked(mark, x, y, text, font, anchor, self.st)
         return _Laid(index, texts, shapes, (box,))
 
     def _room(self, index: int, slot: symbols.Slot) -> float:

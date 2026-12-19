@@ -357,7 +357,9 @@ class Texts:
     `upright_numbers` says how a wire number on an upright line reads.
     "turned" reads from the bottom up, along the line. "level" reads from
     left to right. A level number that is wider than the room between two
-    lines stands on the next line, and the placement reports it.
+    lines stands on the next line, and the placement reports it. The name
+    and the reference at a page cut of an upright line read the same way
+    (decisions #249).
 
     `upright_pins` says which side of an upright line the pin names of a
     part stand on. With "left", the tag and the description stand left of

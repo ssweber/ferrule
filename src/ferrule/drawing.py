@@ -130,6 +130,11 @@ class Slot:
     its references so, such as "CALL_HEAT 15 (8-06)", when it is an
     arrow or an end of a page cut, beside its line.
 
+    `angle` turns the text about its place, clockwise. On an upright page,
+    the name and the references of a page cut read from the bottom up, at
+    -90 (decisions #249). "Past the end of the widest line" then counts
+    along the turned text.
+
     `into` names the slot that prints
     this slot's text joined to its own, or None. A terminal can print its
     strip and its screw as one text, such as "TB4-1". A slot with `into`
@@ -154,6 +159,7 @@ class Slot:
     into: SlotName | None = None
     clear: SlotName | None = None
     beside: bool = False
+    angle: float = 0.0
 
     @property
     def font(self) -> Font:

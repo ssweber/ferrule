@@ -2132,8 +2132,13 @@ ONE_CORE = "a row from a limit switch to a ZIPLink's terminal beside the free pi
 
 def test_a_block_that_fits_with_a_lone_core_and_no_free_pins_gets_no_warning() -> None:
     built, sheet = _shape(ONE_CORE)
-    over = measure(built, SMALL_UPRIGHT)
-    found = cut(composed(built, sheet, SMALL_UPRIGHT), built, over)
+    # The author's rows fit on one page of this height. SMALL_UPRIGHT is lower, and there each
+    # of them goes on to a second page.
+    style = replace(SMALL_UPRIGHT, page_height=396)
+    over = measure(built, style)
+    whole = composed(built, sheet, style)
+    assert not any(over(_without(whole, _free_tracks(whole, built))))
+    found = cut(whole, built, over)
     assert len(found.tracks) > 1
     assert [f.code for f in found.findings if f.code == SPLIT[0]] == []
 

@@ -481,6 +481,7 @@ def name_mark(
     mark: Mark = "name",
     style: Style = STYLE,
     beside: bool = False,
+    turned: bool = False,
 ) -> Symbol:
     """Return what the grid draws at a name: an arrow or a terminal on each line, a bracket, and the slots of the text.
 
@@ -498,6 +499,11 @@ def name_mark(
     "CALL_HEAT 15 (8-06)". `ferrule.grid.symbol` says which kinds of
     name ask for that.
 
+    With *turned*, the texts at the end of a line that runs up or down
+    read at the angle of the wire numbers of the page. When those numbers
+    are turned, the name and then its references stand past the end of the
+    line, in line with it. The texts at a level line stay level.
+
     A name of several lines has a bracket between its lines and its
     text, when the lines stand side by side along the text's side. With
     *mark* "arrow", each line has an arrow along it that points the way
@@ -505,6 +511,11 @@ def name_mark(
     "return", each line has a terminal.
     """
     side = _name_side(sides)
+    angle = 0.0
+    if turned and sides in (frozenset({"top"}), frozenset({"bottom"})):
+        angle = labels_of(style).sides(style.texts).number_angle
+        if angle:
+            side = _ACROSS[min(sides)]
     dx, dy = WAY[side]
     a, gap = style.arrow, style.label_gap
     shapes: list[Shape] = []
@@ -585,7 +596,7 @@ def name_mark(
     pins = tuple(Pin("in", i, x, y, back) for i, (x, y) in enumerate(offsets))
     drawn = shapes or [Line(min(xs), min(ys), max(xs), max(ys))]
     return Symbol(
-        tuple(shapes), ink(drawn, style), 0.0, pins, name_slots(side, edge, style, beside)
+        tuple(shapes), ink(drawn, style), 0.0, pins, name_slots(side, edge, style, beside, angle)
     )
 
 

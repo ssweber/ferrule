@@ -107,17 +107,18 @@ def text_box(
         return Box(left, top, w, (ascent - descent) * kind.size / 1000)
     left = {"start": 0.0, "middle": -w / 2, "end": -w}[anchor]
     top, bottom = -ascent * kind.size / 1000, -descent * kind.size / 1000
+    corners = [turned(dx, dy, angle) for dx in (left, left + w) for dy in (top, bottom)]
+    xs, ys = [cx for cx, _ in corners], [cy for _, cy in corners]
+    return Box(x + min(xs), y + min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def turned(dx: float, dy: float, angle: float) -> tuple[float, float]:
+    """Return (*dx*, *dy*) turned by *angle*, clockwise in degrees."""
     turn = math.radians(angle)
     # Rounding gives a quarter turn a sine and a cosine of exactly 0 and 1, so the box of a
     # text turned 90 degrees is as exact as a level box.
     cos, sin = round(math.cos(turn), 12), round(math.sin(turn), 12)
-    corners = [
-        (dx * cos - dy * sin, dx * sin + dy * cos)
-        for dx in (left, left + w)
-        for dy in (top, bottom)
-    ]
-    xs, ys = [cx for cx, _ in corners], [cy for _, cy in corners]
-    return Box(x + min(xs), y + min(ys), max(xs) - min(xs), max(ys) - min(ys))
+    return dx * cos - dy * sin, dx * sin + dy * cos
 
 
 def struck(text: Text, shapes: Iterable[object], style: Style = STYLE) -> bool:

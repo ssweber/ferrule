@@ -464,6 +464,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - One rule gives each text of a page its room. The placement measures each text in the type of its own role. From that it sets the gap between two lines of a part or of a row, the size of a box and the length of a stub (#245). [engine]
   - A long name moves only the lines that it stands between, and the other lines of their symbol, which stay evenly apart.
   - A tag or a description moves no line. When it has no room, the page warns.
+  - A page cut moves no line of an upright page either. Where a cut ends or starts an upright line, the name and the reference stand past the end of the line, in line with it, and read from the bottom up. The name is next to the line. A name at a level line stays level (Sam, #249). [style: texts]
   - The gaps come from the whole sheet, so a line stands at one gap on all its pages.
   - Where a style prints the strip and the number of a terminal as two texts, terminals of one strip side by side print the strip once, at the first line. The `us` preset prints "TB-7" at each. [style: texts]
   - `page-crowded` names every overlap of two texts, or of a text with a line or a symbol, in the ladder, in the figures of block devices and between the two. It does not look at the border.
@@ -512,7 +513,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - A border setting that leaves a reader nothing to follow a reference by is a `border-*` warning. An example is references to lines on a border that prints no line numbers. The pages still draw.
 - `iec` draws the IEC symbols, and `us` the ANSI symbols (#183). [style: symbol_set]
 - `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting but `leads`, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
-  - `upright_numbers`: `"turned"` to read up the line, or `"level"`.
+  - `upright_numbers`: `"turned"` to read up the line, or `"level"`. The texts at a page cut of an upright line follow it (#249).
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
   - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print both, the default since Sam ruled on 2026-12-18 that each lead of a cordset prints its pin and its colour (Sam, #224, #235). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).

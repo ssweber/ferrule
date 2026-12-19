@@ -17,8 +17,10 @@ pins and `Drawing.names`. So the function that draws a symbol states no
 place for a text, and it does not know which way the page runs.
 
 `name_slots()` places the texts of a name, such as the name of a rail at the
-end of a line. It needs no entry of the table: the name goes by the sides
-that its own lines leave on, and the rule is the same on both pages.
+end of a line. The name goes by the sides that its own lines leave on, and
+the rule is the same on both pages. There is one exception. The name that a
+page cut adds at an upright line stands at the angle of a wire number, which
+comes from the table (`Sides.number_angle`).
 """
 
 from __future__ import annotations
@@ -73,7 +75,8 @@ class Sides:
     upright one. 1 is the other side, and 0 is on the line itself.
 
     `number` is the side of a wire number, and `number_angle` is the angle
-    that the number reads at. `pin` is the side of a pin's name outside
+    that the number reads at. A name that a page cut adds past the end of
+    a line reads at that angle too. `pin` is the side of a pin's name outside
     its symbol, and `inside` the side of one inside a box. `marking` is
     the side of a terminal that its strip and its screw stand on, when
     they print as one text. `end` is the side of a text past the end of a
@@ -452,7 +455,7 @@ def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Sl
 
 
 def name_slots(
-    side: Side, edge: tuple[float, float], style: Style, beside: bool
+    side: Side, edge: tuple[float, float], style: Style, beside: bool, angle: float = 0.0
 ) -> tuple[Slot, Slot]:
     """Return slot "rail" for a name and slot "refs" for its references, on side *side* of the place *edge*.
 
@@ -460,9 +463,21 @@ def name_slots(
     away from the lines. On any other side, the references follow the name.
     With *beside*, the two stand on one baseline beside the lines.
 
+    *angle* is `_UP` for texts that read from the bottom up, which only a
+    name over its line or under it can do. The two then stand on one
+    baseline, in line with the line, with the name next to the line.
+
     The text goes by the sides of the page, and not by the way that the
     lines run. So the places count in x and y, as on a level page.
     """
+    if angle:
+        assert angle == _UP and side in ("top", "bottom"), (side, angle)
+        # The middle of a text is about a third of its size above its baseline, which is left
+        # of the baseline of a turned text.
+        x = edge[0] + style.types[FONTS["rail"]].size / 3
+        y = edge[1] + WAY[side][1] * style.label_gap
+        name = Slot("rail", x, y, "start" if side == "top" else "end", angle=angle)
+        return name, replace(name, name="refs", after="rail", beside=True)
     gap = (style.label_gap, style.label_gap)
 
     def slot(name: SlotName, size: SlotName, after: SlotName | None = None) -> Slot:
