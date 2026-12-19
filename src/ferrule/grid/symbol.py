@@ -7,10 +7,6 @@ puts the texts where its own style says. `tests/test_layers.py` checks that
 no other module of the grid calls `symbols.symbol()`, `symbols.spread()`,
 `symbols.stubs()` or `symbols.name_mark()`.
 
-`symbols.symbol()` and `symbols.spread()` draw a symbol level or upright by
-a flag. `symbol()` and `spread()` here take the flow of the page, and
-`_upright()` is the one place that turns it into the flag.
-
 A name has no symbol in a set. `NAME_MARKS` says what each kind of name
 draws and where its references stand, and `name_mark()` draws it.
 """
@@ -22,13 +18,9 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from ferrule import symbols
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.flow import LEVEL, Flow
 from ferrule.grid.cells import Glyph, GlyphKind
 from ferrule.style import Style
-
-
-def _upright(flow: Flow) -> bool:
-    return flow == UPRIGHT
 
 
 def symbol(glyph: Glyph, style: Style, flow: Flow = LEVEL) -> symbols.Symbol:
@@ -43,7 +35,7 @@ def symbol(glyph: Glyph, style: Style, flow: Flow = LEVEL) -> symbols.Symbol:
     if glyph.parts:
         return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style, flow)
     return symbols.symbol(
-        glyph.symbol, glyph.lines, glyph.nc, style, _upright(flow), style.texts, glyph.plugs
+        glyph.symbol, glyph.lines, glyph.nc, style, flow, style.texts, glyph.plugs
     )
 
 
@@ -54,9 +46,7 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style, flow: Flow = LEVEL
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(
-        glyph.symbol, ys, style, _upright(flow), style.texts, glyph.spares, glyph.plugs
-    )
+    return symbols.spread(glyph.symbol, ys, style, flow, style.texts, glyph.spares, glyph.plugs)
 
 
 def spreads(name: str, style: Style) -> bool:

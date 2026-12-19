@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import inspect
 import io
 import json
 import re
@@ -116,6 +117,12 @@ def draw() -> list[Cell]:
     # The code of a commit before the symbol sets has one table, and no upright path.
     entries: Any = getattr(symbols, "ANSI", None) or symbols.SYMBOLS
     paths = (False, True) if hasattr(symbols, "ANSI") else (False,)
+    # The code of an older commit takes a flag for an upright path, and no flow.
+    turned: dict[str, Any] = {"upright": True}
+    if "flow" in inspect.signature(symbols.symbol).parameters:
+        from ferrule.flow import UPRIGHT
+
+        turned = {"flow": UPRIGHT}
     # Symbols that share an entry draw the same. They share a row, named after them all.
     rows: dict[int, list[str]] = {}
     for name in sorted(entries):
@@ -127,7 +134,7 @@ def draw() -> list[Cell]:
         for upright in paths:
             up = "-up" if upright else ""
             way = ", upright" if upright else ""
-            kw = {"upright": True} if upright else {}
+            kw = turned if upright else {}
             for nc in (False, True) if entry.nc else (False,):
                 for lines in LINES:
                     sym = symbols.symbol(names[0], lines, nc, **kw)

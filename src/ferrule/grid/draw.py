@@ -347,7 +347,7 @@ def _hop(placed: Placed, track: int, column: int) -> tuple[list[Shape], list[Sha
     if st.crossing == "plain":
         return across, [Line(*west, *east, "line")]
     dx, dy = placed.flow.xy(st.hop, 0.0)
-    start = placed.flow.angle + 180
+    start = placed.flow.turn(180)
     along += _line(west, (x - dx, y - dy))
     along.append(Arc(x, y, st.hop, start, start + 180, "line"))
     along += _line((x + dx, y + dy), east)
