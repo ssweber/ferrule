@@ -265,10 +265,10 @@ class _At:
 
     `point` is the line's point, and `track` and `column` are its cell.
     `lane` is the column that the line may run up or down in, or None.
-    `straight` is True while a line comes straight from the name that
-    starts it, or from a cell that the page already draws. No part and no
-    `Or` stands before it. Such a line keeps its lane, and any other line
-    takes a lane beside what it feeds.
+    `straight` is True for a line that starts at the name of a block, or at
+    a cell that the page already draws, until the line runs through a part
+    or an `Or`. Such a line keeps its lane, and any other line takes a lane
+    beside what it feeds.
 
     `pins` holds the ends of wires that the line touches: the pin of its
     cell, the pins of the branches that it joins, and what a name on the

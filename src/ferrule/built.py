@@ -322,9 +322,10 @@ class BuiltPointRef:
 
     `row` is the number of the row that has the name. A file can use one
     name for several rows, as Python allows, and they can be on one point.
-    The numbers then say which row a reference means. Test them only for
-    equality, because they follow the order of the file. A name of a row
-    and each reference to it are equal values.
+    The numbers then say which row a reference means. They follow the order
+    of the file, so test them only for equality. The composer also sorts by
+    them, to choose between equal ways through two rows with one name on the
+    same points. A name of a row and each reference to it are equal values.
     """
 
     name: str | None

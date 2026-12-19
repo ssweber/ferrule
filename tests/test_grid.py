@@ -1294,6 +1294,7 @@ ONE_NAME: dict[str, tuple[str, list[list[tuple[str, str]]]]] = {
         "                    with wire(Or(X)): load(R6)\n",
         [[("point", "X")] * 4],
     ),
+    # The composer before #246 drew this one right too, so it is a guard.
     "one in the other, and each starts a line": (
         "    with power(P, ret=N1):\n"
         "        with wire(LS1) as X:\n"
