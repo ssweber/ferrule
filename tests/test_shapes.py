@@ -471,6 +471,64 @@ PAST_A_TERMINAL = {
 
 # A block from the name of a row that it stands in. The wire of the block starts at a screw that
 # the line leaves, or at a terminal that the line can start at. So the page prints no name (#244).
+# Drawings where a line starts at a pin, a terminal or a name of a row around it, and the page
+# drew it through a part, drew it nowhere, or printed names in vain. Each lists the names that
+# the page prints (decisions #246).
+LINE_STARTS: dict[str, tuple[str, list[str]]] = {
+    "a block from a pin left of an or, first in the row of a terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1):\n"
+        "            with wire(Or(LS2, LS3)):\n"
+        "                with wire(TB[1]):\n"
+        '                    with power(LS1["14"]): load(R1)\n'
+        "                    load(R2)\n",
+        ["P"],
+    ),
+    "a block from three pins left of an or, first in the row of three terminals": (
+        "    with power(L1, L2, L3):\n"
+        "        with wire(CB1):\n"
+        "            with wire(Or(CB2, CB3)):\n"
+        "                with wire(TB[1, 2, 3]):\n"
+        '                    with power(CB1["2"], CB1["4"], CB1["6"]): load(MTR1)\n'
+        "                    load(MTR2)\n",
+        ["L1", "L2", "L3"],
+    ),
+    "a block from each of two names with a terminal between": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(TB[1]) as Y:\n"
+        "                load(R1)\n"
+        "                with power(Y):\n"
+        "                    load(R2)\n"
+        "                    with power(X): load(R3)\n",
+        ["P", "X", "X"],
+    ),
+    "a block from a pin in a block from a name after a terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1):\n"
+        "            with wire(TB[1]) as Y:\n"
+        "                with power(Y):\n"
+        "                    load(R1)\n"
+        '                    with power(LS1["14"]): load(R2)\n',
+        ["P"],
+    ),
+    "a block from the rail in a block from a name after a terminal": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]) as X:\n"
+        "            load(R1)\n"
+        "            with power(X):\n"
+        "                load(R2)\n"
+        "                with power(P): load(R3)\n",
+        ["P", "P"],
+    ),
+    "a switch after the name of a terminal, in an or after a second one": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[1]) as X:\n"
+        "            with wire(TB[2]):\n"
+        "                with wire(Or(And(X, LS1), LS2), Or(LS3, LS4)): load(R1)\n",
+        ["P", "X", "X"],
+    ),
+}
 ON_THE_LINE = {
     "a block in the row of an output of a CPU on a ZIPLink": (
         "    with power(P, ret=N1):\n"
@@ -1044,6 +1102,7 @@ SHAPES = {
     ),
     **UNDER_OTHER_ROWS,
     **PAST_A_TERMINAL,
+    **{name: rows for name, (rows, _) in LINE_STARTS.items()},
     **ON_THE_LINE,
 }
 
