@@ -72,6 +72,9 @@ A tag ends the first line of each entry in T1 to T16:
 - A device's bare name means the part that its type marks as the default (#70, #81). [dsl]
 - A contact set that no row uses needs nothing written, on a device that has something hooked up. It makes no pin of another part a spare. A device with nothing hooked up is reported, mounted or not. Once one pin of a contact set is wired, its other pins need a connection or a `.spare()`. A coil, a supply pin and a PLC point always need one of the two (#52, #236). [engine]
 - A device type states its own rules (#55, #77). A switching type lists in `moves` which part moves which (#165). [engine]
+- A type is built by composing small primitives: parts, contact blocks and operators. It takes no keyword argument for each variant. A part class derives from a generic type, which composes the primitives. The depth is 1 or 2 and never over 3, and a proposal for a type states its depth and its number of arguments (Sam, #251). [dsl]
+- A current sensor is a `Window` part that you list in the `wire()` header, such as `with wire(CB3("T1"), CT1): load(M1)`. It adds no word. The wire passes through it with one number and lands on no screw, and the window joins nothing. The page draws it as the CT loop. One part serves a current transformer, a ground-fault transformer, a current switch and a Hall-effect sensor (Sam, #252). [dsl]
+  - A window that nothing passes through is an unconnected finding. A window that a `ret=` or a jumper passes is an error. Later, the load current is checked against the range of the transformer (#252). [engine]
 - A part you can buy is a subclass of its device type. The class states `part`, `maker` and `catalog`, and the drawing declares that class (#209). [dsl]
 
   ```python
@@ -134,7 +137,7 @@ A tag ends the first line of each entry in T1 to T16:
   - The contacts that `contacts=` writes, on the declaration or on a class line, always count, and the blocks number on after them (#226).
   - A button's contacts are always indexed: `ES1.contact[1]` names the first contact whether the type, the declaration or a block brings it. A family that a host declares with `Each` keeps its index when one block is its only member (#226).
   - Each contact is marked by its position and its function, from AutomationDirect's selection guide, which cites EN 50013. A first NO contact is 13-14, and an NC contact in the second place is 21-22. A `ContactBlock` marks 3-4 or 1-2, and the build prints its position on the operator in front (#226).
-  - `lamp=True` adds the part `lamp` on X1-X2, which a row loads with `load(PB3.lamp)` (Sam, #226). It draws the lamp symbol. The ANSI pilot-light look is a later step (Sam, #226).
+  - `lamp=True` adds the part `lamp` on X1-X2, which a row loads with `load(PB3.lamp)` (Sam, #226). It draws the lamp symbol. The ANSI pilot-light look is picked and not built (Sam, #226, #255).
   - A button with no contacts and no blocks is the warning `no-contacts` (#226).
   - ferrule ships the blocks `ECX1030` (NC) and `ECX1040` (NO), and the illuminated mushrooms GCX3221 and GCX3226, from AutomationDirect's GCX sheet. Each mushroom writes `contacts="NC"` for the block in its box. The momentary GCX3221 is a `Pushbutton` that draws the symbol `mushroom`, and the latching GCX3226 is an `EStop`. A GCX stack deeper than the sheet's three blocks is the warning `stack-depth` (#226).
   - `color` is free text until the pilot-light step. A lamp's voltage goes on a part class's `lamp` Load, not on a generic option. Blocks two wide are a later step (#226).
@@ -302,6 +305,7 @@ A tag ends the first line of each entry in T1 to T16:
 
 - The earth rail is declared. Earth pins land only on it. Shield pins and supply outputs may land on it too (#74). [engine]
 - A supply output pinned to earth is a bond, not a short (#74). [engine]
+- Ground terminal blocks on one DIN rail share one point, the rail. The build does not bond them to earth. You land a wire on one to bond it (Sam, #253). [engine]
 - Two sources on one point are an error, with two exceptions: shared DC minus outputs, and the screws of one output that the supply joins inside (#97, #111). [engine]
 - `Rail.supply(...)` is the only way to state a rail's voltage (#119). [dsl]
 - A load with the same supply on every pin is `same-supply` (#98). The loads under one tag on the same points get one finding that names each of them, such as a coil and the diode beside it. The check does not walk from a load through a load in parallel with it (#221). [engine]
@@ -335,6 +339,7 @@ A tag ends the first line of each entry in T1 to T16:
   - A color is the second argument of a part class, `KN_T12(4, "red")`, or `color` beside `part` on the strip. With none written, the block is gray. The color changes the order number in the BOM and nothing in the wiring (Sam, #238).
   - Two banks side by side are two points. A `Comb()` between them, a wire or a jumper joins them (#87, #238).
   - A strip has an end stop at each end, and `stop_after=True` on a group adds one. The build records them, and no output shows them yet (#238). [engine]
+  - Shop defaults add the stops, the end covers and the separators, and a drawing writes only the exceptions (Sam, #253). A separator stands between groups at different voltages, and between a bus bank and plain feed-through terminals. A stop stands at each end. An end cover stands where a family of terminals ends. Where the defaults live, in `ferrule.toml` or on the part class, is not decided. None of this is built (issue #212).
 - A part class of terminals is a subclass of `Terminals` that states `part`, `maker` and `catalog`, and its ratings as plain class attributes (#232). [dsl]
 
   ```python
@@ -368,6 +373,14 @@ A tag ends the first line of each entry in T1 to T16:
 - A strip part class states `part`, `maker`, `catalog` and its terminals as groups, such as `T = Terminals(20)`. A class attribute `Attach(kind=...)` is a socket face that numbers every terminal by its place on the strip, and `.mount()` on the strip fills it (#227). [dsl]
   - The groups of a declaration or of a subclass replace those of the class. They only say how you group the part's terminals, so they hold as many terminals as the part. A subclass of it that states a `part` of its own is a new part, with the terminals that its groups hold (#238). A group that puts a terminal of the face in a bank is `strip-item` (#227).
   - On a strip part, a number in brackets or in `.spare()` names a place, whatever the terminal's marking, and a bank's terminals too. A hint that writes a terminal by its number writes its place. A number that is no place is `unknown-part`, "TB has no place 10" (#227, #233).
+- The BOM counts terminal blocks in pieces, by part and color, with no pack arithmetic (Sam, #238, #253). A red block is on the line of its colored order number, with the number of blocks beside it. [engine]
+- A knife-disconnect block is the part kind `disconnect`: one point, drawn as in the look below. This is the working default and Sam has not ruled on it (#253). [engine]
+- A strip draws as Sam picked from options (#254). [style: look]
+  - A terminal of a multi-level block prints its position, a dot and its level: `X1-5.1`.
+  - In the strip figure, a bar in the middle of a block is a column of dots in the bar column. A comb stands under the clamp on its own side of the block, and a comb that joins a seam is drawn that way.
+  - A fuse block is drawn as a fuse with its own tag, such as `FU5`, and the terminal `TB3-9` under it. A knife-disconnect block is two circles with a closed blade.
+  - The strip figure of a multi-level strip has a row for each block and a cell for each level.
+  - Only the position and level text is built. The pages draw a fuse or disconnect part as a plain terminal, with the warning `strip-kind`.
 - A bank's jumper bars are wires of the kind `bar`, which the build derives after the picks (#198). [engine]
   - They chain the used terminals in marking order, each to the next, so a spare between two used terminals is under a bar.
   - The build's bars stop at the last used terminal. In the panel, and in the BOM's line for the bank, the bars cover the whole bank.
@@ -376,7 +389,8 @@ A tag ends the first line of each entry in T1 to T16:
   - A wire that a row draws between two terminals is not a bar. The bar runs beside it, with an id that ends in `#bar`.
 - The BOM orders the bars of each bank whose part lists `jumpers`, from the whole bank (#87, #198, #232). [engine]
   - A bank that one bar fits takes the bar of its size. Otherwise it takes the next larger bar, cut to fit, with the warning `bar-cut`.
-  - A bank longer than the longest bar takes longest bars first, and each bar after the first starts on the last terminal of the bar before it. Sam has not ruled on this overlap.
+  - A bank longer than the longest bar takes longest bars first, and each bar after the first starts on the last terminal of the bar before it. Sam ruled another way. Jumper bars never join, and a comb in the screw clamps spans the seam between two bars. The build does not do this yet (#253, issue #212).
+- Jumper bars come in stocked lengths and are rarely cut. Two bars never join. A bank longer than the longest bar, or two bars that meet, takes a comb in the screw clamps at the seam. A cut bar is an exception that the user writes. Sam: "SOMETIMES we cut them, but not typically." (#253). [engine]
 
 ## T11 Cables and ports
 
@@ -458,8 +472,14 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `Style.direction` says which way the pages of a project run, and no function takes the direction beside the style (#243).
   - An upright page has no line numbers. A style with upright pages and a border that prints or cites lines raises `ValueError` where it is built (#243).
 - In a style with a foot rail, the return rail of a block stands at one place on every page whose circuits leave the room, and the loads of a page stand in line before it. `Style.foot` is the depth of the band past the rail, and lists and texts are to stand there. No code asks which way the page runs. The `iec` preset has a foot rail of 19 grid units. The `us` preset has none (Sam, #247). [style: foot]
+  - The foot band holds three things (Sam, 2026-12-18, #256). Each is not built. Issues #208, #209 and #210 hold them.
+    - The contact list of each coil has a line for each contact, the main poles included, with the pins as the part marks them and the place of each contact. There is no condensed form and no setting for one. [picture](mockups/choice-2-contact-list.png), option A.
+    - The text of `comment()` stands level, wrapped to the width of its path, in one band along the foot. [picture](mockups/choice-3-function-text.png), option A.
+    - A PLC card is one wide box. Each point has its terminal, its address and its function text. Inputs stand at the foot of the page and outputs at the top. [picture](mockups/choice-4-plc.png), option B.
   - A circuit that is too long for the foot moves the rail of its page into the band. It keeps its page.
   - Loads of one block that return to one place share one rail with one name. A `ret=` rail that no load reaches draws no name. Each block has rails of its own.
+  - A level (`us`) page draws the same PLC box. The box holds the terminal and the address, and the comment stands in the comment column on the right. [picture](mockups/choice-4-ansi.png), the lower drawing (Sam, #256).
+  - A page prints the address and the comment of a point, and no nickname. A user who wants the nickname on the page writes it as the `comment()`. There is no setting. The I/O list keeps its Name column (Sam, #256).
   - Two rails of one block that run beside each other take a lane each. Only this can make a page longer than it is with no foot rail.
 - One rule gives each text of a page its room. The placement measures each text in the type of its own role. From that it sets the gap between two lines of a part or of a row, the size of a box and the length of a stub (#245). [engine]
   - A long name moves only the lines that it stands between, and the other lines of their symbol, which stay evenly apart.
@@ -527,6 +547,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - A mark around a line or across it uses two thirds of that pen: a cable's capsule, a core's slash and a dashed link.
   - A device's tag is 8 pt bold. No other text on the drawing is bold. A reference and a pin with its device, such as `R3:2`, are not tags.
   - A cable's tag is 7 pt.
+- The ANSI pilot light is a small ring with four short diagonal rays, and a color letter inside it. An illuminated pushbutton has one tag on the button and the lamp, and no link between them. A selector contact is the pushbutton's posts and bridge with a lever, tagged once, with the position written at the lever and the position that closes the contact written under it. A spring return is written in words beside the tag. The IEC set may draw the IEC triangle. ferrule invents no mark (Sam, #255). Not built. [style: symbols]
+- A run of one location along a row has a dash-dot box that is labelled with the name of the location. The wires stay solid, and adjacent runs that line up share one box (Sam, #257). Not built (issue #211). [style: look]
 - The ANSI fuse is a capped box. The IEC fuse is a box with the line through it (#184). [style: symbols]
 - Each dashed line starts and ends on a full dash (#184). [style: look]
 - A solid wire ends square. A free end, one that touches no other line, symbol or mark, stops half a pen short. The symbol or the stub at the end decides whether the end is free (#184, #189, #191). [style: look]
@@ -541,6 +563,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 ## T16 Process
 
 - A new decision takes the next history number and is then folded in here. [process]
+- Open faults, and decided work that is not built, are GitHub issues. These docs keep the rulings, the limits and the open questions. A pull request that fixes an issue closes it with "Closes #N". [process]
+- The live view and the CLICK I/O work are tabled. The next stage is to replicate reference drawings and ask advisors to compare ours with the original (Sam, 2026-12-18, #258). A way to override the settings of `ferrule.style` comes later. [process]
 - Tumbler is the answer key. Ask Sam about shop practice. [process]
 - The test oracle reads the grid by identity. `grid.nets.check` compares the grid's nets with the build's wires, a test per cell checks `draw`, and one check of the SVG's geometry stays on Tumbler (#167, #186). [process]
 
@@ -555,6 +579,11 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - The word on a module terminal that no field wire uses (#235).
 - A preset for a ladder with IEC symbols (#243). [style: direction]
 - References as `/6.3`, the sheet and the column, on the upright pages of `iec` (#180, #243). [style: border]
-- Contact images, which list every contact that a coil moves. Until then, a spare contact has no line under its coil (#236).
+- Contact images, which list every contact that a coil moves. Until then, a spare contact has no line under its coil (#236, #256, issue #208).
+- The function text, the PLC box and the page text of `comment()` (#256, issues #209 and #210).
+- Strip hardware: separators, end covers, stops on the page, stocked bar lengths and the comb at the seam of two bars (#253, issue #212).
+- The looks of a strip, a fuse block and a knife disconnect (#254), and the ANSI pilot light and selector (#255).
+- The `Window` part of a current sensor (#252).
+- The dash-dot box of a run of one location (#257, issue #211).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

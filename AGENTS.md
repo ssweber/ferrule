@@ -15,6 +15,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 - **Never guess a connection.** Every pin connected somewhere, or an error whose message says how to fix it.
 - **Library computes, agent judges.** Calculations return facts and Options; choosing parts is not library code.
 - **Uniform over clever.** One way to do each thing.
+- **Compose shallow.** A type composes small primitives and takes no keyword argument for each variant. The depth is 1 or 2 and never over 3. A proposal for a type states its depth and its number of arguments (#251).
 - **Standards data from sources.** Ampacity, standard sizes and motor FLA are data files entered from current editions, never typed from memory. A part's ratings, such as a PLC's limits, are on its part class, entered from the maker's spec sheet with the page cited.
 
 ## Implementation notes
@@ -72,3 +73,5 @@ The repo is public. Reference drawings such as `examples/tumbler/Tumbler_Electri
 ## Open questions
 
 See design.md §12. Ask Sam rather than guess on shop practice (terminals, jumpers, colours, numbering).
+
+Open faults and decided work that is not built are GitHub issues. The docs keep the rulings, the limits and the open questions. A pull request closes its issue with "Closes #N".

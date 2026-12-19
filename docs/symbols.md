@@ -205,6 +205,25 @@ The ANSI `pushbutton` and `mushroom` follow Table 1, "Push buttons – momentary
 
 The table also draws an illuminated button. ferrule has no symbol for it. An illuminated button is a device with a `lamp` part, and the row that loads the lamp draws the `lamp` symbol (decisions #226).
 
+## The ANSI pilot light and the selector switch
+
+Sam picked these looks from compare sheets on 2026-12-17 (decisions #255). They are not built. Today a lamp is a ring with an X.
+
+- The pilot light is a small ring with four short diagonal rays, and a color letter inside the ring. A lamp with no `color=` has an empty ring. The description says what the light means.
+- An illuminated pushbutton has one tag, which stands on the button and on the lamp. No line links them. Each part draws where its row names it. A push-to-test light is a lamp and two contacts with one tag.
+- A selector contact is the pushbutton's posts and bridge with a lever, so that a row reads alone as a selector. The positions are written at the lever, and the position that closes the contact is written under it, such as HAND. A two-position switch leans its lever to the position that the page draws. A three-position switch points it up. Each contact is complete under one tag, with no link between rows.
+- A spring return is words beside the tag, such as "spring return from H". The IEC set may draw the IEC triangle. ferrule invents no mark of its own.
+
+## Terminals and strips
+
+Sam picked these looks on 2026-12-18 (decisions #254). Only the position text is built.
+
+- A terminal of a multi-level block prints its position, a dot and its level: `X1-5.1`.
+- In the strip figure, a bar in the middle of a block is a column of dots in the bar column. A comb stands under the clamp on its own side of the block. A comb that joins the seam of two bars is drawn this way.
+- A fuse block is a fuse with its own tag, such as `FU5`, with the terminal `TB3-9` under it.
+- A knife-disconnect block is two circles with a closed blade.
+- A multi-level strip has a row for each block and a cell for each level.
+
 ## Cables and plugs
 
 A page draws the cores of a field cable with three symbols (decisions #229):
