@@ -64,7 +64,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   - A branch that touches the drawing pipeline (`src/ferrule/grid/`, compose, cut, place or the
     page checks) runs it once in its gate, on the grid files: `make test-hypothesis
     PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py tests/test_cut.py
-    tests/test_shapes.py"`, about 10 minutes at `-n 6`. Other branches run `make test` alone.
+    tests/test_shapes.py tests/test_stamp.py"`, about 10 minutes at `-n 6`. Other branches run `make test` alone.
   - The nightly workflow (`.github/workflows/nightly.yml`) runs all of it each night, on new
     examples. For each failing test function it opens one issue labelled `nightly` that
     lists the failing cases. If that issue is open already, it comments on it.

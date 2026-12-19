@@ -28,14 +28,16 @@ least one link: a name that lists an end is not a way to it by itself.
 
 A way takes each link once. A wire takes the shortest way: the fewest
 links, and of ways of one length, the one whose links, sorted by their
-tracks, columns and sides, come first. The search is exact: it looks at
-every way that is no longer than the one it returns. It walks from glyph
-to glyph and from tee to tee, over the run of links between them in one
-step (`_Run`), so a long line costs one step. The links are set before
-the stamper runs, and a way depends only on them, so the stamps do not
-depend on the order in which the composer drew its lines. A wire with no
-way, because the sheet draws neither end or no links join them, is on
-no link.
+tracks, columns and sides, come first. The search finds exactly that
+way. It walks from glyph to glyph and from tee to tee, over the run of
+links between them in one step (`_Run`), so a long line costs one step.
+At each place it goes on from the first way to reach it, and from a
+later way only when the rest can need it (`_Ways.shortest()`, decisions
+#248). So the number of ways does not double with each branch. The links
+are set before the stamper runs, and a way depends only on them, so the
+stamps do not depend on the order in which the composer drew its lines.
+A wire with no way, because the sheet draws neither end or no links join
+them, is on no link.
 """
 
 from __future__ import annotations
@@ -310,10 +312,24 @@ class _Ways:
         at. An end that no cell draws, which the way reaches through the
         names of its point, has none.
 
-        The search keeps every way apart, by the place it reached, how it
-        came there and the runs it took, so no way is dropped for another
-        that reached the same place first. A step never makes a way
-        shorter, so the first way to reach the far end is the shortest.
+        A step never makes a way shorter, so the first way to reach the far
+        end is the shortest. The search goes on from the first way to
+        reach each place. For ways that came there in the same manner, what
+        lies ahead differs in one thing only: a way can't take a run twice.
+        A way that comes back to a run that it took can leave out the loop,
+        and is then shorter. So this matters only for the runs into a glyph
+        that holds the far end, because a way can leave such a glyph by the
+        run that it has to come back by. A later way goes on too when it
+        leaves free such a run that every earlier way to the place had
+        taken. Each such way frees at least one more run. So at each place,
+        for each manner below, there are at most as many of them as there
+        are runs into the glyphs of the far end.
+
+        A way that came by a link has other steps than one that came by a
+        jump, so the search keeps the two apart. It also keeps apart the
+        ways that stepped through the names and those that did not. A long
+        way without names comes first, but a short way with names is the
+        better one when the rest of the way needs the names anyway.
         """
         start, end = self.ends[0], self.ends[-1]
         if start == end:
@@ -336,14 +352,19 @@ class _Ways:
                 _Node | None,
             ]
         ] = [(0, 0, (), next(tie), first, "jump", frozenset(), None, None)]
-        seen: set[tuple[_Place, _By, frozenset[_Key]]] = set()
+        # The runs that a way can end by: those at each glyph that holds the far end.
+        doors = {run.keys[0] for node in self.at.get(end, ()) for run in self.sheet.runs(node)}
+        # The doors that every way that went on from each place had taken.
+        shut: dict[tuple[_Place, _By, int], frozenset[_Key]] = {}
         while todo:
             named, cost, way, _, place, by, taken, began, last = heappop(todo)
             if place == goal:
                 return taken, tuple(node for node in (began, last) if node is not None)
-            if (place, by, taken) in seen:
+            used = taken & doors
+            before = shut.get((place, by, named))
+            if before is not None and before <= used:
                 continue
-            seen.add((place, by, taken))
+            shut[place, by, named] = used if before is None else before & used
             # The net that the way is at, which is the end's net when the next step is the end.
             last = place[1] if place[0] == "net" else None
             for (through, more), run, other, came in self._steps(place, by):

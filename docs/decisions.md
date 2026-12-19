@@ -490,7 +490,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - At a pin where several parts of a block device take a line in, such as V1 of a PLC's outputs, each wire into the pin is drawn once on the sheet. The topmost row that brings that wire in draws it. At any other pin, each header that names the pin draws it (#175, #189, #190). [engine]
 - The parts of a block device on rows that follow each other on a page are one box, a span. A part in the middle of a row never joins one. A page break splits the span (#158, #190). [engine]
 - The capsule of a cable is a span too, of the cores of one cable (#229). [engine]
-- grid.md holds the rules for the check, the stamps, the links, and the sheets that draw each wire, in "Cells", "Compose" and "The check" (#190, #192, #196 to #199). No step infers a wire or a point from where lines run (#191, #192). [engine]
+- grid.md holds the rules for the check, the stamps, the links, and the sheets that draw each wire, in "Cells", "Compose" and "The check" (#190, #192, #196 to #199). The search for the shortest way of a wire goes on from few ways at each place, so its work does not double with each `Or` (#248). No step infers a wire or a point from where lines run (#191, #192). [engine]
 - When several wires run along one link, the link belongs to the wire with the shortest run on the whole sheet, counted in links. A tie goes to the smallest id (#136, #189, #191, #192). [engine]
 
 ## T15 Drawing: style defaults
