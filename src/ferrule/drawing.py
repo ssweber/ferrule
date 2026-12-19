@@ -3,7 +3,7 @@
 A symbol is drawn once, with its lines running to the right. The function
 that draws it returns a `Drawing`: the shapes, the pins where the lines
 meet them, and which texts the symbol prints (`Names`). A `Drawing` says
-nothing about the way of the page or about where a text stands.
+nothing about the direction of the page or about where a text stands.
 `turned()` turns the drawing to the `Flow` of the page, and the rules of
 `ferrule.labels` then give each text a `Slot`.
 
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from ferrule import fonts
-from ferrule.flow import Flow, Way
+from ferrule.flow import Way
 from ferrule.scene import (
     Anchor,
     Arc,
@@ -253,14 +253,15 @@ class Drawing:
                 raise ValueError(f"the text {shape.text!r} of a symbol needs the anchor 'middle'")
 
 
-def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
-    """Return *drawing* with its lines running the way of *flow*.
+def turned(drawing: Drawing, style: Style) -> Drawing:
+    """Return *drawing* with its lines running the way that `Style.direction` says.
 
     Every shape and every pin goes through `Flow.xy`. A text inside the
     symbol, such as the "M" of a motor, is anchored at its middle. The
     middle moves with the symbol, and the text still reads from left to
     right.
     """
+    flow = style.direction
 
     def points(*found: tuple[float, float]) -> tuple[tuple[float, float], ...]:
         return tuple(flow.xy(x, y) for x, y in found)
@@ -308,9 +309,12 @@ def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
     )
 
 
-def stub_pin(name: StubName, lead: Line, flow: Flow) -> Pin:
-    """Return pin *name*, at the end of the *lead* of its stub. A stub leaves the symbol across the lines of *flow*."""
-    return Pin(name, 0, lead.x2, lead.y2, flow.xy(0, 1))
+def stub_pin(name: StubName, lead: Line, style: Style) -> Pin:
+    """Return pin *name*, at the end of the *lead* of its stub.
+
+    A stub leaves the symbol across the lines of the pages of *style*.
+    """
+    return Pin(name, 0, lead.x2, lead.y2, style.direction.xy(0, 1))
 
 
 def stub_end(pin: Pin, style: Style) -> tuple[float, float]:

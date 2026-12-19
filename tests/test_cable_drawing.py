@@ -35,6 +35,7 @@ from test_cables import GOOD
 from test_cut import check_pages
 from test_grid import ladders, problems
 from test_shapes import SHAPES, SHEETS, _record, drawing
+from ways import STYLES
 
 import ferrule
 from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
@@ -44,12 +45,12 @@ from ferrule.grid import page as page_steps
 from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
 from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.nets import check
-from ferrule.grid.page import Package, draw, package
+from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.place import _Laid, _Placer, overlaps, wires
 from ferrule.grid.symbol import symbol
 from ferrule.ids import PinId, TerminalId
-from ferrule.scene import Group, Line, Polyline, Scene, Text
-from ferrule.style import PRESETS, Style
+from ferrule.scene import Box, Group, Line, Polyline, Scene, Shape, Text
+from ferrule.style import Style
 
 W1 = 'W1 = Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"], ends=(PANEL, FIELD))\n'
 W2 = 'W2 = Cable("W2", "2C SHLD 18 AWG", cores=["WH", "BK"], ends=(PANEL, FIELD), shield=PANEL)\n'
@@ -204,14 +205,13 @@ def test_each_cable_drawing_composes_and_draws_as_pages_that_check_clean(
 ) -> None:
     built = built_of(tmp_path, name)
     assert problems(built, removals=False) == []
-    for preset in ("us", "iec"):
-        style = PRESETS[preset]
+    for preset, style in STYLES.items():
         whole = package(built, style)
         assert [f.code for f in whole.findings if f.level == "error"] == []
         for sheet in ladders(built):
             grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
             assert check_pages(grids, built, sheet) == []
-        assert page_checks.package_faults(built, whole, style) == []
+        assert page_checks.package_faults(built, whole, style) == [], preset
 
 
 def test_cores_on_rows_that_follow_each_other_stand_in_one_capsule(tmp_path: Path) -> None:
@@ -308,20 +308,51 @@ def test_a_spare_core_is_a_stub_that_ends_in_spare(tmp_path: Path) -> None:
     assert [p.line for p in spares] == [2, 3]
 
 
+@pytest.mark.parametrize("preset", STYLES)
+def test_the_check_of_a_spare_core_finds_a_line_that_runs_into_its_stub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
+) -> None:
+    """The check reads the stub along the lines of the page, so it works on both pages (#243)."""
+    built = built_of(tmp_path, "two of four cores, and two spares")
+    found = package(built, STYLES[preset])
+    assert page_checks.spare_faults(found) == []
+    (page,) = found.pages
+    put = page.placed
+    (index,) = [i for i, g in enumerate(put.grid.glyphs) if g.spares]
+    end = next(p for p in put.glyphs[index].pins if p.name == "spare")
+    along, across = put.flow.along(end.x, end.y), put.flow.across(end.x, end.y)
+
+    def says(start: float, beside: float) -> list[str]:
+        """Return the faults of the page with one more line, from *start* to 40 pt further on."""
+        x, y = put.xy(along + start, across + beside)
+        more = (Box(x, y, *put.xy(40, 0)), None, (0, 0))
+        monkeypatch.setattr(page_checks, "wires", lambda placed: [*wires(placed), more])
+        return page_checks.spare_faults(found)
+
+    # A line that meets the end of the stub, and one that runs over the stub from behind it.
+    for start in (0, -41):
+        (fault,) = says(start, 0)
+        assert "runs into the stub of a spare core of W1" in fault
+    # A line past the end of the stub, and a line on a track beside it.
+    assert says(3, 0) == []
+    assert says(0, 3) == []
+
+
 def test_spare_stands_past_the_longest_spare_marking(tmp_path: Path) -> None:
     built = built_of(tmp_path, "a spare core with a long marking")
     (capsule,) = of(sheet_grid(built), "W6")
     assert capsule.spares == ("GN/YE",)
-    for preset in ("us", "iec"):
-        style = PRESETS[preset]
+    for preset, style in STYLES.items():
         found = package(built, style)
         (page,) = found.pages
         words = ("GN/YE", "spare")
-        texts = {t.text: t for t in texts_of(draw(built, page, style)) if t.text in words}
+        texts = {t.text: t for t in texts_of(draw(built, page)) if t.text in words}
         marking, word = (texts[k] for k in words)
-        right = text_box(marking.x, marking.y, marking.text, marking.role, marking.anchor, style)
-        left = text_box(word.x, word.y, word.text, word.role, word.anchor, style)
-        assert left.x >= right.x + right.w, preset
+        first = text_box(marking.x, marking.y, marking.text, marking.role, marking.anchor, style)
+        last = text_box(word.x, word.y, word.text, word.role, word.anchor, style)
+        _, end, *_ = page.placed.flow.spans(first)
+        start, *_ = page.placed.flow.spans(last)
+        assert start >= end, preset
 
 
 def test_spares_that_a_sheet_cannot_hold_go_on_to_the_next_sheet_with_a_warning(
@@ -415,7 +446,7 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
     added = 0
     for page, index in held:
         glyph = page.placed.grid.glyphs[index]
-        bare = symbol(replace(glyph, plugs=()), style, page.placed.flow)
+        bare = symbol(replace(glyph, plugs=()), style)
         more = page.placed.glyphs[index].shapes[len(bare.shapes) :]
         assert all(isinstance(s, Polyline) for s in more)
         added += len(more)
@@ -445,10 +476,9 @@ def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: 
     assert plugs_of(built, "PLC1") == ()
     notes = {g.device: g.notes for g in found.glyphs if g.notes}
     assert notes == {"PX1": ("WH spare",), "PX2": ("WH spare",)}
-    for preset in ("us", "iec"):
-        style = PRESETS[preset]
+    for preset, style in STYLES.items():
         drawn_pages = package(built, style)
-        assert page_checks.package_faults(built, drawn_pages, style) == []
+        assert page_checks.faults_but_chevrons(built, drawn_pages, style) == [], preset
         # A chevron at each of the three pins of PX1, and two at each pin of PX2.
         assert (chevrons(drawn_pages, "PX1", style), chevrons(drawn_pages, "PX2", style)) == (3, 6)
         assert (chevrons(drawn_pages, "LS1", style), chevrons(drawn_pages, "PLC1", style)) == (0, 0)
@@ -602,8 +632,7 @@ def test_every_pin_of_a_drawn_ziplink_is_on_a_page(tmp_path: Path, name: str) ->
     assert problems(built, removals=False) == []
     every = {core for found in grids_of(built) for core in cores_on(found)}
     assert every == {f"P1-{n}" for n in range(1, 21)}
-    for preset in ("us", "iec"):
-        style = PRESETS[preset]
+    for preset, style in STYLES.items():
         found = package(built, style)
         assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], preset
         assert page_checks.package_faults(built, found, style) == [], preset
@@ -699,8 +728,8 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
     texts |= {name: PANEL + rows for name, rows in WIRED.items()}
     for index, (name, text) in enumerate(texts.items()):
         built = build_text(tmp_path, text, f"panel{index}.py")[1]
-        for preset in ("us", "iec"):
-            found = package(built, PRESETS[preset])
+        for preset, style in STYLES.items():
+            found = package(built, style)
             assert [f.concise() for f in found.findings if f.code == "page-crowded"] == [], name
             assert [each for page in found.pages for each in overlaps(page.placed)] == [], name
             assert page_checks.tag_faults(built, found) == [], (name, preset)
@@ -708,11 +737,13 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
 
 
 # The distance between two free pins in each preset, in grid units of 0.1 inch. The iec preset
-# prints the marking under its terminal, over the terminal of the next line.
-PITCHES = {"us": 2, "iec": 3}
+# prints the marking beside its terminal, and its lines stand side by side, so a pin takes the
+# width of its marking. With level lines, it prints the marking under the terminal, over the
+# terminal of the next line.
+PITCHES = {"us": 2, "iec": 4, "iec-level": 3}
 
 
-@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("preset", STYLES)
 def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: str) -> None:
     """The pitch comes from the texts, and a free pin with a name keeps it (decisions #237).
 
@@ -721,7 +752,7 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
     """
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
-    style = PRESETS[preset]
+    style = STYLES[preset]
     (page,) = package(built, style).pages
     (run,) = page_checks.free_runs(built, page)
     assert len(run.pins) == 19
@@ -730,14 +761,14 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
     assert steps == {PITCHES[preset]}
 
 
-@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("preset", STYLES)
 def test_the_rules_of_a_run_fire_on_a_broken_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
     """A page with a wrong tag or a wrong pitch gives a sentence (decisions #237)."""
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
-    style = PRESETS[preset]
+    style = STYLES[preset]
 
     def says(words: str, count: int) -> None:
         faults = page_checks.package_faults(built, package(built, style), style)
@@ -765,12 +796,36 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             patch.setattr(_Placer, "_fit_close", wrong)
             # One sentence speaks for the cable when its pins take more room than they need.
             says(words, 1 if units > 0 else 18)
+    # The slash of each core, four times as large, reaches a text at the next line.
+    found = package(built, style)
+    faults = page_checks.pitch_faults(built, replace(found, pages=tuple(map(slashed, found.pages))))
+    assert faults
+    assert all("stand too close" in fault for fault in faults), faults
+
+
+def slashed(page: Page) -> Page:
+    """Return *page* with each slash of a core four times as large, and everything else as it was."""
+
+    def larger(shape: Shape) -> Shape:
+        if not isinstance(shape, Line) or shape.x1 == shape.x2 or shape.y1 == shape.y2:
+            return shape
+        x, y = (shape.x1 + shape.x2) / 2, (shape.y1 + shape.y2) / 2
+        dx, dy = 2 * (shape.x2 - shape.x1), 2 * (shape.y2 - shape.y1)
+        return replace(shape, x1=x - dx, y1=y - dy, x2=x + dx, y2=y + dy)
+
+    put = page.placed
+    glyphs = tuple(
+        replace(sym, shapes=tuple(map(larger, sym.shapes))) if glyph.symbol == "cable" else sym
+        for glyph, sym in zip(put.grid.glyphs, put.glyphs, strict=True)
+    )
+    return replace(page, placed=replace(put, glyphs=glyphs))
 
 
 WIDE = "a row of twelve limit switches into an input on a ZIPLink"
 
 
-@pytest.mark.parametrize("preset", PRESETS)
+# An upright page holds fewer symbols along a line and more lines, so it cuts this row in two pages.
+@pytest.mark.parametrize("preset", ["us", "iec-level"])
 def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_its_cores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
@@ -780,7 +835,7 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
     fires on a page that holds only one of the three.
     """
     built = build_text(tmp_path, drawing(SHAPES[WIDE]), "panel.py")[1]
-    style = PRESETS[preset]
+    style = STYLES[preset]
     found = package(built, style)
     assert page_checks.package_faults(built, found, style) == []
     runs = {page.label: page_checks.free_runs(built, page) for page in found.pages}
@@ -802,7 +857,9 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
         # much as the terminals do.
         patch.setattr(page_steps, "pitched", lambda found, *_: found)
         faults = page_checks.pitch_faults(built, package(built, style))
-        assert ["more than one pitch" in fault for fault in faults] == [True] * (preset == "iec")
+        assert ["more than one pitch" in fault for fault in faults] == [True] * (
+            preset == "iec-level"
+        )
 
 
 @pytest.mark.parametrize(
@@ -838,10 +895,10 @@ def test_what_stands_once_is_on_one_page_of_several_sheets(name: str) -> None:
     """Each spare core, each spare note and each free pin is on one page (decisions #235)."""
     built = ferrule.build(_record(drawing(SHEETS[name])))
     assert problems(built) == []
-    for preset, style in PRESETS.items():
+    for preset, style in STYLES.items():
         found = package(built, style)
         pages = [page.placed.grid for page in found.pages]
-        assert page_checks.package_faults(built, found, style) == [], preset
+        assert page_checks.faults_but_chevrons(built, found, style) == [], preset
         assert premade_rules(pages, built) == [], preset
         assert spares_once(pages, built) == [], preset
         spares = [spare for page in pages for g in page.glyphs for spare in g.spares]
@@ -867,7 +924,7 @@ def test_the_sheets_of_a_wire_are_the_ones_whose_rows_draw_it() -> None:
     assert (pins["X3"].wires, pins["X3"].alone) == ((), ())
 
 
-@pytest.mark.parametrize(("preset", "above"), [("us", 5), ("iec", 2)])
+@pytest.mark.parametrize(("preset", "above"), [("us", 5), ("iec", 2), ("iec-level", 2)])
 def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     tmp_path: Path, preset: str, above: int
 ) -> None:
@@ -883,12 +940,12 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     top = "    with power(P, ret=N):\n"
     text = PLUGS.replace("with MACH:\n", "with MACH:\n" + switches + relays)
     built = build_text(tmp_path, text.replace(top, top + rows), "panel.py")[1]
-    style = PRESETS[preset]
+    style = STYLES[preset]
     found = package(built, style)
     assert [page.label for page in found.pages] == ["2", "2.1"]
     assert found.findings == ()
     assert [len(page_checks.free_runs(built, page)) for page in found.pages] == [1, 1]
-    assert page_checks.package_faults(built, found, style) == []
+    assert page_checks.faults_but_chevrons(built, found, style) == []
     # Each page draws its part of the capsule with the cable's tag.
     capsules = [
         g.text for page in found.pages for g in page.placed.grid.glyphs if g.cable == "ZL_C0_CBL20"
@@ -899,8 +956,7 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
 
 def test_the_line_of_a_pin_that_the_card_leaves_free_ends_past_its_marking(tmp_path: Path) -> None:
     built = build_text(tmp_path, PANEL + WIRED["a common on a .pin()"], "panel.py")[1]
-    for preset in ("us", "iec"):
-        style = PRESETS[preset]
+    for preset, style in STYLES.items():
         (page, *_) = package(built, style).pages
         (marking,) = [
             text for put in page.placed.puts for text in put.texts if text.text == "P1-11"
@@ -912,8 +968,9 @@ def test_the_line_of_a_pin_that_the_card_leaves_free_ends_past_its_marking(tmp_p
             for port in cell.ports
             if port.pin == PinId("ZL1", "P1-11")
         ]
-        ends = [line.x + line.w for line, _, at in wires(page.placed) if at[0] == track]
-        assert max(ends) > box.x + box.w, preset
+        flow = page.placed.flow
+        ends = [flow.spans(line)[1] for line, _, at in wires(page.placed) if at[0] == track]
+        assert max(ends) > flow.spans(box)[1], preset
 
 
 def test_a_lead_of_a_pin_that_nothing_wires_is_no_spare() -> None:

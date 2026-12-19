@@ -6,18 +6,18 @@ those of the IEC set in the form of IEC 60617. None is copied from another
 symbol library. docs/symbols.md lists the drawings that each IEC symbol
 looks like.
 
-`symbol(name, lines, nc)` returns a `Symbol` in its own coordinates, on a
-level page. Pin "in" of line 0 is at (0, 0), and line i runs at y = i *
-`Style.line_gap`. Current enters each line at pin "in", on the left. It
-leaves at pin "out", on the right, at x = `Symbol.width`. A motor has no
-"out" pins. `place(symbol, x, y)` moves a symbol so that pin "in" of line 0
-is at (x, y).
+`symbol(name, lines, nc)` returns a `Symbol` in its own coordinates. Pin
+"in" of line 0 is at (0, 0). The default style has level pages, so line i
+runs at y = i * `Style.line_gap`. Current enters each line at pin "in", on
+the left. It leaves at pin "out", on the right, at x = `Symbol.width`. A
+motor has no "out" pins. `place(symbol, x, y)` moves a symbol so that pin
+"in" of line 0 is at (x, y).
 
-`symbol(name, lines, nc, flow=UPRIGHT)` returns the same symbol on an
+With a style whose pages are upright, it returns the same symbol on an
 upright page, where current enters at the top and line i runs at x = i *
 `Style.line_gap`. No symbol is drawn twice. The function of a symbol
 returns a `Drawing`, with its lines running to the right. Then
-`ferrule.drawing.turned()` turns the drawing to the flow of the page, and
+`ferrule.drawing.turned()` turns the drawing to the direction of the style, and
 `ferrule.labels` places its texts. No code here asks which way the lines
 run.
 
@@ -87,8 +87,8 @@ from ferrule.drawing import (
     stubbed,
     turned,
 )
-from ferrule.flow import LEVEL, WAY, Flow
-from ferrule.labels import LABELS, name_slots, past_slash
+from ferrule.flow import WAY
+from ferrule.labels import labels_of, name_slots, past_slash
 from ferrule.scene import (
     Arc,
     Box,
@@ -297,7 +297,6 @@ def symbol(
     lines: int = 1,
     nc: bool = False,
     style: Style = STYLE,
-    flow: Flow = LEVEL,
     texts: Texts = STYLE.texts,
     plugs: Plugs = (),
 ) -> Symbol:
@@ -305,8 +304,9 @@ def symbol(
 
     *nc* is True for the normally closed form of a contact or a switch. A
     name that the set does not list returns the set's symbol "box". The
-    lines of the symbol run the way of *flow*. *plugs* puts a chevron at a
-    pin for each molded plug that it goes through (`plugged()`).
+    lines of the symbol run the way that `Style.direction` says. *plugs* puts
+    a chevron at a pin for each molded plug that it goes through
+    (`plugged()`).
 
     The slots stand where *texts* says, whatever `style.texts` holds.
     `ferrule.grid` passes `style.texts`.
@@ -314,15 +314,14 @@ def symbol(
     if style.texts != texts:
         style = replace(style, texts=texts)
     found = entry(name, style.symbol_set)
-    return _symbol(found.draw(max(lines, 1), nc and found.nc, style), flow, plugs, style)
+    return _symbol(found.draw(max(lines, 1), nc and found.nc, style), plugs, style)
 
 
 @cache
 def spread(
     name: str,
     ys: tuple[float, ...],
-    style: Style = STYLE,
-    flow: Flow = LEVEL,
+    style: Style,
     texts: Texts = STYLE.texts,
     spares: tuple[str, ...] = (),
     plugs: Plugs = (),
@@ -343,18 +342,18 @@ def spread(
     draw = entry(name, style.symbol_set).spread
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
-    return _symbol(draw(ys, style, spares), flow, plugs, style)
+    return _symbol(draw(ys, style, spares), plugs, style)
 
 
-def _symbol(drawing: Drawing, flow: Flow, plugs: Plugs, style: Style) -> Symbol:
-    """Return *drawing* as a symbol on a page: turned to *flow*, with the slots of its texts and its *plugs*."""
-    drawn = turned(drawing, flow, style)
-    labels = LABELS[flow]
+def _symbol(drawing: Drawing, plugs: Plugs, style: Style) -> Symbol:
+    """Return *drawing* as a symbol on a page of *style*: turned, with the slots of its texts and its *plugs*."""
+    drawn = turned(drawing, style)
+    labels = labels_of(style)
     slots = labels.slots(drawn, style)
     earth, ret = (labels.stub(drawn, name, slots, style) for name in STUBS)
-    pins = (*drawn.pins, *(stub_pin(name, lead, flow) for name, lead in drawn.leads.items()))
+    pins = (*drawn.pins, *(stub_pin(name, lead, style) for name, lead in drawn.leads.items()))
     found = Symbol(drawn.shapes, drawn.box, drawn.width, pins, slots, earth, ret, drawn.names)
-    return plugged(found, plugs, flow, style) if plugs else found
+    return plugged(found, plugs, style) if plugs else found
 
 
 def entry(name: str, symbol_set: SymbolSet = "ansi") -> Entry:
@@ -1056,13 +1055,13 @@ def _cable(dashed: bool) -> Spread:
     return spread
 
 
-def plugged(sym: Symbol, plugs: Plugs, flow: Flow, style: Style = STYLE) -> Symbol:
+def plugged(sym: Symbol, plugs: Plugs, style: Style) -> Symbol:
     """Return *sym* with a chevron at a pin for each molded plug that the pin goes through.
 
     *plugs* holds (pin, line, count). The point of the first chevron is at
     the pin, on the line, and the chevron opens away from the symbol. Each
     next one stands `chevron_pitch` further out. The names at the pin move
-    clear of the chevrons, as the labels of *flow* say
+    clear of the chevrons, as the labels of *style* say
     (`ferrule.labels.Labels.plugged`, decisions #229).
     """
     k = style.sizes
@@ -1080,7 +1079,7 @@ def plugged(sym: Symbol, plugs: Plugs, flow: Flow, style: Style = STYLE) -> Symb
             bx, by = ax + dx * h, ay + dy * h
             arms = ((bx - dy * h, by - dx * h), (ax, ay), (bx + dy * h, by + dx * h))
             marks.append(Polyline(arms, "symbol"))
-        mx, my = LABELS[flow].plugged(pin, h, h + (count - 1) * k.chevron_pitch, style)
+        mx, my = labels_of(style).plugged(pin, h, h + (count - 1) * k.chevron_pitch, style)
         slots = [
             s.moved(mx, my) if s.name == "pin" and (s.pin, s.line) == (name, line) else s
             for s in slots

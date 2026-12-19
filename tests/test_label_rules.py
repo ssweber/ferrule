@@ -14,6 +14,7 @@ from itertools import combinations
 from typing import Any, cast, get_args
 
 import pytest
+from ways import directed
 
 from ferrule import fonts
 from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stub_pin, turned
@@ -49,7 +50,7 @@ def styled(**texts: str) -> Style:
 
 
 def slots(flow: Flow, names: Names = "outside", style: Style = STYLE) -> tuple[Slot, ...]:
-    return LABELS[flow].slots(turned(replace(DRAWN, names=names), flow, style), style)
+    return LABELS[flow].slots(turned(replace(DRAWN, names=names), directed(style, flow)), style)
 
 
 def spans(flow: Flow, slot: Slot, text: str = "A1") -> tuple[float, float, float, float]:
@@ -193,7 +194,7 @@ def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow) ->
     cable = replace(
         DRAWN, names="cable", pins=(PINS["in", 0], Pin("spare", 1, 60, 18, WAY["right"]))
     )
-    found = LABELS[flow].slots(turned(cable, flow, STYLE), STYLE)
+    found = LABELS[flow].slots(turned(cable, directed(STYLE, flow)), STYLE)
     (slot,) = [s for s in found if s.pin == "spare"]
     start, _, first, last = spans(flow, slot)
     assert start == 60 + STYLE.pin_gap and first < 18 < last
@@ -208,7 +209,7 @@ def test_the_marking_of_a_core_stands_clear_of_its_line_and_its_slash(
 ) -> None:
     style = styled(upright_pins=side)
     cable = replace(DRAWN, names="cable")
-    found = LABELS[flow].slots(turned(cable, flow, style), style)
+    found = LABELS[flow].slots(turned(cable, directed(style, flow)), style)
     sizes, slash = style.sizes, core_slash(60, style)
     cores = [s for s in found if s.name == "pin"]
     assert len(cores) == 2
@@ -307,8 +308,8 @@ def test_the_references_beside_the_lines_start_on_the_baseline_of_the_name(
 
 @FLOWS
 def test_the_names_at_a_stub_stand_before_it_and_past_its_end(flow: Flow) -> None:
-    drawing = turned(DRAWN, flow, STYLE)
-    stub = LABELS[flow].stub(drawing, "return", slots(flow), STYLE)
+    drawing = turned(DRAWN, directed(STYLE, flow))
+    stub = LABELS[flow].stub(drawing, "return", slots(flow), directed(STYLE, flow))
     assert stub is not None and stub.name is not None and stub.pin is not None
     _, end, first, _ = spans(flow, stub.pin)
     # Beside a stub that runs down, and over one that runs to the right.
@@ -322,8 +323,8 @@ def test_the_names_at_a_stub_stand_before_it_and_past_its_end(flow: Flow) -> Non
 
 @FLOWS
 def test_a_text_at_an_earth_mark_stands_right_of_it_at_the_middle_of_its_height(flow: Flow) -> None:
-    drawing = turned(DRAWN, flow, STYLE)
-    stub = LABELS[flow].stub(drawing, "earth", slots(flow), STYLE)
+    drawing = turned(DRAWN, directed(STYLE, flow))
+    stub = LABELS[flow].stub(drawing, "earth", slots(flow), directed(STYLE, flow))
     assert stub is not None and stub.mark is not None and stub.name is None
     reach, half = STYLE.earth_extent
     (x, y), (w, h) = flow.xy(30 - half, 28 + STYLE.earth_stub), flow.xy(2 * half, reach)
@@ -332,7 +333,7 @@ def test_a_text_at_an_earth_mark_stands_right_of_it_at_the_middle_of_its_height(
 
 
 def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_one() -> None:
-    level = turned(DRAWN, LEVEL, STYLE)
+    level = turned(DRAWN, directed(STYLE, LEVEL))
     back = LABELS[LEVEL].stub(level, "return", slots(LEVEL), STYLE)
     assert back is not None and back.name is not None and back.description is not None
     assert back.description.y > back.name.y and back.refs.after == "description"
@@ -349,7 +350,8 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
     assert earth is not None and earth.description is not None
     assert (earth.description.x, earth.description.anchor) == (60 + STYLE.label_gap, "start")
     for name in ("earth", "return"):
-        found = LABELS[UPRIGHT].stub(turned(DRAWN, UPRIGHT, STYLE), name, slots(UPRIGHT), STYLE)
+        style = directed(STYLE, UPRIGHT)
+        found = LABELS[UPRIGHT].stub(turned(DRAWN, style), name, slots(UPRIGHT), style)
         assert found is not None
         kept = by_name(slots(UPRIGHT))
         assert (found.description, found.refs) == (kept["description"], kept["refs"])
@@ -357,8 +359,8 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
 
 @FLOWS
 def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> None:
-    drawing = turned(DRAWN, flow, STYLE)
-    stubs = [stub_pin(name, lead, flow) for name, lead in drawing.leads.items()]
+    drawing = turned(DRAWN, directed(STYLE, flow))
+    stubs = [stub_pin(name, lead, directed(STYLE, flow)) for name, lead in drawing.leads.items()]
     moved = {p.name: LABELS[flow].plugged(p, 2, 7, STYLE) for p in (*drawing.pins, *stubs)}
     assert (moved["in"], moved["out"]) == (flow.xy(-7, 0), flow.xy(7, 0))
     # Beside a stub that runs down, the names move down with the plugs. Over a stub that runs
@@ -371,7 +373,7 @@ def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> Non
 @SETTINGS
 @pytest.mark.parametrize("names", ["outside", "inside", "marking"])
 def test_no_two_texts_of_a_drawing_overlap(flow: Flow, side: str, names: Names) -> None:
-    drawing = turned(replace(DRAWN, names=names), flow, STYLE)
+    drawing = turned(replace(DRAWN, names=names), directed(STYLE, flow))
     style = styled(upright_pins=side)
     found = LABELS[flow].slots(drawing, style)
     boxes = [

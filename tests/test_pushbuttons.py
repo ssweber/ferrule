@@ -16,6 +16,7 @@ from refused import refused
 from test_build import build_all, caret_text
 from test_shapes import check_grid
 from test_strips import wires
+from ways import STYLES
 
 import ferrule
 from ferrule import Finding, symbols
@@ -23,7 +24,6 @@ from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.grid.page import package
 from ferrule.hardware.automationdirect import ECX1030, ECX1040
-from ferrule.style import PRESETS
 
 HEAD = """\
 from ferrule import *
@@ -396,10 +396,13 @@ def test_the_pages_of_the_buttons_pass_the_grid_checks(text: str) -> None:
     check_grid(text)
 
 
+@pytest.mark.parametrize("preset", ["iec", "iec-level"])
 @pytest.mark.parametrize("text", [SEAL_IN, STACK], ids=["seal-in", "stack"])
-def test_the_iec_pages_of_the_buttons_pass_the_page_checks(tmp_path: Path, text: str) -> None:
+def test_the_iec_pages_of_the_buttons_pass_the_page_checks(
+    tmp_path: Path, text: str, preset: str
+) -> None:
     _, built = build_all(tmp_path, text)
-    style = PRESETS["iec"]
+    style = STYLES[preset]
     pages = package(built, style)
     assert pages.findings == ()
     assert page_checks.package_faults(built, pages, style) == []

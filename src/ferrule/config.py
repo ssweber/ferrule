@@ -22,7 +22,9 @@ In one folder, ferrule.toml counts before pyproject.toml. The search
 stops at the first folder that holds `.git` or `.hg`, after it looks
 there. Without one, it stops at the home folder. So a file above the
 project's repository is never read. The file's
-`style` names a preset of `ferrule.style.PRESETS`. `draw_spares` says
+`style` names a preset of `ferrule.style.PRESETS`. `us` draws ANSI symbols
+on level pages, and `iec` draws IEC symbols on upright pages, with the
+circuits down the page (decisions #243). `draw_spares` says
 whether the pages draw the spare conductors that have no note, and it is
 true when the file does not set it (`Style.draw_spares`, decisions #236).
 Each mistake is a finding, and the pages still draw, in `us` when the file

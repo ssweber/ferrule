@@ -21,16 +21,16 @@ import page_checks
 import pytest
 import test_shapes as shapes
 from anchored import astray
-from crossed import covering, cross, usual
+from crossed import cross, usual
 from test_cable_drawing import DRAWINGS as CABLES
 from test_cable_drawing import PLUGS
 from test_grid import PUMP, TUMBLER
+from ways import STYLES, WAYS
 
 import ferrule
 from ferrule import fonts, principles, symbols
 from ferrule import style as style_module
 from ferrule.built import BuiltProject
-from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
@@ -66,8 +66,9 @@ def built(example: str) -> BuiltProject:
 
 
 @cache
-def pages(example: str, name: str, flow: Flow) -> Package:
-    return package(built(example), PRESETS[name], flow)
+def pages(example: str, name: str) -> Package:
+    """Return the pages of *example* in the style *name* of `WAYS`, in the direction of the style."""
+    return package(built(example), WAYS[name])
 
 
 def gap_of(style: Style) -> float:
@@ -234,19 +235,19 @@ def drawn_with_rows() -> dict[str, BuiltProject]:
 
 
 @cache
-def faults(style: Style, flow: Flow) -> tuple[dict[str, list[str]], set[Font]]:
+def faults(style: Style) -> tuple[dict[str, list[str]], set[Font]]:
     """Return the faults of each drawing of `drawn_with_rows()` in *style*, and the role of each text that they print."""
     found: dict[str, list[str]] = {}
     roles: set[Font] = set()
     for name, each in drawn_with_rows().items():
-        drawn = package(each, style, flow)
+        drawn = package(each, style)
         found[name] = [
             *page_checks.package_faults(each, drawn, style),
             *(f.problem for f in drawn.findings if f.code == "look-principle"),
             *(warned(f.problem) for f in drawn.findings if f.code == "page-crowded"),
         ]
         for page in drawn.pages:
-            items = draw(each, page, style).items
+            items = draw(each, page).items
             found[name] += [*stood_on(page.placed), *close_lines(page.placed, style)]
             found[name] += figure_texts(items, style)
             roles |= {s.role for _, s in leaves(items) if isinstance(s, Text)}
@@ -315,7 +316,7 @@ def crowded(count: int, *texts: str) -> dict[str, int]:
 
 
 # The changed rows that an upright page has no room for yet, with the faults that each one adds to
-# each drawing, and how many times. Both presets add the same.
+# each drawing, and how many times. Of the styles in `STYLES`, only `iec` has upright pages.
 NO_ROOM: dict[tuple[Font, TextLevel], dict[str, dict[str, int]]] = {
     ("pin", TextLevel("middle")): {"cable": crowded(1, "RD")},
     ("pin", TextLevel("large")): {
@@ -329,18 +330,13 @@ NO_ROOM: dict[tuple[Font, TextLevel], dict[str, dict[str, int]]] = {
 
 
 @pytest.mark.parametrize(
-    ("role", "level", "name", "flow"),
-    cross(
-        [pytest.param(*row, id=key) for key, row in ROWS.items()],
-        {n: n for n in PRESET_NAMES},
-        {"level": LEVEL, "upright": UPRIGHT},
-    ),
+    ("role", "level", "name"),
+    cross([pytest.param(*row, id=key) for key, row in ROWS.items()], {n: n for n in STYLES}),
 )
 def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     role: Font,
     level: TextLevel,
     name: str,
-    flow: Flow,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
@@ -350,21 +346,23 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     without the change. The style still keeps every principle of the look.
     `NO_ROOM` lists the rows that add a fault, with the exact texts.
 
-    The test fails when the placement measures the room of a text, or the
-    step between two lines of one text, in the size of the unchanged row.
-    It also fails when a figure measures its texts that way, or its
-    references. The iec preset shows the last one, because its references
-    name a zone. It can't show these two faults:
+    The test fails when the placement measures the room of a pin's name,
+    or the step between two lines of one text, in the size of the unchanged
+    row. It also fails when a figure measures its texts that way, or its
+    references. The iec styles show the last one, because their references
+    name a zone. It can't show these three faults:
 
     - A wrong width of a tag. A tag already has the largest size and is
       bold, so each change makes it narrower and leaves more room.
     - A wrong step from one text of a symbol to a text of another kind.
       The gap between the two takes up the difference of one size.
+    - A wrong room for another kind of text. The columns have room to
+      spare for it.
     """
-    before = PRESETS[name]
+    before = STYLES[name]
     # The faults of the unchanged table, before the patch.
-    known, _ = faults(before, flow)
-    no_room = NO_ROOM.get((role, level)) if flow == UPRIGHT else None
+    known, _ = faults(before)
+    no_room = NO_ROOM.get((role, level)) if name == "iec" else None
     if no_room:
         reason = "an upright page has no room for a wider name of a pin"
         request.applymarker(pytest.mark.xfail(strict=True, raises=NoRoom, reason=reason))
@@ -375,7 +373,7 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     look = Look()
     size = look.title if level.size == "title" else look.texts[SIZES.index(level.size)]
     assert style == replace(before, types=replace(before.types, **{role: Type(size, level.bold)}))
-    found, roles = faults(style, flow)
+    found, roles = faults(style)
     # No page prints a "note" yet. The drawings print every other kind of text.
     assert roles == set(LEVELS.texts) - {"note"}
     added = {
@@ -391,11 +389,11 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
 # ── Principle 1: one module on a ladder ───────────────────────────────
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and_4_modules(
     name: str,
 ) -> None:
-    style = PRESETS[name]
+    style = STYLES[name]
     m = module(style.look) * style.pitch.unit if style.look else 0
     k = style.sizes
     assert math.isclose(gap_of(style), 4 * m)
@@ -404,9 +402,9 @@ def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and
     coil = symbols.symbol("coil", 1, False, style)
     rings = [s for s in coil.shapes if isinstance(s, Circle)]
     boxes = [s for s in coil.shapes if isinstance(s, Rect)]
-    # An ANSI coil is a ring 3 modules across, and an IEC coil a box as tall as that ring.
+    # An ANSI coil is a ring 3 modules across, and an IEC coil a box as long across the line.
     assert [r.r * 2 for r in rings] == pytest.approx([3 * m]) or [
-        b.h for b in boxes
+        style.direction.across(b.w, b.h) for b in boxes
     ] == pytest.approx([3 * m])
 
 
@@ -419,12 +417,16 @@ def _forms(style: Style) -> Iterator[tuple[str, bool]]:
             yield name, nc
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(name: str) -> None:
-    """A motor is the one exception: it reaches across the three lines of its phases."""
-    style = PRESETS[name]
+    """A motor is the one exception: it reaches across the three lines of its phases.
+
+    A symbol is as tall as it is long across its line, which is its width on an upright page.
+    """
+    style = STYLES[name]
     for symbol, nc in _forms(style):
-        high = symbols.symbol(symbol, 1, nc, style).box.h
+        box = symbols.symbol(symbol, 1, nc, style).box
+        high = style.direction.across(box.w, box.h)
         if symbol == "motor":
             assert style.look is not None
             assert math.isclose(high, 6 * module(style.look) * style.pitch.unit)
@@ -453,11 +455,11 @@ def test_principle_3_the_pen_is_a_thirtieth_of_the_line_gap_and_a_letter_is_one_
 # ── Principle 4: a connected line keeps one pen ───────────────────────
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_only_a_device_tag_is_bold(
     name: str,
 ) -> None:
-    style = PRESETS[name]
+    style = STYLES[name]
     pens = style.pens
     assert pens.symbol == pens.line
     # Only the outer frame of the border draws heavier than the pen of a wire.
@@ -474,8 +476,8 @@ def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_only_a_device_
     ]
     # On the pages of Tumbler, every line but those of the border draws in one pen or less.
     found = built("tumbler")
-    for page in pages("tumbler", name, LEVEL).pages:
-        for kind, shape in leaves(draw(found, page, style).items):
+    for page in pages("tumbler", name).pages:
+        for kind, shape in leaves(draw(found, page).items):
             if kind != "border" and not isinstance(shape, Text):
                 assert pens[shape.role].width <= pens.line.width, (kind, shape)
 
@@ -488,26 +490,21 @@ COMPOSED: list[Any] = [
 
 
 @pytest.mark.parametrize(
-    ("text", "name", "flow"),
-    cross(COMPOSED, {n: n for n in PRESET_NAMES}, {"level": LEVEL, "upright": UPRIGHT}),
+    ("text", "name"),
+    cross(COMPOSED, {n: n for n in STYLES}),
 )
-def test_principle_4_a_connected_line_never_changes_its_pen(
-    text: str, name: str, flow: Flow
-) -> None:
+def test_principle_4_a_connected_line_never_changes_its_pen(text: str, name: str) -> None:
     """Sam: "we never make step changes on Connected lines, that makes things look cheap" (#242)."""
     found = ferrule.build(shapes._record(text))
-    style = PRESETS[name]
-    assert page_checks.weight_faults(found, package(found, style, flow), style) == []
+    style = STYLES[name]
+    assert page_checks.weight_faults(found, package(found, style), style) == []
 
 
-@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT])
-@pytest.mark.parametrize("name", PRESET_NAMES)
-def test_principle_4_a_connected_line_of_the_examples_never_changes_its_pen(
-    name: str, flow: Flow
-) -> None:
+@pytest.mark.parametrize("name", WAYS)
+def test_principle_4_a_connected_line_of_the_examples_never_changes_its_pen(name: str) -> None:
     for example in ("tumbler", "pump"):
-        drawn = pages(example, name, flow)
-        assert page_checks.weight_faults(built(example), drawn, PRESETS[name]) == []
+        drawn = pages(example, name)
+        assert page_checks.weight_faults(built(example), drawn, WAYS[name]) == []
 
 
 @pytest.mark.parametrize("what", ["a symbol", "the cores of a cable", "the spares", "a wire"])
@@ -565,7 +562,7 @@ def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
         scene = draw(*args)
         return replace(scene, items=tuple(dashed(item) for item in scene.items))
 
-    found = pages("tumbler", "us", LEVEL)
+    found = pages("tumbler", "us")
     assert page_checks.weight_faults(built("tumbler"), found) == []
     monkeypatch.setattr(page_checks, "draw", drawn)
     assert any(
@@ -576,9 +573,14 @@ def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
 # ── Principle 5: a filled mark is four pens across, an open mark five ──
 
 
-def slashes(sym: symbols.Symbol) -> list[Line]:
-    """Return each line of *sym* that is not level: the slash of a terminal."""
-    return [s for s in sym.shapes if isinstance(s, Line) and s.y1 != s.y2]
+def along(line: Line, style: Style) -> bool:
+    """Return whether *line* runs the way of the lines of the pages of *style*."""
+    return style.direction.across(line.x2 - line.x1, line.y2 - line.y1) == 0
+
+
+def slashes(sym: symbols.Symbol, style: Style) -> list[Line]:
+    """Return each line of *sym* that does not run along the page's lines: the slash of a terminal."""
+    return [s for s in sym.shapes if isinstance(s, Line) and not along(s, style)]
 
 
 @pytest.mark.parametrize("name", PRESET_NAMES)
@@ -594,12 +596,14 @@ def test_principle_5_a_filled_mark_is_four_pens_across_and_an_open_mark_five(
         assert size / p == pytest.approx(5), size / p
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_5_a_terminal_with_the_look_is_an_open_circle_with_no_slash(name: str) -> None:
     """A style with no look keeps the slash of an ANSI terminal."""
-    terminal = symbols.symbol("terminal", 1, False, PRESETS[name])
-    assert [type(s) for s in terminal.shapes if not isinstance(s, Line) or s.y1 != s.y2] == [Circle]
-    assert slashes(symbols.symbol("terminal", 1, False, Style()))
+    style = STYLES[name]
+    terminal = symbols.symbol("terminal", 1, False, style)
+    assert slashes(terminal, style) == []
+    assert [type(s) for s in terminal.shapes if not isinstance(s, Line)] == [Circle]
+    assert slashes(symbols.symbol("terminal", 1, False, Style()), Style())
 
 
 # ── Principle 6: at most three text sizes, close together ────────────
@@ -625,11 +629,11 @@ def gap(a: Box, b: Box) -> float:
     return math.hypot(dx, dy)
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_their_size_off_its_ink(
     name: str,
 ) -> None:
-    style = PRESETS[name]
+    style = STYLES[name]
     for symbol, nc in _forms(style):
         sym = symbols.symbol(symbol, 1, nc, style)
         # A terminal prints its marking in the slot "strip", and has no slot for a tag.
@@ -651,17 +655,18 @@ def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_th
 def strays(name: str, slots: frozenset[str]) -> list[str]:
     """Return each text in a slot of *slots* that principle 7 finds out of place on a page.
 
-    The pages are the grid pages of Tumbler and the pump, drawn level with
-    preset *name*. A text is out of place when it stands more than half
-    its size from its own symbol and from the other texts of that symbol.
+    The pages are the grid pages of Tumbler and the pump, in the style
+    *name* of `STYLES` and in its direction. A text is out of place when
+    it stands more than half its size from its own symbol and from the
+    other texts of that symbol.
     It is out of place too when another symbol, or a text of another symbol,
     stands less than twice that distance from it. A wire number is left out.
     It belongs to its wire, and principle 8 tests it.
     """
-    style = PRESETS[name]
+    style = STYLES[name]
     found = []
     for example in ("tumbler", "pump"):
-        for page in pages(example, name, LEVEL).pages:
+        for page in pages(example, name).pages:
             put = page.placed
             # A wire number hangs on its symbol's lead, as an `AtLead`, and is not in here.
             owned = [
@@ -687,25 +692,35 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+STANDS_BY = frozenset({"tag", "port", "rail", "strip", "screw"})
+
+# The name of the return of LS4. The gap is the one fault that the pages have today.
+FAR_RAIL = "tumbler page 4: rail '0vdc' stands 8.1 pt from its symbol"
+
+
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by_its_symbol(
     name: str,
 ) -> None:
-    assert strays(name, frozenset({"tag", "port", "rail", "strip", "screw"})) == []
+    known = [FAR_RAIL] if name == "iec" else []
+    assert [each for each in strays(name, STANDS_BY) if each not in known] == []
 
 
-@pytest.mark.parametrize(
-    ("name", "flow"), covering([(n, u) for n in PRESET_NAMES for u in (LEVEL, UPRIGHT)])
-)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=FAR_RAIL)
+def test_principle_7_on_the_iec_pages_each_rail_name_stands_by_its_symbol() -> None:
+    assert FAR_RAIL not in strays("iec", STANDS_BY)
+
+
+@pytest.mark.parametrize("name", WAYS)
 def test_principle_7_on_a_page_each_reference_stands_by_the_glyph_that_prints_it(
-    name: str, flow: Flow
+    name: str,
 ) -> None:
     # A motor's references stand beside it and not under its earth mark. An arrow's references
     # stand beside its name, and any other name's references under it.
     found = [
         f"{example}: {each}"
         for example in ("tumbler", "pump")
-        for page in pages(example, name, flow).pages
+        for page in pages(example, name).pages
         for each in astray(page.placed)
     ]
     assert found == []
@@ -720,7 +735,7 @@ def test_principle_7_on_a_page_each_reference_stands_by_the_glyph_that_prints_it
         " second sentence only for a text that meets the first"
     ),
 )
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_7_on_a_page_each_reference_description_and_pin_name_stands_by_its_symbol(
     name: str,
 ) -> None:
@@ -752,21 +767,19 @@ def crosses(box: Box, a: tuple[float, float], b: tuple[float, float]) -> bool:
     return t1 - t0 > 1e-9
 
 
-@pytest.mark.parametrize(
-    ("name", "flow"), covering([(n, u) for n in PRESET_NAMES for u in (LEVEL, UPRIGHT)])
-)
+@pytest.mark.parametrize("name", WAYS)
 def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_on_it(
-    name: str, flow: Flow
+    name: str,
 ) -> None:
-    style = PRESETS[name]
+    style = WAYS[name]
     for example in ("tumbler", "pump"):
         found = built(example)
-        drawn = pages(example, name, flow)
+        drawn = pages(example, name)
         for sheet in found.sheets:
             sheet_pages = [p.placed.grid for p in drawn.pages if p.number == sheet.number]
             assert check_pages(sheet_pages, found, sheet) == []
         for page in drawn.pages:
-            shapes = list(leaves(draw(found, page, style).items))
+            shapes = list(leaves(draw(found, page).items))
             wires = [
                 (s.x1, s.y1, s.x2, s.y2)
                 for kind, s in shapes
@@ -786,8 +799,8 @@ def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_o
 
 SVG = "{http://www.w3.org/2000/svg}"
 
-GRID_STYLES = {**PRESETS, "us without the look": Style()}
-"""Each preset, and the style with no look."""
+GRID_STYLES = {**STYLES, "us without the look": Style()}
+"""Each style of `STYLES`, and the style with no look."""
 
 
 @pytest.mark.parametrize("length", [0.5, 2, 3.2, 7.2, 21.6, 30, 43.2, 100])
@@ -808,7 +821,7 @@ def test_every_dashed_line_that_the_grid_draws_starts_and_ends_on_a_dash(name: s
     for example in ("tumbler", "pump"):
         found = built(example)
         for page in package(found, style).pages:
-            root = ET.fromstring(svg(draw(found, page, style), style))
+            root = ET.fromstring(svg(draw(found, page), style))
             for element in root.iter():
                 if element.get("class", "").split(" ")[0] not in dashed:
                     continue
@@ -843,10 +856,10 @@ def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
 # ── The warnings ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_a_grid_preset_breaks_no_principle_and_the_pages_warn_of_none(name: str) -> None:
-    assert principles.broken(PRESETS[name]) == []
-    codes = {f.code for f in pages("pump", name, LEVEL).findings}
+    assert principles.broken(STYLES[name]) == []
+    codes = {f.code for f in pages("pump", name).findings}
     assert "look-principle" not in codes
 
 

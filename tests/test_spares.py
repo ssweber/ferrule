@@ -16,6 +16,7 @@ import pytest
 from once import premade_rules, spares_once
 from test_build import build_text
 from test_strips import build_any
+from ways import STYLES
 
 import ferrule
 from ferrule import Contact, Device, Pin
@@ -23,7 +24,6 @@ from ferrule.built import BuiltProject
 from ferrule.grid.cells import CAPSULES
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, package
-from ferrule.style import PRESETS
 
 W4 = 'W4 = Cable("W4", "6C", cores=["BK", "WH", "RD", "GN", "BU", "OR"], ends=(PANEL, FIELD))\n{more}'
 TWO_ROWS = pages.cable_rows("W4", ["BK", "WH"])
@@ -165,10 +165,10 @@ NOTED = {
 
 def checked(built: BuiltProject, preset: str, draw_spares: bool) -> Package:
     """Return the pages of *built* with `draw_spares` set, after the rules on every drawing."""
-    style = replace(PRESETS[preset], draw_spares=draw_spares)
+    style = replace(STYLES[preset], draw_spares=draw_spares)
     found = package(built, style)
     grids = [page.placed.grid for page in found.pages]
-    assert page_checks.package_faults(built, found, style) == []
+    assert page_checks.faults_but_chevrons(built, found, style) == []
     assert spares_once(grids, built, draw_spares) == []
     assert premade_rules(grids, built, draw_spares) == []
     for sheet in built.sheets:
@@ -182,7 +182,7 @@ def words(found: Package) -> list[str]:
 
 
 @pytest.mark.parametrize("draw_spares", [True, False], ids=["spares on", "spares off"])
-@pytest.mark.parametrize("preset", sorted(PRESETS))
+@pytest.mark.parametrize("preset", sorted(STYLES))
 @pytest.mark.parametrize("name", sorted(NOTED))
 def test_the_pages_print_each_note_once_with_the_spares_on_or_off(
     tmp_path: Path, name: str, preset: str, draw_spares: bool

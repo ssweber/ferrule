@@ -21,6 +21,7 @@ from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
 from test_place import WAYS, permuted, picture
+from ways import directed
 
 import ferrule
 import ferrule.grid.page
@@ -229,7 +230,7 @@ def test_every_page_of_tumbler_and_the_pump_draws_whole(
     tumbler: BuiltProject, pump: BuiltProject, flow: Flow
 ) -> None:
     for built in (tumbler, pump):
-        found = package(built, flow=flow)
+        found = package(built, directed(STYLE, flow))
         assert [page.number for page in found.pages if not page.continued] == [
             sheet.number for sheet in built.sheets
         ]
@@ -270,10 +271,10 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
     tumbler: BuiltProject, pump: BuiltProject, flow: Flow, name: str
 ) -> None:
     """Each page draws, and the placement reports each text that stands on another thing."""
-    style = TEXTS[name]
+    style = directed(TEXTS[name], flow)
     turned = 0
     for built in (tumbler, pump):
-        found = package(built, style, flow)
+        found = package(built, style)
         assert [page.number for page in found.pages if not page.continued] == [
             sheet.number for sheet in built.sheets
         ]
@@ -292,7 +293,7 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
             numbers = [t for each in put.puts for t in each.texts if t.role == "number"]
             turns = flow == UPRIGHT and style.texts.upright_numbers == "turned"
             assert {t.angle for t in numbers} <= ({-90} if turns else {0})
-            drawn = svg(draw(built, page, style))
+            drawn = svg(draw(built, page))
             assert drawn.count("rotate(-90") >= len(numbers) * turns
             turned += len(numbers) * turns
     assert (turned > 0) == (flow == UPRIGHT and style.texts.upright_numbers == "turned")
@@ -329,7 +330,7 @@ def test_a_page_follows_the_settings_of_the_border(tumbler: BuiltProject, border
     style = replace(STYLE, border=border)
     found = package(tumbler, style)
     page = found.page("4")
-    (edge,) = groups(draw(tumbler, page, style).items, "border")
+    (edge,) = groups(draw(tumbler, page).items, "border")
     texts = [item.text for item in edge.items if isinstance(item, Text)]
     assert "14" in texts and "K" in texts
     refs = [e.text for e in page.placed.entries if e.layer == "references" and e.text]
@@ -358,7 +359,7 @@ def test_a_ladder_sheet_is_the_page_that_the_grid_draws(
         assert ladder_sheet(tumbler, page.number) == draw(tumbler, page)
     iec = PRESETS["iec"]
     for found in package(pump, iec).pages:
-        assert ladder_sheet(pump, found.number, iec) == draw(pump, found, iec)
+        assert ladder_sheet(pump, found.number, iec) == draw(pump, found)
     with pytest.raises(KeyError):
         ladder_sheet(tumbler, 4, extra=1)
 
@@ -492,7 +493,7 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
         built = ferrule.build(shapes._record(SHAPES[name]))
     else:
         built = build_text(tmp_path, DRAWINGS[name], "panel.py")[1]
-    found = package(built, STYLE, flow)
+    found = package(built, directed(STYLE, flow))
     edges = frame.Frame(STYLE)
     inner, foot = edges.inner, edges.title.y
     errors = [f for f in found.findings if f.level == "error"]
@@ -538,10 +539,10 @@ def test_the_pages_do_not_depend_on_the_order_of_the_glyphs_of_a_grid(
     crossing = ferrule.build(shapes._record(SHAPES[CROSSING]))
     thirty = build_text(tmp_path, pages.panel(pages.block(1, 30)), "panel.py")[1]
     for built in (tumbler, crossing, thirty):
-        usual = package(built, STYLE, flow)
+        usual = package(built, directed(STYLE, flow))
         with monkeypatch.context() as patch:
             patch.setattr(ferrule.grid.page, "composed", shuffled)
-            other = package(built, STYLE, flow)
+            other = package(built, directed(STYLE, flow))
         assert shown(other) == shown(usual)
         assert sorted(map(repr, other.findings)) == sorted(map(repr, usual.findings))
 
@@ -560,10 +561,10 @@ def test_the_band_at_the_end_of_a_track_is_empty_and_takes_an_entry(tumbler: Bui
     """`AtEnd(track)` is the band past the last column. No layer uses it, and an entry there has a place."""
     sheet = next(s for s in ladders(tumbler) if s.number == 6)
     grid = composed(tumbler, sheet)
-    put = placed(tumbler, sheet)
+    put = placed(tumbler, sheet, STYLE)
     assert not [entry for entry in put.entries if isinstance(entry.at, AtEnd)]
     track = next(glyph.track for glyph in grid.glyphs if glyph.kind == "end")
-    more = place(grid, (*put.entries, Entry("references", AtEnd(track), "1 2 3")))
+    more = place(grid, (*put.entries, Entry("references", AtEnd(track), "1 2 3")), STYLE)
     (text,) = more.puts[-1].texts
     assert text.x >= max(g.box.x + g.box.w for g in more.glyphs if g is not None)
     assert not overlaps(more)
@@ -582,7 +583,7 @@ def test_another_text_keeps_the_place_and_the_alignment_of_an_entry(
     tumbler: BuiltProject,
 ) -> None:
     sheet = next(s for s in tumbler.sheets if s.number == 6)
-    put = placed(tumbler, sheet)
+    put = placed(tumbler, sheet, STYLE)
     index, old = next(
         (i, p) for i, p in enumerate(put.puts) if len(p.texts) == 1 and len(p.texts[0].text) > 2
     )
@@ -666,7 +667,9 @@ def test_every_shape_is_a_package() -> None:
 
 def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(tumbler: BuiltProject) -> None:
     # Upright, the two names of the pins of the thermocouple on sheet 5 stand one line gap apart.
-    (found,) = [f for f in package(tumbler, STYLE, UPRIGHT).findings if f.code == "page-crowded"]
+    (found,) = [
+        f for f in package(tumbler, directed(STYLE, UPRIGHT)).findings if f.code == "page-crowded"
+    ]
     assert found.level == "warning"
     assert (Path(found.where.file).name, found.where.line) == ("tumbler.py", 142)
     assert found.problem.startswith("on page 5, ")
@@ -681,7 +684,7 @@ def test_each_sheet_of_tumbler_is_one_page_in_each_preset(
 
     Both fit on one page, so the sheet is one page.
     """
-    found = package(tumbler, PRESETS[preset], flow)
+    found = package(tumbler, directed(PRESETS[preset], flow))
     assert [page.label for page in found.pages] == [str(sheet.number) for sheet in tumbler.sheets]
 
 

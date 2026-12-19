@@ -22,15 +22,15 @@ from test_cable_drawing import PLUGS
 from test_grid import ladders
 from test_spares import SENSORS, ZIPLINK
 from test_strips import build_any, wires
+from ways import STYLES
 
 from ferrule.built import BuiltCords, BuiltProject
-from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid import compose
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import draw, package
 from ferrule.ids import NodeId, PinId
 from ferrule.scene import Group, Text
-from ferrule.style import PRESETS
+from ferrule.style import PRESETS, Style
 
 # A call that declares a cordset, an extension or a receptacle with no tag.
 UNTAGGED = re.compile(
@@ -141,10 +141,8 @@ DRAWINGS = {
 }
 
 
-def texts(
-    built: BuiltProject, preset: str, flow: Flow = LEVEL
-) -> list[list[tuple[str, float, float]]]:
-    """Return the texts of each ladder page of *built*, each with its place."""
+def texts(built: BuiltProject, style: Style) -> list[list[tuple[str, float, float]]]:
+    """Return the texts of each ladder page of *built* in *style*, each with its place."""
 
     def of(items: object) -> list[tuple[str, float, float]]:
         assert isinstance(items, (list, tuple))
@@ -156,10 +154,7 @@ def texts(
                 out.append((item.text, round(item.x, 3), round(item.y, 3)))
         return out
 
-    style = PRESETS[preset]
-    return [
-        sorted(of(draw(built, page, style).items)) for page in package(built, style, flow).pages
-    ]
+    return [sorted(of(draw(built, page).items)) for page in package(built, style).pages]
 
 
 def test_the_drawings_include_the_composed_ones_with_a_cordset() -> None:
@@ -179,9 +174,8 @@ def test_a_tag_on_a_cordset_changes_no_text_of_a_page(tmp_path: Path, name: str)
         built = build_any(tmp_path, text)[1]
         assert [f.code for f in plain.findings] == [f.code for f in built.findings]
         assert [w.number for w in plain.wires] == [w.number for w in built.wires]
-        for preset in sorted(PRESETS):
-            assert texts(built, preset) == texts(plain, preset)
-        assert texts(built, "iec", UPRIGHT) == texts(plain, "iec", UPRIGHT)
+        for style in STYLES.values():
+            assert texts(built, style) == texts(plain, style)
         check_clean(built, known)
     built = build_any(tmp_path, tagged(DRAWINGS[name]))[1]
     ends = {end for wire in wires(built) for end in wire[:2]}
@@ -189,18 +183,18 @@ def test_a_tag_on_a_cordset_changes_no_text_of_a_page(tmp_path: Path, name: str)
 
 
 def page_faults(built: BuiltProject) -> list[str]:
-    """Return the faults of the pages of *built* in each preset."""
+    """Return the faults of the pages of *built* in each style of `STYLES`."""
     return [
         fault
-        for style in PRESETS.values()
-        for fault in page_checks.package_faults(built, package(built, style), style)
+        for style in STYLES.values()
+        for fault in page_checks.faults_but_chevrons(built, package(built, style), style)
     ]
 
 
 def check_clean(built: BuiltProject, known: Sequence[str] = ()) -> None:
-    """Check that the pages of *built* have no fault but those of *known*, in each preset."""
+    """Check that the pages of *built* have no fault but those of *known*, in each style of `STYLES`."""
     assert page_faults(built) == list(known)
-    for style in PRESETS.values():
+    for style in STYLES.values():
         pages = package(built, style)
         for sheet in ladders(built):
             grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
@@ -291,7 +285,7 @@ def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: 
     assert CORES[name] <= cores
     missing = [f for f in page_checks.core_faults(built, pages) if "core" in f.split(",")[0]]
     assert missing == []
-    printed = {text for page in texts(built, "us") for text, _, _ in page}
+    printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
     assert {"1 BN", "4 BK"} <= printed
 
 
@@ -373,15 +367,15 @@ FAULTS = {
 }
 
 
-@pytest.mark.parametrize("preset", PRESETS)
+@pytest.mark.parametrize("preset", STYLES)
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_has_only_the_known_faults(
     tmp_path: Path, name: str, preset: str
 ) -> None:
     """A fault that is new on these pages fails here, and not under the xfail above."""
-    built, style = build_any(tmp_path, IN_DEVICES[name])[1], PRESETS[preset]
+    built, style = build_any(tmp_path, IN_DEVICES[name])[1], STYLES[preset]
     pages = package(built, style)
-    found = page_checks.package_faults(built, pages, style)
+    found = page_checks.faults_but_chevrons(built, pages, style)
     for sheet in ladders(built):
         grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
         found += [f"{fault.kind}: {fault.text}" for fault in check_pages(grids, built, sheet)]

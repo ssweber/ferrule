@@ -187,7 +187,7 @@ def test_the_sheet_draws_each_line_under_its_part(
     assert len(zones) == 2
     assert lines == zones
     # The group of the coil holds its texts in groups of their own, its references last.
-    (coil,) = [g for g in nested(draw(built, page, ZONES).items) if ("part", "C1.coil") in g.data]
+    (coil,) = [g for g in nested(draw(built, page).items) if ("part", "C1.coil") in g.data]
     texts = [t.text for g in nested(coil.items) for t in g.items if isinstance(t, Text)]
     assert texts[-2:] == lines
 

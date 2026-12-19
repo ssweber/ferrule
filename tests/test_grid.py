@@ -50,6 +50,7 @@ from random_shapes import drawings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
 from test_build import build_text
 from texts import printed, wire_id_of
+from ways import STYLES
 
 import ferrule
 from ferrule import symbols
@@ -102,7 +103,7 @@ from ferrule.ids import (
     WireId,
     tag_of,
 )
-from ferrule.style import PRESETS, STYLE, Style
+from ferrule.style import STYLE, Style
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
@@ -1964,9 +1965,7 @@ def test_a_block_from_a_full_bank_that_draws_none_of_its_wires_draws_its_pin() -
     _bank_clean(text)
 
 
-@pytest.mark.parametrize(
-    "style", [PRESETS["us"], PRESETS["iec"], Style()], ids=["us", "iec", "default"]
-)
+@pytest.mark.parametrize("style", [*STYLES.values(), Style()], ids=[*STYLES, "default"])
 def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
     # The bank's text stands in the slot of a strip. A preset that joins a strip's text into the
     # screw's prints it alone when the glyph has no screw text.

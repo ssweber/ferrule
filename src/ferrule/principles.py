@@ -109,7 +109,8 @@ def _empty(style: Style) -> list[Broken]:
         if name in TALL:
             continue
         for nc in (False, True) if table[name].nc else (False,):
-            high = symbols.symbol(name, 1, nc, style).box.h
+            box = symbols.symbol(name, 1, nc, style).box
+            high = style.direction.across(box.w, box.h)
             if high > most + 1e-9:
                 form = " (normally closed)" if nc else ""
                 found.append(

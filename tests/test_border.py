@@ -19,10 +19,12 @@ import oracle
 import pytest
 from test_build import TUMBLER
 from test_xref import named
+from ways import STYLES
 
 import ferrule
 from ferrule import xref
 from ferrule.built import BuiltProject
+from ferrule.flow import LEVEL, UPRIGHT
 from ferrule.frame import Frame
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, draw, package
@@ -64,7 +66,7 @@ def blank(value: object) -> object:
 
 
 def scenes(built: BuiltProject, found: Package, style: Style) -> dict[str, Scene]:
-    return {page.label: draw(built, page, style) for page in found.pages}
+    return {page.label: draw(built, page) for page in found.pages}
 
 
 def places(built: BuiltProject, style: Style) -> object:
@@ -134,12 +136,38 @@ def test_a_border_that_cannot_be_followed_is_a_warning_and_still_draws(
     assert [(f.code, f.level) for f in warned] == [(code, "warning")]
     assert warned[0].hint
     for page in found.pages:
-        assert draw(project, page, style).items
+        assert draw(project, page).items
 
 
-@pytest.mark.parametrize("name", sorted(PRESETS))
+@pytest.mark.parametrize(
+    "border",
+    [Border(cites="line"), Border(rows="lines"), Border(rail_lines=True), US],
+    ids=["cites lines", "rows by line", "lines at the rail", "us"],
+)
+def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Border) -> None:
+    """The error comes where the style is built, before any page (decisions #243)."""
+    level = Style(direction=LEVEL, border=border)
+    for build in (
+        lambda: Style(direction=UPRIGHT, border=border),
+        lambda: replace(level, direction=UPRIGHT),
+        lambda: replace(PRESETS["iec"], border=border),
+    ):
+        with pytest.raises(ValueError, match='Set `Border.cites` to "zone"'):
+            build()
+
+
+def test_the_direction_is_a_setting_beside_the_symbol_set() -> None:
+    """A ladder with IEC symbols is a style too (decisions #243)."""
+    us, iec = PRESETS["us"], PRESETS["iec"]
+    assert (us.direction, us.symbol_set) == (LEVEL, "ansi")
+    assert (iec.direction, iec.symbol_set) == (UPRIGHT, "iec")
+    assert replace(iec, symbol_set="ansi").direction == UPRIGHT
+    assert replace(iec, direction=LEVEL).symbol_set == "iec"
+
+
+@pytest.mark.parametrize("name", sorted(STYLES))
 def test_no_preset_warns_about_its_border(built: dict[str, BuiltProject], name: str) -> None:
-    found = package(built["pump"], PRESETS[name])
+    found = package(built["pump"], STYLES[name])
     assert not [f for f in found.findings if f.code.startswith("border-")]
 
 
@@ -223,7 +251,7 @@ def test_the_oracle_finds_a_named_line_that_the_border_does_not_number(
     project = built["tumbler"]
     found = package(project, style)
     drawn = scenes(project, found, style)
-    drawn["4"] = draw(project, replace(found.page("4"), lines=frozenset()), style)
+    drawn["4"] = draw(project, replace(found.page("4"), lines=frozenset()))
     problems = oracle.line_number_problems(drawn, style)
     assert any("of sheet 4 is named and not numbered" in f for f in problems)
 
@@ -234,7 +262,7 @@ def test_lines_as_rows_print_lettered_columns_and_numbered_bands(
     style = styled(OPTIONS["lines as rows"])
     project = built["tumbler"]
     page = package(project, style).page("6")
-    scene = draw(project, page, style)
+    scene = draw(project, page)
     top = style.margin + style.zone_band / 2
     left = style.margin + style.zone_band / 2
     texts = border_texts(scene)

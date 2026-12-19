@@ -1,16 +1,16 @@
 """Give each column, each track and each layer entry of a grid a place on the page.
 
-`place(grid, entries, flow)` returns a `Placed`. It changes no cell. The
+`place(grid, entries, style)` returns a `Placed`. It changes no cell. The
 code measures the bands along the lines and across them. A column is a
-band along the lines, and a track is a band across them. The `Flow` of the
-page says which way the lines run (`ferrule.flow`). It turns a place along
-and across into x and y. The code here asks the flow for x and y, and it
-never asks which way the page runs.
+band along the lines, and a track is a band across them. `Style.direction`
+says which way the lines run. It is a `Flow` (`ferrule.flow`), and it turns
+a place along and across into x and y. The code here asks the flow for x
+and y, and it never asks which way the page runs.
 
 A text reads from left to right on every page. So two things about texts
 depend on the flow, and the code here looks both of them up:
 
-- Where a label stands beside its line. `ferrule.labels.LABELS` has the
+- Where a label stands beside its line. `ferrule.labels.labels_of()` returns the
   rules.
 - Which bands a line of text gets its width from. Those are the bands that
   stand side by side on the page (`Flow.xy`).
@@ -105,7 +105,7 @@ from itertools import combinations
 from typing import Literal, assert_never
 
 from ferrule import fonts, symbols
-from ferrule.flow import LEVEL, Flow
+from ferrule.flow import Flow
 from ferrule.frame import Frame
 from ferrule.grid.cells import (
     NAME_KINDS,
@@ -121,10 +121,10 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.layers import Anchor, AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry
 from ferrule.grid.symbol import name_mark, spread, symbol
-from ferrule.labels import LABELS
+from ferrule.labels import labels_of
 from ferrule.scene import Anchor as TextAnchor
 from ferrule.scene import Box, Line, Rect, Shape, Text
-from ferrule.style import STYLE, Style
+from ferrule.style import Style
 
 
 @dataclass(frozen=True)
@@ -184,7 +184,6 @@ class Placed:
 
     grid: Grid
     entries: tuple[Entry, ...]
-    flow: Flow
     style: Style
     columns: tuple[Band, ...]
     tracks: tuple[Band, ...]
@@ -195,6 +194,11 @@ class Placed:
     stubs: Mapping[int, symbols.StubName] = field(default_factory=dict)
     leads: Mapping[tuple[int, int], tuple[float, float]] = field(default_factory=dict)
     problems: tuple[Problem, ...] = ()
+
+    @property
+    def flow(self) -> Flow:
+        """The way that the lines of the page run, which the style says."""
+        return self.style.direction
 
     def xy(self, along: float, across: float) -> tuple[float, float]:
         """Return the place on the page of a place counted along the rows and across them."""
@@ -290,20 +294,16 @@ class Overlap:
     wire: tuple[int, int] | None = None
 
 
-def place(
-    grid: Grid, entries: tuple[Entry, ...] = (), flow: Flow = LEVEL, style: Style = STYLE
-) -> Placed:
+def place(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Placed:
     """Return *grid* and *entries* with a place for each column, each track, each glyph and each entry.
 
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    return _Placer(grid, tuple(entries), flow, style).run()
+    return _Placer(grid, tuple(entries), style).run()
 
 
-def pitched(
-    grid: Grid, entries: tuple[Entry, ...] = (), flow: Flow = LEVEL, style: Style = STYLE
-) -> Grid:
+def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
     """Return *grid* with the pitch of each free pin that stands close under another (`Track.pitch`).
 
     *grid* is a whole sheet. A page that a cut makes of it can hold only
@@ -313,7 +313,7 @@ def pitched(
     """
     if not any(close_tracks(grid)):
         return grid
-    placer = _Placer(grid, tuple(entries), flow, style)
+    placer = _Placer(grid, tuple(entries), style)
     placer.sized()
     tracks = (
         replace(track, pitch=pitch) for track, pitch in zip(grid.tracks, placer.pitch, strict=True)
@@ -323,9 +323,8 @@ def pitched(
 
 def size(
     grid: Grid,
-    entries: tuple[Entry, ...] = (),
-    flow: Flow = LEVEL,
-    style: Style = STYLE,
+    entries: tuple[Entry, ...],
+    style: Style,
     limit: tuple[float, float] | None = None,
 ) -> tuple[float, float]:
     """Return the width and the height of the page that `place()` returns for the same arguments.
@@ -350,7 +349,7 @@ def size(
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
     """
-    placer = _Placer(grid, tuple(entries), flow, style)
+    placer = _Placer(grid, tuple(entries), style)
     try:
         found = placer.sized(limit)
     except _Past:
@@ -620,9 +619,10 @@ def _runs(close: list[bool]) -> list[range]:
 
 
 class _Placer:
-    def __init__(self, grid: Grid, entries: tuple[Entry, ...], flow: Flow, style: Style) -> None:
-        self.grid, self.entries, self.flow, self.st = grid, entries, flow, style
-        self.labels = LABELS[flow]
+    def __init__(self, grid: Grid, entries: tuple[Entry, ...], style: Style) -> None:
+        self.grid, self.entries, self.st = grid, entries, style
+        self.flow = style.direction
+        self.labels = labels_of(style)
         st = style
         self.problems: list[Problem] = []
         # The stub that each glyph draws, by the glyph's index.
@@ -724,7 +724,7 @@ class _Placer:
             assert glyph.symbol is not None
             if glyph.symbol not in symbols.SYMBOLS[st.symbol_set]:
                 raise LookupError(f"{glyph.text}: the symbol set has no symbol {glyph.symbol!r}")
-            return symbol(glyph, st, self.flow)
+            return symbol(glyph, st)
         if offsets is None:
             offsets = tuple(
                 (i * st.lane, 0.0) if glyph.across else (0.0, i * st.line_gap)
@@ -1322,11 +1322,11 @@ class _Placer:
             elif glyph.parts:
                 first = tracks[glyph.track].at
                 ys = tuple(tracks[t].at - first for t in _tracks_of(glyph))
-                self.syms[index] = spread(glyph, ys, st, self.flow)
+                self.syms[index] = spread(glyph, ys, st)
                 if index in self.of:
                     self.syms[index] = self._cleared(index)
         laid = self._lay(wrapped=True)
-        found = Placed(grid, self.entries, self.flow, st, columns, tracks, (), (), 0.0, 0.0)
+        found = Placed(grid, self.entries, st, columns, tracks, (), (), 0.0, 0.0)
         placed: list[symbols.Symbol] = []
         puts: dict[int, Put] = {}
         leads: dict[tuple[int, int], tuple[float, float]] = {}

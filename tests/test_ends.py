@@ -23,6 +23,7 @@ import test_shapes as shapes
 import test_unbroken as unbroken
 from crossed import cross
 from test_grid import PUMP, TUMBLER
+from ways import STYLES
 
 import ferrule
 from ferrule import symbols
@@ -30,7 +31,7 @@ from ferrule.built import BuiltProject
 from ferrule.flow import WAY
 from ferrule.grid.page import draw, package
 from ferrule.scene import Arc, Box, Circle, Group, Item, Line, Polygon, Polyline, Rect, Shape
-from ferrule.style import PRESETS, STYLE, Style
+from ferrule.style import STYLE, Style
 
 HALF = STYLE.pens["line"].width / 2
 
@@ -171,14 +172,14 @@ def _butt(style: Style) -> Style:
     )
 
 
-@pytest.mark.parametrize("preset", sorted(PRESETS))
+@pytest.mark.parametrize("preset", sorted(STYLES))
 @pytest.mark.parametrize("path", [TUMBLER, PUMP], ids=["tumbler", "pump"])
 def test_each_free_end_of_a_page_and_no_other_stops_half_a_pen_short(
     path: str, preset: str
 ) -> None:
-    moved = _stopped(ferrule.build(ferrule.record(path)), PRESETS[preset])
+    moved = _stopped(ferrule.build(ferrule.record(path)), STYLES[preset])
     # Each rail top under its name and each stub of a figure has a free end.
-    assert moved or not PRESETS[preset].free_end
+    assert moved or not STYLES[preset].free_end
 
 
 # The drawings of `tests/test_shapes.py` whose sheets run onto several pages, which
@@ -189,20 +190,20 @@ CUT = {
 }
 
 
-@pytest.mark.parametrize(("text", "preset"), cross(CUT, {name: name for name in sorted(PRESETS)}))
+@pytest.mark.parametrize(("text", "preset"), cross(CUT, {name: name for name in sorted(STYLES)}))
 def test_each_free_end_of_a_page_of_a_cut_sheet_stops_half_a_pen_short(
     text: str, preset: str
 ) -> None:
-    _stopped(ferrule.build(shapes._record(text)), PRESETS[preset])
+    _stopped(ferrule.build(shapes._record(text)), STYLES[preset])
 
 
-@pytest.mark.parametrize("preset", sorted(PRESETS))
+@pytest.mark.parametrize("preset", sorted(STYLES))
 def test_the_line_past_a_core_that_the_card_has_no_pin_for_stops_half_a_pen_short(
     preset: str,
 ) -> None:
     """The line of ZL1:P1-11 ends free at the card's side, on a page of one sheet too (decisions #235)."""
     name = "a row that only names its point, for a free pin of a ZIPLink"
-    assert _stopped(ferrule.build(shapes._record(unbroken.texts_by_id[name])), PRESETS[preset])
+    assert _stopped(ferrule.build(shapes._record(unbroken.texts_by_id[name])), STYLES[preset])
 
 
 def _stopped(built: BuiltProject, style: Style) -> int:
@@ -212,8 +213,8 @@ def _stopped(built: BuiltProject, style: Style) -> int:
     butt = _butt(style)
     pages = zip(package(built, butt).pages, package(built, style).pages, strict=True)
     for plain, page in pages:
-        placed = list(_lines(draw(built, plain, butt).items[1:]))
-        drawn = list(_lines(draw(built, page, style).items[1:]))
+        placed = list(_lines(draw(built, plain).items[1:]))
+        drawn = list(_lines(draw(built, page).items[1:]))
         assert len(placed) == len(drawn), page.label
         near = _Near(placed)
         for index, (before, after) in enumerate(zip(placed, drawn, strict=True)):

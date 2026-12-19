@@ -55,6 +55,7 @@ from test_build import build_text
 from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
 from test_place import WAYS, permuted, picture, sound
 from texts import printed
+from ways import directed
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
@@ -73,6 +74,7 @@ from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
 SMALL = replace(STYLE, page_width=420, page_height=354)
+SMALL_UPRIGHT = directed(SMALL, UPRIGHT)
 # A page as wide as the usual one, and so short that the deep drawing takes five of them.
 SHORT = replace(STYLE, page_height=600)
 # A page that holds two or three rows.
@@ -714,7 +716,6 @@ def cut_clean(
     built: BuiltProject,
     sheet: BuiltSheet,
     style: Style = STYLE,
-    flow: Flow = LEVEL,
     over: Measure | None = None,
 ) -> Cut:
     """Cut *sheet*, and assert that the pages check clean, give back the sheet and are full.
@@ -725,7 +726,7 @@ def cut_clean(
     back the sheet. The spans of the sheet are where decisions #190 puts
     them, and the cut splits a span only where a page ends.
     """
-    over = kept(over or measure(built, flow, style))
+    over = kept(over or measure(built, style))
     whole = composed(built, sheet, style)
     found = cut(whole, built, over)
     assert check_pages(found.pages, built, sheet) == []
@@ -810,17 +811,19 @@ def sweep(names: Iterable[str], usual: Collection[str]) -> list[ParameterSet]:
 @WAYS
 def test_each_sheet_of_tumbler_fits_on_one_page(tumbler, flow: Flow) -> None:
     for sheet in ladders(tumbler):
-        assert len(cut_clean(tumbler, sheet, STYLE, flow).pages) == 1
+        assert len(cut_clean(tumbler, sheet, directed(STYLE, flow)).pages) == 1
 
 
 @WAYS
 def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean(
     tumbler, flow: Flow
 ) -> None:
-    counts = [len(cut_clean(tumbler, sheet, SMALL, flow).pages) for sheet in ladders(tumbler)]
+    counts = [
+        len(cut_clean(tumbler, sheet, directed(SMALL, flow)).pages) for sheet in ladders(tumbler)
+    ]
     assert max(counts) > 1
     pump = ferrule.build(ferrule.record(PUMP))
-    counts = [len(cut_clean(pump, sheet, LOW, flow).pages) for sheet in ladders(pump)]
+    counts = [len(cut_clean(pump, sheet, directed(LOW, flow)).pages) for sheet in ladders(pump)]
     assert max(counts) > 1
 
 
@@ -832,7 +835,7 @@ def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, 
     # left. One wire runs into V1, so the first box draws V1 and the box on the next page
     # draws no V1 (decisions #190).
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
-    found = cut_clean(tumbler, sheet, SMALL if flow == UPRIGHT else LOW, flow)
+    found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else LOW, flow))
     outputs = [
         [
             (g.parts or (g.part or "",), g.pins)
@@ -1088,12 +1091,13 @@ BANKS = {
 
 @pytest.mark.parametrize("name", BANKS)
 def test_the_pages_of_a_block_from_a_bank_draw_its_shared_pin_once(name: str) -> None:
-    text, style, flow = BANKS[name]
+    text, page, flow = BANKS[name]
+    style = directed(page, flow)
     built = ferrule.build(shapes._record(text))
     (sheet,) = ladders(built)
-    found = cut_clean(built, sheet, style, flow)
+    found = cut_clean(built, sheet, style)
     assert len(found.pages) > 1
-    pages = [page.placed.grid for page in package(built, style, flow).pages]
+    pages = [page.placed.grid for page in package(built, style).pages]
     assert shared_faults(pages, built, sheet) == []
     assert drawn_twice(pages, built) == []
     assert undrawn(pages, built, sheet) == []
@@ -1110,7 +1114,7 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(flow: Flow
     into = sorted(w.id for w in built.wires if w.end == PinId("PLC1", "V1"))
     assert printed(into) == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
     for style in (STYLE, SMALL):
-        found = cut_clean(built, sheet, style, flow)
+        found = cut_clean(built, sheet, directed(style, flow))
         drawn = {
             (glyph.part, str(cell.w.pin))
             for page in found.pages
@@ -1205,9 +1209,9 @@ def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean(
     @given(bank_blocks())
     def run(text: str) -> None:
         built = ferrule.build(shapes._record(text))
-        for style, flow in ((SMALL, LEVEL), (SMALL, UPRIGHT), (SHORT_US, UPRIGHT)):
+        for style in (SMALL, SMALL_UPRIGHT, directed(SHORT_US, UPRIGHT)):
             for sheet in ladders(built):
-                cut_clean(built, sheet, style, flow)
+                cut_clean(built, sheet, style)
 
     run()
 
@@ -1277,7 +1281,7 @@ def test_the_small_page_cuts_many_shapes_both_ways() -> None:
     both = 0
     for name in sorted(SHAPES)[::12]:
         built, sheet = _shape(name)
-        found = cut(composed(built, sheet), built, measure(built, style=SMALL))
+        found = cut(composed(built, sheet), built, measure(built, SMALL))
         both += bool(found.tracks and found.columns)
     assert both >= 10
 
@@ -1427,16 +1431,16 @@ def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other
     name: str,
 ) -> None:
     built, sheet = _text(SHAPES.get(name, DEEP))
-    for style, flow in ((SHORT, UPRIGHT), (SMALL, LEVEL)):
-        found = cut(composed(built, sheet), built, measure(built, flow, style))
+    for style in (directed(SHORT, UPRIGHT), SMALL):
+        found = cut(composed(built, sheet), built, measure(built, style))
         assert check_pages(found.pages, built, sheet) == []
         for page in found.pages:
-            put = place(page, layers(page, built, style), flow, style)
+            put = place(page, layers(page, built, style), style)
             # The rules of a placed page hold, and the page is the same in another
             # order of its glyphs.
             sound(put)
             other = permuted(page, 1)
-            assert picture(place(other, layers(other, built, style), flow, style)) == (picture(put))
+            assert picture(place(other, layers(other, built, style), style)) == (picture(put))
             texts = {text.text for each in put.puts for text in each.texts}
             assert {g.page for g in page.glyphs if g.kind in CUT_KINDS} <= texts
 
@@ -1456,7 +1460,7 @@ def _without(page: Grid, index: int) -> Grid:
 def deep(short: bool = True) -> tuple[BuiltProject, BuiltSheet, tuple[Grid, ...]]:
     """Return the deep drawing and its pages, for the short page or for the counted one."""
     built, sheet = _text(DEEP)
-    over = measure(built, style=SHORT) if short else COUNTED
+    over = measure(built, SHORT) if short else COUNTED
     return built, sheet, cut(composed(built, sheet), built, over).pages
 
 
@@ -1525,7 +1529,7 @@ def test_the_pages_report_a_blanked_name_or_arrow_when_the_sheet_does(name: str,
     tried = 0
     for sheet in ladders(built):
         whole = composed(built, sheet)
-        for measured in (measure(built, style=SHORT), COUNTED, counted(30, 40)):
+        for measured in (measure(built, SHORT), COUNTED, counted(30, 40)):
             found = cut(whole, built, measured)
             if len(found.pages) < 2:
                 continue
@@ -1584,7 +1588,7 @@ def test_the_cut_ends_and_its_cuts_rise_at_any_size_of_page(name: str, tumbler) 
         # The first page has no room above its title band, and the last is a strip.
         for wide, tall in [(1224, 54), (300, 250), (90, 792)]:
             style = replace(STYLE, page_width=wide, page_height=tall)
-            ways += [measure(built, flow, style) for flow in (LEVEL, UPRIGHT)]
+            ways += [measure(built, directed(style, flow)) for flow in (LEVEL, UPRIGHT)]
         for way in ways:
             over = kept(way)
             found = cut(whole, built, over)
@@ -1956,7 +1960,7 @@ def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
     # two rows, in one warning.
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SMALL)
-    found = cut_clean(tumbler, sheet, SMALL, flow=UPRIGHT)
+    found = cut_clean(tumbler, sheet, SMALL_UPRIGHT)
     (warning,) = found.findings
     (block,) = _blocks(whole, 0)
     assert warning.where is not None
@@ -2030,17 +2034,17 @@ _SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "6 tracks": (STYLE, lambda _: counted(6, 999)),
     "11 tracks": (STYLE, lambda _: counted(11, 999)),
     "17 tracks": (STYLE, lambda _: counted(17, 12)),
-    "short": (SHORT, lambda built: measure(built, LEVEL, SHORT)),
-    "low": (LOW, lambda built: measure(built, LEVEL, LOW)),
-    "small upright": (SMALL, lambda built: measure(built, UPRIGHT, SMALL)),
+    "short": (SHORT, lambda built: measure(built, SHORT)),
+    "low": (LOW, lambda built: measure(built, LOW)),
+    "small upright": (SMALL, lambda built: measure(built, SMALL_UPRIGHT)),
 }
 # The level small pages, on which FOOT and TAIL end a page after an orphan when the cut tries
 # no later end. Only the drawings of RULED are cut on them.
 _RULED_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
-    "small": (SMALL, lambda built: measure(built, LEVEL, SMALL)),
+    "small": (SMALL, lambda built: measure(built, SMALL)),
     "small 400": (
         replace(SMALL, page_height=400),
-        lambda built: measure(built, LEVEL, replace(SMALL, page_height=400)),
+        lambda built: measure(built, replace(SMALL, page_height=400)),
     ),
 }
 
@@ -2189,7 +2193,7 @@ def test_a_page_too_wide_with_no_symbol_to_end_after_is_an_error(tmp_path: Path)
 
 def test_no_sheet_of_tumbler_is_cut_between_columns(tumbler) -> None:
     for sheet in ladders(tumbler):
-        assert cut(composed(tumbler, sheet), tumbler, measure(tumbler)).columns == ()
+        assert cut(composed(tumbler, sheet), tumbler, measure(tumbler, STYLE)).columns == ()
 
 
 def _said(found: Cut) -> tuple[object, ...]:
@@ -2207,8 +2211,8 @@ def _said(found: Cut) -> tuple[object, ...]:
 def test_the_cut_is_the_same_in_another_order_of_the_glyphs(name: str) -> None:
     built, sheet = _shape(name)
     whole = composed(built, sheet)
-    upright = kept(measure(built, flow=UPRIGHT, style=SMALL))
-    for over in (kept(measure(built)), upright, COUNTED):
+    upright = kept(measure(built, SMALL_UPRIGHT))
+    for over in (kept(measure(built, STYLE)), upright, COUNTED):
         assert _said(cut(permuted(whole, 1), built, over)) == _said(cut(whole, built, over))
 
 
