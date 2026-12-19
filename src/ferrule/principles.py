@@ -24,6 +24,8 @@ from ferrule.style import Style, module, pen
 # left out.
 DRAWING: tuple[Font, ...] = (
     "tag",
+    "port",
+    "cable",
     "description",
     "pin",
     "number",
@@ -35,6 +37,9 @@ DRAWING: tuple[Font, ...] = (
     "xref",
 )
 
+# Principle 4: the one kind of text on the drawing that may be bold, a device's tag.
+BOLD: frozenset[Font] = frozenset({"tag"})
+
 # The symbols that principle 2 leaves out: a motor reaches across the three lines of its
 # phases, so it is six modules across and not one line high.
 TALL = frozenset({"motor"})
@@ -42,7 +47,7 @@ TALL = frozenset({"motor"})
 # The ranges that each principle allows.
 HIGH = 0.85  # Principle 2: a one-line symbol is at most this share of the line gap high.
 PEN = (0.03, 0.04)  # Principle 3: the pen, as a share of the line gap.
-STROKE = (0.75, 1.1)  # Principle 3: the stroke of a letter, in pens.
+STROKE = (0.75, 1.1)  # Principle 3: the stroke of a letter that is not bold, in pens.
 MARK = (4.5, 5.5)  # Principle 5: an open round mark, in pens across.
 DOT = (3.5, 4.5)  # Principle 5: a filled round mark, in pens across.
 SIZES = 3  # Principle 6: the most text sizes on the drawing.
@@ -117,7 +122,10 @@ def _empty(style: Style) -> list[Broken]:
 
 
 def _strokes(style: Style) -> list[Broken]:
-    """Principle 3: the pen is 3% to 4% of the line gap, and a letter's stroke is about one pen."""
+    """Principle 3: the pen is 3% to 4% of the line gap, and a letter's stroke is about one pen.
+
+    A bold letter is left out. Principle 4 says which text may be bold.
+    """
     assert style.look is not None
     gap = style.look.line_gap * style.pitch.unit
     width = style.pens.line.width
@@ -127,6 +135,8 @@ def _strokes(style: Style) -> list[Broken]:
     seen = set()
     for role in DRAWING:
         kind = style.types[role]
+        if kind.bold:
+            continue
         letter = fonts.stem(role, style)
         if letter is None:
             # The build can't read the stems, and the data-file error says so.
@@ -144,7 +154,7 @@ def _strokes(style: Style) -> list[Broken]:
 
 
 def _weight(style: Style) -> list[Broken]:
-    """Principle 4: every wire and every line of a symbol draw in one pen, and no text is bold."""
+    """Principle 4: a connected line keeps one pen, a mark by it draws no heavier, and only a tag is bold."""
     pens = style.pens
     found = []
     if pens.symbol.width != pens.line.width:
@@ -153,8 +163,16 @@ def _weight(style: Style) -> list[Broken]:
                 4, f"a symbol's pen is {pens.symbol.width:g} pt and a wire's {pens.line.width:g}"
             )
         )
+    for what, mark in (("a cable mark", pens.detail), ("a dashed link", pens.link)):
+        if mark.width > pens.line.width + 1e-9:
+            found.append(
+                Broken(
+                    4,
+                    f"the pen of {what} is {mark.width:g} pt, heavier than a wire's {pens.line.width:g}",
+                )
+            )
     for role in DRAWING:
-        if style.types[role].bold:
+        if style.types[role].bold and role not in BOLD:
             found.append(Broken(4, f"the {role} text is bold"))
     return found
 

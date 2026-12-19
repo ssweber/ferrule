@@ -130,6 +130,10 @@ class Entry:
     `apart` is True for the strip of a terminal that prints on a line of
     its own over the screw, in a style that prints the two as one text
     (decisions #237).
+
+    `role` is the role of a text that does not print in the role of its
+    slot, or None. A box prints "PLC1:X1" in its slot "tag", and that text
+    has the role "port" (decisions #242).
     """
 
     layer: Layer
@@ -140,6 +144,7 @@ class Entry:
     stub: int | None = None
     to: Anchor | None = None
     apart: bool = False
+    role: Literal["port"] | None = None
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
@@ -251,7 +256,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     pins = _leads(glyph, under, style)
     named = {name for line in pins for name in line if name}
     if middle and len(named) == 1:
-        found.append(Entry("labels", AtSlot(index, "tag"), f"{glyph.text}:{named.pop()}"))
+        text = f"{glyph.text}:{named.pop()}"
+        found.append(Entry("labels", AtSlot(index, "tag"), text, role="port"))
         return _held(sym, found)
     found.append(Entry("labels", AtSlot(index, "tag"), glyph.text))
     for line, (first, last) in enumerate(pins):
@@ -286,7 +292,7 @@ def _capsule(index: int, glyph: Glyph) -> list[Entry]:
     its marking, such as its colour, by its slash, and so does each spare,
     which prints "spare" at the end of its stub.
     """
-    found = [Entry("labels", AtSlot(index, "tag"), glyph.text)]
+    found = [Entry("labels", AtSlot(index, "cable"), glyph.text)]
     if glyph.description:
         found.append(Entry("labels", AtSlot(index, "description"), glyph.description))
     found += [Entry("labels", AtSlot(index, "description"), note) for note in glyph.notes]

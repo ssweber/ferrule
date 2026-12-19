@@ -573,6 +573,11 @@ def _slot(
     raise LookupError(f"{at}: the symbol of {glyph.text} ({glyph.symbol}) has no such slot")
 
 
+def _font(entry: Entry, slot: symbols.Slot) -> fonts.Font:
+    """Return the text role that *entry* prints in at *slot*: its own, or the role of the slot."""
+    return entry.role or slot.font
+
+
 def _wrap(text: str, role: fonts.Font, width: float, style: Style) -> tuple[str, ...]:
     """Return *text* as lines no wider than *width*. A word that is wider has a line of its own."""
     lines: list[str] = []
@@ -760,7 +765,9 @@ class _Placer:
             at, text = self.entries[i].at, self.entries[i].text
             if isinstance(at, AtSlot) and text:
                 slot = self._slot(at)
-                box = fonts.text_box(slot.x, slot.y, text, slot.font, slot.anchor, self.st)
+                box = fonts.text_box(
+                    slot.x, slot.y, text, _font(self.entries[i], slot), slot.anchor, self.st
+                )
                 boxes.setdefault(slot.name, []).append(box)
         return self.syms[index].cleared(boxes, self.st)
 
@@ -885,7 +892,7 @@ class _Placer:
                 if entry.wrap:
                     width = max(self._room(index, slot), self.wide.get(i, 0.0)) if wrapped else 0.0
                     lines.setdefault(slot, []).extend(
-                        (i, t) for t in _wrap(text, slot.font, width, st)
+                        (i, t) for t in _wrap(text, _font(entry, slot), width, st)
                     )
                 else:
                     lines.setdefault(slot, []).append((i, text))
@@ -899,12 +906,12 @@ class _Placer:
             x = slot.x
             if slot.beside and slot.after in named:
                 # The slot stands past the end of the widest line of the slot that it follows.
-                font = symbols.FONTS[slot.after]
-                wide = max(fonts.text_width(text, font, st) for _, text in named[slot.after])
+                before = symbols.FONTS[slot.after]
+                wide = max(fonts.text_width(text, before, st) for _, text in named[slot.after])
                 x += (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
             for k, (i, text) in enumerate(held):
                 y = first - (len(held) - 1 - k) * step if slot.grow == "up" else first + k * step
-                one = self._text(i, x, y, text, slot.font, slot.anchor)
+                one = self._text(i, x, y, text, _font(self.entries[i], slot), slot.anchor)
                 had = out.get(i)
                 if had is not None:
                     one = _Laid(

@@ -51,7 +51,7 @@ STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = Mappi
         "outside": (("tag",), ("description", "refs")),
         "inside": (("tag",), ("refs",)),
         "marking": ((), ("refs",)),
-        "cable": (("tag", "description"), ("refs",)),
+        "cable": (("cable", "description"), ("refs",)),
     }
 )
 """The texts about a symbol as a whole, in the order that they read down the page.

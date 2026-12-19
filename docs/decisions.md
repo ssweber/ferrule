@@ -501,11 +501,16 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
   - `leads`: how a pin on a sensor's connector prints, `"colour"` (`BK`), `"pin"` (`4`) or `"both"` (`4 BK`). Both presets print both, the default since Sam ruled on 2026-12-18 that each lead of a cordset prints its pin and its colour (Sam, #224, #235). A sensor's symbol and its return stub print a pin as the lead that it sits on. The wire list prints the colour with every setting (#224).
-- The grid draws with the look of eight principles, and both presets have the look (#184, #189). Every wire and every line of a symbol uses one pen, and no text is bold. A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
+- The grid draws with the look of eight principles, and both presets have the look (#184, #189). A style that breaks a principle warns `look-principle`. An ANSI terminal is an open circle with no slash, and a description prints as typed. The pole pitch is a separate value of 2 units. `Look` holds these relations. [style: look]
   - a line gap of 3 units;
   - a pen of a thirtieth of the gap;
   - a filled mark of 4 pens and an open mark of 5 pens;
   - text of 6, 7 and 8 pt.
+- One table, `LEVELS` in `style.py`, says which pen each kind of line takes, and which size and weight each kind of text takes (Sam, #242). [style: look]
+  - A connected line never changes its pen along the way. So every wire, every line of a symbol, every stub of a spare core and every unused row of a ZIPLink uses one pen.
+  - A mark around a line or across it uses two thirds of that pen: a cable's capsule, a core's slash and a dashed link.
+  - A device's tag is 8 pt bold. No other text on the drawing is bold. A reference and a pin with its device, such as `R3:2`, are not tags.
+  - A cable's tag is 7 pt.
 - The ANSI fuse is a capped box. The IEC fuse is a box with the line through it (#184). [style: symbols]
 - Each dashed line starts and ends on a full dash (#184). [style: look]
 - A solid wire ends square. A free end, one that touches no other line, symbol or mark, stops half a pen short. The symbol or the stub at the end decides whether the end is free (#184, #189, #191). [style: look]

@@ -13,10 +13,15 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Sequence
 from dataclasses import fields, replace
 from functools import cache
+from typing import Any, cast
 
+import page_checks
 import pytest
+import test_shapes as shapes
 from anchored import astray
-from crossed import covering
+from crossed import covering, cross, usual
+from test_cable_drawing import DRAWINGS as CABLES
+from test_cable_drawing import PLUGS
 from test_grid import PUMP, TUMBLER
 
 import ferrule
@@ -32,6 +37,7 @@ from ferrule.style import (
     PRESETS,
     STYLE,
     Look,
+    Pen,
     Style,
     SymbolSizes,
     Type,
@@ -171,14 +177,16 @@ def test_principle_3_the_pen_is_a_thirtieth_of_the_line_gap_and_a_letter_is_one_
     for role in DRAWING:
         letter = fonts.stem(role, style)
         assert letter is not None
+        if style.types[role].bold:
+            continue
         assert 0.75 <= letter / width <= 1.1, role
 
 
-# ── Principle 4: one weight ───────────────────────────────────────────
+# ── Principle 4: a connected line keeps one pen ───────────────────────
 
 
 @pytest.mark.parametrize("name", PRESET_NAMES)
-def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_no_text_on_the_drawing_is_bold(
+def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_only_a_device_tag_is_bold(
     name: str,
 ) -> None:
     style = PRESETS[name]
@@ -186,11 +194,17 @@ def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_no_text_on_the
     assert pens.symbol == pens.line
     # Only the outer frame of the border draws heavier than the pen of a wire.
     assert [role for role, each in pens.items() if each.width > pens.line.width] == ["outline"]
-    assert not any(style.types[role].bold for role in DRAWING)
+    # A mark around a line or across it draws in two thirds of that pen.
+    assert pens.detail.width == pens.link.width == pytest.approx(2 / 3 * pens.line.width)
+    assert (pens.detail.dash, pens.link.dash is None) == (None, False)
+    assert [role for role in DRAWING if style.types[role].bold] == ["tag"]
+    # A box prints "R3:2" in the place of its tag, so the two have one size.
+    assert style.types.port.size == style.types.tag.size
     text = svg(Scene(10, 10, ()), style)
-    # Only the title of the title band is bold, and the title band is not the drawing.
+    # The title of the title band is bold too, and the title band is not the drawing.
     assert [line for line in text.splitlines() if "font-weight" in line] == [
-        "text.title{font-size:10px;font-weight:bold}"
+        "text.tag{font-size:8px;font-weight:bold}",
+        "text.title{font-size:10px;font-weight:bold}",
     ]
     # On the pages of Tumbler, every line but those of the border draws in one pen or less.
     found = built("tumbler")
@@ -198,6 +212,67 @@ def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_no_text_on_the
         for kind, shape in leaves(draw(found, page, style).items):
             if kind != "border" and not isinstance(shape, Text):
                 assert pens[shape.role].width <= pens.line.width, (kind, shape)
+
+
+# The drawings that the generator and the reviews made, and the drawings of cables and plugs.
+COMPOSED: list[Any] = [
+    *(case for case in cast(list[Any], shapes._cases()) if usual(case)),
+    *(pytest.param(text, id=name) for name, text in {**CABLES, "a ZIPLink": PLUGS}.items()),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "flow"),
+    cross(COMPOSED, {n: n for n in PRESET_NAMES}, {"level": LEVEL, "upright": UPRIGHT}),
+)
+def test_principle_4_a_connected_line_never_changes_its_pen(
+    text: str, name: str, flow: Flow
+) -> None:
+    """Sam: "we never make step changes on Connected lines, that makes things look cheap" (#242)."""
+    found = ferrule.build(shapes._record(text))
+    style = PRESETS[name]
+    assert page_checks.weight_faults(found, package(found, style, flow), style) == []
+
+
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT])
+@pytest.mark.parametrize("name", PRESET_NAMES)
+def test_principle_4_a_connected_line_of_the_examples_never_changes_its_pen(
+    name: str, flow: Flow
+) -> None:
+    for example in ("tumbler", "pump"):
+        drawn = pages(example, name, flow)
+        assert page_checks.weight_faults(built(example), drawn, PRESETS[name]) == []
+
+
+@pytest.mark.parametrize("what", ["a symbol", "the cores of a cable", "the spares", "a wire"])
+def test_the_check_of_connected_lines_finds_a_line_that_changes_its_pen(what: str) -> None:
+    style = PRESETS["us"]
+    found = ferrule.build(shapes._record(CABLES["two of four cores, and two spares"]))
+    drawn = package(found, style)
+    assert page_checks.weight_faults(found, drawn, style) == []
+    if what == "a wire":
+        # Every line of a symbol keeps its pen, and the wires take a finer one.
+        style = replace(style, pens=replace(style.pens, line=style.pens.detail))
+        assert page_checks.weight_faults(found, drawn, style)
+        return
+    (page,) = drawn.pages
+    put = page.placed
+    changed = []
+    for glyph, sym in zip(put.grid.glyphs, put.glyphs, strict=True):
+        spare = {pin.y for pin in sym.pins if pin.name == "spare"}
+
+        def thinner(shape: Shape, spare: set[float] = spare, cable: bool = glyph.device == "W1"):
+            level = isinstance(shape, Line) and shape.y1 == shape.y2
+            hit = {
+                "a symbol": not cable,
+                "the cores of a cable": cable and level and shape.y1 not in spare,
+                "the spares": cable and level and shape.y1 in spare,
+            }[what]
+            return replace(shape, role="detail") if hit and not isinstance(shape, Text) else shape
+
+        changed.append(replace(sym, shapes=tuple(thinner(shape) for shape in sym.shapes)))
+    drawn = replace(drawn, pages=(replace(page, placed=replace(put, glyphs=tuple(changed))),))
+    assert page_checks.weight_faults(found, drawn, style)
 
 
 def leaves(items: Sequence[Item]) -> Iterator[tuple[str, Shape]]:
@@ -498,12 +573,28 @@ OVERRIDES = {
     1: lambda s: replace(s, symbols=replace(s.symbols, coil_radius=2.0)),
     2: lambda s: replace(s, symbols=replace(s.symbols, plate_half_height=2.0)),
     3: lambda s: replace(s, pens=replace(s.pens, line=replace(s.pens.line, width=1.2))),
-    4: lambda s: replace(s, types=replace(s.types, tag=Type(8, bold=True))),
+    4: lambda s: replace(s, types=replace(s.types, xref=Type(7, bold=True))),
     5: lambda s: replace(s, dot=2.5 * s.dot),
     6: lambda s: replace(s, types=replace(s.types, note=Type(12))),
     7: lambda s: replace(s, label_gap=5),
 }
 """For each principle, a project's change to a preset that breaks it."""
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"symbol": Pen(0.5)},
+        {"detail": Pen(1)},
+        {"link": Pen(1, 2.7)},
+    ],
+)
+def test_principle_4_fails_for_a_symbol_off_the_pen_of_a_wire_and_a_mark_heavier_than_it(
+    change: dict[str, Pen],
+) -> None:
+    style = PRESETS["us"]
+    found = principles.broken(replace(style, pens=replace(style.pens, **change)))
+    assert [b.principle for b in found] == [4]
 
 
 @pytest.mark.parametrize("principle", OVERRIDES)
