@@ -64,6 +64,11 @@ def _key(column: Column) -> Lane:
     return (column, 0, 0) if isinstance(column, int) else column
 
 
+def before(column: Column, other: Column) -> bool:
+    """Say whether *column* stands left of *other*."""
+    return _key(column) < _key(other)
+
+
 # The side that a level line, and an upright one, leaves the cell at each of its ends by.
 _ENDS: dict[bool, tuple[Side, Side]] = {True: ("E", "W"), False: ("S", "N")}
 

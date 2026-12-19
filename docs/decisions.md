@@ -466,7 +466,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - Every row of a sheet shares its columns. An upright line runs only in a lane, and a symbol stands only in a symbol column (#187). [engine]
 - A row that a block outside it starts from ends at arrows. A row of one line keeps its arrow on its line when nothing else ends there. A row of several lines, or a row with a body, gets a track of its own under it for each arrow (#188). [engine]
   - A row also ends at its name when a line inside it starts at that name, and when a `ret=` names it (#244). [engine]
-- A nested block goes on from the line outside it when that line can draw the block's wires. It can when the build starts each wire at a screw that the line leaves, at a terminal or at a core, or when a name has joined the line. Otherwise the block starts at a name, or at the cell that draws its pin. The rule is the same for a rail, an `as` name, a pin and a supply output (#244). [engine]
+- A nested block goes on from the line outside it when that line can draw the block's wires. It can when the build starts each wire at an end that the line touches, at a terminal or a core, or at the end of a row that a name on the line leads to. Otherwise the block starts at a name, or at the cell that draws its pin. The rule is the same for a rail, an `as` name, a pin and a supply output (#244, #246). [engine]
+- A line from a cell left of a header runs through no branch of the header. What it feeds stands below the header (#246). [engine]
 - `ferrule check` and `ferrule build` draw every page, and print its findings after the build's (#154, #180, #189, #195). The rest of the page still draws. [engine]
   - `row-not-drawn`: a header taller than a page;
   - `block-too-tall`: a block whose sources and first load are taller than a page;
