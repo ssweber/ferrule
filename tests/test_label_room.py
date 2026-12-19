@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from itertools import pairwise
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import page_checks
 import pytest
@@ -22,11 +22,14 @@ from test_cable_drawing import GOOD, PANEL, PLUGS, WIRED
 from ways import STYLES, WAYS
 
 import ferrule
-from ferrule import figures, labels, symbols
+from ferrule import figures, fonts, labels, symbols
 from ferrule.built import BuiltProject
+from ferrule.flow import UPRIGHT
+from ferrule.grid.cells import CUT_KINDS, fixed_tracks
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, _Placer, overlaps
+from ferrule.scene import Text
 from ferrule.style import Style, Type
 
 # Two rows of one part of a CPU, whose two pins have long names.
@@ -135,6 +138,90 @@ def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str) ->
         assert after[-1] > before[-1]
     else:
         assert after[-1] == before[-1]
+
+
+# ── The names at a page cut ───────────────────────────────────────────
+
+LONG_ROWS = {
+    "a wire that the build names at two places, seed 361": 4,
+    "a wire that the build names at two places, seed 529": 6,
+    "a row with no body that does not fit below the rows around it, from Hypothesis": 8,
+    "a rail chains past a page that draws it only under names, Hypothesis": 8,
+    "a down arrow toward a page that sets the rest of its block aside, Hypothesis": 4,
+    "a row set aside on a later page on the 6 pt grid for references that the layout does not "
+    "print, Hypothesis": 8,
+}
+"""Drawings with a row longer than an upright page, and the pages that each takes in the `iec` preset.
+
+Level names at the cuts spread the lines, and each drawing then took at
+least two pages more (decisions #249).
+"""
+
+SHAPES: dict[str, str] = {str(case.id): case.values[0] for case in cast(list[Any], shapes._cases())}
+
+
+def ends_of_cuts(page: Placed) -> list[tuple[int, Text, Text]]:
+    """Return the glyph, the name and the reference of each end of a page cut on *page*."""
+    texts: dict[int, dict[str, Text]] = {}
+    for put in page.puts:
+        at = page.entries[put.entry].at
+        if isinstance(at, AtSlot) and page.grid.glyphs[at.glyph].kind in CUT_KINDS:
+            (text,) = put.texts
+            texts.setdefault(at.glyph, {})[at.name] = text
+    return [(index, held["rail"], held["refs"]) for index, held in sorted(texts.items())]
+
+
+@pytest.mark.parametrize("numbers", ["turned", "level"])
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", LONG_ROWS)
+def test_the_name_and_the_reference_at_a_cut_turn_with_an_upright_line(
+    name: str, way: str, numbers: Literal["turned", "level"]
+) -> None:
+    """They read from the bottom up where the line runs up or down and the wire numbers are turned.
+
+    Both then stand past the end of the line and in line with it, with the
+    name next to the line. The name at a level line is level on every page.
+    """
+    style = replace(WAYS[way], texts=replace(WAYS[way].texts, upright_numbers=numbers))
+    seen: set[tuple[str, float]] = set()
+    for page in package(build(SHAPES[name]), style).pages:
+        put = page.placed
+        for index, text, ref in ends_of_cuts(put):
+            glyph = put.grid.glyphs[index]
+            (side,) = (put.flow.face(s) for s in put.grid.cells[glyph.track, glyph.column].sides)
+            turns = side in ("top", "bottom") and put.flow == UPRIGHT and numbers == "turned"
+            assert (text.angle, ref.angle) == ((-90, -90) if turns else (0, 0))
+            assert ref.text.startswith("(")
+            seen.add((side, text.angle))
+            if not turns:
+                continue
+            x, _ = put.middle(glyph.track, glyph.column)
+            first, second, mark = fonts.box(text, style), fonts.box(ref, style), put.glyphs[index]
+            for box in (first, second):
+                assert box.x < x < box.x + box.w
+            if side == "top":
+                # The line comes from above, so the texts stand under its arrow.
+                assert mark.box.y + mark.box.h < first.y < first.y + first.h < second.y
+            else:
+                assert second.y + second.h < first.y < first.y + first.h < mark.box.y
+    if way in ("iec", "us-upright"):
+        angle = -90 if numbers == "turned" else 0
+        assert {("top", angle), ("bottom", angle)} <= seen
+
+
+@pytest.mark.parametrize("name", LONG_ROWS)
+def test_a_cut_moves_no_line_of_an_upright_page(name: str) -> None:
+    """The lines of a page stand as far apart as on the whole sheet, and the drawing needs no page for names."""
+    pages = package(build(SHAPES[name]), STYLES["iec"]).pages
+    assert len(pages) <= LONG_ROWS[name]
+    count = 0
+    for page in pages:
+        tracks, fixed = page.placed.tracks, fixed_tracks(page.placed.grid)
+        for t, track in enumerate(page.placed.grid.tracks):
+            if fixed[t] and track.pitch:
+                count += 1
+                assert tracks[t].at - tracks[t - 1].at == pytest.approx(track.pitch)
+    assert count or not any(track.kind == "line" for p in pages for track in p.placed.grid.tracks)
 
 
 # ── Each part of the rule, turned off ─────────────────────────────────

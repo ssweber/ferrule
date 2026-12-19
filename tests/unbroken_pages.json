@@ -414,12 +414,10 @@
    "c7226a6da8c42648"
   ],
   "a down arrow toward a page that sets the rest of its block aside, Hypothesis": [
-   "1f998ff18241d997",
-   "cf30d6b97d4d5b10",
-   "19e85be4205c7656",
-   "c390480a2f3abdbb",
-   "adf7f0d83e13528a",
-   "029f7f55b9d80024"
+   "4fcf356f632e4789",
+   "27b7412fdd5ee82e",
+   "71f368cff75ee388",
+   "27487241250dff6f"
   ],
   "a field cable to a ZIPLink's terminal, a sheet after the free pins": [
    "aa2e3ca58a9710ac",
@@ -441,12 +439,12 @@
    "bfc156eab56af840"
   ],
   "a name inside a header, seed 13": [
-   "bfe9e507d1f16e54",
-   "c196c402634bca9d",
-   "cbb8a6d151a2d788",
-   "5ea3b27a8eca96bc",
-   "b45b2ae2ae282d27",
-   "58fafd0942359267"
+   "e09f8e50a18c01f9",
+   "cc868b53c5cd0802",
+   "d19b84e18c646b85",
+   "669bcd59c52988c7",
+   "487435d5febefdb2",
+   "03bbe32f39d2417e"
   ],
   "a name inside a header, seed 61": [
    "c526dfd48d9d3b19",
@@ -789,31 +787,25 @@
    "8daf1c2be9ea4595"
   ],
   "a numbered line from an Or below a break that ends in the air, Hypothesis": [
-   "3f78e923439422d1",
-   "2587c2e67c3c7c87",
-   "828cd67e223baa4a",
-   "341a46c48ef9d8c9",
-   "19e73d2441248897",
-   "60cd97883321558b",
-   "1177539e8529e424",
-   "f869d356b4ca79bb"
+   "993ab6832937bd68",
+   "81a71d7d8a211247",
+   "081ec86ae4007574",
+   "1167482a64fb9871",
+   "0dabb5ce1e535278",
+   "b8785f4b70334bde"
   ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "d90e6fa857ac2b95"
   ],
   "a rail chains past a page that draws it only under names, Hypothesis": [
-   "2227698d6381a0ea",
-   "43e21792f91a9ae3",
-   "0f1c90ee1eb009fa",
-   "3c69a4f53c3855e7",
-   "dcb350e273a4a375",
-   "730ba2daf9d34ffd",
-   "024d5454d43692f3",
-   "1f9c7540a9bad28b",
-   "008886b4a2fcbdf3",
-   "58bce0ad55ff7e3f",
-   "6e86bc68a7abbb5e",
-   "fb4baa1c0e908bc4"
+   "2880d6b2c0c269c0",
+   "8b43f2b067c0e1b1",
+   "cb79baab71345875",
+   "6c67d2c79d3c60dc",
+   "c26eae8aeb194124",
+   "d964730df2bec1ee",
+   "a4b1686c4494f386",
+   "858431cc1c1eb5a2"
   ],
   "a rail chains past a page that starts it only under a bracket, Hypothesis": [
    "4ae2ba021ff2feeb",
@@ -850,9 +842,9 @@
    "61b513c4f39f4a0a"
   ],
   "a right rail on a pin of a row past the frame that ends at an arrow, from Hypothesis": [
-   "db2ed4072a971f63",
-   "5247411916571b28",
-   "500d43f90ea1d424"
+   "2d7240a54904281a",
+   "7b6e7fc4a31c0954",
+   "4d584eb3a23ac907"
   ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
    "1f1d595d5b148e34"
@@ -870,18 +862,19 @@
    "553a0a5f4f1ee4e9"
   ],
   "a row of twelve limit switches into an input on a ZIPLink": [
-   "ffdb7ed57e737d26",
-   "6a22d38aac5117cc"
+   "cf6297b68d8cf3d8",
+   "8376cc20012e9634"
   ],
   "a row past the frame that moved the end column of a short row, from a review": [
-   "87c27323f1a7dfab",
-   "2d83c368827efbeb",
-   "80d808071e56ed92"
+   "c21fadda5d96eda5",
+   "f97edae7a7a350d2",
+   "012496f894d5bc37"
   ],
   "a row past the frame whose wide wire number put a row that fits out of its group, from a review": [
-   "bcb96dcfdcd8c8b3",
-   "c6cfb5dd40204df3",
-   "01020fe9ecebafe3"
+   "fe5a3c8c151cf980",
+   "df2e0a1fb3efb99f",
+   "7b4c82e12d868aa7",
+   "667ab430d1bb5c9f"
   ],
   "a row set aside for room under its last part that it does not print, above the arrows of a page break, Hypothesis": [
    "1bfdc073f40ecac2",
@@ -889,28 +882,24 @@
    "c0bb4480ab27a0a9"
   ],
   "a row set aside on a later page on the 6 pt grid for references that the layout does not print, Hypothesis": [
-   "2161faebda6f6c27",
-   "06cdbfa21859978c",
-   "655eb9f96de5497b",
-   "495743e296b5e6bd",
-   "fa37a8ede3b95a82",
-   "ba5588981e145255",
-   "4b842898cc68e26f",
-   "7a8dfed83276b167",
-   "98b40c81db6d5f40",
-   "2b41212234c369f2",
-   "d93c97d2f758441c",
-   "8cab9eded5f10da8"
+   "2c604b8578546896",
+   "a1a87533fd793f80",
+   "d29b797d61f5cc63",
+   "dfc70434d0272974",
+   "fc799f5676848f5b",
+   "b9274b36f40d2f94",
+   "eae01ee275e68c39",
+   "224d0bde2a173849"
   ],
   "a row set aside on the 6 pt grid for references that the layout does not print, Hypothesis": [
-   "9115c0eb69fd6853",
-   "ff975da72ed8f03d",
-   "746036c60946243a",
-   "1870eea31d8c03b7"
+   "39c66dca747b66eb",
+   "1f60a96e39ac0378"
   ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
-   "e0ad56b9632aa4a8",
-   "b11b271368b02fb6"
+   "dc6287c06c28048f",
+   "350df487fb654bf5",
+   "db753bb8c0d9cdb2",
+   "860093f780034bd5"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
    "12835fb9fbb83ce7",
@@ -923,14 +912,14 @@
    "2f0444c46ebc5593"
   ],
   "a row too long for the sheet, seed 169": [
-   "0a3b14b512557d68",
-   "db3df4956df985c3",
-   "597479eac24d7613",
-   "c3b8672927c5822d",
-   "95514d7109c0688a",
-   "cd5345a885702d59",
-   "45a718c63946e568",
-   "a07e69bec7f61086"
+   "d60b57b4faedaf8d",
+   "5d2664c03411894c",
+   "012575af51d62b16",
+   "06f6c30d36bd6606",
+   "8ec1f2d5ba686ee0",
+   "b547f05b6ea65025",
+   "57942d831104b935",
+   "f61e5ef0cb31b8d2"
   ],
   "a row too long for the sheet, seed 470": [
    "d1eb9bdbeda1db31",
@@ -938,16 +927,14 @@
    "44864f4e9aaccb65"
   ],
   "a row with no body that does not fit below the rows around it, from Hypothesis": [
-   "95c05e47071e89d2",
-   "33176ab2dfcf7589",
-   "22b0811b01dac1bc",
-   "6b4cec788d61a5e5",
-   "c7a70f6ab229fc56",
-   "cd54029c37c33cd0",
-   "c77f0ed29238e7b1",
-   "e61db1815880d19d",
-   "48b0881d59b3fd0e",
-   "0e2d2b39cdb335c2"
+   "ba50e331fdd85c1c",
+   "f05fbcda8f24e3b9",
+   "068979e62119d8ff",
+   "eb543b9680a75bc6",
+   "b303600ac28386f5",
+   "8fc0f0d549101612",
+   "11280de9b8500681",
+   "f68e5fe322b90802"
   ],
   "a supply and terminals, rows of three lines": [
    "2e1e53ebe6481478"
@@ -1743,26 +1730,18 @@
    "bce702d4871f0b05"
   ],
   "a wire that the build names at two places, seed 361": [
-   "07bae85f435f2759",
-   "0f73f97cc06b50cc",
-   "1ae6871b3f2dd645",
-   "8bdce05da42ed6df",
-   "05ab5d88a77f787d",
-   "0d7ee9c326dfe05e"
+   "98b792ce07ff6a21",
+   "71ba047a1b622dea",
+   "35825faef79e3b0f",
+   "b8f580da969c412b"
   ],
   "a wire that the build names at two places, seed 529": [
-   "420b7b80b9664be7",
-   "fa1f28f707a86dfe",
-   "2b3f9e956ff22d1e",
-   "28d9bcbcf326a201",
-   "3b32b6e01707b6b4",
-   "7559ba7dd949110a",
-   "c39c53acfec61dc2",
-   "0ff8cd489a1ff6d3",
-   "b0991edb616a2328",
-   "762126187742e757",
-   "1cce6a950823b25a",
-   "6097480024647343"
+   "da2ae8323ae3a77a",
+   "e8b6529c6f379389",
+   "46ff452cae163bd1",
+   "78de249cc4f93d6f",
+   "b41b7abaf17613a1",
+   "b4e1fe9bc41203d6"
   ],
   "a wire that the build names at two places, seed 716": [
    "5dececeff6ffef5c"
@@ -2311,28 +2290,28 @@
    "2da48d2087c251f9"
   ],
   "rows in rows that end at one place, seed 11": [
-   "5e747022336aea8b",
-   "b31aa1b8e0c6b6f8",
-   "6947e0c42ae5c56d",
-   "76a27a9be2ef3542",
-   "0c9ee6e6773d2c15",
-   "9ea842da673cba27",
-   "59b56371d5aa18fb",
-   "57ce0d8294d9de08"
+   "7164867abd90c616",
+   "3a851968d375d7dd",
+   "c134da95a5905ff9",
+   "82039e70fe5bdc1f",
+   "36f2dd3d4bbfebc6",
+   "5a9ae35fe1b18526",
+   "bdec7a992e6a160d",
+   "9251c68bc9e613d4"
   ],
   "rows in rows that end at one place, seed 112": [
-   "9bd08341269f6c90",
-   "1fcaa368f723e809",
-   "95c8b6134fef75ef",
-   "91838fe69e4f32cd",
-   "f1f9a119c90b226d",
-   "615e77983f8afb79",
-   "33e9e2470189226d",
-   "3d579e1e91971ea5",
-   "298b047a47a0aa99",
-   "7be934745f502cc3",
-   "2c4c83b60e60085f",
-   "749b9c0471b3f37f"
+   "60035d13dd34b979",
+   "5bbea0a176968896",
+   "8e6808ac9bb5b291",
+   "11a3d6d0c7d83164",
+   "d284515f769e8af8",
+   "914f92731b9485b7",
+   "22828026d9e80038",
+   "cc1dc09877f6b460",
+   "1a2d14aad0a37fd2",
+   "a2e6acd563933054",
+   "1237179df4787765",
+   "845f9788ba3f56a0"
   ],
   "rows in rows that end at one place, seed 412": [
    "b4480e34dbdbc591",

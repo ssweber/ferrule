@@ -209,7 +209,16 @@ A text reads from left to right on both pages, so you can't turn a level page's 
 | `core`: the marking of a cable's core | over the line, past the slash | beside the slash |
 | `stub_gap`: the names beside a stub | `Style.line_clear` from the stub, out past the chevrons of a plug | `Style.pin_gap` from the stub, over the chevrons of a plug |
 
-`name_slots()` in the same module places the texts of a name, such as the name of a rail at the end of a line. It is not in the table, because a name goes by the sides of the page that its own lines leave on. The rule is the same on both pages.
+`name_slots()` in the same module places the texts of a name, such as the name of a rail at the end of a line. A name goes by the sides of the page that its own lines leave on, and the rule is the same on both pages. So it has no field in the table.
+
+The two ends of a page cut read one value of the table, `Sides.number_angle` (decisions #249). Where the cut ends or starts an upright line, the name and the reference read at the angle of the wire numbers. With turned numbers, they stand past the end of the line and in line with it, with the name next to the line:
+
+| Where | What it prints, read from the bottom up |
+| --- | --- |
+| the foot of a page, below the arrow | `(2.1-B-2) 4` |
+| the top of a page, above the line | `4 (2-E-3)` |
+
+They need no more room across the lines than a wire number, so the lines keep the distance that they have with no cut. They need room along the line, so a long name at a cut leaves less of the page for the row. A cut line that runs across the page has level texts.
 
 The function that draws a symbol knows nothing of this. It draws the symbol once, with its lines running to the right, and says which texts the symbol prints ([symbols.md](symbols.md), "How to write a symbol").
 
@@ -245,7 +254,7 @@ Before any band has a size, the placement gives the texts of each symbol their r
 
 The run of a wire number gets its length from the number and from the texts that the symbols at its two ends print beside it (`_Placer._fit_numbers()`).
 
-`pitched()` works out the gaps once, on the whole sheet, before the cut tries its pages. Each track keeps its gap (`Track.pitch`), and a page measures again only at the names that a cut adds.
+`pitched()` works out the gaps once, on the whole sheet, before the cut tries its pages. Each track keeps its gap (`Track.pitch`), and a page measures again only at the names that a cut adds. Turned names don't widen a gap. Level ones can.
 
 The lines of one symbol stay evenly apart. A span and a name of several lines have a gap of their own between each two lines. A tag, a description and a cable's tag name a whole symbol, so they grow no gap.
 
@@ -255,7 +264,7 @@ When you add a text that names one line, give it an entry in `grid/layers.py` an
 
 `Style.foot` says where the return rail of a page stands (decisions #247). It is the depth of the band between the rail and the end of the room for the rows, in grid units. The `iec` preset sets 19, which is 1.9 inches. The `us` preset sets None.
 
-With a foot rail, the placement lengthens the last run of each row until the column `Grid.rail` stands that far before the end of the room (`_Placer._stretch()`). `Grid.rail` is the column of the return rail of a block that no other block holds. The loads of one page stand in one line before the rail. On a page that draws no return rail, the loads stand where they would stand before one. Without a foot rail, the rows end halfway along the page or further.
+With a foot rail, the placement lengthens the last run of each row until the column `Grid.rail` stands that far before the end of the room (`_Placer._stretch()`). `Grid.rail` is the column of the return rail of a block that no other block holds. The loads of one page stand in one line before the rail. On a page that draws no return rail, the loads stand where they would stand before one. On an upright page that a cut ends, the arrows stand where the rail stands, so their turned names and references stand in the band (#249). Without a foot rail, the rows end halfway along the page or further.
 
 - A page that needs more room than that keeps its own length, and its rail stands in the band. The longer runs add no page, because they end where the room ends.
 - A contact or a terminal on the return side of a load stands between the loads and the rail. The loads of that page then stand further from the rail than those of other pages. The rail keeps its place.

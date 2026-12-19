@@ -89,6 +89,9 @@ class NameMark:
     they stand under the name, or over it when the name stands over its
     line (`symbols.name_mark`).
 
+    When `turned` is True, the name and its references at the end of an
+    upright line read as the wire numbers of the page do.
+
     A name of one line prints the number of its line after its words,
     such as "CALL_HEAT 15", when no line runs into it. When `numbered` is
     True, it does so when a line runs into it too
@@ -98,6 +101,7 @@ class NameMark:
     mark: symbols.Mark
     beside: bool = False
     numbered: bool = False
+    turned: bool = False
 
 
 NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
@@ -108,10 +112,11 @@ NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
         # name. The arrow prints the number of its line after its words, as "CALL_HEAT 15".
         "arrow": NameMark("arrow", beside=True, numbered=True),
         "return": NameMark("return"),
-        # The references of each end of a page cut stand beside its name. Then the ends
-        # of a cut of three lines, one pole pitch apart, print their references apart.
-        "onward": NameMark("arrow", beside=True),
-        "from": NameMark("name", beside=True),
+        # The references of each end of a page cut stand beside its name, and both turn with
+        # an upright line (decisions #249). Then the ends of a cut of three lines, one pole
+        # pitch apart, print their references apart.
+        "onward": NameMark("arrow", beside=True, turned=True),
+        "from": NameMark("name", beside=True, turned=True),
     }
 )
 """What each kind of glyph of `ferrule.grid.cells.NAME_KINDS` draws at its name."""
@@ -129,4 +134,4 @@ def name_mark(
     and *ends* where each line of the name ends, from the end of line 0.
     """
     found = NAME_MARKS[glyph.kind]
-    return symbols.name_mark(sides, ends, found.mark, style, found.beside)
+    return symbols.name_mark(sides, ends, found.mark, style, found.beside, found.turned)
