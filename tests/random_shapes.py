@@ -87,7 +87,8 @@ def nestings(draw: st.DrawFn) -> str:
     and names between them. Each row here starts with a terminal, a switch
     or an `Or`, whose branches can start at a name. Each block starts from
     the rail, from a name of a row around it, or from a pin that a row
-    around it draws.
+    around it draws. A row can take the name of another row, around it or
+    before it. As in Python, the name then means the last row that took it.
     """
     return _Nesting(_Drawn(draw)).text()
 
@@ -366,9 +367,14 @@ class _Nesting:
                     items.append(self.item(1))
                 name = ""
                 if self.rng.choice((True, False)):
-                    self.names += 1
-                    self.named.append(f"X{self.names}")
-                    name = f" as X{self.names}"
+                    if self.names and self.rng.choice((False, False, True)):
+                        text = f"X{self.rng.choice(range(1, self.names + 1))}"
+                    else:
+                        self.names += 1
+                        text = f"X{self.names}"
+                    if text not in self.named:
+                        self.named.append(text)
+                    name = f" as {text}"
                 out.append(f"{indent}with wire({', '.join(items)}){name}:")
             out += self.body(depth - 1, indent + "    ")
             self.named, self.pinned = named, pinned

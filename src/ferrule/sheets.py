@@ -300,7 +300,8 @@ class Drawing:
     def point(self, point: Point) -> BuiltPointRef:
         """Return *point* with the ids of the points that its lines reach."""
         ids = [self.point_id(node) for node in self.bound.get(id(point), ())]
-        return BuiltPointRef(point.name, tuple(dict.fromkeys(i for i in ids if i is not None)))
+        points = tuple(dict.fromkeys(i for i in ids if i is not None))
+        return BuiltPointRef(point.name, points, point.wire.seq)
 
     def point_id(self, node: int) -> NodeId | None:
         """Return the id of the point that *node* is on, or None when it is on none."""

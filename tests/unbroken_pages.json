@@ -860,6 +860,9 @@
   "a row from the rail after a terminal, and a block in it": [
    "eca641935a6f61fc"
   ],
+  "a row in the row of the same name, whose header starts from the outer row": [
+   "662133b358d5345b"
+  ],
   "a row of an or with a named branch inside a block with ret=": [
    "f0862341e39613fd"
   ],
@@ -3481,6 +3484,9 @@
   "a row from the rail after a terminal, and a block in it": [
    "bcce7e29581dafcf"
   ],
+  "a row in the row of the same name, whose header starts from the outer row": [
+   "6ed85f981c96feee"
+  ],
   "a row of an or with a named branch inside a block with ret=": [
    "423084fa4b5e2e19"
   ],
@@ -5948,6 +5954,9 @@
   ],
   "a row from the rail after a terminal, and a block in it": [
    "8dc5bbecfd73e181"
+  ],
+  "a row in the row of the same name, whose header starts from the outer row": [
+   "8db3a96590ccc451"
   ],
   "a row of an or with a named branch inside a block with ret=": [
    "b120bc58c58cebed"
