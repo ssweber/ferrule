@@ -3,13 +3,14 @@
 `unbroken_pages.json` holds a list of drawings for each way of `WAYS`: the
 level pages of each preset of `PRESETS`, the upright pages of the iec
 preset, and some upright pages of the us preset. Each list but the last
-holds Tumbler, the pump and the drawings of `tests/test_shapes.py`. The level lists leave out a drawing that has a
-sheet on several pages. The upright list holds those too, because the cut
-of an upright page differs most from the cut of a level one. The last list
-holds only Tumbler and the pump. It is there for the hops, because the iec
-preset draws a crossing without one. The file
-holds the first 16 hex digits of the SHA-256 of each page's SVG. Each page
-is a page of the package that `ferrule.grid.page` draws.
+holds Tumbler, the pump and the drawings of `tests/test_shapes.py`. The
+level lists leave out a drawing that has a sheet on several pages. The
+upright list holds those too, because the cut of an upright page differs
+most from the cut of a level one. The last list holds only Tumbler and the
+pump. It is there for the hops, because the iec preset draws a crossing
+without one. The file holds the first 16 hex digits of the SHA-256 of each
+page's SVG. Each page is a page of the package that `ferrule.grid.page`
+draws.
 
 Before decisions #189, the file held the pages that `ferrule.layout` drew,
 in the default style with the border of the iec preset. #189 moved every

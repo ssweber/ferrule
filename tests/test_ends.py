@@ -27,6 +27,7 @@ from test_grid import PUMP, TUMBLER
 import ferrule
 from ferrule import symbols
 from ferrule.built import BuiltProject
+from ferrule.flow import WAY
 from ferrule.grid.page import draw, package
 from ferrule.scene import Arc, Box, Circle, Group, Item, Line, Polygon, Polyline, Rect, Shape
 from ferrule.style import PRESETS, STYLE, Style
@@ -54,7 +55,10 @@ def test_a_name_has_bare_pins_and_an_arrow_or_a_return_has_ink_at_them() -> None
 
 
 def test_a_symbol_works_out_whether_each_pin_is_bare_from_its_own_ink() -> None:
-    pins = (symbols.Pin("in", 0, 0, 0, "left", bare=True), symbols.Pin("out", 0, 9, 0, "right"))
+    pins = (
+        symbols.Pin("in", 0, 0, 0, WAY["left"], bare=True),
+        symbols.Pin("out", 0, 9, 0, WAY["right"]),
+    )
     sym = symbols.Symbol((Line(0, 0, 5, 0),), Box(0, 0, 5, 0), 9, pins, ())
     assert [pin.bare for pin in sym.pins] == [False, True]
     moved = symbols.place(sym, 10, 20)
@@ -62,8 +66,8 @@ def test_a_symbol_works_out_whether_each_pin_is_bare_from_its_own_ink() -> None:
 
 
 def test_the_stub_of_a_return_stops_short_and_the_stub_of_an_earth_pin_ends_at_its_mark() -> None:
-    ret = symbols.Pin("return", 0, 0, 0, "bottom")
-    earth = symbols.Pin("earth", 0, 0, 0, "bottom")
+    ret = symbols.Pin("return", 0, 0, 0, WAY["bottom"])
+    earth = symbols.Pin("earth", 0, 0, 0, WAY["bottom"])
     (stub,) = symbols.stub_mark(ret, STYLE)
     assert isinstance(stub, Line) and stub.y2 == STYLE.earth_stub - HALF
     first = symbols.stub_mark(earth, STYLE)[0]

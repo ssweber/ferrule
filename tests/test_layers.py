@@ -12,9 +12,12 @@ from __future__ import annotations
 import ast
 import sys
 from collections.abc import Iterator
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
+
+from ferrule.flow import Flow
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "ferrule"
 
@@ -70,8 +73,9 @@ RECORDER = {
 # the style. The drawing imports neither, and it reads the placement. The owners module reads only
 # the cells, whose links name the wires of each line.
 # The flow module says which way the lines of a page run. It reads only the box and the sides of
-# the scene. The labels module says where a label stands beside its line in each flow. It measures
-# a turned text with the fonts. Both stand outside the package, so that the symbols can read them.
+# the scene. The drawing module says what draws a symbol, and turns it to the flow. The labels
+# module says where each text stands by its line or its symbol in each flow. It measures a turned
+# text with the fonts. All three stand outside the package, so that the symbols can read them.
 # `GRID` lists every ferrule module that each module of the package imports. It shows that none of
 # the first eight imports the layers, the placement, the drawing or the sheet module. The cut
 # imports findings for the finding of a row that is taller or wider than a page. It asks its
@@ -88,11 +92,12 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "data": {"quantities"},
     "scene": set(),
     "flow": {"scene"},
-    "labels": {"flow", "fonts", "scene", "style"},
+    "drawing": {"flow", "fonts", "scene", "style"},
+    "labels": {"drawing", "flow", "fonts", "scene", "style"},
     "style": {"scene"},
     "svg": {"scene", "style"},
     "fonts": {"data", "scene", "style"},
-    "symbols": {"fonts", "scene", "style"},
+    "symbols": {"drawing", "flow", "fonts", "labels", "scene", "style"},
     "principles": {"fonts", "scene", "style", "symbols"},
     "boxes": {"built"},
     "board": set(),
@@ -387,66 +392,86 @@ def test_a_module_of_the_grid_gets_each_symbol_from_the_grid_helper(path: Path) 
     assert not (called | taken) & DRAWN, f"{module_name(path)} calls ferrule.symbols directly"
 
 
-# The modules that may ask which way the lines of a page run (#240). The rules for the texts
-# of a symbol are still in `ferrule.symbols`.
-FLOW_HOMES = {"flow", "labels", "symbols"}
-
-# The functions of other modules that ask, by module. `_upright()` turns the flow into the flag
-# that `ferrule.symbols` takes. The branch that moves the rules of the symbols to
-# `ferrule.labels` removes the flag, and this list is then empty.
-FLOW_QUESTIONS = {"grid.symbol": {"_upright"}}
+# The modules that may ask which way the lines of a page run (#240, #241).
+FLOW_HOMES = {"flow", "labels"}
 
 
 def asks_the_flow(tree: ast.Module) -> set[str]:
     """Return the name of each function of *tree* that asks which way the lines of a page run.
 
-    A function asks in one of two ways. It uses `LEVEL` or `UPRIGHT` for
-    anything but the default of a parameter or of a field. Or it compares
-    or branches on a flow, or on its `angle`, `side_by_side` or `stacked`,
-    and a local name for one of those counts too. Code outside a function
-    is "<module>".
-    """
-    defaults: set[ast.AST | None] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.arguments):
-            defaults |= {*node.defaults, *node.kw_defaults}
-        elif isinstance(node, ast.AnnAssign):
-            defaults.add(node.value)
+    `Flow` has no public value that says so (decisions #241). So code can
+    ask in only a few ways, and each of these is a question:
 
-    def is_flow(node: ast.AST, names: set[str]) -> bool:
-        if isinstance(node, ast.Attribute) and node.attr in ("angle", "side_by_side", "stacked"):
-            return is_flow(node.value, names)
-        if isinstance(node, ast.Attribute):
-            return node.attr == "flow"
-        return isinstance(node, ast.Name) and node.id in names
+    - The name `LEVEL` or `UPRIGHT`. Three uses are no question: the value
+      of a parameter or a field with the name `flow`, as a default or in a
+      call, and a loop over both.
+    - The private field `_angle`.
+    - A comparison of a flow, or of the side that `flow.face()` returns,
+      with anything else. A `match` on one of them is a comparison too. A
+      flow has the name `flow`, alone or as an attribute, or a local name
+      that the function gives it.
+
+    Code outside a function is "<module>". The test reads the source, so
+    it can't find every question. `flow.xy(1, 0) == (1, 0)` is one that it
+    misses.
+    """
+    allowed: set[ast.AST | None] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.arguments():
+                plain = [*node.posonlyargs, *node.args]
+                pairs = [
+                    *zip(reversed(plain), reversed(node.defaults), strict=False),
+                    *zip(node.kwonlyargs, node.kw_defaults, strict=True),
+                ]
+                allowed |= {value for arg, value in pairs if arg.arg == "flow"}
+            case ast.AnnAssign(target=ast.Name(id="flow")) | ast.keyword(arg="flow"):
+                allowed.add(node.value)
+            case ast.For(iter=ast.Tuple(elts=both)) | ast.comprehension(iter=ast.Tuple(elts=both)):
+                if {ast.unparse(each) for each in both} == {"LEVEL", "UPRIGHT"}:
+                    allowed |= set(both)
+
+    def tells(node: ast.AST, names: set[str]) -> bool:
+        """Say whether *node* is a flow, or the side that one of its cells faces."""
+        match node:
+            case ast.Name(id=name):
+                return name in names
+            case ast.Attribute(attr="flow"):
+                return True
+            case ast.Call(func=ast.Attribute(attr="face", value=value)):
+                return tells(value, names)
+            case _:
+                return False
 
     def asks(scope: ast.AST) -> bool:
         names = {"flow"}
         for node in ast.walk(scope):
-            if isinstance(node, ast.Assign) and is_flow(node.value, names):
-                names |= {target.id for target in node.targets if isinstance(target, ast.Name)}
-            elif isinstance(node, ast.NamedExpr) and is_flow(node.value, names):
-                names.add(node.target.id)
+            match node:
+                case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                    pass
+                case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+                    pass
+                case ast.NamedExpr(target=ast.Name(id=name), value=value):
+                    pass
+                case _:
+                    continue
+            if tells(value, names):
+                names.add(name)
         for node in ast.walk(scope):
-            asked: list[ast.expr] = []
             match node:
                 case ast.Name(id="LEVEL" | "UPRIGHT") | ast.Attribute(attr="LEVEL" | "UPRIGHT"):
-                    if node not in defaults:
+                    if node not in allowed:
                         return True
+                case ast.Attribute(attr="_angle"):
+                    return True
                 case ast.Compare():
-                    asked = [node.left, *node.comparators]
-                case ast.If() | ast.IfExp() | ast.While():
-                    asked = [node.test]
-                case ast.BoolOp():
-                    asked = node.values
-                case ast.UnaryOp(op=ast.Not()):
-                    asked = [node.operand]
-                case ast.Match():
-                    asked = [node.subject]
+                    told = {tells(each, names) for each in (node.left, *node.comparators)}
+                    if told == {True, False}:
+                        return True
+                case ast.Match() if tells(node.subject, names):
+                    return True
                 case _:
                     pass
-            if any(is_flow(each, names) for each in asked):
-                return True
         return False
 
     def scopes(body: list[ast.stmt]) -> Iterator[tuple[str, ast.stmt]]:
@@ -467,7 +492,7 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
     if name in FLOW_HOMES:
         return
     found = asks_the_flow(ast.parse(path.read_text(encoding="utf-8")))
-    assert found == FLOW_QUESTIONS.get(name, set()), (
+    assert found == set(), (
         f"{name} asks which way the lines run. Count along the lines and across them, and let "
         f"the flow return x and y. A rule about text goes in ferrule.labels"
     )
@@ -480,12 +505,19 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
         "return 1 if put.flow is not UPRIGHT else 2",
         "return {LEVEL: 1, UPRIGHT: 2}[flow]",
         "return flow == flows.UPRIGHT",
-        "return self.flow.angle == 0",
-        "if flow.angle:\n        return 1",
-        "return not placed.flow.angle",
-        "return flow.side_by_side == 'tracks'",
-        "beside = self.flow.side_by_side\n    return 1 if beside == 'columns' else 2",
-        "match flow.stacked:\n        case 'columns':\n            return 1",
+        "return same(flow, UPRIGHT)",
+        "return same(flow, other=UPRIGHT)",
+        "level = LEVEL\n    return flow == level",
+        "f = self.flow\n    return f == other",
+        "f: Flow = self.flow\n    return f == other",
+        "match put.flow:\n        case Flow():\n            return 1",
+        "return self.flow._angle == 0",
+        "angle = flow._angle\n    return 1 if angle else 2",
+        "for f in (UPRIGHT,):\n        draw(page, f)",
+        "return flow.face('E') == 'right'",
+        "return self.flow.face('E') in ('left', 'right')",
+        "side = flow.face('E')\n    return side == 'right'",
+        "match flow.face('E'):\n        case 'right':\n            return 1",
     ],
 )
 def test_a_question_about_the_flow_is_found(body: str) -> None:
@@ -496,14 +528,28 @@ def test_a_question_about_the_flow_is_found(body: str) -> None:
     "body",
     [
         "return flow.xy(1, 2)",
+        "return LABELS[flow]",
+        "return cache[flow]",
+        "return a.flow == b.flow",
         "return flow.along(w, h) > flow.along(a, b)",
-        "return flow.angle + 180",
-        "return found.bands(flow.side_by_side)",
+        "return flow.turn(180)",
+        "bands, _ = flow.xy(columns, tracks)\n    return bands[0]",
+        "for flow in (LEVEL, UPRIGHT):\n        draw(page, flow)",
+        "return [draw(page, way) for way in (LEVEL, UPRIGHT)]",
+        "return draw(page, flow=UPRIGHT)",
         "return kind == 'columns'",
+        "return terminal.side == 'left'",
+        "return terminal.face(style) == (x, y)",
     ],
 )
 def test_a_use_of_the_flow_is_no_question(body: str) -> None:
     assert asks_the_flow(ast.parse(f"def f(flow: Flow = LEVEL):\n    {body}")) == set()
+
+
+def test_a_flow_has_no_public_value_that_says_which_way_the_lines_run() -> None:
+    """A module asks a flow for a place, a box or an angle on the page, and never for its way."""
+    assert [each.name for each in fields(Flow)] == ["_angle"]
+    assert not [name for name, value in vars(Flow).items() if isinstance(value, property)]
 
 
 def test_a_question_outside_a_function_is_found() -> None:

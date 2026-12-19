@@ -184,17 +184,42 @@ Compose, cut and layers know tracks and columns, and the way of the page changes
 | `flow.xy(along, across)` | the x and the y of a place |
 | `flow.along(x, y)`, `flow.across(x, y)` | how far a place is along the lines, or across them. For a width and a height, the length that way |
 | `flow.spans(box)` | where a box starts and ends along the lines, and then across them |
-| `flow.side_by_side`, `flow.stacked` | `"columns"` or `"tracks"`: the bands that stand side by side, and the bands that stand one under the other |
+| `flow.xy(columns, tracks)` | the bands that stand side by side, and then the bands that stand one under the other |
 | `flow.face(side)` | the side of the page that a side of a cell faces |
-| `flow.angle` | the angle of a line |
+| `flow.turn(angle)` | the angle on the page of an angle that counts from the way of the lines |
 
-A text reads from left to right on both pages, so you can't turn a level page's labels to get an upright page's labels. `LABELS` in `ferrule.labels` has a set of rules for each flow: where a wire number stands, the room that a symbol needs for the labels before its line, and where a text past the end of a line starts. The rules for the tag, the pin names and the other texts of a symbol are still in `ferrule.symbols`, which takes a flag. `grid.symbol` turns the flow into that flag.
+A `Flow` has no public value that says which way the lines run.
 
-**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y. Never compare the flow with `LEVEL` or `UPRIGHT`. `tests/test_layers.py` reads the source and fails when a module outside `ferrule.flow`, `ferrule.labels` and `ferrule.symbols` asks which way the lines run. `_upright()` in `grid.symbol` is its one exception.
+A text reads from left to right on both pages, so you can't turn a level page's labels to get an upright page's labels. `LABELS` in `ferrule.labels` is the one table of what differs. It has a `Labels` for each flow (decisions #241). A rule that says the same thing on both pages, counted along the lines and across them, is one method of `Labels`. The fields of `Labels` are what differs:
+
+| Field | Level | Upright |
+| --- | --- | --- |
+| `sides`: a wire number | over its line | on the side that the pin names are not on, turned or level |
+| `sides`: a pin's name outside its symbol | under its line | on the side of `Texts.upright_pins` |
+| `sides`: a pin's name inside a box | on its line | right of its line |
+| `sides`: a terminal's strip and screw as one text | over the line | on the side of the pin names |
+| `sides`: a text past the end of a line | level with the line | under the end of the line |
+| `stack_before`: the tag, the description and the references | over the symbol and under it. A stub that the sheet draws moves the ones under the symbol: under what the stub ends at, or right of a symbol with an earth stub and no pin "out" | in one stack left of the symbol, with `Style.label_room` for it. A stub moves none of them |
+| `core`: the marking of a cable's core | over the line, past the slash | beside the slash |
+| `stub_gap`: the names beside a stub | `Style.line_clear` from the stub, out past the chevrons of a plug | `Style.pin_gap` from the stub, over the chevrons of a plug |
+
+`name_slots()` in the same module places the texts of a name, such as the name of a rail at the end of a line. It is not in the table, because a name goes by the sides of the page that its own lines leave on. The rule is the same on both pages.
+
+The function that draws a symbol knows nothing of this. It draws the symbol once, with its lines running to the right, and says which texts the symbol prints ([symbols.md](symbols.md), "How to write a symbol").
+
+**When you add something to a page**, count its place along the lines and across them, and let the flow return x and y:
 
 - A box such as a PLC's: take its size from the tracks and the columns that it covers, and its corner from `flow.xy()`.
 - A block of text such as a list at the end of a line: its lines stand one under the other on both pages. `flow.along(width, height)` is the room that the block needs along the line, and `flow.across(width, height)` the room across it. The placement reserves no room for an `AtEnd` entry, so a block there can run over the next track.
-- A label that stands in another place on an upright page: add a rule to `Labels`, with one function for each flow.
+- A label by a line or a symbol: say where it stands along the lines and across them, as a method of `Labels`. `_off()` turns that place into the x, the baseline and the anchor of a text. When only the side of the line differs, add the side to `Sides`. Add a field to `Labels` only when the rule itself differs.
+
+A test in `tests/test_layers.py` reads the source of each module outside `ferrule.flow` and `ferrule.labels`. It fails on each of these:
+
+- The name `LEVEL` or `UPRIGHT`. You can still use one as the value of a parameter named `flow`, and you can loop over `(LEVEL, UPRIGHT)`.
+- The private field `Flow._angle`.
+- A comparison or a `match` of a flow with anything but another flow, or of the side that `flow.face()` returns with anything but another such side. The test knows a flow by the name `flow` of a variable or a field, or by a local name that an assignment to that one name gives it, such as `f = self.flow`.
+
+The test can't find every question. Code can still read `LABELS[flow].stack_before`, which is True only on an upright page. It can give a flow a local name with `f, g = self.flow, 1`. It can compare `flow.xy(1, 0)` with `(1, 0)`, or `Pin.step` with `(0, 1)`, or a width with a height. A reviewer looks for those.
 
 A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. On a level page it names the line that a part stands on. An upright page has no such line, so the reference names the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines.
 
