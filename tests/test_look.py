@@ -21,7 +21,7 @@ import page_checks
 import pytest
 import test_shapes as shapes
 from anchored import astray
-from crossed import covering, cross, usual
+from crossed import cross, usual
 from test_cable_drawing import DRAWINGS as CABLES
 from test_cable_drawing import PLUGS
 from test_grid import PUMP, TUMBLER
@@ -235,19 +235,19 @@ def drawn_with_rows() -> dict[str, BuiltProject]:
 
 
 @cache
-def faults(style: Style, flow: Flow) -> tuple[dict[str, list[str]], set[Font]]:
+def faults(style: Style) -> tuple[dict[str, list[str]], set[Font]]:
     """Return the faults of each drawing of `drawn_with_rows()` in *style*, and the role of each text that they print."""
     found: dict[str, list[str]] = {}
     roles: set[Font] = set()
     for name, each in drawn_with_rows().items():
-        drawn = package(each, style, flow)
+        drawn = package(each, style)
         found[name] = [
             *page_checks.package_faults(each, drawn, style),
             *(f.problem for f in drawn.findings if f.code == "look-principle"),
             *(warned(f.problem) for f in drawn.findings if f.code == "page-crowded"),
         ]
         for page in drawn.pages:
-            items = draw(each, page, style).items
+            items = draw(each, page).items
             found[name] += [*stood_on(page.placed), *close_lines(page.placed, style)]
             found[name] += figure_texts(items, style)
             roles |= {s.role for _, s in leaves(items) if isinstance(s, Text)}
@@ -316,7 +316,7 @@ def crowded(count: int, *texts: str) -> dict[str, int]:
 
 
 # The changed rows that an upright page has no room for yet, with the faults that each one adds to
-# each drawing, and how many times. Both presets add the same.
+# each drawing, and how many times. Of the styles in `STYLES`, only `iec` has upright pages.
 NO_ROOM: dict[tuple[Font, TextLevel], dict[str, dict[str, int]]] = {
     ("pin", TextLevel("middle")): {"cable": crowded(1, "RD")},
     ("pin", TextLevel("large")): {
@@ -330,18 +330,13 @@ NO_ROOM: dict[tuple[Font, TextLevel], dict[str, dict[str, int]]] = {
 
 
 @pytest.mark.parametrize(
-    ("role", "level", "name", "flow"),
-    cross(
-        [pytest.param(*row, id=key) for key, row in ROWS.items()],
-        {n: n for n in PRESET_NAMES},
-        {"level": LEVEL, "upright": UPRIGHT},
-    ),
+    ("role", "level", "name"),
+    cross([pytest.param(*row, id=key) for key, row in ROWS.items()], {n: n for n in STYLES}),
 )
 def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     role: Font,
     level: TextLevel,
     name: str,
-    flow: Flow,
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
 ) -> None:
@@ -351,21 +346,23 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     without the change. The style still keeps every principle of the look.
     `NO_ROOM` lists the rows that add a fault, with the exact texts.
 
-    The test fails when the placement measures the room of a text, or the
-    step between two lines of one text, in the size of the unchanged row.
-    It also fails when a figure measures its texts that way, or its
-    references. The iec preset shows the last one, because its references
-    name a zone. It can't show these two faults:
+    The test fails when the placement measures the room of a pin's name,
+    or the step between two lines of one text, in the size of the unchanged
+    row. It also fails when a figure measures its texts that way, or its
+    references. The iec styles show the last one, because their references
+    name a zone. It can't show these three faults:
 
     - A wrong width of a tag. A tag already has the largest size and is
       bold, so each change makes it narrower and leaves more room.
     - A wrong step from one text of a symbol to a text of another kind.
       The gap between the two takes up the difference of one size.
+    - A wrong room for another kind of text. The columns have room to
+      spare for it.
     """
-    before = PRESETS[name]
+    before = STYLES[name]
     # The faults of the unchanged table, before the patch.
-    known, _ = faults(before, flow)
-    no_room = NO_ROOM.get((role, level)) if flow == UPRIGHT else None
+    known, _ = faults(before)
+    no_room = NO_ROOM.get((role, level)) if name == "iec" else None
     if no_room:
         reason = "an upright page has no room for a wider name of a pin"
         request.applymarker(pytest.mark.xfail(strict=True, raises=NoRoom, reason=reason))
@@ -376,7 +373,7 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     look = Look()
     size = look.title if level.size == "title" else look.texts[SIZES.index(level.size)]
     assert style == replace(before, types=replace(before.types, **{role: Type(size, level.bold)}))
-    found, roles = faults(style, flow)
+    found, roles = faults(style)
     # No page prints a "note" yet. The drawings print every other kind of text.
     assert roles == set(LEVELS.texts) - {"note"}
     added = {
@@ -493,26 +490,21 @@ COMPOSED: list[Any] = [
 
 
 @pytest.mark.parametrize(
-    ("text", "name", "flow"),
-    cross(COMPOSED, {n: n for n in PRESET_NAMES}, {"level": LEVEL, "upright": UPRIGHT}),
+    ("text", "name"),
+    cross(COMPOSED, {n: n for n in STYLES}),
 )
-def test_principle_4_a_connected_line_never_changes_its_pen(
-    text: str, name: str, flow: Flow
-) -> None:
+def test_principle_4_a_connected_line_never_changes_its_pen(text: str, name: str) -> None:
     """Sam: "we never make step changes on Connected lines, that makes things look cheap" (#242)."""
     found = ferrule.build(shapes._record(text))
-    style = PRESETS[name]
-    assert page_checks.weight_faults(found, package(found, style, flow), style) == []
+    style = STYLES[name]
+    assert page_checks.weight_faults(found, package(found, style), style) == []
 
 
-@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT])
-@pytest.mark.parametrize("name", PRESET_NAMES)
-def test_principle_4_a_connected_line_of_the_examples_never_changes_its_pen(
-    name: str, flow: Flow
-) -> None:
+@pytest.mark.parametrize("name", WAYS)
+def test_principle_4_a_connected_line_of_the_examples_never_changes_its_pen(name: str) -> None:
     for example in ("tumbler", "pump"):
-        drawn = pages(example, name, flow)
-        assert page_checks.weight_faults(built(example), drawn, PRESETS[name]) == []
+        drawn = pages(example, name)
+        assert page_checks.weight_faults(built(example), drawn, WAYS[name]) == []
 
 
 @pytest.mark.parametrize("what", ["a symbol", "the cores of a cable", "the spares", "a wire"])
@@ -570,7 +562,7 @@ def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
         scene = draw(*args)
         return replace(scene, items=tuple(dashed(item) for item in scene.items))
 
-    found = pages("tumbler", "us", LEVEL)
+    found = pages("tumbler", "us")
     assert page_checks.weight_faults(built("tumbler"), found) == []
     monkeypatch.setattr(page_checks, "draw", drawn)
     assert any(

@@ -743,7 +743,7 @@ def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     out: list[str] = []
     wire = style.pens.line.width
     for page in pages.pages:
-        items = draw(built, page, style).items
+        items = draw(built, page).items
         out += [
             f"page {page.label}: a connected line draws dashed, in the role {shape.role}"
             for shape in _strokes(_connected(items))

@@ -45,11 +45,11 @@ from ferrule.grid import page as page_steps
 from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
 from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.nets import check
-from ferrule.grid.page import Package, draw, package
+from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.place import _Laid, _Placer, overlaps, wires
 from ferrule.grid.symbol import symbol
 from ferrule.ids import PinId, TerminalId
-from ferrule.scene import Box, Group, Line, Polyline, Scene, Text
+from ferrule.scene import Box, Group, Line, Polyline, Scene, Shape, Text
 from ferrule.style import Style
 
 W1 = 'W1 = Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"], ends=(PANEL, FIELD))\n'
@@ -796,6 +796,29 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             patch.setattr(_Placer, "_fit_close", wrong)
             # One sentence speaks for the cable when its pins take more room than they need.
             says(words, 1 if units > 0 else 18)
+    # The slash of each core, four times as large, reaches a text at the next line.
+    found = package(built, style)
+    faults = page_checks.pitch_faults(built, replace(found, pages=tuple(map(slashed, found.pages))))
+    assert faults
+    assert all("stand too close" in fault for fault in faults), faults
+
+
+def slashed(page: Page) -> Page:
+    """Return *page* with each slash of a core four times as large, and everything else as it was."""
+
+    def larger(shape: Shape) -> Shape:
+        if not isinstance(shape, Line) or shape.x1 == shape.x2 or shape.y1 == shape.y2:
+            return shape
+        x, y = (shape.x1 + shape.x2) / 2, (shape.y1 + shape.y2) / 2
+        dx, dy = 2 * (shape.x2 - shape.x1), 2 * (shape.y2 - shape.y1)
+        return replace(shape, x1=x - dx, y1=y - dy, x2=x + dx, y2=y + dy)
+
+    put = page.placed
+    glyphs = tuple(
+        replace(sym, shapes=tuple(map(larger, sym.shapes))) if glyph.symbol == "cable" else sym
+        for glyph, sym in zip(put.grid.glyphs, put.glyphs, strict=True)
+    )
+    return replace(page, placed=replace(put, glyphs=glyphs))
 
 
 WIDE = "a row of twelve limit switches into an input on a ZIPLink"
