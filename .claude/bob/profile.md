@@ -85,7 +85,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 - Run up to about 3 builders in parallel. `targeted_slots = 3` bounds the test runs that all
   agents start at once. Each run is capped at 8 GB.
-- pytest ends any of its processes that uses more than 2 GB, and names the test
+- A run of `tests/` ends any of its processes that uses more than 2 GB, and names the test
   (`PYTEST_MEMORY_CAP_MB`, in `tests/conftest.py`).
 - Run every script that builds drawings through `R --timeout N`, also a script that a shell script
   starts. On 2026-12-19 a builder's script ran six processes with no bound on wide sheets. They

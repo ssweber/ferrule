@@ -1,4 +1,5 @@
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -17,8 +18,9 @@ _running = "<between tests>"
 def pytest_configure() -> None:
     """Start the thread that ends this process when it uses more than MEMORY_CAP_MB."""
     # pytest captures stderr while a test runs, and os._exit() drops what it captured. The
-    # capture is off here, so this is a copy of the real stderr.
-    stderr = os.dup(2)
+    # capture is off here, so this is a copy of the real stderr. It is not always descriptor 2:
+    # on Windows, an xdist worker starts with 2 on the null device.
+    stderr = os.dup(sys.stderr.fileno())
     threading.Thread(target=_watch_memory, args=(stderr, time.sleep), daemon=True).start()
 
 
