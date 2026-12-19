@@ -31,12 +31,18 @@ WIRE = BuiltWire("1", S, E, "wire", 1, "panel.py", 1, P, id=WireId(S, E))
 
 
 class _Counted(_Ways):
-    """A search that counts the ways that it goes on from."""
+    """A search that counts the ways that it goes on from, and fails past `most` of them.
+
+    It fails at once, because a search that doubles its ways would fill
+    the memory before it returned.
+    """
 
     count = 0
+    most: int | None = None
 
     def _steps(self, place: _Place, by: _By) -> Iterator[Any]:
         self.count += 1
+        assert self.most is None or self.count <= self.most
         return super()._steps(place, by)
 
 
@@ -135,7 +141,7 @@ def _random_page(seed: int) -> _Page:
     r = random.Random(seed)
     page = _Page()
     width, height = r.randint(2, 7), r.randint(1, 4)
-    for _ in range(r.randint(1, 9)):
+    for _ in range(r.randint(2, 14)):
         point = Q if r.random() < 0.05 else P
         if r.random() < 0.6:
             page.along(r.randrange(height), r.randrange(width), r.randrange(width), point)
@@ -170,8 +176,9 @@ def _agrees(seed: int) -> bool | None:
     sheet = ways.sheet
     if len({run.keys[0] for node in sheet.turns for run in sheet.runs(node)}) > MOST_RUNS:
         return None
+    ways.most = _most(ways)
     found = ways.shortest()
-    assert ways.count <= _most(ways), seed
+    ways.most = None  # The slow searches take their steps from here too.
     assert found == every_way(ways), seed
     assert links_of(ways) == exact_way(ways), seed
     return found is not None
@@ -220,9 +227,9 @@ def test_the_ways_do_not_double_with_each_section_of_two_lines(joined: bool) -> 
         page.along(0, 90, 91, P)
     page.name(0, 91, "X2", E)
     ways = page.ways()
+    ways.most = _most(ways)
     expected = tuple((0, column, "E") for column in range(91)) if joined else None
     assert links_of(ways) == expected
-    assert ways.count <= _most(ways)
 
 
 def test_the_ways_do_not_double_with_each_line_between_names_of_one_text() -> None:
@@ -238,5 +245,5 @@ def test_the_ways_do_not_double_with_each_line_between_names_of_one_text() -> No
     page.along(31, 0, 2, P)
     page.name(31, 2, "X3", E)
     ways = page.ways()
+    ways.most = _most(ways)
     assert links_of(ways) == ((31, 0, "E"), (31, 1, "E"))
-    assert ways.count <= _most(ways)

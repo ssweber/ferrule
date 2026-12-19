@@ -314,14 +314,16 @@ class _Ways:
 
         A step never makes a way shorter, so the first way to reach the far
         end is the shortest. The search goes on from the first way to
-        reach each place. What lies ahead does not depend on how the wire
-        got there, with one exception: a way can't take a run twice. That
-        matters only for the runs into a glyph that holds the far end,
-        because a way can leave such a glyph by the run that it has to
-        come back by. So a later way goes on too when it leaves free such
-        a run that every earlier way to the place had taken. Each such way
-        frees at least one more run, so there are at most as many of them
-        as there are runs into the glyphs of the far end.
+        reach each place. For ways that came there in the same manner, what
+        lies ahead differs in one thing only: a way can't take a run twice.
+        A way that comes back to a run that it took can leave out the loop,
+        and is then shorter. So this matters only for the runs into a glyph
+        that holds the far end, because a way can leave such a glyph by the
+        run that it has to come back by. A later way goes on too when it
+        leaves free such a run that every earlier way to the place had
+        taken. Each such way frees at least one more run. So at each place,
+        for each manner below, there are at most as many of them as there
+        are runs into the glyphs of the far end.
 
         A way that came by a link has other steps than one that came by a
         jump, so the search keeps the two apart. It also keeps apart the

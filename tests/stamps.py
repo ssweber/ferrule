@@ -472,7 +472,8 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
     the first way to reach the far end, which is the shortest with the
     links that come first, since no step makes a way shorter. The number
     of ways can double with each line of the sheet, so call it on a small
-    sheet only.
+    sheet only. It reads the steps through the names from
+    `_Ways._steps()`, so it does not check those.
     """
     start, end = ways.ends[0], ways.ends[-1]
     if start == end:
@@ -519,6 +520,8 @@ def every_way(
     `exact_way()` takes one link at a time, so it can find the other one
     first. That is why it returns the links only. The number of ways can
     double with each line of the sheet, so call it on a small sheet only.
+    It reads every step from `_Ways._steps()`, so it checks the search and
+    not the steps.
     """
     start, end = ways.ends[0], ways.ends[-1]
     if start == end:
