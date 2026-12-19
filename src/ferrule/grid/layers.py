@@ -130,10 +130,6 @@ class Entry:
     `apart` is True for the strip of a terminal that prints on a line of
     its own over the screw, in a style that prints the two as one text
     (decisions #237).
-
-    `role` is the role of a text that does not print in the role of its
-    slot, or None. A box prints "PLC1:X1" in its slot "tag", and that text
-    has the role "port" (decisions #242).
     """
 
     layer: Layer
@@ -144,7 +140,6 @@ class Entry:
     stub: int | None = None
     to: Anchor | None = None
     apart: bool = False
-    role: Literal["port"] | None = None
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
@@ -230,12 +225,12 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     prints its strip and its screw. A full bank prints its text alone
     where the strip goes, "TB:P", as the wire list writes it (decisions
     #197). A symbol with a slot in the middle of each line, such as a
-    box, prints its tag and the name of its pins as one text, such as
-    "PLC1:X1", when its pins have one name. It prints one name in the
-    middle of a line whose two pins have one name. A symbol prints its
-    tag and the name of each pin otherwise, and the description, after
-    the rating when its entry is `rated`, and then the notes on its spare
-    leads (`Glyph.notes`). A pin on a connector prints as
+    box, prints its tag and the name of its pins as one text in its slot
+    "port", such as "PLC1:X1", when its pins have one name. It prints one
+    name in the middle of a line whose two pins have one name. A symbol
+    prints its tag and the name of each pin otherwise, and the
+    description, after the rating when its entry is `rated`, and then the
+    notes on its spare leads (`Glyph.notes`). A pin on a connector prints as
     `Style.texts.leads` says, and a lead that meets a molded plug prints
     its number and its colour (decisions #235).
     """
@@ -257,7 +252,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     named = {name for line in pins for name in line if name}
     if middle and len(named) == 1:
         text = f"{glyph.text}:{named.pop()}"
-        found.append(Entry("labels", AtSlot(index, "tag"), text, role="port"))
+        found.append(Entry("labels", AtSlot(index, "port"), text))
         return _held(sym, found)
     found.append(Entry("labels", AtSlot(index, "tag"), glyph.text))
     for line, (first, last) in enumerate(pins):
@@ -306,7 +301,7 @@ def _capsule(index: int, glyph: Glyph) -> list[Entry]:
     return found
 
 
-_OPTIONAL: frozenset[symbols.SlotName] = frozenset({"tag", "description", "screw"})
+_OPTIONAL: frozenset[symbols.SlotName] = frozenset({"tag", "port", "description", "screw"})
 """The slots that a symbol may leave out by design.
 
 Without them it prints no tag, no description and no rating, or no

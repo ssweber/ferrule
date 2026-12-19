@@ -26,20 +26,25 @@ from test_grid import PUMP, TUMBLER
 
 import ferrule
 from ferrule import fonts, principles, symbols
+from ferrule import style as style_module
 from ferrule.built import BuiltProject
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
-from ferrule.scene import Box, Circle, Group, Item, Line, Rect, Scene, Shape, Text
+from ferrule.grid.place import overlaps
+from ferrule.scene import Box, Circle, Font, Group, Item, Line, Rect, Scene, Shape, Text
 from ferrule.style import (
+    LEVELS,
     LOOK_SIZES,
     PRESETS,
     STYLE,
     Look,
     Pen,
+    Size,
     Style,
     SymbolSizes,
+    TextLevel,
     Type,
     looked,
     module,
@@ -120,6 +125,91 @@ def test_with_the_look_a_wire_ends_square_and_every_other_line_butt(name: str) -
     assert "stroke-linecap:" not in svg(Scene(10, 10, ()), dashed)
 
 
+# ── The table of weights ──────────────────────────────────────────────
+
+SIZES: tuple[Size, ...] = ("small", "middle", "large")
+
+# Each row of the table of texts with another of the three sizes, and with its boldness turned over.
+ROWS: dict[str, tuple[Font, TextLevel]] = {
+    f"{role} {level.size}{' bold' if level.bold else ''}": (role, level)
+    for role, row in LEVELS.texts.items()
+    for level in (
+        *(replace(row, size=size) for size in SIZES if size != row.size),
+        replace(row, bold=not row.bold),
+    )
+}
+
+
+@cache
+def drawn_with_rows() -> tuple[BuiltProject, ...]:
+    """Return the builds of drawings that print every kind of text between them."""
+    cable = CABLES["two of four cores, and two spares"]
+    return (
+        built("tumbler"),
+        built("pump"),
+        *(ferrule.build(shapes._record(text)) for text in (cable, PLUGS)),
+    )
+
+
+@cache
+def faults(style: Style, flow: Flow) -> tuple[list[list[str]], set[Font]]:
+    """Return the faults of each drawing of `drawn_with_rows()` in *style*, and the role of each text that they print."""
+    found: list[list[str]] = []
+    roles: set[Font] = set()
+    for each in drawn_with_rows():
+        drawn = package(each, style, flow)
+        found.append(
+            [
+                *page_checks.package_faults(each, drawn, style),
+                *(f"{o}" for p in drawn.pages for o in overlaps(p.placed) if not o.tight),
+                *(f.problem for f in drawn.findings if f.code == "look-principle"),
+            ]
+        )
+        for page in drawn.pages:
+            items = draw(each, page, style).items
+            roles |= {s.role for _, s in leaves(items) if isinstance(s, Text)}
+    return found, roles
+
+
+@pytest.mark.parametrize(
+    ("role", "level", "name", "flow"),
+    cross(
+        [pytest.param(*row, id=key) for key, row in ROWS.items()],
+        {n: n for n in PRESET_NAMES},
+        {"level": LEVEL, "upright": UPRIGHT},
+    ),
+)
+def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
+    role: Font,
+    level: TextLevel,
+    name: str,
+    flow: Flow,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Sam: "this centralizes the decision so we can tweak later" (#242).
+
+    The pages draw with the changed row and have no fault that they lack
+    without the change. The style still keeps every principle of the look.
+    """
+    if (role, level.size, flow) == ("pin", "large", UPRIGHT):
+        reason = "a return's stub has a fixed length, so a wide pin name over it reaches its name"
+        request.applymarker(pytest.mark.xfail(strict=True, reason=reason))
+    levels = replace(LEVELS, texts={**LEVELS.texts, role: level})
+    for each in (style_module, principles):
+        monkeypatch.setattr(each, "LEVELS", levels)
+    before = PRESETS[name]
+    style = looked(before)
+    look = Look()
+    size = look.title if level.size == "title" else look.texts[SIZES.index(level.size)]
+    assert style == replace(before, types=replace(before.types, **{role: Type(size, level.bold)}))
+    found, roles = faults(style, flow)
+    # No page prints a "note" yet. The drawings print every other kind of text.
+    assert roles == set(LEVELS.texts) - {"note"}
+    known, _ = faults(before, flow)
+    assert [sorted(set(new) - set(old)) for new, old in zip(found, known, strict=True)] == [[]] * 4
+
+
 # ── Principle 1: one module on a ladder ───────────────────────────────
 
 
@@ -198,8 +288,6 @@ def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_only_a_device_
     assert pens.detail.width == pens.link.width == pytest.approx(2 / 3 * pens.line.width)
     assert (pens.detail.dash, pens.link.dash is None) == (None, False)
     assert [role for role in DRAWING if style.types[role].bold] == ["tag"]
-    # A box prints "R3:2" in the place of its tag, so the two have one size.
-    assert style.types.port.size == style.types.tag.size
     text = svg(Scene(10, 10, ()), style)
     # The title of the title band is bold too, and the title band is not the drawing.
     assert [line for line in text.splitlines() if "font-weight" in line] == [
@@ -287,6 +375,26 @@ def leaves(items: Sequence[Item]) -> Iterator[tuple[str, Shape]]:
             yield "", item
 
 
+def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def dashed(item: Item) -> Item:
+        if isinstance(item, Group):
+            return replace(item, items=tuple(dashed(each) for each in item.items))
+        return item if isinstance(item, Text) or item.role != "line" else replace(item, role="link")
+
+    def drawn(*args: Any) -> Scene:
+        scene = draw(*args)
+        return replace(scene, items=tuple(dashed(item) for item in scene.items))
+
+    found = pages("tumbler", "us", LEVEL)
+    assert page_checks.weight_faults(built("tumbler"), found) == []
+    monkeypatch.setattr(page_checks, "draw", drawn)
+    assert any(
+        "draws dashed" in text for text in page_checks.weight_faults(built("tumbler"), found)
+    )
+
+
 # ── Principle 5: a filled mark is four pens across, an open mark five ──
 
 
@@ -348,9 +456,9 @@ def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_th
         sym = symbols.symbol(symbol, 1, nc, style)
         # A terminal prints its marking in the slot "strip", and has no slot for a tag.
         for slot in sym.slots:
-            if slot.name not in ("tag", "strip", "pin"):
+            if slot.name not in ("tag", "port", "strip", "pin"):
                 continue
-            role = "pin" if slot.name == "pin" else "tag"
+            role = "tag" if slot.name == "strip" else slot.font
             text = Text(slot.x, slot.y, "X1", role, slot.anchor)
             size = style.types[role].size
             # A pin name belongs to its pin, which can stand off the ink, as on a thermocouple.
@@ -405,7 +513,7 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
 def test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by_its_symbol(
     name: str,
 ) -> None:
-    assert strays(name, frozenset({"tag", "rail", "strip", "screw"})) == []
+    assert strays(name, frozenset({"tag", "port", "rail", "strip", "screw"})) == []
 
 
 @pytest.mark.parametrize(

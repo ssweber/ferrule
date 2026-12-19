@@ -731,12 +731,20 @@ def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     of a spare core ends at a pin of its capsule, so it has that width too.
 
     The check leaves out a dashed line, which is a mechanical link or a
-    shield, and the lines of the border.
+    shield, and the lines of the border. But no line of a wire, a point or
+    a terminal may be dashed, and neither may a stub or a jumper of a
+    figure, because those lines carry a connection.
     """
     out: list[str] = []
     wire = style.pens.line.width
     for page in pages.pages:
-        drawn = [s for s in _strokes(draw(built, page, style).items) if _width(s, style)]
+        items = draw(built, page, style).items
+        out += [
+            f"page {page.label}: a connected line draws dashed, in the role {shape.role}"
+            for shape in _strokes(_connected(items))
+            if not _width(shape, style)
+        ]
+        drawn = [s for s in _strokes(items) if _width(s, style)]
         # Only two lines of different widths can break the rule, and few lines differ from a wire.
         fine = [s for s in drawn if _width(s, style) != wire]
         full = [s for s in drawn if _width(s, style) == wire]
@@ -761,6 +769,20 @@ def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                             f" {pin.line} in the role {shape.role}, off the pen of a wire"
                         )
     return out
+
+
+CONNECTED = frozenset({"wire", "point", "terminal", "pin", "jumper"})
+"""The class of each group of a page whose lines all carry a connection. The last two are on a figure."""
+
+
+def _connected(items: Iterable[Item]) -> Iterator[Group]:
+    """Yield each outermost group of *items* whose lines all carry a connection (`CONNECTED`)."""
+    for item in items:
+        if isinstance(item, Group):
+            if CONNECTED.isdisjoint(item.classes):
+                yield from _connected(item.items)
+            else:
+                yield item
 
 
 def _strokes(items: Iterable[Item]) -> Iterator[Shape]:

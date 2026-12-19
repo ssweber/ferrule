@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from ferrule import fonts, symbols
 from ferrule.scene import Font
-from ferrule.style import Style, module, pen
+from ferrule.style import LEVELS, Style, module, pen
 
 # The roles of the texts on the drawing. The title band is not the drawing, so the title is
 # left out.
@@ -36,9 +36,6 @@ DRAWING: tuple[Font, ...] = (
     "caption",
     "xref",
 )
-
-# Principle 4: the one kind of text on the drawing that may be bold, a device's tag.
-BOLD: frozenset[Font] = frozenset({"tag"})
 
 # The symbols that principle 2 leaves out: a motor reaches across the three lines of its
 # phases, so it is six modules across and not one line high.
@@ -124,7 +121,7 @@ def _empty(style: Style) -> list[Broken]:
 def _strokes(style: Style) -> list[Broken]:
     """Principle 3: the pen is 3% to 4% of the line gap, and a letter's stroke is about one pen.
 
-    A bold letter is left out. Principle 4 says which text may be bold.
+    A bold letter is left out. Principle 4 measures which text is bold.
     """
     assert style.look is not None
     gap = style.look.line_gap * style.pitch.unit
@@ -154,7 +151,10 @@ def _strokes(style: Style) -> list[Broken]:
 
 
 def _weight(style: Style) -> list[Broken]:
-    """Principle 4: a connected line keeps one pen, a mark by it draws no heavier, and only a tag is bold."""
+    """Principle 4: a connected line keeps one pen, and a mark by it draws no heavier.
+
+    A text is bold only when its row of `ferrule.style.LEVELS` says so.
+    """
     pens = style.pens
     found = []
     if pens.symbol.width != pens.line.width:
@@ -172,7 +172,7 @@ def _weight(style: Style) -> list[Broken]:
                 )
             )
     for role in DRAWING:
-        if style.types[role].bold and role not in BOLD:
+        if style.types[role].bold and not LEVELS.texts[role].bold:
             found.append(Broken(4, f"the {role} text is bold"))
     return found
 

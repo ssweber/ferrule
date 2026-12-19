@@ -49,7 +49,7 @@ from ferrule.style import Style, Texts
 STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = MappingProxyType(
     {
         "outside": (("tag",), ("description", "refs")),
-        "inside": (("tag",), ("refs",)),
+        "inside": (("tag", "port"), ("refs",)),
         "marking": ((), ("refs",)),
         "cable": (("cable", "description"), ("refs",)),
     }
@@ -57,7 +57,8 @@ STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = Mappi
 """The texts about a symbol as a whole, in the order that they read down the page.
 
 A level symbol has the first group over it and the second group under it.
-An upright symbol has them all in one stack on its left.
+An upright symbol has them all in one stack on its left. A box prints its
+"tag" or its "port", and never both, so each stands where the other would.
 """
 
 # The angle of a text that reads from the bottom up.

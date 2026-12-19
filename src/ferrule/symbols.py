@@ -22,8 +22,8 @@ returns a `Drawing`, with its lines running to the right. Then
 run.
 
 A symbol says where its text goes, and the sheet says what the text is. Each
-`Slot` has a name: "tag", "description", "refs", "pin", and on a terminal
-"strip" and "screw". A symbol has a slot for each text that a sheet prints
+`Slot` has a name: "tag", "description", "refs" and "pin", "port" on a box,
+"cable" on a cable, and "strip" and "screw" on a terminal. A symbol has a slot for each text that a sheet prints
 with it, and for no other. So a box has no "description" slot, and a
 terminal has no "tag" and no "pin" slot. `Drawing.names` says which texts a
 symbol has, and they are the same on both pages. The entry of a symbol says

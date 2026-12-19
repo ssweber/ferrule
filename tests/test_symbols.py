@@ -741,7 +741,7 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
     # A box puts each pin's name inside. It prints no description, so it has no slot for one.
     box = symbols.symbol("plc_input")
-    assert {s.name for s in box.slots} == {"tag", "pin", "refs"}
+    assert {s.name for s in box.slots} == {"tag", "port", "pin", "refs"}
     assert box.names == "inside"
     # A transformer on one line is drawn as a box, but it is not a module.
     transformer = symbols.symbol("transformer")
@@ -808,7 +808,7 @@ def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
 
 REQUIRED: dict[str, set[str]] = {
     "outside": {"tag", "description", "refs", "pin"},
-    "inside": {"tag", "refs", "pin"},
+    "inside": {"tag", "port", "refs", "pin"},
     "marking": {"refs", "strip", "screw"},
     "cable": {"cable", "description", "refs", "pin"},
 }
@@ -980,8 +980,8 @@ def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
     assert same((b.x, b.y - third), swapped(a.x, a.y - third))
 
 
-STACKED = ("tag", "cable", "description", "refs")
-"""The slots of the stack of an upright symbol, from the top down. A symbol has "tag" or "cable"."""
+STACKED = ("tag", "port", "cable", "description", "refs")
+"""The slots of the stack of an upright symbol, from the top down. A symbol has "tag" or "cable", and a box has "port" too."""
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
@@ -1225,9 +1225,12 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     sym = moved
     slots = sym.slots_for(stub)
     named = any(s.name == "pin" and s.pin is not None for s in slots)
-    one: dict[Any, int] = {s.name: 1 for s in slots}
+    one: dict[Any, int] = {s.name: 1 for s in slots if s.name != "port"}
     found = []
     for slot in slots:
+        if slot.name == "port":
+            # A box prints this text in place of its tag.
+            continue
         if slot.into is not None or (slot.name == "pin" and slot.pin is None and named):
             # The strip of a level terminal prints in its screw. The middle of a line of a
             # box holds a name in place of the names of its two pins.

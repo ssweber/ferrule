@@ -471,7 +471,6 @@ LEVELS = Levels(
     texts=MappingProxyType(
         {
             "tag": TextLevel("large", bold=True),
-            # A box prints this text in the place of its tag. So it keeps the size of the tag.
             "port": TextLevel("large"),
             "cable": TextLevel("middle"),
             "description": TextLevel("middle"),
