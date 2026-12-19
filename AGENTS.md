@@ -1,6 +1,6 @@
 # ferrule
 
-Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1 to 3 are built. Milestone 4 is built except strip catalog parts, and milestone 5 except `ferrule requirements`. Milestone 6 (rendering) is in progress. Milestone 7 is the symbol library, and milestone 8 the I/O names, read from the CLICK nickname file.
+Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1 to 3 are built. Milestone 4 is built except strip catalog parts, and milestone 5 except the rules that design.md §7 lists as not built. Milestone 6 (rendering) is in progress. Milestone 7 is the symbol library, and milestone 8 the I/O names, read from the CLICK nickname file.
 
 ## Read first
 
@@ -51,7 +51,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
 2. **Points and wire list.** Resolve circuit points, apply inline and locked numbers, number the rest, write `ferrule.lock`. Output a from-to wire list for Tumbler and compare with the PDF.
 3. **Checks.** The table in design §9, with fix-it messages. Each mistake in `examples/tumbler/README.md`'s table becomes a small test that reproduces it and expects the check to fire.
 4. **Locations, terminals, cables.** Record strips and `feed()` (design §3). Choose which terminal a row lands on. The build never picks a cable core, because a row names it (#101). Sizes, parts and jumpers are in design §6.
-5. **Calculations and requirements.** Design §7, with standards tables as data files; `ferrule requirements`.
+5. **Calculations and requirements.** Design §7, with standards tables as data files. `ferrule check` notes what each part with no rating needs (#250).
 6. **Rendering.** The package in the order of design §5, "Milestone 6 plan": ANSI symbol set, rows and feeders, cross-references, device blocks, title blocks, then the cover, BOM and lists. Compare visually with the PDF.
 7. **Symbol library.** Batch 0 starts with the parts migration. Part classes with their ratings are built (#209, #210). Standard markings, relay + base and sensor shapes come next (design §5, "The order of the work"). Batch 0 also makes a type easy to write: `poles="NO NO NO NC"` and `contacts="NO NC"` in physical order, a side-aux socket, front blocks that stack, one generic aux block, a stable API for a custom symbol, and a page on writing your own type. Then the kinds that the reference drawings use most, from the survey of 16 packages (#194).
 8. **I/O names.** Read the CLICK nickname file, which pyrung reads and writes too, and join it to the I/O list (#211). There is no TagMap export. More CLICK work is tabled (#258). WireViz YAML and uniwire JSON are dropped for now (#194).

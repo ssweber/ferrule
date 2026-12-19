@@ -110,6 +110,7 @@ from ferrule.terminals import Picks, pick
 if TYPE_CHECKING:
     from ferrule.capacity import GroupCurrents
     from ferrule.motors import MotorLoad
+    from ferrule.opened import Paths
     from ferrule.protection import Protection
     from ferrule.totals import SupplyTotal
     from ferrule.volts import Voltages
@@ -394,7 +395,8 @@ class Model:
     the supply totals that `totals.supply_totals()` works out, in the same way.
     `protections` holds the protective parts that `protection.protections()`
     works out, in the same way. `motors` holds the motors that
-    `motors.motors()` works out, in the same way.
+    `motors.motors()` works out, in the same way. `paths` holds the sources,
+    and the paths to them, that `opened.carried_by()` reads, in the same way.
     """
 
     project: RecordedProject
@@ -432,6 +434,7 @@ class Model:
     totals: list[SupplyTotal] | None = None
     protections: list[Protection] | None = None
     motors: list[MotorLoad] | None = None
+    paths: Paths | None = None
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""

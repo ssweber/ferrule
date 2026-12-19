@@ -26,8 +26,9 @@ Return pin. Nothing here reports a finding. The capacity check
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import assert_never
+from typing import Literal, assert_never
 
 from ferrule.built import BuiltCurrent, BuiltLimit
 from ferrule.parts import Group, Through
@@ -36,13 +37,72 @@ from ferrule.quantities import Unusable
 from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, normalize, pins_of, voltages
 
+Why = Literal["no draw", "unusable draw", "return only", "not passed", "other source", "not told"]
+"""Why a total leaves a load out.
+
+- "no draw": the load states none.
+- "unusable draw": the build can't give the stated draw in the total's unit.
+- "return only": only the load's Return is on the points that the walk reaches.
+- "not passed": it is a pole that no row passes, so the loads behind it are missing.
+- "other source": the load's voltage comes from another source. The load only
+  shares a point with the supply.
+- "not told": the build can't tell that the load draws from here.
+"""
+
+
+@dataclass(frozen=True, eq=False)
+class LeftOut:
+    """A load that a total leaves out, or a pole that no row passes, with the reason.
+
+    `rec` and `part` name the load or the pole, and `nc` says that the pole
+    is a normally closed one. `why` is the kind of reason, and `reason` is
+    the text that says it, such as "states no draw". `load` is None for a
+    pole.
+    """
+
+    rec: DeviceRec
+    part: str
+    why: Why
+    reason: str
+    load: LoadVolts | None = None
+    nc: bool = False
+
+    @property
+    def name(self) -> str:
+        """The load or the pole, such as "SV1.coil" or "~R1.k[1]"."""
+        return f"{'~' if self.nc else ''}{self.rec.tag}.{self.rec.tag_part(self.part)}"
+
+    @property
+    def text(self) -> str:
+        """The listing in the built project, such as "SV1.coil: states no draw"."""
+        return f"{self.name}: {self.reason}"
+
+
+@dataclass(frozen=True)
+class Current:
+    """The current through one output of a group, its common, or a pole, with the loads as data.
+
+    `part` is as in `BuiltCurrent`. `counted` holds the loads whose current
+    is in `amps`, and `left` what `amps` leaves out.
+    """
+
+    part: str | None
+    amps: float
+    counted: tuple[LoadVolts, ...]
+    left: tuple[LeftOut, ...]
+
+    @property
+    def built(self) -> BuiltCurrent:
+        """The current as the built project writes it."""
+        counted = tuple(load_text(load) for load in self.counted)
+        return BuiltCurrent(self.part, self.amps, counted, tuple(x.text for x in self.left))
+
 
 @dataclass(frozen=True)
 class GroupCurrents:
     """One group of a device, its ratings, and the current through each output and its common.
 
-    An input group has no ratings and no currents. `loads` maps each load
-    that the group feeds, written as `load_text()` writes it, to the load.
+    An input group has no ratings and no currents.
     """
 
     rec: DeviceRec
@@ -50,9 +110,8 @@ class GroupCurrents:
     group: Group
     per_point: BuiltLimit | Unusable | None
     per_common: BuiltLimit | Unusable | None
-    currents: tuple[BuiltCurrent, ...]
-    common: BuiltCurrent | None
-    loads: dict[str, LoadVolts]
+    currents: tuple[Current, ...]
+    common: Current | None
 
 
 def limit(group: Group, each: str) -> BuiltLimit | Unusable | None:
@@ -80,9 +139,17 @@ def load_text(load: LoadVolts) -> str:
     return f"{load.rec.tag}.{load.rec.tag_part(load.part)}"
 
 
-def carried(
-    name: str | None, loads: list[LoadVolts], unseen: list[str] | None = None
-) -> BuiltCurrent:
+def in_order(left: Iterable[LeftOut]) -> list[LeftOut]:
+    """Return *left* in the order of its text, with each text once."""
+    return [x for _, x in sorted({x.text: x for x in left}.items())]
+
+
+def left_out(load: LoadVolts, why: Why, reason: str = "states no draw") -> LeftOut:
+    """Return the listing of *load*, which a total leaves out."""
+    return LeftOut(load.rec, load.part, why, reason, load)
+
+
+def carried(name: str | None, loads: list[LoadVolts], unseen: list[LeftOut]) -> Current:
     """Return the current that *loads* draw together, with what it counts and does not count.
 
     A load that states no draw is not counted, and its text reads
@@ -90,26 +157,22 @@ def carried(
     current, and its text gives the reason: "SV1.coil: watts on AC give no
     current, so state VA or amps". Neither is anything in *unseen*:
     a pole that no row passes, or a load with a draw that the walk reaches
-    and does not count. Those texts follow the loads.
+    and does not count. Those follow the loads.
     """
-    known: list[tuple[str, float]] = []
-    unknown: list[str] = []
+    known: list[tuple[LoadVolts, float]] = []
+    left: list[LeftOut] = []
     for load in sorted(loads, key=load_text):
         match load.amps:
             case int() | float() as amps:
-                known.append((load_text(load), amps))
+                known.append((load, amps))
             case Unusable(reason=reason):
-                unknown.append(f"{load_text(load)}: {reason}")
+                left.append(left_out(load, "unusable draw", reason))
             case None:
-                unknown.append(f"{load_text(load)}: states no draw")
+                left.append(left_out(load, "no draw"))
             case other:
                 assert_never(other)
-    return BuiltCurrent(
-        name,
-        sum((amps for _, amps in known), 0.0),
-        tuple(text for text, _ in known),
-        (*unknown, *(unseen or ())),
-    )
+    total = sum((amps for _, amps in known), 0.0)
+    return Current(name, total, tuple(load for load, _ in known), (*left, *unseen))
 
 
 @dataclass(frozen=True)
@@ -125,13 +188,13 @@ class _Flow:
     """
 
     after: dict[int, set[int]]
-    unpassed: dict[int, list[str]]
+    unpassed: dict[int, list[LeftOut]]
 
 
 def _flow(model: Model) -> _Flow:
     col = model.collected
     after: dict[int, set[int]] = {}
-    unpassed: dict[int, list[str]] = {}
+    unpassed: dict[int, list[LeftOut]] = {}
 
     def onward(a: int, b: int) -> None:
         pa, pb = model.point_of.get(a), model.point_of.get(b)
@@ -152,6 +215,7 @@ def _flow(model: Model) -> _Flow:
             if not isinstance(part, Through):
                 continue
             for nc, poles in ((False, part.poles), (True, part.nc)):
+                left = LeftOut(rec, name, "not passed", "no row passes it", nc=nc)
                 for x, y in poles:
                     a, b = col.pin(rec, x.name), col.pin(rec, y.name)
                     if name in common:
@@ -160,10 +224,9 @@ def _flow(model: Model) -> _Flow:
                     pa, pb = model.point_of.get(a), model.point_of.get(b)
                     if pa is None or pb is None or pa == pb or frozenset((a, b)) in stepped:
                         continue
-                    text = f"{'~' if nc else ''}{rec.tag}.{rec.tag_part(name)}: no row passes it"
                     for p in (pa, pb):
-                        if text not in unpassed.get(p, []):
-                            unpassed.setdefault(p, []).append(text)
+                        if left not in unpassed.get(p, []):
+                            unpassed.setdefault(p, []).append(left)
     return _Flow(after, unpassed)
 
 
@@ -208,14 +271,14 @@ class Reach:
     `sources` holds the index of each point that a rail or a supply output
     is on. `on` maps a point's index to the loads that draw current from it.
     `drawn` lists each load with a known current or draw, the points that
-    its draw flows through, and why it is listed when the walk reaches one
-    of those points but does not count it.
+    its draw flows through, and its listing when the walk reaches one of
+    those points but does not count it.
     """
 
     flow: _Flow
     sources: set[int]
     on: dict[int, list[LoadVolts]]
-    drawn: list[tuple[LoadVolts, set[int], str]]
+    drawn: list[tuple[LoadVolts, set[int], LeftOut]]
 
     def walk(self, starts: set[int], blocked: set[tuple[int, int]] | None = None) -> set[int]:
         """Return the points that the walk reaches from *starts*, *starts* included.
@@ -232,7 +295,7 @@ class Reach:
                     queue.append(nxt)
         return seen
 
-    def fed(self, seen: set[int]) -> tuple[list[LoadVolts], list[str]]:
+    def fed(self, seen: set[int]) -> tuple[list[LoadVolts], list[LeftOut]]:
         """Return the loads that draw current from the points in *seen*, and what is not counted.
 
         What is not counted is each pole that no row passes on one of the
@@ -242,12 +305,12 @@ class Reach:
         fed = list({id(x): x for p in sorted(seen) for x in self.on.get(p, ())}.values())
         # Every load with a known draw that the walk reaches is counted or listed.
         skipped = {
-            why
-            for load, points, why in self.drawn
+            left
+            for load, points, left in self.drawn
             if points & seen and all(load is not x for x in fed)
         }
-        poles = {t for p in seen for t in self.flow.unpassed.get(p, ())}
-        return fed, sorted(poles | skipped)
+        poles = {left for p in seen for left in self.flow.unpassed.get(p, ())}
+        return fed, in_order(poles | skipped)
 
 
 def reach(model: Model) -> Reach:
@@ -258,7 +321,7 @@ def reach(model: Model) -> Reach:
     # The loads that draw current from each point, by the point's index.
     on: dict[int, list[LoadVolts]] = {}
     # Each load's draw flows through its current pins and its Return pins, or else all its pins.
-    drawn: list[tuple[LoadVolts, set[int], str]] = []
+    drawn: list[tuple[LoadVolts, set[int], LeftOut]] = []
     for load in voltages(model).loads:
         if load.carrier is None:
             continue
@@ -276,8 +339,12 @@ def reach(model: Model) -> Reach:
         flows = (*pins, *returns) if pins else measured
         nodes = [col.pin(rec, p) for p in flows]
         points = {model.point_of[n] for n in nodes if n in model.point_of}
-        why = "only its Return is on this point" if pins else "no pin to count its draw through"
-        drawn.append((load, points, f"{load_text(load)}: {why}"))
+        left = (
+            left_out(load, "return only", "only its Return is on this point")
+            if pins
+            else left_out(load, "not told", "no pin to count its draw through")
+        )
+        drawn.append((load, points, left))
     return Reach(_flow(model), sources, on, drawn)
 
 
@@ -288,11 +355,11 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
     for rec in model.project.devices:
         for name, group in rec.groups.items():
             if not group.output:
-                found.append(GroupCurrents(rec, name, group, None, None, (), None, {}))
+                found.append(GroupCurrents(rec, name, group, None, None, (), None))
                 continue
             currents = []
             every: list[LoadVolts] = []
-            missed: set[str] = set()
+            missed: set[LeftOut] = set()
             for part in group.parts:
                 nodes = [col.pin(rec, p) for p in current_pins(rec, part)]
                 starts = {model.point_of[n] for n in nodes if n in model.point_of}
@@ -308,8 +375,7 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
                     limit(group, "point"),
                     limit(group, "common"),
                     tuple(currents),
-                    carried(None, every, sorted(missed)),
-                    {load_text(x): x for x in every},
+                    carried(None, every, in_order(missed)),
                 )
             )
     return found

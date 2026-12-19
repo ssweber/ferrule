@@ -56,7 +56,7 @@ def protection_current(model: Model) -> list[Finding]:
 def _over(guard: Protection, rating: Value, amps: float, level: Level) -> Finding:
     """Return the finding for a protective part whose load is over 80 % of its rating, at the rating."""
     pole = max(guard.poles, key=lambda p: p.amps)
-    loads = joined([guard.loads[text].text for text in pole.counted])
+    loads = joined([load.text for load in pole.counted])
     carries = f"{guard.text} carries {amps_text(pole.amps)} to {loads}"
     if level == "error":
         label = f"{carries}, over its rating of {amps_text(amps)}"

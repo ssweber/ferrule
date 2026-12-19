@@ -31,6 +31,7 @@ from test_strips import (
     build_any,
     wires,
 )
+from texts import without_ratings
 
 from ferrule.built import BuiltProject
 from ferrule.lock import new_terminals
@@ -1542,7 +1543,7 @@ def test_one_place_may_start_several_lines(tmp_path: Path, name: str) -> None:
         devices += "\n" + R1N.replace("R1", f"R{i}")
         expected += f", CB4:{load} R{i}:A1, N1 R{i}:A2"
     _, built = build_any(tmp_path, drawing(devices, sheet, CABLES + BOARD))
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert pairs(built) == sorted(expected.split(", "))
 
 

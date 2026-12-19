@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
-    from ferrule.quantities import Unusable, Value
+    from ferrule.quantities import Kind, Unusable, Value
     from ferrule.strips import Strip
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
@@ -229,6 +229,9 @@ class DeviceRec:
 
     `motors` lists the part that the type's `hp=` describes as a size, such
     as "windings" on a motor. The build treats that part as a motor.
+    `takes` maps each keyword of the type to the kind of value that it
+    states and the parts that the value describes, such as
+    {"amps": ("rating", ("pos", "neg"))} on a supply.
 
     `relabeled` maps each pin that the class's `labels` renames, by its
     name in the type, to its new label, such as {"5L3": "L3"}. It is empty
@@ -302,6 +305,7 @@ class DeviceRec:
     facts_at: dict[str, Where] = field(default_factory=dict)
     bus: dict[str, BusPower] = field(default_factory=dict)
     motors: tuple[str, ...] = ()
+    takes: dict[str, tuple[Kind, tuple[str, ...]]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     relabeled: dict[str, str] = field(default_factory=dict)
     unprinted: tuple[str, ...] = ()

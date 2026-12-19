@@ -20,6 +20,7 @@ from test_banks import loads
 from test_build import build_text
 from test_resolve import reverse, shuffle
 from test_strips import build_any
+from texts import without_ratings
 
 import ferrule
 from ferrule.bom import bom
@@ -100,7 +101,7 @@ def test_the_pump_has_no_strip_so_its_terminal_list_is_the_header(pump: BuiltPro
 
 def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: Path) -> None:
     built = build_any(tmp_path, loads("A=Bank(4)", 5))[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     # The Wire column holds only wire numbers. The first row of a terminal names its bars. The
     # bars cover the whole bank (design §6), so the spare TB:4 is under one too.
     assert [row[2:] for row in terminal_list(built)] == [
@@ -116,7 +117,7 @@ def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: P
 
 def test_a_bank_with_repeated_markings_names_the_bars_by_marking(tmp_path: Path) -> None:
     built = build_any(tmp_path, loads('A=Bank(["U", "V", "U"]), T=Terminals(1)', 2))[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     # Each U is barred to V. The separate terminal after the bank has no bar.
     assert {(row[2], row[5]) for row in terminal_list(built) if row[5] or row[4] == "spare"} == {
         ("U", "to TB:V"),
@@ -139,7 +140,7 @@ def test_a_full_bank_lists_the_wires_with_no_terminal_under_the_bank(tmp_path: P
 
 def test_a_marking_that_repeats_in_a_bank_lists_every_wire_once(tmp_path: Path) -> None:
     built = build_any(tmp_path, loads("A=Bank([3] * 4)", 7))[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     rows = terminal_list(built)
     # The build does not say which of the four terminals marked 3 a wire is on.
     assert {row[2] for row in rows} == {"3"}
@@ -184,7 +185,7 @@ with Sheet("S"):
 @pytest.fixture(scope="module")
 def edge(tmp_path_factory: pytest.TempPathFactory) -> BuiltProject:
     built = build_text(tmp_path_factory.mktemp("edge"), EDGE, "edge.py")[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     return built
 
 
@@ -258,7 +259,7 @@ with Sheet("S"):
 
 def test_a_connection_runs_through_any_number_of_cores(tmp_path: Path) -> None:
     built = build_text(tmp_path, SPLICE, "splice.py")[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     crossing = [r for r in field_list(built) if r[5]]
     # The Cable column lists the cores from the near end on.
     assert crossing == [
@@ -320,7 +321,7 @@ with Sheet("S"):
 
 def test_a_wire_to_a_located_rail_crosses_only_from_another_location(tmp_path: Path) -> None:
     built = build_text(tmp_path, RAILS, "rails.py")[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert {r.name: r.location for r in built.rails} == {"L9": None, "PE": "Panel"}
     assert field_list(built) == [
         ("Field", "HMI1:+", "24vdc", "", "24vdc", "Panel", "PS1", ""),
@@ -356,7 +357,7 @@ def test_a_rail_keeps_its_location_when_the_file_is_reordered(tmp_path: Path) ->
     first = ferrule.build(ferrule.record(path))
     project = reverse(ferrule.record(path))
     again = ferrule.build(project)
-    assert again.findings == []
+    assert without_ratings(again.findings) == []
     assert {r.name: r.location for r in again.rails} == {"L9": None, "PE": "Panel"}
     assert field_list(again) == field_list(first)
 
@@ -381,7 +382,7 @@ with Sheet("S"):
 
 def test_a_rail_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -> None:
     built = build_text(tmp_path, STRIP_NAMED, "named.py")[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     # The strip lists its four terminals and nothing more. The rail TB is the far end of TB:1.
     assert terminal_list(built) == [
         ("TB", "Main", "1", "TB", "LS1:13", ""),
@@ -411,7 +412,7 @@ def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path
         '    Q, N = PWS1.pos("TB"), PWS1.neg("0vdc")\n',
     )
     built = build_text(tmp_path, text, "named.py")[1]
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert terminal_list(built) == [
         ("TB", "Main", "1", "TB", "LS1:13", ""),
         ("TB", "Main", "1", "TB", "TB", ""),

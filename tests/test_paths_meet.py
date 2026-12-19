@@ -12,6 +12,7 @@ from test_build import build_text, caret_text, steady
 from test_cables import drawing as with_cables
 from test_ret import panel
 from test_strips import FORM_C, wires
+from texts import without_ratings
 
 import ferrule
 
@@ -274,8 +275,10 @@ MEET_TEXTS = {name: case[0] for name, case in MEET.items()}
 @pytest.mark.parametrize("name", MEET)
 def test_paths_from_one_wire_are_a_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, MEET[name][0], "panel.py")
-    assert [f.problem for f in built.findings] == MEET[name][1]
-    assert {(f.code, f.level) for f in built.findings} == {("paths-meet", "warning")}
+    assert [f.problem for f in without_ratings(built.findings)] == MEET[name][1]
+    assert {(f.code, f.level) for f in without_ratings(built.findings)} == {
+        ("paths-meet", "warning")
+    }
 
 
 def test_the_example_has_every_wire_and_a_frame_at_each_row(tmp_path: Path) -> None:

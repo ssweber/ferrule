@@ -14,6 +14,7 @@ from refused import refused
 from test_build import build_text, caret_text, codes, found
 from test_ret import LS1, R1, R2, R3, panel
 from test_strips import build_any, wires
+from texts import without_ratings
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -619,7 +620,7 @@ def test_the_wire_leaves_the_named_screw(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, GOOD[name], "panel.py")
     ends = {frozenset((start, end)) for start, end, _ in wires(built)}
     assert {frozenset(pair) for pair in moved} <= ends, wires(built)
-    assert not [f for f in built.findings if f.code not in ALLOWED.get(name, ())]
+    assert not [f for f in without_ratings(built.findings) if f.code not in ALLOWED.get(name, ())]
 
 
 @pytest.mark.parametrize("name", CASES)

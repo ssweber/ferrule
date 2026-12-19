@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from refused import refused
-from texts import printed
+from texts import printed, without_ratings
 
 import ferrule
 from ferrule import BuiltProject, Finding
@@ -98,10 +98,10 @@ def codes(built: BuiltProject) -> list[tuple[str, int]]:
 # ── Tumbler ─────────────────────────────────────────────────────────────
 
 
-def test_tumbler_has_one_info_and_nothing_else(tmp_path: Path) -> None:
+def test_tumbler_has_one_info_and_the_notes_on_its_ratings(tmp_path: Path) -> None:
     # Sheet 6: R5-8 is jumpered 13 to 15 on 24vac-A, and 16 is on 24vdc.
     path, built = build_text(tmp_path, tumbler())
-    assert [f.render(lambda _: "tumbler.py") for f in built.findings] == [
+    assert [f.render(lambda _: "tumbler.py") for f in without_ratings(built.findings)] == [
         "[link-left-out] info\n"
         " --> tumbler.py:69:18\n"
         "  |\n"
@@ -110,8 +110,20 @@ def test_tumbler_has_one_info_and_nothing_else(tmp_path: Path) -> None:
         "  |\n"
         "  = hint: leave the supplied link 15-16 out when you fit the jumpers",
     ]
-    assert [f.concise(lambda _: "tumbler.py") for f in built.findings] == [
+    assert [f.concise(lambda _: "tumbler.py") for f in without_ratings(built.findings)] == [
         "tumbler.py:69:18: info[link-left-out]: 15 and 16 are not jumpered together"
+    ]
+    # The PDF gives no rating for these parts, and no size for the motors.
+    assert [(f.level, f.problem) for f in built.findings if f.code == "rating-missing"] == [
+        (
+            "info",
+            "CB1 states no rating. PWS1 and T1 state no draw, "
+            "so the build can't work out the rating.",
+        ),
+        ("info", "OL1 states no range. It protects MTR1, which states no nameplate current."),
+        ("info", "OL2 states no range. It protects MTR2, which states no nameplate current."),
+        ("info", "C1 states no horsepower rating. It switches MTR1, which states no hp=."),
+        ("info", "C2 states no horsepower rating. It switches MTR2, which states no hp=."),
     ]
     assert ferrule.new_numbers(built) == {"TS2:2": "27"}
     assert (built.project, built.numbering) == ("Tumbler", "sequential")
@@ -125,7 +137,7 @@ def test_built_project_is_plain_data(tmp_path: Path) -> None:
     assert {"name": "27", "origin": "derived", "anchor": "TS2:2"}.items() <= next(
         p for p in data["points"] if p["name"] == "27"
     ).items()
-    assert data["findings"][0]["code"] == "link-left-out"
+    assert "link-left-out" in [f["code"] for f in data["findings"]]
 
 
 # ── each check ──────────────────────────────────────────────────────────
@@ -636,7 +648,7 @@ def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert main(["check", str(path)]) == 0
     assert sorted(p.name for p in tmp_path.iterdir()) == ["ferrule.toml", "tumbler.py"]
     out = capsys.readouterr().out
-    assert out.splitlines()[-1] == "0 errors, 0 warnings, 1 info."
+    assert out.splitlines()[-1] == "0 errors, 0 warnings, 6 info."
 
 
 def test_check_and_build_print_the_findings_of_the_pages(
@@ -1036,7 +1048,7 @@ with Sheet("S"):
 )
 def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, row: str) -> None:
     _, built = build_text(tmp_path, MOUNT + row, "panel.py")
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert [(w.number, w.start, w.end) for w in built.wires if "C1:" in str(w.start)] == []
     assert printed(
         [(w.number, w.start, w.end) for w in built.wires if str(w.start).startswith("OL1:")]
@@ -1239,7 +1251,7 @@ def test_an_overload_on_a_host_with_no_option_and_no_coil_part(tmp_path: Path) -
     # The host has no single_phase option, so it has the option off. It has no
     # part named coil, so the trip contact guards nothing on it.
     _, built = build_text(tmp_path, OWN_HOST, "panel.py")
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert [w for w in built.wires if w.kind == "jumper"] == []
 
 
@@ -1831,7 +1843,9 @@ with Sheet("S"):
 
 def test_two_supplies_may_share_a_minus(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, TWO_SUPPLIES, "panel.py")
-    assert [(f.code, f.level) for f in built.findings] == [("shared-minus", "info")]
+    assert [(f.code, f.level) for f in without_ratings(built.findings)] == [
+        ("shared-minus", "info")
+    ]
     note = found(built.findings, "shared-minus", path, 11)
     assert note.message == "0vdc (PWS1:-) and PWS2:- are one point"
     ends = printed({(w.start, w.end) for w in built.wires if w.number == "0vdc"})
@@ -1862,7 +1876,7 @@ def test_a_shared_minus_with_one_name_lists_each_wire_once(tmp_path: Path) -> No
         'DC_24B = PWS2.pos("24vdc-B")', 'DC_24B, B0 = PWS2.pos("24vdc-B"), PWS2.neg("0vdc")'
     ).replace("power(DC_24B, ret=DC_0V)", "power(DC_24B, ret=B0)")
     _, built = build_text(tmp_path, text, "panel.py")
-    assert [f.code for f in built.findings] == ["shared-minus"]
+    assert [f.code for f in without_ratings(built.findings)] == ["shared-minus"]
     ends = sorted(
         tuple(sorted(printed((w.start, w.end)))) for w in built.wires if w.number == "0vdc"
     )

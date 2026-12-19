@@ -40,8 +40,8 @@ class Circuit:
     sources: frozenset[int]
 
     @classmethod
-    def of(cls, model: Model) -> Circuit:
-        """Return the circuit of *model*."""
+    def of(cls, model: Model, opened: Set[frozenset[int]] = frozenset()) -> Circuit:
+        """Return the circuit of *model*, without the poles in *opened*, each written as its two pins."""
         col = model.collected
         edges: list[tuple[int, int, Side]] = []
         for index, rec in enumerate(model.project.devices):
@@ -50,9 +50,11 @@ class Circuit:
                     continue
                 for nc, poles in ((False, part.poles), (True, part.nc)):
                     for a, b in poles:
-                        pa = model.point_of.get(col.pin(rec, a.name))
-                        pb = model.point_of.get(col.pin(rec, b.name))
-                        if pa is not None and pb is not None and pa != pb:
+                        x, y = col.pin(rec, a.name), col.pin(rec, b.name)
+                        pa, pb = model.point_of.get(x), model.point_of.get(y)
+                        if pa is None or pb is None or pa == pb:
+                            continue
+                        if frozenset((x, y)) not in opened:
                             edges.append((pa, pb, (index, name, nc)))
         return cls(tuple(edges), frozenset(p.index for p in model.points if p.sources))
 

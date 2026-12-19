@@ -10,6 +10,7 @@ import pytest
 from refused import refused
 from test_volts import build as volts_build
 from test_volts import mismatches, panel, three_phase
+from texts import without_ratings
 
 import ferrule
 import ferrule.hardware
@@ -324,7 +325,7 @@ with Sheet("S"):
 
 def test_the_links_of_a_tap_are_jumpers_that_the_shop_fits(tmp_path: Path) -> None:
     built = built_text(tmp_path, DUAL_PRIMARY)
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     on = {str(pin): str(point.id) for point in built.points for pin in point.pins}
     # At 240 V, H1 and H3 are on L1, and H2 and H4 are on L2.
     assert [on[f"T1:{p}"] for p in ("H1", "H3", "H4", "H2")] == ["L1", "L1", "L2", "L2"]
@@ -463,7 +464,7 @@ def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None
         "        load(R1)\n"
     )
     built = built_text(tmp_path, text)
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     on = {str(pin): str(point.id) for point in built.points for pin in point.pins}
     assert [on[f"PS1:{p}"] for p in ("L1", "L2", "L3")] == ["L1", "L2", "L3"]
     out = next(point for point in built.points if "PS1:+" in map(str, point.pins))

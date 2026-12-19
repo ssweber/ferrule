@@ -8,9 +8,11 @@ dict included, and returns any other value as it is.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from ferrule.built import BuiltProject
+from ferrule.findings import Finding
 from ferrule.ids import NodeId, WireId
 
 
@@ -28,3 +30,12 @@ def printed(value: Any) -> Any:
 def wire_id_of(built: BuiltProject, text: str) -> WireId:
     """Return the id of the wire of *built* whose id prints as *text*."""
     return next(wire.id for wire in built.wires if str(wire.id) == text)
+
+
+def without_ratings(findings: Iterable[Finding]) -> list[Finding]:
+    """Return *findings* without the `rating-missing` notes.
+
+    A test about something else draws its parts with no rating, and the build
+    notes what each one needs. `tests/test_unrated.py` tests the notes.
+    """
+    return [each for each in findings if each.code != "rating-missing"]

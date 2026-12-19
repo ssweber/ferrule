@@ -9,6 +9,7 @@ import pytest
 from test_build import caret_text
 from test_ret import LS1, R1, R2, R3, panel
 from test_strips import build_any
+from texts import without_ratings
 
 from ferrule.built import BuiltProject
 from ferrule.findings import Finding
@@ -116,7 +117,7 @@ def test_a_nested_block_taps_the_output_of_a_supply_that_a_row_feeds(tmp_path: P
         "with power(P, ret=N1):\n    load(PWS1)\n    with power(PWS1.pos, ret=PWS1.neg): load(R1)"
     )
     _, built = build_any(tmp_path, sheet(rows))
-    assert [f.code for f in built.findings] == []
+    assert [f.code for f in without_ratings(built.findings)] == []
     # With the supply in a block of its own, the supply's output is no part of the block.
     rows = (
         "with power(P, ret=N1):\n    load(R2)\n"

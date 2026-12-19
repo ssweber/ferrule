@@ -53,7 +53,7 @@ from ferrule.built import (
     place_order,
     row_pins,
 )
-from ferrule.capacity import group_currents
+from ferrule.capacity import group_currents, load_text
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.connect import collect
@@ -317,8 +317,8 @@ def built_project(model: Model) -> BuiltProject:
                 g.group.output,
                 _limit(g.per_point),
                 _limit(g.per_common),
-                g.currents,
-                g.common,
+                tuple(c.built for c in g.currents),
+                None if g.common is None else g.common.built,
             )
             for g in group_currents(model)
         ],
@@ -329,8 +329,8 @@ def built_project(model: Model) -> BuiltProject:
                 volts=t.pair.voltage,
                 unit=t.unit,
                 total=t.total,
-                counted=tuple(t.counted),
-                uncounted=t.uncounted,
+                counted=tuple(load_text(load) for load in t.counted),
+                uncounted=tuple(x.text for x in t.left),
                 rating=_supply_rating(t)[0],
                 source=_supply_rating(t)[1],
             )
@@ -750,7 +750,7 @@ def _protection(model: Model, found: Protection) -> BuiltProtection:
         source=None
         if amps is None or found.rating is None
         else f"{found.rating.file}:{found.rating.line}",
-        poles=found.poles,
+        poles=tuple(pole.built for pole in found.poles),
         points=tuple(p.id for p in model.points if p.index in found.points),
         minimum=minimum,
         fuse_rating=None if minimum is None else standard_rating(minimum, fuse=True),

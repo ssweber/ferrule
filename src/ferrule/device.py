@@ -981,6 +981,7 @@ class Device:
                 if name == "hp" and kind == "size"
                 for part in on
             ),
+            takes={name: (kind, tuple(on)) for name, (kind, *on) in cls.takes.items()},
             relabeled={old: new for old, new in names.items() if old != new},
             unprinted=unprinted,
             settings=_settings(cls, options, self),

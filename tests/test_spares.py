@@ -16,6 +16,7 @@ import pytest
 from once import premade_rules, spares_once
 from test_build import build_text
 from test_strips import build_any
+from texts import without_ratings
 from ways import STYLES
 
 import ferrule
@@ -514,7 +515,7 @@ def test_an_overload_whose_trip_contact_nothing_uses(
 ) -> None:
     text = OVERLOAD.format(trip=trip, more=more, row="        " + row)
     built = build_any(tmp_path, text)[1]
-    assert [(f.code, f.message) for f in built.findings] == expected
+    assert [(f.code, f.message) for f in without_ratings(built.findings)] == expected
     if expected == [("contacts-unused", NO_TRIP)]:
         assert built.findings[0].level == "warning"
         assert 'declare OL1.spare("trip")' in (built.findings[0].hint or "")
@@ -672,7 +673,7 @@ def test_an_idle_contact_needs_something_hooked_up(tmp_path: Path, name: str) ->
         device += '\n    H2 = ControlRelay("H2").spare("contact")'
     text = THREE.format(device=device, motor=motor, row=row)
     built = build_any(tmp_path, text)[1]
-    assert [f.code for f in built.findings] == expected
+    assert [f.code for f in without_ratings(built.findings)] == expected
 
 
 C1_PINS = ["1L1", "3L2", "5L3", "A1", "A2 (Return)", "13", "14"]

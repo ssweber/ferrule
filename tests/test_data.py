@@ -532,8 +532,9 @@ def test_wire_gauge_checks_a_gauge_when_the_build_can_read_no_ampacity_table(
     clear()
     builds = build_all(tmp_path)
     for built, before in zip(builds, clean, strict=True):
-        # The build ignores the three tables, and no check skips anything.
-        assert codes(built) == before | {"data-file"}
+        # The build ignores the three tables, and no check skips anything. The notes on parts
+        # with no rating come only in a build with no error.
+        assert codes(built) == (before - {"rating-missing"}) | {"data-file"}
         errors = data_errors(built)
         assert [(Path(e.where.file).stem, e.frames[0].lines) for e in errors] == [
             (name, (f"[{table}]",)) for name, table in AMPACITY

@@ -32,8 +32,7 @@ import math
 from dataclasses import dataclass
 from typing import assert_never
 
-from ferrule.built import BuiltCurrent
-from ferrule.capacity import carried, load_text, reach
+from ferrule.capacity import Current, LeftOut, carried, reach
 from ferrule.data import (
     Source,
     awg_order,
@@ -47,7 +46,7 @@ from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
 from ferrule.resolve import Model
-from ferrule.volts import LoadVolts, normalize
+from ferrule.volts import normalize
 
 FACTOR = 1.25
 """The protection of a circuit is rated at 1.25 times its continuous load or more (design §7)."""
@@ -83,18 +82,15 @@ class Protection:
     can't be given in amps. `poles` has the current through each pole, in
     the order that the type lists them. Its `part` is the pin on the pole's
     load side, or the pole's second pin when no row passes the pole.
-    `points` holds the index of each point that the part protects. `loads`
-    maps each load that a pole carries, as `load_text()` writes it, to the
-    load.
+    `points` holds the index of each point that the part protects.
     """
 
     rec: DeviceRec
     part: str
     rating: Value | None
     amps: float | Unusable | None
-    poles: tuple[BuiltCurrent, ...]
+    poles: tuple[Current, ...]
     points: frozenset[int]
-    loads: dict[str, LoadVolts]
 
     @property
     def text(self) -> str:
@@ -148,26 +144,21 @@ def _protections(model: Model) -> list[Protection]:
         for name, part in rec.parts.items():
             if not (isinstance(part, Through) and part.protects):
                 continue
-            currents: list[BuiltCurrent] = []
-            loads: dict[str, LoadVolts] = {}
+            currents: list[Current] = []
             points: set[int] = set()
             for _, _, pin, pair in (p for p in poles if p[0] is rec and p[1] == name):
                 if pair is None:
-                    currents.append(
-                        BuiltCurrent(pin, 0.0, (), (f"{rec.tag}.{name}: no row passes it",))
-                    )
+                    own = LeftOut(rec, name, "not passed", "no row passes it")
+                    currents.append(Current(pin, 0.0, (), (own,)))
                     continue
                 fed, unseen = downstream.fed(downstream.walk({pair[1]}))
                 currents.append(carried(pin, fed, unseen))
-                loads |= {load_text(x): x for x in fed}
                 points |= downstream.walk({pair[1]}, crossings)
-            rating = next(
-                (v for v in rec.values if v.kind == "rating" and v.parts == (name,)), None
-            )
+            ratings = [v for v in rec.values if v.kind == "rating" and name in v.parts]
+            # The part's own rating wins over one that it shares with other parts.
+            rating = next((v for v in ratings if v.parts == (name,)), next(iter(ratings), None))
             amps = None if rating is None else normalize(rating.quantity, "A", None)
-            found.append(
-                Protection(rec, name, rating, amps, tuple(currents), frozenset(points), loads)
-            )
+            found.append(Protection(rec, name, rating, amps, tuple(currents), frozenset(points)))
     return found
 
 

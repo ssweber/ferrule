@@ -31,7 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
-from ferrule.capacity import load_text
+from ferrule.capacity import LeftOut, Why, in_order, left_out, load_text
 from ferrule.quantities import Unusable, Value
 from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, Pair, normalize, pins_of, voltages
@@ -44,10 +44,9 @@ class SupplyTotal:
     `unit` is "A" on DC and "VA" on AC. `rating` is the value that states
     the pair's rating, or None when nothing states one. `limit` is the
     rating in `unit`. It is an `Unusable` with the reason when the rating
-    can't be given in `unit`, and None when nothing states a rating. `counted` maps
-    each counted load, written as `load_text()` writes it, to the load.
-    `uncounted` lists the loads that are not counted, each with its reason,
-    in sorted order.
+    can't be given in `unit`, and None when nothing states a rating. `counted` holds
+    the counted loads, and `left` the loads that are not counted, each with
+    its reason. Both are in the order of their text.
     """
 
     pair: Pair
@@ -55,8 +54,8 @@ class SupplyTotal:
     rating: Value | None
     limit: float | Unusable | None
     total: float
-    counted: dict[str, LoadVolts]
-    uncounted: tuple[str, ...]
+    counted: tuple[LoadVolts, ...]
+    left: tuple[LeftOut, ...]
 
 
 def supply_totals(model: Model) -> list[SupplyTotal]:
@@ -82,7 +81,7 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
         key: "VA" if pair.voltage.ac and not pair.voltage.dc else "A" for key, pair in found.items()
     }
     counted: dict[tuple[int, int], list[tuple[LoadVolts, float]]] = {k: [] for k in found}
-    listed: dict[tuple[int, int], set[str]] = {k: set() for k in found}
+    listed: dict[tuple[int, int], list[LeftOut]] = {k: [] for k in found}
     for load in worked.loads:
         across = load.across
         if across is not None and len(across.pairs) == 1 and not across.rails:
@@ -96,9 +95,9 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
                 case int() | float():
                     counted[key].append((load, share))
                 case Unusable(reason=reason):
-                    listed[key].add(f"{load_text(load)}: {reason}")
+                    listed[key].append(left_out(load, "unusable draw", reason))
                 case None:
-                    listed[key].add(f"{load_text(load)}: states no draw")
+                    listed[key].append(left_out(load, "no draw"))
                 case other:
                     assert_never(other)
             continue
@@ -133,7 +132,9 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             # tell which pair the draw is on. Every pair lists it, so that none drops it.
             near = set(found)
         for key in near:
-            listed[key].add(f"{load_text(load)}: {why}")
+            elsewhere = across is not None and key not in across.pairs
+            kind: Why = "other source" if elsewhere else "not told"
+            listed[key].append(left_out(load, kind, why))
     totals = []
     for key, pair in found.items():
         rating = next(
@@ -149,8 +150,8 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
                 rating=rating,
                 limit=limit,
                 total=sum((share for _, share in loads), 0.0),
-                counted={load_text(load): load for load, _ in loads},
-                uncounted=tuple(sorted(listed[key])),
+                counted=tuple({load_text(load): load for load, _ in loads}.values()),
+                left=tuple(in_order(listed[key])),
             )
         )
     return totals
