@@ -637,6 +637,12 @@ class Style:
     # of the direction, and it does not depend on `symbol_set` (decisions #243).
     direction: Flow = LEVEL
 
+    # The foot of the page: the depth of the band between the return rail and the end of the
+    # room for the rows, in grid units (decisions #247). The return rail of each block then
+    # stands at one place on every page, and the loads stand in line before it. None draws no
+    # such band, and the rows end halfway along the page or further.
+    foot: int | None = None
+
     # The sheet: ANSI B, 17 x 11 inches, landscape.
     page_width: float = 17 * 72
     page_height: float = 11 * 72
@@ -911,6 +917,7 @@ PRESETS: dict[str, Style] = {
     "iec": looked(
         Style(
             direction=UPRIGHT,
+            foot=19,
             border=IEC,
             symbol_set="iec",
             texts=Texts(terminals="split"),

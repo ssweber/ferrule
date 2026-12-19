@@ -72,7 +72,10 @@ A sheet asks its pages for each of these:
   exception, because the name of the output's rail stands for it, and so
   is a bank that no wire ends at (decisions #197). The wires that leave
   the pin do not ask for it alone: a name of its point would hold them.
-- A name for each rail that a block starts from or returns to.
+- A name for each rail that a block starts from or returns to. On a page
+  that draws one rail for the returns of a block (`Grid.one_return`),
+  the `ret=` rail needs a name only where a load returns to it. The rule
+  for Return pins asks for that name (decisions #247).
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
 - A net that joins the Return pin of each load with a name of the pin's
@@ -513,7 +516,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     cells = {p.pin for p in ports if p.pin is not None}
     given = {name for p in ports for name in p.names}
     given |= {name for stub in stubs for name in stub.to.names}
-    asked = _asked(built, sheet)
+    lone = not any(page.one_return for page in pages)
+    asked = _asked(built, sheet, lone)
     found += [Fault("undrawn", str(pin)) for pin in sorted(asked.named - cells)]
     found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
     found += [
@@ -870,7 +874,7 @@ def _cores_undrawn(
     return found
 
 
-def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
+def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
     """Return what *sheet* asks its page to draw."""
     screws = Screws(built)
     strips = screws.strips
@@ -927,7 +931,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
-                for source in (*item.sources, item.ret):
+                for source in (*item.sources, item.ret if lone else None):
                     if isinstance(source, BuiltRailRef):
                         found.rails.add(RailId(source.name))
                 # The pin that each line of the block starts at. The name of a supply output's

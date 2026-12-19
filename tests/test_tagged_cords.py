@@ -328,8 +328,9 @@ _FREE = [
     (19, "Y6", 9),
     (20, "C0", 10),
 ]
-# Every fault of the pages of `IN_DEVICES`, the same in each preset. With no tag on the cable,
-# the line of a row draws the device's pin. With a tag, no page draws that pin.
+# The faults of the pages of `IN_DEVICES` that each preset has. `RAIL_FAULTS` lists the other one.
+# With no tag on the cable, the line of a row draws the device's pin. With a tag, no page draws that
+# pin.
 FAULTS = {
     "an extension in a field box": [
         "PX1 on page 2 does not print ['3 BU']: it prints ['PX1:3 BU']",
@@ -347,7 +348,7 @@ FAULTS = {
         " and the build ties it to ['BX:0V', 'PX1:BU']",
         *_RETURN,
     ],
-    "a ZIPLink cable in a device": ["undrawn: the line of N>PLC1:C1 at N"],
+    "a ZIPLink cable in a device": [],
     "a ZIPLink cable with a tag in a device": [
         fault
         for wire, pin, core, terminal in _INPUTS
@@ -365,6 +366,10 @@ FAULTS = {
         for core, pin, terminal in _FREE
     ],
 }
+# No load reaches the `ret=` rail N. Only a style with no foot rail prints its name, with no line
+# (decisions #247). That name lists the wire to PLC1:C1. No row draws this wire, and the figure of
+# PLC1 gives N at C1 in each preset.
+RAIL_FAULTS = {"a ZIPLink cable in a device": ["undrawn: the line of N>PLC1:C1 at N"]}
 
 
 @pytest.mark.parametrize("preset", STYLES)
@@ -380,7 +385,8 @@ def test_a_cable_that_plugs_into_a_device_has_only_the_known_faults(
         grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
         found += [f"{fault.kind}: {fault.text}" for fault in check_pages(grids, built, sheet)]
     found += premade_rules([p.placed.grid for p in pages.pages], built)
-    assert sorted(found) == sorted(FAULTS[name])
+    lone = RAIL_FAULTS.get(name, []) if style.foot is None else []
+    assert sorted(found) == sorted([*FAULTS[name], *lone])
 
 
 def _old_rule(built: BuiltProject) -> dict[NodeId, BuiltCords]:

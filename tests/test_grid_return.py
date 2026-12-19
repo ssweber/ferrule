@@ -16,6 +16,7 @@ from dataclasses import replace
 
 import pytest
 import test_shapes as shapes
+from crossed import cross
 from hypothesis import given, settings
 from return_shapes import RETURNS, drawing, return_sides
 from test_cut import COUNTED, SMALL, cut_clean
@@ -43,7 +44,7 @@ from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, nets
 from ferrule.grid.place import place
 from ferrule.ids import PinId
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE, Style
 
 
 def build(text: str) -> BuiltProject:
@@ -69,6 +70,8 @@ def holds(built: BuiltProject, removals: bool = True, sample: int | None = None)
         # The small page cuts most of these drawings, between tracks and between columns.
         cut_clean(built, sheet, SMALL)
         cut_clean(built, sheet, directed(SMALL, UPRIGHT))
+        # A block of the iec preset has one rail for each return (decisions #247).
+        cut_clean(built, sheet, PRESETS["iec"])
     for flow in (LEVEL, UPRIGHT):
         for found in pages(built, flow):
             sound(found)
@@ -97,9 +100,9 @@ def test_the_drawing_composes_cuts_and_places_with_no_problem(name: str) -> None
     holds(build(RETURNS[name]))
 
 
-@pytest.mark.parametrize("name", sorted(RETURNS))
-def test_the_check_reports_every_mutation_of_the_drawing(name: str) -> None:
-    _mutations_are_reported(build(RETURNS[name]))
+@pytest.mark.parametrize(("text", "style"), cross(RETURNS, PRESETS))
+def test_the_check_reports_every_mutation_of_the_drawing(text: str, style: Style) -> None:
+    _mutations_are_reported(build(text), style)
 
 
 @pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])

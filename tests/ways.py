@@ -20,10 +20,12 @@ def directed(style: Style, flow: Flow) -> Style:
 
     An upright page has no line numbers, so an upright style gets the
     border of the iec preset in place of a border that counts lines. Its
-    references then name zones.
+    references then name zones. A style that turns loses its foot rail
+    (`Style.foot`), because the depth of that band belongs to its pages.
     """
     border = IEC if flow != LEVEL and style.border.numbered else style.border
-    return replace(style, direction=flow, border=border)
+    foot = style.foot if flow == style.direction else None
+    return replace(style, direction=flow, border=border, foot=foot)
 
 
 STYLES: dict[str, Style] = {**PRESETS, "iec-level": directed(PRESETS["iec"], LEVEL)}

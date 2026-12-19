@@ -58,7 +58,7 @@ from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import spreads
 from ferrule.ids import PinId, SupplyId, WireId
 from ferrule.scene import Group
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE, Style
 
 RAILS = """\
 from ferrule import *
@@ -1348,8 +1348,8 @@ def slanted(placed: Placed) -> list[tuple[int, int]]:
     return [at for box, _, at in wires(placed) if box.w > 1e-6 and box.h > 1e-6]
 
 
-def check_grid(text: str) -> None:
-    """Draw *text* as a package and assert everything that must hold of its pages.
+def check_grid(text: str, style: Style = STYLE) -> None:
+    """Draw *text* as a package in *style* and assert everything that must hold of its pages.
 
     The pages of each sheet print as n, n.1, n.2 and so on, in order. The
     pages of each sheet join the pins of the build and no other pins
@@ -1381,7 +1381,7 @@ def check_grid(text: str) -> None:
     (`chevron_faults`).
     """
     built = ferrule.build(_record(text))
-    found = package(built)
+    found = package(built, style)
     wrong = [f for f in found.findings if f.level == "error" and f.code not in TOO_TALL]
     assert wrong == [], "\n".join(f.concise() for f in wrong)
     rejected = any(f.level == "error" for f in built.findings)
@@ -1395,7 +1395,7 @@ def check_grid(text: str) -> None:
         ]
         if sheet.blocks:
             grids = [page.placed.grid for page in pages]
-            whole = composed(built, sheet, STYLE)
+            whole = composed(built, sheet, style)
             assert check_pages(grids, built, sheet) == [], labels
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
@@ -1405,7 +1405,7 @@ def check_grid(text: str) -> None:
                 assert span_faults(each) == [], each.label
                 assert spare_faults(each) == [], each.label
                 assert leg_faults(each, built, whole) == [], each.label
-            assert unspanned(whole, built, sheet, lambda name: spreads(name, STYLE)) == []
+            assert unspanned(whole, built, sheet, lambda name: spreads(name, style)) == []
             assert uncabled(whole, built) == []
             assert premade_faults(whole, built) == []
             assert pieces(grids, whole) == [], labels
@@ -1422,7 +1422,7 @@ def check_grid(text: str) -> None:
         assert scene.items, page.label
         if clean:
             assert oracle.outside_frame(scene) == [], page.label
-    assert page_checks.package_faults(built, found) == []
+    assert page_checks.package_faults(built, found, style) == []
 
 
 def test_a_fixed_set_of_blocks_from_a_bank_draws_as_a_package_that_checks_clean() -> None:
@@ -1455,7 +1455,14 @@ def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean()
     )
     @given(drawings())
     def run(text: str) -> None:
+        # The fixed set draws one drawing in 4 in the iec preset too, whose blocks have one rail
+        # for each return (decisions #247). `make test-hypothesis` draws each one in both.
+        seen.append(text)
         check_grid(text)
+        if len(seen) % 4 == 0:
+            check_grid(text, PRESETS["iec"])
+
+    seen: list[str] = []
 
     run()
 
@@ -1465,6 +1472,7 @@ def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean()
 @given(text=drawings())
 def test_every_composed_drawing_draws_as_a_package_that_checks_clean(shard: int, text: str) -> None:
     check_grid(text)
+    check_grid(text, PRESETS["iec"])
 
 
 @pytest.mark.parametrize(

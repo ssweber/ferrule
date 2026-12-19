@@ -681,9 +681,9 @@ def test_each_motor_of_tumbler_has_a_stub_for_its_earth_pin(tumbler):
 # ── The check is sound ────────────────────────────────────────────────
 
 
-def _mutations_are_reported(built: BuiltProject) -> None:
+def _mutations_are_reported(built: BuiltProject, style: Style = STYLE) -> None:
     for sheet in ladders(built):
-        found = grid(built, sheet)
+        found = composed(built, sheet, style)
         assert check(found, built, sheet) == []
         for at, cell in found.cells.items():
             # A line into a part from above or below, and a W port that loses its wire or

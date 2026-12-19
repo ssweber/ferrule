@@ -185,7 +185,15 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         labels |= longer
         figured |= more
     placed = [
-        (number, place(grid, entries(grid, built, held, style)[0], style))
+        (
+            number,
+            place(
+                grid,
+                entries(grid, built, held, style)[0],
+                style,
+                Frame(style).room(taken.get(grid.label, 0.0)),
+            ),
+        )
         for number, found in cuts.items()
         for grid in found.pages
     ]
