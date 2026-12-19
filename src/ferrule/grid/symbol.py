@@ -18,35 +18,32 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from ferrule import symbols
-from ferrule.flow import LEVEL, Flow
 from ferrule.grid.cells import Glyph, GlyphKind
 from ferrule.style import Style
 
 
-def symbol(glyph: Glyph, style: Style, flow: Flow = LEVEL) -> symbols.Symbol:
+def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     """Return the symbol of *glyph* in *style*, with its slots where `style.texts` says.
 
-    Its lines run the way of *flow*. The glyph must name a symbol: a name,
+    Its lines run the way that `Style.direction` says. The glyph must name a symbol: a name,
     an arrow or a join has none. A span's symbol is its box over lines one
     line gap apart (`spread()`). Every symbol has a chevron at a pin for
     each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
     if glyph.parts:
-        return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style, flow)
-    return symbols.symbol(
-        glyph.symbol, glyph.lines, glyph.nc, style, flow, style.texts, glyph.plugs
-    )
+        return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style)
+    return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, style.texts, glyph.plugs)
 
 
-def spread(glyph: Glyph, ys: tuple[float, ...], style: Style, flow: Flow = LEVEL) -> symbols.Symbol:
+def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     """Return the box of the span *glyph* in *style*, with its lines at *ys* across the lines (`symbols.spread`).
 
     A cable's capsule draws the spare cores of `Glyph.spares` on its last
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, flow, style.texts, glyph.spares, glyph.plugs)
+    return symbols.spread(glyph.symbol, ys, style, style.texts, glyph.spares, glyph.plugs)
 
 
 def spreads(name: str, style: Style) -> bool:

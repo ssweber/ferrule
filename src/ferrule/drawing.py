@@ -253,14 +253,15 @@ class Drawing:
                 raise ValueError(f"the text {shape.text!r} of a symbol needs the anchor 'middle'")
 
 
-def turned(drawing: Drawing, flow: Flow, style: Style) -> Drawing:
-    """Return *drawing* with its lines running the way of *flow*.
+def turned(drawing: Drawing, style: Style) -> Drawing:
+    """Return *drawing* with its lines running the way that `Style.direction` says.
 
     Every shape and every pin goes through `Flow.xy`. A text inside the
     symbol, such as the "M" of a motor, is anchored at its middle. The
     middle moves with the symbol, and the text still reads from left to
     right.
     """
+    flow = style.direction
 
     def points(*found: tuple[float, float]) -> tuple[tuple[float, float], ...]:
         return tuple(flow.xy(x, y) for x, y in found)

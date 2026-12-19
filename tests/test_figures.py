@@ -15,6 +15,7 @@ import page_checks
 import pytest
 from page_drawings import TWO_SHEETS, card
 from test_build import TUMBLER, build_text
+from ways import directed
 
 import ferrule
 import ferrule.hardware.automationdirect as automationdirect
@@ -80,7 +81,7 @@ def group_texts(group: Group) -> list[str]:
 
 def figure_groups(built: BuiltProject, found: Package, label: str) -> dict[str, Group]:
     """Return the group of each figure that the drawing of page *label* holds, by its device."""
-    scene = draw(built, found.page(label), ZONES)
+    scene = draw(built, found.page(label))
     return {
         dict(item.data)["figure"]: item
         for item in scene.items
@@ -128,7 +129,7 @@ def check(built: BuiltProject, found: Package) -> None:
     """Assert what must hold of every figure of *found*."""
     assert [f for f in found.findings if f.level == "error"] == []
     for page in found.pages:
-        scene = draw(built, page, ZONES)
+        scene = draw(built, page)
         assert not page.placed.problems, page.label
         assert oracle.outside_frame(scene) == [], page.label
         assert [d.device for d in oracle.drawn_figures(scene, ZONES)] == [
@@ -401,7 +402,7 @@ def test_the_sheet_draws_a_figure_as_one_group_with_a_line_beside_its_pages_term
         (circle,) = [shape for shape in item.items if isinstance(shape, Circle)]
         assert (circle.cx, circle.cy) == (terminal.x, terminal.y)
     # The oracle reads the same figure from the shapes alone.
-    (drawn,) = oracle.drawn_figures(draw(built, found.page("2"), ZONES), ZONES)
+    (drawn,) = oracle.drawn_figures(draw(built, found.page("2")), ZONES)
     assert [pin.pin for pin in drawn.pins] == [f"PWS1:{t.pin}" for t in place.terminals]
     # The second line stands inside the west face, beside L1, L2 and L3, which sheet 2 draws.
     assert [pin.pin for pin in drawn.pins if pin.here] == ["PWS1:L1", "PWS1:L2", "PWS1:L3"]
@@ -646,7 +647,7 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
 @pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, flow: Flow) -> None:
     built = build_text(tmp_path, card(18), "panel.py")[1]
-    found = package(built, ZONES, flow)
+    found = package(built, directed(ZONES, flow))
     check(built, found)
     # Sheet 2 runs onto page 2.1, and the rows of both pages draw the group outs.
     assert {page.label: [f.device for f in page.figures] for page in found.pages} == {

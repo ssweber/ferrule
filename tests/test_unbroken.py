@@ -1,24 +1,25 @@
 """Each page of the pinned drawings draws the SVG that it drew when the hashes were recorded.
 
-`unbroken_pages.json` holds a list of drawings for each way of `WAYS`: the
-level pages of each preset of `PRESETS`, the upright pages of the iec
-preset, and some upright pages of the us preset. Each list but the last
-holds Tumbler, the pump and the drawings of `tests/test_shapes.py`. The
-level lists leave out a drawing that has a sheet on several pages. The
-upright list holds those too, because the cut of an upright page differs
-most from the cut of a level one. The last list holds only Tumbler and the
-pump. It is there for the hops, because the iec preset draws a crossing
-without one. The file holds the first 16 hex digits of the SHA-256 of each
-page's SVG. Each page is a page of the package that `ferrule.grid.page`
-draws.
+`unbroken_pages.json` holds a list of drawings for each style of `WAYS`:
+the two presets, the IEC symbols on level pages, and the us preset with
+upright pages. Each list but the last holds Tumbler, the pump and the
+drawings of `tests/test_shapes.py`. The two level lists leave out a
+drawing that has a sheet on several pages. The list of the iec preset
+holds those too, because the cut of an upright page differs most from the
+cut of a level one. The last list holds only Tumbler and the pump. It is
+there for the hops, because the iec preset draws a crossing without one.
+The file holds the first 16 hex digits of the SHA-256 of each page's SVG.
+Each page is a page of the package that `ferrule.grid.page` draws.
 
 Before decisions #189, the file held the pages that `ferrule.layout` drew,
 in the default style with the border of the iec preset. #189 moved every
 page to the grid, so every hash comes from the code of #189 or later. The
 file left out Tumbler before, because the layout drew arrows and brackets
 on its sheets. The grid draws each sheet of Tumbler on one page, so the
-file holds it too. The hashes of the `iec` preset were recorded from the
-code of #199.
+file holds it too. The hashes of the `iec` list were recorded from the
+code of #199. Decisions #243 gave the iec preset upright pages. It moved
+the hashes of its level pages to `iec-level`, and the hashes of
+`iec-upright` to `iec`.
 
 A later change that moves anything on these pages on purpose fails this
 test. Write the file again from the code of that change, and say why in
@@ -36,19 +37,16 @@ from pathlib import Path
 
 import pytest
 import test_shapes as shapes
+from ways import STYLES, directed
 
 import ferrule
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.flow import UPRIGHT
 from ferrule.grid.page import draw, package
 from ferrule.style import PRESETS, Style
 from ferrule.svg import svg
 
-WAYS: dict[str, tuple[Style, Flow]] = {
-    **{name: (style, LEVEL) for name, style in PRESETS.items()},
-    "iec-upright": (PRESETS["iec"], UPRIGHT),
-    "us-upright": (PRESETS["us"], UPRIGHT),
-}
-"""The style of each list of the file, and which way the lines of its pages run."""
+WAYS: dict[str, Style] = {**STYLES, "us-upright": directed(PRESETS["us"], UPRIGHT)}
+"""The style of each list of the file."""
 
 EXAMPLES = ("tumbler", "pump")
 
@@ -72,15 +70,13 @@ def names(way: str) -> list[str]:
 
 
 def hashes(text: str, folder: Path, way: str) -> tuple[list[str], bool]:
-    """Return the hash of each page of *text* drawn the way *way*, and whether each sheet fits on one page."""
-    style, flow = WAYS[way]
+    """Return the hash of each page of *text* drawn in the style of the list *way*, and whether each sheet fits on one page."""
     path = folder / "panel.py"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    found = package(built, style, flow)
+    found = package(built, WAYS[way])
     pages = [
-        hashlib.sha256(svg(draw(built, page, style)).encode()).hexdigest()[:16]
-        for page in found.pages
+        hashlib.sha256(svg(draw(built, page)).encode()).hexdigest()[:16] for page in found.pages
     ]
     return pages, not any(page.continued for page in found.pages)
 
@@ -101,7 +97,7 @@ def test_the_file_pins_each_way() -> None:
     assert sorted(PAGES) == sorted(WAYS)
 
 
-@pytest.mark.parametrize("way", ["iec-upright", "us-upright"])
+@pytest.mark.parametrize("way", ["iec", "us-upright"])
 def test_an_upright_list_leaves_no_drawing_out(way: str) -> None:
     assert sorted(PAGES[way]) == sorted(names(way))
 
@@ -111,11 +107,11 @@ if __name__ == "__main__":
 
     out: dict[str, dict[str, list[str]]] = {}
     with tempfile.TemporaryDirectory() as folder:
-        for way, (_, flow) in WAYS.items():
+        for way, style in WAYS.items():
             out[way] = {}
             for name in names(way):
                 found, plain = hashes(texts_by_id[name], Path(folder), way)
-                if plain or flow == UPRIGHT:
+                if plain or style.direction == UPRIGHT:
                     out[way][name] = found
     with PINNED.open("w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, indent=1, sort_keys=True)

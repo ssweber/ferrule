@@ -93,6 +93,22 @@ class Flow:
         """Return how far (*x*, *y*) is across the lines. For a width and a height, return the length across them."""
         return y if self._angle == 0 else x
 
+    def check_line_numbers(self) -> None:
+        """Raise `ValueError` when a page that runs this way can have no line numbers.
+
+        A line number counts down the page. On a level page, each track is
+        on a line of its own, so the number names the track. The tracks of
+        an upright page stand side by side, and each one runs through every
+        line.
+        """
+        if self._angle != 0:
+            raise ValueError(
+                "an upright page has no line numbers, so its references can't name a line and "
+                'its border can\'t print them. Set `Border.cites` to "zone", `Border.rows` to '
+                '"letters" and `Border.rail_lines` to False, or draw the pages level with '
+                "`direction=LEVEL`"
+            )
+
     def spans(self, box: Box) -> tuple[float, float, float, float]:
         """Return where *box* starts and ends along the lines, and then where it starts and ends across them."""
         right, bottom = box.x + box.w, box.y + box.h

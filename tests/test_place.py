@@ -26,6 +26,7 @@ import test_shapes as shapes
 from crossed import cross
 from test_build import build_text
 from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
+from ways import directed
 
 import ferrule
 from ferrule import fonts, symbols
@@ -53,11 +54,11 @@ def tumbler() -> BuiltProject:
 
 
 def sheet_of(built: BuiltProject, number: int, flow: Flow = LEVEL, style: Style = STYLE) -> Placed:
-    return placed(built, next(s for s in built.sheets if s.number == number), flow, style)
+    return placed(built, next(s for s in built.sheets if s.number == number), directed(style, flow))
 
 
 def pages(built: BuiltProject, flow: Flow, style: Style = STYLE) -> list[Placed]:
-    return [placed(built, sheet, flow, style) for sheet in ladders(built)]
+    return [placed(built, sheet, directed(style, flow)) for sheet in ladders(built)]
 
 
 def texts(**settings: str) -> Style:
@@ -176,7 +177,7 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
 def test_the_lines_of_a_cell_reach_exactly_the_middles_of_its_open_sides(
     token: str, sides: str, kind: str | None, symbol: str | None, flow: Flow
 ) -> None:
-    found = place(one_cell(token, sides, kind, symbol), (), flow)
+    found = place(one_cell(token, sides, kind, symbol), (), directed(STYLE, flow))
     box = found.box(1, 1)
     reaches_its_open_sides(found, 1, 1)
     if (token, sides) == ("wire", "EW"):
@@ -196,7 +197,7 @@ def test_a_crossing_hops_or_crosses_plain_as_the_style_says(
     preset: str, arcs: int, flow: Flow
 ) -> None:
     # Decisions #193: `us` hops, `iec` crosses plain. Neither draws a dot.
-    found = place(one_cell("crossing", "NESW", None, None), (), flow, PRESETS[preset])
+    found = place(one_cell("crossing", "NESW", None, None), (), directed(PRESETS[preset], flow))
     shapes = cell(found, 1, 1)
     assert sum(isinstance(shape, Arc) for shape in shapes) == arcs
     assert not any(isinstance(shape, Circle) for shape in shapes)
@@ -209,19 +210,19 @@ def test_every_token_has_a_cell_among_the_single_cells() -> None:
 
 @WAYS
 def test_a_wire_cell_joins_its_lines_in_its_middle_and_dots_a_tee(flow: Flow) -> None:
-    found = place(one_cell("wire", "NEW", None, None), (), flow)
+    found = place(one_cell("wire", "NEW", None, None), (), directed(STYLE, flow))
     shapes_ = cell(found, 1, 1)
     middle = found.middle(1, 1)
     lines = [s for s in shapes_ if isinstance(s, Line)]
     assert all(close((line.x2, line.y2), middle) for line in lines)
     assert len(shapes_) == len(lines) + 1
-    bend = cell(place(one_cell("wire", "NE", None, None), (), flow), 1, 1)
+    bend = cell(place(one_cell("wire", "NE", None, None), (), directed(STYLE, flow)), 1, 1)
     assert all(isinstance(s, Line) for s in bend)
 
 
 @WAYS
 def test_the_lines_of_a_part_end_at_the_pins_of_its_symbol(flow: Flow) -> None:
-    found = place(one_cell("part", "EW", "part", "contact"), (), flow)
+    found = place(one_cell("part", "EW", "part", "contact"), (), directed(STYLE, flow))
     sym = found.glyphs[0]
     first, last = sym.pin("in", 0), sym.pin("out", 0)
     assert first is not None and last is not None
@@ -370,10 +371,10 @@ def picture(found: Placed) -> tuple:
 def same_in_any_order(built: BuiltProject, flow: Flow, style: Style = STYLE) -> None:
     for sheet in ladders(built):
         base = compose(built, sheet, lambda name, lines: symbols.stubs(name, lines, style))
-        want = picture(place(base, layers(base, built, style), flow, style))
+        want = picture(place(base, layers(base, built, style), style))
         for seed in (1, 2, 3):
             other = permuted(base, seed)
-            got = picture(place(other, layers(other, built, style), flow, style))
+            got = picture(place(other, layers(other, built, style), style))
             assert got == want, (base.label, seed)
 
 
@@ -514,7 +515,7 @@ def test_a_sheet_draws_each_cell_and_each_layer_item(tumbler, flow: Flow) -> Non
     layer = [g for g in nested(split.items) if g.classes[0] == "layer"]
     assert len(layer) == len(found.entries)
     eight = next(s for s in tumbler.sheets if s.number == 8)
-    assert scene(tumbler, eight, flow) == drawn
+    assert scene(tumbler, eight, directed(STYLE, flow)) == drawn
     assert "<svg" in svg(drawn)
 
 
@@ -749,8 +750,10 @@ def test_a_turned_number_stays_turned_when_it_gets_another_text(tumbler) -> None
 def described(text: str, flow: Flow) -> tuple[Placed, Placed]:
     """Return one coil between two wires, placed without a description and with *text* as one."""
     held = one_cell("part", "EW", "end", "coil")
-    bare = place(held, (), flow)
-    return bare, place(held, (Entry("labels", AtSlot(0, "description"), text, wrap=True),), flow)
+    bare = place(held, (), directed(STYLE, flow))
+    return bare, place(
+        held, (Entry("labels", AtSlot(0, "description"), text, wrap=True),), directed(STYLE, flow)
+    )
 
 
 def sizes(found: Placed, flow: Flow) -> list[float]:
@@ -781,7 +784,7 @@ def test_a_single_long_word_widens_its_band(flow: Flow) -> None:
 def test_a_text_that_may_not_wrap_stays_on_one_line() -> None:
     held = one_cell("part", "EW", "end", "coil")
     text = "pump that fills the tank on the north side"
-    found = place(held, (Entry("labels", AtSlot(0, "description"), text),))
+    found = place(held, (Entry("labels", AtSlot(0, "description"), text),), STYLE)
     assert [t.text for t in found.puts[0].texts] == [text]
     assert sizes(found, LEVEL)[1] >= fonts.text_width(text, "note", STYLE)
 
@@ -826,7 +829,7 @@ LONG = "pump that fills the tank on the north side of the yard"
 def test_two_texts_that_wrap_side_by_side_share_the_room_between_them(flow: Flow) -> None:
     held = row(3)
     entries = tuple(Entry("labels", AtSlot(g, "description"), LONG, wrap=True) for g in range(3))
-    found = place(held, entries, flow)
+    found = place(held, entries, directed(STYLE, flow))
     assert overlaps(found) == []
     assert all(len(put.texts) > 1 for put in found.puts)
     assert all(" ".join(t.text for t in put.texts) == LONG for put in found.puts)
@@ -857,7 +860,7 @@ def test_a_text_that_wraps_beside_a_wide_text_stands_on_nothing(
         for g, text in enumerate(texts)
         if text
     )
-    found = place(held, entries, flow)
+    found = place(held, entries, directed(STYLE, flow))
     assert overlaps(found) == []
     assert found.problems == ()
     assert [" ".join(t.text for t in put.texts) for put in found.puts] == [t for t in texts if t]
@@ -865,14 +868,16 @@ def test_a_text_that_wraps_beside_a_wide_text_stands_on_nothing(
 
 def test_a_text_wraps_less_when_the_glyphs_beside_it_print_nothing_there() -> None:
     held = row(3)
-    alone = place(held, (Entry("labels", AtSlot(1, "description"), LONG, wrap=True),))
+    alone = place(held, (Entry("labels", AtSlot(1, "description"), LONG, wrap=True),), STYLE)
     crowded = place(
-        held, tuple(Entry("labels", AtSlot(g, "description"), LONG, wrap=True) for g in range(3))
+        held,
+        tuple(Entry("labels", AtSlot(g, "description"), LONG, wrap=True) for g in range(3)),
+        STYLE,
     )
     assert overlaps(alone) == []
     assert len(alone.puts[0].texts) < len(crowded.puts[1].texts)
     # The free room changes no column.
-    assert sizes(alone, LEVEL) == sizes(place(held), LEVEL)
+    assert sizes(alone, LEVEL) == sizes(place(held, (), STYLE), LEVEL)
 
 
 # ── The look of a row ─────────────────────────────────────────────────
@@ -1045,7 +1050,7 @@ def test_an_item_on_an_anchor_that_the_page_lacks_raises(at) -> None:
     held = one_cell("part", "EW", "part", "contact")
     layer = "stubs" if isinstance(at, AtPort) else "labels"
     with pytest.raises(LookupError):
-        place(held, (Entry(layer, at, "K1"),))
+        place(held, (Entry(layer, at, "K1"),), STYLE)
 
 
 def test_every_slot_that_a_layer_names_is_a_slot_of_the_symbol(tumbler) -> None:
@@ -1074,7 +1079,7 @@ def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
         Entry("references", AtEnd(1), "3.6"),
         Entry("links", AtCell(1, 1), to=AtCell(1, 1)),
     )
-    found = place(held, items, flow)
+    found = place(held, items, directed(STYLE, flow))
     reference, note, note2, end, end2, link = found.puts
     assert reference.shapes and reference.texts[0].text == "3.2"
     # The notes stand past the line of their track and inside the track, and the texts at the
@@ -1091,7 +1096,7 @@ def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
         assert first.texts[0].y < second.texts[0].y
     assert [type(s) for s in link.shapes] == [Line]
     assert overlaps(found) == []
-    bare = place(held, (), flow)
+    bare = place(held, (), directed(STYLE, flow))
     assert found.tracks[1].after > bare.tracks[1].after
 
 
@@ -1160,7 +1165,7 @@ def test_the_check_agrees_with_the_stubs_that_the_symbols_carry(name: str) -> No
     else:
         built = ferrule.build(ferrule.record({"tumbler": TUMBLER, "pump": PUMP}[name]))
     for sheet in ladders(built):
-        found = placed(built, sheet).grid
+        found = placed(built, sheet, STYLE).grid
         assert check(found, built, sheet) == []
         assert flaws(found, built, sheet) == []
 
@@ -1183,7 +1188,7 @@ def test_an_earth_stub_draws_its_mark_and_prints_the_name_of_its_pin(tumbler, fl
 def test_two_stubs_under_one_symbol_are_a_problem() -> None:
     held = one_cell("part", "EW", "end", "motor")
     items = (Entry("stubs", AtPort(0, "earth"), stub=0), Entry("stubs", AtPort(0, "earth"), stub=1))
-    assert [p.kind for p in place(held, items).problems] == ["crowded"]
+    assert [p.kind for p in place(held, items, STYLE).problems] == ["crowded"]
 
 
 def test_the_layers_of_a_sheet_hold_each_number_of_a_lead(tumbler) -> None:

@@ -484,3 +484,8 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
     }
 )
 """What differs between the two flows, side by side."""
+
+
+def labels_of(style: Style) -> Labels:
+    """Return the `Labels` of the pages that *style* draws."""
+    return LABELS[style.direction]

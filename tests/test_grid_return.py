@@ -31,6 +31,7 @@ from test_grid import (
     without,
 )
 from test_place import pages, same_in_any_order, sound
+from ways import directed
 
 import ferrule
 from ferrule import symbols
@@ -67,7 +68,7 @@ def holds(built: BuiltProject, removals: bool = True, sample: int | None = None)
         cut_clean(built, sheet, over=COUNTED)
         # The small page cuts most of these drawings, between tracks and between columns.
         cut_clean(built, sheet, SMALL)
-        cut_clean(built, sheet, SMALL, flow=UPRIGHT)
+        cut_clean(built, sheet, directed(SMALL, UPRIGHT))
     for flow in (LEVEL, UPRIGHT):
         for found in pages(built, flow):
             sound(found)
@@ -355,7 +356,7 @@ def test_a_grid_made_by_hand_with_a_symbol_that_the_set_does_not_list_is_refused
     )
     odd = replace(found, glyphs=glyphs)
     with pytest.raises(LookupError, match="S1: the symbol set has no symbol 'lmit_switch'"):
-        place(odd, layers(odd, built, STYLE), LEVEL, STYLE)
+        place(odd, layers(odd, built, STYLE), STYLE)
 
 
 # ── Composed drawings ─────────────────────────────────────────────────

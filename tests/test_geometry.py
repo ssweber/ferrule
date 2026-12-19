@@ -27,6 +27,7 @@ from itertools import pairwise
 
 import pytest
 from test_grid import TUMBLER
+from ways import STYLES
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -184,13 +185,13 @@ def tumbler() -> BuiltProject:
     return ferrule.build(ferrule.record(TUMBLER))
 
 
-@pytest.mark.parametrize("preset", sorted(PRESETS))
+@pytest.mark.parametrize("preset", sorted(STYLES))
 def test_the_lines_of_each_page_of_tumbler_join_the_pins_that_its_grid_joins(
     tumbler: BuiltProject, preset: str
 ) -> None:
-    style = PRESETS[preset]
+    style = STYLES[preset]
     for page in package(tumbler, style).pages:
-        items = draw(tumbler, page, style).items
+        items = draw(tumbler, page).items
         assert drawn_sets(items, page.placed) == grid_sets(page), page.label
 
 
@@ -218,7 +219,7 @@ def test_the_check_finds_each_wire_cell_taken_out(tumbler: BuiltProject) -> None
     style = PRESETS["us"]
     cuts = 0
     for page in package(tumbler, style).pages:
-        items = draw(tumbler, page, style).items
+        items = draw(tumbler, page).items
         # A cell of a column with no width draws no shape, so the test takes each one that does.
         for cut in sorted({at for item in items for at in _cells(item)}):
             fewer = [kept for item in items if (kept := _without(item, cut)) is not None]
@@ -232,7 +233,7 @@ def test_the_check_finds_a_line_that_joins_two_nets(tumbler: BuiltProject) -> No
     style = PRESETS["us"]
     falses = 0
     for page in package(tumbler, style).pages:
-        items = draw(tumbler, page, style).items
+        items = draw(tumbler, page).items
         apart = sorted(sorted(each) for each in grid_sets(page) if any(":" in m for m in each))
         if len(apart) < 2:
             continue

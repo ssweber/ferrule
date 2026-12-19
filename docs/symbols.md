@@ -4,16 +4,15 @@
 from dataclasses import replace
 
 from ferrule import symbols
-from ferrule.flow import UPRIGHT
-from ferrule.style import STYLE
+from ferrule.style import PRESETS, STYLE
 
 coil = symbols.symbol("coil", lines=2)
-upright = symbols.symbol("coil", lines=2, flow=UPRIGHT)
+upright = symbols.symbol("coil", lines=2, style=PRESETS["iec"])
 refs = coil.slot("refs")
 iec = symbols.symbol("coil", lines=2, style=replace(STYLE, symbol_set="iec"))
 ```
 
-Each symbol of a set is a function in `src/ferrule/symbols.py` that draws the symbol in its own coordinates (decisions #139). `SYMBOLS[set][name]` holds the entry of each symbol. There are two sets, "ansi" and "iec", and `Style.symbol_set` names the set that a style draws with. The default is "ansi", which the `us` preset of `PRESETS` keeps. The `iec` preset sets "iec" (decisions #183). The set and the way of the lines are two settings: each set draws on a level page and on an upright one. `symbol()` takes the `Flow` of the page, and the default is `LEVEL`. Its slots stand where its `texts` argument says, and the default is `Texts()`. The grid passes `Style.texts` (decisions #183). The grid finds the tag, the references and the stubs of a symbol through its named slots. A box prints each pin's name inside it (`Symbol.names` is "inside"), and only a box has an `Entry.spread`. Every set lists the symbol `box`. When a device type writes a `symbol=` that the sets do not list, the build warns about the name (`symbol-unknown`) and gives the part the symbol `box` (`BuiltPart.symbol`, decisions #182). So every symbol that a sheet draws is an entry of the set. A type can also write `symbol="box"` itself, and gets no warning.
+Each symbol of a set is a function in `src/ferrule/symbols.py` that draws the symbol in its own coordinates (decisions #139). `SYMBOLS[set][name]` holds the entry of each symbol. There are two sets, "ansi" and "iec", and `Style.symbol_set` names the set that a style draws with. The default is "ansi", which the `us` preset of `PRESETS` keeps. The `iec` preset sets "iec" (decisions #183). The set and the way of the lines are two settings: each set draws on a level page and on an upright one. `Style.direction` says the way of the lines. The `us` preset has level pages, and the `iec` preset upright ones (decisions #243). The slots of a symbol stand where the `texts` argument of `symbol()` says, and the default is `Texts()`. The grid passes `Style.texts` (decisions #183). The grid finds the tag, the references and the stubs of a symbol through its named slots. A box prints each pin's name inside it (`Symbol.names` is "inside"), and only a box has an `Entry.spread`. Every set lists the symbol `box`. When a device type writes a `symbol=` that the sets do not list, the build warns about the name (`symbol-unknown`) and gives the part the symbol `box` (`BuiltPart.symbol`, decisions #182). So every symbol that a sheet draws is an entry of the set. A type can also write `symbol="box"` itself, and gets no warning.
 
 This page lists the rules that every symbol follows. Each rule names the test in `tests/test_symbols.py` that checks it. The tests draw every symbol of each set on one to four lines, in its normally open form and, when it has one, its normally closed form. `make test` draws a fixed sample of these variants, and `make test-hypothesis` draws the rest. The sample draws each symbol of each set, in each of its forms, at least once. It draws each set on each number of lines.
 

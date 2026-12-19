@@ -9,6 +9,10 @@ A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
 and weight. A writer reads the sizes from here.
 
+`Style.direction` says which way the rows run on every ladder page. The
+`us` preset draws level pages, and the `iec` preset upright ones (decisions
+#243).
+
 A `Look` holds the relations that the eight principles of docs/symbols.md
 state: the line gap in grid units, the pen as a share of it, and three text
 sizes. `LEVELS` is the one table that says how heavy each kind of line and
@@ -27,6 +31,7 @@ from functools import cache, cached_property
 from types import MappingProxyType
 from typing import Literal
 
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.scene import Font, Stroke
 
 SymbolSet = Literal["ansi", "iec"]
@@ -319,6 +324,9 @@ class Border:
     `cites` says what a reference names: "zone" for sheet-row-column, such
     as "(6-B-3)", or "line" for the sheet and the line, such as "(6-06)".
     No setting here moves anything that `ferrule.grid` places.
+
+    An upright page has no line numbers. So a `Style` whose pages are
+    upright raises `ValueError` for a border that is `numbered`.
     """
 
     columns: Literal["numbers", "letters"] | None = "numbers"
@@ -326,6 +334,11 @@ class Border:
     rail_lines: bool = False
     line_every: int = 5
     cites: Literal["zone", "line"] = "zone"
+
+    @property
+    def numbered(self) -> bool:
+        """Whether the border prints line numbers or a reference names one."""
+        return self.cites == "line" or self.rows == "lines" or self.rail_lines
 
 
 # Zones on the border, and references by zone: the form of the IEC tools (decisions #180).
@@ -594,7 +607,15 @@ of an open or a filled mark (principle 5).
 
 @dataclass(frozen=True)
 class Style:
-    """The sizes of one drawing style, in points."""
+    """One drawing style: the way that its pages run, its symbols, and its sizes in points.
+
+    Raise `ValueError` for a style whose pages are upright and whose
+    border prints line numbers or cites them (`Border.numbered`).
+    """
+
+    def __post_init__(self) -> None:
+        if self.border.numbered:
+            self.direction.check_line_numbers()
 
     def __hash__(self) -> int:
         # A style is a key of the caches of the symbols, and hashing every size of it on each
@@ -610,6 +631,11 @@ class Style:
         # The hash of a string differs between two runs of Python. So a pickled or copied
         # style leaves its hash behind, and works it out again where it is used.
         return {name: value for name, value in self.__dict__.items() if name != "_hash"}
+
+    # Which way the lines of the rows run on every ladder page. `LEVEL` draws rungs, from
+    # left to right. `UPRIGHT` draws paths down the page, side by side. This is the one home
+    # of the direction, and it does not depend on `symbol_set` (decisions #243).
+    direction: Flow = LEVEL
 
     # The sheet: ANSI B, 17 x 11 inches, landscape.
     page_width: float = 17 * 72
@@ -877,7 +903,13 @@ def looked(style: Style, look: Look = Look()) -> Style:
 PRESETS: dict[str, Style] = {
     "us": looked(Style(border=US)),
     "iec": looked(
-        Style(border=IEC, symbol_set="iec", texts=Texts(terminals="split"), crossing="plain")
+        Style(
+            direction=UPRIGHT,
+            border=IEC,
+            symbol_set="iec",
+            texts=Texts(terminals="split"),
+            crossing="plain",
+        )
     ),
 }
 

@@ -73,7 +73,6 @@ from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
-from ferrule.flow import LEVEL, Flow
 from ferrule.frame import Frame, border, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
@@ -135,10 +134,10 @@ class Package:
         raise KeyError(label)
 
 
-def package(built: BuiltProject, style: Style = STYLE, flow: Flow = LEVEL) -> Package:
+def package(built: BuiltProject, style: Style = STYLE) -> Package:
     """Return every page of *built*, with its rows, its figures and its references.
 
-    *flow* says which way the lines of the rows run on every page.
+    `Style.direction` says which way the lines of the rows run on every page.
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
     ends (decisions #190). The sheets are cut again while a figure needs
@@ -150,14 +149,14 @@ def package(built: BuiltProject, style: Style = STYLE, flow: Flow = LEVEL) -> Pa
     for sheet in built.sheets:
         whole = composed(built, sheet, style)
         # The free pins of a cable keep the pitch of the whole sheet on each page (decisions #237).
-        grids[sheet.number] = pitched(whole, layers(whole, built, style), flow, style)
+        grids[sheet.number] = pitched(whole, layers(whole, built, style), style)
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
     figured: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style, figured)
-        over = measure(built, flow, style, held, taken)
+        over = measure(built, style, held, taken)
         cuts = {
             sheet.number: cut(grids[sheet.number], built, over)
             if sheet.blocks
@@ -185,7 +184,7 @@ def package(built: BuiltProject, style: Style = STYLE, flow: Flow = LEVEL) -> Pa
         labels |= longer
         figured |= more
     placed = [
-        (number, place(grid, entries(grid, built, held, style)[0], flow, style))
+        (number, place(grid, entries(grid, built, held, style)[0], style))
         for number, found in cuts.items()
         for grid in found.pages
     ]
@@ -220,9 +219,9 @@ def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
     )
 
 
-def draw(built: BuiltProject, page: Page, style: Style = STYLE) -> Scene:
-    """Return the scene of *page*: its border, its rows and its figures."""
-    grid = page.placed.grid
+def draw(built: BuiltProject, page: Page) -> Scene:
+    """Return the scene of *page* in the style that it was placed with: its border, its rows and its figures."""
+    grid, style = page.placed.grid, page.placed.style
     frame = Frame(style)
     edge = border(
         built.project,
@@ -325,9 +324,8 @@ def _refer(
                     # its box need not be on a line. A part of a span is at its own line.
                     mx, my = put.middle(glyph.track + line, glyph.column)
                     at = (mx, my) if glyph.parts else (cx, cy)
-                    # The y that a reference by line counts from: the part, moved onto its line.
-                    _, line_y = put.flow.xy(put.flow.along(*at), put.flow.across(mx, my))
-                    spot = xref.Spot(label, *at, line_y)
+                    # A reference by line names the line of the part, which is at my.
+                    spot = xref.Spot(label, *at, my)
                     parts.setdefault((glyph.device, part), []).append((spot, glyph.nc))
             if glyph.kind not in NAME_KINDS:
                 for track, column in cells_of(glyph):
@@ -651,7 +649,7 @@ def _borders(built: BuiltProject, style: Style) -> list[Finding]:
                 problem="the references name zones, and the border does not print them",
                 hint=(
                     'set `Border.columns` to "numbers" and `Border.rows` to "letters",'
-                    ' or set `Border.cites` to "line"'
+                    ' or on level pages set `Border.cites` to "line"'
                 ),
                 level="warning",
             )

@@ -7,9 +7,13 @@ from pathlib import Path
 
 import pytest
 
+import ferrule.cli
+from ferrule.built import BuiltProject
 from ferrule.cli import main
 from ferrule.config import _folders, preset
-from ferrule.style import PRESETS
+from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.grid.page import Package, package
+from ferrule.style import PRESETS, Style
 
 PANEL = """\
 from ferrule import *
@@ -236,3 +240,32 @@ def test_a_draw_spares_that_is_not_true_or_false_is_an_error(drawing: Path, valu
     [error] = found.findings
     assert (error.code, error.level, error.where.line) == ("config-value", "error", 2)
     assert "is not true or false" in error.frames[0].label
+
+
+@pytest.mark.parametrize(("name", "flow"), [("us", LEVEL), ("iec", UPRIGHT)])
+@pytest.mark.parametrize("command", ["check", "build"])
+def test_the_commands_draw_each_page_the_way_that_the_preset_runs(
+    drawing: Path, monkeypatch: pytest.MonkeyPatch, command: str, name: str, flow: Flow
+) -> None:
+    """`style = "iec"` gives upright pages, and `style = "us"` level ones (decisions #243)."""
+    (drawing.parent / "ferrule.toml").write_text(f'style = "{name}"\n', encoding="utf-8")
+    drawn: list[Package] = []
+
+    def kept(built: BuiltProject, style: Style) -> Package:
+        drawn.append(package(built, style))
+        return drawn[-1]
+
+    monkeypatch.setattr(ferrule.cli, "package", kept)
+    main([command, str(drawing)])
+    (found,) = drawn
+    assert found.pages
+    for page in found.pages:
+        # The contact stands before the coil along the row: left of it, or over it.
+        boxes = [
+            symbol.box
+            for glyph, symbol in zip(page.placed.grid.glyphs, page.placed.glyphs, strict=True)
+            if glyph.device in ("LS1", "R1")
+        ]
+        contact, coil = boxes
+        assert (coil.x > contact.x + contact.w) == (flow == LEVEL)
+        assert (coil.y > contact.y + contact.h) == (flow == UPRIGHT)

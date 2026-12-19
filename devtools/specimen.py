@@ -33,7 +33,7 @@ import sys
 import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -117,9 +117,17 @@ def draw() -> list[Cell]:
     # The code of a commit before the symbol sets has one table, and no upright path.
     entries: Any = getattr(symbols, "ANSI", None) or symbols.SYMBOLS
     paths = (False, True) if hasattr(symbols, "ANSI") else (False,)
-    # The code of an older commit takes a flag for an upright path, and no flow.
+    # An upright path comes from the style (decisions #243). The code of an older commit takes
+    # a flow, and before that a flag.
     turned: dict[str, Any] = {"upright": True}
-    if "flow" in inspect.signature(symbols.symbol).parameters:
+    if "direction" in {field.name for field in fields(STYLE)}:
+        from ferrule.flow import UPRIGHT
+        from ferrule.style import IEC
+
+        # An upright style can't have the border of the us preset, which counts lines. A
+        # symbol does not read the border.
+        turned = {"style": replace(STYLE, direction=UPRIGHT, border=IEC)}
+    elif "flow" in inspect.signature(symbols.symbol).parameters:
         from ferrule.flow import UPRIGHT
 
         turned = {"flow": UPRIGHT}

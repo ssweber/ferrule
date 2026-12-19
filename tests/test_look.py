@@ -25,6 +25,7 @@ from crossed import covering, cross, usual
 from test_cable_drawing import DRAWINGS as CABLES
 from test_cable_drawing import PLUGS
 from test_grid import PUMP, TUMBLER
+from ways import STYLES, directed
 
 import ferrule
 from ferrule import fonts, principles, symbols
@@ -67,7 +68,7 @@ def built(example: str) -> BuiltProject:
 
 @cache
 def pages(example: str, name: str, flow: Flow) -> Package:
-    return package(built(example), PRESETS[name], flow)
+    return package(built(example), directed(STYLES[name], flow))
 
 
 def gap_of(style: Style) -> float:
@@ -391,11 +392,11 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
 # ── Principle 1: one module on a ladder ───────────────────────────────
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and_4_modules(
     name: str,
 ) -> None:
-    style = PRESETS[name]
+    style = STYLES[name]
     m = module(style.look) * style.pitch.unit if style.look else 0
     k = style.sizes
     assert math.isclose(gap_of(style), 4 * m)
@@ -404,9 +405,9 @@ def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and
     coil = symbols.symbol("coil", 1, False, style)
     rings = [s for s in coil.shapes if isinstance(s, Circle)]
     boxes = [s for s in coil.shapes if isinstance(s, Rect)]
-    # An ANSI coil is a ring 3 modules across, and an IEC coil a box as tall as that ring.
+    # An ANSI coil is a ring 3 modules across, and an IEC coil a box as long across the line.
     assert [r.r * 2 for r in rings] == pytest.approx([3 * m]) or [
-        b.h for b in boxes
+        style.direction.across(b.w, b.h) for b in boxes
     ] == pytest.approx([3 * m])
 
 
@@ -419,12 +420,16 @@ def _forms(style: Style) -> Iterator[tuple[str, bool]]:
             yield name, nc
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(name: str) -> None:
-    """A motor is the one exception: it reaches across the three lines of its phases."""
-    style = PRESETS[name]
+    """A motor is the one exception: it reaches across the three lines of its phases.
+
+    A symbol is as tall as it is long across its line, which is its width on an upright page.
+    """
+    style = STYLES[name]
     for symbol, nc in _forms(style):
-        high = symbols.symbol(symbol, 1, nc, style).box.h
+        box = symbols.symbol(symbol, 1, nc, style).box
+        high = style.direction.across(box.w, box.h)
         if symbol == "motor":
             assert style.look is not None
             assert math.isclose(high, 6 * module(style.look) * style.pitch.unit)
@@ -475,7 +480,7 @@ def test_principle_4_every_wire_and_symbol_line_takes_one_pen_and_only_a_device_
     # On the pages of Tumbler, every line but those of the border draws in one pen or less.
     found = built("tumbler")
     for page in pages("tumbler", name, LEVEL).pages:
-        for kind, shape in leaves(draw(found, page, style).items):
+        for kind, shape in leaves(draw(found, page).items):
             if kind != "border" and not isinstance(shape, Text):
                 assert pens[shape.role].width <= pens.line.width, (kind, shape)
 
@@ -576,9 +581,14 @@ def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
 # ── Principle 5: a filled mark is four pens across, an open mark five ──
 
 
-def slashes(sym: symbols.Symbol) -> list[Line]:
-    """Return each line of *sym* that is not level: the slash of a terminal."""
-    return [s for s in sym.shapes if isinstance(s, Line) and s.y1 != s.y2]
+def along(line: Line, style: Style) -> bool:
+    """Return whether *line* runs the way of the lines of the pages of *style*."""
+    return style.direction.across(line.x2 - line.x1, line.y2 - line.y1) == 0
+
+
+def slashes(sym: symbols.Symbol, style: Style) -> list[Line]:
+    """Return each line of *sym* that does not run along the page's lines: the slash of a terminal."""
+    return [s for s in sym.shapes if isinstance(s, Line) and not along(s, style)]
 
 
 @pytest.mark.parametrize("name", PRESET_NAMES)
@@ -594,12 +604,14 @@ def test_principle_5_a_filled_mark_is_four_pens_across_and_an_open_mark_five(
         assert size / p == pytest.approx(5), size / p
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_5_a_terminal_with_the_look_is_an_open_circle_with_no_slash(name: str) -> None:
     """A style with no look keeps the slash of an ANSI terminal."""
-    terminal = symbols.symbol("terminal", 1, False, PRESETS[name])
-    assert [type(s) for s in terminal.shapes if not isinstance(s, Line) or s.y1 != s.y2] == [Circle]
-    assert slashes(symbols.symbol("terminal", 1, False, Style()))
+    style = STYLES[name]
+    terminal = symbols.symbol("terminal", 1, False, style)
+    assert slashes(terminal, style) == []
+    assert [type(s) for s in terminal.shapes if not isinstance(s, Line)] == [Circle]
+    assert slashes(symbols.symbol("terminal", 1, False, Style()), Style())
 
 
 # ── Principle 6: at most three text sizes, close together ────────────
@@ -625,11 +637,11 @@ def gap(a: Box, b: Box) -> float:
     return math.hypot(dx, dy)
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_their_size_off_its_ink(
     name: str,
 ) -> None:
-    style = PRESETS[name]
+    style = STYLES[name]
     for symbol, nc in _forms(style):
         sym = symbols.symbol(symbol, 1, nc, style)
         # A terminal prints its marking in the slot "strip", and has no slot for a tag.
@@ -766,7 +778,7 @@ def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_o
             sheet_pages = [p.placed.grid for p in drawn.pages if p.number == sheet.number]
             assert check_pages(sheet_pages, found, sheet) == []
         for page in drawn.pages:
-            shapes = list(leaves(draw(found, page, style).items))
+            shapes = list(leaves(draw(found, page).items))
             wires = [
                 (s.x1, s.y1, s.x2, s.y2)
                 for kind, s in shapes
@@ -786,8 +798,8 @@ def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_o
 
 SVG = "{http://www.w3.org/2000/svg}"
 
-GRID_STYLES = {**PRESETS, "us without the look": Style()}
-"""Each preset, and the style with no look."""
+GRID_STYLES = {**STYLES, "us without the look": Style()}
+"""Each style of `STYLES`, and the style with no look."""
 
 
 @pytest.mark.parametrize("length", [0.5, 2, 3.2, 7.2, 21.6, 30, 43.2, 100])
@@ -808,7 +820,7 @@ def test_every_dashed_line_that_the_grid_draws_starts_and_ends_on_a_dash(name: s
     for example in ("tumbler", "pump"):
         found = built(example)
         for page in package(found, style).pages:
-            root = ET.fromstring(svg(draw(found, page, style), style))
+            root = ET.fromstring(svg(draw(found, page), style))
             for element in root.iter():
                 if element.get("class", "").split(" ")[0] not in dashed:
                     continue
@@ -843,9 +855,9 @@ def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
 # ── The warnings ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("name", PRESET_NAMES)
+@pytest.mark.parametrize("name", STYLES)
 def test_a_grid_preset_breaks_no_principle_and_the_pages_warn_of_none(name: str) -> None:
-    assert principles.broken(PRESETS[name]) == []
+    assert principles.broken(STYLES[name]) == []
     codes = {f.code for f in pages("pump", name, LEVEL).findings}
     assert "look-principle" not in codes
 

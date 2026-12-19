@@ -27,7 +27,7 @@ def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE, extra: 
     *built* has no such page.
     """
     label = f"{number}.{extra}" if extra else str(number)
-    return page.draw(built, _package(built, style).page(label), style)
+    return page.draw(built, _package(built, style).page(label))
 
 
 _last: list[tuple[weakref.ref[BuiltProject], Style, page.Package]] = []

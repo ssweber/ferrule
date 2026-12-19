@@ -5,7 +5,7 @@ What is decided now, by topic. Each entry cites the numbered entries of [decisio
 A tag ends the first line of each entry in T1 to T16:
 - [dsl]: the language.
 - [engine]: holds for every style.
-- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183).
+- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `direction`, `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183, #243).
 - [process]: how we work.
 
 ## T1 Principles and scope
@@ -455,7 +455,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - One module, `ferrule.flow`, knows which way the lines of a page run: to the right, or down. The layout counts places along the lines and across them, and a `Flow` turns them into x and y. No other code of the layout asks which page it draws (#240). [engine]
   - One table, `ferrule.labels.LABELS`, says where each text stands by its line or its symbol on each page. A rule that is the same on both pages, counted along the lines and across them, is written once (#241).
   - The function of a symbol draws it once, with its lines running to the right, and states no place for a text. It returns the ink, the pins and which texts the symbol prints (#241).
-  - A reference by line has no upright form. An upright style that cites lines is to be reported once the way of the page is a setting of the style.
+  - `Style.direction` says which way the pages of a project run, and no function takes the direction beside the style (#243).
+  - An upright page has no line numbers. A style with upright pages and a border that prints or cites lines raises `ValueError` where it is built (#243).
 - Every row of a sheet shares its columns. An upright line runs only in a lane, and a symbol stands only in a symbol column (#187). [engine]
 - A row that a block outside it starts from ends at arrows. A row of one line keeps its arrow on its line when nothing else ends there. A row of several lines, or a row with a body, gets a track of its own under it for each arrow (#188). [engine]
 - `ferrule check` and `ferrule build` draw every page, and print its findings after the build's (#154, #180, #189, #195). The rest of the page still draws. [engine]
@@ -515,7 +516,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - Each dashed line starts and ends on a full dash (#184). [style: look]
 - A solid wire ends square. A free end, one that touches no other line, symbol or mark, stops half a pen short. The symbol or the stub at the end decides whether the end is free (#184, #189, #191). [style: look]
 - Coil cross-references go under the coil (#60, #155). [style: cross_reference]
-- Rungs are horizontal, with L1 L2 L3 from the left (#159). [style: orientation]
+- `us` draws level pages: the rungs are horizontal, with L1 L2 L3 from the left (#159). `iec` draws upright pages: the power runs across the top and the circuits run down the page (#236, #243). The direction and the symbol set are two settings. A ladder with IEC symbols is a style that no preset has. [style: direction]
 - A sheet is labelled "Sheet n" with no "of N", and an extra page is "Sheet 4.1" (#132, #156, #172). [style: sheet_label]
 - Sheets are ANSI B, landscape (#128). [style: sheet]
 - A block's figures go at the right edge (#158). [style: figures]
@@ -537,7 +538,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - The 11-position ZIPLink cable ZL-C0-CBL11, for the CLICK cards with 11 terminals such as the C0-04AD-1. It takes each of positions 1 to 9 to two module terminals, and that needs a ruling (#29, #227, #233).
 - The page draws a pigtail, with a capsule on its leads (#229, #235).
 - The word on a module terminal that no field wire uses (#235).
-- Upright paths in the `iec` preset: power across the top, circuits down the page. A ladder with IEC symbols is a separate look (#236). [style: orientation]
+- A preset for a ladder with IEC symbols (#243). [style: direction]
+- References as `/6.3`, the sheet and the column, on the upright pages of `iec` (#180, #243). [style: border]
 - Contact images, which list every contact that a coil moves. Until then, a spare contact has no line under its coil (#236).
 - NFPA 79 conductor colours (#48). [style: colours]
 - Grid units and densities other than the ANSI unit and the normal density (#171, #176).

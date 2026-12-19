@@ -16,11 +16,11 @@ pages = package(built, PRESETS["iec"])
 for finding in pages.findings:
     print(finding.code, finding.problem)
 page = pages.page("8")
-Path("sheet-8.svg").write_text(svg(draw(built, page, PRESETS["iec"])), encoding="utf-8")
+Path("sheet-8.svg").write_text(svg(draw(built, page)), encoding="utf-8")
 print(dump(page.placed.grid))
 ```
 
-`package()` draws every sheet of the project as pages and returns them with the findings of the pages. `draw()` returns the scene of one page, and `svg()` writes it. `dump()` writes the cells of a grid as text with box-drawing characters, for a person to read. `ladder_sheet(built, number)` in `ferrule.ladder` returns the same page as `draw()` for the page whose label is the sheet's number.
+`package()` draws every sheet of the project as pages and returns them with the findings of the pages. `draw()` returns the scene of one page, in the style that `package()` placed it with, and `svg()` writes it. `dump()` writes the cells of a grid as text with box-drawing characters, for a person to read. `ladder_sheet(built, number)` in `ferrule.ladder` returns the same page as `draw()` for the page whose label is the sheet's number.
 
 `ferrule check` and `ferrule build` call `package()` too. They print the findings of the pages after the findings of the build. The findings of the pages are listed under [Findings](#findings).
 
@@ -30,12 +30,12 @@ print(dump(page.placed.grid))
 | --- | --- | --- |
 | compose | `grid.compose.grid(built, sheet)` | a `Grid` of the whole sheet: cells on tracks and columns |
 | check | `grid.nets.check(grid, built, sheet)`, `check_pages(pages, built, sheet)` | faults, such as a short, a wire not drawn, a loose side or a false line |
-| pitch | `grid.place.pitched(grid, entries, flow, style)` | the same `Grid`, with the pitch of the free pins of each ZIPLink cable (`Track.pitch`). `package()` runs the layers and the placer on the whole sheet for it, once, before the cut |
+| pitch | `grid.place.pitched(grid, entries, style)` | the same `Grid`, with the pitch of the free pins of each ZIPLink cable (`Track.pitch`). `package()` runs the layers and the placer on the whole sheet for it, once, before the cut |
 | cut | `grid.cut.cut(grid, built, over)` | the pages that fit, each a `Grid` |
 | layers | `grid.layers.layers(grid, built, style)` | the texts and the stubs of a page, each on an anchor |
-| place | `grid.place.place(grid, entries, flow)` | a `Placed`: a place for each column, track and layer entry |
+| place | `grid.place.place(grid, entries, style)` | a `Placed`: a place for each column, track and layer entry |
 | draw | `grid.draw.draw(placed, built)` | a `Scene` of the rows of a page |
-| page | `grid.page.package(built, style)`, `grid.page.draw(built, page, style)` | the pages, with the border, the figures and the references |
+| page | `grid.page.package(built, style)`, `grid.page.draw(built, page)` | the pages, with the border, the figures and the references |
 
 What a page joins comes from its cells alone. [Order](#order) says what depends on the order of the rows.
 
@@ -171,11 +171,13 @@ A page is the grid plus layers. A layer item is some content and an anchor that 
 | references | the reference of a contact, the list under a coil | the `refs` slot of the symbol |
 | stubs | an earth mark, a return stub | the stub of the glyph |
 
-Every symbol comes through `grid.symbol.symbol(glyph, style, flow)`. No other module of the grid calls `ferrule.symbols` for a symbol, and a test checks that.
+Every symbol comes through `grid.symbol.symbol(glyph, style)`. No other module of the grid calls `ferrule.symbols` for a symbol, and a test checks that.
 
 ## Which way the page runs
 
-On a level page the lines run to the right and the tracks stand one under the other. On an upright page the lines run down and the tracks stand side by side, from left to right. `package(built, style, flow)` takes `LEVEL`, the default, or `UPRIGHT`, both from `ferrule.flow`. `ferrule build` draws level pages only.
+On a level page the lines run to the right and the tracks stand one under the other. On an upright page the lines run down and the tracks stand side by side, from left to right.
+
+`Style.direction` says which of the two a project draws (decisions #243). It is `LEVEL` or `UPRIGHT`, both from `ferrule.flow`. The `us` preset draws level pages and the `iec` preset upright ones. The direction and the symbol set are two settings, so a ladder with IEC symbols is `replace(PRESETS["iec"], direction=LEVEL)`. No function takes the direction beside the style, so the two can't disagree. `Placed.flow` returns the direction of the style that placed the page.
 
 Compose, cut and layers know tracks and columns, and the way of the page changes nothing in them. Place and draw count each place along the lines and across them. The `Flow` is the one thing that turns those counts into x and y:
 
@@ -215,19 +217,19 @@ The function that draws a symbol knows nothing of this. It draws the symbol once
 
 A test in `tests/test_layers.py` reads the source of each module outside `ferrule.flow` and `ferrule.labels`. It fails on each of these:
 
-- The name `LEVEL` or `UPRIGHT`. You can still use one as the value of a parameter named `flow`, and you can loop over `(LEVEL, UPRIGHT)`.
+- The name `LEVEL` or `UPRIGHT`. You can still give one to the field `direction` of a style, and you can loop over `(LEVEL, UPRIGHT)`. A default of a parameter fails, because a caller that forgot the argument would draw its page one way in every style.
 - The private field `Flow._angle`.
-- A comparison or a `match` of a flow with anything but another flow, or of the side that `flow.face()` returns with anything but another such side. The test knows a flow by the name `flow` of a variable or a field, or by a local name that an assignment to that one name gives it, such as `f = self.flow`.
+- A comparison or a `match` of a flow with anything but another flow, or of the side that `flow.face()` returns with anything but another such side. The test knows a flow by the name `flow` or `direction` of a variable or a field, or by a local name that an assignment to that one name gives it, such as `f = self.flow`.
 
 The test can't find every question. Code can still read `LABELS[flow].stack_before`, which is True only on an upright page. It can give a flow a local name with `f, g = self.flow, 1`. It can compare `flow.xy(1, 0)` with `(1, 0)`, or `Pin.step` with `(0, 1)`, or a width with a height. A reviewer looks for those.
 
-A reference by line (`Border.cites` is `"line"`) counts grid lines down the page. On a level page it names the line that a part stands on. An upright page has no such line, so the reference names the grid line nearest to the middle of the part. An upright page should cite zones. When the way of the page becomes a setting of the style, the check of the border's settings (`_borders` in `grid.page`) will report an upright style that cites lines.
+An upright page has no line numbers. A line number counts down the page, and on a level page it names one track. The tracks of an upright page stand side by side, so each of them runs through every line. A `Style` with upright pages therefore raises `ValueError` when its border cites lines, numbers its rows by line or numbers the lines at the rail (`Border.numbered`). The message says which settings to change. An upright page cites zones, such as `(6-B-3)`.
 
 The figures of block devices, the border and the title band stand in x and y on both pages.
 
 ## Place
 
-`place.place(grid, entries, flow)` gives each column, track and layer entry a place. It sizes the bands that stand side by side first, because a line of text gets its width from them. Each text then wraps to the room of its glyph, and the stacked bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text or a line with no room to move is a `page-crowded` finding, and the page still draws.
+`place.place(grid, entries, style)` gives each column, track and layer entry a place. It sizes the bands that stand side by side first, because a line of text gets its width from them. Each text then wraps to the room of its glyph, and the stacked bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text or a line with no room to move is a `page-crowded` finding, and the page still draws.
 
 ## Draw
 
