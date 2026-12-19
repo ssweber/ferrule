@@ -44,6 +44,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from heapq import heappop, heappush
+from itertools import count
 
 from ferrule.built import BuiltProject, BuiltWire, drawing_sheets
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
@@ -469,7 +470,9 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
     links in one step, and keeps every way apart by the place that it
     reached, how it came there and every link that it took. It returns
     the first way to reach the far end, which is the shortest with the
-    links that come first, since no step makes a way shorter.
+    links that come first, since no step makes a way shorter. The number
+    of ways can double with each line of the sheet, so call it on a small
+    sheet only.
     """
     start, end = ways.ends[0], ways.ends[-1]
     if start == end:
@@ -503,6 +506,55 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
             if other[0] == "end" and other != goal:
                 continue
             heappush(todo, (max(named, through), cost + more, way, other, came))
+    return None
+
+
+def every_way(
+    ways: _Ways,
+) -> tuple[frozenset[tuple[int, int, Side]], tuple[Node, ...]] | None:
+    """Return what `_Ways.shortest()` must return, by a search that goes on from every way.
+
+    Two ways can have the same links and start or end at different
+    glyphs. `shortest()` returns the one that this search finds first.
+    `exact_way()` takes one link at a time, so it can find the other one
+    first. That is why it returns the links only. The number of ways can
+    double with each line of the sheet, so call it on a small sheet only.
+    """
+    start, end = ways.ends[0], ways.ends[-1]
+    if start == end:
+        return None
+    first = ("end", start)
+    tie = count()
+    todo: list = [(0, 0, (), next(tie), first, "jump", frozenset(), None, None)]
+    seen: set = set()
+    while todo:
+        named, cost, way, _, place, by, taken, began, last = heappop(todo)
+        if place == ("end", end):
+            return taken, tuple(node for node in (began, last) if node is not None)
+        if (place, by, taken) in seen:
+            continue
+        seen.add((place, by, taken))
+        last = place[1] if place[0] == "net" else None
+        for (through, more), run, other, came in ways._steps(place, by):
+            if other[0] == "end" and other[1] != end:
+                continue
+            keys = () if run is None else run.keys
+            if run is not None and keys[0] in taken:
+                continue
+            heappush(
+                todo,
+                (
+                    max(named, through),
+                    cost + more,
+                    tuple(sorted((*way, *keys))),
+                    next(tie),
+                    other,
+                    "start" if place == first else came,
+                    taken.union(keys[:1]),
+                    other[1] if place == first and other[0] == "net" else began,
+                    last,
+                ),
+            )
     return None
 
 
