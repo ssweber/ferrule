@@ -168,7 +168,7 @@ def checked(built: BuiltProject, preset: str, draw_spares: bool) -> Package:
     style = replace(STYLES[preset], draw_spares=draw_spares)
     found = package(built, style)
     grids = [page.placed.grid for page in found.pages]
-    assert page_checks.faults_but_chevrons(built, found, style) == []
+    assert page_checks.package_faults(built, found, style) == []
     assert spares_once(grids, built, draw_spares) == []
     assert premade_rules(grids, built, draw_spares) == []
     for sheet in built.sheets:

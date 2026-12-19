@@ -44,7 +44,7 @@ HEATER = Entry(heater, per_line=False)
 
 `test_the_symbol_that_the_docs_write_follows_the_rules` runs this code on one to four lines. It checks the rules of this page that `RULES` lists in `tests/test_symbols.py`: the pins, the ink, the stub and the places of the texts. Two more tests check that no two texts of the heater overlap, alone and on a page that uses its earth pin.
 
-1. **Draw the lines to the right.** Pin "in" of line 0 is at (0, 0), and y grows down. `line_ys()` returns the y of each line, one `Style.line_gap` apart. The function never asks which way the page runs, because `symbol()` turns the drawing.
+1. **Draw the lines to the right.** Pin "in" of line 0 is at (0, 0), and y grows down. `line_ys()` returns the y of each line, one `Style.line_gap` apart. The grid draws a symbol in a style with a wider gap, a larger box or a longer stub when its texts need it (decisions #245), so read every size from the style. The function never asks which way the page runs, because `symbol()` turns the drawing.
 2. **Put every pin on the grid.** `snap()` rounds a length up to the grid. `line_pins()` returns pin "in" at x = 0 and pin "out" at the width, on each line. Pass `out=False` for a symbol with no pin on its right. Draw ink to every pin.
 3. **Finish the drawing.** `finish()` works out the box of the ink and returns a `Drawing`. Its argument `names` says which texts the symbol prints. You state no place for a text, because `ferrule.labels` places them all (decisions #241). A text that you draw as part of the symbol, such as the "M" of a motor, needs the anchor "middle".
 4. **Add a stub when the symbol needs one.** A stub is the short line that a sheet draws from a symbol to an earth mark, or to the name of the device's return. `stubbed()` adds stub "earth" or "return" under the middle of the body. The pin of the stub stands on the grid, at the end of the lead. So the width must be an even number of grid units.
@@ -129,7 +129,7 @@ assert LEVELS.texts["tag"] == TextLevel("large", bold=True)
 assert LEVELS.texts["cable"] == TextLevel("middle")
 ```
 
-To change one kind, change its row. To change every fine line, change `Look.fine`. To change a text size, change `Look.texts`. The placement measures each text in the size and the weight of its row, so a page makes room for a wider text. A larger name of a pin can still lack room on an upright page. At 7 pt or 8 pt the name can touch a line beside it, and the build warns `page-crowded`. At 8 pt the name can also touch the name at the end of a return stub, and the build gives no warning. (`test_one_row_of_the_table_changes_the_look_of_one_kind_of_text`) Principle 4 lets a text be bold when its row says so, so a row made bold gives no `look-principle` warning. `ferrule.scene` says what each kind is. After a change, write the hashes of the pinned pages again with `uv run python tests/test_unbroken.py`.
+To change one kind, change its row. To change every fine line, change `Look.fine`. To change a text size, change `Look.texts`. The placement measures each text in the size and the weight of its row, so a page makes room for a wider text. A larger name of a pin spreads the lines, the box and the stub that it stands by (decisions #245). (`test_one_row_of_the_table_changes_the_look_of_one_kind_of_text`) Principle 4 lets a text be bold when its row says so, so a row made bold gives no `look-principle` warning. `ferrule.scene` says what each kind is. After a change, write the hashes of the pinned pages again with `uv run python tests/test_unbroken.py`.
 
 Each dashed line of the grid starts and ends on a full dash. The SVG writer counts the dashes of a line as `round((length + gap) / (dash + gap))`, at least 1. Then it stretches or shrinks the dash so that the dashes and the gaps fill the line. `ferrule.svg.fitted()` returns the dash and the gap. The writer prints the gap rounded to two decimals, then the dash rounded up from the printed gap, so the last dash reaches the end of the line. This holds with the look and without it, because each scene of the grid asks for it with `Scene.fit_dashes`. (`test_every_dashed_line_that_the_grid_draws_starts_and_ends_on_a_dash`)
 
@@ -143,7 +143,7 @@ The pole pitch stays 2 units (Sam, 2026-12-11). So two lines of one part stand 1
 
 ## The rules
 
-The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`. `SymbolSizes` gives the size of each body in grid units too. `Style.sizes` returns them in points, for the unit of the style. The ink of a symbol includes each text that it draws, such as the "M" of a motor, measured as its box in the drawing's font.
+The rules give lengths in grid units. One unit is 0.1 inch, `Style.grid` (decisions #176). Two lines of one part are 2 units apart, `Style.line_gap`, or further when the names of its pins need it. `SymbolSizes` gives the size of each body in grid units too. `Style.sizes` returns them in points, for the unit of the style. The ink of a symbol includes each text that it draws, such as the "M" of a motor, measured as its box in the drawing's font.
 
 **Pins**
 

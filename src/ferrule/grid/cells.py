@@ -345,10 +345,11 @@ class Track:
       same cable. The two stand as close together as their texts allow
       (`close_tracks`, decisions #237).
 
-    `pitch` is the least distance in points from a "close" track to the
-    track before it. `ferrule.grid.place.pitched` sets it from the texts
-    of the whole sheet, and each page that a cut makes of the track keeps
-    it. It is 0 before that, and for a track of any other kind.
+    `pitch` is the least distance in points from the track to the track
+    before it. `ferrule.grid.place.pitched` sets it from the texts of the
+    whole sheet, for a "close" track and for one at a fixed space under
+    another (`fixed_tracks`). Each page that a cut makes of the track
+    keeps it. It is 0 before that, and for every other track.
     """
 
     kind: TrackKind
@@ -509,7 +510,10 @@ def close_tracks(grid: Grid) -> list[bool]:
 
 
 def fixed_tracks(grid: Grid) -> list[bool]:
-    """Say of each track whether its line stands `Style.line_gap` under the line of the track before.
+    """Say of each track whether its line stands at a fixed space under the line of the track before.
+
+    The space is `Style.line_gap`, or more when the texts of the two lines
+    need it. No text of a whole symbol, such as a tag, makes it wider.
 
     That holds for a track of kind "line", and for each line of a glyph
     after its first. The lines of a span are rows, each as tall as its row

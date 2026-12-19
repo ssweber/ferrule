@@ -362,11 +362,17 @@ def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> Non
     drawing = turned(DRAWN, directed(STYLE, flow))
     stubs = [stub_pin(name, lead, directed(STYLE, flow)) for name, lead in drawing.leads.items()]
     moved = {p.name: LABELS[flow].plugged(p, 2, 7, STYLE) for p in (*drawing.pins, *stubs)}
-    assert (moved["in"], moved["out"]) == (flow.xy(-7, 0), flow.xy(7, 0))
+    # A name that moves up the page rises by the depth of a descender too, so its whole text
+    # stands over the chevrons.
+    low = fonts.text_box(0, 0, "", "pin", style=STYLE)
+    rise = low.y + low.h
+    assert rise > 0
+    assert moved["in"] == pytest.approx({LEVEL: (-7, 0), UPRIGHT: (0, -7 - rise)}[flow])
+    assert moved["out"] == flow.xy(7, 0)
     # Beside a stub that runs down, the names move down with the plugs. Over a stub that runs
     # to the right, they rise clear of the chevrons.
     assert moved["return"] == moved["earth"]
-    assert moved["return"] == pytest.approx({LEVEL: (0, 7), UPRIGHT: (0, -2)}[flow])
+    assert moved["return"] == pytest.approx({LEVEL: (0, 7), UPRIGHT: (0, -2 - rise)}[flow])
 
 
 @FLOWS

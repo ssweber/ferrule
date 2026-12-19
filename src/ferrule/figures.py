@@ -34,8 +34,9 @@ zone afterwards.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import combinations
 from typing import TYPE_CHECKING
 
 from ferrule import fonts, symbols, xref
@@ -722,6 +723,54 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
         (("figure", figure.device),),
         box=Box(ink.x, ink.y, ink.w, ink.h),
     )
+
+
+def crowded(
+    figure: FigurePlace,
+    style: Style = STYLE,
+    rows: Sequence[Text] = (),
+    lines: Sequence[Box] = (),
+) -> list[str]:
+    """Return a sentence for each text that stands on another text or on a stroke in *figure*.
+
+    *rows* holds the texts of the rows beside the figure, and *lines* the
+    boxes of their wires and symbols. A row that is too wide for its page
+    can run into the figure.
+    """
+    shapes = list(_shapes(draw(figure, style)))
+    strokes = [(s, symbols.ink([s], style)) for s in shapes if not isinstance(s, Text)]
+    texts = [(shape, fonts.box(shape, style)) for shape in shapes if isinstance(shape, Text)]
+    found = [
+        f'"{a.text}" stands on "{b.text}"'
+        for (a, one), (b, two) in combinations(texts, 2)
+        if one.meets(two)
+    ]
+    beside = [(text, fonts.box(text, style)) for text in rows]
+    found += [
+        f'"{a.text}" stands on "{b.text}"'
+        for a, one in beside
+        for b, two in texts
+        if one.meets(two)
+    ]
+    found += [
+        f'"{text.text}" stands on a line of the figure'
+        for text, box in (*texts, *beside)
+        if fonts.struck(text, [s for s, ink in strokes if box.meets(ink)], style)
+    ]
+    return found + [
+        f'"{text.text}" stands on a line or a symbol of a row'
+        for text, box in texts
+        if any(box.meets(line) for line in lines)
+    ]
+
+
+def _shapes(item: Item) -> Iterator[Shape]:
+    """Yield each shape of *item*, in the order that it draws."""
+    if isinstance(item, Group):
+        for each in item.items:
+            yield from _shapes(each)
+    else:
+        yield item
 
 
 def _jumper_shapes(jumper: JumperPlace, style: Style) -> list[Shape]:

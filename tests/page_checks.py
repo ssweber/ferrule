@@ -32,6 +32,9 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `pitch_faults()` reports free pins that stand closer together than their
   texts allow or further apart than they need, and a cable with more than
   one pitch on its pages (decisions #237).
+- `room_faults()` reports an overlap that the page does not report, and the
+  name of a pin that leaves its box (decisions #245). `unsaid()` compares
+  the drawn texts itself.
 - `weight_faults()` reports a connected line that changes its pen along the
   way (decisions #242).
 """
@@ -41,23 +44,33 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
-from itertools import pairwise
+from dataclasses import dataclass, replace
+from itertools import combinations, pairwise
 
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
 from ferrule import figures, fonts, symbols, xref
 from ferrule.built import BuiltCords, BuiltProject, row_pins
-from ferrule.flow import LEVEL
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtLead, AtPort, AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
-from ferrule.grid.place import wires
+from ferrule.grid.place import overlaps, wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId, TerminalId
-from ferrule.scene import Arc, Box, Group, Item, Line, Polyline, Shape, Text, inked
+from ferrule.scene import (
+    Arc,
+    Box,
+    Group,
+    Item,
+    Line,
+    Polyline,
+    Rect,
+    Shape,
+    Text,
+    inked,
+)
 from ferrule.style import STYLE, Style
 
 # What a reference names: the name of each thing that stands at the place of its text.
@@ -702,13 +715,8 @@ def silent_faults(pages: Package) -> list[str]:
     return found
 
 
-def package_faults(
-    built: BuiltProject, pages: Package, style: Style = STYLE, own_pins: bool = True
-) -> list[str]:
-    """Return what every check of this module finds wrong with *pages*.
-
-    `chevron_faults()` takes *own_pins*.
-    """
+def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return what every check of this module finds wrong with *pages*."""
     return [
         *unnamed_references(built, pages, style),
         *figure_faults(built, pages, style),
@@ -716,13 +724,92 @@ def package_faults(
         *earth_faults(built, pages),
         *silent_faults(pages),
         *spare_faults(pages),
-        *chevron_faults(pages, own_pins),
+        *chevron_faults(pages),
         *lead_faults(built, pages, style),
         *core_faults(built, pages),
         *tag_faults(built, pages),
         *pitch_faults(built, pages),
+        *room_faults(built, pages),
         *weight_faults(built, pages, style),
     ]
+
+
+def room_faults(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each text with no room that the page does not report, as a sentence (decisions #245).
+
+    `ferrule.grid.place.overlaps()` finds a text on another text, on a
+    symbol or on a line, and `ferrule.figures.crowded()` does so in a
+    figure. The page reports each one. The name of a pin inside a box
+    stands inside the box, which neither of the two looks at.
+
+    The build finds its overlaps with those functions too, so the count
+    can't show what both miss. `unsaid()` compares the texts of the drawn
+    page with no help from them.
+    """
+    out: list[str] = []
+    for page in pages.pages:
+        put = page.placed
+        count = len(overlaps(put)) + sum(len(figures.crowded(f, put.style)) for f in page.figures)
+        out += unsaid(built, page, pages)
+        start = f"on page {page.label}, "
+        said = [f.problem for f in pages.findings if f.code == "page-crowded"]
+        if (told := sum(" stands on " in s and s.startswith(start) for s in said)) < count:
+            out.append(f"page {page.label} has {count} overlaps and reports {told}")
+        for each in put.puts:
+            at = put.entries[each.entry].at
+            if not isinstance(at, AtSlot) or at.name != "pin" or at.pin in ("earth", "return"):
+                continue
+            sym = put.glyphs[at.glyph]
+            if sym.names != "inside":
+                continue
+            for text in each.texts:
+                box = fonts.box(text, put.style)
+                box = replace(box, h=text.y - box.y)
+                if not any(_holds(s, box) for s in sym.shapes if isinstance(s, Rect)):
+                    out.append(
+                        f"{text.text!r} of {put.grid.glyphs[at.glyph].text} on page {page.label}"
+                        " stands outside its box"
+                    )
+    return out
+
+
+def unsaid(built: BuiltProject, page: Page, pages: Package) -> list[str]:
+    """Return each two texts of *page* that stand on each other when no finding of the page names both.
+
+    It reads each text that the page draws, in the rows and in the
+    figures. It leaves out the border and the title block, which have
+    checks of their own.
+    """
+
+    def texts(item: Item) -> Iterator[Text]:
+        if isinstance(item, Text):
+            yield item
+        elif isinstance(item, Group) and item.classes != ("border",):
+            for each in item.items:
+                yield from texts(each)
+
+    style = page.placed.style
+    drawn = [(t.text, fonts.box(t, style)) for item in draw(built, page).items for t in texts(item)]
+    said = [
+        f.problem
+        for f in pages.findings
+        if f.code == "page-crowded" and f.problem.startswith(f"on page {page.label}, ")
+    ]
+    return [
+        f"{a!r} stands on {b!r} on page {page.label}, and no finding names them"
+        for (a, one), (b, two) in combinations(drawn, 2)
+        if not _apart(one, two) and not any(f'"{a}"' in s and f'"{b}"' in s for s in said)
+    ]
+
+
+def _holds(outer: Rect, box: Box) -> bool:
+    """Say whether *box* stands inside the rectangle *outer*."""
+    return (
+        outer.x <= box.x
+        and outer.y <= box.y
+        and box.x + box.w <= outer.x + outer.w
+        and box.y + box.h <= outer.y + outer.h
+    )
 
 
 def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
@@ -821,23 +908,6 @@ def _tips(shape: Shape) -> tuple[tuple[float, float], ...]:
             )
         case _:
             return ()
-
-
-def faults_but_chevrons(built: BuiltProject, pages: Package, style: Style) -> list[str]:
-    """Return what `package_faults()` finds, less one fault that upright pages have today.
-
-    On an upright page, the name of a lead stands on the chevrons of its
-    own plug. The fault is in the rules of the labels, and each upright
-    page with a plug has it. When it is fixed, the assert here fails. Then
-    delete this function and call `package_faults()` in its place. A
-    chevron on any other text is still a fault.
-    """
-    if style.direction == LEVEL:
-        return package_faults(built, pages, style)
-    known = len(chevron_faults(pages)) - len(chevron_faults(pages, own_pins=False))
-    plugs = any(glyph.plugs for page in pages.pages for glyph in page.placed.grid.glyphs)
-    assert (known > 0) == plugs, known
-    return package_faults(built, pages, style, own_pins=False)
 
 
 @dataclass(frozen=True)
@@ -1020,7 +1090,7 @@ def _apart(a: Box, b: Box) -> bool:
     )
 
 
-def chevron_faults(pages: Package, own_pins: bool = True) -> list[str]:
+def chevron_faults(pages: Package) -> list[str]:
     """Return each chevron of a molded plug that stands on other ink or on a text, as a sentence.
 
     A chevron stands at a pin of a glyph's symbol, for each plug of the
@@ -1028,20 +1098,14 @@ def chevron_faults(pages: Package, own_pins: bool = True) -> list[str]:
     every text of the page and of the other ink of its symbol: a slash,
     a capsule or a body. The line that it stands on runs through it, so
     a level or upright line does not count. `ferrule.grid.place.overlaps()`
-    compares texts with ink, and does not see ink on ink, nor a text on
-    the ink of its own glyph. The check finds one chevron for each plug,
-    or it reports the glyph. With *own_pins* False, it leaves out the pin
-    names of the glyph that the chevron belongs to.
+    compares texts with ink, and does not see ink on ink. The check finds
+    one chevron for each plug, or it reports the glyph.
     """
     out: list[str] = []
     for page in pages.pages:
         put = page.placed
         st = put.style
-        texts = [
-            (text.text, fonts.box(text, st), put.entries[each.entry].at)
-            for each in put.puts
-            for text in each.texts
-        ]
+        texts = [(text.text, fonts.box(text, st)) for each in put.puts for text in each.texts]
         for index, glyph in enumerate(put.grid.glyphs):
             sym = put.glyphs[index]
             # The point of each chevron is on the line of its pin, within its plugs' reach.
@@ -1088,10 +1152,7 @@ def chevron_faults(pages: Package, own_pins: bool = True) -> list[str]:
                             f"a chevron of {glyph.text} on page {page.label} stands on the ink"
                             f" of its symbol: {other}"
                         )
-                for text, stands, at in texts:
-                    own = isinstance(at, AtSlot) and (at.glyph, at.name) == (index, "pin")
-                    if own and not own_pins:
-                        continue
+                for text, stands in texts:
                     if not _apart(box, stands):
                         out.append(
                             f"a chevron of {glyph.text} on page {page.label} stands on {text!r}"

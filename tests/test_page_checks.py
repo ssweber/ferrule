@@ -33,6 +33,7 @@ from ferrule.figures import FigurePlace, JumperPlace, TerminalPlace, TextPlace
 from ferrule.grid.cells import CUT_KINDS
 from ferrule.grid.layers import AtSlot, Entry
 from ferrule.grid.page import Package, Page, package
+from ferrule.grid.place import _Placer
 from ferrule.grid.refs import PART_KINDS, end
 
 # A row too long for the sheet, which the cut splits between two columns.
@@ -567,12 +568,14 @@ def test_an_earth_mark_with_a_name_in_a_project_of_one_earth_rail_is_reported(
     assert page_checks.earth_faults(built, patched)
 
 
-def test_a_chevron_on_a_text_is_reported() -> None:
+def test_a_chevron_on_a_text_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     # A pin of a sensor on an extension in a receptacle draws two chevrons (decisions #235).
-    # Six at each pin reach the name of the Return stub's rail under the sensor.
+    # Six at each pin reach the name of the Return stub's rail under the sensor, when the stub
+    # does not grow with them.
     text = drawing(COMPOSED["prox on an extension in a receptacle"])
     built = ferrule.build(_record(text))
     assert page_checks.chevron_faults(package(built)) == []
     devices = tuple(replace(d, plugs=dict.fromkeys(d.plugs, 6)) for d in built.devices)
+    monkeypatch.setattr(_Placer, "_look", lambda placer, index: placer.st)
     faults = page_checks.chevron_faults(package(replace(built, devices=devices)))
     assert any("stands on 'N1'" in fault for fault in faults), faults

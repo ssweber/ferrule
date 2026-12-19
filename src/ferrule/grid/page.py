@@ -77,8 +77,8 @@ from ferrule.frame import Frame, border, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
-from ferrule.grid.layers import AtSlot, Entry, layers
-from ferrule.grid.place import Placed, pitched, place, reworded
+from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.place import Placed, inks, pitched, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
@@ -145,22 +145,23 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     its references made room for (decisions #206). When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
-    grids: dict[int, Grid] = {}
-    for sheet in built.sheets:
-        whole = composed(built, sheet, style)
-        # The free pins of a cable keep the pitch of the whole sheet on each page (decisions #237).
-        grids[sheet.number] = pitched(whole, layers(whole, built, style), style)
+    grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
     figured: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style, figured)
+        # Each line keeps the pitch that it has on the whole sheet (decisions #237, #245).
+        spaced = {
+            number: pitched(grid, entries(grid, built, held, style)[0], style)
+            for number, grid in grids.items()
+        }
         over = measure(built, style, held, taken)
         cuts = {
-            sheet.number: cut(grids[sheet.number], built, over)
+            sheet.number: cut(spaced[sheet.number], built, over)
             if sheet.blocks
-            else Cut((grids[sheet.number],))
+            else Cut((spaced[sheet.number],))
             for sheet in built.sheets
         }
         drawn = _figures(built, cuts, held, style)
@@ -465,24 +466,35 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
 
     The warning points at the row, the block or the end whose tracks hold
     the place, when the page is its whole sheet. A page that a cut made
-    points at its sheet.
+    points at its sheet, and so does a place in the figure of a block
+    device.
     """
     sheets = {sheet.number: sheet for sheet in built.sheets}
     found: list[Finding] = []
     for page in pages:
         grid = page.placed.grid
         sheet = sheets[page.number]
+        places: list[tuple[Where, str]] = []
         for problem in page.placed.problems:
             if problem.kind != "crowded":
                 continue
             ranges = [s for s in grid.ranges if s.track <= problem.track < s.stop]
-            inner = max(ranges, key=lambda s: s.depth, default=None)
-            where = Where(inner.file, inner.line) if inner else Where(sheet.file, sheet.line)
+            inner = max(ranges, key=lambda s: s.depth, default=sheet)
+            places.append((Where(inner.file, inner.line), problem.text))
+        if page.figures:
+            rows = [text for put in page.placed.puts for text in put.texts]
+            lines = inks(page.placed)
+        for figure in page.figures:
+            places += [
+                (Where(sheet.file, sheet.line), f"in the figure of {figure.device}, {text}")
+                for text in figures.crowded(figure, page.placed.style, rows, lines)
+            ]
+        for where, text in places:
             found.append(
                 finding(
                     "page-crowded",
                     where,
-                    problem=f"on page {page.label}, {problem.text}",
+                    problem=f"on page {page.label}, {text}",
                     hint=(
                         "give the text room, such as with a shorter description or a row of"
                         " its own. The page draws either way"

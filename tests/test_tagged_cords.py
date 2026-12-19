@@ -187,7 +187,7 @@ def page_faults(built: BuiltProject) -> list[str]:
     return [
         fault
         for style in STYLES.values()
-        for fault in page_checks.faults_but_chevrons(built, package(built, style), style)
+        for fault in page_checks.package_faults(built, package(built, style), style)
     ]
 
 
@@ -375,7 +375,7 @@ def test_a_cable_that_plugs_into_a_device_has_only_the_known_faults(
     """A fault that is new on these pages fails here, and not under the xfail above."""
     built, style = build_any(tmp_path, IN_DEVICES[name])[1], STYLES[preset]
     pages = package(built, style)
-    found = page_checks.faults_but_chevrons(built, pages, style)
+    found = page_checks.package_faults(built, pages, style)
     for sheet in ladders(built):
         grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
         found += [f"{fault.kind}: {fault.text}" for fault in check_pages(grids, built, sheet)]

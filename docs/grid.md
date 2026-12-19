@@ -75,7 +75,7 @@ A track's kind says only which gap stands before it:
 - `close`: a free pin of a ZIPLink cable under another free pin of the same cable (decisions #237). The first free pin on a page stands as any row does, because only the names of a page cut can stand over it (`close_tracks`).
 - `arrows` and `names`: the arrows and the names that a page cut adds.
 
-A track that holds a further line of a glyph stands one line gap under the track before it, whatever its kind.
+A track that holds a further line of a glyph stands one line gap under the track before it, whatever its kind. The gap is wider when a text of the two lines needs it ([Place](#place)).
 
 Columns come in groups. A group is some lanes and then one column for symbols, and a sheet has as many lanes in a group as its widest row has lines. An upright line runs only in a lane, and a symbol stands only in a symbol column. So an upright line never runs through a symbol.
 
@@ -231,7 +231,23 @@ The figures of block devices, the border and the title band stand in x and y on 
 
 ## Place
 
-`place.place(grid, entries, style)` gives each column, track and layer entry a place. It sizes the bands that stand side by side first, because a line of text gets its width from them. Each text then wraps to the room of its glyph, and the stacked bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text or a line with no room to move is a `page-crowded` finding, and the page still draws.
+`place.place(grid, entries, style)` gives each column, track and layer entry a place. It sizes the bands that stand side by side first, because a line of text gets its width from them. Each text then wraps to the room of its glyph, and the stacked bands grow from the wrapped texts. A band grows only for a single word that is too long. A text that stands on another text, a line or a symbol is a `page-crowded` finding, and the page still draws.
+
+Before any band has a size, the placement gives the texts of each symbol their room (`_Placer._fit_symbols()`, decisions #245). It lays out the texts, measures each one in the type of its own role, and works out three sizes:
+
+| Size | Least | It grows when |
+| --- | --- | --- |
+| The gap between two lines of one glyph, or before a track of kind `line` | `Style.line_gap` | a text that names one of the lines would reach the other line, or a name or a symbol there |
+| A box, along its lines and across them | `SymbolSizes.width` and `box_half_height` | the names of its pins need more, with `Style.text_gap` around each |
+| The stub of an earth pin or a return | `Style.earth_stub` | the name of its pin would pass the end of the stub |
+
+The run of a wire number gets its length from the number and from the texts that the symbols at its two ends print beside it (`_Placer._fit_numbers()`).
+
+`pitched()` works out the gaps once, on the whole sheet, before the cut tries its pages. Each track keeps its gap (`Track.pitch`), and a page measures again only at the names that a cut adds.
+
+The lines of one symbol stay evenly apart. A span and a name of several lines have a gap of their own between each two lines. A tag, a description and a cable's tag name a whole symbol, so they grow no gap.
+
+When you add a text that names one line, give it an entry in `grid/layers.py` and a slot in `Labels`. The rule then gives it room. A symbol reads its sizes from the style that it is drawn in, and it must not hold a size of a text as a constant.
 
 ## Draw
 
@@ -257,7 +273,7 @@ With the look of decisions #184, a solid wire ends square. A free end of a wire,
 | `cable-spares-split` | warning | The spare cores of a cable go on from one page to the next, because the page has no room for them all under the cable's capsule. The finding sits at the row over the spares, lists the pages, and the hint says to start the rows of the cable nearer the top of a sheet, or on a sheet of their own (decisions #229). |
 | `note-not-drawn` | warning | No page prints a `note=` of the build (`BuiltProject.notes`), such as one on a cable whose cores no row draws, or on a sensor that only `.pin()` wires. The check compares each note with the lines of the glyphs on the pages. The finding sits at the `.spare()` call, and the hint says what a row must name, or to remove `note=` (decisions #236). |
 | `pages-not-settled` | error | The sheets are cut again while a figure needs more room, a page number gets longer or a reference lists more figures, and that did not settle in 12 passes. The package draws the pages of the last pass. The error points at the first sheet whose pages the last pass still changed. This is a bug in ferrule. |
-| `page-crowded` | warning | A text stands on another text or a line, and the page has no room to move it. |
+| `page-crowded` | warning | A text stands on another text, a line or a symbol, its own symbol included. Or two texts of a block device's figure stand on each other, or a text on a line of the figure. Or a row runs into the figure beside it. Or a symbol starts right under another line of its row, so its tag has no room of its own. The texts of the border and the title block are not checked. |
 | `earth-not-drawn` | warning | An earth `.pin()` of a device whose symbols have no earth pin. |
 | `look-principle` | warning | A size of the style breaks a principle of the look. |
 | `border-without-zones` | warning | The references name zones, and the border does not print them. |

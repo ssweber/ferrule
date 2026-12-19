@@ -198,14 +198,17 @@ class Labels:
 
         The name of a pin on a line moves out along the line, past the
         chevrons of the plugs. The names beside a stub move to the
-        `stub_gap` for those plugs.
+        `stub_gap` for those plugs. A name that moves up the page stands
+        over the chevrons, so it rises by the depth of a descender too.
         """
         if pin.name in ("earth", "return"):
             back, out = self.stub_gap(0, 0, style)
             far_back, far_out = self.stub_gap(half, reach, style)
-            return self.flow.xy(back - far_back, far_out - out)
-        dx, dy = pin.step
-        return dx * reach, dy * reach
+            x, y = self.flow.xy(back - far_back, far_out - out)
+        else:
+            dx, dy = pin.step
+            x, y = dx * reach, dy * reach
+        return (x, y - _descent("pin", style)) if y < 0 else (x, y)
 
     def _names(self, drawing: Drawing, style: Style) -> list[Slot]:
         """Return the slots of the pin names, or of the markings, as `Drawing.names` says."""
@@ -283,6 +286,17 @@ class Labels:
         return Slot(name, x, y, anchor, pin, line)
 
 
+def _descent(name: SlotName, style: Style) -> float:
+    """Return how far a text of slot *name* reaches under its baseline."""
+    low = fonts.text_box(0, 0, "", FONTS[name], style=style)
+    return low.y + low.h
+
+
+def _top(slot: Slot, style: Style) -> float:
+    """Return the top of a text at *slot*."""
+    return fonts.text_box(0, slot.y, "", FONTS[slot.name], style=style).y
+
+
 def _off(
     flow: Flow,
     at: tuple[float, float],
@@ -334,16 +348,21 @@ def _over_and_under(
 ) -> tuple[Slot, ...]:
     """Return the stack of a level symbol: the first group of `STACK` over its ink, and the second under it.
 
-    Both are centred on the width of the symbol. The group under the ink
-    starts under the lowest of *names* too. The group over the ink grows
-    up, away from the ink.
+    Both are centred on the width of the symbol. The group over the ink
+    grows up, away from the ink. It stands `label_gap` over the ink, and
+    `text_gap` over the highest of *names* too. The group under the ink
+    starts under the lowest of *names*.
     """
     above, below = STACK[drawing.names]
     middle, box = drawing.width / 2, drawing.box
+    head = box.y - style.label_gap
+    if above:
+        low = _descent(above[-1], style) + style.text_gap
+        head = min(head, *(_top(slot, style) - low for slot in names))
     over: list[Slot] = []
     for name in reversed(above):
         after = over[-1].name if over else None
-        over.append(Slot(name, middle, box.y - style.label_gap, "middle", grow="up", after=after))
+        over.append(Slot(name, middle, head, "middle", grow="up", after=after))
     foot = max(box.y + box.h, *(slot.y for slot in names))
     return (*over, *_column(below, middle, foot + style.label_gap, "middle", style))
 
@@ -383,8 +402,7 @@ def _core_over(drawing: Drawing, across: float, line: int, style: Style) -> Slot
 
     It stands `pin_gap` over the line from the lowest point of its text.
     """
-    low = fonts.text_box(0, 0, "", "pin", style=style)
-    y = across - style.pin_gap - (low.y + low.h)
+    y = across - style.pin_gap - _descent("pin", style)
     return Slot("pin", past_slash(drawing.width, style), y, "start", None, line)
 
 

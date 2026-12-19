@@ -384,14 +384,13 @@ def test_the_capsules_leave_the_lines_of_a_part_of_several_poles_as_they_are(
 def test_no_text_of_a_cable_drawing_stands_on_another(tmp_path: Path) -> None:
     """In the us preset, the only crowding on the drawings of cables is a part on the second line of a row.
 
-    So no spare core, and no text of a capsule, stands on another text or symbol. The iec
-    preset is left out: it prints the tag of a lone core over its line and the marking under
-    it, as it prints a terminal, so the ends of rows that follow each other crowd there.
+    So no spare core, and no text of a capsule, stands on another text or symbol.
+    `tests/test_label_room.py` checks these drawings in every style.
     """
     for name, text in {**DRAWINGS, **GOOD}.items():
         built = build_text(tmp_path, text, "panel.py")[1]
         crowded = [f.problem for f in package(built).findings if f.code == "page-crowded"]
-        assert all("one line gap under another line" in each for each in crowded), name
+        assert all("right under another line of its row" in each for each in crowded), name
 
 
 def test_a_cable_drawn_once_with_no_spare_is_a_lone_core(tmp_path: Path) -> None:
@@ -478,7 +477,7 @@ def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: 
     assert notes == {"PX1": ("WH spare",), "PX2": ("WH spare",)}
     for preset, style in STYLES.items():
         drawn_pages = package(built, style)
-        assert page_checks.faults_but_chevrons(built, drawn_pages, style) == [], preset
+        assert page_checks.package_faults(built, drawn_pages, style) == [], preset
         # A chevron at each of the three pins of PX1, and two at each pin of PX2.
         assert (chevrons(drawn_pages, "PX1", style), chevrons(drawn_pages, "PX2", style)) == (3, 6)
         assert (chevrons(drawn_pages, "LS1", style), chevrons(drawn_pages, "PLC1", style)) == (0, 0)
@@ -777,10 +776,10 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
     says("", 0)
     tags = layers._run_tags
     with monkeypatch.context() as patch:
-        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), False))
+        patch.setattr(layers, "_run_tags", lambda *grid: dict.fromkeys(tags(*grid), False))
         says("the free terminal ZL1:C1 on page 2 prints ['C1']", 1)
     with monkeypatch.context() as patch:
-        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), True))
+        patch.setattr(layers, "_run_tags", lambda *grid: dict.fromkeys(tags(*grid), True))
         patch.setattr(page_checks, "pitch_faults", lambda built, pages: [])
         says("the free terminal ZL1:", 18)
     fit = _Placer._fit_close
@@ -794,6 +793,10 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
 
         with monkeypatch.context() as patch:
             patch.setattr(_Placer, "_fit_close", wrong)
+            # Markings so close also stand on the slash or the terminal of the next pin, and the
+            # page says so. With level lines, the iec preset still leaves a little room there.
+            crowded = [f for f in package(built, style).findings if f.code == "page-crowded"]
+            assert bool(crowded) == (units < 0 and preset != "iec-level")
             # One sentence speaks for the cable when its pins take more room than they need.
             says(words, 1 if units > 0 else 18)
     # The slash of each core, four times as large, reaches a text at the next line.
@@ -849,7 +852,7 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
     assert len(with_none) == 2
     tags = layers._run_tags
     with monkeypatch.context() as patch:
-        patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), False))
+        patch.setattr(layers, "_run_tags", lambda *grid: dict.fromkeys(tags(*grid), False))
         (fault,) = page_checks.tag_faults(built, package(built, style))
         assert f"the free terminal ZL1:C1 on page {with_terminals[0]} prints ['C1']" in fault
     with monkeypatch.context() as patch:
@@ -898,7 +901,7 @@ def test_what_stands_once_is_on_one_page_of_several_sheets(name: str) -> None:
     for preset, style in STYLES.items():
         found = package(built, style)
         pages = [page.placed.grid for page in found.pages]
-        assert page_checks.faults_but_chevrons(built, found, style) == [], preset
+        assert page_checks.package_faults(built, found, style) == [], preset
         assert premade_rules(pages, built) == [], preset
         assert spares_once(pages, built) == [], preset
         spares = [spare for page in pages for g in page.glyphs for spare in g.spares]
@@ -945,7 +948,7 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     assert [page.label for page in found.pages] == ["2", "2.1"]
     assert found.findings == ()
     assert [len(page_checks.free_runs(built, page)) for page in found.pages] == [1, 1]
-    assert page_checks.faults_but_chevrons(built, found, style) == []
+    assert page_checks.package_faults(built, found, style) == []
     # Each page draws its part of the capsule with the cable's tag.
     capsules = [
         g.text for page in found.pages for g in page.placed.grid.glyphs if g.cable == "ZL_C0_CBL20"

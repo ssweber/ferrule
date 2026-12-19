@@ -32,7 +32,17 @@ import ferrule
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
 from ferrule.flow import LEVEL, UPRIGHT, Flow
-from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, SIDES, Cell, Glyph, Grid, Token, Track
+from ferrule.grid.cells import (
+    CUT_KINDS,
+    NAME_KINDS,
+    SIDES,
+    Cell,
+    Glyph,
+    Grid,
+    Token,
+    Track,
+    fixed_tracks,
+)
 from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
 from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry, layers
@@ -260,14 +270,14 @@ def sound(found: Placed) -> None:
             assert box.x + box.w <= found.width and box.y + box.h <= found.height, text
     assert loose(found) == [], found.grid.label
     crowded = [p for p in found.problems if p.kind == "crowded" and " stands on " in p.text]
-    assert len(crowded) == len(overlaps(found)) - len(loose(found))
+    assert len(crowded) == len(overlaps(found))
 
 
 def loose(found: Placed) -> list[Overlap]:
     """Return each text of *found* that stands on a text or on ink, where the page had room to keep them apart.
 
-    An overlap at lines one line gap apart is left out. `place()` records
-    a "crowded" problem for it, and `sound()` counts those.
+    An overlap at lines a fixed space apart is left out. `sound()` counts
+    the "crowded" problems that `place()` records for it.
     """
     return [each for each in overlaps(found) if not each.tight]
 
@@ -400,23 +410,30 @@ def test_a_page_of_the_shape_is_the_same_in_any_order_of_its_glyphs(name: str, f
     same_in_any_order(ferrule.build(shapes._record(SHAPES[name])), flow)
 
 
-def test_an_upright_power_sheet_reports_each_pair_of_pin_names_that_overlap(tumbler) -> None:
-    """A long pin name on the right of its line stands on the name and the line beside it."""
-    found = sheet_of(tumbler, 2, UPRIGHT, SETTINGS["pins right"])
-    tight = [each for each in overlaps(found) if each.tight]
-    assert [(each.text.text, each.over.text) for each in tight if each.over] == [("480v-3", "H1")]
-    # The name of the pin also stands on the line of the pin beside it.
-    (wire,) = [each for each in tight if each.wire is not None]
-    assert (wire.text.text, wire.wire) == ("480v-3", (11, 11))
-    assert [p.text for p in found.problems] == [
-        '"480v-3" stands on "H1": their lines are one line gap apart',
-        '"480v-3" stands on a line: their lines are one line gap apart',
-    ]
-    for number in (6, 8):
-        assert sheet_of(tumbler, number, UPRIGHT, SETTINGS["pins right"]).problems == ()
-    # On the left, the name of the first line has the room of its track.
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_an_upright_power_sheet_gives_each_long_pin_name_room(tumbler, side: str) -> None:
+    """A long pin name stands between its line and the next one, so it spreads those two lines.
+
+    On the right of its line, "480v-3" needs more than one line gap. On the
+    left, the name of the first line has the room of its track.
+    """
+    style = texts(upright_pins=side)
     for number in (2, 6, 8):
-        assert sheet_of(tumbler, number, UPRIGHT).problems == ()
+        found = sheet_of(tumbler, number, UPRIGHT, style)
+        assert overlaps(found) == [] and found.problems == ()
+    found = sheet_of(tumbler, 2, UPRIGHT, style)
+    (track,) = {
+        found.grid.glyphs[at.glyph].track + at.line
+        for put in found.puts
+        if isinstance(at := found.entries[put.entry].at, AtSlot)
+        if [text.text for text in put.texts] == ["480v-3"]
+    }
+    gap = found.tracks[track + 1].at - found.tracks[track].at
+    assert gap == pytest.approx(style.line_gap) or side == "right"
+    assert gap > style.line_gap + 1 or side == "left"
+    # A pin name of this sheet that fits leaves its lines one line gap apart.
+    gaps = [b.at - a.at for a, b in pairwise(found.tracks)]
+    assert min(gaps) == pytest.approx(style.line_gap)
 
 
 def test_a_text_on_a_line_of_a_cell_is_an_overlap(tumbler) -> None:
@@ -433,26 +450,24 @@ def test_a_text_on_a_line_of_a_cell_is_an_overlap(tumbler) -> None:
     assert found.grid.cells[cast(tuple[int, int], hit[0].wire)].glyph is None
 
 
-def test_the_upright_page_with_a_level_number_on_a_line_reports_it() -> None:
-    """A level wire number of an upright row of three lines can stand on the line beside its own.
+def test_the_upright_page_gives_a_level_number_room_from_the_line_beside_its_own() -> None:
+    """A level wire number of an upright row of three lines spreads the lines that it stands between.
 
     With the pin names on the right, the number stands left of its line,
-    where the first line of the row is, and the page reports it. With the
-    pin names on the left, the number of this row has room on its right.
-    A turned number stands on no line.
+    where the first line of the row is. With the pin names on the left, the
+    number of this row has room on its right. A turned number is narrower,
+    so it spreads none of these lines.
     """
     built = ferrule.build(shapes._record(SHAPES["terminals and a supply, rows of three lines"]))
-    reported = {}
     for side in ("left", "right"):
-        (found,) = pages(built, UPRIGHT, texts(upright_numbers="level", upright_pins=side))
-        reported[side] = [p.text for p in found.problems if " stands on a line: " in p.text]
-        assert len(reported[side]) == sum(1 for each in overlaps(found) if each.wire is not None)
-        (turned,) = pages(built, UPRIGHT, texts(upright_pins=side))
-        assert [each for each in overlaps(turned) if each.wire is not None] == []
-    assert reported == {
-        "left": [],
-        "right": ['"24vdc" stands on a line: their lines are one line gap apart'] * 2,
-    }
+        spread = []
+        for numbers in ("level", "turned"):
+            (found,) = pages(built, UPRIGHT, texts(upright_numbers=numbers, upright_pins=side))
+            assert overlaps(found) == [], (side, numbers)
+            at = [track.at for track in found.tracks]
+            fixed = fixed_tracks(found.grid)
+            spread.append(sum(at[t] - at[t - 1] for t in range(1, len(at)) if fixed[t]))
+        assert (spread[0] > spread[1] + 1) == (side == "right"), (side, spread)
     (level,) = pages(built, LEVEL)
     assert [each for each in overlaps(level) if each.wire is not None] == []
 
@@ -464,13 +479,13 @@ CROWDED = "one-line or after a three-line part"
 def test_a_part_that_starts_on_a_line_under_another_part_is_a_problem(flow: Flow) -> None:
     built = ferrule.build(shapes._record(SHAPES[CROWDED]))
     (found,) = pages(built, flow)
-    starts = [p for p in found.problems if " starts on a line " in p.text]
+    starts = [p for p in found.problems if " starts right under another line " in p.text]
     assert starts and all(p.kind == "crowded" for p in starts)
     fixed = {t for g in found.grid.glyphs for t in range(g.track + 1, g.track + g.lines)}
     assert {p.track for p in starts} <= fixed | {
         t for t, track in enumerate(found.grid.tracks) if track.kind == "line"
     }
-    # The lines of one glyph stay one line gap apart, whatever stands between them.
+    # The tags stand between the lines of the glyph, and they do not spread them.
     gap = found.style.line_gap
     for glyph in found.grid.glyphs:
         if not glyph.across:

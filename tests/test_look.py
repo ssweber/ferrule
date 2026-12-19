@@ -28,7 +28,7 @@ from test_grid import PUMP, TUMBLER
 from ways import STYLES, WAYS
 
 import ferrule
-from ferrule import fonts, principles, symbols
+from ferrule import figures, fonts, principles, symbols
 from ferrule import style as style_module
 from ferrule.built import BuiltProject
 from ferrule.grid.layers import AtPort, AtSlot
@@ -130,9 +130,9 @@ def test_with_the_look_a_wire_ends_square_and_every_other_line_butt(name: str) -
 
 # ── The table of weights ──────────────────────────────────────────────
 
-SIZES: tuple[Size, ...] = ("small", "middle", "large")
+SIZES: tuple[Size, ...] = ("small", "middle", "large", "title")
 
-# Each row of the table of texts with another of the three sizes, and with its boldness turned over.
+# Each row of the table of texts with another of the four sizes, and with its boldness turned over.
 ROWS: dict[str, tuple[Font, TextLevel]] = {
     f"{role} {level.size}{' bold' if level.bold else ''}": (role, level)
     for role, row in LEVELS.texts.items()
@@ -191,6 +191,21 @@ with Sheet("Two"):
 """
 
 
+# The outer leads of a motor slant from their lines to its circle. So the room beside the name of
+# the middle pin depends on the gap between the lines, and on the text that sets the gap.
+MOTOR = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1")
+with Sheet("One"):
+    with power(L1, L2, L3):
+        with wire(CB1): load(MTR1)
+"""
+
+
 # The note under the figure of sheet "Zero" lists a reference to each of seven sheets. The note is
 # the widest part of that figure, so its references need all the room that the figure gives them.
 MANY_REFERENCES = """\
@@ -229,6 +244,7 @@ def drawn_with_rows() -> dict[str, BuiltProject]:
         "ziplink": PLUGS,
         "long texts": LONG_TEXTS,
         "many references": MANY_REFERENCES,
+        "motor": MOTOR,
     }
     composed = {name: ferrule.build(shapes._record(text)) for name, text in texts.items()}
     return {"tumbler": built("tumbler"), "pump": built("pump"), **composed}
@@ -305,30 +321,6 @@ def figure_texts(items: Sequence[Item], style: Style) -> list[str]:
     return found
 
 
-class NoRoom(AssertionError):
-    """The texts that a case of `NO_ROOM` names have no room."""
-
-
-def crowded(count: int, *texts: str) -> dict[str, int]:
-    """Return the two faults, *count* times each, of each of *texts* on a line: the overlap and its warning."""
-    words = [f'"{text}" stands on a line' for text in texts]
-    return dict.fromkeys([*words, *(f"page-crowded: {each}" for each in words)], count)
-
-
-# The changed rows that an upright page has no room for yet, with the faults that each one adds to
-# each drawing, and how many times. Of the styles in `STYLES`, only `iec` has upright pages.
-NO_ROOM: dict[tuple[Font, TextLevel], dict[str, dict[str, int]]] = {
-    ("pin", TextLevel("middle")): {"cable": crowded(1, "RD")},
-    ("pin", TextLevel("large")): {
-        "tumbler": crowded(5, "4T2", "6T3"),
-        "pump": crowded(2, "4T2", "6T3"),
-        "cable": crowded(1, "RD"),
-        # The name of a pin beside a return stub touches the name at the end of the stub.
-        "ziplink": {'"3 BU" stands on "N"': 2},
-    },
-}
-
-
 @pytest.mark.parametrize(
     ("role", "level", "name"),
     cross([pytest.param(*row, id=key) for key, row in ROWS.items()], {n: n for n in STYLES}),
@@ -338,40 +330,35 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     level: TextLevel,
     name: str,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
 ) -> None:
     """Sam: "this centralizes the decision so we can tweak later" (#242).
 
     The pages draw with the changed row and have no fault that they lack
     without the change. The style still keeps every principle of the look.
-    `NO_ROOM` lists the rows that add a fault, with the exact texts.
 
-    The test fails when the placement measures the room of a pin's name,
-    or the step between two lines of one text, in the size of the unchanged
-    row. It also fails when a figure measures its texts that way, or its
-    references. The iec styles show the last one, because their references
-    name a zone. It can't show these three faults:
+    The test fails when the placement measures the room of the name of a
+    pin or a rail, a wire number or a reference in the size of the unchanged
+    row. It fails too when the placement measures the step between two
+    lines of one text that way. It also fails when a figure measures its
+    texts that way, or its references. The iec styles show the last one,
+    because their references name a zone. It can't show these three faults:
 
     - A wrong width of a tag. A tag already has the largest size and is
       bold, so each change makes it narrower and leaves more room.
     - A wrong step from one text of a symbol to a text of another kind.
       The gap between the two takes up the difference of one size.
-    - A wrong room for another kind of text. The columns have room to
-      spare for it.
+    - A wrong room for a description, a cable's tag or the name of a pin
+      with its device. The columns have room to spare for it.
     """
     before = STYLES[name]
     # The faults of the unchanged table, before the patch.
     known, _ = faults(before)
-    no_room = NO_ROOM.get((role, level)) if name == "iec" else None
-    if no_room:
-        reason = "an upright page has no room for a wider name of a pin"
-        request.applymarker(pytest.mark.xfail(strict=True, raises=NoRoom, reason=reason))
     levels = replace(LEVELS, texts={**LEVELS.texts, role: level})
     for each in (style_module, principles):
         monkeypatch.setattr(each, "LEVELS", levels)
     style = looked(before)
     look = Look()
-    size = look.title if level.size == "title" else look.texts[SIZES.index(level.size)]
+    size = (*look.texts, look.title)[SIZES.index(level.size)]
     assert style == replace(before, types=replace(before.types, **{role: Type(size, level.bold)}))
     found, roles = faults(style)
     # No page prints a "note" yet. The drawings print every other kind of text.
@@ -381,9 +368,49 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
         for each, faults_of in found.items()
         if (new := Counter(faults_of) - Counter(known[each]))
     }
-    if no_room and added == no_room:
-        raise NoRoom(added)
+    if level.size == "title":
+        # A fourth text size in the drawing breaks principles 3 and 6, and each page says so.
+        added = {
+            each: rest
+            for each, new in added.items()
+            if (rest := [words for words in new if "breaks principle" not in words])
+        }
     assert added == {}
+
+
+@pytest.mark.parametrize("name", STYLES)
+@pytest.mark.parametrize("size", [9, 9.5, 10, 11])
+def test_every_text_has_room_when_the_look_has_larger_texts(size: float, name: str) -> None:
+    """`Look.texts` can hold any size, and no page that draws at that size has a text with no room (#245)."""
+    style = STYLES[name]
+    assert style.look is not None
+    large = looked(style, replace(style.look, texts=(size, size, size)))
+    for each in ("motor", "cable", "pump"):
+        drawn = package(drawn_with_rows()[each], large)
+        assert [f.problem for f in drawn.findings if f.code == "page-crowded"] == [], each
+        assert page_checks.room_faults(drawn_with_rows()[each], drawn) == [], each
+
+
+def test_the_page_names_a_text_of_a_row_that_stands_on_a_text_of_a_figure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A row that is too wide for its page can run into the figure beside it, and the page says so (#245).
+
+    `page_checks.unsaid()` finds such a place when the search of the build
+    finds none.
+    """
+    style = STYLES["us"]
+    assert style.look is not None
+    large = looked(style, replace(style.look, texts=(9, 9, 9)))
+    long = drawn_with_rows()["long texts"]
+    drawn = package(long, large)
+    said = [f.problem for f in drawn.findings if f.code == "page-crowded"]
+    assert said == ['on page 2.15, in the figure of M1, "(2.11-17)" stands on "(2.15-11)"']
+    assert page_checks.room_faults(long, drawn) == []
+    monkeypatch.setattr(figures, "crowded", lambda *found: [])
+    assert page_checks.room_faults(long, package(long, large)) == [
+        "'(2.11-17)' stands on '(2.15-11)' on page 2.15, and no finding names them"
+    ]
 
 
 # ── Principle 1: one module on a ladder ───────────────────────────────
@@ -658,7 +685,8 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
     The pages are the grid pages of Tumbler and the pump, in the style
     *name* of `STYLES` and in its direction. A text is out of place when
     it stands more than half its size from its own symbol and from the
-    other texts of that symbol.
+    other texts of that symbol. The name of a return and the names of the
+    pins that a stub draws belong to the stub, so they can stand by it.
     It is out of place too when another symbol, or a text of another symbol,
     stands less than twice that distance from it. A wire number is left out.
     It belongs to its wire, and principle 8 tests it.
@@ -675,14 +703,22 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
                 if isinstance(at := put.entries[p.entry].at, AtSlot | AtPort)
                 for t in p.texts
             ]
+            ink = [(i, sym.box) for i, sym in enumerate(put.glyphs)]
+            ink += [
+                (at.glyph, symbols.ink(list(p.shapes), style))
+                for p in put.puts
+                if p.shapes and isinstance(at := put.entries[p.entry].at, AtPort)
+            ]
             for box, at, text in owned:
                 if not isinstance(at, AtSlot) or at.name not in slots:
                     continue
                 glyph = at.glyph
                 mine = [gap(box, put.glyphs[glyph].box)]
+                if at.name == "rail" or at.pin in ("earth", "return"):
+                    mine += [gap(box, b) for i, b in ink if i == glyph]
                 mine += [gap(box, b) for b, a, t in owned if a.glyph == glyph and t is not text]
                 own = min(mine)
-                others = [gap(box, s.box) for i, s in enumerate(put.glyphs) if i != glyph]
+                others = [gap(box, b) for i, b in ink if i != glyph]
                 others += [gap(box, b) for b, a, _ in owned if a.glyph != glyph]
                 where = f"{example} page {page.label}: {text.role} {text.text!r}"
                 if own > style.types[text.role].size / 2 + 1e-9:
@@ -694,21 +730,12 @@ def strays(name: str, slots: frozenset[str]) -> list[str]:
 
 STANDS_BY = frozenset({"tag", "port", "rail", "strip", "screw"})
 
-# The name of the return of LS4. The gap is the one fault that the pages have today.
-FAR_RAIL = "tumbler page 4: rail '0vdc' stands 8.1 pt from its symbol"
-
 
 @pytest.mark.parametrize("name", STYLES)
 def test_principle_7_on_a_page_each_tag_rail_name_and_terminal_marking_stands_by_its_symbol(
     name: str,
 ) -> None:
-    known = [FAR_RAIL] if name == "iec" else []
-    assert [each for each in strays(name, STANDS_BY) if each not in known] == []
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=FAR_RAIL)
-def test_principle_7_on_the_iec_pages_each_rail_name_stands_by_its_symbol() -> None:
-    assert FAR_RAIL not in strays("iec", STANDS_BY)
+    assert strays(name, STANDS_BY) == []
 
 
 @pytest.mark.parametrize("name", WAYS)
@@ -726,16 +753,20 @@ def test_principle_7_on_a_page_each_reference_stands_by_the_glyph_that_prints_it
     assert found == []
 
 
-@pytest.mark.xfail(
+FAR = pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
     reason=(
-        "on the grid pages of Tumbler and the pump, some references, descriptions and pin"
+        "on the level pages of Tumbler and the pump, some references, descriptions and pin"
         " names stand more than half their size from their symbol; the test checks the"
         " second sentence only for a text that meets the first"
     ),
 )
-@pytest.mark.parametrize("name", STYLES)
+
+
+@pytest.mark.parametrize(
+    "name", ["iec", pytest.param("us", marks=FAR), pytest.param("iec-level", marks=FAR)]
+)
 def test_principle_7_on_a_page_each_reference_description_and_pin_name_stands_by_its_symbol(
     name: str,
 ) -> None:

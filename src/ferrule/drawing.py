@@ -181,7 +181,7 @@ class Stub:
     that prints no description, such as a box.
 
     `name` is the slot of the return's name, at the end of the stub, which
-    is `earth_stub` from the pin. An earth stub has no name slot, because
+    is `Style.earth_stub` from the pin. An earth stub has no name slot, because
     the earth mark shows what the stub connects to.
 
     `pin` is the slot of the names of the pins that the stub draws, beside
