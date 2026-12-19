@@ -13,6 +13,8 @@
 # With no worker restarts, the first worker that crashes (at the memory cap, say) ends the
 # run, as a crash ends a run in one process. By default xdist starts a new worker and goes
 # on, up to 4 times the number of workers.
+# tests/conftest.py ends a worker that uses more than 2 GB, and names its test.
+# PYTEST_MEMORY_CAP_MB changes that cap.
 PYTEST_WORKERS ?= 6
 PYTEST_PARALLEL = -n $(PYTEST_WORKERS) --dist=worksteal --max-worker-restart=0
 
