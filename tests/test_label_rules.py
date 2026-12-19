@@ -309,7 +309,7 @@ def test_the_references_beside_the_lines_start_on_the_baseline_of_the_name(
 @FLOWS
 def test_the_names_at_a_stub_stand_before_it_and_past_its_end(flow: Flow) -> None:
     drawing = turned(DRAWN, directed(STYLE, flow))
-    stub = LABELS[flow].stub(drawing, "return", slots(flow), STYLE)
+    stub = LABELS[flow].stub(drawing, "return", slots(flow), directed(STYLE, flow))
     assert stub is not None and stub.name is not None and stub.pin is not None
     _, end, first, _ = spans(flow, stub.pin)
     # Beside a stub that runs down, and over one that runs to the right.
@@ -324,7 +324,7 @@ def test_the_names_at_a_stub_stand_before_it_and_past_its_end(flow: Flow) -> Non
 @FLOWS
 def test_a_text_at_an_earth_mark_stands_right_of_it_at_the_middle_of_its_height(flow: Flow) -> None:
     drawing = turned(DRAWN, directed(STYLE, flow))
-    stub = LABELS[flow].stub(drawing, "earth", slots(flow), STYLE)
+    stub = LABELS[flow].stub(drawing, "earth", slots(flow), directed(STYLE, flow))
     assert stub is not None and stub.mark is not None and stub.name is None
     reach, half = STYLE.earth_extent
     (x, y), (w, h) = flow.xy(30 - half, 28 + STYLE.earth_stub), flow.xy(2 * half, reach)
@@ -350,9 +350,8 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
     assert earth is not None and earth.description is not None
     assert (earth.description.x, earth.description.anchor) == (60 + STYLE.label_gap, "start")
     for name in ("earth", "return"):
-        found = LABELS[UPRIGHT].stub(
-            turned(DRAWN, directed(STYLE, UPRIGHT)), name, slots(UPRIGHT), STYLE
-        )
+        style = directed(STYLE, UPRIGHT)
+        found = LABELS[UPRIGHT].stub(turned(DRAWN, style), name, slots(UPRIGHT), style)
         assert found is not None
         kept = by_name(slots(UPRIGHT))
         assert (found.description, found.refs) == (kept["description"], kept["refs"])
@@ -361,7 +360,7 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
 @FLOWS
 def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> None:
     drawing = turned(DRAWN, directed(STYLE, flow))
-    stubs = [stub_pin(name, lead, flow) for name, lead in drawing.leads.items()]
+    stubs = [stub_pin(name, lead, directed(STYLE, flow)) for name, lead in drawing.leads.items()]
     moved = {p.name: LABELS[flow].plugged(p, 2, 7, STYLE) for p in (*drawing.pins, *stubs)}
     assert (moved["in"], moved["out"]) == (flow.xy(-7, 0), flow.xy(7, 0))
     # Beside a stub that runs down, the names move down with the plugs. Over a stub that runs

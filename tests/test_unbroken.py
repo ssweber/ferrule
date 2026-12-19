@@ -37,16 +37,12 @@ from pathlib import Path
 
 import pytest
 import test_shapes as shapes
-from ways import STYLES, directed
+from ways import WAYS
 
 import ferrule
 from ferrule.flow import UPRIGHT
 from ferrule.grid.page import draw, package
-from ferrule.style import PRESETS, Style
 from ferrule.svg import svg
-
-WAYS: dict[str, Style] = {**STYLES, "us-upright": directed(PRESETS["us"], UPRIGHT)}
-"""The style of each list of the file."""
 
 EXAMPLES = ("tumbler", "pump")
 

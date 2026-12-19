@@ -170,7 +170,7 @@ class Labels:
         lead = drawing.leads.get(name)
         if lead is None:
             return None
-        pin = stub_pin(name, lead, self.flow)
+        pin = stub_pin(name, lead, style)
         ex, ey = stub_end(pin, style)
         gap = self.stub_gap(0, 0, style)
         pins = self._slot("pin", self._at(pin.x, pin.y), (-1, 1), gap, style, name)

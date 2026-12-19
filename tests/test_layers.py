@@ -56,15 +56,14 @@ RECORDER = {
 # the xref module. It puts the stubs and the jumpers of a page's figures on a board. The under
 # module reads the rating and the description that a part prints under its symbol. It imports
 # quantities for the rating. The ladder sheet returns a page that the grid draws. The scene
-# imports nothing. The style reads the scene's role names and the two
-# directions of a page, and the SVG writer reads only
-# the scene and the style. The fonts module measures text from a data file, for the grid and
-# the figures, and the symbols module measures the text inside a symbol with it. The frame
-# measures the texts of the title band with it, to size the cells of the title-block fields. The
-# principles module measures a style against the principles of its look (#184). It draws
-# symbols to measure them and reads the stems of the font. The nicknames module reads the
-# nickname file of the PLC program and joins it to the channels that the I/O list finds. The
-# config module reads the style preset from a TOML file and reads no drawing.
+# imports nothing. The style reads the scene's role names and the two directions of a page, and
+# the SVG writer reads only the scene and the style. The fonts module measures text from a data
+# file, for the grid and the figures, and the symbols module measures the text inside a symbol
+# with it. The frame measures the texts of the title band with it, to size the cells of the
+# title-block fields. The principles module measures a style against the principles of its look
+# (#184). It draws symbols to measure them and reads the stems of the font. The nicknames module
+# reads the nickname file of the PLC program and joins it to the channels that the I/O list finds.
+# The config module reads the style preset from a TOML file and reads no drawing.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
@@ -73,14 +72,15 @@ RECORDER = {
 # a symbol through it. The layers and the placement import both too, and the sheet module imports
 # the style. The drawing imports neither, and it reads the placement. The owners module reads only
 # the cells, whose links name the wires of each line.
-# The flow module says which way the lines of a page run, and the style names the way of its pages. It reads only the box and the sides of
-# the scene. The drawing module says what draws a symbol, and turns it to the flow. The labels
-# module says where each text stands by its line or its symbol in each flow. It measures a turned
-# text with the fonts. All three stand outside the package, so that the symbols can read them.
-# `GRID` lists every ferrule module that each module of the package imports. It shows that none of
-# the first eight imports the layers, the placement, the drawing or the sheet module. The cut
-# imports findings for the finding of a row that is taller or wider than a page. It asks its
-# caller whether a page fits, and the sheet module answers from the placement.
+# The flow module says which way the lines of a page run, and reads only the box and the sides of
+# the scene. The style names the direction of its pages with it. The drawing module says what
+# draws a symbol, and turns it to the flow. The labels module says where each text stands by its
+# line or its symbol in each flow. It measures a turned text with the fonts. All three stand
+# outside the package, so that the symbols can read them. `GRID` lists every ferrule module that
+# each module of the package imports. It shows that none of the first eight imports the layers,
+# the placement, the drawing or the sheet module. The cut imports findings for the finding of a
+# row that is taller or wider than a page. It asks its caller whether a page fits, and the sheet
+# module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "tables": {"built"},
     "ends": {"built", "project"},
@@ -400,25 +400,38 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
     `Flow` has no public value that says so (decisions #241). So code can
     ask in only a few ways, and each of these is a question:
 
-    - The name `LEVEL` or `UPRIGHT`. Two uses are no question: the value
-      that a style gives its field `direction`, and a loop over both. A
+    - The name `LEVEL` or `UPRIGHT`. Three uses are no question: the
+      default of the field `Style.direction`, the keyword `direction=` in
+      a constant of a module, such as `PRESETS`, and a loop over both. A
       default of a parameter counts as a question. A caller that forgot
       the argument would draw its page one way in every style (#243).
     - The private field `_angle`.
-    - A comparison of a flow, or of the side that `flow.face()` returns,
-      with anything else. A `match` on one of them is a comparison too. A
-      flow has the name `flow` or `direction`, alone or as an attribute,
-      or a local name that the function gives it.
+    - A comparison that has a flow, or the side that `flow.face()`
+      returns, on either side. A `match` on one of them is a comparison
+      too. The flow of another style says which way its pages run, so two
+      flows are no exception. A flow has the name `flow` or `direction`,
+      alone or as an attribute, or a local name that the function gives
+      it.
 
     Code outside a function is "<module>". The test reads the source, so
     it can't find every question. `flow.xy(1, 0) == (1, 0)` is one that it
     misses.
     """
     allowed: set[ast.AST | None] = set()
+    for top in tree.body:
+        match top:
+            case ast.ClassDef(name="Style", body=body):
+                for node in body:
+                    if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "direction":
+                        allowed.add(node.value)
+            case ast.Assign() | ast.AnnAssign():
+                for node in ast.walk(top):
+                    if isinstance(node, ast.keyword) and node.arg == "direction":
+                        allowed.add(node.value)
+            case _:
+                pass
     for node in ast.walk(tree):
         match node:
-            case ast.AnnAssign(target=ast.Name(id="direction")) | ast.keyword(arg="direction"):
-                allowed.add(node.value)
             case ast.For(iter=ast.Tuple(elts=both)) | ast.comprehension(iter=ast.Tuple(elts=both)):
                 if {ast.unparse(each) for each in both} == {"LEVEL", "UPRIGHT"}:
                     allowed |= set(both)
@@ -457,8 +470,7 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
                 case ast.Attribute(attr="_angle"):
                     return True
                 case ast.Compare():
-                    told = {tells(each, names) for each in (node.left, *node.comparators)}
-                    if told == {True, False}:
+                    if any(tells(each, names) for each in (node.left, *node.comparators)):
                         return True
                 case ast.Match() if tells(node.subject, names):
                     return True
@@ -501,6 +513,10 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
         "return same(flow, other=UPRIGHT)",
         "return draw(page, flow=UPRIGHT)",
         "return style.direction == other",
+        "return a.flow == b.flow",
+        "return a.direction is PRESETS['iec'].direction",
+        "direction: Flow = UPRIGHT\n    return direction",
+        "return style == replace(style, direction=UPRIGHT)",
         "way = style.direction\n    return way == other",
         "return style.direction.face('E') == 'right'",
         "def g(page, flow=LEVEL):\n        return page",
@@ -528,14 +544,11 @@ def test_a_question_about_the_flow_is_found(body: str) -> None:
         "return flow.xy(1, 2)",
         "return LABELS[flow]",
         "return cache[flow]",
-        "return a.flow == b.flow",
         "return flow.along(w, h) > flow.along(a, b)",
         "return flow.turn(180)",
         "bands, _ = flow.xy(columns, tracks)\n    return bands[0]",
         "for flow in (LEVEL, UPRIGHT):\n        draw(page, flow)",
         "return [draw(page, way) for way in (LEVEL, UPRIGHT)]",
-        "return replace(style, direction=UPRIGHT)",
-        "return a.direction == b.direction",
         "return kind == 'columns'",
         "return terminal.side == 'left'",
         "return terminal.face(style) == (x, y)",
@@ -552,7 +565,20 @@ def test_a_flow_has_no_public_value_that_says_which_way_the_lines_run() -> None:
 
 
 def test_a_question_outside_a_function_is_found() -> None:
-    assert asks_the_flow(ast.parse("TABLE = {LEVEL: 1}")) == {"<module>"}
+    for text in (
+        "TABLE = {LEVEL: 1}",
+        "direction: Flow = UPRIGHT",
+        "class Other:\n    direction: Flow = LEVEL",
+    ):
+        assert asks_the_flow(ast.parse(text)) == {"<module>"}, text
+
+
+def test_a_style_may_state_its_direction() -> None:
+    for text in (
+        "class Style:\n    direction: Flow = LEVEL",
+        "PRESETS = {'iec': Style(direction=UPRIGHT)}",
+    ):
+        assert asks_the_flow(ast.parse(text)) == set(), text
 
 
 FORMS = {

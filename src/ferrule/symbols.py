@@ -6,12 +6,12 @@ those of the IEC set in the form of IEC 60617. None is copied from another
 symbol library. docs/symbols.md lists the drawings that each IEC symbol
 looks like.
 
-`symbol(name, lines, nc)` returns a `Symbol` in its own coordinates. The
-pages of the default style are level. So pin "in" of line 0 is at (0, 0),
-and line i runs at y = i * `Style.line_gap`. Current enters each line at pin "in", on the left. It
-leaves at pin "out", on the right, at x = `Symbol.width`. A motor has no
-"out" pins. `place(symbol, x, y)` moves a symbol so that pin "in" of line 0
-is at (x, y).
+`symbol(name, lines, nc)` returns a `Symbol` in its own coordinates. Pin
+"in" of line 0 is at (0, 0). The default style has level pages, so line i
+runs at y = i * `Style.line_gap`. Current enters each line at pin "in", on
+the left. It leaves at pin "out", on the right, at x = `Symbol.width`. A
+motor has no "out" pins. `place(symbol, x, y)` moves a symbol so that pin
+"in" of line 0 is at (x, y).
 
 With a style whose pages are upright, it returns the same symbol on an
 upright page, where current enters at the top and line i runs at x = i *
@@ -321,7 +321,7 @@ def symbol(
 def spread(
     name: str,
     ys: tuple[float, ...],
-    style: Style = STYLE,
+    style: Style,
     texts: Texts = STYLE.texts,
     spares: tuple[str, ...] = (),
     plugs: Plugs = (),
@@ -351,10 +351,7 @@ def _symbol(drawing: Drawing, plugs: Plugs, style: Style) -> Symbol:
     labels = labels_of(style)
     slots = labels.slots(drawn, style)
     earth, ret = (labels.stub(drawn, name, slots, style) for name in STUBS)
-    pins = (
-        *drawn.pins,
-        *(stub_pin(name, lead, style.direction) for name, lead in drawn.leads.items()),
-    )
+    pins = (*drawn.pins, *(stub_pin(name, lead, style) for name, lead in drawn.leads.items()))
     found = Symbol(drawn.shapes, drawn.box, drawn.width, pins, slots, earth, ret, drawn.names)
     return plugged(found, plugs, style) if plugs else found
 

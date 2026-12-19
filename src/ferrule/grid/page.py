@@ -324,7 +324,7 @@ def _refer(
                     # its box need not be on a line. A part of a span is at its own line.
                     mx, my = put.middle(glyph.track + line, glyph.column)
                     at = (mx, my) if glyph.parts else (cx, cy)
-                    # A reference by line names the line of the part, which is at my.
+                    # A reference by line names the line of the part, at y = `my`.
                     spot = xref.Spot(label, *at, my)
                     parts.setdefault((glyph.device, part), []).append((spot, glyph.nc))
             if glyph.kind not in NAME_KINDS:

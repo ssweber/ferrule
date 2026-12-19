@@ -105,7 +105,8 @@ class Flow:
             raise ValueError(
                 "an upright page has no line numbers, so its references can't name a line and "
                 'its border can\'t print them. Set `Border.cites` to "zone", `Border.rows` to '
-                '"letters" and `Border.rail_lines` to False, or draw the pages level with '
+                '"letters" and `Border.rail_lines` to False, in the same call that sets the '
+                "direction. `border=IEC` sets all three. Or draw the pages level with "
                 "`direction=LEVEL`"
             )
 

@@ -765,10 +765,7 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
 def test_the_rules_of_a_run_fire_on_a_broken_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
-    """A page with a wrong tag or a wrong pitch gives a sentence (decisions #237).
-
-    `page_checks.pitch_faults` reads level pages only.
-    """
+    """A page with a wrong tag or a wrong pitch gives a sentence (decisions #237)."""
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
     style = STYLES[preset]
@@ -786,8 +783,6 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
         patch.setattr(layers, "_run_tags", lambda found: dict.fromkeys(tags(found), True))
         patch.setattr(page_checks, "pitch_faults", lambda built, pages: [])
         says("the free terminal ZL1:", 18)
-    if preset == "iec":
-        return
     fit = _Placer._fit_close
     for units, words in ((1, "stand too far apart"), (-1, "stand too close")):
 
