@@ -138,11 +138,10 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     in draws the pin, with a port that names the wire, and no other line
     that brings it in draws the pin or has a line into its W side. Pages
     above or left of others hold the higher lines. A wire into a pin that
-    a pre-made cable lands elsewhere, such as a module's terminal past a
-    ZIPLink cable, ends there, so the port of the pin names no wire
-    (decisions #235).
+    a ZIPLink cable joins to a module's terminal ends at the terminal, so
+    the port of the pin names no wire (decisions #235).
     """
-    lands = {PinId(d.tag, n): each.lands for d in built.devices for n, each in d.cords.items()}
+    cored = drawn_cords(built)
     found = takes(built, sheet)
     lines: defaultdict[tuple[NodeId, WireId], list[tuple[tuple[int, ...], Grid, int, Cell]]] = (
         defaultdict(list)
@@ -155,7 +154,7 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     tops = {pair: min(held, key=lambda each: each[0]) for pair, held in lines.items()}
     owners = {top[0] for top in tops.values()}
     for (pin, wire), (_, page, track, cell) in sorted(tops.items()):
-        drawn = wire if lands.get(pin, pin) == pin else None
+        drawn = None if pin in cored else wire
         if cell.w is None or (cell.w.pin, cell.w.wire) != (pin, drawn):
             out.append(
                 f"{pin} is not drawn for {wire} on track {track} of page {page.label}, the"
@@ -739,12 +738,15 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -
             if PinId(d.tag, name) not in open_pins
             for cord in cords.cords
         }
+        # A cordset has the tag of its sensor or a tag of its own, and its leads are pins there.
+        tags = {d.tag, *(cord.tag for cord in under)}
+        wired = {end.pin for end in ends if isinstance(end, PinId) and end.tag in tags}
         leads = {lead for cord in under for lead in cord.cores} - taken
-        spare = {lead for lead in leads if PinId(d.tag, lead) not in ends}
+        spare = leads - wired
         wanted: dict[str, set[str]] = {}
         for note in stated:
-            if wired := [core for core in note.cores if PinId(d.tag, core) in ends]:
-                out.append(f"a wire ends at {wired} of {d.tag}, which have a note")
+            if landed := [core for core in note.cores if core in wired]:
+                out.append(f"a wire ends at {landed} of {d.tag}, which have a note")
             wanted[f"{{}} {note.text}"] = set(note.cores)
         if rest := spare.difference(*wanted.values()) if draw_spares else set():
             wanted["{} spare"] = rest

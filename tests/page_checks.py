@@ -36,7 +36,7 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import pairwise
@@ -44,7 +44,7 @@ from itertools import pairwise
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
 from ferrule import figures, fonts, symbols, xref
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltCords, BuiltProject, row_pins
 from ferrule.flow import LEVEL
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
@@ -710,6 +710,7 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *spare_faults(pages),
         *chevron_faults(pages),
         *lead_faults(built, pages, style),
+        *core_faults(built, pages),
         *tag_faults(built, pages),
         *pitch_faults(built, pages),
     ]
@@ -957,22 +958,99 @@ def chevron_faults(pages: Package) -> list[str]:
     return out
 
 
+def _tied(built: BuiltProject) -> dict[NodeId, list[NodeId]]:
+    """Return the ends that mounting ties to each end (`BuiltProject.ties`)."""
+    tied: defaultdict[NodeId, list[NodeId]] = defaultdict(list)
+    for a, b in built.ties:
+        tied[a].append(b)
+        tied[b].append(a)
+    return tied
+
+
+def core_faults(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each fault in the cores of the pre-made cables that *pages* draw, as a sentence (#235).
+
+    A page draws cores and a capsule only for a cable that plugs into a
+    strip or another device, such as a ZIPLink cable in its module. The
+    flying leads of a cordset draw none. A row that draws a pin with such a
+    cable needs each core of the pin on a page, and the pin of the strip or
+    the device where the cables end.
+
+    The check reads the device that the cables end in, and not
+    `drawn_cords`, which the pages are drawn from. The cables end in flying
+    leads when that device is the pin's own or is a pre-made cable.
+    """
+    cables = {d.tag for d in built.devices if d.premade}
+    rows = frozenset().union(*(row_pins(built, sheet) for sheet in built.sheets))
+    plugged: set[tuple[str, str]] = set()
+    needed: list[tuple[PinId, NodeId, BuiltCords]] = []
+    for d in built.devices:
+        for name, cords in () if d.premade else d.cords.items():
+            lands = cords.lands
+            if isinstance(lands, PinId) and lands.tag in {d.tag, *cables}:
+                continue
+            plugged |= {(cord.tag, cord.type) for cord in cords.cords}
+            if (pin := PinId(d.tag, name)) in rows:
+                needed.append((pin, lands, cords))
+    out: list[str] = []
+    cores: set[tuple[str | None, str, NodeId | None]] = set()
+    ported: set[NodeId | None] = set()
+    for page in pages.pages:
+        grid = page.placed.grid
+        for cell in grid.cells.values():
+            ported |= {port.pin for port in cell.ports}
+            glyph = None if cell.glyph is None else grid.glyphs[cell.glyph]
+            if glyph is not None and glyph.cable is not None and cell.w is not None:
+                cores.add((glyph.device, glyph.cable, cell.w.pin))
+        out += [
+            f"page {page.label} draws cores of {glyph.device}'s {glyph.cable}, which plugs into nothing"
+            for glyph in grid.glyphs
+            if glyph.cable is not None and (glyph.device, glyph.cable) not in plugged
+        ]
+    for pin, lands, cords in needed:
+        out += [
+            f"no page draws the core {cord.core} of {cord.tag}'s {cord.type} for {pin}"
+            for cord in cords.cords
+            if (cord.tag, cord.type, cord.pin) not in cores
+        ]
+        if lands not in ported:
+            out.append(f"no page draws {lands}, where the cables of {pin} end")
+    return out
+
+
 def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
     """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence (#224, #235).
 
     A pin on a connector prints as its colour, its pin number, or both,
-    such as "4 BK" (`Texts.leads`). A stub prints the pins that it draws
+    such as "4 BK" (`Texts.leads`). The colour is the one of the lead at
+    the end of the sensor's cables, whatever tags these have. A sensor whose
+    cables plug into another device prints its own colour. The check
+    finds the lead by the ties of mounting. A stub prints the pins that it draws
     side by side. A glyph with lines about spare leads (`Glyph.notes`) prints
     the note.
     """
     numbers = {d.tag: d.numbers for d in built.devices if d.numbers}
+    cables = {d.tag for d in built.devices if d.premade}
+    tied = _tied(built)
+
+    def colour(pin: PinId) -> str:
+        seen: list[PinId] = [pin]
+        while further := [
+            end
+            for end in tied.get(seen[-1], ())
+            if isinstance(end, PinId) and end.tag in cables and end not in seen
+        ]:
+            seen.append(further[0])
+        plugs_in = any(end not in seen for end in tied.get(seen[-1], ()))
+        return pin.pin if plugs_in else seen[-1].pin
 
     def lead(pin: NodeId | None) -> str | None:
         number = numbers.get(pin.tag, {}).get(pin.pin) if isinstance(pin, PinId) else None
         if number is None or not isinstance(pin, PinId):
             return None
-        both = number if number == pin.pin else f"{number} {pin.pin}"
-        return {"colour": pin.pin, "pin": number, "both": both}[style.texts.leads]
+        name = colour(pin)
+        both = number if number == name else f"{number} {name}"
+        return {"colour": name, "pin": number, "both": both}[style.texts.leads]
 
     out: list[str] = []
     for page in pages.pages:

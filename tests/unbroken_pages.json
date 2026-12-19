@@ -1669,6 +1669,16 @@
   "prox on a cordset into a contact, its output lead with no wire": [
    "091f422614692008"
   ],
+  "prox on a cordset with a tag": [
+   "6b44f7da2d597345"
+  ],
+  "prox on a cordset with a tag into a CPU on a ZIPLink": [
+   "f004159495ef9ecf"
+  ],
+  "prox on a cordset with a tag into two loads and a second sheet": [
+   "ae5bfb19f12c4f99",
+   "efc177cf830efb8c"
+  ],
   "prox on an extension in a receptacle": [
    "052aa94cbd014ab4"
   ],
@@ -1680,6 +1690,9 @@
   ],
   "prox with two outputs on a cordset": [
    "0eb3c28b0d09afa6"
+  ],
+  "proxes on tagged extensions, one with a tagged cordset": [
+   "49b0a00cdbdb20fd"
   ],
   "pump": [
    "2fcfa8223d64f9dd",
@@ -4207,6 +4220,16 @@
   "prox on a cordset into a contact, its output lead with no wire": [
    "85a902a768f8fc22"
   ],
+  "prox on a cordset with a tag": [
+   "4f61950eeecff049"
+  ],
+  "prox on a cordset with a tag into a CPU on a ZIPLink": [
+   "d8e21697cf61e3f7"
+  ],
+  "prox on a cordset with a tag into two loads and a second sheet": [
+   "76bfb7149bc7c666",
+   "37ce6fcf3beb0de5"
+  ],
   "prox on an extension in a receptacle": [
    "f172076fc483afd9"
   ],
@@ -4218,6 +4241,9 @@
   ],
   "prox with two outputs on a cordset": [
    "15627bfe093c4272"
+  ],
+  "proxes on tagged extensions, one with a tagged cordset": [
+   "7b62e59043a3a673"
   ],
   "pump": [
    "dbde50190714d725",
@@ -6592,6 +6618,16 @@
   "prox on a cordset into a contact, its output lead with no wire": [
    "b093a3130a772bcd"
   ],
+  "prox on a cordset with a tag": [
+   "7a8323936cee2914"
+  ],
+  "prox on a cordset with a tag into a CPU on a ZIPLink": [
+   "9a04bf70436f4f24"
+  ],
+  "prox on a cordset with a tag into two loads and a second sheet": [
+   "d5ce59252c7465c0",
+   "b280bcd8338a089c"
+  ],
   "prox on an extension in a receptacle": [
    "c6c3acdf9999395f"
   ],
@@ -6603,6 +6639,9 @@
   ],
   "prox with two outputs on a cordset": [
    "fe484178d4c8fd0e"
+  ],
+  "proxes on tagged extensions, one with a tagged cordset": [
+   "c4b7cf404c1d37e9"
   ],
   "pump": [
    "e61e90b66995c986",

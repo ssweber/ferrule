@@ -142,9 +142,13 @@ class BuiltWire:
     wire runs through a pre-made cable is the exception, such as a CLICK
     card's X1 in a ZIPLink cable. The page draws the cable up to where the
     wire lands. So `drawn` holds the wire's own end, which is the
-    module's terminal (`BuiltDevice.cords`, decisions #235). `chain` is None
+    module's terminal (`BuiltDevice.cords`, decisions #235). The lead of a
+    cordset is not drawn apart from its sensor. So `drawn` holds the
+    sensor's pin PX1:BK for a wire that ends at the lead CB:BK of a cordset
+    with a tag of its own. `chain` is None
     on every wire outside a chain. `drawn` is None on every wire that is in
-    no chain and that no row draws to a mounted plug pin. It is None too
+    no chain, that no row draws to a mounted plug pin and that ends at no
+    such lead. It is None too
     when the plug pin prints as the socket pin under it, as a relay's pin
     in a base does (decisions #220), because the row then draws the wire's
     own ends.
@@ -786,7 +790,9 @@ class BuiltCord:
     description that the declaration gives, or else the cable's part
     number, or None. `core` is the name of the cable's pin that the wire
     runs through, such as "BK" for a cordset's lead or "P1-2" for a
-    ZIPLink cable's pin, and `pin` is that pin's id. `cores` lists the
+    ZIPLink cable's pin, and `pin` is that pin's id. A pin of an extension
+    has the name of the lead that it leads to, such as "BK" for its pin 4 on
+    a cordset. `cores` lists the
     name of each pin of the cable, in the order of its class, and
     `spares` lists the pins that lead to a place where no wire of the
     build ends. `plug` is True when the cable's own molded plug meets the
@@ -851,12 +857,34 @@ class BuiltCords:
 
     `cords` lists the cables from the pin outward. `lands` is the id of
     the place where a wire to the pin ends: a terminal of a ZIPLink
-    module, or the lead of the last cordset. A cordset's lead has the id
-    that the device's pin prints, such as LS1:BK.
+    module, or the lead of the last cordset. A cordset's lead has the tag
+    of the sensor, such as LS1:BK, or a tag of its own, such as CB:BK.
+    `flying` is True when the last cable plugs into nothing, so its pins
+    are the ends of the chain, as the leads of a cordset are. It is False
+    when a strip or another device takes the last cable.
     """
 
     cords: tuple[BuiltCord, ...]
     lands: NodeId
+    flying: bool
+
+    @property
+    def cored(self) -> bool:
+        """Whether a page draws the cables as cores.
+
+        It does when they plug into a strip or another device, as a ZIPLink
+        cable plugs into its module. The flying leads of a cordset plug into
+        nothing, so the page draws no core for them (decisions #235).
+        """
+        return not self.flying
+
+    @property
+    def lead(self) -> str | None:
+        """The name that a page prints at the device's pin, such as "BK", or None for a pin that prints its own.
+
+        A pin whose cables draw no core prints the lead of the last cable.
+        """
+        return None if self.cored else self.cords[-1].core
 
 
 @dataclass(frozen=True)
@@ -930,8 +958,8 @@ class BuiltDevice:
     as a cordset or a ZIPLink cable, to those cables and to the place
     where the wire lands, under the name that the page prints. A pin with
     no such cable is left out. The page draws a core of each cable on the
-    line of the pin only when the wire lands past the cables, as on a
-    ZIPLink module's terminal (`drawn_cords`, decisions #235).
+    line of the pin only when the cables plug into a strip or another
+    device, as a ZIPLink cable does (`BuiltCords.cored`, decisions #235).
 
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
@@ -1385,19 +1413,20 @@ class OddReturn:
 def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     """Return the pre-made cables that a page draws as cores, by the pin of the device, such as PLC1:X1.
 
-    A page draws the cables of a pin as cores only when the wire lands past
-    them, as on a ZIPLink module's terminal. A cordset's lead is the end
-    of the wire itself. Its molded connector leaves no doubt which lead is
+    A page draws the cables of a pin as cores only when they plug into a
+    strip or another device, as a ZIPLink cable plugs into its module
+    (`BuiltCords.cored`). A cordset ends in leads, whether it has a tag of
+    its own or not. Its molded connector leaves no doubt which lead is
     which, so the page draws it as chevrons at the device's pin
     (`BuiltDevice.plugs`), with no core. Sam ruled this on 2026-12-18:
     "on cordsets, they are connected via a molded connector, so there's
     no ambiguity" (decisions #235).
     """
     return {
-        pin: cords
+        PinId(d.tag, name): cords
         for d in built.devices
         for name, cords in d.cords.items()
-        if cords.lands != (pin := PinId(d.tag, name))
+        if cords.cored
     }
 
 

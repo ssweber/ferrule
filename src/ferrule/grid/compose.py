@@ -1040,7 +1040,9 @@ class _Composer:
         A cordset draws no core (`drawn_cords`), so its spare leads print
         as a line such as "WH spare". A lead is spare when no wire of the
         build ends at it (`BuiltCord.spares`) and the device has no pin on
-        it, or a pin that is spare too. The build reports any other pin
+        it, or a pin that is spare too. The line has no tag of the cordset,
+        because the molded connector says which sensor the lead is from.
+        The build reports any other pin
         that has no wire, so its lead is not listed. A lead with a `note=`
         prints in the line of its note instead, such as "WH cut", and so
         does the lead of a pigtail (decisions #236). The lines stand on the
@@ -1052,6 +1054,9 @@ class _Composer:
         spares: dict[str, list[str]] = {}
         marked = {(note.tag, core) for note in self.built.notes for core in note.cores}
         for d in self.built.devices:
+            if d.premade:
+                # The device at the end of the chain prints the line.
+                continue
             taken = {
                 (c.type, c.core)
                 for name, cords in d.cords.items()
@@ -1063,7 +1068,7 @@ class _Composer:
                     continue
                 for cord in cords.cords:
                     free = [each for each in cord.spares if (cord.type, each) not in taken]
-                    listed = spares.setdefault(cord.tag, [])
+                    listed = spares.setdefault(d.tag, [])
                     listed += [
                         each for each in free if each not in listed and (d.tag, each) not in marked
                     ]

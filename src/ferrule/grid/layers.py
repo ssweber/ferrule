@@ -324,11 +324,14 @@ def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, 
 def _lead(name: str | None, device: BuiltDevice | None, style: Style) -> str | None:
     """Return how pin *name* of *device* prints, as `Texts.leads` says for a pin on a connector.
 
+    A pin on a cordset prints as the lead that it sits on (`BuiltCords.lead`).
     The name of a lead at the end of an extension is its number, and
     "both" prints it once.
     """
     setting = style.texts.leads
     number = None if name is None or device is None else device.numbers.get(name)
+    if device is not None and name in device.cords:
+        name = device.cords[name].lead or name
     if number is None or setting == "colour":
         return name
     return number if setting == "pin" or number == name else f"{number} {name}"
