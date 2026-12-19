@@ -62,7 +62,18 @@ from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import Cut, Measure, Over, _feet, cut, kept, splice, split
+from ferrule.grid.cut import (
+    Cut,
+    Measure,
+    Over,
+    _feet,
+    _free_tracks,
+    _without,
+    cut,
+    kept,
+    splice,
+    split,
+)
 from ferrule.grid.layers import layers
 from ferrule.grid.nets import check, check_pages, joined
 from ferrule.grid.page import package
@@ -1448,7 +1459,7 @@ def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other
 # ── What the check demands of a cut ───────────────────────────────────
 
 
-def _without(page: Grid, index: int) -> Grid:
+def _without_glyph(page: Grid, index: int) -> Grid:
     """Return *page* without the cell of glyph *index*, which leaves its line loose."""
     glyph = page.glyphs[index]
     cells = dict(page.cells)
@@ -1473,7 +1484,7 @@ def test_the_check_reports_each_missing_arrow_and_name_of_a_cut(short: bool) -> 
             if glyph.kind not in CUT_KINDS:
                 continue
             count += 1
-            fewer = (*found[:k], _without(page, index), *found[k + 1 :])
+            fewer = (*found[:k], _without_glyph(page, index), *found[k + 1 :])
             faults = check_pages(fewer, built, sheet)
             assert faults, f"{glyph.kind} {glyph.text} on {page.label}"
             # The other end of the line has no partner, and it says so.
@@ -2112,6 +2123,37 @@ def test_a_split_among_free_pins_warns_only_of_the_rows_that_the_author_wrote(
     warnings = [f for f in found.findings if f.code == SPLIT[0]]
     assert len(found.pages) > 1 or tall > 20
     assert bool(warnings) == (rows == FREE_PINS[_THIRTY])
+
+
+# The rows of this drawing draw one core of a ZIPLink cable, so without the free pins it is a
+# lone core with no capsule.
+ONE_CORE = "a row from a limit switch to a ZIPLink's terminal beside the free pins"
+
+
+def test_a_block_that_fits_with_a_lone_core_and_no_free_pins_gets_no_warning() -> None:
+    built, sheet = _shape(ONE_CORE)
+    over = measure(built, SMALL_UPRIGHT)
+    found = cut(composed(built, sheet, SMALL_UPRIGHT), built, over)
+    assert len(found.tracks) > 1
+    assert [f.code for f in found.findings if f.code == SPLIT[0]] == []
+
+
+@pytest.mark.parametrize("name", sweep([*SHAPES, *FREE_PINS], {*USUAL, *FREE_PINS, ONE_CORE}))
+def test_a_sheet_without_its_free_pins_is_the_sheet_that_the_composer_draws_without_them(
+    name: str,
+) -> None:
+    # The warning of a split asks whether the author's rows alone would fit on a page. So the
+    # grid that the cut makes of them draws what the composer draws (#235).
+    text = SHAPES[name] if name in SHAPES else shapes.drawing(_RET + FREE_PINS[name] + _REST)
+    built = ferrule.build(shapes._record(text))
+    for sheet in ladders(built):
+        for style in PRESETS.values():
+            whole = composed(built, sheet, style)
+            free = _free_tracks(whole, built)
+            if free:
+                author = composed(replace(built, free_pins=[]), sheet, style)
+                # A run counts the links of the sheet that a wire is drawn on.
+                assert replace(_without(whole, free), runs=author.runs) == author
 
 
 def test_a_split_among_free_pins_names_the_next_row_that_the_author_wrote() -> None:

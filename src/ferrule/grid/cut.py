@@ -186,6 +186,7 @@ No step reads the order of the cells or of the glyphs of the grid.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
@@ -484,7 +485,9 @@ def _without(grid: Grid, free: Set[int]) -> Grid:
 
     The free pins of a cable stand on rows of their own, so each line
     that crosses their tracks goes straight down. A capsule or a card's
-    box that goes on over them keeps its lines on the other tracks.
+    box that goes on over them keeps its lines on the other tracks. When
+    the sheet then draws one core of a ZIPLink cable, that core is a lone
+    core with no capsule, as the composer draws it (decisions #229).
     """
     kept = [track for track in range(len(grid.tracks)) if track not in free]
     at = {track: k for k, track in enumerate(kept)}
@@ -505,6 +508,15 @@ def _without(grid: Grid, free: Set[int]) -> Grid:
             glyph = pieces[0]
         moved[index] = len(glyphs)
         glyphs.append(replace(glyph, track=at[glyph.track]))
+    capsules = [
+        k for k, g in enumerate(glyphs) if g.cable is not None and g.symbol in ("core", *CAPSULES)
+    ]
+    cores: Counter[tuple[str | None, str | None]] = Counter()
+    for k in capsules:
+        cores[glyphs[k].device, glyphs[k].cable] += glyphs[k].lines
+    for k in capsules:
+        if cores[glyphs[k].device, glyphs[k].cable] == 1:
+            glyphs[k] = replace(glyphs[k], symbol="core", description=None, parts=())
     cells = {
         (at[track], column): cell if cell.glyph is None else replace(cell, glyph=moved[cell.glyph])
         for (track, column), cell in grid.cells.items()

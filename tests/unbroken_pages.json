@@ -12,6 +12,60 @@
   "a block from a name of three lines inside a row of one line, from a review": [
    "c380ccb0e4f16657"
   ],
+  "a block from a pin after a terminal on its point": [
+   "36d84606ce42a3f3"
+  ],
+  "a block from a rail, the row's name and a rail under another switch": [
+   "0586a5c3c3166cde"
+  ],
+  "a block from a row that ends at a terminal, after a second one": [
+   "aecdc69a12dba8ca"
+  ],
+  "a block from a supply output after a terminal": [
+   "981bffaccf75df7b"
+  ],
+  "a block from another rail after a terminal on it": [
+   "4c4250c05db65ec1"
+  ],
+  "a block from each of two names under another switch": [
+   "d2b92bb68a3ce67a"
+  ],
+  "a block from the name of a terminal on a supply output, after a second one": [
+   "5f77cd38977ccabc"
+  ],
+  "a block from the name of a terminal, after a second one": [
+   "c54c2eeb9d1d975d"
+  ],
+  "a block from the names of three terminals, after three more": [
+   "95bd53bb64584b2b"
+  ],
+  "a block from the rail after a terminal": [
+   "85242799107959f5"
+  ],
+  "a block from the row's name of three points under another breaker": [
+   "fa3c921dc4b6da0d"
+  ],
+  "a block from the row's name under a block from another rail": [
+   "3d0ddc08315516f1"
+  ],
+  "a block from the row's name under a switch in a block from it": [
+   "5cbe3fa4beb3426e"
+  ],
+  "a block from the row's name under a terminal on its point": [
+   "d90b71ed291aa6e9"
+  ],
+  "a block from the row's name under another switch": [
+   "3ebe1b4715c3fc2b"
+  ],
+  "a block from three rails after three terminals": [
+   "4bda00142241e732"
+  ],
+  "a block in the row of an output of a CPU on a ZIPLink": [
+   "48b0aeea38ebaa2d"
+  ],
+  "a block in the row of an output of a card on a ZIPLink": [
+   "89e8b01ff96c2086"
+  ],
   "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
    "96b4bf852b3cb3fc"
   ],
@@ -764,6 +818,13 @@
    "bfad43e40e095b12",
    "0f3bb89eb8f6ffe0"
   ],
+  "a ret= that names a row with a body": [
+   "81133d76b4ddfc06"
+  ],
+  "a ret= that names a row with a body on another sheet": [
+   "be968c63117f9dfb",
+   "118bbf8ba4189290"
+  ],
   "a right rail in a row drawn on the rail of its block, which ends at an arrow down below its last tap, Hypothesis": [
    "c126ad68d709bc10",
    "f6a189b168616c57",
@@ -776,6 +837,9 @@
   ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
    "8492c7babb155642"
+  ],
+  "a row from the rail after a terminal, and a block in it": [
+   "eca641935a6f61fc"
   ],
   "a row of an or with a named branch inside a block with ret=": [
    "f0862341e39613fd"
@@ -1698,6 +1762,12 @@
   "an arrow down skips the rails under a bracket for the rest of its block on that page, Hypothesis": [
    "86749db1e5d4a7d2"
   ],
+  "an input on a ZIPLink from the name of a terminal, after a second one": [
+   "9e421c9b8a09de5e"
+  ],
+  "an input on a ZIPLink from the rail after a terminal": [
+   "7dbd11ad5e9934a3"
+  ],
   "an or in an and in an or with a name of three points, then a part": [
    "a0b9e33a44dad96f"
   ],
@@ -2556,6 +2626,24 @@
   "terminals and a supply, rows of three lines": [
    "53a0f82b4b9f1284"
   ],
+  "the row's name before a part in an or of a row in it": [
+   "39f9918008aaba59"
+  ],
+  "the row's name beside another name of its point": [
+   "ffb3b463df97a271"
+  ],
+  "the row's name in an or after a terminal on its point": [
+   "04b8f7d3069dc3db"
+  ],
+  "the row's name in an or before a part that the build rejects": [
+   "c9384050558e7392"
+  ],
+  "the row's name in an or of a row under another switch": [
+   "b3020406749866a6"
+  ],
+  "the row's name twice in an or that ends a row with a name": [
+   "9d3851b7875f40cb"
+  ],
   "three nested rets": [
    "4265603ac2aaae55"
   ],
@@ -2598,6 +2686,60 @@
   ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "e299a14747932dcf"
+  ],
+  "a block from a pin after a terminal on its point": [
+   "d10766ee2c0ae0c7"
+  ],
+  "a block from a rail, the row's name and a rail under another switch": [
+   "cbb72ad204b56b40"
+  ],
+  "a block from a row that ends at a terminal, after a second one": [
+   "8189bd08d96ebd0d"
+  ],
+  "a block from a supply output after a terminal": [
+   "28a85ce0417b1459"
+  ],
+  "a block from another rail after a terminal on it": [
+   "5c5833226dc2e56b"
+  ],
+  "a block from each of two names under another switch": [
+   "f422903b25f7dd71"
+  ],
+  "a block from the name of a terminal on a supply output, after a second one": [
+   "bef246dc283ff06f"
+  ],
+  "a block from the name of a terminal, after a second one": [
+   "392c339b6f3b655c"
+  ],
+  "a block from the names of three terminals, after three more": [
+   "85d54f51929bb0ef"
+  ],
+  "a block from the rail after a terminal": [
+   "3cf502c20392d765"
+  ],
+  "a block from the row's name of three points under another breaker": [
+   "3ccf06b7272b1749"
+  ],
+  "a block from the row's name under a block from another rail": [
+   "12145c643126b84a"
+  ],
+  "a block from the row's name under a switch in a block from it": [
+   "28498153cfb21482"
+  ],
+  "a block from the row's name under a terminal on its point": [
+   "44feff90d6ead595"
+  ],
+  "a block from the row's name under another switch": [
+   "479daa0abbef51de"
+  ],
+  "a block from three rails after three terminals": [
+   "34753e5af7602a7f"
+  ],
+  "a block in the row of an output of a CPU on a ZIPLink": [
+   "17ac90f55a41b408"
+  ],
+  "a block in the row of an output of a card on a ZIPLink": [
+   "a25540b367048c32"
   ],
   "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
    "798cdfdeecfb7714"
@@ -3277,8 +3419,18 @@
   "a rail's name under a pin name of the row above its block, from Hypothesis": [
    "cc007886d7bbd503"
   ],
+  "a ret= that names a row with a body": [
+   "363c89dbbcd71e34"
+  ],
+  "a ret= that names a row with a body on another sheet": [
+   "f76b78f3f80fcf17",
+   "ea38b481b2c1a333"
+  ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
    "e26455ad5142ca5b"
+  ],
+  "a row from the rail after a terminal, and a block in it": [
+   "bcce7e29581dafcf"
   ],
   "a row of an or with a named branch inside a block with ret=": [
    "423084fa4b5e2e19"
@@ -4099,6 +4251,12 @@
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "c56e8349ed125fcc"
+  ],
+  "an input on a ZIPLink from the name of a terminal, after a second one": [
+   "0225e21d2043b280"
+  ],
+  "an input on a ZIPLink from the rail after a terminal": [
+   "527333780557fab7"
   ],
   "an or in an and in an or with a name of three points, then a part": [
    "ba2b9fb9730665e1"
@@ -4922,6 +5080,24 @@
   "terminals and a supply, rows of three lines": [
    "ae91eef7e653c5e6"
   ],
+  "the row's name before a part in an or of a row in it": [
+   "2e0ff2d3a72de209"
+  ],
+  "the row's name beside another name of its point": [
+   "eb7887b342707db9"
+  ],
+  "the row's name in an or after a terminal on its point": [
+   "6f54a0d88ebd2b48"
+  ],
+  "the row's name in an or before a part that the build rejects": [
+   "88a07ae20fffbb45"
+  ],
+  "the row's name in an or of a row under another switch": [
+   "2dfcfb6675904ffa"
+  ],
+  "the row's name twice in an or that ends a row with a name": [
+   "c95b0b3408310eaa"
+  ],
   "three nested rets": [
    "aa20aac9f20a5ae2"
   ],
@@ -4960,6 +5136,60 @@
   ],
   "a block from a name of three lines inside a row of one line, from a review": [
    "544924eeb378dd4b"
+  ],
+  "a block from a pin after a terminal on its point": [
+   "c38b4d291de52c33"
+  ],
+  "a block from a rail, the row's name and a rail under another switch": [
+   "328f2905f78e4a35"
+  ],
+  "a block from a row that ends at a terminal, after a second one": [
+   "99b03d851c489485"
+  ],
+  "a block from a supply output after a terminal": [
+   "3e7b6241689d2019"
+  ],
+  "a block from another rail after a terminal on it": [
+   "f095f9dcd10a45df"
+  ],
+  "a block from each of two names under another switch": [
+   "494c3fa5493e7413"
+  ],
+  "a block from the name of a terminal on a supply output, after a second one": [
+   "c3bb15e058a386a1"
+  ],
+  "a block from the name of a terminal, after a second one": [
+   "d1916a0e1827a320"
+  ],
+  "a block from the names of three terminals, after three more": [
+   "ef38ad6d3970b8ab"
+  ],
+  "a block from the rail after a terminal": [
+   "77d50ac84b90baac"
+  ],
+  "a block from the row's name of three points under another breaker": [
+   "f1b05b4c0b0f1b39"
+  ],
+  "a block from the row's name under a block from another rail": [
+   "934074130b09d023"
+  ],
+  "a block from the row's name under a switch in a block from it": [
+   "cd5a4607f8c2ebab"
+  ],
+  "a block from the row's name under a terminal on its point": [
+   "98c3c75aa9f06ed1"
+  ],
+  "a block from the row's name under another switch": [
+   "e7848a4ae782830d"
+  ],
+  "a block from three rails after three terminals": [
+   "cae4a027d2a0de37"
+  ],
+  "a block in the row of an output of a CPU on a ZIPLink": [
+   "26488dcd9356ab02"
+  ],
+  "a block in the row of an output of a card on a ZIPLink": [
+   "4c4a76e7470e1985"
   ],
   "a block named Z1 in the body of a row of one line beside a three-pole breaker, Hypothesis": [
    "2c27773e00343b2f"
@@ -5639,8 +5869,18 @@
   "a rail's name under a pin name of the row above its block, from Hypothesis": [
    "ac688d73ec8357a2"
   ],
+  "a ret= that names a row with a body": [
+   "0fd0f4cbec6f35c5"
+  ],
+  "a ret= that names a row with a body on another sheet": [
+   "957880c2f3c57d5d",
+   "6003ee819df940fc"
+  ],
   "a row from a limit switch to a ZIPLink's terminal beside the free pins": [
    "c9a5b630b178ed98"
+  ],
+  "a row from the rail after a terminal, and a block in it": [
+   "8dc5bbecfd73e181"
   ],
   "a row of an or with a named branch inside a block with ret=": [
    "b120bc58c58cebed"
@@ -6461,6 +6701,12 @@
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "845cbcf6cc3991ce"
+  ],
+  "an input on a ZIPLink from the name of a terminal, after a second one": [
+   "d45aa028c0cd170c"
+  ],
+  "an input on a ZIPLink from the rail after a terminal": [
+   "8f3f44964552e5db"
   ],
   "an or in an and in an or with a name of three points, then a part": [
    "537726b47ecf4e65"
@@ -7283,6 +7529,24 @@
   ],
   "terminals and a supply, rows of three lines": [
    "e0ebed9aa4b000cf"
+  ],
+  "the row's name before a part in an or of a row in it": [
+   "2255315382dcdb40"
+  ],
+  "the row's name beside another name of its point": [
+   "c87fbcc66d388827"
+  ],
+  "the row's name in an or after a terminal on its point": [
+   "1da475f8a7ea2dd3"
+  ],
+  "the row's name in an or before a part that the build rejects": [
+   "2c972c148df78bf7"
+  ],
+  "the row's name in an or of a row under another switch": [
+   "a4b10406d3cffa0d"
+  ],
+  "the row's name twice in an or that ends a row with a name": [
+   "df85e8fe6efef7f1"
   ],
   "three nested rets": [
    "90b6afbca6720b83"

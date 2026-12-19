@@ -2,7 +2,9 @@
 
 `tests/test_shapes.py` lists a fixed product of shapes. `drawings()` nests
 what the product never does: an `Or` in an `Or`, a name inside a header, a
-row in a row, a power block in a row, a part of another line count. It also
+row in a row, a power block in a row, a part of another line count. A
+block or a header can start at the name of a row that it stands in, or at
+its rail, under other rows and blocks. It also
 varies the texts that stand right of an end column: a long `as` name, a
 motor's description, and the name of a second earth rail at an earth mark.
 A few rows are too long for the sheet. A header can name the contact of a
@@ -19,6 +21,7 @@ that fails. Each choice lists the plainest option first: a part before an
 from __future__ import annotations
 
 import collections
+import re
 from collections.abc import Sequence
 from typing import TypeVar
 
@@ -70,6 +73,10 @@ def drawings(draw: st.DrawFn) -> str:
     return _Drawing(_Drawn(draw)).text()
 
 
+# An `Or` with the name of a point in it, such as "Or(LS1, X2)".
+_NAME_IN_AN_OR = re.compile(r"Or\(.*\b[XTZ]\d")
+
+
 class _Drawing:
     """One drawing in the making: its declarations, and the blocks before and after the main one."""
 
@@ -82,6 +89,9 @@ class _Drawing:
         self.before: list[str] = []
         self.after: list[str] = []
         self.as_names = 0
+        # The rows around the line being made, outermost first: the lines of each, its name or
+        # None, and its header.
+        self.around: list[tuple[int, str | None, str]] = []
         self.terminals = 0
         # The relays whose contact no row uses yet, and the index of each declaration by tag.
         self.free: list[str] = []
@@ -112,7 +122,12 @@ class _Drawing:
         return f"{tag}.contact"
 
     def name(self, n: int) -> str:
-        """Return a name of *n* lines that a block before the main one makes."""
+        """Return a name of *n* lines that a row around the header or a block before the main one makes."""
+        # The page of a long name in an `Or` in an `Or` is known to be wrong
+        # (`LONG_NAME_IN_NESTED_ORS` in `test_shapes.py`).
+        around = [each for each in self.outer(n, header=True) if "_" not in each]
+        if around and self.rng.random() < 0.4:
+            return self.rng.choice(around)
         pool = self.names[n]
         if pool and self.rng.random() < 0.4:
             return self.rng.choice(pool)
@@ -126,6 +141,22 @@ class _Drawing:
             self.before.append(f"    with power(L1, L2, L3):\n        {row}\n")
         pool.append(tag)
         return tag
+
+    def outer(self, n: int, header: bool = False) -> list[str]:
+        """Return the names of *n* lines of the rows around the line being made.
+
+        Two kinds of page are known to be wrong (`THROUGH_A_PART` in
+        `test_grid.py`), and both need a row with a terminal in its header.
+        So leave out the name of such a row for a *header*, and for a block
+        when an `Or` between the two has a name in it.
+        """
+        found: list[str] = []
+        for i, (lines, name, items) in enumerate(self.around):
+            between = [each for _, _, each in self.around[i + 1 :]]
+            wrong = header or any(_NAME_IN_AN_OR.search(each) for each in between)
+            if name and lines == n and not ("TB[" in items and wrong):
+                found.append(name)
+        return found
 
     def strip(self, n: int) -> str:
         """Return the next *n* terminals of the strip, as a row writes them."""
@@ -169,7 +200,14 @@ class _Drawing:
         out: list[str] = []
         for _ in range(self.rng.choice((1, 1, 2, 2, 3))):
             roll = self.rng.random()
-            if roll < 0.45 or depth <= 0:
+            outer = [each for each in self.outer(n) if each != name]
+            if outer and roll >= 0.9:
+                # A block from the name of a row further out, whose line the rows between leave.
+                out.append(f"{indent}with power({self.rng.choice(outer)}): {self.load(n)}")
+            elif 0.87 <= roll < 0.9:
+                # A block from a rail, which can be the rail of a block around it.
+                out.append(f"{indent}with power({'P' if n == 1 else 'L1, L2, L3'}): {self.load(n)}")
+            elif roll < 0.45 or depth <= 0:
                 out.append(f"{indent}{self.load(n)}")
             elif n == 1 and 0.8 <= roll < 0.85:
                 # A block of three lines inside a row of one, from rails or from a name. Its
@@ -201,8 +239,11 @@ class _Drawing:
             self.after.append(f"    with power({name}{ret}): {self.load(n)}\n")
             return [f"{indent}with wire({header}) as {name}: ..."]
         out = [f"{indent}with wire({header})" + (f" as {name}:" if name else ":")]
+        outer = len(self.around)
+        self.around.append((n, name, header))
         body = self.body(n, depth, indent + "    ", name)
-        if name and not any(f"power({name}" in line for line in body):
+        del self.around[outer:]
+        if name and not any(re.search(rf"\b{name}\b", line) for line in body):
             self.after.append(f"    with power({name}{ret}): {self.load(n)}\n")
         return out + body
 
