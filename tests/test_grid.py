@@ -61,6 +61,7 @@ from ferrule.built import (
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
+    BuiltPointRef,
     BuiltPower,
     BuiltProject,
     BuiltRef,
@@ -1281,8 +1282,83 @@ def test_a_line_runs_from_where_its_wire_starts_and_prints_the_names_that_it_nee
     assert sorted(printed) == names
 
 
+# Rows that use one `as` name. A name stands for the row that Python binds it to (decisions #246).
+# Each lists the kind and the text of each name that the sheets print for such a row.
+ONE_NAME: dict[str, tuple[str, list[list[tuple[str, str]]]]] = {
+    # Both rows are on one point, because the header bypasses its own switch.
+    "one in the other, on one point": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(TB[3], TB[4]) as X:\n"
+        "            with power(P):\n"
+        "                with wire(Or(And(X, LS5), LS6, X)) as X:\n"
+        "                    with wire(Or(X)): load(R6)\n",
+        [[("point", "X")] * 4],
+    ),
+    "one in the other, and each starts a line": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS2, Or(And(X, LS3), LS4)): load(R1)\n"
+        "            with wire(TB[1]) as X:\n"
+        "                with wire(LS5, Or(And(X, LS6), LS7)): load(R2)\n"
+        "                load(R3)\n",
+        [[("point", "X")] * 4],
+    ),
+    "one in the other, and a block from the outer row": (
+        "    with power(L1, L2, L3):\n"
+        "        with wire(CB1) as (A, B, C):\n"
+        "            outer = A, B, C\n"
+        "            load(MTR1)\n"
+        "            with wire(CB2) as (A, B, C):\n"
+        "                load(MTR2)\n"
+        "                with power(*outer): load(MTR3)\n",
+        [[("point", text) for text in "AABBCC"]],
+    ),
+    "the rows of a loop, and a block from the last": (
+        "    with power(P, ret=N1):\n"
+        "        for switch, relay in ((LS1, R1), (LS2, R2), (LS3, R3)):\n"
+        "            with wire(switch) as X: load(relay)\n"
+        "        with power(X): load(R4)\n",
+        [[("point", "X")] * 2],
+    ),
+    "two rows, and a block of another sheet from the second": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X: load(R1)\n"
+        "        with wire(LS2) as X: load(R2)\n"
+        'with Sheet("T"):\n'
+        "    with power(X, ret=N1): load(R3)\n",
+        [[("arrow", "X")], [("arrow", "X")]],
+    ),
+    "a row on each of two sheets, and blocks from the first": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X: load(R1)\n"
+        'with Sheet("T"):\n'
+        "    first = X\n"
+        "    with power(first, ret=N1):\n"
+        "        load(R3)\n"
+        "        with wire(LS2) as X:\n"
+        "            load(R2)\n"
+        "            with power(first): load(R4)\n",
+        [[("arrow", "X")], [("arrow", "X")] * 2],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(ONE_NAME))
+def test_a_name_that_several_rows_use_stands_for_one_row_at_a_time(name: str) -> None:
+    rows, names = ONE_NAME[name]
+    built = ferrule.build(shapes._record(shapes.drawing(rows)))
+    assert {f.code for f in built.findings if f.level == "error"} <= {"bypassed"}
+    assert problems(built) == []
+    printed = [
+        sorted((g.kind, g.text) for g in grid(built, sheet).glyphs if g.kind in ("point", "arrow"))
+        for sheet in ladders(built)
+    ]
+    assert printed == names
+
+
 # The inner blocks from TC.P pick terminals of a bank that nothing feeds, so the bars of the bank
-# must go on from the line of the block outside.
+# must go on from the line of the block outside. The composer before #246
+# drew the fed bank right too, so `fed=True` is a guard.
 BANK_IN_A_BANK = """\
 with power(TC.P, ret=N1):
     with power(TB.P):
@@ -1366,7 +1442,7 @@ def _needless(built: BuiltProject, monkeypatch: pytest.MonkeyPatch) -> list[str]
         asked.add(key)
         return outside if key == undone else None
 
-    def names(self) -> set[str]:
+    def names(self) -> set[BuiltPointRef]:
         found = {("row", name) for name in lacking(self)}
         asked.update(found)
         return {name for kind, name in found if (kind, name) != undone}
@@ -1385,7 +1461,12 @@ def _needless(built: BuiltProject, monkeypatch: pytest.MonkeyPatch) -> list[str]
             usual = grid(built, sheet)
             for undone in sorted(asked, key=str):
                 tried = grid(built, sheet)
-                alone = undone[0] == "row" and any(g.text == undone[1] for g in tried.glyphs)
+                kind, name = undone[0], undone[1]
+                alone = (
+                    kind == "row"
+                    and isinstance(name, BuiltPointRef)
+                    and any(g.text == name.name for g in tried.glyphs)
+                )
                 if not alone and named(tried) < named(usual) and not flaws(tried, built, sheet):
                     needless.append(f"sheet {sheet.number}: {undone}")
     return needless

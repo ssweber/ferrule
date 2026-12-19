@@ -469,8 +469,6 @@ PAST_A_TERMINAL = {
     ),
 }
 
-# A block from the name of a row that it stands in. The wire of the block starts at a screw that
-# the line leaves, or at a terminal that the line can start at. So the page prints no name (#244).
 # Drawings where a line starts at a pin, a terminal or a name of a row around it, and the page
 # drew it through a part, drew it nowhere, or printed names in vain. Each lists the names that
 # the page prints (decisions #246).
@@ -528,7 +526,17 @@ LINE_STARTS: dict[str, tuple[str, list[str]]] = {
         "                with wire(Or(And(X, LS1), LS2), Or(LS3, LS4)): load(R1)\n",
         ["P", "X", "X"],
     ),
+    "a row in the row of the same name, whose header starts from the outer row": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X:\n"
+        "            with wire(LS6, Or(And(X, LS5), LS7)) as X:\n"
+        "                with wire(Or(And(X, LS8), LS9)): load(R6)\n",
+        ["P", "X", "X", "X"],
+    ),
 }
+
+# A block from the name of a row that it stands in. The wire of the block starts at a screw that
+# the line leaves, or at a terminal that the line can start at. So the page prints no name (#244).
 ON_THE_LINE = {
     "a block in the row of an output of a CPU on a ZIPLink": (
         "    with power(P, ret=N1):\n"

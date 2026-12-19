@@ -923,7 +923,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             case BuiltRow():
                 heads = item.items
                 for name in item.points:
-                    if name.name is not None and name.name in elsewhere:
+                    if name in elsewhere:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
@@ -1033,13 +1033,13 @@ def _ends(
     return found
 
 
-def _starts(item: BuiltPower | BuiltRow | BuiltEnd) -> list[str]:
+def _starts(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltPointRef]:
     """Return the `as` name of each point that a block in *item* starts from, at any depth."""
     if isinstance(item, BuiltEnd):
         return []
     found = [name for each in item.body for name in _starts(each)]
     if isinstance(item, BuiltPower):
-        found += [s.name for s in item.sources if isinstance(s, BuiltPointRef) and s.name]
+        found += [s for s in item.sources if isinstance(s, BuiltPointRef) and s.name]
     return found
 
 
