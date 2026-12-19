@@ -222,7 +222,8 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
     point to the other names and stubs of that point on the page, and the
     arrow and the name of a cut to the other page. A port holds an end by
     its pin, by its names, or as a name or an arrow of the wire's point on
-    a page that does not draw the end's pin.
+    a page that does not draw the end's pin. A stub holds the ends of its
+    pins and of its name.
 
     A wire that a row brings into a shared pin of a block device
     (`Takes.into`) ends only at the port that names the wire
@@ -272,6 +273,11 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
             if cell.token not in ("wire", "crossing")
             for group in groups(cell)
             if holds(k, cell.port(group), wire, end)
+        } | {
+            (k, (-1, i, "stub"))
+            for k, page in enumerate(pages)
+            for i, stub in enumerate(page.stubs)
+            if any(holds(k, port, wire, end) for port in (*stub.pins, stub.to))
         }
 
     def reaches(starts: set[tuple[int, Node]], stops: set[tuple[int, Node]]) -> bool:

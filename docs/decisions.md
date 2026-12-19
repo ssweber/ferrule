@@ -5,7 +5,7 @@ What is decided now, by topic. Each entry cites the numbered entries of [decisio
 A tag ends the first line of each entry in T1 to T16:
 - [dsl]: the language.
 - [engine]: holds for every style.
-- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `direction`, `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183, #243).
+- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `direction`, `foot`, `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183, #243, #247).
 - [process]: how we work.
 
 ## T1 Principles and scope
@@ -457,6 +457,10 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - The function of a symbol draws it once, with its lines running to the right, and states no place for a text. It returns the ink, the pins and which texts the symbol prints (#241).
   - `Style.direction` says which way the pages of a project run, and no function takes the direction beside the style (#243).
   - An upright page has no line numbers. A style with upright pages and a border that prints or cites lines raises `ValueError` where it is built (#243).
+- In a style with a foot rail, the return rail of a block stands at one place on every page whose circuits leave the room, and the loads of a page stand in line before it. `Style.foot` is the depth of the band past the rail, and lists and texts are to stand there. No code asks which way the page runs. The `iec` preset has a foot rail of 19 grid units. The `us` preset has none (Sam, #247). [style: foot]
+  - A circuit that is too long for the foot moves the rail of its page into the band. It keeps its page.
+  - Loads of one block that return to one place share one rail with one name. A `ret=` rail that no load reaches draws no name. Each block has rails of its own.
+  - Two rails of one block that run beside each other take a lane each. Only this can make a page longer than it is with no foot rail.
 - One rule gives each text of a page its room. The placement measures each text in the type of its own role. From that it sets the gap between two lines of a part or of a row, the size of a box and the length of a stub (#245). [engine]
   - A long name moves only the lines that it stands between, and the other lines of their symbol, which stay evenly apart.
   - A tag or a description moves no line. When it has no room, the page warns.

@@ -251,6 +251,31 @@ The lines of one symbol stay evenly apart. A span and a name of several lines ha
 
 When you add a text that names one line, give it an entry in `grid/layers.py` and a slot in `Labels`. The rule then gives it room. A symbol reads its sizes from the style that it is drawn in, and it must not hold a size of a text as a constant.
 
+### The foot rail
+
+`Style.foot` says where the return rail of a page stands (decisions #247). It is the depth of the band between the rail and the end of the room for the rows, in grid units. The `iec` preset sets 19, which is 1.9 inches. The `us` preset sets None.
+
+With a foot rail, the placement lengthens the last run of each row until the column `Grid.rail` stands that far before the end of the room (`_Placer._stretch()`). `Grid.rail` is the column of the return rail of a block that no other block holds. The loads of one page stand in one line before the rail. On a page that draws no return rail, the loads stand where they would stand before one. Without a foot rail, the rows end halfway along the page or further.
+
+- A page that needs more room than that keeps its own length, and its rail stands in the band. The longer runs add no page, because they end where the room ends.
+- A contact or a terminal on the return side of a load stands between the loads and the rail. The loads of that page then stand further from the rail than those of other pages. The rail keeps its place.
+- The return rail of a nested block stands one lane further on for each block that holds it. An outer rail that the page does not draw takes no lane.
+
+Nobody has decided yet what stands in the band on a page whose own circuits reach into it. The lists of contacts are to stand in the band, and on such a page a list can have too little room. The branch that draws the lists decides it. No code places anything in the band yet, and the placement reserves no room there.
+
+In a style with a foot rail, a block draws one rail for each of its returns (`_Composer._share()` in `grid/compose.py`):
+
+| The block has | The page draws |
+| --- | --- |
+| loads that return to the rail of `ret=` | the rail, with its name at the block's first line |
+| a `ret=` rail that no load reaches | nothing |
+| several loads that return to one place, with no `ret=` for it | one rail with one name. It stands in the column of the return rail, or in the first column past it where no other rail runs beside it |
+| one load that returns to a place of its own | a line that ends at a name in the column that its rail would have |
+
+Two rails that run beside each other take a lane each, so a block with several returns can be longer than in a style with no foot rail. With no foot rail, all the returns that end at a name of their own end in one column. A circuit that just fits the page with no foot rail can then go over the page. This is the only way in which a foot rail adds a page.
+
+`package()` gives the placement the room of each page as one `Box`, from `Frame.room(figures)`. It is the room for the rows, less the width of the figures at the right edge. The cut measures a page against the same box.
+
 ## Draw
 
 `draw.draw(placed, built)` returns the shapes of each cell, then those of each layer entry. A line of a cell runs from the middle of each open side to what the cell holds. So two cells that are joined in the grid are joined on the page. A crossing draws its line along the row as an arc over the other line when `Style.crossing` is `hop`, the `us` preset, and as a straight line when it is `plain`, the `iec` preset (decisions #193). A crossing has no dot either way.

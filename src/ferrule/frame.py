@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from string import ascii_uppercase
 from typing import assert_never
 
@@ -78,6 +78,10 @@ class Frame:
         x = _grid(inner.x + st.zone_band, st) + st.grid
         y = _grid(inner.y, st) + st.grid
         return Box(x, y, inner.x + inner.w - x, self.title.y - st.row_clear - y)
+
+    def room(self, figures: float = 0.0) -> Box:
+        """Return the room that the rows of one page may take: `rows`, less the width of its *figures* at the right edge."""
+        return replace(self.rows, w=self.rows.w - figures)
 
     @property
     def span(self) -> tuple[int, int]:

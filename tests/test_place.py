@@ -125,7 +125,7 @@ def one_cell(token: str, sides: str, kind: str | None, symbol: str | None) -> Gr
     """Return a grid of three tracks and three columns that holds one cell, in its middle."""
     glyphs = () if kind is None else (Glyph(kind, symbol, 1, 1, 1, "K1"),)  # ty: ignore[invalid-argument-type]
     held = Cell(token, sides, 0 if glyphs else None, 0 if glyphs else None)  # ty: ignore[invalid-argument-type]
-    return Grid("1", "", (Track("row"),) * 3, 3, {(1, 1): held}, glyphs, 2)
+    return Grid("1", "", (Track("row"),) * 3, 3, {(1, 1): held}, glyphs, 2, 2)
 
 
 def reached(found: Placed, track: int, column: int) -> list[tuple[float, float]]:
@@ -834,7 +834,7 @@ def row(parts: int, symbol: str = "coil") -> Grid:
     """Return a grid of one row that holds *parts* parts side by side, between two wires."""
     glyphs = tuple(Glyph("end", symbol, 1, c, 1, f"K{c}") for c in range(1, parts + 1))
     cells = {(1, c): Cell("part", "EW", c - 1, 0) for c in range(1, parts + 1)}
-    return Grid("1", "", (Track("row"),) * 3, parts + 2, cells, glyphs, parts + 1)
+    return Grid("1", "", (Track("row"),) * 3, parts + 2, cells, glyphs, parts + 1, parts + 1)
 
 
 LONG = "pump that fills the tank on the north side of the yard"

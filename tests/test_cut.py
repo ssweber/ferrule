@@ -2276,7 +2276,7 @@ def test_a_line_of_no_point_through_a_cut_prints_the_first_pin_of_its_wires(tumb
 
     wire = next(w for w in tumbler.wires if w.start != w.end)
     cells = {(t, 0): Cell("wire", "NS", south=Link(None, (wire.id,))) for t in range(4)}
-    found = Grid(label="1", title="", tracks=(), columns=1, cells=cells, glyphs=(), end=0)
+    found = Grid(label="1", title="", tracks=(), columns=1, cells=cells, glyphs=(), end=0, rail=0)
     (line,) = _through(found, tumbler, {2}, set())
     assert (line.point, line.text) == (None, str(min(wire.start, wire.end)))
     # A line that carries no wire either prints "?".

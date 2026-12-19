@@ -67,6 +67,11 @@ no end draws the pin, the topmost block that starts at it draws the part,
 as a glyph of kind "source". A Return pin lands the same way, on the far
 side of its load.
 
+In a style with a foot rail, the loads of one block that return to one
+place share one rail with one name (`_Composer._share`, decisions #247).
+In any other style, each load with no rail on its point ends at a name
+of its own.
+
 A header can stand below a line that starts at one of its pins, so one
 walk over the sheet cannot know every cell. `grid()` walks the sheet
 again until every such line starts at the cell that the walk put.
@@ -81,7 +86,7 @@ or removes a line.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
@@ -187,6 +192,7 @@ def grid(
     carries: Carries | None = None,
     spreads: Spreads | None = None,
     draw_spares: bool = True,
+    one_return: bool = False,
 ) -> Grid:
     """Return the grid of *sheet*.
 
@@ -213,6 +219,12 @@ def grid(
     have no note: the spare cores of a field cable, and the line that lists
     the spare leads of a cordset. A note prints either way (decisions #236).
 
+    *one_return* says whether a block draws its returns as one rail. The
+    loads of a block that return to one place then share one line with one
+    name, and a `ret=` rail that no load reaches draws no name (decisions
+    #247). Without it, each load of a block with no rail on its point ends
+    at a name of its own.
+
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
     sheet puts each cell where it meets it, so the walk does not know a
@@ -238,7 +250,9 @@ def grid(
     ended: frozenset[BuiltPointRef] = frozenset()
     walks = 0
     while True:
-        composer = _Composer(built, sheet, known, names, ended, carries, spreads, draw_spares)
+        composer = _Composer(
+            built, sheet, known, names, ended, carries, spreads, draw_spares, one_return
+        )
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
         if composer.lacking:
@@ -326,6 +340,21 @@ class _Ret:
 
 
 @dataclass(frozen=True)
+class _Return:
+    """The line from a Return pin that ends at a name and not at the right rail of its block.
+
+    `track` and `column` are the cell that the line leaves. `text` is the
+    name, and `screws` lists the screws that the name stands for.
+    """
+
+    track: int
+    column: Column
+    point: NodeId | None
+    text: str
+    screws: tuple[NodeId, ...]
+
+
+@dataclass(frozen=True)
 class _Ending:
     """A load, a sense or a feed, which waits for the column where the rows end."""
 
@@ -373,6 +402,8 @@ class _Composer:
     spreads: Spreads | None = None
     # Whether the sheet draws the spare conductors that have no note (`Style.draw_spares`).
     draw_spares: bool = True
+    # Whether the returns of a block share one rail (`Style.foot`).
+    one_return: bool = False
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -651,6 +682,8 @@ class _Composer:
             cells=cells,
             glyphs=tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
             end=done.column(end),
+            rail=done.column(land + 1),
+            one_return=self.one_return,
             stubs=stubs,
             problems=done.problems,
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
@@ -2349,11 +2382,12 @@ class _Composer:
         runs = [len(self._contacts(line)) for w in loads for line in w.item.pins]
         land = end + 1 + max(runs, default=0)
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
-        rails: set[_Ret] = set()
-        for ret, text in self.rets:
-            names = tuple(sorted(ret.names))
-            self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
-            rails.add(ret)
+        rails = {ret for ret, _ in self.rets}
+        if not self.one_return:
+            self._rails(land, rails)
+        # The last track that a line reaches each right rail on, and the returns that reach none.
+        reached: dict[_Ret, int] = {}
+        apart: list[_Return] = []
         for waiting in sorted(self.pending, key=lambda waiting: waiting.track):
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
@@ -2395,8 +2429,60 @@ class _Composer:
                         leaves = self.screws.wire_to(into[-1].pin, at.point, into[0].wire)
                         pin = replace(into[-1], wire=leaves)
                 if at is not None and at.point is not None:
-                    self._land(pin, at, waiting.ret, land, waiting.ret in rails)
+                    found = self._land(pin, at, waiting.ret, land, waiting.ret in rails)
+                    if found is not None and self.one_return:
+                        apart.append(found)
+                    elif found is not None:
+                        self._alone(found, land)
+                    elif waiting.ret is not None:
+                        reached[waiting.ret] = at.track
+        if self.one_return:
+            self._rails(land, reached.keys())
+            self._share(apart, reached, land)
         return land, deepest + 1
+
+    def _alone(self, each: _Return, column: int) -> None:
+        """Draw the line of *each* to a name of its own in *column*."""
+        self._put_name(each.track, column, "return", each.text, each.point, each.screws)
+        self.pen.along(each.track, each.column, column, each.point)
+
+    def _rails(self, land: int, rails: Collection[_Ret]) -> None:
+        """Put the name of each right rail of *rails* right of column *land*."""
+        for ret, text in self.rets:
+            if ret in rails:
+                names = tuple(sorted(ret.names))
+                self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
+
+    def _share(self, apart: list[_Return], reached: dict[_Ret, int], land: int) -> None:
+        """Draw the returns of *apart*, with one rail for those of one block that share a place.
+
+        The returns of one block of the sheet share a rail when their
+        names are the same. The rail stands in the column of the right
+        rail, or in the first column past it where no other rail runs over
+        its tracks, and its name stands on its first track. The line of a
+        return that shares its place with no other ends at its name in the
+        column that its rail would have (decisions #247).
+        """
+        # The first and the last track of each rail, by its column.
+        held: dict[int, list[tuple[int, int]]] = {}
+        for ret, last in reached.items():
+            held.setdefault(land + 1 + ret.depth, []).append((ret.head, last))
+        groups: dict[tuple[int, NodeId | None, str], list[_Return]] = {}
+        for each in apart:
+            block = next(
+                r.track for r in self.ranges if r.depth == 0 and r.track <= each.track < r.stop
+            )
+            groups.setdefault((block, each.point, each.text), []).append(each)
+        for group in groups.values():
+            first, last = group[0], group[-1]
+            lane = land + 1
+            while any(a <= last.track and first.track <= b for a, b in held.get(lane, ())):
+                lane += 1
+            held.setdefault(lane, []).append((first.track, last.track))
+            self._alone(first, lane)
+            for each in group[1:]:
+                self.pen.along(each.track, each.column, lane, each.point)
+                self.pen.across(lane, first.track, each.track, each.point)
 
     def _contacts(self, line: tuple[BuiltPinAt, ...]) -> tuple[BuiltRef, ...]:
         """Return the contacts that the Return pin at the end of *line* runs through.
@@ -2407,8 +2493,10 @@ class _Composer:
         switched = self.switched.get(line[-1].pin) if len(line) > 1 else None
         return () if switched is None else switched.contacts
 
-    def _land(self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: bool) -> None:
-        """Draw the line from *pin*, at *at*, to where the build lands its wire.
+    def _land(
+        self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: bool
+    ) -> _Return | None:
+        """Draw the line from *pin* to its rail or screw. Return the line when it ends at a name instead.
 
         *pin* is the Return pin of a load, or the pin that the line leaves
         the last contact of an odd return at. *land* is the column that a
@@ -2426,7 +2514,7 @@ class _Composer:
         `terminal-full` for such a terminal (decisions #235). A line whose wire lands on a screw
         that the page draws elsewhere, or on a pin of another part, ends at
         a name that gives the screw. So does a line on another point than
-        the rail's.
+        the rail's. This method draws no such line, and returns it.
         """
         point, track = at.point, at.track
         far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
@@ -2435,25 +2523,23 @@ class _Composer:
             if far is None or far in ret.names or self.screws.text(far) is None:
                 self.pen.along(track, at.column, lane, point)
                 self.pen.across(lane, ret.head, track, point)
-                return
+                return None
             cell = self.pen.find(far, land)
             if cell is not None:
                 beside = self.pen.tap(cell[0], land, "W", point)
                 self.pen.along(track, at.column, beside, point)
                 self.pen.across(beside, cell[0], track, point)
-                return
+                return None
             if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
                 self._screw(far, point, track, land, at)
                 self.pen.along(track, land, lane, point)
                 self.pen.across(lane, ret.head, track, point)
-                return
+                return None
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or (str(point) if point is not None else "?")
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
-        self._put_name(
-            track, land, "return", f"{text} / {name}" if text else name, point, tuple(screws)
-        )
-        self.pen.along(track, at.column, land, point)
+        said = f"{text} / {name}" if text else name
+        return _Return(track, at.column, point, said, tuple(screws))
 
     def _arrow(self, waiting: _Going, end: int) -> None:
         """Put the arrows of one name in column *end*, as one glyph with a line for each point."""

@@ -24,15 +24,11 @@ from ferrule.grid.compose import grid
 from ferrule.grid.cut import Measure, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
-from ferrule.grid.place import Placed, place, size
+from ferrule.grid.place import Placed, past, place, size
 from ferrule.grid.refs import Room, entries
 from ferrule.grid.symbol import spreads, stubs
 from ferrule.scene import Scene
 from ferrule.style import STYLE, Style
-
-# A placed page may reach this far past its frame, in points, so that a sum of sizes that
-# rounds up moves no cut.
-_SLACK = 0.01
 
 
 def composed(
@@ -45,7 +41,8 @@ def composed(
     A stub hangs under a glyph only when the symbol that *style* draws
     for it has a pin for the stub. Only a part whose symbol in *style* can
     spread over the rows joins a span (`ferrule.grid.symbol.spreads`).
-    `Style.draw_spares` says whether the spare conductors are drawn.
+    `Style.draw_spares` says whether the spare conductors are drawn. A
+    style with a foot rail (`Style.foot`) draws one return rail for a block.
     """
     return grid(
         built,
@@ -53,6 +50,7 @@ def composed(
         lambda name, lines: stubs(name, lines, style),
         lambda name: spreads(name, style),
         style.draw_spares,
+        style.foot is not None,
     )
 
 
@@ -70,9 +68,9 @@ def measure(
 ) -> Measure:
     """Return the measure that says whether a placed page of *built* reaches past its frame.
 
-    The frame is the room for the rows, `ferrule.frame.Frame.rows`. It
-    reaches to the inner rectangle of the border on the right, and it
-    ends `row_clear` above the title band.
+    The frame is the room for the rows of the page, `ferrule.frame.Frame.room`.
+    It reaches to the figures or to the inner rectangle of the border on
+    the right, and it ends `row_clear` above the title band.
 
     With *room*, the page is placed with a stand-in for each of its
     cross-references (`ferrule.grid.refs`). *taken* holds the width that
@@ -84,20 +82,12 @@ def measure(
     says True on that side, and it can say False on the other side
     although the page reaches past the frame there too.
     """
-    flow = style.direction
-    rows = Frame(style).rows
-    # The size of a placed page counts the margin and the zone band past its ink.
-    edge = style.margin + style.zone_band
-    tall = rows.y + rows.h + edge + _SLACK
+    frame = Frame(style)
 
     def over(page: Grid, quick: bool = False) -> Over:
         found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
-        wide = rows.x + rows.w + edge - (taken or {}).get(page.label, 0.0) + _SLACK
-        width, height = size(page, found, style, (wide, tall) if quick else None)
-        return Over(
-            along=flow.along(width, height) > flow.along(wide, tall),
-            across=flow.across(width, height) > flow.across(wide, tall),
-        )
+        rows = frame.room((taken or {}).get(page.label, 0.0))
+        return Over(*past(size(page, found, style, rows, quick), rows, style))
 
     return over
 

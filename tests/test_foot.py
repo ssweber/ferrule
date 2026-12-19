@@ -1,0 +1,362 @@
+"""The return rail of a page with a foot rail stands at one place, and each block has one (decisions #247).
+
+`Style.foot` is the depth of the band between the rail and the end of the
+room for the rows. The iec preset sets it. The tests of the rule read the
+placed pages of the composed drawings. The tests after them draw one case
+each, such as two returns in one block or a circuit too long for the page.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+import test_shapes as shapes
+from crossed import cross
+from return_shapes import RETURNS, drawing
+from test_cut import cut_clean
+from test_grid import without
+from test_label_room import COMPOSED
+from ways import WAYS
+
+import ferrule
+from ferrule import fonts
+from ferrule.built import BuiltProject
+from ferrule.figures import width
+from ferrule.frame import Frame
+from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
+from ferrule.grid.layers import AtSlot, Entry, layers
+from ferrule.grid.nets import check
+from ferrule.grid.page import Package, package
+from ferrule.grid.place import Placed, place, size
+from ferrule.grid.sheet import composed
+from ferrule.scene import Box
+from ferrule.style import IEC, PRESETS, Style
+
+STYLE = PRESETS["iec"]
+FEET = {"upright": STYLE, "level": replace(PRESETS["us"], foot=12, border=IEC)}
+"""A style with a foot rail in each direction. No module asks which way the pages of such a style run."""
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+
+CASES = [*COMPOSED, *(pytest.param(text, id=f"return: {n}") for n, text in RETURNS.items())]
+
+
+def build(text: str) -> BuiltProject:
+    return ferrule.build(shapes._record(text))
+
+
+@pytest.fixture(scope="module", params=["tumbler", "pump"])
+def example(request: pytest.FixtureRequest) -> BuiltProject:
+    return ferrule.build(ferrule.record(EXAMPLES / request.param / f"{request.param}.py"))
+
+
+def foot(style: Style, last: float | None = None) -> float:
+    """Return where the return rail of a page of *style* stands, along the lines, when the room ends at *last*."""
+    assert style.foot is not None
+    if last is None:
+        _, last, _, _ = style.direction.spans(Frame(style).rows)
+    return (int(last / style.grid + 1e-9) - style.foot) * style.grid
+
+
+def rail(page: Placed) -> float:
+    """Return where the return rail of *page* stands, or would stand on a page that draws none."""
+    band = page.columns[page.grid.rail]
+    return band.start + max(band.before, page.style.lane / 2)
+
+
+def right(found: Grid) -> list[tuple[int, Glyph]]:
+    """Return each name that stands right of the loads of *found*, with its index: the rails and the returns."""
+    return [
+        (i, g) for i, g in enumerate(found.glyphs) if g.column > found.end and g.kind in NAME_KINDS
+    ]
+
+
+def along(style: Style, size: tuple[float, float]) -> float:
+    return style.direction.along(*size)
+
+
+@pytest.mark.parametrize(("text", "style"), cross(CASES, FEET))
+def test_the_return_rail_of_each_page_stands_at_the_foot(
+    text: str, style: Style, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page whose circuits reach past the foot keeps its own length.
+
+    The rail of a page that draws none has no width, and the loads of the
+    page stand where they would before a rail. `package()` places a page
+    with room for its widest references, and for figures that a later
+    pass may leave out. So the test finds the length of the page's own
+    circuits with the entries and the room that `package()` placed it with.
+    """
+    used: dict[str, tuple[tuple[Entry, ...], Box]] = {}
+
+    def noted(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box) -> Placed:
+        used[grid.label] = entries, room
+        return place(grid, entries, style, room)
+
+    monkeypatch.setattr("ferrule.grid.page.place", noted)
+    built = build(text)
+    for page in package(built, style).pages:
+        found = page.placed
+        if not any(g.column == found.grid.end and not g.across for g in found.grid.glyphs):
+            continue
+        entries, room = used[found.grid.label]
+        own = place(found.grid, entries, replace(style, foot=1000))
+        _, last, _, _ = style.direction.spans(room)
+        _, end, _, _ = style.direction.spans(Frame(style).room(width(page.figures, style)))
+        assert last <= end + 1e-6, page.label
+        assert rail(found) == pytest.approx(max(foot(style, last), rail(own))), page.label
+
+
+@pytest.mark.parametrize(("text", "style"), cross(CASES, FEET))
+def test_a_page_that_just_fits_with_no_foot_rail_fits_with_one(text: str, style: Style) -> None:
+    """The room ends where each page of the drawing ends in the style with no foot rail, on the same grid."""
+    built = build(text)
+    loose = replace(style, foot=None)
+    edge = style.margin + style.zone_band
+    for page in package(built, style).pages:
+        found = page.placed
+        long = along(style, size(found.grid, found.entries, loose))
+        rows = Frame(style).rows
+        first, _, above, below = style.direction.spans(rows)
+        x, y = style.direction.xy(first, above)
+        w, h = style.direction.xy(long - edge - first, below - above)
+        tight = Box(x, y, w, h)
+        with_foot = size(found.grid, found.entries, style, tight)
+        assert along(style, with_foot) <= long + 1e-6, page.label
+
+
+@pytest.mark.parametrize("text", CASES)
+def test_a_drawing_has_the_pages_and_the_findings_that_it_has_with_no_foot_rail(text: str) -> None:
+    built = build(text)
+    with_foot, without = package(built, STYLE), package(built, replace(STYLE, foot=None))
+    assert [p.label for p in with_foot.pages] == [p.label for p in without.pages]
+    assert with_foot.findings == without.findings
+
+
+@pytest.mark.parametrize(("text", "style"), cross(CASES, FEET))
+def test_each_block_has_one_rail_for_a_return(text: str, style: Style) -> None:
+    """Each name right of the loads has a line, and no block prints the name of one return twice in reach of one rail."""
+    built = build(text)
+    for sheet in built.sheets:
+        if not sheet.blocks:
+            continue
+        cut_clean(built, sheet, style)
+        found = composed(built, sheet, style)
+        blocks = [r for r in found.ranges if r.depth == 0]
+        names: Counter[tuple[int, object, str]] = Counter()
+        for _, glyph in right(found):
+            cell = found.cells[glyph.track, glyph.column]
+            assert cell.sides, f"the name {glyph.text} has no line"
+            if glyph.kind == "return":
+                assert cell.w is not None
+                block = next(r.track for r in blocks if r.track <= glyph.track < r.stop)
+                names[block, cell.w.point, glyph.text] += 1
+        assert [key for key, n in names.items() if n > 1] == []
+
+
+def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names(
+    example: BuiltProject,
+) -> None:
+    loads: set[float] = set()
+    for page in package(example, STYLE).pages:
+        found = page.placed
+        ends = [i for i, g in enumerate(found.grid.glyphs) if g.column == found.grid.end]
+        if not ends:
+            continue
+        assert rail(found) == pytest.approx(foot(STYLE))
+        loads.add(round(found.columns[found.grid.end].end, 6))
+        for glyph, sym in zip(found.grid.glyphs, found.glyphs, strict=True):
+            if glyph.kind not in NAME_KINDS:
+                assert sym.box.y + sym.box.h < rail(found)
+        lowest = max(
+            (b.y + b.h for put in found.puts for t in put.texts for b in [fonts.box(t, STYLE)]),
+            default=0.0,
+        )
+        assert lowest < rail(found) + 4 * STYLE.grid
+    assert len(loads) == 1
+
+
+# ── The returns of one block ──────────────────────────────────────────
+
+
+def one(rows: str, style: Style = STYLE) -> Grid:
+    """Return the grid of the sheet that holds *rows*, after a check against the build."""
+    built = build(drawing(rows))
+    (sheet,) = built.sheets
+    found = composed(built, sheet, style)
+    assert check(found, built, sheet) == []
+    return found
+
+
+def row(n: int) -> str:
+    return f"        with wire(LS{n}): load(R{n})\n"
+
+
+def returning(rows: dict[int, str]) -> str:
+    """Return a drawing of one block with a coil for each key, whose Return pin is pinned to the rail of its value."""
+    text = drawing("    with power(P):\n" + "".join(row(n) for n in rows))
+    for n, name in rows.items():
+        text = text.replace(
+            f'R{n} = ControlRelay("R{n}").spare("contact")',
+            f'R{n} = ControlRelay("R{n}").spare("contact").pin(Return, {name})',
+        )
+    return text
+
+
+def names(rows: dict[int, str], style: Style = STYLE) -> list[tuple[str, int]]:
+    """Return the name and the column of each return of the block of `returning(rows)`, from its right rail on."""
+    built = build(returning(rows))
+    (sheet,) = built.sheets
+    found = composed(built, sheet, style)
+    assert check(found, built, sheet) == []
+    cut_clean(built, sheet, style)
+    return [(g.text, g.column - found.rail) for _, g in right(found)]
+
+
+def test_the_loads_of_a_block_with_no_ret_share_one_rail_and_one_name() -> None:
+    rows = {1: "N1", 2: "N1", 3: "N1"}
+    assert names(rows) == [("N1", 0)]
+    assert len(names(rows, WAYS["iec-level"])) == 3
+
+
+def test_two_returns_side_by_side_stand_at_one_height() -> None:
+    assert names({1: "N1", 2: "N1", 3: "N2", 4: "N2"}) == [("N1", 0), ("N2", 0)]
+
+
+def test_two_returns_whose_loads_alternate_have_a_rail_each() -> None:
+    assert names({1: "N1", 2: "N2", 3: "N1", 4: "N2"}) == [("N1", 0), ("N2", 1)]
+
+
+def test_a_lone_return_under_the_rail_of_another_ends_at_its_name_past_the_rail() -> None:
+    assert names({1: "N1", 2: "N2", 3: "N1"}) == [("N1", 0), ("N2", 1)]
+
+
+def test_two_blocks_with_one_return_have_a_rail_each() -> None:
+    found = one(
+        "    with power(P, ret=N1):\n" + row(1) + row(2) + "    with power(Q, ret=N1):\n" + row(3)
+    )
+    assert [g.text for _, g in right(found)] == ["N1", "N1"]
+
+
+def test_a_ret_that_no_load_reaches_draws_no_name() -> None:
+    rows = "    with power(L1, L2, L3, ret=N1): load(MTR1)\n"
+    assert right(one(rows)) == []
+    assert [g.text for _, g in right(one(rows, WAYS["iec-level"]))] == ["N1"]
+
+
+def test_the_check_asks_for_the_name_of_a_ret_only_where_the_style_draws_it() -> None:
+    rows = "    with power(L1, L2, L3, ret=N1): load(MTR1)\n"
+    built = build(drawing(rows))
+    found = one(rows, WAYS["iec-level"])
+    ((index, _),) = right(found)
+    faults = check(without(found, index), built, built.sheets[0])
+    assert [(f.kind, f.text) for f in faults] == [("undrawn", "the name of rail N1")]
+
+
+def test_a_circuit_too_long_for_the_foot_stands_its_rail_further_on_one_page() -> None:
+    long = ", ".join(f"LS{n}" for n in range(1, 9))
+    pages = package(
+        build(drawing(f"    with power(P, ret=N1):\n        with wire({long}): load(R1)\n")), STYLE
+    ).pages
+    (page,) = pages
+    assert rail(page.placed) > foot(STYLE)
+
+
+# ── What the foot rail does not settle ────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def tumbler() -> Package:
+    return package(ferrule.build(ferrule.record(EXAMPLES / "tumbler" / "tumbler.py")), STYLE)
+
+
+def part(page: Placed, kind: str, text: str) -> int:
+    (index,) = [i for i, g in enumerate(page.grid.glyphs) if (g.kind, g.text) == (kind, text)]
+    return index
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="the build ends the row at the primary, so no line and no name is on the secondary",
+)
+def test_the_secondary_of_a_transformer_names_each_of_its_leads(tumbler: Package) -> None:
+    page = tumbler.page("2").placed
+    at = part(page, "end", "T1")
+    leads = {pin.line for pin in page.glyphs[at].pins if pin.name == "out"}
+    named = {
+        e.at.line
+        for e in page.entries
+        if isinstance(e.at, AtSlot) and (e.at.glyph, e.at.name, e.at.pin) == (at, "pin", "out")
+    }
+    assert leads and named == leads
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="a block that starts at a pin stands in the column of the parts, past the top rail",
+)
+def test_the_box_that_a_block_starts_from_stands_at_the_top_rail(tumbler: Package) -> None:
+    page = tumbler.page("8").placed
+    top = page.middle(0, page.grid.glyphs[part(page, "arrow", "CALL_HEAT")].column)[1]
+    assert page.glyphs[part(page, "source", "R3")].box.y == pytest.approx(top)
+
+
+SENSED = "LS10, LS11, LS12, LS13, LS14, LS15, LS16, TB[1], TB[2], TB[3], TB[4], TB[5]"
+BREAKERS = ", ".join([*(f"CB{n}" for n in range(1, 9)), "TB[1, 2, 3]", "TB[4, 5, 6]"])
+# Circuits that end in the last 14.4 points of the page, with no line that returns to a rail.
+NEAR = {
+    "an input": f"    with power(P):\n        with wire({SENSED}): sense(PLC1.x[1])\n",
+    "a motor": f"    with power(L1, L2, L3):\n        with wire({BREAKERS}): load(MTR1)\n",
+}
+
+
+@pytest.mark.parametrize("rows", NEAR.values(), ids=NEAR)
+def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str) -> None:
+    plc = '    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n' if "PLC1" in rows else ""
+    text = drawing(rows).replace("    TB = ", f"{plc}    TB = ")
+    built = build("from ferrule.hardware.automationdirect import *\n" + text)
+    found = package(built, STYLE)
+    assert [f.concise() for f in found.findings] == []
+    (page,) = found.pages
+    _, last, _, _ = STYLE.direction.spans(Frame(STYLE).rows)
+    assert last - page.placed.columns[-1].end < STYLE.lane
+    assert page.placed.columns[page.placed.grid.rail].start == page.placed.columns[-1].end
+
+
+def test_a_further_rail_of_a_block_takes_a_lane_of_its_own() -> None:
+    """Only the further rails of a block make a page longer than it is with no foot rail."""
+    built = build(returning({1: "N1", 2: "N2", 3: "N1", 4: "N2"}))
+    sizes = [
+        size(found, layers(found, built, style), style)
+        for style in (replace(STYLE, foot=1000), replace(STYLE, foot=None, page_height=100))
+        for found in [composed(built, built.sheets[0], style)]
+    ]
+    assert along(STYLE, sizes[0]) - along(STYLE, sizes[1]) == pytest.approx(STYLE.lane)
+
+
+def test_the_columns_past_the_rail_stay_in_the_room_of_a_shallow_band() -> None:
+    style = replace(STYLE, foot=1)
+    (page,) = package(build(returning({n: f"N{n % 2 + 1}" for n in range(1, 5)})), style).pages
+    _, last, _, _ = style.direction.spans(Frame(style).rows)
+    assert page.placed.columns[-1].end <= last
+    assert rail(page.placed) < foot(style)
+
+
+# ── The room of a page ─────────────────────
+
+
+def test_the_rail_counts_from_the_end_of_the_room_of_the_page() -> None:
+    """On a level page the figures take room from the band, so the rail moves with them."""
+    style = FEET["level"]
+    built = build(drawing("    with power(P, ret=N1):\n" + row(1)))
+    grid = composed(built, built.sheets[0], style)
+    entries = layers(grid, built, style)
+    whole, narrow = Frame(style).room(), Frame(style).room(144)
+    assert narrow.w == whole.w - 144
+    wide, less = place(grid, entries, style), place(grid, entries, style, narrow)
+    assert wide == place(grid, entries, style, whole)
+    assert rail(wide) - rail(less) == pytest.approx(144)
+    assert rail(less) == pytest.approx(foot(style, narrow.x + narrow.w))

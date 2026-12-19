@@ -57,12 +57,14 @@ middle of the body, and a column that holds only such lines has no body.
 A column where lines only pass along the rows has no width. A track has
 room before its line and room after it.
 
-The column where the rows end stands halfway along the page or further,
-so the loads stand at the return rail and the last run of each row is
-long. A wire number stands at the middle of its run: the straight line
-into a glyph, back to the pin, the corner or the hop where it starts.
-The numbers of the lines of one glyph stand one over the other, at the
-middle of the shortest of those runs.
+The last run of each row is long, so the loads stand in line at the
+return rail. In a style with a foot rail (`Style.foot`), the return
+rail stands at one place on every page, and the band past it is free.
+In any other style, the column where the rows end stands halfway along
+the page or further. A wire number stands at the middle of its run:
+the straight line into a glyph, back to the pin, the corner or the hop
+where it starts. The numbers of the lines of one glyph stand one over
+the other, at the middle of the shortest of those runs.
 
 `Style.texts` sets where three texts stand. On an upright page a wire
 number is turned to read up its line, and it stands on the side of the
@@ -147,6 +149,10 @@ from ferrule.labels import labels_of
 from ferrule.scene import Anchor as TextAnchor
 from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import Style
+
+# A placed page may reach this far past its room, in points, so that a sum of sizes that
+# rounds up moves no cut.
+_SLACK = 0.01
 
 
 @dataclass(frozen=True)
@@ -317,13 +323,16 @@ class Overlap:
     wire: tuple[int, int] | None = None
 
 
-def place(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Placed:
+def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None) -> Placed:
     """Return *grid* and *entries* with a place for each column, each track, each glyph and each entry.
+
+    *room* is the room for the rows of the page. Without it, the page has
+    no figures (`ferrule.frame.Frame.room`).
 
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    return _Placer(grid, tuple(entries), style).run()
+    return _Placer(grid, tuple(entries), style, room).run()
 
 
 def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
@@ -351,20 +360,21 @@ def size(
     grid: Grid,
     entries: tuple[Entry, ...],
     style: Style,
-    limit: tuple[float, float] | None = None,
+    room: Box | None = None,
+    quick: bool = False,
 ) -> tuple[float, float]:
     """Return the width and the height of the page that `place()` returns for the same arguments.
 
     The width and the height do not depend on the texts that stand too
     close, so this function does not look for them.
 
-    *limit* is a width and a height. With it, the placement stops as soon
-    as the page is wider or taller than the limit, and this function
-    returns the size of the page for the bands as they stand. That size
-    is past the limit on one side and no larger than the whole page on
-    either side. So the whole page is past the limit too, but the size on
-    the other side says nothing. A page that stays inside the limit at
-    each check is placed to the end, and its size is exact.
+    With *quick*, the placement stops as soon as the page reaches past
+    *room* (`past`), and this function returns the size of the page for the
+    bands as they stand. That size is past the room on one side and no
+    larger than the whole page on either side. So the whole page is past
+    the room too, but the size on the other side says nothing. A page that
+    stays inside the room at each check is placed to the end, and its size
+    is exact.
 
     The stop is exact because the bands only grow. After
     `_Placer.__init__` sets them, every write to the sizes of the columns
@@ -375,16 +385,29 @@ def size(
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
     """
-    placer = _Placer(grid, tuple(entries), style)
+    placer = _Placer(grid, tuple(entries), style, room)
     try:
-        found = placer.sized(limit)
+        found = placer.sized(quick)
     except _Past:
         return placer.least()
     return found.width, found.height
 
 
+def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool]:
+    """Return whether a page of *size* reaches past *room* along its lines, and whether it does across them.
+
+    *size* is the width and the height that `size()` returns. They count
+    the margin and the zone band past the ink of the page.
+    """
+    edge = style.margin + style.zone_band + _SLACK
+    _, along, _, across = style.direction.spans(room)
+    width, height = size
+    flow = style.direction
+    return flow.along(width, height) > along + edge, flow.across(width, height) > across + edge
+
+
 class _Past(Exception):
-    """The page reaches past the limit of `size()` before its sizes are done."""
+    """The page reaches past its room before the sizes of `size()` are done."""
 
 
 def overlaps(placed: Placed) -> list[Overlap]:
@@ -677,8 +700,11 @@ def _runs(close: list[bool]) -> list[range]:
 
 
 class _Placer:
-    def __init__(self, grid: Grid, entries: tuple[Entry, ...], style: Style) -> None:
+    def __init__(
+        self, grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None
+    ) -> None:
         self.grid, self.entries, self.st = grid, entries, style
+        self.room = Frame(style).room() if room is None else room
         self.flow = style.direction
         self.labels = labels_of(style)
         st = style
@@ -1203,8 +1229,8 @@ class _Placer:
     def _size_columns(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the columns until everything that stands in them fits.
 
-        They then get a longer last run, so that the rows end halfway along
-        the page or further (`_stretch()`).
+        They then get a longer last run, so that the rows end where the
+        style says (`_stretch()`).
         """
         self._fit_columns(laid)
         self._fit_numbers(laid)
@@ -1456,8 +1482,8 @@ class _Placer:
         return 0 if whole else None
 
     def _starts(self, sizes: list[float], kind: Literal["columns", "tracks"]) -> list[float]:
-        """Return where each column, or each track, of *sizes* starts, from the corner of `Frame.rows`."""
-        along, _, across, _ = self.flow.spans(Frame(self.st).rows)
+        """Return where each column, or each track, of *sizes* starts, from the corner of the room."""
+        along, _, across, _ = self.flow.spans(self.room)
         at = along if kind == "columns" else across
         found = []
         for size in sizes:
@@ -1466,17 +1492,32 @@ class _Placer:
         return found
 
     def _stretch(self) -> None:
-        """Lengthen the run into the column where the rows end, so that it ends halfway along the page or further.
+        """Lengthen the run into the column where the rows end, so that the loads stand far along the page.
 
-        The loads then stand at the return rail, with a long run before
-        them, as on a drawing by hand.
+        With `Style.foot`, the return rail of a block (`Grid.rail`) then
+        stands that far before the end of the room. A page whose circuits
+        are too long for that keeps its length, so its rail stands further
+        on (decisions #247). Without `Style.foot`, the column
+        where the rows end stands halfway along the page or further.
         """
         st, end = self.st, self.grid.end
         if not any(g.column == end and not g.across for g in self.grid.glyphs):
             return
         sizes = [self._full(c) for c in range(self.grid.columns)]
-        half = self.flow.along(st.page_width, st.page_height) / 2
-        short = half - (self._starts(sizes, "columns")[end] + sizes[end])
+        starts = self._starts(sizes, "columns")
+        if st.foot is None:
+            half = self.flow.along(st.page_width, st.page_height) / 2
+            short = half - (starts[end] + sizes[end])
+        else:
+            rail = self.grid.rail
+            _, last, _, _ = self.flow.spans(self.room)
+            last = math.floor(round(last / st.grid, 9)) * st.grid
+            # The column of the rail has no width on a page that draws no line there. The loads of
+            # such a page stand in line with those of the other pages, so the rail counts as drawn.
+            lead = max(self.before[rail], st.lane / 2) + self.body[rail] / 2
+            short = last - st.foot * st.grid - (starts[rail] + lead)
+            # The longer run moves no column past the end of the room.
+            short = min(short, last - (starts[-1] + sizes[-1]))
         if short > 0:
             self.before[end] += self._snap(short)
 
@@ -1511,11 +1552,11 @@ class _Placer:
             problems.append(Problem("crowded", *self._cell(each.entry), text))
         return replace(found, problems=tuple(problems))
 
-    def sized(self, limit: tuple[float, float] | None = None) -> Placed:
+    def sized(self, quick: bool = False) -> Placed:
         """Return the page with a place for everything, before the texts that stand too close are found.
 
-        With *limit*, raise `_Past` when the bands as they stand make a
-        page wider or taller than *limit*. The bands are checked after the
+        With *quick*, raise `_Past` when the bands as they stand make a
+        page that reaches past its room. The bands are checked after the
         gaps and rooms that need no text, and again after the first phase.
         `size()` says why such a stop is exact.
         """
@@ -1530,11 +1571,11 @@ class _Placer:
             t = glyph.track
             if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
                 self.above[t] = max(self.above[t], self.labels.room(st))
-        self._past(limit)
+        self._past(quick)
         # Each text wraps to the bands that stand side by side, so their sizes come first.
         beside, _ = self.flow.xy(self._size_columns, self._size_tracks)
         beside(self._lay(wrapped=False))
-        self._past(limit)
+        self._past(quick)
         sized = [list(a) for a in (self.before, self.body, self.after, self.above, self.below)]
         found = self._rest()
         first = found
@@ -1608,12 +1649,10 @@ class _Placer:
         right, bottom = self._corner(*self._bands())
         return right + edge, bottom + edge
 
-    def _past(self, limit: tuple[float, float] | None) -> None:
-        """Raise `_Past` when the bands as they stand reach past *limit*."""
-        if limit is not None:
-            width, height = self.least()
-            if width > limit[0] or height > limit[1]:
-                raise _Past
+    def _past(self, quick: bool) -> None:
+        """Raise `_Past` when *quick* is True and the bands as they stand reach past the room."""
+        if quick and any(past(self.least(), self.room, self.st)):
+            raise _Past
 
     def _page(self) -> Placed:
         """Return the page for the sizes that the bands have."""
