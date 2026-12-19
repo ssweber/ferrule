@@ -282,7 +282,7 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
             put = page.placed
             assert [each for each in overlaps(put) if not each.tight] == []
             tight = [p for p in put.problems if p.kind == "crowded" and " stands on " in p.text]
-            assert len(tight) == sum(1 for each in overlaps(put) if each.tight)
+            assert len(tight) == len(overlaps(put))
             # Each crowded place is a warning of the package, which names the page.
             crowded = [f for f in found.findings if f.code == "page-crowded"]
             said = [f for f in crowded if f.problem.startswith(f"on page {page.label}, ")]
@@ -665,14 +665,17 @@ def test_every_shape_is_a_package() -> None:
             assert draw(built, page).items, name
 
 
-def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(tumbler: BuiltProject) -> None:
-    # Upright, the two names of the pins of the thermocouple on sheet 5 stand one line gap apart.
-    (found,) = [
-        f for f in package(tumbler, directed(STYLE, UPRIGHT)).findings if f.code == "page-crowded"
-    ]
-    assert found.level == "warning"
-    assert (Path(found.where.file).name, found.where.line) == ("tumbler.py", 142)
-    assert found.problem.startswith("on page 5, ")
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
+def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(flow: Flow) -> None:
+    # The row of one line starts on the last line of the part before it, where its tag has no room.
+    built = ferrule.build(shapes._record(SHAPES["one-line or after a three-line part"]))
+    found = [f for f in package(built, directed(STYLE, flow)).findings if f.code == "page-crowded"]
+    assert {f.level for f in found} == {"warning"}
+    assert all(f.problem.startswith("on page 2, ") for f in found)
+    assert any("LS2 starts right under another line of its row" in f.problem for f in found)
+    assert any('"LS2" stands on ' in f.problem for f in found)
+    # The line of the drawing that holds "with wire(CB1, Or(LS1, LS2))".
+    assert {f.where.line for f in found} == {16}
 
 
 @pytest.mark.parametrize("preset", sorted(PRESETS))

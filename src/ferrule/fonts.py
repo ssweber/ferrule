@@ -16,8 +16,11 @@ returns None.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
+from dataclasses import replace
 from functools import cache
 
+from ferrule import scene
 from ferrule.data import rows
 from ferrule.scene import Anchor, Box, Font, Text
 from ferrule.style import STYLE, Style
@@ -115,6 +118,18 @@ def text_box(
     ]
     xs, ys = [cx for cx, _ in corners], [cy for _, cy in corners]
     return Box(x + min(xs), y + min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def struck(text: Text, shapes: Iterable[object], style: Style = STYLE) -> bool:
+    """Say whether a stroke of *shapes* runs through *text*, where the shapes belong to the same symbol.
+
+    The text counts down to its baseline. The name of a pin stands so close
+    over its line that the tail of a "g" may touch it.
+    """
+    found = box(text, style)
+    if not text.angle:
+        found = replace(found, h=text.y - found.y)
+    return scene.struck(shapes, found)
 
 
 def box(text: Text, style: Style = STYLE) -> Box:

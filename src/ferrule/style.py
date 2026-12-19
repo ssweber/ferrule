@@ -753,7 +753,10 @@ class Style:
 
     @property
     def line_gap(self) -> float:
-        """The space between two lines of one part, such as two poles of a breaker."""
+        """The space between two lines of one part, such as two poles of a breaker.
+
+        The placement makes it wider for a part whose texts need more (`ferrule.grid.symbol.roomy`).
+        """
         return self.pitch.pole * self.pitch.unit
 
     @property
@@ -773,7 +776,10 @@ class Style:
 
     @property
     def earth_stub(self) -> float:
-        """The length of the stub from an earth pin to its earth mark."""
+        """The length of the stub from an earth pin to its earth mark, and of the stub of a return.
+
+        The placement makes it longer for a pin with a long name (`ferrule.grid.symbol.roomy`).
+        """
         return self.pitch.stub * self.pitch.unit
 
     @property

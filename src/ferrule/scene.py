@@ -203,6 +203,53 @@ def _inside(at: tuple[float, float], points: Sequence[tuple[float, float]]) -> b
     return found
 
 
+def struck(shapes: Iterable[object], box: Box) -> bool:
+    """Say whether a stroke of *shapes* runs through the inside of *box*.
+
+    A stroke along the edge of the box does not. A round shape counts as
+    24 straight strokes. A text has no stroke.
+    """
+    return any(_through(box, a, b) for shape in shapes for a, b in pairwise(_path(shape)))
+
+
+def _path(shape: object) -> list[tuple[float, float]]:
+    """Return the corners of the line that the pen draws for *shape*, in order."""
+    match shape:
+        case Line():
+            return [(shape.x1, shape.y1), (shape.x2, shape.y2)]
+        case Polyline():
+            return list(shape.points)
+        case Polygon():
+            return [*shape.points, shape.points[0]]
+        case Rect():
+            x0, y0, x1, y1 = shape.x, shape.y, shape.x + shape.w, shape.y + shape.h
+            return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+        case Circle() | Arc():
+            start, end = (shape.start, shape.end) if isinstance(shape, Arc) else (0, 360)
+            turns = [math.radians(start + (end - start) * i / 24) for i in range(25)]
+            return [
+                (shape.cx + shape.r * math.cos(a), shape.cy + shape.r * math.sin(a)) for a in turns
+            ]
+        case _:
+            return []
+
+
+def _through(box: Box, a: tuple[float, float], b: tuple[float, float]) -> bool:
+    """Say whether the line from *a* to *b* runs through the inside of *box*."""
+    low, high = 0.0, 1.0
+    for start, step, first, size in (
+        (a[0], b[0] - a[0], box.x, box.w),
+        (a[1], b[1] - a[1], box.y, box.h),
+    ):
+        if abs(step) < _EPS:
+            if not first + _EPS < start < first + size - _EPS:
+                return False
+            continue
+        one, two = sorted(((first - start) / step, (first + size - start) / step))
+        low, high = max(low, one), min(high, two)
+    return high - low > _EPS
+
+
 @dataclass(frozen=True)
 class Text:
     """One line of text with its baseline at y.
@@ -228,6 +275,18 @@ class Box:
     y: float
     w: float
     h: float
+
+    def meets(self, other: Box) -> bool:
+        """Say whether the two boxes overlap. Two boxes that only touch do not."""
+        return (
+            self.x + _TOUCH < other.x + other.w
+            and other.x + _TOUCH < self.x + self.w
+            and self.y + _TOUCH < other.y + other.h
+            and other.y + _TOUCH < self.y + self.h
+        )
+
+
+_TOUCH = 0.01
 
 
 @dataclass(frozen=True)

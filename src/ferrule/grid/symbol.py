@@ -14,7 +14,8 @@ draws and where its references stand, and `name_mark()` draws it.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cache
 from types import MappingProxyType
 
 from ferrule import symbols
@@ -44,6 +45,24 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     """
     assert glyph.symbol is not None
     return symbols.spread(glyph.symbol, ys, style, style.texts, glyph.spares, glyph.plugs)
+
+
+@cache
+def roomy(style: Style, gap: float, stub: float, half: float, width: float) -> Style:
+    """Return *style* with the sizes that the texts of one symbol need.
+
+    *gap* is the space between two lines of the symbol, and *stub* the
+    length of its stubs. Both are on the grid. *half* is how far a box
+    reaches past its first line and its last, and *width* how long the
+    box is along its lines. A symbol drawn in the returned style has the
+    same form as one drawn in *style*.
+    """
+    unit = style.grid
+    return replace(
+        style,
+        pitch=replace(style.pitch, pole=round(gap / unit), stub=round(stub / unit)),
+        symbols=replace(style.symbols, box_half_height=half / unit, width=width / unit),
+    )
 
 
 def spreads(name: str, style: Style) -> bool:

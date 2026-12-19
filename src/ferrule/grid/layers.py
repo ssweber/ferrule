@@ -21,8 +21,8 @@ The layers:
 - "labels": the tag, the rating and the description of a part, and the
   words of a name.
 - "pins": the name of each pin, and the strip and the screw of a
-  terminal. Only the first terminal of a run of free pins prints its
-  strip (`_run_tags`, decisions #237).
+  terminal. Terminals of one strip that stand side by side can print
+  the strip once, at the first of them (`_run_tags`, decisions #237, #245).
 - "numbers": the wire number of the line into a glyph.
 - "references": the cross-references under a part and after a name.
   `layers()` returns only the page that an arrow of a page cut goes on
@@ -33,9 +33,9 @@ The layers:
 - "links": a dashed line between two cells. `layers()` returns none.
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
-stubs of a grid print. It reads the style only for the symbol set. A part
-prints no tag, description, rating or screw when its symbol in that set
-has no slot for it.
+stubs of a grid print. It reads the style for the symbol set and for
+`Texts.terminals`. A part prints no tag, description, rating or screw when
+its symbol in that set has no slot for it.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from typing import Literal
 
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
-from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, close_tracks
+from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, close_tracks, fixed_tracks
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
 from ferrule.ids import BankId, PinId
@@ -146,7 +146,7 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     """Return the entries of the labels, pins, numbers and stubs of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
-    tags = _run_tags(grid)
+    tags = _run_tags(grid, screws, style)
     found: list[Entry] = []
     for index, glyph in enumerate(grid.glyphs):
         cells = [grid.cells[at] for at in cells_of(glyph)]
@@ -175,14 +175,24 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     return tuple(found)
 
 
-def _run_tags(grid: Grid) -> dict[int, bool]:
-    """Return each module terminal in a run of free pins, and whether it prints the module's tag.
+def _run_tags(grid: Grid, screws: Screws, style: Style) -> dict[int, bool]:
+    """Return each terminal that shares its strip's name with others, and whether it prints that name.
 
-    A run is the tracks that stand close under each other, with the track
-    over them (`close_tracks`, decisions #237). The first terminal of a
-    run prints the tag, and so does a terminal of another module than the
-    one above it. Each other terminal prints only its marking. A page cut
-    starts a run, so the tag stands on each page of the run.
+    There are two kinds of run:
+
+    - The free pins of a ZIPLink cable: the tracks that stand close under
+      each other, with the track over them (`close_tracks`, decisions
+      #237). Every module terminal in such a run is in the result.
+    - The terminals on the lines of one row, in one column
+      (`fixed_tracks`, decisions #245). They share the name only in a
+      style that prints the strip and the screw as two texts. Only the
+      terminals after the first are in the result, because the first
+      prints as any terminal does.
+
+    The first terminal of a run prints the name, and so does a terminal of
+    another strip than the one before it. Each other terminal prints only
+    its marking. A page cut starts a run, so the name stands on each page
+    of the run.
     """
     close = close_tracks(grid)
     on = {
@@ -201,11 +211,35 @@ def _run_tags(grid: Grid) -> dict[int, bool]:
             tag = grid.glyphs[on[t]].device
             found[on[t]] = tag != last
             last = tag
+    if style.texts.terminals != "split":
+        return found
+    fixed = fixed_tracks(grid)
+    lines = {
+        (glyph.track, glyph.column): (index, glyph.device)
+        for index, glyph in enumerate(grid.glyphs)
+        if glyph.kind in ("terminal", "derived", "end")
+        and glyph.symbol == "terminal"
+        and not _whole_bank(glyph, screws)
+    }
+    for (track, column), (index, strip) in lines.items():
+        _, before = lines.get((track - 1, column), (None, None))
+        if fixed[track] and strip is not None and strip == before:
+            found[index] = False
     return found
 
 
+def _whole_bank(glyph: Glyph, screws: Screws) -> bool:
+    """Say whether the terminal *glyph* names a whole bank of its strip, such as TB:P (decisions #197)."""
+    return glyph.device is not None and screws.bank(BankId(glyph.device, _screw(glyph)))
+
+
+def _screw(glyph: Glyph) -> str:
+    """Return the marking of the terminal or the core *glyph*."""
+    return ", ".join(w for w, _ in glyph.pins if w)
+
+
 def _tagged(entry: Entry, tag: bool) -> Entry | None:
-    """Return *entry* of a terminal in a run of free pins, or None when it is a tag that does not print.
+    """Return *entry* of a terminal of `_run_tags`, or None when it is a name that does not print.
 
     The terminal prints its strip on a line of its own when *tag* is True
     and leaves it out otherwise.
@@ -240,12 +274,11 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     if sym.names == "cable":
         return _capsule(index, glyph)
     if sym.slot("screw") is not None:
-        names = ", ".join(w for w, _ in glyph.pins if w)
-        if glyph.device is not None and screws.bank(BankId(glyph.device, names)):
+        if _whole_bank(glyph, screws):
             found.append(Entry("pins", AtSlot(index, "strip"), glyph.text))
         else:
             found.append(Entry("pins", AtSlot(index, "strip"), glyph.device or glyph.text))
-            found.append(Entry("pins", AtSlot(index, "screw"), names))
+            found.append(Entry("pins", AtSlot(index, "screw"), _screw(glyph)))
         return _held(sym, found)
     middle = any(slot.name == "pin" and slot.pin is None for slot in sym.slots)
     pins = _leads(glyph, under, style)
