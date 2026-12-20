@@ -1,4 +1,4 @@
-"""The check for a load that is built for another voltage than the one it is wired across."""
+"""The checks of the voltage across each load: one that differs from the load's, and one not stated."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import math
 from ferrule.checks._common import joined
 from ferrule.checks.ratings import class_names
 from ferrule.data import tolerance, unlisted, with_tolerances
+from ferrule.declare import Rail
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.resolve import Model
@@ -98,6 +99,36 @@ def volts_mismatch(model: Model) -> list[Finding]:
                 hint = f"{rail}; otherwise {hint}"
             at = site(where, label, written_as)
             found.append(finding("volts-mismatch", at, hint=hint))
+    return found
+
+
+def volts_missing(model: Model) -> list[Finding]:
+    """Note each `Rail.supply()` that states no voltage, at its declaration.
+
+    Without a voltage, the build can't tell the voltage across a load on the
+    supply's lines, so `volts_mismatch` skips the load. The check runs only
+    on a build with no error (`ADVICE`). So a line has no voltage here only
+    when its supply has no `volts=`, and two supplies never share a name.
+    """
+    supplies: dict[tuple[str, ...], list[Rail]] = {}
+    for rail in model.project.rails:
+        if not rail.is_earth and not rail.neutral and rail.voltage is None:
+            supplies.setdefault(rail.supply_names, []).append(rail)
+    found = []
+    for names, lines in supplies.items():
+        state, them = ("states", "it") if len(lines) == 1 else ("state", "them")
+        long = len(lines) > 1 and len(names) > len(lines)
+        example = "480y/277vac" if long else "480vac"
+        found.append(
+            finding(
+                "volts-missing",
+                lines[0].where,
+                problem=f"{joined([line.name for line in lines])} {state} no voltage, "
+                f"so nothing checks the loads on {them}.",
+                hint=f'write the voltage of the supply, such as volts="{example}"',
+                level="info",
+            )
+        )
     return found
 
 

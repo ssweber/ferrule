@@ -208,11 +208,9 @@ class Rail:
         for code, token, label, hint in _rail_call(earth, neutral, volts):
             project.report(code, site(at, label, token), hint=hint)
         earth = earth is True
-        self._declare(name, "earth" if earth else "rail", at, earth=earth)
+        self._declare(name, "earth" if earth else "rail", at)
 
-    def _declare(
-        self, given: object, role: str, at: Where, *, earth: bool = False, lines: Sequence[str] = ()
-    ) -> None:
+    def _declare(self, given: object, role: str, at: Where, *, lines: Sequence[str] = ()) -> None:
         """Set up the rail named *given* and add it to the project.
 
         *role* is "rail", "earth", "line" or "neutral", and picks the fixed
@@ -224,7 +222,7 @@ class Rail:
         that the file writes for the lines of the neutral's own supply.
         """
         project = current()
-        self.earth = earth
+        self.is_earth = role == "earth"
         self.neutral = role == "neutral"
         self.where = at
         # A rail declared outside every block has no location, and the recorder reports nothing.
@@ -279,6 +277,16 @@ class Rail:
         project.rails.append(self)
 
     @classmethod
+    def earth(cls, name: str) -> Rail:
+        """Declare an earth rail, such as `PE = Rail.earth("PE")`.
+
+        Earth pins land on it, and the supplies are bonded to it.
+        """
+        rail = cls.__new__(cls)
+        rail._declare(name, "earth", where())
+        return rail
+
+    @classmethod
     def supply(
         cls, *lines: str, neutral: str | None = None, volts: object = None
     ) -> tuple[Rail, ...]:
@@ -289,8 +297,10 @@ class Rail:
         and a long form also gives the voltage from a line to the neutral
         (`supply_voltage()`). With one line, a short form is the voltage to
         the neutral too. A load sees a voltage only between rails of one
-        supply. A voltage that doesn't fit the supply is a `rating-value`
-        finding, and the lines then have no voltage. A supply with no lines
+        supply. A supply with no `volts=` builds, and the `volts-missing`
+        check notes it. A voltage that doesn't fit the supply is a
+        `rating-value` finding, and the lines then have no voltage. A supply
+        with no lines
         is a `rail-supply` finding. A name that is not a non-empty str is a
         `rail-name` finding, and a name with a colon is a `name-colon`
         finding. A name used twice is a `duplicate-tag` finding.
@@ -315,6 +325,8 @@ class Rail:
                 'volts="120vac")',
             )
             return tuple(rails)
+        if volts is None:
+            return tuple(rails)
         read = accepted(supply_voltage(volts, len(lines), neutral is not None), at)
         if read is not None:
             for rail in rails[: len(lines)]:
@@ -322,7 +334,7 @@ class Rail:
         return tuple(rails)
 
     def __repr__(self) -> str:
-        return f"Rail({self.name!r}, earth=True)" if self.earth else f"Rail({self.name!r})"
+        return f"Rail({self.name!r}, earth=True)" if self.is_earth else f"Rail({self.name!r})"
 
     def __invert__(self) -> Rail:
         misused_point(self.name, "rail", None)
