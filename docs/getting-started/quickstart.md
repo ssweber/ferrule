@@ -26,34 +26,34 @@ from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload, PowerS
 
 Project("Pump")
 
-PANEL = Location("Panel")
-FIELD = Location("Field")
+panel = Location("Panel")
+field = Location("Field")
 
-with PANEL:
+with panel:
     L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
     PE = Rail("PE", earth=True)
 
-    PUMP_BREAKER   = Breaker("CB1", "Pump", poles=3)
-    SUPPLY_BREAKER = Breaker("CB2", "24V supply", poles=3)
-    POWER_SUPPLY   = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
-    DC_24V, DC_0V  = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
+    pump_breaker   = Breaker("CB1", "Pump", poles=3)
+    supply_breaker = Breaker("CB2", "24V supply", poles=3)
+    power_supply   = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
+    DC_24V, DC_0V  = power_supply.pos("24vdc"), power_supply.neg("0vdc")
 
-    PUMP_OVERLOAD  = Overload("OL1", "Pump overload")
-    PUMP_STARTER   = Contactor("M1", "Pump starter", aux="NO").mount(PUMP_OVERLOAD)
-    STOP           = Pushbutton("PB1", "Stop", contacts="NC")
-    START          = Pushbutton("PB2", "Start", contacts="NO")
+    pump_overload  = Overload("OL1", "Pump overload")
+    pump_starter   = Contactor("M1", "Pump starter", aux="NO").mount(pump_overload)
+    stop           = Pushbutton("PB1", "Stop", contacts="NC")
+    start          = Pushbutton("PB2", "Start", contacts="NO")
 
-with FIELD:
-    PUMP           = Motor("MTR1", "Pump")
+with field:
+    pump           = Motor("MTR1", "Pump")
 
 with Sheet("Power"):
     with power(L1, L2, L3):
-        with wire(PUMP_BREAKER, PUMP_STARTER, PUMP_OVERLOAD):  load(PUMP)
-        with wire(SUPPLY_BREAKER):                             load(POWER_SUPPLY)
+        with wire(pump_breaker, pump_starter, pump_overload):  load(pump)
+        with wire(supply_breaker):                             load(power_supply)
 
 with Sheet("Control"):
     with power(DC_24V, ret=DC_0V):
-        with wire(~STOP, Or(START, PUMP_STARTER.aux), ~PUMP_OVERLOAD.trip):  load(PUMP_STARTER)
+        with wire(~stop, Or(start, pump_starter.aux), ~pump_overload.trip):  load(pump_starter)
 ```
 
 Declare each device once, with its tag. Then read each row left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `~` means a normally closed contact. `ret=` names where the other side of the coil goes.
@@ -68,7 +68,7 @@ ferrule check pump.py
 [unconnected-pin] error
  --> pump.py:24:22
   |
-  |  PUMP           = Motor("MTR1", "Pump")
+  |  pump           = Motor("MTR1", "Pump")
   |                   ^^^^^^^^^^^^^^^^^^^^^ MTR1:PE (Earth) is unconnected
   |
   = hint: connect it with MTR1.pin(Earth, PE); an earth pin can't be a spare
@@ -79,7 +79,7 @@ ferrule check pump.py
 The file never says where the motor's ground wire goes, and ferrule doesn't guess a connection. The message names the line, the pin and the fix. Hints use the tag, so put the `.pin(...)` on the line that declares `MTR1`:
 
 ```python
-    PUMP           = Motor("MTR1", "Pump").pin(Earth, PE)
+    pump           = Motor("MTR1", "Pump").pin(Earth, PE)
 ```
 
 Check again. The error is gone, and the last line reads:
@@ -100,7 +100,7 @@ Open `pump.page-3.svg` in a browser. This is its top left corner:
 
 ![The Control sheet, with the seal-in contact under the start button](../images/quickstart-control.svg)
 
-You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is kept for a cover, which ferrule doesn't draw.
+You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The list under a coil says where each of its contacts is drawn, and the reference under a contact points back to its coil. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is kept for a cover, which ferrule doesn't draw.
 
 The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, and `pump.bom.csv` has the parts.
 

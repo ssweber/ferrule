@@ -11,44 +11,44 @@ from ferrule.hardware.generic import Breaker, ControlRelay, Fuse, LimitSwitch, P
 
 Project("Conveyor")
 
-PANEL   = Location("Panel")
-MACHINE = Location("Machine")
+panel   = Location("Panel")
+machine = Location("Machine")
 
-with PANEL:
+with panel:
     L, N = Rail.supply("L", neutral="N", volts="120vac")
     PE   = Rail("PE", earth=True)
 ```
 
-A `Location` is where things are mounted. Everything declared under `with PANEL:` is in the panel, and you can open the block again later. A wire from one location to another is field wiring, and the build lists those wires apart.
+A `Location` is where things are mounted. Everything declared under `with panel:` is in the panel, and you can open the block again later. A wire from one location to another is field wiring, and the build lists those wires apart.
 
 A `Rail` is a point that power comes in on, or the ground bar. `Rail.supply` declares the lines and the neutral of one supply, with the voltage.
 
 ## Devices
 
 ```python
-with PANEL:
-    BREAKER       = Breaker("CB1", "Control power", poles=1)
-    POWER_SUPPLY  = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
-    DC_24V, DC_0V = POWER_SUPPLY.pos("24vdc"), POWER_SUPPLY.neg("0vdc")
-    FUSE          = Fuse("FU1", "24V field power")
-    STOP_RELAY    = ControlRelay("CR1", "Box stop")
+with panel:
+    breaker       = Breaker("CB1", "Control power", poles=1)
+    power_supply  = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+    DC_24V, DC_0V = power_supply.pos("24vdc"), power_supply.neg("0vdc")
+    fuse          = Fuse("FU1", "24V field power")
+    stop_relay    = ControlRelay("CR1", "Box stop")
 
-with MACHINE:
-    GUARD    = LimitSwitch("LS1", "Guard closed")
-    PHOTOEYE = Sensor("PX1", "Box at stop")
+with machine:
+    guard    = LimitSwitch("LS1", "Guard closed")
+    photoeye = Sensor("PX1", "Box at stop")
 ```
 
 A device has a tag and a description, which the drawing prints. The Python name is for you: make it say what the device does, and the rows read well.
 
-A power supply makes new points. `POWER_SUPPLY.pos("24vdc")` is its positive output, and `"24vdc"` is the name that the drawing prints on it.
+A power supply makes new points. `power_supply.pos("24vdc")` is its positive output, and `"24vdc"` is the name that the drawing prints on it.
 
 `ferrule.hardware.generic` has types that many makers build. `ferrule.hardware.automationdirect` has parts you can order, so the parts list prints their part numbers.
 
 ## Pins
 
 ```python
-with PANEL:
-    PLC = (C0_10DD2E_D("PLC1")
+with panel:
+    plc = (C0_10DD2E_D("PLC1")
            .pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
            .spare("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 ```
@@ -60,7 +60,7 @@ Write pins by the labels on the part, such as `"C1"`. `Earth` means whichever pi
 ## Terminals
 
 ```python
-with PANEL:
+with panel:
     TB1 = Strip("TB1", P=Bank(4), T=Terminals(4))
 ```
 
@@ -72,8 +72,8 @@ with PANEL:
 class AirValve(Device):
     coil = Load("1", Return("2"), symbol="valve")
 
-with MACHINE:
-    STOP_VALVE = AirValve("SV1", "Box stop")
+with machine:
+    stop_valve = AirValve("SV1", "Box stop")
 ```
 
 When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on.
@@ -83,9 +83,9 @@ When ferrule has no type for your part, write one. This valve has a coil between
 ```python
 with Sheet("Power"):
     with power(L, ret=N):
-        with wire(BREAKER):                       load(POWER_SUPPLY)
+        with wire(breaker):                       load(power_supply)
     with power(DC_24V):
-        with wire(FUSE):                          feed(TB1.P)
+        with wire(fuse):                          feed(TB1.P)
 ```
 
 A `Sheet` is a sheet of the drawing. `power` is where the current starts, and `wire` lists what it passes through, in order. The word at the end says what the row is for:
@@ -101,34 +101,34 @@ A `Sheet` is a sheet of the drawing. `power` is where the current starts, and `w
 ```python
 with Sheet("Inputs"):
     with power(TB1.P, ret=DC_0V):
-        with wire(GUARD("101")) as GUARD_CLOSED:  sense(PLC.x[1])
+        with wire(guard("101")) as GUARD_CLOSED:  sense(plc.x[1])
         comment("Box waiting at the stop")
-        with wire(PHOTOEYE, TB1[5]):              sense(PLC.x[2])
+        with wire(photoeye, TB1[5]):              sense(plc.x[2])
 ```
 
 `as` names the point at the end of the wire. `GUARD_CLOSED` is the wire between the guard switch and the PLC, and another row can start there, on this sheet or a later one.
 
-`GUARD("101")` gives that wire a number. Leave it out, and the build numbers the wire.
+`guard("101")` gives that wire a number. Leave it out, and the build numbers the wire.
 
 `comment()` describes the next row, and the I/O list prints it. A `#` comment stays in your file.
 
-`PHOTOEYE` is a three-wire sensor. The row names its output, and its 0 V lead lands on `ret=`.
+`photoeye` is a three-wire sensor. The row names its output, and its 0 V lead lands on `ret=`.
 
 ## Parts of a device
 
 ```python
 with Sheet("Outputs"):
     with power(DC_24V, ret=DC_0V):
-        with wire(PLC.y[1]):                      load(STOP_RELAY)
+        with wire(plc.y[1]):                      load(stop_relay)
     with power(GUARD_CLOSED, ret=DC_0V):
-        with wire(STOP_RELAY):                    load(STOP_VALVE)
+        with wire(stop_relay):                    load(stop_valve)
 ```
 
 ![The Outputs sheet, with the relay's coil in the first row and its contact in the second](../images/concepts-outputs.svg)
 
-A relay is a coil and a contact, drawn apart. The bare name is the part that fits the place: `load(STOP_RELAY)` is the coil, and `wire(STOP_RELAY)` is the contact. Write the part's name when you mean another one, such as `PUMP_STARTER.aux` in the quickstart, or when there are several, such as `PLC.y[1]`.
+A relay is a coil and a contact, drawn apart. The bare name is the part that fits the place: `load(stop_relay)` is the coil, and `wire(stop_relay)` is the contact. Write the part's name when you mean another one, such as `pump_starter.aux` in the quickstart, or when there are several, such as `plc.y[1]`.
 
-`~` picks the normally closed contact. It is not "not". The stop button in the quickstart is `~STOP` because the button has a normally closed contact.
+`~` picks the normally closed contact. It is not "not". The stop button in the quickstart is `~stop` because the button has a normally closed contact.
 
 Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`.
 

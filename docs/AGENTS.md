@@ -29,9 +29,10 @@ Use American spelling: color, gray, center, labeled.
 
 ## One way to write each thing
 
-- Name a Python variable for what the device does, `PUMP_STARTER`. The string is the tag on the drawing, `"M1"`.
+- Name a Python variable for what the device does, `pump_starter`. The string is the tag on the drawing, `"M1"`.
+- Name devices and locations in snake_case, as PEP 8 does: `pump_starter`, `panel`, `plc`. Rails and points keep the names that the drawing prints: `L1`, `N`, `PE`, `DC_24V`.
 - Put the return on the block: `with power(DC_24V, ret=DC_0V):`. Write `.pin(Return, ...)` only for a return that goes somewhere else.
-- Write the bare device name in a row. Add the part's name only when the row needs another part: `PUMP_STARTER.aux`.
+- Write the bare device name in a row. Add the part's name only when the row needs another part: `pump_starter.aux`.
 - Connect several pins with one dict: `.pin({...})`.
 - Declare incoming power with `Rail.supply(...)` and its `volts=`.
 - Name a terminal, `TB1[5]`, or a bank, `TB1.P`. Never name a bare strip.

@@ -8,13 +8,13 @@ from ferrule.hardware.generic import Fuse, Horn, Pushbutton
 
 with Location("Panel"):
     L, N   = Rail.supply("L", neutral="N", volts="120vac")
-    FUSE   = Fuse("FU1")
-    BUTTON = Pushbutton("PB1", "Call", contacts="NO")
-    HORN   = Horn("AH1", "Dock horn")
+    fuse   = Fuse("FU1")
+    button = Pushbutton("PB1", "Call", contacts="NO")
+    horn   = Horn("AH1", "Dock horn")
 
 with Sheet("Dock horn"):
     with power(L, ret=N):
-        with wire(FUSE, BUTTON):  load(HORN)
+        with wire(fuse, button):  load(horn)
 ```
 
 ![One row: the fuse, the button and the horn, from L to N](images/index-horn.svg)
