@@ -2793,6 +2793,12 @@ class _Composer:
                 name = self._number(point)
                 if not name:
                     return ref.text, frozenset()
+                pins = {pin.pin for line in ref.pins for pin in line}
+                if isinstance(ref, BuiltPartRef) and len(pins) == 1:
+                    (pin,) = pins
+                    if self.screws.terminal(pin) and self.screws.landed(pin):
+                        # The drawing names the terminal, so the rail does too (decisions #260).
+                        return f"{self.screws.text(pin)} / {name}", frozenset(pins)
                 return self.screws.rail(ref, point, name, body, self._cell_of)
 
 
