@@ -428,15 +428,100 @@ def test_a_sheet_that_enters_a_bank_past_its_bar_gets_a_warning(tmp_path: Path) 
     assert "the jumper bar from TB:1 to TB:2 is not drawn from end to end" in found.message
 
 
+# The wires behind LS1 go from coil to coil, and the page draws each from LS1:14.
+CHAIN = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail("P"), Rail("N")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 6)]
+with Sheet("A"):
+    with power(P, ret=N):
+        with wire(LS1):
+            for r in R:
+                load(r)
+"""
+
+
 def test_a_wire_has_the_ends_that_the_wire_list_gives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The line to R3:A1 leaves P, and the wire list has the wire from R2:A1 to it."""
-    built = build_text(tmp_path, PANEL, "panel.py")[1]
-    _wrong(monkeypatch, lambda found: without_line(found, "R3:A1", "W"))
-    (wire,) = [w for w in built.wires if "R3:A1" in (str(w.start), str(w.end))]
+    built = build_text(tmp_path, CHAIN, "panel.py")[1]
+    wire = next(w for w in built.wires if w.drawn and w.drawn != (w.start, w.end))
+    assert wire.drawn is not None
+    assert "LS1:14" in map(str, wire.drawn)
+    pin = next(str(end) for end in wire.drawn if str(end) != "LS1:14")
+    _wrong(monkeypatch, lambda found: without_line(found, pin, "W"))
     (found,) = _mismatches(built)
     assert f"the wire from {wire.start} to {wire.end} is not drawn" in found.message
+
+
+def test_a_clause_denies_no_wire_of_a_chain(tmp_path: Path) -> None:
+    """Without the line out of LS1:14, a line still joins the coils, as their wires do."""
+    built = build_text(tmp_path, CHAIN, "panel.py")[1]
+    (sheet,) = built.sheets
+    (found,) = (p.placed.grid for p in package(built).pages)
+    said = _clauses([without_line(found, "LS1:14", "E")], built, sheet)
+    (joined,) = [clause for clause in said if clause.startswith("the line that joins ")]
+    assert joined.endswith(" runs to no other pin")
+
+
+# P is at the start of the first and of the third block, with one name in each.
+TWO_NAMES = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N, P2, N2 = Rail("P"), Rail("N"), Rail("P2"), Rail("N2")
+with Location("Main"):
+    LS = [LimitSwitch(f"LS{n}") for n in range(1, 5)]
+    R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 5)]
+with Sheet("A"):
+    with power(P, ret=N):
+        with wire(LS[0]): load(R[0])
+        with wire(LS[1]): load(R[1])
+    with power(P2, ret=N2): load(R[2])
+    with power(P, ret=N):
+        with wire(LS[3]): load(R[3])
+"""
+
+
+def test_a_loose_line_is_not_at_a_pin_whose_line_is_right(tmp_path: Path) -> None:
+    built = build_text(tmp_path, TWO_NAMES, "panel.py")[1]
+    (sheet,) = built.sheets
+    (found,) = (p.placed.grid for p in package(built).pages)
+    coil = next(at for at, cell in found.cells.items() if cell.w and str(cell.w.pin) == "R3:A1")
+    seen = set()
+    for at in [at for at, cell in found.cells.items() if cell.token == "wire"]:
+        cells = {key: cell for key, cell in found.cells.items() if key != at}
+        for clause in _clauses([replace(found, cells=cells)], built, sheet):
+            if clause.startswith("a line at ") and at[0] != coil[0]:
+                # The pin is in the block that lost the cell. R3 stands between the two blocks.
+                first = any(f" {tag}:" in clause for tag in ("LS1", "LS2", "R1", "R2"))
+                assert first == (at[0] < coil[0]) or " N " in clause or " P " in clause, clause
+                seen.add(first)
+    assert seen == {True, False}
+
+
+TWICE = """from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+with Location("Main"):
+    F = Contactor("F").spare("A1", "A2")
+    V = Contactor("V").spare("A1", "A2")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(F): feed(OL1.poles)
+        with wire(V): feed(OL1.poles)
+"""
+
+
+def test_a_part_that_is_drawn_once_of_two_times_is_not_called_undrawn(tmp_path: Path) -> None:
+    built = build_text(tmp_path, TWICE, "panel.py")[1]
+    (sheet,) = built.sheets
+    (found,) = (p.placed.grid for p in package(built).pages)
+    index = next(i for i, g in enumerate(found.glyphs) if g.device == "OL1")
+    said = _clauses([without(found, index)], built, sheet)
+    assert "OL1.poles is not drawn in every place where a row names it" in said
+    assert "OL1.poles is not drawn" not in said
 
 
 @pytest.mark.parametrize("tag", ["LS1", "R1.coil"])
@@ -482,7 +567,7 @@ def test_a_line_to_one_pin_does_not_stand_for_another_wire(tmp_path: Path) -> No
     pages = [p.placed.grid for p in package(built).pages]
     pages[0] = _without_kind(pages[0], "onward", "P")
     said = _clauses(pages, built, sheet)
-    assert "the line at R1:A1 runs to no other pin or name" in said
+    assert "the line at R1:A1 runs to no other pin" in said
     assert not any("stands for" in clause for clause in said)
 
 
@@ -495,7 +580,9 @@ def test_a_port_that_names_another_wire_has_a_text_of_its_own(tmp_path: Path) ->
     assert cell.w is not None and other.w is not None
     port = replace(cell.w, wire=other.w.wire)
     swapped = replace(found, cells={**found.cells, at: replace(cell, w=port)})
-    assert "the line at R1:A1 stands for the wrong wire" in _clauses([swapped], built, sheet)
+    assert "the line at R1:A1 is drawn for the wrong wire, or for none" in _clauses(
+        [swapped], built, sheet
+    )
 
 
 @pytest.mark.parametrize("style", STYLES)

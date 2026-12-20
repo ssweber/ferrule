@@ -588,8 +588,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         for key, times in _placed(page).items():
             placed[key] = placed.get(key, 0) + times
     for key, times in sorted(asked.parts.items(), key=str):
-        if placed.get(key, 0) < times:
+        if (drawn := placed.get(key, 0)) < times:
             text = f"{key[0]}.{key[1]}" if key[1] else key[0]
+            if drawn:
+                text += f", drawn {drawn} of {times} times"
             ends = tuple(sorted(asked.pins[key]))
             found.append(Fault("undrawn", text, ends=ends, part=key))
     # The arrow of a page cut is no arrow to another sheet.
@@ -667,10 +669,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     for k, (track, column), cell in every:
         page = pages[k]
         for group in groups(cell):
-            on = _ends_on(of.get((k, (track, column, group))))
             for side in SIDES:
                 if side in group and _facing(page, track, column, side) is None:
                     text = f"side {side}"
+                    on = _ends_on(lines, (k, (track, column), side))
                     found.append(Fault("loose", text, (track, column), page.label, ends=on))
         for side in set(cell.sides).difference(*groups(cell)):
             text = f"side {side}, which no net of the cell joins"
@@ -1250,12 +1252,18 @@ def stretches(pages: Sequence[Grid]) -> list[Stretch]:
     ]
 
 
-def _ends_on(net: Joined | None) -> tuple[NodeId, ...]:
-    """Return a pin on *net*, or else the net's point, or nothing."""
-    if net is None:
+def _ends_on(lines: Sequence[Stretch], place: Place) -> tuple[NodeId, ...]:
+    """Return a pin that the line at *place* ends at, or else a name or a point, or nothing.
+
+    The line is the stretch and not the net, which goes on through names
+    to pins whose own lines are right. A crossing is on two stretches, and
+    its cell does not say which, so it gives nothing.
+    """
+    on = [line for line in lines if place in line.ends or place[:2] in line.cells]
+    if len(on) != 1:
         return ()
-    pins = sorted(p.pin for p in net.ports if p.pin is not None)
-    return tuple(pins[:1] or sorted(net.points)[:1])
+    ports = sorted(on[0].ports, key=lambda port: port.pin is None)
+    return tuple(end for port in ports for end in _first(port))[:1]
 
 
 class _Lines:

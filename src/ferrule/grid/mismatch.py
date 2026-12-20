@@ -172,22 +172,24 @@ class _Words:
     def say(self, fault: Fault) -> str:
         """Return *fault* as a clause, such as "R1:A1 is not drawn"."""
         ends = fault.ends
-        at = f" at {ends[0]}" if ends else ""
+        at = f" at {self.name(ends[0])}" if ends else ""
         match fault.kind:
             case "undrawn" if fault.wire is not None:
                 return f"{_wire(self.wires[fault.wire])} is not drawn from end to end"
+            case "undrawn" if fault.part is not None and ", drawn " in fault.text:
+                return f"{self._undrawn(fault)} is not drawn in every place where a row names it"
             case "undrawn":
                 return f"{self._undrawn(fault)} is not drawn"
             case "short":
                 return f"one line joins {_some(map(self.name, ends))}, which are not connected"
             case "false" if len(ends) > 1:
-                return f"a line joins {_some(map(str, ends))}, and no wire does"
+                return f"the line that joins {_some(map(self.name, ends))} runs to no other pin"
             case "false" if ends:
-                return f"the line{at} runs to no other pin or name"
+                return f"the line{at} runs to no other pin"
             case "false":
-                return "a line runs between no pins and no names"
+                return "a line runs to no pin"
             case "misnamed":
-                return f"the line{at} stands for the wrong wire"
+                return f"the line{at} is drawn for the wrong wire, or for none"
             case "join":
                 return "four lines meet in one place"
             case "continued":
@@ -205,6 +207,8 @@ class _Words:
         ends = fault.ends
         if fault.part is not None and fault.part[0] in self.lone:
             return fault.part[0]
+        if fault.part is not None:
+            return fault.text.partition(", drawn ")[0]
         if fault.text.startswith("the name that ") and len(ends) == 2:
             return f"the line from {ends[0]} to {self.name(ends[1])}"
         if ends and fault.text == f"the arrow of {ends[0]}":

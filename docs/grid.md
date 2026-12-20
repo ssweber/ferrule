@@ -143,7 +143,7 @@ No row names an earth pin, a Return pin that no part holds, or a pin that only a
   - **The pin that a block starts from.** The sheet draws the pin, or a name that gives it. A name of its point is not enough. When a block starts at the output of a supply on a named rail, the sheet draws the output or the name of the rail. A bank that no wire ends at is an exception (decisions #197).
 - **loose**: an open side faces nothing. So is a pin of a part, a terminal or a core in a row when its point has a wire and no line leaves the pin for another port. A row's line ends at a symbol or at a name, and never in the air (decisions #237). The line into a terminal does not count as the line that leaves it when another wire of the sheet ends at the terminal.
 - **false**: the build has no wire for a stretch of line. A mounting or a core of a ZIPLink cable between the two pins is a reason for the line too (decisions #235).
-- **misnamed**: a port names the wrong wire for its line. The wire that it names has no end at the port, or the build brings another wire into the pin.
+- **misnamed**: a port names the wrong wire for its line. The wire that it names has no end at the port, or the build brings another wire into the pin. So is a port that names no wire, when its line leads to the other end of a wire into the pin.
 - **join**: a wire cell has four open sides. Where two lines cross, the cell is a crossing.
 - **continued**: the arrow or the name at a cut stands for another point than its line, or names a page that has no other end of the line.
 
@@ -154,12 +154,13 @@ The check can miss a line in these cases:
 - **A line to a name.** The check treats all names of one point as joined. When another name of the point is on the page, the check can miss the line to the first one. It can also miss that line when a pin that the name lists is on the page.
 - **A line that ends at both sides of one terminal.** The line at one of the two sides is enough, because the page then joins the same pins.
 - **A line that is no wire.** The check asks only for wires, mountings and cables. So it can miss the line from a rail name to a terminal that a comb feeds. It can also miss the line that leaves a terminal when no other wire of the sheet ends at that terminal.
+- **A name with no line.** A load that returns to a name of its own can stand right at it. When the name is also elsewhere on the sheet, the check can miss that it is gone.
 - **A pin that the page draws twice.** One line at one of the two places is enough.
 - **A row that starts at a mounted device**, as in `power(B1["a"])` with B1 mounted on C1. No row asks for a line from C1 to B1, so the page does not say what B1 is mounted on. The check does not report that.
 
 `nets.check_pages(pages, built, sheet)` checks the pages of one sheet as one, joined by the names and arrows that a cut adds. `package()` runs it on the final pages of each sheet, after the last cut. `grid.mismatch` writes the faults of a sheet as one `page-mismatch` warning, and the wires that ferrule does not draw yet as one `wire-not-drawn` info (decisions #259). One missing line can leave faults on several pages, and the faults do not say which page misses the line. So the warning names the sheet and its pages, and it never says that one page is wrong.
 
-The tests run the check on every sheet of Tumbler and of the pump, and on the drawings of `tests/test_shapes.py`. They also run it on Tumbler with each wire cell taken away and each closed side opened. And they erase each stretch of line, whole and at each of its ends, on all of these drawings. The check has to report each one, except in the cases above. `tests/test_mismatch.py` erases the lines of the final pages too, also on sheets that a cut made into several pages. The sheet has to get a warning each time.
+The tests run the check on every sheet of Tumbler and of the pump, and on the drawings of `tests/test_shapes.py`. They also run it on Tumbler with each wire cell taken away and each closed side opened. And they erase each stretch of line, whole and at each of its ends, on all of these drawings. The check has to report each one, except in the cases above. `tests/test_mismatch.py` erases the lines of the final pages too, also on sheets that a cut made into several pages. The sheet has to get a warning each time, except in the cases above.
 
 The tests check the drawing in three parts (decisions #186):
 
