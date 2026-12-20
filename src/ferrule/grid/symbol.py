@@ -2,7 +2,7 @@
 
 `symbols.symbol()` puts the slots of the texts where its `texts` argument
 says, and it takes the default style's text settings when a caller passes
-none. `symbol()` here always passes `style.texts`, so each page of the grid
+none. `symbol()` here always passes `style.labels`, so each page of the grid
 puts the texts where its own style says. `tests/test_layers.py` checks that
 no other module of the grid calls `symbols.symbol()`, `symbols.spread()`,
 `symbols.stubs()` or `symbols.name_mark()`.
@@ -24,7 +24,7 @@ from ferrule.style import Style
 
 
 def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
-    """Return the symbol of *glyph* in *style*, with its slots where `style.texts` says.
+    """Return the symbol of *glyph* in *style*, with its slots where `style.labels` says.
 
     Its lines run the way that `Style.direction` says. The glyph must name a symbol: a name,
     an arrow or a join has none. A span's symbol is its box over lines one
@@ -34,7 +34,7 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     assert glyph.symbol is not None
     if glyph.parts:
         return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style)
-    return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, style.texts, glyph.plugs)
+    return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, style.labels, glyph.plugs)
 
 
 def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
@@ -44,7 +44,7 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, style.texts, glyph.spares, glyph.plugs)
+    return symbols.spread(glyph.symbol, ys, style, style.labels, glyph.spares, glyph.plugs)
 
 
 @cache

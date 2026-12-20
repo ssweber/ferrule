@@ -51,7 +51,7 @@ from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text
-from ferrule.style import PRESETS, STYLE, Style, Texts
+from ferrule.style import PRESETS, STYLE, LabelStyle, Style
 from ferrule.svg import svg
 
 FLOWS = {"level": LEVEL, "upright": UPRIGHT}
@@ -73,7 +73,7 @@ def pages(built: BuiltProject, flow: Flow, style: Style = STYLE) -> list[Placed]
 
 def texts(**settings: str) -> Style:
     """Return the default style with *settings* as its text settings."""
-    return replace(STYLE, texts=Texts(**cast(Any, settings)))
+    return replace(STYLE, labels=LabelStyle(**cast(Any, settings)))
 
 
 SETTINGS: dict[str, Style] = {
@@ -683,8 +683,8 @@ def test_a_level_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(
 def test_the_presets_set_the_symbol_set_and_the_text_settings() -> None:
     us, iec = PRESETS["us"], PRESETS["iec"]
     assert us == STYLE
-    assert us.texts == Texts("turned", "left", "joined")
-    assert (iec.symbol_set, iec.texts) == ("iec", Texts("turned", "left", "split"))
+    assert us.labels == LabelStyle("turned", "left", "joined")
+    assert (iec.symbol_set, iec.labels) == ("iec", LabelStyle("turned", "left", "split"))
 
 
 # ── Turned text ───────────────────────────────────────────────────────

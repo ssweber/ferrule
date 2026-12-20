@@ -34,7 +34,7 @@ The layers:
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
 stubs of a grid print. It reads the style for the symbol set and for
-`Texts.terminals`. A part prints no tag, description, rating or screw when
+`Style.labels.terminals`. A part prints no tag, description, rating or screw when
 its symbol in that set has no slot for it.
 """
 
@@ -211,7 +211,7 @@ def _run_tags(grid: Grid, screws: Screws, style: Style) -> dict[int, bool]:
             tag = grid.glyphs[on[t]].device
             found[on[t]] = tag != last
             last = tag
-    if style.texts.terminals != "split":
+    if style.labels.terminals != "split":
         return found
     fixed = fixed_tracks(grid)
     lines = {
@@ -265,7 +265,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     prints its tag and the name of each pin otherwise, and the
     description, after the rating when its entry is `rated`, and then the
     notes on its spare leads (`Glyph.notes`). A pin on a connector prints as
-    `Style.texts.leads` says, and a lead that meets a molded plug prints
+    `Style.labels.leads` says, and a lead that meets a molded plug prints
     its number and its colour (decisions #235).
     """
     assert glyph.symbol is not None
@@ -344,7 +344,7 @@ pin, does not match its glyph. Placing that text raises `LookupError`.
 
 
 def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, str | None], ...]:
-    """Return the pin names of *glyph*, with each pin on a connector printed as `Texts.leads` says.
+    """Return the pin names of *glyph*, with each pin on a connector printed as `Style.labels.leads` says.
 
     "colour" leaves the names as they are, such as "BK". "pin" prints the
     connector's pin number, "4", and "both" prints "4 BK" (decisions #224).
@@ -356,13 +356,13 @@ def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, 
 
 
 def _lead(name: str | None, device: BuiltDevice | None, style: Style) -> str | None:
-    """Return how pin *name* of *device* prints, as `Texts.leads` says for a pin on a connector.
+    """Return how pin *name* of *device* prints, as `Style.labels.leads` says for a pin on a connector.
 
     A pin on a cordset prints as the lead that it sits on (`BuiltCords.lead`).
     The name of a lead at the end of an extension is its number, and
     "both" prints it once.
     """
-    setting = style.texts.leads
+    setting = style.labels.leads
     number = None if name is None or device is None else device.numbers.get(name)
     if device is not None and name in device.cords:
         name = device.cords[name].lead or name
@@ -389,7 +389,7 @@ def _stubs(grid: Grid, built: BuiltProject, style: Style) -> list[Entry]:
     wires land on before it, such as "TB-2 / 0V". An earth stub ends at an
     earth mark. The mark has the name of its rail beside it only when the
     project has several earth rails. A pin on a connector prints as
-    `Style.texts.leads` says.
+    `Style.labels.leads` says.
     """
     devices = {d.tag: d for d in built.devices}
     screws = Screws(built)

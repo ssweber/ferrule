@@ -104,10 +104,9 @@ class Flow:
         if self._angle != 0:
             raise ValueError(
                 "an upright page has no line numbers, so its references can't name a line and "
-                'its border can\'t print them. Set `Border.cites` to "zone", `Border.rows` to '
-                '"letters" and `Border.rail_lines` to False, in the same call that sets the '
-                "direction. `border=IEC` sets all three. Or draw the pages level with "
-                "`direction=LEVEL`"
+                'its border can\'t print them. Set `border.cites` to "zone", `border.rows` to '
+                '"letters" and `border.rail_lines` to false together with the direction. In '
+                "Python, `border=IEC` sets all three. Or draw the pages level"
             )
 
     def spans(self, box: Box) -> tuple[float, float, float, float]:
@@ -120,3 +119,10 @@ class Flow:
 
 LEVEL = Flow(_angle=0)
 UPRIGHT = Flow(_angle=90)
+
+FLOWS: Mapping[str, Flow] = MappingProxyType({"level": LEVEL, "upright": UPRIGHT})
+"""Each flow by the name that a ferrule.toml writes, such as `direction = "upright"`.
+
+Only `ferrule.settings` reads a name. The rest of the code takes the `Flow`,
+so that no code can compare the name of one.
+"""

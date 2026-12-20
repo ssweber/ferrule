@@ -36,7 +36,7 @@ from ferrule.grid.sheet import composed, placed
 from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
-from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style, SymbolSet, Texts
+from ferrule.style import IEC, PRESETS, STYLE, US, Border, LabelStyle, Style, SymbolSet
 from ferrule.svg import svg
 
 
@@ -257,9 +257,9 @@ def test_every_page_of_tumbler_and_the_pump_draws_whole(
 TEXTS = {
     "us": PRESETS["us"],
     "iec": PRESETS["iec"],
-    "level numbers": replace(STYLE, texts=Texts(upright_numbers="level")),
-    "pins right": replace(STYLE, texts=Texts(upright_pins="right")),
-    "split": replace(STYLE, texts=Texts(terminals="split")),
+    "level numbers": replace(STYLE, labels=LabelStyle(upright_numbers="level")),
+    "pins right": replace(STYLE, labels=LabelStyle(upright_pins="right")),
+    "split": replace(STYLE, labels=LabelStyle(terminals="split")),
     "no look": Style(),
 }
 """Each preset, a style for each value of a text setting that the default does not have, and the style with no look."""
@@ -291,12 +291,12 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
             if flow == LEVEL:
                 assert not put.problems
             numbers = [t for each in put.puts for t in each.texts if t.role == "number"]
-            turns = flow == UPRIGHT and style.texts.upright_numbers == "turned"
+            turns = flow == UPRIGHT and style.labels.upright_numbers == "turned"
             assert {t.angle for t in numbers} <= ({-90} if turns else {0})
             drawn = svg(draw(built, page))
             assert drawn.count("rotate(-90") >= len(numbers) * turns
             turned += len(numbers) * turns
-    assert (turned > 0) == (flow == UPRIGHT and style.texts.upright_numbers == "turned")
+    assert (turned > 0) == (flow == UPRIGHT and style.labels.upright_numbers == "turned")
 
 
 def test_the_border_of_a_page_is_the_border_of_the_frame(

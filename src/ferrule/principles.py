@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from ferrule import fonts, symbols
 from ferrule.scene import Font
-from ferrule.style import LEVELS, Style, module, pen
+from ferrule.style import Style, module, pen
 
 # The roles of the texts on the drawing. The title band is not the drawing, so the title is
 # left out.
@@ -154,7 +154,7 @@ def _strokes(style: Style) -> list[Broken]:
 def _weight(style: Style) -> list[Broken]:
     """Principle 4: a connected line keeps one pen, and a mark by it draws no heavier.
 
-    A text is bold only when its row of `ferrule.style.LEVELS` says so.
+    A text is bold only when its field of `Style.text` says so.
     """
     pens = style.pens
     found = []
@@ -173,7 +173,7 @@ def _weight(style: Style) -> list[Broken]:
                 )
             )
     for role in DRAWING:
-        if style.types[role].bold and not LEVELS.texts[role].bold:
+        if style.types[role].bold and not style.text[role].bold:
             found.append(Broken(4, f"the {role} text is bold"))
     return found
 

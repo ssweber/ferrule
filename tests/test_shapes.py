@@ -609,7 +609,7 @@ SHAPES = {
         "        with wire(PX1): load(R1)\n"
         "        with wire(LS1, PX2): load(R2)\n"
     ),
-    # Its pins print by colour or by connector pin, as `Texts.leads` says (decisions #224).
+    # Its pins print by colour or by connector pin, as `Style.labels.leads` says (decisions #224).
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
     # A load of a contact leaves the output lead BK with no wire. BK is the lead of a pin of
     # the sensor, so the note of the cordset's spare leads leaves it out (decisions #235).

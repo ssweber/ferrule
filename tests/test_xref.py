@@ -22,7 +22,7 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.ids import PinId
 from ferrule.scene import Group, Text
-from ferrule.style import IEC, PRESETS, STYLE, Style
+from ferrule.style import IEC, PRESETS, STYLE, US, Style
 from ferrule.xref import NOT_DRAWN
 
 # The references that these tests read are by zone, as the Tumbler PDF prints them.
@@ -509,7 +509,8 @@ def test_an_arrow_at_a_page_break_names_only_the_other_side_of_its_break() -> No
         PRESETS["us"],
         PRESETS["iec"],
         replace(PRESETS["us"], zone_rows=("A", "W", "I"), zone_columns=12),
-        replace(PRESETS["us"], zone_rows=(), zone_columns=3),
+        # A style with no zone rows prints no letter for one.
+        replace(PRESETS["us"], zone_rows=(), zone_columns=3, border=replace(US, rows=None)),
         replace(PRESETS["us"], page_height=100 * PRESETS["us"].page_height),
     ],
     ids=["us", "iec", "odd-rows", "no-rows", "tall"],
