@@ -292,7 +292,8 @@ class Screws:
         *name* is the name of the point, and *body* holds what hangs on
         the rail. The rail of a strip or a cable gives a screw only when
         every line of *body* that a wire joins to one of its screws uses
-        that one screw, as in "TB-8 / N1". Otherwise it gives the tag alone,
+        that one screw, as in "TB-8 / N1". The rail of a bank counts only
+        the screws on the bar of that bank. Otherwise it gives the tag alone,
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
@@ -310,7 +311,8 @@ class Screws:
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
             if isinstance(ref, BuiltBankRef):
-                # A return can go through a terminal outside the bank on its way to the rail.
+                # Only a screw on the bank's bar names its rail. A line can also pass through a
+                # terminal outside the bank.
                 places = {self.one(pin.pin) for line in ref.pins for pin in line}
                 screws = {screw for screw in screws if self.one(screw) in places}
             firsts = screws

@@ -302,7 +302,7 @@ A tag ends the first line of each entry in T1 to T16:
 - Each screw, pin or core that a sheet names is the one that the build lands the wire on (#179). [style]
 - A `ret=` that names one terminal prints that terminal and the rail, such as `BOX1-2.3 / 0V`. An `iec` page also prints it at the return stub (#260). [style]
 - The name of any other rail on a page gives one of three things (#179, #198). It gives a device's pin only when the device has several screws on the point. [style]
-  - A strip's terminal or a cable's core, such as `TB-8 / N1`, when every line on the page that lands on that strip or cable lands on that one screw.
+  - A strip's terminal or a cable's core, such as `TB-8 / N1`, when every line on the page that lands on that strip or cable lands on that one screw. The rail of a bank counts only the terminals on the bar of that bank.
   - The terminal that a bar comes from, such as `TB-6 / P`, when the first terminal of a bank that the page hasn't drawn yet has a bar into it.
   - Otherwise, the tag alone, such as `TB / P`.
 
