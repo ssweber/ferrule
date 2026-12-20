@@ -794,7 +794,8 @@ def test_a_supply_name_with_a_colon_is_a_warning_in_ret_and_in_a_pin(
 
 SUPPLY_TYPE = (
     "from dataclasses import dataclass\n"
-    "from ferrule import Device, Source, Transform\n"
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Source, Transform\n"
     'L1, N = Rail.supply("L1", neutral="N", volts="120vac")\n'
     "@dataclass(kw_only=True)\n"
     "class Supply(Device):\n"

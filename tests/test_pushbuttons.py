@@ -19,9 +19,10 @@ from test_strips import wires
 from ways import STYLES
 
 import ferrule
-from ferrule import Finding, symbols
+from ferrule import symbols
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
+from ferrule.findings import Finding
 from ferrule.grid.page import package
 from ferrule.hardware.automationdirect import ECX1030, ECX1040
 

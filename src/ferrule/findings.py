@@ -28,6 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+# What a file that writes its own device type imports from this module.
+__all__ = ["Finding", "finding", "site"]
+
 # An info states a fact worth knowing. It does not change the exit code.
 Level = Literal["error", "warning", "info"]
 

@@ -10,8 +10,9 @@ from test_build import caret_text
 from texts import without_ratings
 
 import ferrule
-from ferrule import Finding, Through
+from ferrule.findings import Finding
 from ferrule.hardware.generic import LimitSwitch
+from ferrule.parts import Through
 from ferrule.project import RecordedProject
 
 TYPES = """

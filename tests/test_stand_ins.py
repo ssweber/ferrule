@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 import ferrule
-from ferrule import Finding
 from ferrule.cli import main
+from ferrule.findings import Finding
 
 HEAD = """\
 from ferrule import *

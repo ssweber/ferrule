@@ -16,7 +16,8 @@ from refused import refused
 from test_build import caret_text
 
 import ferrule
-from ferrule import Finding
+from ferrule.findings import Finding
+from ferrule.parts import Load
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -537,7 +538,7 @@ def test_a_part_type_in_a_device_type_asks_for_pin_names(tmp_path: Path) -> None
 
 def test_a_part_type_called_on_a_device_outside_a_recording_raises() -> None:
     with pytest.raises(TypeError, match=r"Load\(\) accepts pin names"):
-        ferrule.Load(object())  # ty: ignore[invalid-argument-type]
+        Load(object())  # ty: ignore[invalid-argument-type]
 
 
 def test_a_file_with_a_byte_order_mark_records(tmp_path: Path) -> None:

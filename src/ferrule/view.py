@@ -22,7 +22,10 @@ from ferrule.quantities import Value
 if TYPE_CHECKING:
     from ferrule.resolve import Model
 
-Side = tuple[int, str, bool]
+# What a file that writes its own device type imports from this module.
+__all__ = ["DeviceView", "PartView"]
+
+Side =tuple[int, str, bool]
 """One side of a Through part: the device's index in the project, the part's name, and True
 for the NC side."""
 

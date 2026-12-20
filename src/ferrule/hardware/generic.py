@@ -43,34 +43,27 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
-from ferrule import (
-    REQUIRED,
+from ferrule import Earth, Return, Supply
+from ferrule.device import REQUIRED, Device, Each, PartOption
+from ferrule.findings import Finding, finding, site
+from ferrule.parts import (
     Attach,
     Connector,
     Contact,
     Decl,
-    Device,
-    DeviceView,
-    Each,
-    Earth,
     Faces,
-    Finding,
     Host,
     Jumper,
     Load,
-    PartOption,
     Pin,
     Port,
-    Return,
     Source,
-    Supply,
     Through,
     Transform,
-    check_interlock,
-    finding,
-    site,
-    tolerance_of,
 )
+from ferrule.quantities import tolerance_of
+from ferrule.rules import check_interlock
+from ferrule.view import DeviceView
 
 __all__ = [
     "HMI",

@@ -18,9 +18,23 @@ from test_build import caret_text
 from test_strips import build_any
 
 import ferrule
-from ferrule import HP, VA, Amps, Device, Load, Return, Through, Watts
+from ferrule import Return
 from ferrule.built import BuiltProject
-from ferrule.quantities import Quantity, Tolerance, Voltage, number, shown, voltage
+from ferrule.device import Device
+from ferrule.findings import Finding
+from ferrule.parts import Load, Through
+from ferrule.quantities import (
+    HP,
+    VA,
+    Amps,
+    Quantity,
+    Tolerance,
+    Voltage,
+    Watts,
+    number,
+    shown,
+    voltage,
+)
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 # How a finding shows 10**400, a whole number too large to be a float.
@@ -61,11 +75,11 @@ def dc(volts: float) -> Voltage:
     return Voltage(volts, volts, ac=False, dc=True)
 
 
-def rating_findings(built: BuiltProject) -> list[ferrule.Finding]:
+def rating_findings(built: BuiltProject) -> list[Finding]:
     return [f for f in built.findings if f.code.startswith("rating")]
 
 
-def option_error(tmp_path: Path, devices: str, types: str = "") -> ferrule.Finding:
+def option_error(tmp_path: Path, devices: str, types: str = "") -> Finding:
     """Return the `option-value` finding that recording *devices* after *types* gives."""
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices, types), encoding="utf-8")

@@ -13,11 +13,11 @@ from test_resolve import reverse
 from test_totals import X1_VALVE
 
 import ferrule
-from ferrule import Group
 from ferrule.build import _limit
 from ferrule.built import BuiltCurrent, BuiltGroup, BuiltLimit, BuiltProject
 from ferrule.connect import collect
 from ferrule.hardware import automationdirect
+from ferrule.parts import Group
 from ferrule.quantities import Amps, Quantity, Unusable, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"

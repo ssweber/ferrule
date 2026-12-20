@@ -873,7 +873,8 @@ LATCH = """\
 from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule import Device, Load
+from ferrule.device import Device
+from ferrule.parts import Load
 
 
 @dataclass(kw_only=True)

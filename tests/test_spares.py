@@ -20,11 +20,12 @@ from texts import without_ratings
 from ways import STYLES
 
 import ferrule
-from ferrule import Contact, Device, Pin
 from ferrule.built import BuiltProject
+from ferrule.device import Device
 from ferrule.grid.cells import CAPSULES
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, package
+from ferrule.parts import Contact, Pin
 
 W4 = 'W4 = Cable("W4", "6C", cores=["BK", "WH", "RD", "GN", "BU", "OR"], ends=(PANEL, FIELD))\n{more}'
 TWO_ROWS = pages.cable_rows("W4", ["BK", "WH"])

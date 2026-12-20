@@ -15,9 +15,9 @@ from test_fitting import line_of, names_on
 from texts import without_ratings
 
 import ferrule
-from ferrule import Attach, Contact, Device, Load
 from ferrule.built import BuiltProject
-from ferrule.parts import split_face
+from ferrule.device import Device
+from ferrule.parts import Attach, Contact, Load, split_face
 
 HEAD = """\
 from dataclasses import dataclass

@@ -38,7 +38,30 @@ if TYPE_CHECKING:
     from ferrule.device import Ref
     from ferrule.findings import Where
 
-Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
+# What a file that writes its own device type imports from this module. The pin functions,
+# such as Return, are not here, because a drawing writes them and `ferrule` exports them.
+__all__ = [
+    "Attach",
+    "Bus",
+    "Connector",
+    "Contact",
+    "Decl",
+    "Faces",
+    "Group",
+    "Host",
+    "Input",
+    "Joins",
+    "Jumper",
+    "Load",
+    "Pin",
+    "Port",
+    "Reference",
+    "Source",
+    "Through",
+    "Transform",
+]
+
+Role =Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
 
 DEFINING: ContextVar[type | None] = ContextVar("ferrule.defining", default=None)
 """The device type whose own `define()` is running, or None.

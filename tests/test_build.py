@@ -17,8 +17,9 @@ from refused import refused
 from texts import printed, without_ratings
 
 import ferrule
-from ferrule import BuiltProject, Finding
+from ferrule import BuiltProject
 from ferrule.cli import main
+from ferrule.findings import Finding
 from ferrule.grid.page import package
 from ferrule.names import _code_end as code_end
 
@@ -1221,7 +1222,8 @@ FITS = """\
 from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule import Attach, Contact, Device, Jumper, Through
+from ferrule.device import Device
+from ferrule.parts import Attach, Contact, Jumper, Through
 
 POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 
@@ -1295,7 +1297,8 @@ OWN_HOST = """\
 from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule import Attach, Device, Load, Through
+from ferrule.device import Device
+from ferrule.parts import Attach, Load, Through
 
 
 @dataclass(kw_only=True)
