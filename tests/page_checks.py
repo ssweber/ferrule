@@ -1219,10 +1219,10 @@ def core_faults(built: BuiltProject, pages: Package) -> list[str]:
 def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
     """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence.
 
-    A pin on a connector prints as its colour, its pin number, or both,
-    such as "4 BK" (`Style.labels.leads`). The colour is the one of the lead at
+    A pin on a connector prints as its color, its pin number, or both,
+    such as "4 BK" (`Style.labels.leads`). The color is the one of the lead at
     the end of the sensor's cables, whatever tags these have. A sensor whose
-    cables plug into another device prints its own colour. The check
+    cables plug into another device prints its own color. The check
     finds the lead by the ties of mounting. A stub prints the pins that it draws
     side by side. A glyph with lines about spare leads (`Glyph.notes`) prints
     the note.
@@ -1231,7 +1231,7 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
     cables = {d.tag for d in built.devices if d.premade}
     tied = _tied(built)
 
-    def colour(pin: PinId) -> str:
+    def color(pin: PinId) -> str:
         seen: list[PinId] = [pin]
         while further := [
             end
@@ -1246,9 +1246,9 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
         number = numbers.get(pin.tag, {}).get(pin.pin) if isinstance(pin, PinId) else None
         if number is None or not isinstance(pin, PinId):
             return None
-        name = colour(pin)
+        name = color(pin)
         both = number if number == name else f"{number} {name}"
-        return {"colour": name, "pin": number, "both": both}[style.labels.leads]
+        return {"color": name, "pin": number, "both": both}[style.labels.leads]
 
     out: list[str] = []
     for page in pages.pages:

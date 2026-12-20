@@ -41,7 +41,7 @@ class M12Cord(Cordset, connector=M12_4):
     part = "CD12-4"
 class M12Cord3(Cordset, connector=M12_4):
     part = "CD12-3"
-    colours = {1: "BN", 3: "BU", 4: "BK"}
+    colors = {1: "BN", 3: "BU", 4: "BK"}
 class M12Ext(Extension, connector=M12_4):
     part = "EXT12"
 class M8Ext(Extension, connector=M8_3):
@@ -68,7 +68,7 @@ def problems(built: BuiltProject) -> list[tuple[str, str, str]]:
 
 
 def test_the_connectors_follow_the_cordset_sheets() -> None:
-    # AutomationDirect m12sensorcbl.pdf p3 and m8sensorcbl.pdf p3: the pin of each colour.
+    # AutomationDirect m12sensorcbl.pdf p3 and m8sensorcbl.pdf p3: the pin of each color.
     assert M12_4.pins == {"1": "BN", "2": "WH", "3": "BU", "4": "BK"}
     assert M8_3.pins == {"1": "BN", "3": "BU", "4": "BK"}
     assert M8_4.pins == {"1": "BN", "2": "WH", "3": "BU", "4": "BK"}
@@ -77,10 +77,10 @@ def test_the_connectors_follow_the_cordset_sheets() -> None:
 @pytest.mark.parametrize(
     ("pins", "message"),
     [
-        ({}, "give each pin and its colour"),
+        ({}, "give each pin and its color"),
         ({1: "BN", "1": "BU"}, "pin 1 is written twice"),
-        ({1: "BN", 2: "BN"}, "two pins have one colour"),
-        ({1: ""}, "pin 1 has the colour ''"),
+        ({1: "BN", 2: "BN"}, "two pins have one color"),
+        ({1: ""}, "pin 1 has the color ''"),
         ({True: "BN"}, "True is not a pin number"),
     ],
 )
@@ -197,7 +197,7 @@ def test_a_lead_with_no_sensor_pin_is_spare(tmp_path: Path) -> None:
     assert built.findings == []
 
 
-def test_a_cordset_may_give_a_lead_its_own_colour(tmp_path: Path) -> None:
+def test_a_cordset_may_give_a_lead_its_own_color(tmp_path: Path) -> None:
     # A 5-pin cordset whose sheet puts GN/YE on pin 5. The sensor's lead on pin 5 is GY, and
     # the panel wire lands on the cordset's GNYE lead.
     text = HEAD.replace(
@@ -206,7 +206,7 @@ def test_a_cordset_may_give_a_lead_its_own_colour(tmp_path: Path) -> None:
         "class Five(Sensor, connector=M12_5):\n"
         "    gy = Pin('GY')\n"
         "class Cord5(Cordset, connector=M12_5):\n"
-        '    colours = {1: "BN", 2: "WH", 3: "BU", 4: "BK", 5: "GNYE"}\n'
+        '    colors = {1: "BN", 2: "WH", 3: "BU", 4: "BK", 5: "GNYE"}\n'
         "MAIN = ",
     )
     text += '    LS1 = Five("LS1").mount(Cord5())\n'
@@ -217,13 +217,13 @@ def test_a_cordset_may_give_a_lead_its_own_colour(tmp_path: Path) -> None:
     assert ("N", "LS1:GNYE") in {w[:2] for w in wires(built)}
 
 
-def test_colours_on_a_pin_that_the_connector_lacks_stop_the_class() -> None:
+def test_colors_on_a_pin_that_the_connector_lacks_stop_the_class() -> None:
     from ferrule.hardware.generic import Cordset
 
     with pytest.raises(TypeError, match="M8_3 has no pin 2"):
 
         class Bad(Cordset, connector=M8_3):  # pyright: ignore[reportUnusedClass]
-            colours = {1: "BN", 2: "WH"}
+            colors = {1: "BN", 2: "WH"}
 
 
 @dataclass(kw_only=True)
@@ -396,21 +396,21 @@ def test_two_sensors_in_an_or_have_no_finding(tmp_path: Path) -> None:
 
 
 LEADS: dict[str, LabelStyle] = {
-    "colour": LabelStyle(leads="colour"),
+    "color": LabelStyle(leads="color"),
     "pin": LabelStyle(leads="pin"),
     "both": LabelStyle(leads="both"),
 }
 
-# A cordset whose sheet gives other colours, one of them the sensor's BK on another pin.
-OTHER = '\nclass OtherCord(Cordset, connector=M12_4):\n    colours = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}'
+# A cordset whose sheet gives other colors, one of them the sensor's BK on another pin.
+OTHER = '\nclass OtherCord(Cordset, connector=M12_4):\n    colors = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}'
 
 # The pins of LS1 that the page prints: BN, and BK into R1 on the row, and BU on the stub
 # to N. Each prints as the lead of the cordset that it sits on.
 PRINTED = {
-    ("M12Cord", "colour"): {"BN", "BK", "BU"},
+    ("M12Cord", "color"): {"BN", "BK", "BU"},
     ("M12Cord", "pin"): {"1", "4", "3"},
     ("M12Cord", "both"): {"1 BN", "4 BK", "3 BU"},
-    ("OtherCord", "colour"): {"RD", "OG", "BK"},
+    ("OtherCord", "color"): {"RD", "OG", "BK"},
     ("OtherCord", "pin"): {"1", "4", "3"},
     ("OtherCord", "both"): {"1 RD", "4 OG", "3 BK"},
 }
@@ -433,6 +433,6 @@ def test_the_style_says_how_a_lead_on_a_connector_prints(
         if e.layer == "pins" and isinstance(e.at, AtSlot) and e.at.glyph == index and e.text
     }
     assert texts == PRINTED[cord, setting]
-    # The wire list prints the colour of the lead with every setting.
+    # The wire list prints the color of the lead with every setting.
     blue = "BK" if cord == "OtherCord" else "BU"
     assert ("N", f"LS1:{blue}") in {w[:2] for w in wires(built)}

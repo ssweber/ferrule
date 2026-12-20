@@ -574,7 +574,7 @@ def _numbers(rec: DeviceRec) -> dict[str, str]:
     A sensor's pin prints as the lead that it sits on at the end of its
     chain, such as BK on a cordset or 4 on an extension, so the map uses
     that name. Only the sensor's own connector counts, so a cordset that
-    gives a sensor's colour to another pin can't change its number.
+    gives a sensor's color to another pin can't change its number.
     """
     found: dict[str, str] = {}
     for face in rec.attach.values():

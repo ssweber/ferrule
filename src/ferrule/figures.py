@@ -85,7 +85,7 @@ class TerminalPlace:
     """One terminal of a figure.
 
     `pin` is the pin's name on the device, such as "X1". The terminal's
-    circle is centred on (x, y), inside the face `side`. `point` is the id
+    circle is centered on (x, y), inside the face `side`. `point` is the id
     of the pin's point, or None for a pin on no point, which has no stub.
     `earth` is True when the stub ends at an earth mark. `here` is True
     when a row of the figure's own page draws the pin. `zone` is the place

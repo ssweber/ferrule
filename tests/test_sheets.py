@@ -337,7 +337,7 @@ def write(tmp_path: Path, text: str) -> Path:
     return path
 
 
-def test_lead_colours_are_listed_by_pin(built: BuiltProject) -> None:
+def test_lead_colors_are_listed_by_pin(built: BuiltProject) -> None:
     assert {d.tag: d.leads for d in built.devices if d.leads} == {
         "MTR2": {"1": "WHT/BRN", "2": "BRN/WHT"},
         "R3": {"2": "White/Purple"},
@@ -1650,7 +1650,7 @@ def test_a_name_that_is_not_text_is_reported_and_stands_in_as_text(
     if field in names:
         assert names[field].startswith("<")
     else:
-        # A key that is not text names no pin, so the colour is left out.
+        # A key that is not text names no pin, so the color is left out.
         assert device(built, "LS1").leads == {}
     json.dumps(built.as_dict())
 

@@ -417,7 +417,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert zone == "2-C-2"
 
 
-def test_a_box_centres_the_one_pin_name_of_each_line() -> None:
+def test_a_box_centers_the_one_pin_name_of_each_line() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     group = by_ref(ladder_sheet(built, 2), "part")["PWS1.input"]
     texts = [t for t in texts_in(group) if t.role == "pin"]

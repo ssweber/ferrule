@@ -768,7 +768,7 @@ _CBL20_TERMINALS = (11, 12, 13, 14, 15, 1, 2, 3, 4, 5, 16, 17, 18, 19, 20, 6, 7,
 
 # The catalog text is composed from the cable's row on page tZIP-53 of the ZIPLink cables
 # section, "Cable for module with 20 terminals to 24-pin connector, 24 AWG, 1.6ft. (0.5m)".
-# It adds "ZIPLink" and gives the length in metres only. Read on 2026-12-17:
+# It adds "ZIPLink" and gives the length in meters only. Read on 2026-12-17:
 # https://cdn.automationdirect.com/static/specs/fzipcables.pdf
 # The CLICK selector on page tCLP-167 pairs the C0-10DD2E-D with this cable and the ZL-RTB20:
 # https://cdn.automationdirect.com/static/specs/clickziplinks.pdf

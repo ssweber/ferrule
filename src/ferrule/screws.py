@@ -168,7 +168,7 @@ class _Tracer:
         return replace(c, a=start, line=line, screw=False)
 
     def _offer(self, ret: Ret) -> _Offer:
-        """Return the node that *ret* names: the output pin of a labelled supply."""
+        """Return the node that *ret* names: the output pin of a labeled supply."""
         c = ret.connection
         supply_of = self.col.nodes[c.a].supply_of
         return (c.a if supply_of is None else supply_of, c.screw)

@@ -111,7 +111,7 @@ __all__ = [
     "Transmitter",
 ]
 
-# The connectors of a sensor and its cordset, each with the colour of the lead on each pin.
+# The connectors of a sensor and its cordset, each with the color of the lead on each pin.
 # M12 5-pin and 1/2"-20 come later.
 #
 # AutomationDirect, "Connection Cables Sensor and Signal", PDF page 3 (catalog page tSCC-9),
@@ -655,7 +655,7 @@ _OUTPUT_LEADS = ("BK", "WH")
 
 @dataclass(kw_only=True)
 class Sensor(Device):
-    """A 3-wire or 4-wire DC sensor with switched outputs, with its leads named by colour (PX1).
+    """A 3-wire or 4-wire DC sensor with switched outputs, with its leads named by color (PX1).
 
     It covers inductive, capacitive, photoelectric and ultrasonic sensors,
     and the electronic pressure, flow and level switches. The leads are
@@ -682,7 +682,7 @@ class Sensor(Device):
     With it, the sensor has a face `cord` that takes a `Cordset`, or an
     `Extension` and then a cordset: `CylSwitch("LS1").mount(M8Cord())`.
     The face lists each lead of the sensor under the connector pin of its
-    colour. Rows still name BN, BU and BK, and each wire lands on the lead
+    color. Rows still name BN, BU and BK, and each wire lands on the lead
     of the cordset with the same pin number.
     """
 
@@ -741,56 +741,54 @@ class Cordset(PremadeCable):
     no tag: `CylSwitch("LS1").mount(M8Cord())`. The cordset then takes the
     sensor's tag, and the BOM lists it on a line of its own. Its face
     `sensor` takes the sensor's connector, or the far end of an
-    `Extension`, pin by number. Each lead is a pin named by its colour,
+    `Extension`, pin by number. Each lead is a pin named by its color,
     and the panel wire lands on it, so the wire list prints `LS1:BK`.
 
-    The leads are the connector's colours. A cordset whose sheet gives
-    other colours, or that leaves a pin with no lead, lists every lead
-    in `colours`, from pin number to colour, with the page cited:
-    `colours = {1: "BN", 3: "BU", 4: "BK"}` for a 3-wire M12 cordset.
+    The leads are the connector's colors. A cordset whose sheet gives
+    other colors, or that leaves a pin with no lead, lists every lead
+    in `colors`, from pin number to color, with the page cited:
+    `colors = {1: "BN", 3: "BU", 4: "BK"}` for a 3-wire M12 cordset.
     A lead whose pin no sensor lead plugs into is spare.
     """
 
     connector: Connector = REQUIRED
-    colours: ClassVar[Mapping[int | str, str] | None] = None
+    colors: ClassVar[Mapping[int | str, str] | None] = None
 
     def __init_subclass__(cls, **options: object) -> None:
         super().__init_subclass__(**options)
         fixed = cls._narrowed.get("connector", ())
         if len(fixed) == 1 and isinstance(fixed[0], Connector):
-            _colours(cls, fixed[0])
+            _colors(cls, fixed[0])
 
     def define(self) -> dict[str, Decl]:
         connector: Connector = self.option("connector")
-        colours = _colours(type(self), connector)
+        colors = _colors(type(self), connector)
         # The leads come first, so a subclass that restates one keeps the order of the pins.
         # A flying lead lands once, so a second wire on it is `screw-full`.
-        parts: dict[str, Decl] = {
-            f"lead_{n}": Pin(colour, wires=1) for n, colour in colours.items()
-        }
+        parts: dict[str, Decl] = {f"lead_{n}": Pin(color, wires=1) for n, color in colors.items()}
         parts.update(super().define())
-        parts["sensor"] = Attach(*colours.values(), kind="connector", numbers=tuple(colours))
+        parts["sensor"] = Attach(*colors.values(), kind="connector", numbers=tuple(colors))
         return parts
 
 
-def _colours(cls: type[Cordset], connector: Connector) -> dict[str, str]:
-    """Return the colour of each lead of a cordset of class *cls*, by pin number.
+def _colors(cls: type[Cordset], connector: Connector) -> dict[str, str]:
+    """Return the color of each lead of a cordset of class *cls*, by pin number.
 
-    Raise TypeError when `colours` names a pin that *connector* lacks, or
-    gives two leads one colour.
+    Raise TypeError when `colors` names a pin that *connector* lacks, or
+    gives two leads one color.
     """
-    given = cls.colours
+    given = cls.colors
     if given is None:
         return dict(connector.pins)
     try:
-        # Connector checks the numbers and the colours, and the pins must be the connector's.
+        # Connector checks the numbers and the colors, and the pins must be the connector's.
         read = Connector(connector.name, given).pins
     except TypeError as error:
-        raise TypeError(f"{cls.__name__}.colours: {error}") from None
+        raise TypeError(f"{cls.__name__}.colors: {error}") from None
     extra = [n for n in read if n not in connector.pins]
     if extra:
         raise TypeError(
-            f"{cls.__name__}.colours: {connector.name} has no pin {extra[0]}. Its pins are "
+            f"{cls.__name__}.colors: {connector.name} has no pin {extra[0]}. Its pins are "
             f"{', '.join(connector.pins)}."
         )
     return {n: read[n] for n in connector.pins if n in read}
@@ -842,7 +840,7 @@ class Sensor2W(Device):
     `contacts` is "NO" or "NC", and a row writes `~PX1` for an NC sensor.
     `volts=` is the voltage that it runs on. The page cited above `Sensor`
     gives BN and BU for a 2-wire DC sensor only. A part whose leads have
-    other colours, such as an AC sensor, maps them in `labels`.
+    other colors, such as an AC sensor, maps them in `labels`.
     """
 
     pigtail = True
@@ -934,7 +932,7 @@ _PushContacts = Literal["NO", "NC", "NO NC", "NC NO", "NO NO", "NC NC"]
 
 @dataclass(kw_only=True)
 class _Operator(Device):
-    """What a pushbutton and an e-stop share: the colour, the lamp, the contacts and the blocks.
+    """What a pushbutton and an e-stop share: the color, the lamp, the contacts and the blocks.
 
     Each subclass declares `contacts`, and the family `contact` with its own
     symbol. `unmounted_contacts` is the contacts that a device of the type
@@ -1006,7 +1004,7 @@ class Pushbutton(_Operator):
     block has nothing to draw, and the build warns (`no-contacts`). The
     operator has one column of blocks.
 
-    `color` is the colour of the button, as text. `lamp=True` makes it an
+    `color` is the color of the button, as text. `lamp=True` makes it an
     illuminated button: the part `lamp` is a lamp on X1-X2, which a row
     loads with `load(PB1.lamp)`. The lamp draws the
     symbol of a pilot light.

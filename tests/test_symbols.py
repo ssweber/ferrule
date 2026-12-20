@@ -159,7 +159,7 @@ def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
 UNLINKED = {"fuse", "terminal", "core"}
 
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
-# colour of each core by its slash instead.
+# color of each core by its slash instead.
 UNNAMED = {"marking", "cable"}
 
 
@@ -524,7 +524,7 @@ def test_the_poles_of_a_symbol_do_not_touch(
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
-def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred(
+def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centered(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
@@ -637,7 +637,7 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
         expected = [(sym.width / 2, i, "middle") for i in range(lines)]
         assert [(s.x, s.line, s.anchor) for s in middles] == expected
     elif sym.names == "cable":
-        # The colour of each core stands over its line, past the middle of the capsule.
+        # The color of each core stands over its line, past the middle of the capsule.
         ys = {p.line: p.y for p in sym.pins if p.name == "in"}
         assert [s.line for s in middles] == list(range(lines))
         for slot in middles:
@@ -1741,7 +1741,7 @@ RULES: list[Callable[[SymbolSet, str, int, bool], None]] = [
     test_the_ink_stays_between_pin_in_and_pin_out_and_above_a_bottom_pin,
     test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it,
     test_the_ink_reaches_the_first_and_the_last_line,
-    test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred,
+    test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centered,
     test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box,
     test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped,
     test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink,

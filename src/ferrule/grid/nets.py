@@ -363,7 +363,7 @@ class Stretch:
 def edges(grid: Grid) -> dict[Node, set[Node]]:
     """Return, for each net of each cell, the nets that it is joined to.
 
-    These are the nets of the neighbour cells, and for a name, an arrow
+    These are the nets of the neighbor cells, and for a name, an arrow
     or a stub the other names, arrows and stubs of its point. The arrow
     and the name of a page cut join no name of their point.
     """
@@ -395,7 +395,7 @@ def edges(grid: Grid) -> dict[Node, set[Node]]:
 
 
 def _facing(grid: Grid, track: int, column: int, side: Side) -> Node | None:
-    """Return the net of the neighbour on *side* that has the facing side open, or None."""
+    """Return the net of the neighbor on *side* that has the facing side open, or None."""
     dt, dc = STEP[side]
     cell = grid.cells.get((track + dt, column + dc))
     if cell is None:

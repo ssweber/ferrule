@@ -69,7 +69,7 @@ def link_faults(found: Grid) -> list[str]:
 
     A cell owns a link on its E side and on its S side exactly where the
     side is open. Its W side and its N side are open exactly where the
-    neighbour on that side owns a link toward it.
+    neighbor on that side owns a link toward it.
     """
     out: list[str] = []
     for (track, column), cell in sorted(found.cells.items()):

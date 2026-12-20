@@ -61,7 +61,7 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
         },
         key=end_order,
     )
-    banked = _bank_neighbours(strip)
+    banked = _bank_neighbors(strip)
     rows: list[Row] = []
     for node in [*listed, *whole]:
         terminal = ends.end(node).rest
@@ -91,7 +91,7 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
     return rows
 
 
-def _bank_neighbours(strip: BuiltStrip) -> dict[NodeId, set[NodeId]]:
+def _bank_neighbors(strip: BuiltStrip) -> dict[NodeId, set[NodeId]]:
     """Return the terminals that jumper bars join to each terminal of a bank of *strip*.
 
     The bars join each terminal of a bank to the next one in the strip's

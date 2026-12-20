@@ -352,7 +352,7 @@ def _over_and_under(
 ) -> tuple[Slot, ...]:
     """Return the stack of a level symbol: the first group of `STACK` over its ink, and the second under it.
 
-    Both are centred on the width of the symbol. The group over the ink
+    Both are centered on the width of the symbol. The group over the ink
     grows up, away from the ink. It stands `label_gap` over the ink, and
     `text_gap` over the highest of *names* too. The group under the ink
     starts under the lowest of *names*.

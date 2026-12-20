@@ -120,6 +120,6 @@ def share_text(amps: float, rating: float) -> str:
 
 
 def rating_at(rating: Value, label: str) -> Frame:
-    """Return a frame at *rating*'s keyword, such as `amps=`, labelled *label*."""
+    """Return a frame at *rating*'s keyword, such as `amps=`, labeled *label*."""
     token = f"{rating.keyword}=" if rating.keyword is not None else ""
     return site(Where(rating.file, rating.line), label, token)

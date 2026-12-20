@@ -1879,7 +1879,7 @@ class _Resolver:
         return found
 
     def _ret_pin(self, ret: Ret) -> int:
-        """Return the node that *ret* names, which is the output pin for a labelled supply."""
+        """Return the node that *ret* names, which is the output pin for a labeled supply."""
         supply_of = self.nodes[ret.connection.a].supply_of
         return ret.connection.a if supply_of is None else supply_of
 
@@ -2085,8 +2085,8 @@ class _Resolver:
         members: dict[int, list[int]] = {}
         for node in self.nodes:
             members.setdefault(uf.find(node.index), []).append(node.index)
-        labelled = {uf.find(label.node) for label in col.labels}
-        alone = labelled | bonded | first_wire.keys()
+        labeled = {uf.find(label.node) for label in col.labels}
+        alone = labeled | bonded | first_wire.keys()
 
         def unused_output(nodes: list[int]) -> bool:
             return len({self.joined.get(n) for n in nodes}) == 1 and nodes[0] in self.joined
@@ -2169,9 +2169,9 @@ class _Resolver:
         Source pins that a device joins inside are one source. The pin kept
         for them is one that a supply name labels, if there is one.
         """
-        labelled = {self.nodes[n].supply_of for n in nodes}
+        labeled = {self.nodes[n].supply_of for n in nodes}
         found: dict[int, int] = {}
-        for n in sorted(nodes, key=lambda n: (n not in labelled, self.nodes[n].key)):
+        for n in sorted(nodes, key=lambda n: (n not in labeled, self.nodes[n].key)):
             if self.nodes[n].source:
                 found.setdefault(self.joined.get(n, n), n)
         return tuple(sorted(found.values(), key=lambda n: self.nodes[n].key))

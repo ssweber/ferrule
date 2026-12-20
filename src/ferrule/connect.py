@@ -3,7 +3,7 @@
 `collect(project)` is the build's first pass. It walks mounting, the rows
 sheet by sheet, the `.pin()` declarations and the cables, and returns the
 nodes and the connections between them. A node is a device pin, a rail, a
-terminal or bank of a strip, a core of a cable, or the name of a labelled
+terminal or bank of a strip, a core of a cable, or the name of a labeled
 supply output. A connection joins two nodes and says what asked for it: a
 row, a `.pin()`, a supplied link, mounting, a jumper that a device type
 declares, pins that a type joins inside the device, or a comb between two
@@ -117,7 +117,7 @@ class Node:
     """A place where a connection can end.
 
     `kind` is `"pin"` for a device pin, `"rail"` for a Rail, `"supply"` for the
-    name of a labelled supply output, such as 24vdc on PWS1:+, and `"terminal"`
+    name of a labeled supply output, such as 24vdc on PWS1:+, and `"terminal"`
     for a terminal or a bank of a strip, such as TB4:9 or TB2:P, and for a
     core of a cable, such as CBL3:BN. `id` says what the node is, and `text`
     is how the wire list writes it. `source` is True for a rail and for
@@ -193,7 +193,7 @@ class Connection:
     - `"or"`: an `Or` joins the end of one branch to the end of another.
     - `"ret"`: a block's `ret=` lands a Return pin of a part that a row in
       the block ends on. `where` is where `ret=` writes its point.
-    - `"supply"`: a labelled supply output feeds its supply node.
+    - `"supply"`: a labeled supply output feeds its supply node.
     - `"pin"`: a `.pin()` connects a pin to its point.
     - `"feed"` and `"link"`: a `jumpered=True` declaration's feed wire, and a
       supplied link between two adjacent pins.
@@ -304,7 +304,7 @@ class Ret:
     """A wire that a block's `ret=` asks for, from its point to a Return pin.
 
     `connection` runs from the point to the pin. `supply` is the connection
-    that names the supply output, when `ret=` names a labelled one. The build
+    that names the supply output, when `ret=` names a labeled one. The build
     adds neither until the resolver has decided that the wire lands.
     """
 
@@ -2211,16 +2211,16 @@ def effective_pins(project: RecordedProject, decl: PinDecl) -> tuple[str, ...]:
     function for that pin, if the function still reaches another pin. A label
     that takes every pin of the function overrides nothing.
     """
-    labelled = {
+    labeled = {
         pin
         for other in project.pin_decls
         if other is not decl and other.device is decl.device
         for pin in other.pins
         if pin not in other.function_pins
     }
-    if set(decl.function_pins) <= labelled:
+    if set(decl.function_pins) <= labeled:
         return decl.pins
-    return tuple(n for n in decl.pins if n not in decl.function_pins or n not in labelled)
+    return tuple(n for n in decl.pins if n not in decl.function_pins or n not in labeled)
 
 
 def side_text(el: Element) -> str:

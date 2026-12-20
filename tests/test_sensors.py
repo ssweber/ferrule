@@ -212,8 +212,8 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
         ('Sensor, contacts=("NO", ["NC"])', r"is a tuple\. Write .* a tuple of text"),
         ("Breaker, poles=[2, 3]", r"Bad\(poles=\.\.\.\) is a list\. Write .* a tuple"),
         (
-            'Sensor, colour="red"',
-            "colour is not an option of Bad. Its options are switching, contacts",
+            'Sensor, color="red"',
+            "color is not an option of Bad. Its options are switching, contacts",
         ),
         ('Sensor, volts="24vdc"', r"volts is a value that the part states\. Write volts = \.\.\."),
         ("Breaker, poles=Breaker", r"is not a value\. Write text, a number, None or a connector"),

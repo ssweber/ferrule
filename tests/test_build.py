@@ -978,12 +978,12 @@ def test_sheet_line_numbering_is_a_setting_not_built_yet(tmp_path: Path) -> None
 
 def test_an_unknown_numbering_is_an_error_that_lists_the_formats(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    text = declared(rows(1), 'Project("Panel", numbering="by-colour")')
+    text = declared(rows(1), 'Project("Panel", numbering="by-color")')
     project = ferrule.record(path, source=text)
     finding = found(project.findings, "project-value", path, 2)
     assert finding.level == "error"
     assert finding.hint == 'write one of "sequential", "sheet-line"'
-    assert caret_text(finding) == 'numbering="by-colour"'
+    assert caret_text(finding) == 'numbering="by-color"'
     assert project.numbering == "sequential"
 
 

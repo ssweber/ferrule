@@ -69,8 +69,13 @@ UNNAMED = 'write each group as a keyword, whose name says what the group is for:
 KN_COLORS = '"gray", "blue", "brown", "black", "green", "orange", "red", "yellow", "white"'
 
 MISTAKES = {
-    "a misspelt part": ("prt=KN_T12, P=Bank(6)", "prt", "a strip has no prt=", "write part=KN_T12"),
-    "a misspelt color": (
+    "a wrong word for part": (
+        "prt=KN_T12, P=Bank(6)",
+        "prt",
+        "a strip has no prt=",
+        "write part=KN_T12",
+    ),
+    "a misspelled color": (
         'part=KN_T12, colour="red", P=Bank(6)',
         "colour",
         "a strip has no colour=",
@@ -157,7 +162,7 @@ MISTAKES = {
         'write the color on the part, such as P=Bank(KN_T12(2, "red")), or write color="red" on '
         "the strip, beside its part",
     ),
-    "a misspelt word of a group": (
+    "a wrong word of a group": (
         "P=Bank(2, wire=4)",
         "wire=4",
         "Bank(...) takes no wire=",

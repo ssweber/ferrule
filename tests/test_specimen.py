@@ -66,26 +66,26 @@ def test_the_overlay_draws_the_commit_in_red_and_this_tree_in_green(
     cells = specimen.draw()
     root = ET.fromstring(specimen.overlay(cells[0].svg, cells[1].svg))
     ns = "{http://www.w3.org/2000/svg}"
-    colours = {"before": "#d00000", "after": "#008000"}
+    colors = {"before": "#d00000", "after": "#008000"}
     groups = {g.get("class"): g for g in root.findall(f"{ns}g")}
-    assert {scope: g.get("stroke") for scope, g in groups.items()} == colours
+    assert {scope: g.get("stroke") for scope, g in groups.items()} == colors
     # Neither copy keeps its white sheet, which would hide the copy under it.
     for group in groups.values():
         assert all(e.get("fill") != "white" for e in group.iter())
-    # Every rule of the one style block applies inside one copy, in that copy's colour.
+    # Every rule of the one style block applies inside one copy, in that copy's color.
     (style,) = root.findall(f"{ns}style")
     rules = [r for r in (style.text or "").split("\n") if r]
     assert rules
     for rule in rules:
         scope = rule.split(" ", 1)[0].lstrip(".")
-        assert scope in colours, rule
+        assert scope in colors, rule
         if rule.split(" ", 2)[1].startswith(specimen.GUIDES):
-            # The guides draw once, in this tree's copy, in their own colours.
+            # The guides draw once, in this tree's copy, in their own colors.
             assert (scope == "before") == ("display:none" in rule), rule
             continue
         found = set(re.findall(r"#[0-9a-fA-F]{6}|black", rule.split("{", 1)[1]))
-        assert found <= {colours[scope]}, rule
-    assert any("text" in r and colours["before"] in r for r in rules if r.startswith(".before"))
+        assert found <= {colors[scope]}, rule
+    assert any("text" in r and colors["before"] in r for r in rules if r.startswith(".before"))
 
 
 def test_the_set_of_a_commit_draws_from_that_commits_code(specimen: ModuleType) -> None:

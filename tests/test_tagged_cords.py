@@ -58,9 +58,9 @@ def taggings(text: str) -> list[str]:
     return [tagged(text), *(tagged(text, n) for n in range(1, many + 1) if many > 1)]
 
 
-# The colours of this cordset differ from those of the sensor, and its BK is on another pin.
+# The colors of this cordset differ from those of the sensor, and its BK is on another pin.
 OTHER = SENSORS.replace(
-    '    part = "CD12"', '    part = "CD12"\n    colours = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}'
+    '    part = "CD12"', '    part = "CD12"\n    colors = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}'
 )
 NOTE = '\n    CORD.spare("WH", note="cut")'
 
@@ -118,7 +118,7 @@ DRAWINGS = {
     "a cordset, an extension in a receptacle and a ZIPLink": PLUGS,
     "a spare lead": SENSORS.format(more=""),
     "a spare lead with a note": SENSORS.format(more=NOTE),
-    "a cordset of other colours": OTHER.replace("{more}", ""),
+    "a cordset of other colors": OTHER.replace("{more}", ""),
     "a lead that a .pin() wires": SENSORS.format(more='\n    CORD.pin("BU", N)'),
     "two extensions on a cordset": SENSORS.replace(
         "\n\nP, N", '\nclass M12Ext(Extension, connector=M12_4):\n    part = "EXT12"\n\nP, N'
@@ -268,7 +268,7 @@ CORES = {
 
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: str) -> None:
-    """The cable has its cores on the page, and the sensor prints its own colours."""
+    """The cable has its cores on the page, and the sensor prints its own colors."""
     built = build_any(tmp_path, IN_DEVICES[name])[1]
     assert [f for f in built.findings if f.level == "error"] == []
     style = PRESETS["us"]
@@ -289,7 +289,9 @@ def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: 
     assert {"1 BN", "4 BK"} <= printed
 
 
-@pytest.mark.xfail(strict=True, reason="issue #206: nobody has ruled how a page draws a cable in a device")
+@pytest.mark.xfail(
+    strict=True, reason="issue #206: nobody has ruled how a page draws a cable in a device"
+)
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_checks_clean(tmp_path: Path, name: str) -> None:
     """The pages have the faults of `FAULTS`, because no ruling says how they should look."""

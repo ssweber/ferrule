@@ -8,7 +8,7 @@ and, when it has one, its normally closed form. A symbol with a pin on its
 bottom is drawn once more with the stub that the sheet draws when that pin
 is used. Each of these drawings is made on a level path and again on an
 upright path. Each pin is marked with a red dot. Each text slot is marked
-with a blue cross at its anchor, and its text names the slot. A grey grid
+with a blue cross at its anchor, and its text names the slot. A gray grid
 of 0.1 inch sits behind each symbol, with pin "in" of line 0 on a grid
 line.
 
@@ -52,7 +52,7 @@ UPRIGHT_LEFT, UPRIGHT_TOP = 7, 4
 LINES = (1, 2, 3, 4)
 HEADING = 3
 
-# Colours of the marks. They are not in the style, because no sheet draws them.
+# Colors of the marks. They are not in the style, because no sheet draws them.
 MARKS_CSS = """
 .specimen-grid line{stroke:#d8d8d8;stroke-width:0.3}
 .specimen-pin circle{stroke:none;fill:#d00000}
@@ -61,7 +61,7 @@ MARKS_CSS = """
 .specimen-caption text{fill:#606060}
 """
 
-# The marks that an overlay draws once, in their own colours.
+# The marks that an overlay draws once, in their own colors.
 GUIDES = (".specimen-grid", ".specimen-anchor", ".specimen-caption")
 
 
@@ -395,8 +395,8 @@ def draw_at(ref: str) -> list[Cell] | None:
     return [Cell(**cell) for cell in report["cells"]]
 
 
-def scoped(css: str, scope: str, colour: str) -> str:
-    """Return the rules of *css* for the group of class *scope* only, with each colour *colour*.
+def scoped(css: str, scope: str, color: str) -> str:
+    """Return the rules of *css* for the group of class *scope* only, with each color *color*.
 
     Every `<style>` block of an SVG applies to the whole file. So each copy
     in an overlay keeps its rules inside its own group.
@@ -408,10 +408,10 @@ def scoped(css: str, scope: str, colour: str) -> str:
         selectors, body = rule.split("{", 1)
         if selectors.startswith(GUIDES):
             # The grid, the anchor crosses and the caption are the same in both
-            # copies: the copy of the commit hides them, and this tree's keeps its colours.
+            # copies: the copy of the commit hides them, and this tree's keeps its colors.
             body = "display:none}" if scope == "before" else body
         else:
-            body = re.sub(r"#[0-9a-fA-F]{6}|black", colour, body)
+            body = re.sub(r"#[0-9a-fA-F]{6}|black", color, body)
         rules.append(",".join(f".{scope} {s.strip()}" for s in selectors.split(",")) + "{" + body)
     return "\n" + "\n".join(rules) + "\n"
 
@@ -425,14 +425,14 @@ def overlay(before: str, after: str) -> str:
     ET.SubElement(root, f"{{{SVG_NS}}}rect", {"width": "100%", "height": "100%", "fill": "white"})
     css = ET.SubElement(root, f"{{{SVG_NS}}}style")
     css.text = ""
-    for text, scope, colour in ((before, "before", "#d00000"), (after, "after", "#008000")):
+    for text, scope, color in ((before, "before", "#d00000"), (after, "after", "#008000")):
         svg = ET.fromstring(text)
         attrs = {k: v for k, v in svg.attrib.items() if k not in (*keep, "data-row")}
-        attrs.update({"class": scope, "stroke": colour, "opacity": "0.5"})
+        attrs.update({"class": scope, "stroke": color, "opacity": "0.5"})
         group = ET.SubElement(root, f"{{{SVG_NS}}}g", attrs)
         for child in svg:
             if child.tag == f"{{{SVG_NS}}}style":
-                css.text += scoped(child.text or "", scope, colour)
+                css.text += scoped(child.text or "", scope, color)
             elif child.get("fill") != "white":
                 # Each copy leaves out its white sheet, so that the copy under it shows.
                 group.append(child)

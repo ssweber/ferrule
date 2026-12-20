@@ -72,6 +72,6 @@ The repo is public. Reference drawings such as `examples/tumbler/Tumbler_Electri
 
 ## Open questions
 
-See design.md §12. Ask Sam rather than guess on shop practice (terminals, jumpers, colours, numbering).
+See design.md §12. Ask Sam rather than guess on shop practice (terminals, jumpers, colors, numbering).
 
 Open faults and decided work that is not built are GitHub issues. The docs keep the rulings, the limits and the open questions. A pull request closes its issue with "Closes #N".

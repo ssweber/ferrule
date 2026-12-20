@@ -98,7 +98,7 @@ def lines_text(names: Sequence[str]) -> str:
 
 
 def is_supply(rec: DeviceRec) -> bool:
-    """Say whether *rec* is a supply: a device with a Transform part, whose labelled outputs name rails."""
+    """Say whether *rec* is a supply: a device with a Transform part, whose labeled outputs name rails."""
     return any(part.role == "Transform" for part in rec.parts.values())
 
 
@@ -153,7 +153,7 @@ class DeviceRec:
     as a sensor's `switching`, to the chosen value as text.
     An option that the part class fixes to one value is not a setting.
     `leads` maps pin names
-    to factory lead colours. `attach` and `jumpers` are the type's faces
+    to factory lead colors. `attach` and `jumpers` are the type's faces
     (attachment points) and jumpers. The pins of each face are the pins that
     its entries name.
     `faces` maps each face that `.mount()` pairs to the pair (`ferrule.mount`).
@@ -884,7 +884,7 @@ class RecordedProject:
         problem: str = "",
         level: Level = "error",
     ) -> None:
-        """Add a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
+        """Add a finding with *code* at *sites*. A bare Where is a site with an unlabeled caret."""
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
     def report_colon(

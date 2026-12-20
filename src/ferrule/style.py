@@ -376,17 +376,17 @@ class LabelStyle:
     it.
 
     `leads` says how a pin on a connector prints, such as the BK lead of a
-    sensor with `connector=M12_4`. "colour" prints the lead's colour,
+    sensor with `connector=M12_4`. "color" prints the lead's color,
     "BK". "pin" prints the connector's pin number, "4". "both" prints the
-    number and then the colour, "4 BK". The wire list prints the colour
+    number and then the color, "4 BK". The wire list prints the color
     with every setting. "both" is the default, because Sam ruled on
-    2026-12-18 that each lead of a cordset prints its pin and its colour.
+    2026-12-18 that each lead of a cordset prints its pin and its color.
     """
 
     upright_numbers: Literal["turned", "level"] = "turned"
     upright_pins: Literal["left", "right"] = "left"
     terminals: Literal["joined", "split"] = "joined"
-    leads: Literal["colour", "pin", "both"] = "both"
+    leads: Literal["color", "pin", "both"] = "both"
 
 
 @dataclass(frozen=True)

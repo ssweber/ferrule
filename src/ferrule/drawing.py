@@ -48,7 +48,7 @@ Names = Literal["outside", "inside", "marking", "cable"]
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
 - "cable": the symbol is the capsule of a cable. It prints the marking of
-  each core, such as its colour, by the core's slash, and "spare" at the end
+  each core, such as its color, by the core's slash, and "spare" at the end
   of a spare.
 """
 

@@ -90,7 +90,7 @@ class SameAsBuiltIn(Device):
 
 
 @dataclass(kw_only=True)
-class RelabelledAux(Device):
+class RelabeledAux(Device):
     parts_on_host = True
     aux = Contact(no=(Pin("a", label="13"), Pin("b", label="14")))
     plug = Attach(kind="aux-block", plug=True)
@@ -532,7 +532,7 @@ def test_two_fitted_parts_that_print_the_same_label(
     text = TYPES + (
         "with MAIN:\n"
         '    AUX1, AUX2, AUX3 = AuxBlock("AUX1"), AuxBlock("AUX2"), SameAsBuiltIn("AUX3")\n'
-        '    AUX4 = RelabelledAux("AUX4")\n'
+        '    AUX4 = RelabeledAux("AUX4")\n'
         + MOTOR.format(fitted=fitted, unused='1L1", "3L2", "5L3", "2T1", "4T2", "6T3')
     )
     path = tmp_path / "panel.py"
@@ -597,21 +597,21 @@ def test_two_untagged_blocks_whose_pins_print_one_id_are_a_pin_clash(tmp_path: P
     # blocks borrow PB1's tag, so the wire list would name a pin of each PB1:13.
     text = TYPES + (
         "\n\n@dataclass(kw_only=True)\n"
-        "class Relabelled(Device):\n"
+        "class Relabeled(Device):\n"
         "    parts_on_host = True\n"
         '    block = Contact(no=(Pin("13", label="63"), Pin("14", label="64")))\n'
         '    plug = Attach(kind="pb-block", plug=True)\n'
         "\n\nwith MAIN:\n"
-        '    PB1 = Operator("PB1").mount([NOBlock(), Relabelled()])'
+        '    PB1 = Operator("PB1").mount([NOBlock(), Relabeled()])'
         '.spare("13", "14", "PB1:13", "PB1:14")\n'
     )
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
     finding = found(built.findings, "pin-clash", path, line_of(text, "PB1 = "))
     assert (
-        finding.message == "PB1's NOBlock and PB1's Relabelled both print the ids PB1:13 and PB1:14"
+        finding.message == "PB1's NOBlock and PB1's Relabeled both print the ids PB1:13 and PB1:14"
     )
-    assert caret_text(finding) == "Relabelled()"
+    assert caret_text(finding) == "Relabeled()"
 
 
 MIXED = TYPES + (

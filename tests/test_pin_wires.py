@@ -147,7 +147,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
         ),
         [has("D1:3", 3)],
     ),
-    "a labelled supply output": (
+    "a labeled supply output": (
         panel(
             'PE = Rail("PE", earth=True)\n'
             f'PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).spare("-")\n{R1N}\n{R2N}\n{R3N}',

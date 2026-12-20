@@ -568,7 +568,7 @@ def _class_place(owner: type[Strip], name: str) -> GroupPlace | None:
 def _is_stated(name: str, value: object) -> bool:
     """Say whether the body of a strip class writes *value* under *name* as a group.
 
-    A value that is no group counts too, so that a misspelt word or a bare
+    A value that is no group counts too, so that a misspelled word or a bare
     number is a finding. A method, a face and a private name don't count.
     """
     if name in ("part", "color"):
@@ -805,7 +805,7 @@ class Strip(Places):
         # labels never replace those groups.
         self._own_groups = bool(groups) or cls._regrouped
         # Whether the strip took a card's labels (`_take_card_labels`).
-        self._labelled = False
+        self._labeled = False
         readable = _check_class(project, cls, self.where)
         read = self._read_groups(project, unnamed, part, color, groups)
         if read is None or not readable:
@@ -937,12 +937,12 @@ class Strip(Places):
         stated = [value for value, _ in type(self)._stated.values()]
         if self._own_groups or len(stated) != 1 or not isinstance(stated[0], Terminals):
             return
-        if self._labelled:
+        if self._labeled:
             return
         labels = self._card_labels()
         if not labels:
             return
-        self._labelled = True
+        self._labeled = True
         marking = {key: mark for mark, key in self._keys.items()}
         # A card pin named by a number, such as 5 on a 16-point card, marks its terminal with
         # that number. A row names that terminal by its place, as it names any terminal of a
@@ -1244,7 +1244,7 @@ class Strip(Places):
     ) -> bool:
         """Report *value*, which a strip writes under *name* and which is no group.
 
-        It may be a misspelt `part` or `color`, a word that goes on a group, or
+        It may be a misspelled `part` or `color`, a word that goes on a group, or
         a group with no kind, such as a bare number. *inherited* says that a class
         above writes a group of that name. Return True when the value stands for
         a group, so that the strip lacks one.
@@ -1828,7 +1828,7 @@ class Strip(Places):
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
                 f"write {' or '.join(self._written(key) for key in keys)}",
             )
-        if _faces(type(self)) and not self._own_groups and not self._labelled:
+        if _faces(type(self)) and not self._own_groups and not self._labeled:
             # The card's labels come with the mount that joins the strip to the card.
             first, last = sorted(self._places)[0], sorted(self._places)[-1]
             tag = py_name(self.tag)

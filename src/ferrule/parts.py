@@ -750,12 +750,12 @@ class Attach:
 
 
 class Connector:
-    """A kind of connector, with the colour of the lead on each of its pins.
+    """A kind of connector, with the color of the lead on each of its pins.
 
     `M8_3 = Connector("M8_3", {1: "BN", 3: "BU", 4: "BK"})` is an M8
     3-pin connector, whose pins are numbered 1, 3 and 4. Give each pin's
-    number and the colour of its lead, from the maker's sheet, with the
-    page cited in a comment. A pin's number never gives its colour, so
+    number and the color of its lead, from the maker's sheet, with the
+    page cited in a comment. A pin's number never gives its color, so
     list each pin. `ferrule.hardware.generic` has M12_4, M8_3 and M8_4.
 
     A `Sensor` names its connector with `connector=`, and so do a
@@ -768,28 +768,28 @@ class Connector:
             raise TypeError(f"Connector({name!r}, ...): give the connector a name, such as M8_3.")
         if not isinstance(pins, Mapping) or not pins:
             raise TypeError(
-                f'Connector("{name}", ...): give each pin and its colour, such as '
+                f'Connector("{name}", ...): give each pin and its color, such as '
                 '{1: "BN", 3: "BU", 4: "BK"}.'
             )
         found: dict[str, str] = {}
-        for number, colour in pins.items():
+        for number, color in pins.items():
             if isinstance(number, bool) or not isinstance(number, int | str) or not str(number):
                 raise TypeError(
                     f'Connector("{name}", ...): {number!r} is not a pin number. Write a '
                     "number or text, such as 1."
                 )
-            if not isinstance(colour, str) or not colour.strip():
+            if not isinstance(color, str) or not color.strip():
                 raise TypeError(
-                    f'Connector("{name}", ...): pin {number} has the colour {colour!r}. '
-                    'Write its colour as text, such as "BN".'
+                    f'Connector("{name}", ...): pin {number} has the color {color!r}. '
+                    'Write its color as text, such as "BN".'
                 )
             if str(number) in found:
                 raise TypeError(f'Connector("{name}", ...): pin {number} is written twice.')
-            found[str(number)] = colour
+            found[str(number)] = color
         if len(set(found.values())) != len(found):
             raise TypeError(
-                f'Connector("{name}", ...): two pins have one colour. Give each pin its own '
-                "colour, because the colour names the pin."
+                f'Connector("{name}", ...): two pins have one color. Give each pin its own '
+                "color, because the color names the pin."
             )
         self.name = name
         self.pins: dict[str, str] = found
@@ -836,7 +836,7 @@ class Joins:
 
     `commons = Joins("Common-1", "Common-2", "Common-3")` puts the three pins
     on one point. Each entry names pins the way `.pin()` reads a name: a pin,
-    a label or a part. `Joins("Common")` joins every pin labelled Common. The
+    a label or a part. `Joins("Common")` joins every pin labeled Common. The
     entries must name two pins or more. The connection has no wire and no
     number. A type whose groups depend on its options returns a `Joins` from
     `define()`.

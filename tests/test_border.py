@@ -295,7 +295,7 @@ with Sheet("S"):
 def test_the_tag_of_a_part_that_starts_a_block_stays_clear_of_the_line_numbers(
     tmp_path: Path, tag: str
 ) -> None:
-    # The block starts at the control's valve output, so the tag "<tag>:2" is centred over
+    # The block starts at the control's valve output, so the tag "<tag>:2" is centered over
     # a part beside the left rail. A long tag moves the part right in every style.
     path = tmp_path / "panel.py"
     path.write_text(STARTS_AT_A_PIN.format(tag=tag), encoding="utf-8")

@@ -150,7 +150,7 @@ class Drawing:
         self.askers = askers(model)
         # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
-        # the wire that joins that end. `named` maps a labelled supply output's node and
+        # the wire that joins that end. `named` maps a labeled supply output's node and
         # the id of its name to the wire between them. Each value is an index in `model.wires`.
         self.lands: dict[tuple[int, int], int] = {}
         self.joins: dict[tuple[int, int], int] = {}

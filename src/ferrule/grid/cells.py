@@ -30,7 +30,7 @@ left, and the link on its N side the S link of the cell above
 (`Grid.link`). So each edge between two cells has one owner, and a line
 can't be drawn twice over one edge or joined on one side only.
 `Cell.sides` lists the open sides: its E and S are the cell's own
-links, and its N and W repeat the links of the neighbours, as a
+links, and its N and W repeat the links of the neighbors, as a
 reader's view of them. A side that faces no open side is "loose"
 (`ferrule.grid.nets`), which no composed grid has. `groups()` returns the nets inside one cell. No other rule joins
 anything, so `ferrule.grid.nets` reads what a page connects from the
@@ -99,7 +99,7 @@ NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return"
 CUT_KINDS: frozenset[GlyphKind] = frozenset({"onward", "from"})
 # The symbols of the capsule over the cores of a cable, a span that may have one line.
 CAPSULES: frozenset[str] = frozenset({"cable", "shielded_cable"})
-# The neighbour on each side as (tracks down, columns right), and the side that faces back.
+# The neighbor on each side as (tracks down, columns right), and the side that faces back.
 STEP: dict[Side, tuple[int, int]] = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
 BACK: dict[Side, Side] = {"N": "S", "E": "W", "S": "N", "W": "E"}
 

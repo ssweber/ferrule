@@ -220,7 +220,7 @@ def test_cores_on_rows_that_follow_each_other_stand_in_one_capsule(tmp_path: Pat
     assert (capsule.symbol, capsule.lines, capsule.spares) == ("cable", 4, ())
     assert [w for w, _ in capsule.pins] == ["BK", "WH", "RD", "GN"]
     texts = printed(package(built))
-    # The tag over the capsule, the description under it, and the colour of each core.
+    # The tag over the capsule, the description under it, and the color of each core.
     for text in ("W1", "4C 16 AWG", "BK", "WH", "RD", "GN"):
         assert texts.count(text) == 1, text
 
@@ -457,7 +457,7 @@ def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: 
 
     Sam ruled on 2026-12-18 that the molded connector leaves no doubt
     which lead is which. So a cordset, an extension and a receptacle draw
-    no capsule. Each lead prints its connector pin and its colour, such as
+    no capsule. Each lead prints its connector pin and its color, such as
     "4 BK", the Return lead too. A spare lead of a cordset prints in a note
     under the sensor, "WH spare".
     """

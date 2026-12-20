@@ -592,7 +592,7 @@ class Device:
     as `RB105_DE()`, takes the tag of the one device that it is mounted
     with, and rows name its parts on that device.
     `description` is the text printed under it. `leads` maps pins to
-    factory lead colours. `.mount()` mounts accessories and other devices
+    factory lead colors. `.mount()` mounts accessories and other devices
     on this one. A part class may call `self.mount(...)` in its own
     `__post_init__`, after `super().__post_init__()`, to mount the
     accessories that come with the part. The BOM lists them as included
@@ -650,7 +650,7 @@ class Device:
     not have, such as `aux` on a contactor with none, is left out. A part
     listed under two parts, or a part that the type cannot build, raises
     TypeError. A type that builds parts in its own `define()` can build
-    any name, so only its own tests catch a misspelt one there. The
+    any name, so only its own tests catch a misspelled one there. The
     sheet lists the moved parts under the part that moves them and names
     that part at each of them. A type that cannot state which coil moves
     which contact sets nothing, and its parts print no references until
@@ -993,19 +993,19 @@ class Device:
             project._labels.append((owner, rec, typed, missing))
         self._rec = rec
         _colon_pins(project, cls, defs, rec, at)
-        for key, colour in (self.leads or {}).items():
+        for key, color in (self.leads or {}).items():
             if not isinstance(key, str):
-                # A key that is not text names no pin, so the colour is left out.
+                # A key that is not text names no pin, so the color is left out.
                 project.stated_name(key, at, example='leads={"1": "WHT/BRN"}')
                 continue
             try:
                 pin = self._lead_pin(key, at)
             except RecordError as err:
-                # A key that names no pin is left out with its colour.
+                # A key that names no pin is left out with its color.
                 project.refuse(err)
                 continue
             rec.leads[pin] = project.text(
-                colour, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
+                color, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
             )
         for other in project.devices if tagged else ():
             if other.tagged and other.tag == tag:
@@ -1208,7 +1208,7 @@ class Device:
         token = json.dumps(label, ensure_ascii=False)
         problem = f"{type(self).__name__} has no pin {key!r}"
         if found:
-            problem = f"{self._rec.tag} has {len(found)} pins labelled {key}"
+            problem = f"{self._rec.tag} has {len(found)} pins labeled {key}"
             hint = f"name one of them by its own name: {', '.join(found)}"
         else:
             self._check_renamed([key], at, token)

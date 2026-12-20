@@ -31,7 +31,7 @@ Placement runs in this order:
 
 A text that wrapped then gets the free room beside its glyph: up to the
 nearest symbol, line or text on either side, and no further than half of
-the gap to a neighbour whose text wraps too. Steps 2 to 4 run once more
+the gap to a neighbor whose text wraps too. Steps 2 to 4 run once more
 with that room. A text that then stands on something goes back to the
 room of its own bands, and the steps run again.
 
@@ -1748,7 +1748,7 @@ class _Placer:
 
         The text may reach as far as the nearest symbol, line or text on
         each side that stands beside its lines, less `Style.label_gap`.
-        Towards a glyph whose text wraps too, it may reach to the middle
+        Toward a glyph whose text wraps too, it may reach to the middle
         of the gap between the bands of the two glyphs. The result holds
         only the texts that get more room than their own bands give.
         """
@@ -1797,7 +1797,7 @@ class _Placer:
                 if other is not None and getattr(other.at, "glyph", None) == at.glyph:
                     continue
                 if other is not None and other.wrap and isinstance(other.at, AtSlot):
-                    # The two texts share the room between them. Two centred texts meet
+                    # The two texts share the room between them. Two centered texts meet
                     # halfway between their middles, and any others halfway between the
                     # bands of their glyphs.
                     assert index is not None

@@ -66,7 +66,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
     PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py tests/test_cut.py
     tests/test_shapes.py tests/test_stamp.py"`, about 10 minutes at `-n 6`. Other branches run `make test` alone.
   - The nightly workflow (`.github/workflows/nightly.yml`) runs all of it each night, on new
-    examples. For each failing test function it opens one issue labelled `nightly` that
+    examples. For each failing test function it opens one issue labeled `nightly` that
     lists the failing cases. If that issue is open already, it comments on it.
   - Whoever fixes the failure adds the failing example as a regression case in the fix's
     branch. The fix's pull request closes the issue.
@@ -99,7 +99,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 The Tumbler PDF and Sam. Tests compare derived output (points, wire numbers, the wire list)
 with what the PDF shows, and `examples/tumbler/README.md` lists the PDF's known mistakes. Ask
-Sam about shop practice (terminals, jumpers, colours, numbering) rather than guess, batched in
+Sam about shop practice (terminals, jumpers, colors, numbering) rather than guess, batched in
 milestone reports. A pull request that depends on an answer stays open.
 
 ## Gotcha

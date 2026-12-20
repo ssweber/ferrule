@@ -429,10 +429,10 @@ def test_a_variant_with_its_own_part_number_states_its_own_ratings() -> None:
 
 
 def test_a_subclass_that_keeps_the_part_keeps_its_ratings() -> None:
-    class Grey(KN_T12):
+    class Gray(KN_T12):
         pass
 
-    assert Grey._rated is KN_T12._rated
+    assert Gray._rated is KN_T12._rated
 
 
 @pytest.mark.parametrize(
@@ -459,5 +459,5 @@ def test_a_wrong_rating_stops_the_class_statement(body: str, message: str) -> No
 def test_a_subclass_that_keeps_the_part_states_no_rating() -> None:
     with pytest.raises(TypeError, match="keeps the part number KN-T12"):
 
-        class Grey(KN_T12):
+        class Gray(KN_T12):
             wires = 4

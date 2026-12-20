@@ -90,7 +90,7 @@ DEVICES = {
         ".mount([Extension(connector=M12_4), Cordset(connector=M12_4)])"
     ),
     # The same with tags on the cables, which no page prints: one on the cordset, one on each
-    # piece, and one on the extension alone, whose cordset takes it. The colours of CB8 differ
+    # piece, and one on the extension alone, whose cordset takes it. The colors of CB8 differ
     # from those of the sensor.
     "PX6": 'Sensor("PX6", connector=M12_4).mount(Cordset("CB6", connector=M12_4))',
     "PX7": (
@@ -107,10 +107,10 @@ DEVICES = {
     "DO1": 'C0_16TD2("DO1", cpu=PLC1)',
     "ZL2": 'ZL_RTB20("ZL2").mount([ZL_C0_CBL20(), DO1])',
 }
-# A cordset whose sheet gives other colours than the sensor has, one of them on another pin.
+# A cordset whose sheet gives other colors than the sensor has, one of them on another pin.
 OTHER_CORD = """\
 class OtherCord(Cordset, connector=M12_4):
-    colours = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}
+    colors = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}
 """
 # The devices that a drawing declares with each device of a ZIPLink: the card, its CPU, and
 # the module that its cable goes into.
@@ -608,7 +608,7 @@ SHAPES = {
         "        with wire(PX1): load(R1)\n"
         "        with wire(LS1, PX2): load(R2)\n"
     ),
-    # Its pins print by colour or by connector pin, as `Style.labels.leads` says.
+    # Its pins print by color or by connector pin, as `Style.labels.leads` says.
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
     # A load of a contact leaves the output lead BK with no wire. BK is the lead of a pin of
     # the sensor, so the note of the cordset's spare leads leaves it out.

@@ -408,7 +408,7 @@ def test_two_parts_that_move_one_part_is_a_type_error(tmp_path: Path) -> None:
         ferrule.record(path)
 
 
-def test_a_misspelt_moved_part_is_a_type_error(tmp_path: Path) -> None:
+def test_a_misspelled_moved_part_is_a_type_error(tmp_path: Path) -> None:
     text = TWIN.replace("{moves}", '    moves = {"one": ("frist",)}\n')
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")

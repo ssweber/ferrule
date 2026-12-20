@@ -39,7 +39,7 @@ class BuiltPoint:
     not derive sheet-line numbers yet.
     `origin` says where the name came from:
 
-    - `"rail"`: a Rail, or a supply output labelled with its name.
+    - `"rail"`: a Rail, or a supply output labeled with its name.
     - `"inline"`: a number written in a row, such as `LS1("1")`.
     - `"lock"`: an entry in `ferrule.lock`.
     - `"derived"`: a number that this build gave the point.
@@ -939,8 +939,8 @@ class BuiltDevice:
     face. It holds only the faces with a terminal, and it is empty for a
     type that states no side lists.
 
-    `leads` maps each pin name to the colour of its factory lead, from
-    `leads=`. The colour is None when `leads=` gives one that is not text.
+    `leads` maps each pin name to the color of its factory lead, from
+    `leads=`. The color is None when `leads=` gives one that is not text.
     A finding reports that. `pinned` lists the device's `.pin()` entries,
     in the order of their declarations.
 

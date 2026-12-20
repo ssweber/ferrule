@@ -165,7 +165,7 @@ def border(
 def _lines(
     cx: float, edge: float, side: int, cited: Collection[int], span: tuple[int, int], style: Style
 ) -> list[Shape]:
-    """Return the line numbers of a band or column centred on *cx*, with a tick at each line.
+    """Return the line numbers of a band or column centered on *cx*, with a tick at each line.
 
     Each tick runs from *edge* into the band: left of it when *side* is
     -1, and right of it when *side* is 1. A number prints at each line of

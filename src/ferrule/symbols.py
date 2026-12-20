@@ -519,7 +519,7 @@ def name_mark(
     dx, dy = WAY[side]
     a, gap = style.arrow, style.label_gap
     shapes: list[Shape] = []
-    # How far the marks reach from the ends of the lines towards the text.
+    # How far the marks reach from the ends of the lines toward the text.
     reach = 0.0
     # An arrow lies along its line, and points the way the current runs: to the right, or
     # down the page. It starts at the end of a line that comes from the left or from above,
@@ -557,7 +557,7 @@ def name_mark(
     level = side in ("top", "bottom")
     spread = (max(xs) - min(xs)) if level else (max(ys) - min(ys))
     if len(offsets) > 1 and spread > 0:
-        # A bracket across the lines, with a tick back towards each end of it.
+        # A bracket across the lines, with a tick back toward each end of it.
         reach += gap
         tick = style.text_gap
         if level:
@@ -675,7 +675,7 @@ def _zigzag(mx: float, top: float, k: SymbolSizes) -> list[Shape]:
 
 
 def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list[Shape], float]:
-    """Return a circle of radius *r* centred on the lines, with a lead from each line, and its centre's y.
+    """Return a circle of radius *r* centered on the lines, with a lead from each line, and its center's y.
 
     *right* is False for a symbol with no pin on its right, such as a motor.
     """
@@ -692,7 +692,7 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
 
 
 def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape], float]:
-    """Return a ring of radius *r* centred on the lines, with a lead from the left of each line, and its centre's y.
+    """Return a ring of radius *r* centered on the lines, with a lead from the left of each line, and its center's y.
 
     When the ring reaches each line within 60° above or below its middle,
     each lead runs level to the ring. Otherwise each lead that is off the
@@ -768,7 +768,7 @@ def _rect(ys: list[float], w: float, style: Style) -> list[Shape]:
 
 
 Body = Callable[[float, float, float, Style], list[Shape]]
-"""A function that draws inside a ring, from the ring's middle x, its centre's y and its radius."""
+"""A function that draws inside a ring, from the ring's middle x, its center's y and its radius."""
 
 
 def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = True) -> Draw:
@@ -953,7 +953,7 @@ def _breaker(y: float, w: float, style: Style) -> list[Shape]:
     k = style.sizes
     c = w / 2
     shapes = _posts(y, w, k)
-    # The arc of a breaker: part of a circle through both posts, centred below the line.
+    # The arc of a breaker: part of a circle through both posts, centered below the line.
     r = k.breaker_radius
     d = math.degrees(math.asin(k.post / r))
     cy = y + r * math.cos(math.radians(d)) - k.breaker_rise
@@ -995,7 +995,7 @@ def _capsule_x(style: Style) -> tuple[float, float, float]:
     """Return the width of a cable's capsule, and where its middle and each core's slash stand, along the row.
 
     The capsule stands in the middle of the width, so that the tag over it
-    and the references under it are centred as on every symbol. Each
+    and the references under it are centered as on every symbol. Each
     slash stands `slash_offset` past the middle.
     """
     k = style.sizes
