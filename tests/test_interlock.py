@@ -22,7 +22,10 @@ from ferrule.view import DeviceView, device_views
 TYPES = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Contact, Load, Through
+from ferrule.rules import check_interlock
 
 
 @dataclass(kw_only=True)

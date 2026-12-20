@@ -20,15 +20,18 @@ from test_strips import wires
 import ferrule
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
+from ferrule.device import REQUIRED, Device
 from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
 from ferrule.hardware.generic import M8_3, M8_4, M12_4
+from ferrule.parts import Connector
 from ferrule.style import STYLE, LabelStyle
 
 HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
+from ferrule.parts import Connector, Pin
 class CylSwitch(Sensor, switching="PNP", connector=M8_3):
     part = "CPS9Q-AP-F"
 class M8Cord(Cordset, connector=M8_3):
@@ -86,12 +89,12 @@ def test_the_connectors_follow_the_cordset_sheets() -> None:
 )
 def test_a_connector_refuses_a_table_it_cannot_read(pins: dict, message: str) -> None:
     with pytest.raises(TypeError, match=message):
-        ferrule.Connector("M", pins)
+        Connector("M", pins)
 
 
 def test_a_user_defines_a_connector_with_the_same_constructor() -> None:
-    m12_5 = ferrule.Connector("M12_5", {1: "BN", 2: "WH", 3: "BU", 4: "BK", 5: "GY"})
-    assert m12_5 == ferrule.Connector("M12_5", {1: "BN", 2: "WH", 3: "BU", 4: "BK", 5: "GY"})
+    m12_5 = Connector("M12_5", {1: "BN", 2: "WH", 3: "BU", 4: "BK", 5: "GY"})
+    assert m12_5 == Connector("M12_5", {1: "BN", 2: "WH", 3: "BU", 4: "BK", 5: "GY"})
     assert m12_5 != M12_4
     assert repr(m12_5) == "M12_5"
 
@@ -227,15 +230,15 @@ def test_colors_on_a_pin_that_the_connector_lacks_stop_the_class() -> None:
 
 
 @dataclass(kw_only=True)
-class Socket(ferrule.Device):
+class Socket(Device):
     """A type of a shop's own with a required connector. `make lint` type-checks this module."""
 
-    connector: ferrule.Connector = ferrule.REQUIRED
+    connector: Connector = REQUIRED
 
 
 def test_a_type_of_your_own_marks_its_connector_required() -> None:
     (option,) = [f for f in fields(Socket) if f.name == "connector"]
-    assert option.default is ferrule.REQUIRED
+    assert option.default is REQUIRED
 
 
 def test_a_connector_on_a_type_whose_hints_do_not_evaluate_is_still_checked(

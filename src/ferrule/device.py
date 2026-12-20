@@ -122,6 +122,9 @@ if TYPE_CHECKING:
     from ferrule.markings import Places
     from ferrule.view import DeviceView
 
+# What a file that writes its own device type imports from this module.
+__all__ = ["REQUIRED", "Device", "Each", "PartOption"]
+
 ROLES: dict[Verb, tuple[str, ...]] = {
     "wire": ("Through", "Terminal"),
     "load": ("Load", "Transform"),

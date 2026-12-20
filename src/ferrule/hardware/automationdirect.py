@@ -26,30 +26,9 @@ own. The comment above each rating names the page that it comes from.
 
 from __future__ import annotations
 
-from ferrule import (
-    Amps,
-    Attach,
-    Bus,
-    Contact,
-    Decl,
-    DeviceView,
-    Each,
-    Earth,
-    Finding,
-    Group,
-    Input,
-    Joins,
-    Load,
-    Pin,
-    Port,
-    Reference,
-    Return,
-    Strip,
-    Terminals,
-    Through,
-    finding,
-    site,
-)
+from ferrule import Earth, Return, Strip, Terminals
+from ferrule.device import Each
+from ferrule.findings import Finding, finding, site
 from ferrule.hardware.generic import (
     BreakoutCable,
     ContactBlock,
@@ -64,6 +43,22 @@ from ferrule.hardware.generic import (
     Tap,
     Transformer,
 )
+from ferrule.parts import (
+    Attach,
+    Bus,
+    Contact,
+    Decl,
+    Group,
+    Input,
+    Joins,
+    Load,
+    Pin,
+    Port,
+    Reference,
+    Through,
+)
+from ferrule.quantities import Amps
+from ferrule.view import DeviceView
 
 __all__ = [
     "AD_BSMD_250",

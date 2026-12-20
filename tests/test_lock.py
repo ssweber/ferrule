@@ -192,7 +192,9 @@ def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
 # rows, has no pin to key it by.
 COLON_PINS = (
     "from ferrule import *\n"
+    "from ferrule.device import Device\n"
     "from ferrule.hardware.generic import *\n"
+    "from ferrule.parts import Contact, Load\n"
     "\n"
     "\n"
     "class Card(Device):\n"
@@ -231,9 +233,9 @@ def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_pat
     # order of the declarations changes nothing.
     each = "on each device of the type"
     expected = [
-        (6, '"A:1"', f"the lock and the wire list print this pin as <tag>:A:1 {each}"),
-        (7, '"1:3"', f"the lock and the wire list print this pin as <tag>:1:3 {each}"),
-        (7, '"1:4"', f"the lock and the wire list print this pin as <tag>:1:4 {each}"),
+        (8, '"A:1"', f"the lock and the wire list print this pin as <tag>:A:1 {each}"),
+        (9, '"1:3"', f"the lock and the wire list print this pin as <tag>:1:3 {each}"),
+        (9, '"1:4"', f"the lock and the wire list print this pin as <tag>:1:4 {each}"),
     ]
     built = build(tmp_path / "panel.py", COLON_PINS)
     assert warnings(built) == expected
@@ -248,7 +250,9 @@ def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_pat
 # Card's define() puts a part with the pin 1:3 in place of the class's contact.
 REPLACED = (
     "from ferrule import *\n"
+    "from ferrule.device import Device\n"
     "from ferrule.hardware.generic import *\n"
+    "from ferrule.parts import Contact, Load\n"
     "\n"
     "\n"
     "class Card(Device):\n"
@@ -276,8 +280,8 @@ def test_a_pin_that_define_makes_has_its_warning_at_each_device(tmp_path: Path) 
     # No class body declares the pin 1:3. The line of the class's contact has no colon.
     built = build(tmp_path / "panel.py", REPLACED)
     assert [(f.where.line, f.frames[0].label) for f in built.findings] == [
-        (17, "the lock and the wire list print this pin as K1:1:3"),
-        (18, "the lock and the wire list print this pin as K2:1:3"),
+        (19, "the lock and the wire list print this pin as K1:1:3"),
+        (20, "the lock and the wire list print this pin as K2:1:3"),
     ]
     assert built.findings[0].hint == COLON_HINT.replace("A1", "13").replace(
         "<tag>:A:1 as the pin 1 of <tag>:A", "K1:1:3 as the pin 3 of K1:1"
@@ -369,7 +373,9 @@ def test_a_key_on_a_blocks_pin_with_a_colon_is_fixed_under_its_hosts_tag(
 # R2's coil pin is A:1, so the chain from SS1:14 passes R2:A:1, which the lock can't key.
 COLON_CHAIN = (
     "from ferrule import *\n"
+    "from ferrule.device import Device\n"
     "from ferrule.hardware.generic import *\n"
+    "from ferrule.parts import Load\n"
     "\n"
     "\n"
     "class Card(Device):\n"

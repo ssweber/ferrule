@@ -208,7 +208,9 @@ FIELD_BOX = """\
 from dataclasses import dataclass
 from typing import Any
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
 
 class Prox18(Sensor, connector=M12_4):
     part = "PROX18"
@@ -237,6 +239,8 @@ with Sheet("S"):
 MODULE = PLUGS.replace(
     "\nMAIN, MACH",
     """
+from ferrule.device import Device
+from ferrule.parts import Attach, Pin
 class Module(Device):
     def define(self):
         names = [f"T{n}" for n in range(1, 21)]

@@ -987,7 +987,9 @@ with Sheet("S"):
     with power(OL1.poles): load(MTR1)
 """
 SECOND_THROW = """from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 class FormC(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(no=("11", "14"), nc=("11", "12"))

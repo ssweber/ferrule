@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import re
 from pathlib import Path
 
 import pytest
@@ -14,15 +15,26 @@ from texts import without_ratings
 
 import ferrule
 import ferrule.hardware
-from ferrule import Device
 from ferrule.built import BuiltDevice
+from ferrule.device import Device
 from ferrule.hardware.generic import Contactor
+from ferrule.parts import Connector
 from ferrule.quantities import Tolerance, Voltage, tolerance_of
 
 FOLDER = Path(ferrule.hardware.__file__).parent
 TUMBLER = FOLDER.parents[2] / "examples" / "tumbler" / "tumbler.py"
 FILES = sorted(FOLDER.rglob("*.py"))
 CATALOG = [p for p in FILES if p.name != "__init__.py"]
+# The modules that a file which writes its own device type imports from, as the docstring of
+# `ferrule` lists them.
+PUBLIC = (
+    "ferrule.device",
+    "ferrule.parts",
+    "ferrule.quantities",
+    "ferrule.view",
+    "ferrule.findings",
+    "ferrule.rules",
+)
 
 
 def module_name(path: Path) -> str:
@@ -33,9 +45,9 @@ def module_name(path: Path) -> str:
 def private_imports(path: Path) -> list[tuple[int, str]]:
     """Return each import of ferrule in *path* that a type catalog module may not make.
 
-    A module may import a name that `ferrule.__all__` lists, and anything from
-    the type catalog itself by absolute name, such as a generic type to subclass. Each entry is
-    (line, what the statement imports).
+    A module may import a name that `ferrule.__all__` lists, a name that the `__all__` of a
+    module in PUBLIC lists, and anything from the type catalog itself by absolute name, such as
+    a generic type to subclass. Each entry is (line, what the statement imports).
     """
     found = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -47,10 +59,11 @@ def private_imports(path: Path) -> list[tuple[int, str]]:
             module = node.module or ""
             if node.level:
                 found.append((node.lineno, f"from {'.' * node.level}{module} import"))
-            elif module == "ferrule":
+            elif module == "ferrule" or module in PUBLIC:
+                listed = importlib.import_module(module).__all__
                 for alias in node.names:
-                    if alias.name not in ferrule.__all__:
-                        found.append((node.lineno, f"from ferrule import {alias.name}"))
+                    if alias.name not in listed:
+                        found.append((node.lineno, f"from {module} import {alias.name}"))
             elif module.split(".")[0] == "ferrule" and not in_catalog(module):
                 found.append((node.lineno, f"from {module} import"))
     return found
@@ -61,37 +74,47 @@ def in_catalog(module: str) -> bool:
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
-def test_a_catalog_module_imports_only_what_ferrule_exports(path: Path) -> None:
+def test_a_catalog_module_imports_only_names_that_a_public_all_lists(path: Path) -> None:
     # A shipped type can do only what a type in a shop's own file can do.
-    assert private_imports(path) == [], f"{path.name} imports what ferrule.__all__ does not list"
+    assert private_imports(path) == [], f"{path.name} imports a name that no __all__ lists"
+
+
+def test_the_public_modules_are_the_ones_that_the_docstring_of_ferrule_lists() -> None:
+    assert ferrule.__doc__ is not None
+    bullets = [line for line in ferrule.__doc__.splitlines() if line.startswith("- ")]
+    listed = {name for line in bullets for name in re.findall(r"`(ferrule\.\w+)`", line)}
+    assert listed == set(PUBLIC)
 
 
 def test_the_import_check_finds_a_private_import(tmp_path: Path) -> None:
     path = tmp_path / "shop.py"
     path.write_text(
-        "from ferrule import Device, Load, Ref\n"
-        "from ferrule.parts import Pin\n"
+        "from ferrule import Return, Device\n"
+        "from ferrule.device import Device, Ref\n"
+        "from ferrule.parts import Pin, Part\n"
         "import ferrule.device\n"
         "from . import generic\n"
         "from ferrule.hardware.generic import Contactor\n"
         "import ferrule.hardware.automationdirect\n"
-        "from ferrule.hardwarex import Thing\n",
+        "from ferrule.hardwarex import Thing\n"
+        "from ferrule.resolve import Model\n",
         encoding="utf-8",
     )
     assert private_imports(path) == [
-        (1, "from ferrule import Ref"),
-        (2, "from ferrule.parts import"),
-        (3, "import ferrule.device"),
-        (4, "from . import"),
-        (7, "from ferrule.hardwarex import"),
+        (1, "from ferrule import Device"),
+        (2, "from ferrule.device import Ref"),
+        (3, "from ferrule.parts import Part"),
+        (4, "import ferrule.device"),
+        (5, "from . import"),
+        (8, "from ferrule.hardwarex import"),
+        (9, "from ferrule.resolve import"),
     ]
 
 
 def test_the_star_import_brings_no_device_type() -> None:
     names: dict[str, object] = {}
     exec("from ferrule import *", names)
-    types = [n for n, v in names.items() if isinstance(v, type) and issubclass(v, Device)]
-    assert types == ["Device"]
+    assert [n for n, v in names.items() if isinstance(v, type) and issubclass(v, Device)] == []
 
 
 # The base that Pushbutton and EStop share, which no drawing declares.
@@ -112,7 +135,7 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
         }
         # A module may also list the connectors that it ships, such as M12_4.
         connectors = {
-            name for name in module.__all__ if isinstance(getattr(module, name), ferrule.Connector)
+            name for name in module.__all__ if isinstance(getattr(module, name), Connector)
         }
         assert set(module.__all__) - connectors == defined, module.__name__
         for name in defined:
@@ -386,6 +409,7 @@ def test_a_pin_of_a_tap_keeps_its_flags_when_the_tap_is_spare(tmp_path: Path) ->
     text = (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import Tap, Transformer\n"
+        "from ferrule.parts import Pin\n"
         "class Taps(Transformer):\n"
         '    primaries = {240: Tap("H1", Pin("H3", confirmed=False)), 480: Tap("H1", "H2")}\n'
         'with Location("Main"):\n'
@@ -475,6 +499,7 @@ def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None
 WIDE_INPUT = """\
 from ferrule import *
 from ferrule.hardware.generic import PowerSupply
+from ferrule.parts import Transform
 
 
 class WideInput(PowerSupply):
@@ -500,6 +525,7 @@ def test_a_supply_whose_part_class_restates_its_input_draws_those_pins_on_the_we
 
 # A part class whose sheet lets its coil run 20 % low, where the "contactor-coil" row says 15 %.
 WIDE_COIL = (
+    "from ferrule.parts import Load\n"
     "class WideCoil(Contactor):\n"
     '    coil = Load("A1", Return("A2"), symbol="coil", default=True, tolerance=(0.20, 0.10))\n'
 )

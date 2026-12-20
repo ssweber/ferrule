@@ -38,6 +38,11 @@ BANK = 'TB = Strip("TB", P=Bank(1), N=Bank(8))'
 # The bare RelayModule has only screws. An RS4N_DE has a relay in each socket, so a row can
 # name R5.coil[1] and R5.ch[2].
 CARD = "from ferrule.hardware.automationdirect import RS4N_DE\n"
+# The imports of a drawing here that writes its own device type.
+PRIMITIVES = (
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Attach, Contact, Joins, Load, Pin, Source, Through, Transform\n"
+)
 COMMONS = (
     CARD + 'R5 = RS4N_DE("R5")\n'
     'R5.spare("5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")'
@@ -60,7 +65,7 @@ ROW_2 = "with power(P, ret=N1):\n    with wire(R5.ch[2]): load(R2)\n"
 FROM_14 = 'with power(R5["14"], ret=N1): load(R1)'
 FROM_16 = 'with power(R5["16"], ret=N1): load(R1)'
 JOINED_FUSE = (
-    "class F2(Device):\n"
+    PRIMITIVES + "class F2(Device):\n"
     '    path = Through("1", "2", symbol="fuse")\n'
     '    n = Pin("3")\n'
     '    j = Joins("2", "3")\n'
@@ -68,7 +73,8 @@ JOINED_FUSE = (
 )
 MOUNTED = (
     'X1, X2, X3 = Rail.supply("X1", "X2", "X3", volts="480vac"); PE = Rail.earth("PE")\n'
-    "class Blk(Device):\n"
+    + PRIMITIVES
+    + "class Blk(Device):\n"
     '    a = Pin("a")\n    b = Pin("b")\n    c = Pin("c")\n'
     '    top = Attach("a", "b", "c", kind="iec-3p-load", plug=True)\n'
     'B1 = Blk("B1")\n'
@@ -79,7 +85,7 @@ A2_1 = 'R1["A2"]'
 D1_3 = 'D1["3"]'
 LOAD_SIDES = '"2T1", "4T2", "6T3"'
 PSU = (
-    "class Psu(Device):\n"
+    PRIMITIVES + "class Psu(Device):\n"
     '    inp = Transform("L", "N", default=True)\n'
     '    pos = Source("+")\n'
     '    neg = Source("-", minus=True)\n'
@@ -88,7 +94,7 @@ PSU = (
     f'PS1 = Psu("PS1")\n{R1}\n{R2}'
 )
 JOINED = (
-    "class Two(Device):\n"
+    PRIMITIVES + "class Two(Device):\n"
     '    a = Load("1", Return("2"), default=True)\n'
     '    b = Load("4", Return("3"))\n'
     '    same = Joins("2", "3")\n'
@@ -521,7 +527,7 @@ CASES: dict[str, Case] = {
     ),
     # ── fed parts and earth ─────────────────────────────────────────────
     "both load sides of a changeover contact": (
-        "class FormC(Device):\n"
+        PRIMITIVES + "class FormC(Device):\n"
         '    coil = Load("A1", Return("A2"), default=True)\n'
         '    contact = Contact(no=("11", "14"), nc=("11", "12"))\n'
         f'K1 = FormC("K1")\n{R1}\n{R2}',
@@ -560,7 +566,7 @@ CASES: dict[str, Case] = {
         {("C1:2T1", "MTR1:T1"), ("C1:4T2", "MTR1:T2"), ("C1:6T3", "MTR1:T3")},
     ),
     "the second screw of both sides of a changeover contact": (
-        "class FormC(Device):\n"
+        PRIMITIVES + "class FormC(Device):\n"
         '    coil = Load("A1", Return("A2"), default=True)\n'
         '    contact = Contact(no=("11", "14"), nc=("11", "12"))\n'
         '    x = Pin("12b")\n    jx = Joins("12", "12b")\n'
@@ -756,7 +762,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
             'with power(F3["3"]): feed(F1)',
         ),
         "not-fed",
-        14,
+        16,
         "",
         "",
     ),
@@ -767,7 +773,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
             f"with power(C2[{LOAD_SIDES}]): feed(C1.poles)",
         ),
         "not-fed",
-        17,
+        19,
         "",
         "",
     ),

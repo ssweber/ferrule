@@ -13,11 +13,11 @@ from test_resolve import reverse
 from test_totals import X1_VALVE
 
 import ferrule
-from ferrule import Group
 from ferrule.build import _limit
 from ferrule.built import BuiltCurrent, BuiltGroup, BuiltLimit, BuiltProject
 from ferrule.connect import collect
 from ferrule.hardware import automationdirect
+from ferrule.parts import Group
 from ferrule.quantities import Amps, Quantity, Unusable, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -34,6 +34,10 @@ def _outputs_line() -> str:
 TCLP_97 = _outputs_line()
 
 TYPES = """
+from ferrule.device import Device
+from ferrule.parts import Contact, Group, Input, Load, Pin, Through
+from ferrule.quantities import VA, Amps, Watts
+
 class Lamp(Device):
     takes = {"fla": ("draw", "lamp")}
     lamp = Load("1", Return("2"))

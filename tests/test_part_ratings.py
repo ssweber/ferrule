@@ -14,8 +14,8 @@ from test_build import caret_text
 from test_interlock import views
 
 import ferrule
-from ferrule import Amps, Finding, Watts
 from ferrule.built import BuiltProject
+from ferrule.findings import Finding
 from ferrule.hardware.automationdirect import (
     C0_04THM,
     C0_10DD2E_D,
@@ -25,13 +25,16 @@ from ferrule.hardware.automationdirect import (
     RS4N_DE,
 )
 from ferrule.hardware.generic import GasValve, Transformer
-from ferrule.quantities import Quantity, Voltage
+from ferrule.quantities import VA, Amps, Quantity, Voltage, Watts
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 DC24 = Voltage(24, 24, ac=False, dc=True)
 AD = "ferrule.hardware.automationdirect."
 
 TYPES = """
+from ferrule.parts import Group, Load
+from ferrule.quantities import Amps, Watts
+
 class X1(GasValve):
     part = "X-1"
     va = 12
@@ -92,7 +95,7 @@ RELAY_ROWS = "with power(P, ret=N): load(K1)"
 
 def test_a_class_keyword_value_stands_in_for_the_keyword(tmp_path: Path) -> None:
     built = build(tmp_path, 'SV1 = X1("SV1")', "with power(P, ret=N): load(SV1)")
-    assert draws(built, "SV1") == [("coil", ferrule.VA(12))]
+    assert draws(built, "SV1") == [("coil", VA(12))]
     (value,) = next(d for d in built.devices if d.tag == "SV1").values
     # A part class is known by its module and its name.
     assert (value.keyword, value.part_class) == ("va", "panel.X1")
@@ -107,7 +110,7 @@ def test_a_keyword_of_the_declaration_replaces_the_class_value(tmp_path: Path) -
 
 def test_a_subclass_that_keeps_the_part_keeps_the_class_values(tmp_path: Path) -> None:
     built = build(tmp_path, 'SV1 = X1Tall("SV1")', "with power(P, ret=N): load(SV1)")
-    assert draws(built, "SV1") == [("coil", ferrule.VA(12))]
+    assert draws(built, "SV1") == [("coil", VA(12))]
 
 
 def test_a_subclass_with_its_own_part_drops_the_class_values(tmp_path: Path) -> None:
@@ -232,7 +235,7 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
             (("coil",), "volts", DC24, "volts", AD + "RB105_DE"),
             (("coil",), "draw", Watts(0.2), "watts", AD + "RB105_DE"),
         },
-        "T1": {(("x1", "x2"), "rating", ferrule.VA(50), "va", AD + "PH50MLI")},
+        "T1": {(("x1", "x2"), "rating", VA(50), "va", AD + "PH50MLI")},
     }
     assert sorted((rec.tag, rec.part_class) for rec in project.devices if rec.part) == [
         ("AI2", AD + "C0_04THM"),

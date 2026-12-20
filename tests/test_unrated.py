@@ -20,7 +20,9 @@ from ferrule.cli import main
 
 HEAD = """
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Group, Load, Source, Through
 
 class WattSupply(PowerSupply):
     takes = {"watts": ("rating", "pos", "neg"), "volts_out": ("volts", "pos", "neg")}

@@ -199,7 +199,9 @@ def test_ret_on_a_jumpered_pin_is_linked_apart(tmp_path: Path) -> None:
 # A part with no Return pin ignores ret=, and so does a block whose parts have none.
 NO_RETURN = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Input, Load
 class Lamp(Device):
     lamp = Load("X1")
 class Card(Device):
@@ -228,10 +230,12 @@ def test_ret_on_a_block_with_no_return_pin_adds_nothing(tmp_path: Path) -> None:
     assert ends(built, "PWS1:-") == []
 
 
-# Line 10 starts two lines and writes ret=.
+# Line 12 starts two lines and writes ret=.
 TWO_LINES = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Load
 class Coil2(Device):
     coil = Load("A1", "B1", Return("C"))
 MAIN = Location("Main")
@@ -245,7 +249,7 @@ with Sheet("S"):
 
 def test_ret_on_a_block_of_several_lines_is_a_finding(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, TWO_LINES, "panel.py")
-    finding = found(built.findings, "ret-lines", path, 10)
+    finding = found(built.findings, "ret-lines", path, 12)
     assert finding.message == "power() starts 2 lines, and ret= needs one"
     assert caret_text(finding) == "N"
     assert finding.hint == "remove ret=, and connect each return with .pin(Return, point)"
@@ -254,9 +258,11 @@ def test_ret_on_a_block_of_several_lines_is_a_finding(tmp_path: Path) -> None:
     assert ends(built, "K1:C") == []
 
 
-# Line 11 gives ret= a source that starts two lines.
+# Line 13 gives ret= a source that starts two lines.
 TWO_LINE_RET = """from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Source
 class Pair(Device):
     out = Source("1", "2")
 MAIN = Location("Main")
@@ -271,7 +277,7 @@ with Sheet("S"):
 
 def test_ret_on_a_point_of_several_lines_is_a_finding(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, TWO_LINE_RET, "panel.py")
-    finding = found(built.findings, "line-count", path, 11)
+    finding = found(built.findings, "line-count", path, 13)
     assert finding.message == "2 lines, and ret= accepts one"
     assert caret_text(finding) == "S1"
     assert finding.hint == (
@@ -342,6 +348,8 @@ def test_record_keeps_ret_on_the_block(tmp_path: Path) -> None:
 
 # Device types whose Return pin is tied to another pin.
 TYPES = """\
+from ferrule.device import Device
+from ferrule.parts import Attach, Contact, Joins, Jumper, Load, Pin, Source, Through
 class Jmp(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(no=("3", "4"))
@@ -358,7 +366,7 @@ class TwoJoined(Device):
     a = Load("A1", Return("A2"), default=True)
     b = Load("B1", Return("B2"))
     inside = Joins("A2", "B2")
-class Host(Device):
+class Carrier(Device):
     coil = Load("A1", Return("A2"), default=True)
     socket = Attach("A2", kind="s1")
 class Mid(Device):
@@ -572,7 +580,7 @@ BY_JUMPER_SAME = BY_JUMPER.replace("power(N2)", "power(N1)")
 # TOP plugs into MID, so MID's spare pin is declared after the stack.
 BY_STACK = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID")\nTOP = Top("TOP")\n'
-    'C1 = Host("C1").mount(MID, TOP)',
+    'C1 = Carrier("C1").mount(MID, TOP)',
     "with power(N2):\n    with wire(~TS1, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
     'MID.spare("1")\n',
 )
@@ -586,7 +594,7 @@ BY_JOINS_DIRECT = typed(
 )
 AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
 AS_STACK = typed(
-    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").spare("3")\nC1 = Host("C1").mount(MID, TOP)',
+    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").spare("3")\nC1 = Carrier("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
     'MID.spare("1")\nTOP.pin("2", RET)\n',
 )
@@ -656,11 +664,11 @@ TWO_JUMPERED = typed(
 )
 TWO_JOINED = TWO_JUMPERED.replace('= Two("K")', '= TwoJoined("K")')
 MOUNTED_LED = typed(
-    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)\nwith power(P, ret=N2): load(LED)",
 )
 MOUNTED_LED_REVERSED = typed(
-    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)',
     "with power(P, ret=N2): load(LED)\nwith power(P, ret=N1): load(C1)",
 )
 
@@ -972,7 +980,7 @@ NAME_WITH_NO_WIRE = panel(
     "R1.pin(Return, RET)\n",
 )
 PIN_ON_MOUNT = typed(
-    'LED = Led("LED").spare("1").pin("2", N1)\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED").spare("1").pin("2", N1)\nC1 = Carrier("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)",
 )
 
@@ -1055,7 +1063,9 @@ def twin(one: str, two: str) -> str:
     """
     return f"""\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Through
 class Twin(Device):
     a = Through(Supply("BN"), "BK", symbol="prox")
     b = Through("WH1", "WH", symbol="prox")
@@ -1091,11 +1101,13 @@ def test_a_shared_return_under_one_ret_point_takes_one_wire(tmp_path: Path) -> N
     assert [end for end, *_ in ends(built, "S1:BU")] == ["N1"]
 
 
-# An odd return: K1's NC contact switches LT1's X2 to N. Line 15
+# An odd return: K1's NC contact switches LT1's X2 to N. Line 17
 # writes the .pin().
 ODD = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 class Lamp(Device):
     lamp = Load("X1", Return("X2"))
 class Relay(Device):
@@ -1121,7 +1133,7 @@ def test_an_odd_return_runs_through_its_contacts(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, ODD, "panel.py")
     assert messages(built) == []
     assert [end for end, *_ in ends(built, "LT1:X2")] == ["K1:21"]
-    assert [(end, line) for end, _, _, line in ends(built, "K1:22")] == [("N", 15)]
+    assert [(end, line) for end, _, _, line in ends(built, "K1:22")] == [("N", 17)]
     assert point_of(built, "K1:22") == "N"
     # The built project keeps the contacts and the point, in order.
     (pinned,) = next(d for d in built.devices if d.tag == "LT1").pinned
@@ -1133,7 +1145,7 @@ def test_an_odd_return_runs_through_its_contacts(tmp_path: Path) -> None:
 
 def test_an_and_with_no_point_is_no_return(tmp_path: Path) -> None:
     project = record_text(tmp_path, ODD.replace("And(~K1, N)", "And(~K1)"))
-    finding = found(project.findings, "pin-target", tmp_path / "panel.py", 15)
+    finding = found(project.findings, "pin-target", tmp_path / "panel.py", 17)
     assert finding.message == "an And with no point after its contacts"
     assert finding.hint == (
         "end the And at the point that its contacts switch the pin to, "
@@ -1144,7 +1156,7 @@ def test_an_and_with_no_point_is_no_return(tmp_path: Path) -> None:
 def test_a_point_after_the_contacts_of_a_header_is_a_finding(tmp_path: Path) -> None:
     text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N))")
     project = record_text(tmp_path, text)
-    finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 18)
+    finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 20)
     assert finding.message == "a rail after the contacts"
     assert caret_text(finding) == "N"
 
@@ -1153,17 +1165,19 @@ def test_a_point_between_the_contacts_of_a_header_keeps_the_header_hint(tmp_path
     # The And reports its points when a wire() header reads it, with the header's fix.
     text = ODD.replace("with wire(LS1)", "with wire(And(LS1, N, ~K1))")
     project = record_text(tmp_path, text)
-    finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 18)
+    finding = found(project.findings, "point-in-header", tmp_path / "panel.py", 20)
     assert finding.message == "a rail, not a device"
     assert [f.code for f in project.findings] == ["point-in-header"]
 
 
-# Four relays with NC contacts beside LT1, and a .pin() of LT1 on line 17.
+# Four relays with NC contacts beside LT1, and a .pin() of LT1 on line 19.
 def odd(pin: str) -> str:
-    """Return a drawing file whose .pin() of LT1 on line 17 is *pin*."""
+    """Return a drawing file whose .pin() of LT1 on line 19 is *pin*."""
     return f"""\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 class Lamp(Device):
     lamp = Load("X1", Return("X2"))
 class Relay(Device):
@@ -1214,7 +1228,7 @@ def test_a_switched_return_that_is_not_contacts_in_series_is_one_finding(
 ) -> None:
     text, (message, hint) = WRONG_ODD[name]
     built = ferrule.build(record_text(tmp_path, odd(text)))
-    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 17)
+    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 19)
     assert (finding.message, finding.hint) == (message, hint)
     assert [f.code for f in built.findings if f.code == "pin-target"] == ["pin-target"]
     assert "point-in-header" not in [f.code for f in built.findings]
@@ -1226,7 +1240,7 @@ def test_a_switched_return_that_is_not_contacts_in_series_is_one_finding(
 def test_a_switched_return_with_a_jumper_is_a_finding(tmp_path: Path) -> None:
     text = odd('LT1.pin("X2", And(~K1, N), jumpered=True)')
     built = ferrule.build(record_text(tmp_path, text))
-    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 17)
+    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 19)
     assert finding.message == "jumpered=True on a switched return"
     assert finding.hint == "remove jumpered=True. Contacts in .pin() switch one pin, with no jumper"
     assert ends(built, "LT1:X2") == []
@@ -1235,7 +1249,7 @@ def test_a_switched_return_with_a_jumper_is_a_finding(tmp_path: Path) -> None:
 def test_a_switched_pin_that_is_not_a_return_is_a_finding(tmp_path: Path) -> None:
     text = odd('LT1.pin("X1", And(~K1, N))')
     built = ferrule.build(record_text(tmp_path, text))
-    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 17)
+    finding = found(built.findings, "pin-target", tmp_path / "panel.py", 19)
     assert finding.message == ("LT1:X1 is not a Return pin, and contacts in .pin() switch a return")
     assert finding.hint == (
         "write the contacts in a row to switch any other pin, such as with wire(~K1): load(LT1)"

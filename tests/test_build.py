@@ -17,8 +17,9 @@ from refused import refused
 from texts import printed, without_ratings
 
 import ferrule
-from ferrule import BuiltProject, Finding
+from ferrule import BuiltProject
 from ferrule.cli import main
+from ferrule.findings import Finding
 from ferrule.grid.page import package
 from ferrule.names import _code_end as code_end
 
@@ -1221,7 +1222,8 @@ FITS = """\
 from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule import Attach, Contact, Device, Jumper, Through
+from ferrule.device import Device
+from ferrule.parts import Attach, Contact, Jumper, Through
 
 POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 
@@ -1295,7 +1297,8 @@ OWN_HOST = """\
 from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule import Attach, Device, Load, Through
+from ferrule.device import Device
+from ferrule.parts import Attach, Load, Through
 
 
 @dataclass(kw_only=True)
@@ -1431,7 +1434,9 @@ def test_poles_whose_inputs_a_jumper_links_take_one_line(
 # The type's own jumper ties the coil's return to a contact, or to an output.
 JUMPERED_RETURN = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Jumper, Load, Source
 class Jmp(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(no=("3", "4"))
@@ -1634,7 +1639,9 @@ def test_a_guard_names_a_pin_of_the_host_the_way_pin_reads_a_name(tmp_path: Path
 UNREAD = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 
 
 @dataclass(kw_only=True)
@@ -1660,7 +1667,7 @@ with Sheet("S"):
     with power(DC_24V):
         with wire(LS1): load(CR3)
 {rows}"""
-CR3_LINE = 22
+CR3_LINE = 24
 R1_ROW = "        with wire(LS2): load(R1)\n"
 NEVER_READ = UNREAD.format(decl="", rows=R1_ROW)
 SEVERAL_UNREAD = """\

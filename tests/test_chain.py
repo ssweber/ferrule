@@ -32,7 +32,11 @@ TB1 = 'TB1 = Strip("TB1", T=Terminals(4))'
 
 def typed(classes: str, devices: str, sheet: str) -> str:
     """Return a drawing that declares the device types in *classes* before its devices."""
-    head = "from dataclasses import dataclass\n"
+    head = (
+        "from dataclasses import dataclass\n"
+        "from ferrule.device import Device\n"
+        "from ferrule.parts import Contact, Load, Pin\n"
+    )
     return head + panel(devices, sheet).replace(
         'MAIN = Location("Main")', classes + 'MAIN = Location("Main")', 1
     )

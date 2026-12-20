@@ -558,7 +558,11 @@ def test_two_circuits_on_one_place(tmp_path: Path, name: str) -> None:
 
 
 # Two circuits reach CR1's common, and one of them comes through a terminal.
-FORM_C = "from dataclasses import dataclass\n" + panel(
+FORM_C = (
+    "from dataclasses import dataclass\n"
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Contact, Load\n"
+) + panel(
     f'{TB}\n{LS1}\n{LS2}\nCR1 = FormC("CR1").pin(Return, N1)\n{R1N}\n{R2N}',
     "with power(P):\n    load(CR1.coil)\n    with wire(LS1): feed(TB[1])\n"
     "    with wire({other}): feed(~CR1.contact)\n"

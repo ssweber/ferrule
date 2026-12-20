@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ferrule import Finding
+from ferrule.findings import Finding
 
 # The codes that the recorder gives when it leaves a statement out.
 CODES = frozenset(

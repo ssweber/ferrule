@@ -13,9 +13,10 @@ from refused import refused
 from test_build import caret_text
 
 import ferrule
-from ferrule import Device, Load, Ref
 from ferrule.context import _active
+from ferrule.device import Device, Ref
 from ferrule.hardware.generic import Breaker, Contactor
+from ferrule.parts import Attach, Contact, Joins, Jumper, Load, Pin
 from ferrule.project import Element, Endpoint, PowerBlock, WireBlock
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -517,8 +518,8 @@ def test_a_jumper_option_must_be_the_hosts(declaring: ferrule.RecordedProject) -
     class Bad(Device):
         bridged: bool = False
         coil = Load("A1", "A2")
-        top = ferrule.Attach(kind="k", plug=True)
-        link = ferrule.Jumper("A1", "top:A2", when="bridged")
+        top = Attach(kind="k", plug=True)
+        link = Jumper("A1", "top:A2", when="bridged")
 
     with pytest.raises(TypeError, match="names an option of Bad"):
         Bad("B1")
@@ -529,16 +530,16 @@ def test_a_guard_must_name_a_pin_label_or_part_of_its_type(
 ) -> None:
     @dataclass(kw_only=True)
     class Good(Device):
-        coil = Load("A1", ferrule.Pin("A2", label="K"))
-        by_part = ferrule.Contact(nc=("11", "12"), guards="coil")
-        by_pin = ferrule.Contact(nc=("21", "22"), guards="A1")
-        by_label = ferrule.Contact(nc=("31", "32"), guards="K")
+        coil = Load("A1", Pin("A2", label="K"))
+        by_part = Contact(nc=("11", "12"), guards="coil")
+        by_pin = Contact(nc=("21", "22"), guards="A1")
+        by_label = Contact(nc=("31", "32"), guards="K")
 
     Good("G1")
 
     @dataclass(kw_only=True)
     class Bad(Device):
-        trip = ferrule.Contact(nc=("95", "96"), guards="lamp")
+        trip = Contact(nc=("95", "96"), guards="lamp")
 
     with pytest.raises(TypeError, match="no pin, label or part lamp to guard"):
         Bad("B1")
@@ -546,12 +547,12 @@ def test_a_guard_must_name_a_pin_label_or_part_of_its_type(
 
 def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedProject) -> None:
     with pytest.raises(TypeError, match="two pins or more"):
-        ferrule.Joins()
+        Joins()
 
     @dataclass(kw_only=True)
     class One(Device):
         coil = Load("A1", "A2")
-        commons = ferrule.Joins("A1")
+        commons = Joins("A1")
 
     with pytest.raises(
         TypeError, match=r"One.commons: Joins needs two pins or more, and A1 names 1\."
@@ -561,7 +562,7 @@ def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedPro
     @dataclass(kw_only=True)
     class Bad(Device):
         coil = Load("A1", "A2")
-        commons = ferrule.Joins("A2", "B2")
+        commons = Joins("A2", "B2")
 
     with pytest.raises(TypeError, match=r"Bad.commons: the type has no pin, label or part B2\."):
         Bad("B1")
@@ -570,12 +571,12 @@ def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedPro
 def test_joins_and_attach_read_a_pin_label_or_part(declaring: ferrule.RecordedProject) -> None:
     @dataclass(kw_only=True)
     class Card(Device):
-        c1 = ferrule.Pin("C1", label="Common")
-        c2 = ferrule.Pin("C2", label="Common")
+        c1 = Pin("C1", label="Common")
+        c2 = Pin("C2", label="Common")
         coil = Load("A1", "A2")
-        commons = ferrule.Joins("Common")
-        face = ferrule.Attach("coil", kind="coil")
-        side = ferrule.Attach("Common", "A1", kind="k", plug=True)
+        commons = Joins("Common")
+        face = Attach("coil", kind="coil")
+        side = Attach("Common", "A1", kind="k", plug=True)
 
     rec = Card("K1")._rec
     assert rec.joins == (("C1", "C2"),)
@@ -586,7 +587,7 @@ def test_joins_and_attach_read_a_pin_label_or_part(declaring: ferrule.RecordedPr
     @dataclass(kw_only=True)
     class Bad(Device):
         coil = Load("A1", "A2")
-        face = ferrule.Attach("lamp", kind="coil")
+        face = Attach("lamp", kind="coil")
 
     with pytest.raises(TypeError, match=r"Bad.face: the type has no pin, label or part lamp\."):
         Bad("B1")
@@ -595,17 +596,17 @@ def test_joins_and_attach_read_a_pin_label_or_part(declaring: ferrule.RecordedPr
 def test_a_jumper_end_is_one_pin(declaring: ferrule.RecordedProject) -> None:
     @dataclass(kw_only=True)
     class Good(Device):
-        coil = Load("A1", ferrule.Pin("A2", label="K"))
-        top = ferrule.Attach(kind="k", plug=True)
-        link = ferrule.Jumper("K", "top:5L3")
+        coil = Load("A1", Pin("A2", label="K"))
+        top = Attach(kind="k", plug=True)
+        link = Jumper("K", "top:5L3")
 
     Good("G1")
 
     @dataclass(kw_only=True)
     class Bad(Device):
         coil = Load("A1", "A2")
-        top = ferrule.Attach(kind="k", plug=True)
-        link = ferrule.Jumper("coil", "top:5L3")
+        top = Attach(kind="k", plug=True)
+        link = Jumper("coil", "top:5L3")
 
     with pytest.raises(TypeError, match="coil names 2 pins. A jumper end is one pin."):
         Bad("B1")

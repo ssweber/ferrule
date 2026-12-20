@@ -12,6 +12,7 @@ import ferrule
 from ferrule.built import BuiltDevice
 from ferrule.checks.signals import signal_mismatch, signal_of
 from ferrule.connect import collect
+from ferrule.findings import Finding
 from ferrule.hardware.automationdirect import C0_04AD_1
 from ferrule.lock import read_lock
 from ferrule.parts import Input, Source, Through
@@ -19,6 +20,9 @@ from ferrule.quantities import Signal, UnreadSignal, Unusable, Wrong, parse, sig
 from ferrule.resolve import resolve
 
 PARTS = """\
+from ferrule.device import Device, Each
+from ferrule.parts import Input, Through
+
 class Selectable(Transmitter, signal=("4..20ma", "0..10vdc")):
     part = "PT-SEL"
 
@@ -338,7 +342,7 @@ def test_the_check_follows_the_build_through_a_terminal(tmp_path: Path) -> None:
 # ── Narrowing on the class line ─────────────────────────────────────────
 
 
-def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
+def record_error(tmp_path: Path, text: str) -> Finding:
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     caught = refused(ferrule.record(path))
@@ -445,8 +449,9 @@ def test_a_signal_in_the_class_body_is_a_type_error() -> None:
 
 def test_a_class_line_that_fixes_another_signal_than_its_part_writes_is_a_type_error() -> None:
     source = (
-        "from ferrule import Supply, Through\n"
+        "from ferrule import Supply\n"
         "from ferrule.hardware.generic import LoopTransmitter\n"
+        "from ferrule.parts import Through\n"
         'class Contra(LoopTransmitter, signal="4..20ma"):\n'
         '    part = "PT-C"\n'
         '    loop = Through(Supply("+"), "-", signal="0..10vdc")\n'
@@ -465,8 +470,9 @@ def test_a_part_that_writes_another_signal_than_a_parent_class_line_fixes_names_
     None
 ):
     source = (
-        "from ferrule import Supply, Through\n"
+        "from ferrule import Supply\n"
         "from ferrule.hardware.generic import LoopTransmitter\n"
+        "from ferrule.parts import Through\n"
         'class Fixed(LoopTransmitter, signal="4..20ma"):\n'
         "    pass\n"
         "class Contra(Fixed):\n"
@@ -486,6 +492,8 @@ def test_a_part_that_writes_another_signal_than_a_parent_class_line_fixes_names_
 POSITIONAL = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
+from ferrule.parts import Source
 
 @dataclass
 class Loose(Device):

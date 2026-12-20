@@ -18,11 +18,16 @@ from texts import without_ratings
 import ferrule
 from ferrule.built import BuiltMotor, BuiltProject
 from ferrule.data import hp_value, motor_columns, motor_current, overload_max, problems
+from ferrule.device import Device
 from ferrule.quantities import Unusable, Voltage
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
 TYPES = """
+from ferrule.device import Device
+from ferrule.parts import Load, Through
+from ferrule.quantities import HP
+
 class OnePhase(Device):
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings"), "volts": ("volts", "windings")}
     windings = Load("1", Return("2"))
@@ -541,7 +546,7 @@ def test_only_amps_can_be_a_setting_of_one_part(
     takes: dict[str, tuple[str, ...]], message: str
 ) -> None:
     with pytest.raises(TypeError, match=re.escape(message)):
-        type("Relay", (ferrule.Device,), {"takes": takes})
+        type("Relay", (Device,), {"takes": takes})
 
 
 def test_a_setting_of_a_part_that_is_not_through_is_a_type_error(tmp_path: Path) -> None:

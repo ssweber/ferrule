@@ -601,7 +601,9 @@ def test_a_channel_reaches_its_device_through_terminals_and_a_core(edge: BuiltPr
 # A card with isolated relay outputs, which no Group holds, and one input.
 NO_GROUP = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Input, Through
 class Card(Device):
     x = Input("X1")
     y = Through("Y1A", "Y1B")

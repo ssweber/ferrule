@@ -21,6 +21,9 @@ from ferrule.quantities import Unusable
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
 TYPES = """
+from ferrule.device import Device
+from ferrule.parts import Load, Through
+from ferrule.quantities import HP
 class Lamp(Device):
     takes = {"fla": ("draw", "lamp")}
     lamp = Load("1", Return("2"))
@@ -178,7 +181,7 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
         device="FU1",
         part="path",
         rating=2.0,
-        source=f"{tmp_path / 'panel.py'}:13",
+        source=f"{tmp_path / 'panel.py'}:16",
         poles=(BuiltCurrent("2", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
         points=(PinId("FU1", "2"), PinId("R1", "14")),
         minimum=1.0,
@@ -366,7 +369,7 @@ def test_a_fuse_with_less_than_125_percent_of_its_load_is_a_finding(
         )
     ]
     (finding,) = without_ratings(built.findings)
-    assert finding.frames[0].where.line == 13
+    assert finding.frames[0].where.line == 16
     assert "amps=" in finding.frames[0].lines[0]
 
 
@@ -410,7 +413,7 @@ def test_a_locked_gauge_too_thin_for_its_protection_is_an_error(tmp_path: Path) 
     (finding,) = built.findings
     assert [(f.where.line, f.label) for f in finding.frames] == [
         (2, "18 AWG"),
-        (13, "FU1 is rated 10 A"),
+        (16, "FU1 is rated 10 A"),
     ]
     assert {p.name: p.gauge for p in built.points if p.gauge} == {"6": "18"}
 

@@ -338,7 +338,9 @@ with Sheet("S"):
 """
 # The mounted block starts a row of its own, so no row asks for a line from C1 to B1.
 MOUNTED_START = """from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
 L1, L2, L3 = Rail.supply("L1", "L2", "L3")
 PE = Rail.earth("PE")
 with Location("Main"):

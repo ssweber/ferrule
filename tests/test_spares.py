@@ -20,11 +20,12 @@ from texts import without_ratings
 from ways import STYLES
 
 import ferrule
-from ferrule import Contact, Device, Pin
 from ferrule.built import BuiltProject
+from ferrule.device import Device
 from ferrule.grid.cells import CAPSULES
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, package
+from ferrule.parts import Contact, Pin
 
 W4 = 'W4 = Cable("W4", "6C", cores=["BK", "WH", "RD", "GN", "BU", "OR"], ends=(PANEL, FIELD))\n{more}'
 TWO_ROWS = pages.cable_rows("W4", ["BK", "WH"])
@@ -334,7 +335,8 @@ def test_a_mistake_in_a_spare_is_one_finding(
 
 NAMED = """\
 from ferrule import *
-
+from ferrule.device import Device
+from ferrule.parts import Load, Pin
 class Lamp(Device):
     feed = Load("1", "2")
     spare = Pin("4")
@@ -350,7 +352,7 @@ with Sheet("S"):
 def test_a_part_called_spare_is_a_finding_and_not_a_crash(tmp_path: Path) -> None:
     built = build_any(tmp_path, NAMED)[1]
     (found,) = [f for f in built.findings if f.code == "part-name"]
-    assert (found.level, found.where.line) == ("error", 5)
+    assert (found.level, found.where.line) == ("error", 6)
     assert "a part can't be called 'spare'" in found.message
     assert "L1:4" in {str(w.start) for w in built.wires} | {str(w.end) for w in built.wires}
 
@@ -360,7 +362,7 @@ def test_a_load_called_spare_is_one_finding_for_every_device_of_the_type(tmp_pat
     text = text.replace('Lamp("L1").pin("4", P)', 'Lamp("L1"); L2 = Lamp("L2")')
     built = build_any(tmp_path, text)[1]
     (found,) = [f for f in built.findings if f.code == "part-name"]
-    assert found.where.line == 4
+    assert found.where.line == 5
 
 
 def test_a_part_called_spare_outside_a_recording_is_an_error_of_python() -> None:
@@ -372,7 +374,9 @@ def test_a_part_called_spare_outside_a_recording_is_an_error_of_python() -> None
 
 RELAY = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 
 class TwoSets(Device):
     coil = Load("A1", Return("A2"))
@@ -442,7 +446,9 @@ def _recorded(tmp_path: Path, text: str) -> ferrule.project.RecordedProject:
 # A block on K1's coil pin carries the coil's wire through its contact. Nothing uses the contact.
 OVER_COIL = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Contact, Load, Through
 
 class Seq(Device):
     inner = Contact(no=("A1", "B1"))
@@ -524,7 +530,9 @@ def test_an_overload_whose_trip_contact_nothing_uses(
 
 BY_PIN = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 
 class TwoSets(Device):
     moves = {{"coil": ("one", "two")}}
@@ -582,7 +590,9 @@ def test_a_coil_that_only_pin_wires_and_whose_contacts_nothing_uses(
 
 THREE = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 
 class TwoSets(Device):
     moves = {{"coil": ("one", "two")}}

@@ -599,7 +599,7 @@ FORMS = {
     "import ferrule.checks.pins": {"checks"},
     "from ferrule.checks import pins": {"checks"},
     "from ferrule import resolve": {"resolve"},
-    "from ferrule import check_interlock": {"__init__"},
+    "from ferrule import Rail": {"__init__"},
     "import ferrule": {"__init__"},
     "from .resolve import resolve": {"resolve"},
     "from . import resolve": {"resolve"},

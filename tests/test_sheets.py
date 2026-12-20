@@ -873,7 +873,8 @@ LATCH = """\
 from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
-from ferrule import Device, Load
+from ferrule.device import Device
+from ferrule.parts import Load
 
 
 @dataclass(kw_only=True)
@@ -909,7 +910,7 @@ def test_each_input_of_a_load_lists_the_return_pin_that_they_share(tmp_path: Pat
         [("K1:B1", "2"), ("K1:A2", "N")],
     ]
     # A load with one input runs on to its Return pin.
-    (coil,) = find_row(built, 25).body
+    (coil,) = find_row(built, 26).body
     assert pins(built, coil) == [[("R1:A1", "3"), ("R1:A2", "N")]]
     # The wire list has one wire to the shared pin.
     assert [

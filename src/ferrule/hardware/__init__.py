@@ -12,10 +12,12 @@ a subclass of its generic type that states `part`, `maker` and `catalog`.
 ferrule ships no shop's parts. `automationdirect` is an
 example of a module of parts that a shop writes for itself.
 
-The types here have no special powers. A module in this package imports from
-`ferrule` only names that `ferrule.__all__` lists, the same names that a
-shop's own device types use. A module may also import from another module of
-the type catalog, so that a part class can subclass a generic type.
+The types here have no special powers. A module in this package imports
+from ferrule only the names that a shop's own device types use. Each of
+those names is in the `__all__` of the module that it is imported from:
+`ferrule`, or a module that the docstring of `ferrule` lists, such as
+`ferrule.parts`. A module may also import from another module of the type
+catalog, so that a part class can subclass a generic type.
 tests/test_hardware.py checks the imports of each module.
 
 Each type was first written for a device in the Tumbler package. Terminals

@@ -298,7 +298,9 @@ def test_a_header_cell_of_the_last_contact_does_not_stand_in_for_the_cell_of_the
 
 ODD = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact
 
 
 class Odd(Device):

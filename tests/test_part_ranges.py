@@ -11,8 +11,8 @@ from test_build import build_text, caret_text
 from test_ret import CARD, JUMPERED, panel
 
 import ferrule
-from ferrule import Finding
 from ferrule.built import BuiltProject
+from ferrule.findings import Finding
 
 LISTED = '.spare("ch[1]", "ch[2]", "ch[3]", "ch[4]")'
 # The parts of an RS4N-DE as the hint of `unknown-pin` lists them.

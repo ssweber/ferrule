@@ -17,6 +17,7 @@ from test_ret import R1, panel
 
 import ferrule
 from ferrule.device import REQUIRED, PartOption
+from ferrule.findings import Finding
 from ferrule.hardware.generic import Breaker
 from ferrule.parts import Contact, Load, Return, Supply, Through, lone_returns
 
@@ -126,7 +127,7 @@ def part_text(declaration: str) -> str:
     return panel(declaration, "pass").replace("MAIN = ", f"{PARTS}MAIN = ", 1)
 
 
-def record_error(tmp_path: Path, text: str) -> ferrule.Finding:
+def record_error(tmp_path: Path, text: str) -> Finding:
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     caught = refused(ferrule.record(path))

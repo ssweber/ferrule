@@ -16,7 +16,8 @@ from refused import refused
 from test_build import caret_text
 
 import ferrule
-from ferrule import Finding
+from ferrule.findings import Finding
+from ferrule.parts import Load
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
@@ -88,7 +89,6 @@ TUMBLER_EDITS = [
         "power(CALL_HEAT)",
     ),
     ("bad-item", 167, 167, "load(SV1)", 'load("SV1")', "load(C1.coil)"),
-    ("part-type", 167, 167, "load(SV1)", "Load(SV1)", "in a row, write load(SV1)"),
     ("label-empty", 112, 112, 'OL1("L4,L5,L6")', 'OL1("L4,,L6")', "separated by commas"),
     ("label-empty", 112, 112, 'OL1("L4,L5,L6")', "OL1()", "separated by commas"),
     ("label-args", 112, 112, 'OL1("L4,L5,L6")', 'OL1("L4", "L5", "L6")', 'write "L4,L5,L6"'),
@@ -230,7 +230,9 @@ def test_separate_wire_numbers_label_the_wires_as_one_string() -> None:
 
 HEAD = """\
 from ferrule import *
+from ferrule.device import Device, Each
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Input, Load, Pin, Port, Source, Through, Transform
 MAIN = Location("Main")
 (DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
@@ -493,7 +495,8 @@ PART_TYPES = [
 
 @pytest.mark.parametrize(("call", "hint"), PART_TYPES, ids=[c for c, _ in PART_TYPES])
 def test_a_part_type_written_in_a_row_is_a_finding(tmp_path: Path, call: str, hint: str) -> None:
-    # The star import includes the part types, so a row can call Load where it means load.
+    # HEAD imports the part types, as a file that writes its own types does, so a row can call
+    # Load where it means load.
     path, project = record_text(
         tmp_path,
         f"""\
@@ -537,7 +540,7 @@ def test_a_part_type_in_a_device_type_asks_for_pin_names(tmp_path: Path) -> None
 
 def test_a_part_type_called_on_a_device_outside_a_recording_raises() -> None:
     with pytest.raises(TypeError, match=r"Load\(\) accepts pin names"):
-        ferrule.Load(object())  # ty: ignore[invalid-argument-type]
+        Load(object())  # ty: ignore[invalid-argument-type]
 
 
 def test_a_file_with_a_byte_order_mark_records(tmp_path: Path) -> None:
