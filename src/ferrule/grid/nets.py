@@ -197,6 +197,16 @@ The check has these limits:
   terminal that another bank of P feeds.
 - "undrawn" accepts a pin that the sheet draws twice when one of the two
   cells has the line.
+- When one line ends at both sides of a terminal, "undrawn" asks for only
+  one of the two ends, because the page then joins the same pins.
+- "undrawn" misses a name that a load ends right at, with no line between,
+  when the name is also elsewhere on the sheet.
+- "undrawn" does not ask for a terminal that the build picked from a bank
+  when the lines of that terminal run to another terminal of the bar. The
+  lines are true, and the terminal list gives the terminal.
+- A `feed()` of a bank whose rail lands on a terminal that another row
+  names can draw the bank itself, as `TB:A`. The strip has no such place,
+  and the check does not report it (issue #245).
 - "undrawn" asks for no line at a mounted device that a row starts at. The
   page does not say what carries the device.
 - The check asks for a stub by the rule of `ferrule.grid.compose`: each

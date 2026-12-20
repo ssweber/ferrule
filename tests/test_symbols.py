@@ -1470,7 +1470,7 @@ REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry
 """The symbols that the IEC set draws as the ANSI set does. A comment in `symbols.IEC` says why."""
 
 
-def test_the_iec_set_draws_the_ansi_drawing_only_where_the_docs_say() -> None:
+def test_the_iec_set_draws_the_ansi_drawing_only_of_the_reused_symbols() -> None:
     for name in NAMES:
         same_drawing = symbols.entry(name, "iec") is symbols.entry(name, "ansi")
         assert same_drawing == (name in REUSED), name
