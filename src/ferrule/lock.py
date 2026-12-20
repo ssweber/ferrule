@@ -25,6 +25,10 @@ by one pin on its point, as a number is. The build writes no gauge:
     [gauges]
     "FU1:2" = "16 AWG"
 
+The lock holds no setting of the project and no place on a page. So when you
+delete the lock, the build derives the numbers and the terminals again, and
+nothing else changes.
+
 The build reads the file with `tomllib`. `write_lock()` writes it by hand,
 because the standard library has no TOML writer. When it adds entries to a
 lock that exists, it inserts the new lines at the end of their

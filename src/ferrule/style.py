@@ -422,7 +422,8 @@ class Look:
     # Principle 3: the pen is the line gap over this number.
     strokes: int = 30
     # Principle 4: the pen of a mark around or across a line, and of the outer frame, as shares
-    # of the wire's pen. `Style.line` says which lines take each.
+    # of the wire's pen. `Style.line` says which lines take each. At half a pen, the marks of a
+    # cable vanish in a simulated photocopy at Letter size.
     fine: float = 2 / 3
     frame: float = 3 / 2
     # Principle 5: an open round mark (a post, a terminal), in pens across.
@@ -489,7 +490,10 @@ class LineLevels(_ByRole[Stroke, LineLevel]):
 
 @dataclass(frozen=True)
 class TextLevels(_ByRole[Font, TextLevel]):
-    """How heavy each kind of text prints in a style with a look. `ferrule.scene.Font` says what each kind is."""
+    """How heavy each kind of text prints in a style with a look. `ferrule.scene.Font` says what each kind is.
+
+    Only the tag of a device is bold, because a reader looks for it first.
+    """
 
     tag: TextLevel = TextLevel("large", bold=True)
     port: TextLevel = TextLevel("large")
@@ -682,11 +686,13 @@ class Style:
 
     # The foot of the page: the depth of the band between the return rail and the end of the
     # room for the rows, in grid units. The return rail of each block then
-    # stands at one place on every page, and the loads stand in line before it. None draws no
+    # stands at one place on every page, and the loads stand in line before it. So a reader
+    # finds them at the same height on each page. None draws no
     # such band, and the rows end halfway along the page or further.
     foot: int | None = None
 
-    # The sheet: ANSI B, 17 x 11 inches, landscape.
+    # The sheet: ANSI B, 17 x 11 inches, landscape. No source asks for this size. A project
+    # can set another.
     page_width: float = 17 * 72
     page_height: float = 11 * 72
 
@@ -711,7 +717,8 @@ class Style:
     arrow: float = 4
     hop: float = 3
     # How a line crosses another that it does not join: "hop" arcs the
-    # line along the row over the other, and "plain" draws both straight, with no dot.
+    # line along the row over the other, and "plain" draws both straight, with no dot. US
+    # readers know the first, and IEC readers the second.
     crossing: Literal["hop", "plain"] = "hop"
 
     # The gaps between text and what it labels.

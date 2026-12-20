@@ -517,6 +517,12 @@ class RelaySocket(Device):
     The socket has a screw for each pin that its `relay` face lists. A part
     class for a maker's socket restates both faces with the pins and the
     kinds of its series, and the screws follow the `relay` face.
+
+    A socket of an ice-cube relay can print two names at each screw.
+    AutomationDirect's drawing of the 784-4C-SKT-1 has the IEC name above
+    each screw and the NEMA number below it. The title block of that
+    drawing reads 784-1C-SKT:
+    https://cdn.automationdirect.com/static/drawings/2d/784-4c-skt-1.pdf
     """
 
     relay = Attach("A1", "A2", "13", "14", kind="relay")
@@ -597,8 +603,9 @@ class Motor(Device):
     """A three-phase motor, with its leads on T1, T2 and T3 and an optional speed switch (MTR1).
 
     T1 to T3 are the lead markings that US makers print. The earth is PE,
-    the protective earth. No cut sheet in the repo shows
-    it yet, so it is marked unconfirmed. A motor whose leads are marked U,
+    the protective earth. It is not GND, because GND reads like 0 V, which
+    the shop never bonds. No cut sheet in the repo shows
+    PE yet, so it is marked unconfirmed. A motor whose leads are marked U,
     V and W, as IEC 60034-8 marks them, is a subclass that maps the type's
     pins to its labels: `labels = {"T1": "U", "T2": "V", "T3": "W"}`.
 

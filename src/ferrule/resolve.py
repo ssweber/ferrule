@@ -670,6 +670,7 @@ class _Resolver:
         self.claims: dict[int, list[Claim]] = {}
         self.tied: dict[int, list[int]] = {}
         # Many supplies have two + screws that are joined inside, so the two are one source.
+        # AutomationDirect's drawing of the PSP24-060S shows two screws for each output.
         self.joined = _same_sources(collected)
         # The ids that two rails, or two supply outputs, share, such as two `Rail("L1")`
         # (`_point_id`). A rail and a supply output with one name have two ids.
@@ -2373,6 +2374,8 @@ def _name_points(model: Model) -> None:
             point.anchor = model.pin_id(node)
     if model.project.numbering != "sequential":
         return
+    # A number is never used again, and a gap is never filled. Otherwise one number could
+    # stand on the markers of two wires in the history of one panel.
     used = [label.text for label in model.collected.labels]
     used += list(model.lock.numbers.values())
     nxt = 1 + max((int(n) for n in used if n and all(c in _DIGITS for c in n)), default=0)

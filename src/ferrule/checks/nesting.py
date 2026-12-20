@@ -1,4 +1,9 @@
-"""The check on a `power()` block inside another: whether it starts from the circuit around it."""
+"""The check on a `power()` block inside another: whether it starts from the circuit around it.
+
+`not-tapped` is a warning, because the wiring is right and only the nesting
+says something false. The check compares points and not names, so `power(P)`
+inside `power(TB.P)` is fine.
+"""
 
 from __future__ import annotations
 

@@ -1457,6 +1457,8 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
 _BOX = _box(_rect)
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
+# IEC 60617 marks the cores of one cable with a loop across them, and a shielded cable with
+# a dashed loop. Nobody has checked the capsule and the slash against the text of the standard.
 _CABLE = _cable(dashed=False)
 _SHIELDED_CABLE = _cable(dashed=True)
 

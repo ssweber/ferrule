@@ -20,6 +20,10 @@ def volts_mismatch(model: Model) -> list[Finding]:
     part with a tolerance must hold the whole swing of its supply (`holds()`).
     A part whose voltage the build can't tell is not reported.
 
+    The check counts the swing of the supply as well as the tolerance of the
+    part. A 230 V motor on 208 V is a real fault in the field, but 208 V is
+    only 9.6 % below 230 V, so a tolerance of 10 % alone would pass it.
+
     The part's own voltage is each voltage that the drawing, the device
     type or the part class states for it, such as one `volts=` for all four
     coils of a relay module. A voltage that the part class states, such as

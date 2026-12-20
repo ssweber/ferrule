@@ -226,7 +226,8 @@ class C0_04THM(PlcModule):
     """A CLICK 4-channel thermocouple input module (AI2). It names its CPU with `cpu=`.
 
     Nobody has read the faces of the module from its spec sheet yet, so the
-    figure draws every terminal down one face.
+    figure draws every terminal down one face. AutomationDirect's CLICK
+    ZIPLink selector, page tCLP-167, lists no ZIPLink cable for it.
     """
 
     part = "C0-04THM"

@@ -15,7 +15,8 @@ that it names as not drawn.
 
 Some wires are known to be on no page yet: the jumpers that a device type
 fits, and some of the wires that only a `.pin()` asks for.
-They go in a `wire-not-drawn` info.
+They go in a `wire-not-drawn` info. It is no warning, because `--strict`
+would then fail a drawing that the user can't change (issue #229).
 
 A build with an error gets neither. Its wire list is not final until the
 error is fixed, so a finding could not say that it is right.

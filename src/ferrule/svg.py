@@ -14,6 +14,9 @@ same text, byte for byte. Every line ends and joins round, or as the look
 of the style says (`ferrule.style.Look`). With a look, a solid line in
 the role "line", such as a wire, ends as `Look.wire_cap` says.
 
+The file names Helvetica and embeds no font. Every PDF reader has Helvetica with
+the widths that placed the texts, and a text in it can be searched.
+
 A scene of the grid asks for fitted dashes (`Scene.fit_dashes`). Then the
 writer fits the dashes of each dashed line to the length of the line, so
 that the line starts and ends on a full dash. `fitted()` returns the dash

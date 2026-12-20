@@ -21,7 +21,9 @@ each piece:
 - A device with no placed piece has no figure.
 
 The pieces of one device on one page make one figure. So a device can have
-a figure on several pages, and a piece can be on several of them. The
+a figure on several pages, and a piece can be on several of them. All five
+published packages that ferrule was compared with, and that use one device
+on several pages, draw a figure of it on each. The
 figures of a page stand in a column at the top of the right edge,
 right-aligned. A figure that would reach the title band starts another
 column to the left.

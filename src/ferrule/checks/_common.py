@@ -83,7 +83,17 @@ def joined(texts: list[str]) -> str:
 
 
 MARGIN = 0.8
-"""Above this share of a rating is a warning. A part sized at 1.25 times its load carries 80 %."""
+"""Above this share of a rating is a warning. A part sized at 1.25 times its load carries 80 %.
+
+For a power supply, a tip by Wöhrle on DigiKey's TechForum keeps about 20 %
+in reserve for loads that somebody adds later:
+https://forum.digikey.com/t/tech-tip-how-to-size-a-24-v-din-rail-power-supply-reserve-temperature-and-mounting/73202
+A 2018 white paper by Advantech rates the supply 30 % above its load, so the
+load is about 77 % of the rating:
+https://www.advantech.com/resources/white-papers/14e50967-8023-4b48-9fb4-81e6947e0580
+Some people size a supply at twice its load. The build gives no warning
+between 50 % and 80 %, and that is on purpose.
+"""
 
 
 def load_level(amps: float, rating: float) -> Level | None:

@@ -3,7 +3,8 @@
 A supply output pair is the two parts of a device that its stated voltage
 is between (`volts.supply_pairs()`). A load counts on a pair when the voltage
 across the load comes from that pair alone (`Across.pairs`). Every load
-counts as on at once.
+counts as on at once, because ferrule knows no duty cycle. A total uses the
+voltage that the supply states, so a swing of the supply changes no total.
 
 - On DC, the total is in amps.
 - On AC, the total is in volt-amps.
