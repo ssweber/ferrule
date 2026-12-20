@@ -152,7 +152,7 @@ def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Bo
         lambda: replace(level, direction=UPRIGHT),
         lambda: replace(PRESETS["iec"], border=border),
     ):
-        with pytest.raises(ValueError, match='Set `Border.cites` to "zone"'):
+        with pytest.raises(ValueError, match='Set `border.cites` to "zone"'):
             build()
 
 

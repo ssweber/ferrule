@@ -290,7 +290,7 @@ class SymbolSizes:
     earth_step: float = _units(2)
 
     def __post_init__(self) -> None:
-        _above_zero(self, "post")
+        _above_zero(self, "post", "winding_loops")
         if not self.breaker_radius >= self.post:
             # The arc of a breaker runs through both posts.
             raise ValueError("`breaker_radius` can't be less than `post`")

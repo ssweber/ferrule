@@ -155,7 +155,9 @@ def _read(file: Path, table: str | None) -> Preset | None:
         )
         data = {key: value for key, value in data.items() if key != "tool"}
     settings = applied(data, DEFAULT)
-    found += [_fault(each, _at(file, places, (*above, *each.path))) for each in settings.faults]
+    faults = [(_at(file, places, (*above, *each.path)), each) for each in settings.faults]
+    faults.sort(key=lambda each: (each[0].line, each[0].col))
+    found += [_fault(fault, where) for where, fault in faults]
     if "style" not in data:
         found.append(_unset(file, file))
     placed = tuple(place(found, reader({str(file): text})))
@@ -180,7 +182,9 @@ def _fault(fault: Fault, where: Where) -> Finding:
             hint = f"{fault.allowed}. The pages draw without this key until you change it"
             return finding("config-value", site(where, fault.problem), hint=hint)
         case "preset":
-            hint = f"write {fault.allowed}. The pages draw in the {DEFAULT} preset until you do"
+            hint = (
+                f"write one of {fault.allowed}. The pages draw in the {DEFAULT} preset until you do"
+            )
             return finding("style-unknown", site(where, fault.problem), hint=hint)
         case _:
             assert_never(fault.kind)

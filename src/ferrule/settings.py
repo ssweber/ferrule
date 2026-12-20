@@ -61,7 +61,7 @@ class Fault:
     `kind` is "key" for a key that names no field, "value" for a value that
     the field can't have, and "preset" for a `style` that names no preset.
     `problem` says what is wrong. `allowed` lists the keys that the table can
-    have, or says which values the key can have.
+    have, or the presets, or says which values the key can have.
     """
 
     kind: Literal["key", "value", "preset"]
@@ -72,7 +72,7 @@ class Fault:
 
 @dataclass(frozen=True)
 class Applied:
-    """The style that a table gives, the preset that it names, or None, and the faults in the order of the table."""
+    """The style that a table gives, the preset that it names, or None, and the faults."""
 
     style: Style
     preset: str | None
@@ -96,11 +96,10 @@ def applied(table: Mapping[str, object], default: str) -> Applied:
     base = preset if isinstance(preset, Style) else NAMED[Style][default]
     assert isinstance(base, Style)
     style, refused = _styled(base, [leaf for leaf in leaves if leaf[0] != (STYLE_KEY,)])
-    order = {path: n for n, path in enumerate(_paths(table, ()))}
     return Applied(
         style,
         name if isinstance(name, str) and preset is not None else None,
-        tuple(sorted([*faults, *refused], key=lambda fault: order[fault.path])),
+        (*faults, *refused),
     )
 
 
@@ -114,15 +113,6 @@ def _fields(cls: type) -> dict[str, Any]:
     """Return the type of each field of the dataclass *cls*, by name."""
     hints = get_type_hints(cls)
     return {f.name: hints[f.name] for f in fields(cls)}  # ty: ignore[invalid-argument-type]
-
-
-def _paths(table: Mapping[str, object], above: KeyPath) -> list[KeyPath]:
-    found: list[KeyPath] = []
-    for key, value in table.items():
-        found.append((*above, key))
-        if isinstance(value, dict):
-            found += _paths(value, (*above, key))
-    return found
 
 
 # ── Reading the values ────────────────────────────────────────────────
@@ -152,10 +142,9 @@ def _read(
             leaves.append((path, _value(kind, value)))
         except _Wrong:
             if kind is Style:
-                names = " or ".join(f'`{key} = "{name}"`' for name in NAMED[Style])
-                faults.append(
-                    Fault("preset", path, f"{_shown(value)} is not a style preset", names)
-                )
+                names = ", ".join(_quoted(name) for name in NAMED[Style])
+                problem = f"{_shown(value)} is not a style preset"
+                faults.append(Fault("preset", path, problem, names))
             else:
                 wanted = _wanted(kind)
                 problem = f"{_shown(value)} is not {wanted}"

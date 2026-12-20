@@ -203,8 +203,8 @@ def test_a_key_in_an_inline_table_is_found_on_its_line(drawing: Path) -> None:
     )
     found = preset(drawing)
     assert [(f.code, f.where.line) for f in found.findings] == [
-        ("config-key", 5),
         ("style-unknown", 5),
+        ("config-key", 5),
     ]
 
 
