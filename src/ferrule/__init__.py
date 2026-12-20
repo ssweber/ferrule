@@ -51,8 +51,8 @@ from ferrule.strips import Bank, Comb, Strip, Terminals
 
 __version__ = version("ferrule")
 
-# Each name here is one that a drawing file writes. tests/test_star.py fails when no
-# example, docs page or drawing in the tests writes a name outside a class.
+# Each name here is one that a drawing file writes outside a class. tests/test_star.py fails
+# when no example, docs page or test drawing writes it.
 __all__ = [
     # the language
     "Sheet",

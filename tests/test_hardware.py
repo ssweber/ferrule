@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import re
 from pathlib import Path
 
 import pytest
@@ -73,9 +74,16 @@ def in_catalog(module: str) -> bool:
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.stem)
-def test_a_catalog_module_imports_only_what_ferrule_exports(path: Path) -> None:
+def test_a_catalog_module_imports_only_names_that_a_public_all_lists(path: Path) -> None:
     # A shipped type can do only what a type in a shop's own file can do.
     assert private_imports(path) == [], f"{path.name} imports a name that no __all__ lists"
+
+
+def test_the_public_modules_are_the_ones_that_the_docstring_of_ferrule_lists() -> None:
+    assert ferrule.__doc__ is not None
+    bullets = [line for line in ferrule.__doc__.splitlines() if line.startswith("- ")]
+    listed = {name for line in bullets for name in re.findall(r"`(ferrule\.\w+)`", line)}
+    assert listed == set(PUBLIC)
 
 
 def test_the_import_check_finds_a_private_import(tmp_path: Path) -> None:
