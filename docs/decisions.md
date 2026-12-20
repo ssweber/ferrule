@@ -48,6 +48,7 @@ Some of these look like a missing check. They are not one.
 - **A terminal that is marked as spare by mistake can hide a missing feed.**
 - **Two supplies whose minus outputs are tied get only a note.** Panels often tie them on purpose.
 - **The `reference-supply` check accepts either way round**, because a sinking card needs the other one. For the same reason, no check reads a DC side from `power()` and `ret=`.
+- **A supply with no voltage builds, and gets an info.** Nothing then checks the loads on it.
 - **Two supplies have no voltage between them**, also when they state the same one. A high-leg delta is refused, because the build would have to guess.
 - **An unused contact on a device that works needs no note.** An unused coil, supply pin or PLC point always does.
 - **The note on a part with no rating is an info.** It gives no number when the build is in doubt.

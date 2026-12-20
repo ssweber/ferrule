@@ -36,7 +36,7 @@ def build(tmp_path: Path, decl: str, row: str = "load(R1)", cls: str = "") -> Bu
         "from ferrule.hardware.automationdirect import *\n"
         f"{cls}"
         'MAIN = Location("Main")\n'
-        'P, N = Rail("P"), Rail("N")\n'
+        'P, N = Rail.supply("P", "N")\n'
         "with MAIN:\n"
         '    R1 = ControlRelay("R1").pin(Return, N).spare("contact")\n'
         f"    {decl}\n"

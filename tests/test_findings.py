@@ -96,7 +96,7 @@ TUMBLER_EDITS = [
     ("duplicate-tag", 98, 98, 'Horn("AS1")', 'Horn("HMI1")', "its own tag"),
     ("duplicate-tag", 75, 75, 'Strip("TB4",', 'Strip("TB3",', "its own tag"),
     ("duplicate-tag", 105, 105, 'Cable("cbl2"', 'Cable("cbl1"', "its own tag"),
-    ("duplicate-tag", 46, 46, 'Rail("PE", earth=True)', 'Rail("L1")', "declare each rail once"),
+    ("duplicate-tag", 46, 46, 'Rail.earth("PE")', 'Rail.earth("L1")', "declare each rail once"),
     ("spare-earth", 78, 78, ".pin(Earth, PE)", '.spare("E")', "MTR1.pin(Earth, PE)"),
     ("pin-target", 89, 89, ".pin(Return, DC_0V)", '.pin(Return, "0vdc")', "as NAME"),
     ("pin-what", 89, 89, ".pin(Return, DC_0V)", ".pin(None, DC_0V)", '"1..4"'),
@@ -232,7 +232,7 @@ HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V = Rail("DC_24V")
+(DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")

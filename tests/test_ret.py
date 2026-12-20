@@ -20,13 +20,15 @@ from ferrule.project import PowerBlock
 def panel(devices: str, sheet: str, after: str = "") -> str:
     """Return a drawing file with the rails P, N1 and N2, *devices* in Main, and *sheet* in S.
 
+    P and N2 are the two lines of one 24 VDC supply, and N1 is its 0 V.
+
     Line 6 holds the first device, and the sheet starts on the line after the last.
     """
     return (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")\n'
+        'P, N2, N1 = Rail.supply("P", "N2", neutral="N1", volts="24vdc")\n'
         "with MAIN:\n"
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
@@ -203,7 +205,8 @@ class Lamp(Device):
 class Card(Device):
     x = Input("X1")
 MAIN = Location("Main")
-DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
+(DC_24V,) = Rail.supply("DC_24V")
+PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare().pin(Earth, PE)
     DC_0V = PWS1.neg("0vdc")
@@ -219,7 +222,8 @@ with Sheet("S"):
 
 def test_ret_on_a_block_with_no_return_pin_adds_nothing(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NO_RETURN, "panel.py")
-    assert built.findings == []
+    # The lone line is a supply-one-line info: nothing measures a voltage on it.
+    assert [f.code for f in built.findings] == ["supply-one-line"]
     # No pin returns to 0vdc, so the supply's output gets no wire.
     assert ends(built, "PWS1:-") == []
 
@@ -231,7 +235,7 @@ from ferrule.hardware.generic import *
 class Coil2(Device):
     coil = Load("A1", "B1", Return("C"))
 MAIN = Location("Main")
-L1, L2, N = Rail("L1"), Rail("L2"), Rail("N")
+L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")
 with MAIN:
     K1 = Coil2("K1")
 with Sheet("S"):
@@ -256,7 +260,7 @@ from ferrule.hardware.generic import *
 class Pair(Device):
     out = Source("1", "2")
 MAIN = Location("Main")
-P = Rail("P")
+(P,) = Rail.supply("P")
 with MAIN:
     S1 = Pair("S1").spare()
     R1 = ControlRelay("R1").spare("contact")
@@ -293,7 +297,7 @@ def test_ret_takes_a_named_point(tmp_path: Path) -> None:
 
 
 def test_ret_on_the_earth_rail_is_a_circuit_on_earth(tmp_path: Path) -> None:
-    text = BASIC.replace('Rail("N2")\n', 'Rail("N2"); PE = Rail("PE", earth=True)\n')
+    text = BASIC.replace('"N1", volts="24vdc")\n', '"N1", volts="24vdc"); PE = Rail.earth("PE")\n')
     path, built = build_text(tmp_path, text.replace("ret=N1", "ret=PE"), "panel.py")
     finding = found(built.findings, "earth-rail-circuit", path, 10)
     assert caret_text(finding) == "PE"
@@ -329,7 +333,7 @@ def test_record_keeps_ret_on_the_block(tmp_path: Path) -> None:
     project = record_text(tmp_path, NESTED)
     outer = project.sheets[0].body[0]
     assert isinstance(outer, PowerBlock)
-    assert outer.ret is project.rails[1]
+    assert outer.ret is next(rail for rail in project.rails if rail.name == "N1")
     assert outer.ret_at is not None
     assert outer.ret_at.line == 11
 
@@ -942,7 +946,7 @@ def test_a_nested_power_of_several_lines_does_not_inherit_ret(tmp_path: Path) ->
 
 # The list has one wire when ret= and a .pin() put a pin on one point.
 PIN_BY_SOURCE = panel(
-    'PE = Rail("PE", earth=True)\n'
+    'PE = Rail.earth("PE")\n'
     'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{R1}.pin(Return, PWS1.neg)',
     "with power(P, ret=DC_0V): load(R1)",
@@ -954,14 +958,14 @@ NAMED_AND_BARE = PIN_BY_SOURCE.replace(".pin(Return, PWS1.neg)", "").replace(
 )
 # R1's ret= names the output, and a .pin() keeps R1 elsewhere. R2 returns to the bare output.
 NAME_THAT_DOES_NOT_LAND = panel(
-    'PE = Rail("PE", earth=True)\n'
+    'PE = Rail.earth("PE")\n'
     'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{R1}.pin(Return, N1)\n{R2}',
     "with power(P, ret=DC_0V): load(R1)\nwith power(P, ret=PWS1.neg): load(R2)",
 )
 # R1's return is switched, so nothing connects the output that ret= names.
 NAME_WITH_NO_WIRE = panel(
-    'PE = Rail("PE", earth=True)\n'
+    'PE = Rail.earth("PE")\n'
     'PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare("input", "pos").pin(Earth, PE)\n'
     f'DC_0V = PWS1.neg("0vdc")\n{TS1}\n{R1}',
     "with power(N1):\n    with wire(~TS1) as RET: ...\nwith power(P, ret=DC_0V): load(R1)",
@@ -1057,7 +1061,7 @@ class Twin(Device):
     b = Through("WH1", "WH", symbol="prox")
     ret = Return("BU")
 MAIN = Location("Main")
-P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+P, N1, N2 = Rail.supply("P", "N1", "N2", volts="24vac")
 with MAIN:
     S1 = Twin("S1")
     {R1}
@@ -1098,7 +1102,7 @@ class Relay(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(nc=("21", "22"), default=True)
 MAIN = Location("Main")
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     K1 = Relay("K1")
@@ -1166,7 +1170,7 @@ class Relay(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(nc=("21", "22"), default=True)
 MAIN = Location("Main")
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
     K1 = Relay("K1")
     K2 = Relay("K2")

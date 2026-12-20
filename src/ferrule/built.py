@@ -1040,10 +1040,9 @@ class BuiltRail:
     neutral, which only a long form such as "480y/277vac" gives. `neutral` is
     True for the rail that `neutral=` of `Rail.supply()` names. `supply`
     names the rails that the same `Rail.supply()` declares, lines first and
-    then the neutral. It is empty for a rail that `Rail.supply()` did not
-    declare. `location` is the name of the location whose block declares
-    the rail, where its bar is mounted, or None for a rail declared outside
-    every block.
+    then the neutral. It is empty for an earth rail. `location` is the
+    name of the location whose block declares the rail, where its bar is
+    mounted, or None for a rail declared outside every block.
     """
 
     name: str

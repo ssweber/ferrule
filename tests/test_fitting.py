@@ -149,8 +149,8 @@ class Suppressor(Device):
 
 
 MAIN = Location("Main")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 """
 
 RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).spare("13", "14")\n'
@@ -1485,7 +1485,8 @@ OVERLOAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
 with MAIN:
     OL1 = Overload("OL1").spare("95", "96", "97", "98", "2T1", "4T2", "6T3")
     C1 = Contactor("C1").mount(OL1).spare("A1", "A2")

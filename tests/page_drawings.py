@@ -17,7 +17,7 @@ from ferrule import *
 from ferrule.hardware.generic import ControlRelay, Fuse, Horn, LimitSwitch
 
 Project("Pages")
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 """
 
 
@@ -103,7 +103,7 @@ class Card(Device):
     outs = Group("a", "b", common="V")
     more = Group("c", common="W")
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     K1 = Card("K1").pin(("V", "W"), P)
     R1 = ControlRelay("R1").spare("contact")
@@ -137,7 +137,7 @@ def card(count: int) -> str:
     text += "".join(f'    {name} = Through("W", "{name.upper()}")\n' for name in more)
     text += f'    outs = Group({", ".join(repr(name) for name in outs)}, common="V")\n'
     text += f'    more = Group({", ".join(repr(name) for name in more)}, common="W")\n\n'
-    text += 'P, N1 = Rail("P"), Rail("N1")\nwith Location("Main"):\n'
+    text += 'P, N1 = Rail.supply("P", "N1")\nwith Location("Main"):\n'
     text += '    K1 = Card("K1").pin(("V", "W"), P)\n'
     names = [*outs, *more]
     text += "".join(
@@ -155,8 +155,8 @@ from ferrule.hardware.generic import *
 
 Project("Cables")
 PANEL, FIELD = Location("Panel"), Location("Field")
-P, N1 = Rail("P"), Rail("N1")
-PE = Rail("PE", earth=True)
+P, N1 = Rail.supply("P", "N1")
+PE = Rail.earth("PE")
 """
 
 

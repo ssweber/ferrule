@@ -611,8 +611,8 @@ class Heater(Device):
     element = Load("1", Return("2"), symbol="valve", default=True)
     earth = Earth("E")
 
-P, N = Rail("24vdc"), Rail("0vdc")
-PE = Rail("PE", earth=True)
+P, N = Rail.supply("24vdc", "0vdc")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=1)
     HTR1 = Heater("HTR1").pin(Earth, PE).pin(Return, N)
@@ -711,7 +711,7 @@ SETTLES_SECOND = """from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()
     R1 = ControlRelay("R1").spare("contact")

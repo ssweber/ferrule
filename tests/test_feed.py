@@ -34,7 +34,7 @@ PASSED = panel(f"{FU1}\n{R1}", "with power(P):\n    with wire(FU1): load(R1)")
 
 def three_lines(text: str) -> str:
     """Return *text* with three supply rails and an earth rail declared on line 5."""
-    rails = 'L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)\n'
+    rails = 'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="240vac"); PE = Rail.earth("PE")\n'
     return text.replace("with MAIN:\n", rails + "with MAIN:\n", 1)
 
 
@@ -396,7 +396,7 @@ class Both(Device):
 
 
 MAIN = Location("Main")
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with MAIN:
     B1 = Both("B1")
     R1 = ControlRelay("R1").pin(Return, N1).spare("contact")

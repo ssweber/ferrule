@@ -50,7 +50,7 @@ def drawing(devices: str, rows: str) -> str:
         "from ferrule.hardware.automationdirect import C0_04AD_1, C0_10DD2E_D\n"
         + PARTS
         + 'MAIN = Location("Main")\n'
-        + 'P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)\n'
+        + 'P, N = Rail.supply("P", neutral="N", volts="24vdc")\nPE = Rail.earth("PE")\n'
         + "with MAIN:\n"
         + '    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare()\n'
         + '    AI1 = C0_04AD_1("AI1", cpu=PLC1).pin({"0V": N, "24V": P}).spare("ch[2..4]")\n'
@@ -304,9 +304,7 @@ class TwoPole(Device):
 
 def test_a_part_with_two_poles_on_the_input_is_one_output(tmp_path: Path) -> None:
     # The second pin of each pole, 2 and 4, is on AI1.ch[1].
-    devices = (
-        'X = Rail("X")\nTP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\nAI1.pin("CH1", X)'
-    )
+    devices = '(X,) = Rail.supply("X")\nTP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\nAI1.pin("CH1", X)'
     text = drawing(devices, "").replace("MAIN = ", TWO_POLES + "MAIN = ", 1)
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")

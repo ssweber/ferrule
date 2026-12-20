@@ -78,7 +78,7 @@ class M12Ext(Extension, connector=M12_4):
 class M12Receptacle(Cordset, connector=M12_4):
     part = "RCPT12"
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     R1, R2 = ControlRelay("R1"), ControlRelay("R2")
 {cables}
@@ -224,7 +224,7 @@ class Box(BoxBase, connector=M12_4):
     s = Pin("S1")
     port = Attach("24V", "W1", "0V", "S1", kind="connector", numbers=("1", "2", "3", "4"))
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     R1 = ControlRelay("R1")
     BX = Box("BX")

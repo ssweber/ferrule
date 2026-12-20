@@ -31,7 +31,7 @@ field = Location("Field")
 
 with panel:
     L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-    PE = Rail("PE", earth=True)
+    PE = Rail.earth("PE")
 
     pump_breaker   = Breaker("CB1", "Pump", poles=3)
     supply_breaker = Breaker("CB2", "24V supply", poles=3)

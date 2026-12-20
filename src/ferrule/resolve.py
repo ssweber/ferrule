@@ -672,7 +672,7 @@ class _Resolver:
         # Many supplies have two + screws that are joined inside, so the two are one source.
         # AutomationDirect's drawing of the PSP24-060S shows two screws for each output.
         self.joined = _same_sources(collected)
-        # The ids that two rails, or two supply outputs, share, such as two `Rail("L1")`
+        # The ids that two rails, or two supply outputs, share, such as two `Rail.earth("PE")`
         # (`_point_id`). A rail and a supply output with one name have two ids.
         named = Counter(n.id for n in self.nodes if n.kind in ("rail", "supply"))
         self.named_twice = {made for made, count in named.items() if count > 1}

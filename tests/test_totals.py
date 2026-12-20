@@ -37,7 +37,7 @@ def drawing(devices: str, sheet: str, supply: str = "", xfmr: str = "") -> str:
         "from ferrule.hardware.automationdirect import *\n"
         f"{TYPES}\n"
         'MAIN = Location("Main")\n'
-        'PE = Rail("PE", earth=True)\n'
+        'PE = Rail.earth("PE")\n'
         "with MAIN:\n"
         f'    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3, {supply})\n'
         '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
@@ -473,8 +473,8 @@ def test_a_load_that_one_rail_supply_feeds_names_it(tmp_path: Path) -> None:
         "    with wire(Or(LS1, And(F2, LS2))): load(SV1)"
     )
     text = drawing(devices, sheet).replace(
-        'PE = Rail("PE", earth=True)\n',
-        'PE = Rail("PE", earth=True)\nL1, N = Rail.supply("L1", neutral="N", volts="24vac")\n',
+        'PE = Rail.earth("PE")\n',
+        'PE = Rail.earth("PE")\nL1, N = Rail.supply("L1", neutral="N", volts="24vac")\n',
     )
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
@@ -796,8 +796,8 @@ def test_a_module_on_a_host_that_rails_feed_is_on_no_supply(tmp_path: Path) -> N
     # A load that only rails feed counts on no supply output pair, and so does its module.
     devices = 'R1 = Rack("R1").pin({"V+": L1, "V-": N})\nC1 = Card("C1", rack=R1)'
     text = drawing(devices, "pass").replace(
-        'PE = Rail("PE", earth=True)\n',
-        'PE = Rail("PE", earth=True)\nL1, N = Rail.supply("L1", neutral="N", volts="24vac")\n'
+        'PE = Rail.earth("PE")\n',
+        'PE = Rail.earth("PE")\nL1, N = Rail.supply("L1", neutral="N", volts="24vac")\n'
         f"from dataclasses import dataclass\n{RACK}",
     )
     path = tmp_path / "panel.py"

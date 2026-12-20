@@ -302,7 +302,7 @@ def built_project(model: Model) -> BuiltProject:
     rails = [
         BuiltRail(
             r.name,
-            r.earth,
+            r.is_earth,
             r.voltage,
             r.where.file,
             r.where.line,

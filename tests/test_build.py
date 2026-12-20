@@ -252,7 +252,7 @@ def test_an_or_that_lists_one_point_twice_builds_with_a_warning(tmp_path: Path) 
         """\
 from ferrule import *
 from ferrule.hardware.generic import *
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -282,9 +282,9 @@ with Sheet("S"):
 
 OR_ALWAYS_CLOSED = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N1 = Rail("P"), Rail("N1")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -337,7 +337,7 @@ def test_two_numbers_on_one_point(tmp_path: Path) -> None:
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V = Rail("DC_24V")
+(DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -373,7 +373,7 @@ def test_fitted_location(tmp_path: Path) -> None:
         """from ferrule import *
 from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
 with FIELD:
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -398,7 +398,7 @@ SINGLE = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail("L1"), Rail("N")
+L1, N = Rail.supply("L1", neutral="N", volts="240vac")
 with MAIN:
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     C1 = Contactor("C1"{option}).mount(OL1).pin(Return, N).spare("A1")
@@ -453,7 +453,8 @@ def test_single_phase_without_an_overload(tmp_path: Path) -> None:
 def test_single_phase_with_three_lines_names_the_option(tmp_path: Path) -> None:
     text = SINGLE.format(option=", single_phase=True")
     text = text.replace(
-        'L1, N = Rail("L1"), Rail("N")', 'L1, L2, N = Rail("L1"), Rail("L2"), Rail("N")'
+        'L1, N = Rail.supply("L1", neutral="N", volts="240vac")',
+        'L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")',
     )
     text = text.replace("power(L1, N)", "power(L1, L2, N)").replace('OL1("1,2")', 'OL1("1,2,3")')
     path, built = build_text(tmp_path, text, "panel.py")
@@ -487,7 +488,7 @@ ROWS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     R2 = ControlRelay("R2").pin(Return, DC_0V).spare("13", "14")
@@ -599,7 +600,7 @@ def test_an_error_of_the_pages_marks_the_pages_and_not_the_lists(tmp_path: Path)
     switches = "".join(f'    {tag} = LimitSwitch("{tag}")\n' for tag in tags)
     path.write_text(
         "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
-        'P, N = Rail("P"), Rail("N")\nwith Location("Main"):\n'
+        'P, N = Rail.supply("P", neutral="N", volts="24vdc")\nwith Location("Main"):\n'
         f'    R1 = ControlRelay("R1").spare("contact")\n{switches}'
         'with Sheet("S"):\n    with power(P, ret=N):\n'
         f"        with wire(Or({', '.join(tags)})): load(R1)\n",
@@ -747,7 +748,7 @@ def test_check_writes_no_bytecode_for_imported_sheets(tmp_path: Path) -> None:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import ControlRelay\n"
         'MAIN = Location("Main")\n'
-        'DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")\n'
+        'DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")\n'
         "with MAIN:\n"
         '    R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")\n',
         encoding="utf-8",
@@ -1098,7 +1099,7 @@ MOUNT = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
 with MAIN:
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
@@ -1141,7 +1142,7 @@ MISFIT = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     C1 = Contactor("C1").mount(LS1).pin(Return, DC_0V).spare("1L1", "3L2", "5L3", "2T1", "4T2", "6T3")
@@ -1194,8 +1195,8 @@ class SeriesBreaker(Device):
 
 
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 """
 
 
@@ -1304,8 +1305,8 @@ class DCContactor(Device):
     load = Attach("2T1", "4T2", "6T3", kind="iec-3p-load")
 
 
-L1, L2, L3, N = Rail("L1"), Rail("L2"), Rail("L3"), Rail("N")
-PE = Rail("PE", earth=True)
+L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="480y/277vac")
+PE = Rail.earth("PE")
 with Location("Main"):
     OL1 = Overload("OL1").spare("97", "98")
     C1 = DCContactor("C1").mount(OL1).pin(Return, N)
@@ -1400,7 +1401,7 @@ class Parallel(InputLinked):
 
 
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     CB1 = {device}
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
@@ -1440,7 +1441,7 @@ class Supplied(Device):
     out = Source("V")
     link = Jumper("A2", "V")
 MAIN = Location("Main")
-P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+P, N1, N2 = Rail.supply("P", "N1", "N2", volts="24vac")
 with MAIN:
     TS1 = TempSwitch("TS1")
     R1 = ControlRelay("R1").pin(Return, P).spare("contact")
@@ -1564,7 +1565,7 @@ GUARD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail("L1"), Rail("N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     OL1 = Overload("OL1").spare("97", "98", "2T1", "4T2", "6T3")
     C1 = Contactor("C1").mount(OL1).spare("1L1", "3L2", "5L3"){ret}
@@ -1649,7 +1650,7 @@ class SharedCommon(Device):
 
 
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     CR3 = FormC("CR3").pin(Return, DC_0V){decl}
@@ -1666,7 +1667,7 @@ SEVERAL_UNREAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     M1 = Contactor("M1", aux="NO").pin(Return, DC_0V)
 with Sheet("S"):
@@ -1796,7 +1797,7 @@ class Block(Device):
         return parts
 
 
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with Location("Main"):
     K1 = Block("K1", bridged={bridged}).pin(Return, DC_0V)
 with Sheet("S"):
@@ -1894,8 +1895,8 @@ from ferrule import *
 from ferrule.hardware.generic import Breaker, ControlRelay, PowerSupply
 Project("P", numbering="sequential")
 MAIN = Location("Panel")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE, N0 = Rail("PE", earth=True), Rail("N0")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE"); L0, N0 = Rail.supply("L0", neutral="N0", volts="120vac")
 with MAIN:
     CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
@@ -1967,7 +1968,7 @@ BOND = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).pin("-", PE)
     DC_24V, DC_0V = PWS1.pos("DC_24V"), PWS1.neg("DC_0V")
@@ -2020,16 +2021,16 @@ def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None
 
 
 def test_a_rail_is_earth_only_when_declared(tmp_path: Path) -> None:
-    text = BOND.replace('Rail("PE", earth=True)', 'Rail("PE")')
+    text = BOND.replace('PE = Rail.earth("PE")', '(PE,) = Rail.supply("PE")')
     path, built = build_text(tmp_path, text, "panel.py")
-    # PE is a plain rail, so pinning the 0 V output to it is no bond, and the
+    # PE is a supply rail, so pinning the 0 V output to it is no bond, and the
     # earth pins have no earth rail to land on.
     assert codes(built) == [("pin-two-points", 6), ("no-earth-rail", 6), ("no-earth-rail", 8)]
     finding = found(built.findings, "pin-two-points", path, 6)
     assert finding.message == "PWS1:- is already on DC_0V"
     finding = found(built.findings, "no-earth-rail", path, 8)
     assert finding.message == "no earth rail for earth pin HMI1:FG"
-    assert 'PE = Rail("PE", earth=True)' in finding.hint
+    assert 'PE = Rail.earth("PE")' in finding.hint
 
 
 def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:
@@ -2084,7 +2085,7 @@ EARTH_ON_0V = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V, DC_0V, PE = Rail("DC_24V"), Rail("DC_0V"), Rail("PE", earth=True)
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc"); PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", phases=3).spare("L1", "L2", "L3", "+").pin(Earth, PE).pin("-", DC_0V)
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
@@ -2145,7 +2146,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.device import Device
 from ferrule.parts import Load
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
 
 
 @dataclass(kw_only=True)

@@ -44,7 +44,7 @@ def drawing(devices: str, sheet: str) -> str:
         "from ferrule.hardware.generic import *\n"
         f"{TYPES}\n"
         'MAIN = Location("Main")\n'
-        'PE = Rail("PE", earth=True)\n'
+        'PE = Rail.earth("PE")\n'
         "with MAIN:\n"
         '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3).pin(Earth, PE).spare("L1", "L2", "L3")\n'
         '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
@@ -258,7 +258,7 @@ def test_a_pole_that_no_row_passes_carries_nothing_and_protects_nothing(tmp_path
     assert guard.points == ()
 
 
-THREE_LINES = 'L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")\n'
+THREE_LINES = 'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\n'
 
 
 def test_each_pole_of_a_three_pole_breaker_carries_the_motor(tmp_path: Path) -> None:

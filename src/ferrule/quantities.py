@@ -556,7 +556,6 @@ def supply_voltage(given: object, lines: int, neutral: bool) -> RailVoltage | Wr
     *given* reads as `rail_voltage()` reads it. *neutral* is True when the
     supply has a neutral. These are errors too:
 
-    - no voltage;
     - "vac/dc" or a range, such as "100..240vac", because a supply gives
       one voltage;
     - a short form, such as "208vac", with a neutral and two or more AC
@@ -566,12 +565,6 @@ def supply_voltage(given: object, lines: int, neutral: bool) -> RailVoltage | Wr
     - split phase, such as "120/240vac", on three lines or more. Drawings
       write a high-leg delta that way, and the build doesn't support one yet.
     """
-    if given is None:
-        return Wrong(
-            "the supply states no voltage",
-            'write the voltage between its lines, such as volts="480vac"',
-            "",
-        )
     read = rail_voltage("volts", given)
     if isinstance(read, Wrong):
         return read

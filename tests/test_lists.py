@@ -155,7 +155,7 @@ from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
 
 PANEL, FIELD = Location("Panel"), Location("Field")
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 CBL3 = Cable("CBL3", "Prox", cores=["BN", "BU", "BK"], ends=(PANEL, FIELD))
 
 with PANEL:
@@ -238,7 +238,7 @@ from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
 
 PANEL, BOX, FIELD = Location("Panel"), Location("Box"), Location("Field")
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 CBL1 = Cable("CBL1", "Home run", cores=["1", "2"], ends=(PANEL, BOX))
 CBL2 = Cable("CBL2", "Drop", cores=["1", "2"], ends=(BOX, FIELD))
 
@@ -278,7 +278,7 @@ NO_VOLTS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 PANEL, FIELD = Location("Panel"), Location("Field")
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 with PANEL:
     PS1 = PowerSupply("PS1", phases=3).pin(Earth, PE).spare("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
@@ -307,9 +307,9 @@ RAILS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 PANEL, FIELD = Location("Panel"), Location("Field")
-L9 = Rail("L9")
+(L9,) = Rail.supply("L9")
 with PANEL:
-    PE = Rail("PE", earth=True)
+    PE = Rail.earth("PE")
     PS1 = PowerSupply("PS1", volts_out="24vdc", phases=3).pin(Earth, PE).pin("L1", L9).spare("L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
 with FIELD:
@@ -321,7 +321,8 @@ with Sheet("S"):
 
 def test_a_wire_to_a_located_rail_crosses_only_from_another_location(tmp_path: Path) -> None:
     built = build_text(tmp_path, RAILS, "rails.py")[1]
-    assert without_ratings(built.findings) == []
+    # The lone line is a supply-one-line info: nothing measures a voltage on it.
+    assert [f.code for f in without_ratings(built.findings)] == ["supply-one-line"]
     assert {r.name: r.location for r in built.rails} == {"L9": None, "PE": "Panel"}
     assert field_list(built) == [
         ("Field", "HMI1:+", "24vdc", "", "24vdc", "Panel", "PS1", ""),
@@ -338,8 +339,8 @@ def test_a_wire_to_a_located_rail_crosses_only_from_another_location(tmp_path: P
 
 def test_the_lines_and_the_neutral_of_a_supply_are_mounted_in_its_block(tmp_path: Path) -> None:
     text = RAILS.replace(
-        'L9 = Rail("L9")',
-        'L9 = Rail("L9")\nwith FIELD:\n    UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")',
+        '(L9,) = Rail.supply("L9")',
+        '(L9,) = Rail.supply("L9")\nwith FIELD:\n    UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")',
     )
     built = build_text(tmp_path, text, "supply.py")[1]
     assert "outside-location" not in {f.code for f in built.findings}
@@ -357,7 +358,7 @@ def test_a_rail_keeps_its_location_when_the_file_is_reordered(tmp_path: Path) ->
     first = ferrule.build(ferrule.record(path))
     project = reverse(ferrule.record(path))
     again = ferrule.build(project)
-    assert without_ratings(again.findings) == []
+    assert [f.code for f in without_ratings(again.findings)] == ["supply-one-line"]
     assert {r.name: r.location for r in again.rails} == {"L9": None, "PE": "Panel"}
     assert field_list(again) == field_list(first)
 
@@ -367,9 +368,9 @@ STRIP_NAMED = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 with FIELD:
-    Q, N = Rail("TB"), Rail("N")
+    Q, N = Rail.supply("TB", "N", volts="24vac")
     LS1 = LimitSwitch("LS1", "Door")
 with MAIN:
     T = Strip("TB", T=Terminals(4))
@@ -405,7 +406,7 @@ def test_a_rail_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -
 
 
 def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -> None:
-    text = STRIP_NAMED.replace('    Q, N = Rail("TB"), Rail("N")\n', "").replace(
+    text = STRIP_NAMED.replace('    Q, N = Rail.supply("TB", "N", volts="24vac")\n', "").replace(
         "with MAIN:\n",
         "with MAIN:\n"
         '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3).pin(Earth, PE).spare("L1", "L2", "L3")\n'
@@ -605,7 +606,8 @@ class Card(Device):
     x = Input("X1")
     y = Through("Y1A", "Y1B")
 MAIN = Location("Main")
-DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
+(DC_24V,) = Rail.supply("DC_24V")
+PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare().pin(Earth, PE)
     DC_0V = PWS1.neg("0vdc")

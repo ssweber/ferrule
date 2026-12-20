@@ -37,7 +37,7 @@ class Prox18(Sensor, connector=M12_4):
 class M12Cord(Cordset, connector=M12_4):
     part = "CD12"
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     R1 = ControlRelay("R1")
     CORD = M12Cord()
@@ -54,8 +54,8 @@ from ferrule import *
 from ferrule.hardware.generic import *
 
 PANEL, FIELD = Location("Panel"), Location("Field")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
 W4 = Cable("W4", "6C", cores=["BK", "WH", "RD"], ends=(PANEL, FIELD)){more}
 with PANEL:
     CB1 = Breaker("CB1", poles=3)
@@ -72,7 +72,7 @@ PIGTAIL = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     R1 = ControlRelay("R1")
     PX1 = Sensor("PX1", "Part", contacts="NO NC").spare("WH", note="cut")
@@ -95,7 +95,8 @@ class M12Cord(Cordset, connector=M12_4):
     part = "CD12"
 
 PANEL, FIELD = Location("Panel"), Location("Field")
-P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+PE = Rail.earth("PE")
 W4 = Cable("W4", "4C", cores=["BK", "WH", "RD", "GN"], ends=(PANEL, FIELD)).spare("RD", note="cut")
 OPEN = ("X4", "C2", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
 with PANEL:
@@ -338,7 +339,7 @@ class Lamp(Device):
     feed = Load("1", "2")
     spare = Pin("4")
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     L1 = Lamp("L1").pin("4", P)
 with Sheet("S"):
@@ -378,7 +379,7 @@ class TwoSets(Device):
     one = Contact(no=("11", "14"), nc=("11", "12"), default=True)
     two = Contact(no=("21", "24"), nc=("21", "22"))
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     R1 = TwoSets("R1"){more}
     R2 = ControlRelay("R2")
@@ -421,7 +422,7 @@ def test_a_coil_and_a_plc_point_still_need_a_connection_or_a_spare(tmp_path: Pat
     text = """\
 from ferrule import *
 from ferrule.hardware.automationdirect import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1")
 with Sheet("S"):
@@ -451,7 +452,7 @@ class K(Device):
     pole = Through("1", "2")
     top = Attach("A1", kind="coil1")
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     K1 = K("K1"){more}.pin("A2", N)
     R2 = ControlRelay("R2")
@@ -479,9 +480,9 @@ OVERLOAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N = Rail("P"), Rail("N")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
 with Location("Main"):
     OL1 = Overload("OL1"){trip}
     C1 = Contactor("C1"){more}
@@ -537,7 +538,7 @@ class TwoCoils(Device):
     one = Contact(no=("11", "14"))
     two = Contact(no=("21", "24"))
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     R1 = {device}
     R2 = ControlRelay("R2").spare("contact")
@@ -589,9 +590,9 @@ class TwoSets(Device):
     one = Contact(no=("11", "14"), nc=("11", "12"))
     two = Contact(no=("21", "24"), nc=("21", "22"))
 
-P, N = Rail("P"), Rail("N")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
 with Location("Main"):
     H1 = ControlRelay("H1").spare("contact")
     M1 = Motor("M1").pin(Earth, PE)
@@ -703,7 +704,7 @@ OUTPUTS = """from ferrule import *
 from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     {device}
     H1 = ControlRelay("H1").spare("contact")

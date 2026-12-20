@@ -75,7 +75,7 @@ def _joined_at(model: Model, point: ModelPoint) -> Where:
 def earth_on_supply(model: Model) -> list[Finding]:
     """Report each earth pin that is not on the earth rail's point.
 
-    Earth pins land on a rail declared with `earth=True`. Without one, each
+    Earth pins land on a rail that `Rail.earth()` declares. Without one, each
     earth pin is reported as needing it.
     """
     nodes = model.collected.nodes
@@ -95,8 +95,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
                     finding(
                         "no-earth-rail",
                         site(where, f"no earth rail for earth pin {item.text}"),
-                        hint='declare one, such as PE = Rail("PE", earth=True), and pin earth '
-                        "pins to it",
+                        hint='declare one, such as PE = Rail.earth("PE"), and pin earth pins to it',
                     )
                 )
                 continue

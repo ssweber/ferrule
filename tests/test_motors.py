@@ -44,7 +44,7 @@ def drawing(devices: str, sheet: str, rated: str = "480vac") -> str:
         "from ferrule.hardware.generic import *\n"
         f"{TYPES.replace('RATED', rated)}\n"
         'MAIN = Location("Main")\n'
-        'PE = Rail("PE", earth=True)\n'
+        'PE = Rail.earth("PE")\n'
         'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\n'
         'UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")\n'
         "with MAIN:\n"

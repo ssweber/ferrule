@@ -200,7 +200,7 @@ COLON_PINS = (
     '    contact = Contact(no=("1:3", "1:4"))\n'
     "\n"
     "\n"
-    'P, N = Rail("P"), Rail("N")\n'
+    'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
     'with Location("Main"):\n'
     '    R1 = Card("R1").pin(Return, N)\n'
     '    R2 = Card("R2").pin(Return, N).spare("contact")\n'
@@ -261,7 +261,7 @@ REPLACED = (
     "        return parts\n"
     "\n"
     "\n"
-    'P, N = Rail("P"), Rail("N")\n'
+    'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
     'with Location("Main"):\n'
     '    K1 = Card("K1").pin(Return, N).spare("contact")\n'
     '    K2 = Card("K2").pin(Return, N).spare("contact")\n'
@@ -376,7 +376,7 @@ COLON_CHAIN = (
     '    coil = Load("A:1", Return("A2"), default=True)\n'
     "\n"
     "\n"
-    'P, N1 = Rail("P"), Rail("N1")\n'
+    'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")\n'
     'with Location("Main"):\n'
     '    SS1 = LimitSwitch("SS1")\n'
     '    R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'

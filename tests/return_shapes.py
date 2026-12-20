@@ -23,9 +23,9 @@ class Latch(Device):
     coil = Load("A1", "B1", Return("A2"), symbol="coil", default=True)
 
 
-P, Q, N1, N2 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2 = Rail.supply("P", "Q", "N1", "N2")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 """
 
 DECLARATIONS = {

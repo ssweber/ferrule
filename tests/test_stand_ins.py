@@ -21,8 +21,8 @@ from ferrule import *
 from ferrule.hardware.automationdirect import PH50MLI
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V = Rail("DC_24V")
-DC_0V = Rail("DC_0V")
+(DC_24V,) = Rail.supply("DC_24V")
+(DC_0V,) = Rail.supply("DC_0V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -340,7 +340,7 @@ def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> Non
         'R7 = ControlRelay("R7", R1.nope)',
         "R7 = ControlRelay(R1.nope)",
         'C7 = Contactor("C7", aux=R1.nope)',
-        "X = Rail(R1.nope)",
+        "(X,) = Rail.supply(R1.nope)",
         "TB7 = Strip(R1.nope)",
     ],
 )

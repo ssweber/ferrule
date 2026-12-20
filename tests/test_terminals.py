@@ -154,7 +154,7 @@ def pump(*rows: str, sensors: str = "LS1 LS2 LS3 LS4 FS1", power: str = "power(D
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'DC_P, DC_N = Rail("24 VDC"), Rail("0 VDC")\n'
+        'DC_P, DC_N = Rail.supply("24 VDC", neutral="0 VDC", volts="24vdc")\n'
         "with MAIN:\n"
         '    TB4 = Strip("TB4", T=Terminals(8))\n'
         f"{names}"
@@ -271,7 +271,7 @@ def test_a_rail_in_common_is_not_enough(tmp_path: Path) -> None:
 LIKE_A_PIN = (
     "from ferrule import *\n"
     "from ferrule.hardware.generic import *\n"
-    'P, N1, X = Rail("P"), Rail("N1"), Rail("LS1:14")\n'
+    'P, X, N1 = Rail.supply("P", "LS1:14", neutral="N1", volts="24vdc")\n'
     'with Location("Main"):\n'
     '    TB = Strip("TB", T=Terminals(4))\n'
     '    LS1 = LimitSwitch("LS1")\n'
@@ -318,7 +318,7 @@ def test_a_text_that_a_rail_and_a_pin_print_names_neither(
 INSIDE = (
     "from ferrule import *\n"
     "from ferrule.hardware.generic import *\n"
-    'P, N1 = Rail("P"), Rail("N1")\n'
+    'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")\n'
     'with Location("Main"):\n'
     '    TB = Strip("TB", T=Terminals(4))\n'
     '    LSA = LimitSwitch("Tank LS1")\n'
@@ -346,7 +346,7 @@ def test_a_pin_inside_a_longer_end_of_a_key_is_not_named(tmp_path: Path) -> None
 SPACES = panel(
     'TB = Strip("TB", T=Terminals(3), P=Bank(2))\n'
     'TB1 = Strip("TB 1", T=Terminals(3), P=Bank(2))\n'
-    'L = Rail("24 VAC")\n'
+    '(L,) = Rail.supply("24 VAC")\n'
     'SOL1 = ControlRelay("SOL 1").pin(Return, N1).spare("contact")\n'
     f'LS1 = LimitSwitch("LS 1")\n{R1N}\n{R2N}\n{R3N}',
     "with power(L): feed(TB1.P)\nwith power(TB1.P):\n    with wire(TB): load(SOL1)\n"
@@ -359,7 +359,8 @@ def test_names_with_a_space(tmp_path: Path) -> None:
     before = lock_of(tmp_path, SPACES)
     assert before["TB 24 VAC R3:A1"] == 2 and before["TB 1 LS 1:14 R1:A1"] == 1
     built = again(tmp_path, SPACES)
-    assert (built.findings, picks(built)) == ([], before)
+    # The lone line is a supply-one-line info: nothing measures a voltage on it.
+    assert ([f.code for f in built.findings], picks(built)) == (["supply-one-line"], before)
     assert not ferrule.write_lock(built)
 
 

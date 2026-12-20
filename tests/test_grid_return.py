@@ -305,7 +305,7 @@ class Odd(Device):
     contact = Contact(no=("1", "2"), symbol="lmit_switch", default=True)
 
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     S1 = Odd("S1")
     R1 = ControlRelay("R1").spare("contact")

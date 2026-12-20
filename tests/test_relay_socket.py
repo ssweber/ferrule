@@ -28,8 +28,8 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 MAIN = Location("Main")
-P, N = Rail("P"), Rail("N")
-PE = Rail("PE", earth=True)
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+PE = Rail.earth("PE")
 L1, N1 = Rail.supply("L1", neutral="N1", volts="24vac")
 with MAIN:
 """
@@ -319,12 +319,12 @@ def test_a_relay_and_its_diode_wired_the_wrong_way_round_get_one_finding(
     ]
 
 
-def test_a_rail_with_no_supply_output_has_no_side(tmp_path: Path) -> None:
+def test_a_supply_with_no_voltage_has_no_side(tmp_path: Path) -> None:
     text = generic(
         '    CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT(), AD_BSMD_250())'
         '.spare("contact[1]", "contact[2]")\n',
         "    with power(N, ret=P): load(CR1)\n",
-    )
+    ).replace('Rail.supply("P", neutral="N", volts="24vdc")', 'Rail.supply("P", "N")')
     _, built = build_all(tmp_path, text)
     assert "polarity" not in [f.code for f in built.findings]
 
@@ -381,7 +381,7 @@ RAILS_WITH_NO_SIDE = {
         'VA, = Rail.supply("A", volts="24vdc")\nVB, = Rail.supply("B", volts="24vdc")',
         "VA, ret=VB",
     ),
-    "rails that state no voltage": ('VA, VB = Rail("A"), Rail("B")', "VA, ret=VB"),
+    "rails that state no voltage": ('VA, VB = Rail.supply("A", "B")', "VA, ret=VB"),
     # Two supplies have no common 0 V unless the drawing joins them, so they give no side.
     "the rails of two supplies": (
         'V12, = Rail.supply("12V", volts="12vdc")\nV24, = Rail.supply("24V", volts="24vdc")',
@@ -392,8 +392,8 @@ RAILS_WITH_NO_SIDE = {
         'W24, W0 = Rail.supply("W24", neutral="W0", volts="24vdc")',
         "W0, ret=V24",
     ),
-    "a rail with no supply and the line of a supply": (
-        'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\nZ = Rail("Z")',
+    "a supply with no voltage and the line of another": (
+        'V24, V0 = Rail.supply("24V", neutral="0V", volts="24vdc")\n(Z,) = Rail.supply("Z")',
         "Z, ret=V24",
     ),
 }

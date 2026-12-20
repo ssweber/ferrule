@@ -43,7 +43,7 @@ MACH = Location("Tumbler")          # the machine: field devices and sheet 8's d
 
 with MAIN:   # ── Incoming supply, mounted in the main panel ───────────────
     L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")   # lands on TB1
-    PE = Rail("PE", earth=True)                      # protective earth: the main panel's ground bar
+    PE = Rail.earth("PE")                            # protective earth: the main panel's ground bar
 
 # ── Devices, by where they are mounted ─────────────────────────────────
 with MAIN:

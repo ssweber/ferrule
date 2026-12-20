@@ -336,7 +336,7 @@ class Collected:
     cable or mounting uses. `ports` holds the pin nodes that a cable joins.
     `unresolved` holds the pin nodes next to a part that the pass could not
     resolve, so that one mistake is not reported again as unconnected pins.
-    `earth` holds the nodes of the rails declared with `earth=True`.
+    `earth` holds the nodes of the rails that `Rail.earth()` declares.
     `effective` maps a declaration's id to the pins it connects once labels
     have overridden its pin functions. `jumpers` lists the jumpers that the
     build adds. `crossed` holds the pairs of pins where a row's line runs on
@@ -661,7 +661,7 @@ class _Collector:
             self.rails[id(rail)] = self._node(
                 "rail", RailId(rail.name), rail=rail, source=True, where=rail.where
             )
-            if rail.earth:
+            if rail.is_earth:
                 out.earth.add(self.rails[id(rail)])
         for strip in self.strips:
             rec = strip._rec

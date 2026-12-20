@@ -26,7 +26,7 @@ R4 = R1.replace("R1", "R4")
 LS2 = LS1.replace("LS1", "LS2")
 TB = 'TB = Strip("TB", T=Terminals(6, wires=4))'
 CONTACTORS = (
-    'X1, X2, X3, PE = Rail("X1"), Rail("X2"), Rail("X3"), Rail("PE", earth=True)\n'
+    'X1, X2, X3 = Rail.supply("X1", "X2", "X3", volts="480vac"); PE = Rail.earth("PE")\n'
     'I1 = MechInterlock("I1")\n'
     'C1 = Contactor("C1").mount(I1)\n'
     'C2 = Contactor("C2").mount(I1)\n'
@@ -67,7 +67,7 @@ JOINED_FUSE = (
     'F1 = F2("F1")'
 )
 MOUNTED = (
-    'X1, X2, X3, PE = Rail("X1"), Rail("X2"), Rail("X3"), Rail("PE", earth=True)\n'
+    'X1, X2, X3 = Rail.supply("X1", "X2", "X3", volts="480vac"); PE = Rail.earth("PE")\n'
     "class Blk(Device):\n"
     '    a = Pin("a")\n    b = Pin("b")\n    c = Pin("c")\n'
     '    top = Attach("a", "b", "c", kind="iec-3p-load", plug=True)\n'
@@ -572,7 +572,7 @@ CASES: dict[str, Case] = {
         {("K1:12b", "R1:A1"), ("K1:14b", "R2:A1")},
     ),
     "0 V bonded to the earth screw of its supply": (
-        f'PE = Rail("PE", earth=True)\nPS1 = PowerSupply("PS1", phases=3).pin(Earth, PE)\n{R1}\n'
+        f'PE = Rail.earth("PE")\nPS1 = PowerSupply("PS1", phases=3).pin(Earth, PE)\n{R1}\n'
         'PS1.pin("-", PS1["PE"])',
         "with power(P, N1, N2): load(PS1)\nwith power(PS1.pos, ret=PS1.neg): load(R1)",
         {'PS1["PE"]': "PE"},
