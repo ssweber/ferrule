@@ -155,7 +155,7 @@ def point_text(wire: BuiltWire) -> str:
 
 
 KINDS = ("part", "terminal", "core", "point", "wire")
-"""The classes of the groups of what a sheet draws in the built project (decisions #136)."""
+"""The classes of the groups of what a sheet draws in the built project."""
 
 
 def texts_in(group: Group) -> list[Text]:
@@ -405,7 +405,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert text_in(parts["FU1.path"]) == ["FU1", "1", "2", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
-    # Under the coil, the zone of the contact that it moves (decisions #155): the zone of the
+    # Under the coil, the zone of the contact that it moves: the zone of the
     # middle of the contact's lines.
     contact = lines_in(parts["CR1.contact"])
     xs = [x for line in contact for x in (line.x1, line.x2)]
@@ -417,7 +417,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert zone == "2-C-2"
 
 
-def test_a_box_centres_the_one_pin_name_of_each_line() -> None:
+def test_a_box_centers_the_one_pin_name_of_each_line() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     group = by_ref(ladder_sheet(built, 2), "part")["PWS1.input"]
     texts = [t for t in texts_in(group) if t.role == "pin"]
@@ -574,7 +574,7 @@ def test_the_grid_is_a_tenth_of_an_inch_and_the_sizes_that_place_pins_are_whole_
 
 
 def test_a_roomier_pitch_changes_the_gaps_and_not_the_unit() -> None:
-    # A density setting is another set of counts on the same unit (decisions #171).
+    # A density setting is another set of counts on the same unit.
     roomy = replace(STYLE, pitch=replace(STYLE.pitch, row_gap=2, block_gap=4))
     assert roomy.grid == STYLE.grid
     assert roomy.row_clear == 2 * STYLE.grid and roomy.block_gap == 4 * STYLE.grid
@@ -644,7 +644,7 @@ def test_a_core_of_a_cable_is_drawn_as_a_core(tmp_path: Path) -> None:
     scene = ladder_sheet(built, built.sheets[0].number)
     cores = by_ref(scene, "core")
     # The capsule over the three cores of the motor's row is one group, which names each core,
-    # as the group of a span names each part (decisions #190, #229).
+    # as the group of a span names each part.
     assert set(cores) == {"CBL2:1 CBL2:2 CBL2:3", "CBL2:GNYE"}
     assert {g.classes for g in cores.values()} == {("core",)}
     assert {dict(g.data)["cable"] for g in cores.values()} == {"CBL2"}
@@ -971,7 +971,7 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
 def test_tumbler_draws_plc1_on_sheet_4_as_two_boxes_and_v1_once(tumbler: BuiltProject) -> None:
     # The inputs X1 to X6 end six rows that follow each other, and the outputs Y1 to Y4
     # start four. Each run is one box, a span. The row of Y1 draws V1, which Y1 to Y4 share,
-    # and the rows after it draw no name or line to it (decisions #175, #189, #190).
+    # and the rows after it draw no name or line to it.
     (page,) = [p for p in package(tumbler).pages if p.label == "4"]
     found = page.placed.grid
     boxes = {g.parts: g.pins for g in found.glyphs if g.device == "PLC1"}

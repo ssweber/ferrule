@@ -1,4 +1,4 @@
-"""The title-block keywords of `Project(...)` and the cells that the title band prints for them (decisions #73, #234)."""
+"""The title-block keywords of `Project(...)` and the cells that the title band prints for them."""
 
 from __future__ import annotations
 

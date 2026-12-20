@@ -51,7 +51,7 @@ type as its `owner`.
 """
 
 SCREW_WIRES = 2
-"""How many wires a device screw accepts when its type does not say (decisions #108)."""
+"""How many wires a device screw accepts when its type does not say."""
 
 
 def counted(wires: object) -> bool:
@@ -350,7 +350,7 @@ class Through(Part):
 
     `protects=True` marks a part that protects the wires after it, such as
     a fuse or the poles of a breaker. Its `rating=`, or the keyword that the
-    device type maps to it, is what it trips at (design §7, "Protection").
+    device type maps to it, is what it trips at.
 
     `address=` is the PLC address of an output channel, such as "Y001".
 
@@ -402,13 +402,12 @@ class Contact(Through):
     contact, such as a sensor's. Rows from two such outputs that meet at a
     terminal are the error `rows-joined`, as rows from two PLC outputs
     are. Rows from one such output and from switch contacts that meet stay
-    the warning `paths-meet` (decisions #224).
+    the warning `paths-meet`.
 
     `until_mounted=True` marks a contact that the device has only while no
     block is mounted whose parts join the contact's family. An e-stop's
     default NC contact is one: `EStop("ES1")` has 11-12, and
-    `EStop("ES1").mount(ECX1030())` has only the block's contact
-    (decisions #226).
+    `EStop("ES1").mount(ECX1030())` has only the block's contact.
     """
 
     contact = True
@@ -697,7 +696,7 @@ class Attach:
     as `Attach("BN", "BU", "BK", kind="connector", plug=True, numbers=("1",
     "3", "4"))` on a sensor with an M8 3-pin connector. When both faces of
     a pair have numbers, mounting joins the pins that have the same number,
-    and the two faces may list different numbers (decisions #224). Each
+    and the two faces may list different numbers. Each
     entry of such a face names one pin. A `Sensor` with `connector=`, a
     `Cordset` and an `Extension` build these faces from their connector.
     """
@@ -751,16 +750,16 @@ class Attach:
 
 
 class Connector:
-    """A kind of connector, with the colour of the lead on each of its pins.
+    """A kind of connector, with the color of the lead on each of its pins.
 
     `M8_3 = Connector("M8_3", {1: "BN", 3: "BU", 4: "BK"})` is an M8
     3-pin connector, whose pins are numbered 1, 3 and 4. Give each pin's
-    number and the colour of its lead, from the maker's sheet, with the
-    page cited in a comment. A pin's number never gives its colour, so
+    number and the color of its lead, from the maker's sheet, with the
+    page cited in a comment. A pin's number never gives its color, so
     list each pin. `ferrule.hardware.generic` has M12_4, M8_3 and M8_4.
 
     A `Sensor` names its connector with `connector=`, and so do a
-    `Cordset` and an `Extension` (decisions #224). Two connectors are the
+    `Cordset` and an `Extension`. Two connectors are the
     same when their names and their pins are the same.
     """
 
@@ -769,28 +768,28 @@ class Connector:
             raise TypeError(f"Connector({name!r}, ...): give the connector a name, such as M8_3.")
         if not isinstance(pins, Mapping) or not pins:
             raise TypeError(
-                f'Connector("{name}", ...): give each pin and its colour, such as '
+                f'Connector("{name}", ...): give each pin and its color, such as '
                 '{1: "BN", 3: "BU", 4: "BK"}.'
             )
         found: dict[str, str] = {}
-        for number, colour in pins.items():
+        for number, color in pins.items():
             if isinstance(number, bool) or not isinstance(number, int | str) or not str(number):
                 raise TypeError(
                     f'Connector("{name}", ...): {number!r} is not a pin number. Write a '
                     "number or text, such as 1."
                 )
-            if not isinstance(colour, str) or not colour.strip():
+            if not isinstance(color, str) or not color.strip():
                 raise TypeError(
-                    f'Connector("{name}", ...): pin {number} has the colour {colour!r}. '
-                    'Write its colour as text, such as "BN".'
+                    f'Connector("{name}", ...): pin {number} has the color {color!r}. '
+                    'Write its color as text, such as "BN".'
                 )
             if str(number) in found:
                 raise TypeError(f'Connector("{name}", ...): pin {number} is written twice.')
-            found[str(number)] = colour
+            found[str(number)] = color
         if len(set(found.values())) != len(found):
             raise TypeError(
-                f'Connector("{name}", ...): two pins have one colour. Give each pin its own '
-                "colour, because the colour names the pin."
+                f'Connector("{name}", ...): two pins have one color. Give each pin its own '
+                "color, because the color names the pin."
             )
         self.name = name
         self.pins: dict[str, str] = found
@@ -837,7 +836,7 @@ class Joins:
 
     `commons = Joins("Common-1", "Common-2", "Common-3")` puts the three pins
     on one point. Each entry names pins the way `.pin()` reads a name: a pin,
-    a label or a part. `Joins("Common")` joins every pin labelled Common. The
+    a label or a part. `Joins("Common")` joins every pin labeled Common. The
     entries must name two pins or more. The connection has no wire and no
     number. A type whose groups depend on its options returns a `Joins` from
     `define()`.
@@ -858,7 +857,7 @@ class Joins:
 
 @dataclass(frozen=True)
 class Faces:
-    """The terminals on each face of the figure of a device drawn as a block (decisions #158).
+    """The terminals on each face of the figure of a device drawn as a block.
 
     Each face is one string that names its terminals in the order printed
     on the device, with a space between the names: `Faces(west="C1 X1 X2",
@@ -1053,7 +1052,7 @@ def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) ->
 
 def own_power(part: Part, pins: Mapping[str, Pin]) -> bool:
     """Say whether *part* is a device's own power: a Load whose other pins than its Return pins
-    are all Supply pins, such as `Load(Supply("BN"), Return("BU"))` (decisions #223).
+    are all Supply pins, such as `Load(Supply("BN"), Return("BU"))`.
 
     *pins* are the device's pins, which give each pin its function. A coil
     is not one, because A1 is no Supply pin.
@@ -1069,7 +1068,7 @@ def lone_returns(parts: Mapping[str, Part], pins: Mapping[str, Pin]) -> tuple[st
 
     Such a pin is one that no part of the device has, or that only the
     device's power Load has (`own_power`). The pin goes with whichever part
-    a row passes through (decisions #175, #223).
+    a row passes through.
     """
     held = {pin for part in parts.values() if not own_power(part, pins) for pin in part.pin_names}
     return tuple(n for n, p in pins.items() if p.function == "Return" and n not in held)

@@ -91,7 +91,7 @@ class And(_Group):
 
     A point after the last contact is kept as `end`, with how the call
     writes it as `end_arg`. `.pin()` reads such an And as an odd return,
-    as in `.pin("X2", And(~K1, DC_0V))` (decisions #166). A `wire()`
+    as in `.pin("X2", And(~K1, DC_0V))`. A `wire()`
     header reports the point, or keeps a terminal there as its last place.
 
     `strays` are the rails and named points between the contacts. The And
@@ -175,7 +175,7 @@ class Sheet(_Block):
 
     A sheet is layout only and never changes a connection. `show=` places
     generated drawings of strips and cables, and places a device drawn as a
-    block on this sheet (decisions #134). `number=` overrides the number the
+    block on this sheet. `number=` overrides the number the
     build gives the sheet.
     """
 
@@ -260,7 +260,7 @@ def _show_block(
 
     A block is drawn on one sheet, the first whose `show=` lists it. A group
     of a block, such as `PLC1.outputs`, is drawn on the first sheet whose
-    `show=` lists the group (decisions #158). A later listing of the same
+    `show=` lists the group. A later listing of the same
     block or the same group, on this sheet or another, is a finding and
     places nothing. A block and one of its groups may both be listed.
     """
@@ -299,7 +299,7 @@ def _sheet_number(project: RecordedProject, number: object, at: Where) -> int | 
     """Return the sheet number that `number=` states, or None when it states none or a wrong one.
 
     A value that is not a whole number from 2 up is a `sheet-number` finding,
-    because sheet 1 is the cover (decisions #133). So is a number that an
+    because sheet 1 is the cover. So is a number that an
     earlier sheet states. Both sheets keep that
     number, so the result does not depend on which one comes first.
     """
@@ -1033,7 +1033,7 @@ def _header_item(
         return _lines(project, "wire", item, at, arg)
     if isinstance(item, Or | And) and where_in == "wire":
         # A group reports its points only when a header reads it, because a `.pin()`
-        # reads an And with other fixes (decisions #166).
+        # reads an And with other fixes.
         _header_points(project, item, "wire", at)
     if isinstance(item, Or):
         return _fresh(item)
@@ -1074,7 +1074,7 @@ def _header_points(project: RecordedProject, group: Or | And, where_in: str, at:
         if isinstance(inner, Or | And):
             _header_points(project, inner, "And", group.where)
     if isinstance(group.end, Rail | Point):
-        # Only `.pin()` reads a point after the contacts, as a return (decisions #166).
+        # Only `.pin()` reads a point after the contacts, as a return.
         text = group.end_arg.text or _text(group.end)
         kind = "rail" if isinstance(group.end, Rail) else "named point"
         project.report(
@@ -1125,7 +1125,7 @@ def switched(project: RecordedProject, group: And, at: Where) -> Switched | None
     """Return the odd return that *group* writes in `.pin()`, or None after a finding.
 
     The And lists the contacts from the pin, then the point that they
-    switch the pin to, as in `.pin("X2", And(~K1, DC_0V))` (decisions #166).
+    switch the pin to, as in `.pin("X2", And(~K1, DC_0V))`.
     The pin connects to nothing after a finding. Each mistake in the And is
     one finding, and the first one found is reported.
     """
@@ -1224,7 +1224,7 @@ def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
 def _report_families(project: RecordedProject) -> None:
     """Report each family that a row wrote without an index, with the names that rows use."""
     for item, count, at in project._families:
-        # A family that the type declares with `Each` stays indexed with one member (#226).
+        # A family that the type declares with `Each` stays indexed with one member.
         names = family_hint(item.device, item.name)
         hint = f"write {names}" if count == 1 else f"name one of them: {names}"
         parts = "part" if count == 1 else "parts"

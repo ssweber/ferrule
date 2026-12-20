@@ -90,8 +90,7 @@ def test_each_box_of_a_block_device_names_its_figure(
     """Each screw cell of a block device has a figure on its page.
 
     A box whose reference names its figure lists the page of each figure
-    that draws one of its pins, once each and in the order of the pages
-    (decisions #206).
+    that draws one of its pins, once each and in the order of the pages.
     """
     blocks = {device.tag for device in tumbler.devices if device.drawn_as == "block"}
     devices = figures.blocks(tumbler)
@@ -133,7 +132,7 @@ def test_each_box_of_a_block_device_names_its_figure(
 def test_a_zone_of_a_figure_names_the_first_row_of_its_pin(
     tumbler: BuiltProject, tumbler_pages: Package
 ) -> None:
-    """A zone names the first row of its pin on the figure's own page, else the first in the package (#206)."""
+    """A zone names the first row of its pin on the figure's own page, else the first in the package."""
     devices = figures.blocks(tumbler)
     rows: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for page in tumbler_pages.pages:
@@ -203,7 +202,7 @@ def groups(items: Iterable[Item], name: str) -> list[Group]:
 
 
 # The figures of each page of Tumbler that draws one. Sheet 6 draws the contacts of R5-8, so it
-# draws a figure of R5-8 too (decisions #206).
+# draws a figure of R5-8 too.
 TUMBLER_FIGURES = {
     "2": ["PWS1"],
     "4": ["PLC1", "R5-8"],
@@ -369,7 +368,7 @@ def test_an_arrow_of_a_page_cut_names_the_arrow_on_the_other_page(tmp_path: Path
     built = build_text(tmp_path, pages.panel(pages.block(1, 30)), "panel.py")[1]
     found = package(built)
     # The block holds no nested block and no Group, so the cut breaks it between rows and
-    # warns (decisions #195).
+    # warns.
     assert len(found.pages) > 1
     assert [f.code for f in found.findings] == ["block-split-between-rows"]
     assert [page.continued for page in found.pages] == [False] + [True] * (len(found.pages) - 1)
@@ -475,7 +474,7 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
     The test records the entries that `package()` places each page with.
     It compares each reference that the page prints with the stand-in at
     the same index. A reference to a pin of a block lists each figure that
-    draws the pin (decisions #206), so its stand-in needs room for each.
+    draws the pin, so its stand-in needs room for each.
 
     A text of the rows may reach past the border only on a page that an
     error of the package reports.

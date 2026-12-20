@@ -1,4 +1,9 @@
-"""The check on a `power()` block inside another: whether it starts from the circuit around it."""
+"""The check on a `power()` block inside another: whether it starts from the circuit around it.
+
+`not-tapped` is a warning, because the wiring is right and only the nesting
+says something false. The check compares points and not names, so `power(P)`
+inside `power(TB.P)` is fine.
+"""
 
 from __future__ import annotations
 
@@ -22,8 +27,7 @@ def not_tapped(model: Model) -> list[Finding]:
     A block carries the points of its sources, of its `ret=` and of the
     parts that its rows name, and what a supply that a row loads puts out
     (`_carried`). The rows of a nested block count for each block around it
-    that the nested block taps. The order of the rows makes no difference
-    (decisions #201).
+    that the nested block taps. The order of the rows makes no difference.
 
     The check runs only on a build with no error (`ADVICE`), so every line
     and every part here is resolved.

@@ -1,6 +1,6 @@
 """The lines that a page of Tumbler draws join the pins that the grid joins.
 
-The oracle reads the grid by identity (decisions #167, as #186 amends it).
+The other checks read the grid by the ids of its pins and points.
 This file holds the one check that reads the drawn lines instead. It takes
 the scene of each page of Tumbler and finds which pins its lines join from
 their places alone:

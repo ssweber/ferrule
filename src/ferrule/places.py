@@ -1,4 +1,4 @@
-"""Find the places in the drawing file that put each end of each wire on a sheet (decisions #199).
+"""Find the places in the drawing file that put each end of each wire on a sheet.
 
 A wire is drawn where it was written. Each connection that asks for a
 wire (`Model.wire_of`) carries the place that made it (`Connection.place`):
@@ -34,7 +34,7 @@ wire (`Model.wire_of`) carries the place that made it (`Connection.place`):
 
 So an earth pin, a Return pin that no part holds and a pin that only the
 figure of a block draws have no place on a sheet: no row names them, and
-a stub or a figure draws them (decisions #175).
+a stub or a figure draws them.
 """
 
 from __future__ import annotations

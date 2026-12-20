@@ -2,7 +2,7 @@
 
 A renderer, such as the ladder sheet in `ladder.py`, builds a `Scene`. A writer,
 such as `svg.py`, turns the scene into a file. The scene holds no sizes, no
-colours and no fonts. Each shape names its role instead, such as "line" for
+colors and no fonts. Each shape names its role instead, such as "line" for
 the line of a wire or "tag" for a part's tag. The style in `style.py` gives
 each role its stroke or its text size, so an SVG and a PDF of one scene show
 the same sheet.
@@ -113,7 +113,7 @@ class Polygon:
 
 @dataclass(frozen=True)
 class Arc:
-    """Part of a circle centred on (cx, cy), from angle `start` clockwise to angle `end`.
+    """Part of a circle centered on (cx, cy), from angle `start` clockwise to angle `end`.
 
     `end` is greater than `start`, and the two differ by less than 360.
     """
@@ -128,7 +128,7 @@ class Arc:
 
 @dataclass(frozen=True)
 class Circle:
-    """A circle centred on (cx, cy). `fill` is True for a solid dot."""
+    """A circle centered on (cx, cy). `fill` is True for a solid dot."""
 
     cx: float
     cy: float

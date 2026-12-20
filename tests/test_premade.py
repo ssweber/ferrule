@@ -1,4 +1,4 @@
-"""Pre-made cables and ZIPLink (decisions #227).
+"""Pre-made cables and ZIPLink.
 
 A pre-made piece whose connector fixes which core carries which pin is a
 Device that you mount: a cordset, an extension, a ZIPLink cable. A field
@@ -763,8 +763,8 @@ def test_the_card_labels_come_with_whichever_mount_joins_the_module_to_the_card(
 
 
 def test_a_module_that_a_row_uses_before_its_mount_takes_the_labels_too(tmp_path: Path) -> None:
-    # The row names terminal 14 by its place before the mount. The mount is still mount-late
-    # (#219), and the terminal takes the label X3 and keeps the wire.
+    # The row names terminal 14 by its place before the mount. The mount is still mount-late,
+    # and the terminal takes the label X3 and keeps the wire.
     text = zip_text().replace(DECLARED, '    ZL1 = ZL_RTB20("ZL1")\n    CB = ZL_C0_CBL20()\n')
     text = text.replace(
         '    PLC1.pin("C1", N)\n',

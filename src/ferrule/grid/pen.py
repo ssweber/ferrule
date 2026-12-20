@@ -12,7 +12,7 @@ link that is set twice is set once. A cell that lines touch becomes one
 token by one rule, which does not depend on the order of the calls:
 
 - The open sides of the cell are the sides of the links that it owns and
-  of the links that its W and N neighbours own toward it.
+  of the links that its W and N neighbors own toward it.
 - A cell that a level line and an upright line both run through, from
   side to side, is a crossing: the level line crosses the upright line
   and does not join it.

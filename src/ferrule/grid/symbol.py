@@ -113,7 +113,7 @@ NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
         "arrow": NameMark("arrow", beside=True, numbered=True),
         "return": NameMark("return"),
         # The references of each end of a page cut stand beside its name, and both turn with
-        # an upright line (decisions #249). Then the ends of a cut of three lines, one pole
+        # an upright line. Then the ends of a cut of three lines, one pole
         # pitch apart, print their references apart.
         "onward": NameMark("arrow", beside=True, turned=True),
         "from": NameMark("name", beside=True, turned=True),

@@ -83,16 +83,15 @@ DEVICES = {
     "W1": 'Cable("W1", "4C 16 AWG", cores=["BK", "WH", "RD", "GN"])',
     **{f"PX{n}": f'Sensor("PX{n}")' for n in (1, 2)},
     "PX3": 'Sensor("PX3", connector=M12_4).mount(Cordset(connector=M12_4))',
-    # A sensor with two outputs on a cordset, and a sensor on an extension in a receptacle
-    # (decisions #235).
+    # A sensor with two outputs on a cordset, and a sensor on an extension in a receptacle.
     "PX4": 'Sensor("PX4", connector=M12_4, contacts="NO NO").mount(Cordset(connector=M12_4))',
     "PX5": (
         'Sensor("PX5", connector=M12_4)'
         ".mount([Extension(connector=M12_4), Cordset(connector=M12_4)])"
     ),
     # The same with tags on the cables, which no page prints: one on the cordset, one on each
-    # piece, and one on the extension alone, whose cordset takes it. The colours of CB8 differ
-    # from those of the sensor (decisions #235).
+    # piece, and one on the extension alone, whose cordset takes it. The colors of CB8 differ
+    # from those of the sensor.
     "PX6": 'Sensor("PX6", connector=M12_4).mount(Cordset("CB6", connector=M12_4))',
     "PX7": (
         'Sensor("PX7", connector=M12_4)'
@@ -101,17 +100,17 @@ DEVICES = {
     "PX8": (
         'Sensor("PX8", connector=M12_4).mount([Extension("EX8", connector=M12_4), OtherCord()])'
     ),
-    # A CPU and an output card, each on a ZIPLink cable to a module of its own (decisions #235).
+    # A CPU and an output card, each on a ZIPLink cable to a module of its own.
     # A drawing that uses one states the pins that it leaves unused.
     "PLC1": 'C0_10DD2E_D("PLC1").pin(Earth, PE)',
     "ZL1": 'ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])',
     "DO1": 'C0_16TD2("DO1", cpu=PLC1)',
     "ZL2": 'ZL_RTB20("ZL2").mount([ZL_C0_CBL20(), DO1])',
 }
-# A cordset whose sheet gives other colours than the sensor has, one of them on another pin.
+# A cordset whose sheet gives other colors than the sensor has, one of them on another pin.
 OTHER_CORD = """\
 class OtherCord(Cordset, connector=M12_4):
-    colours = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}
+    colors = {1: "RD", 2: "WH", 3: "BK", 4: "OG"}
 """
 # The devices that a drawing declares with each device of a ZIPLink: the card, its CPU, and
 # the module that its cable goes into.
@@ -228,7 +227,7 @@ ITEMS: dict[str, dict[int, str]] = {
     "an off-page end": {1: "LS4", 3: "CB2"},
     "an off-page end after an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
     # The pins of pre-made cables in each position: the outputs of a prox on a cordset, and
-    # an output of a CPU on a ZIPLink (decisions #235).
+    # an output of a CPU on a ZIPLink.
     "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], PX4.contact[2])"},
     "an output of a CPU on a ZIPLink": {1: "PLC1.y[1]"},
 }
@@ -311,7 +310,7 @@ def _drawing(source: str, item: str, position: str, n: int) -> str:
 # ── Shapes that reviews found ─────────────────────────────────────────
 
 # A line that starts at the name of a row that it stands in. The rows or the blocks between the
-# two leave the row's line, so the line starts at the name and the row ends at it (#244).
+# two leave the row's line, so the line starts at the name and the row ends at it.
 UNDER_OTHER_ROWS = {
     "a block from the row's name under another switch": (
         "    with power(P, ret=N1):\n"
@@ -416,7 +415,7 @@ UNDER_OTHER_ROWS = {
 }
 
 # A block from the source of the line outside it, after a terminal on the same point. The wire of
-# the block starts before the terminal, so the block goes on from no line (#244).
+# the block starts before the terminal, so the block goes on from no line.
 PAST_A_TERMINAL = {
     "a block from the rail after a terminal": (
         "    with power(P, ret=N1):\n"
@@ -471,7 +470,7 @@ PAST_A_TERMINAL = {
 
 # Drawings where a line starts at a pin, a terminal or a name of a row around it, and the page
 # drew it through a part, drew it nowhere, or printed names in vain. Each lists the names that
-# the page prints (decisions #246).
+# the page prints.
 LINE_STARTS: dict[str, tuple[str, list[str]]] = {
     "a block from a pin left of an or, first in the row of a terminal": (
         "    with power(P, ret=N1):\n"
@@ -536,7 +535,7 @@ LINE_STARTS: dict[str, tuple[str, list[str]]] = {
 }
 
 # A block from the name of a row that it stands in. The wire of the block starts at a screw that
-# the line leaves, or at a terminal that the line can start at. So the page prints no name (#244).
+# the line leaves, or at a terminal that the line can start at. So the page prints no name.
 ON_THE_LINE = {
     "a block in the row of an output of a CPU on a ZIPLink": (
         "    with power(P, ret=N1):\n"
@@ -592,7 +591,7 @@ ON_THE_LINE = {
 }
 
 SHAPES = {
-    # An odd return runs through contacts past the load (decisions #166).
+    # An odd return runs through contacts past the load.
     "odd return to a terminal": (
         "    with power(P):\n        with wire(LS1): load(R1)\n    R1.pin(Return, And(LS2, N1))\n"
     ),
@@ -603,21 +602,21 @@ SHAPES = {
         "        with wire(LS4): load(R3)\n"
         "    R1.pin(Return, And(LS2, LS3, N1))\n"
     ),
-    # The Return pin of a 3-wire prox lands on ret= and draws as a stub (decisions #175).
+    # The Return pin of a 3-wire prox lands on ret= and draws as a stub.
     "prox under ret": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX1): load(R1)\n"
         "        with wire(LS1, PX2): load(R2)\n"
     ),
-    # Its pins print by colour or by connector pin, as `Style.labels.leads` says (decisions #224).
+    # Its pins print by color or by connector pin, as `Style.labels.leads` says.
     "prox on a cordset": "    with power(P, ret=N1):\n        with wire(PX3): load(R1)\n",
     # A load of a contact leaves the output lead BK with no wire. BK is the lead of a pin of
-    # the sensor, so the note of the cordset's spare leads leaves it out (decisions #235).
+    # the sensor, so the note of the cordset's spare leads leaves it out.
     "prox on a cordset into a contact, its output lead with no wire": (
         "    with power(P, ret=N1):\n        with wire(PX3): load(R1.contact)\n"
     ),
     # A field cable's cores in one capsule, so that a move of its marking shows in
-    # `unbroken_pages.json` (decisions #229).
+    # `unbroken_pages.json`.
     "four cores of a field cable on rows that follow each other": (
         "    with power(P, ret=N1):\n"
         "        with wire(TB[1], W1.BK): load(R1)\n"
@@ -625,7 +624,7 @@ SHAPES = {
         "        with wire(TB[3], W1.RD): load(R3)\n"
         "        with wire(TB[4], W1.GN): load(R4)\n"
     ),
-    # The sensor has a pin on each lead of the cordset, so it prints no note (decisions #235).
+    # The sensor has a pin on each lead of the cordset, so it prints no note.
     "prox with two outputs on a cordset": (
         "    with power(P, ret=N1):\n"
         "        with wire(PX4.contact[1]): load(R1)\n"
@@ -669,29 +668,28 @@ SHAPES = {
         '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
     # A row names the module's terminal that an output's wire lands on. The build reports the
-    # terminal as full, and the page still draws each wire whole (decisions #235).
+    # terminal as full, and the page still draws each wire whole.
     "an output on a ZIPLink and a row from its module terminal": (
         "    with power(P, ret=N1):\n"
         "        with wire(PLC1.y[1]): load(R1)\n"
         "        with wire(ZL1.Y1): load(R2)\n" + spare("PLC1", PLC1_PINS, "V1 Y1")
     ),
     # A row draws the wire at the terminal of a free pin. The pin's line names the wire's point
-    # and draws no wire (decisions #235).
+    # and draws no wire.
     "a row from a limit switch to a ZIPLink's terminal beside the free pins": (
         "    with power(P, ret=N1):\n"
         "        with wire(LS1): sense(PLC1.x[1])\n"
         "        with wire(LS2, ZL1.X2): load(R1)\n"
         '    PLC1.pin("C1", N1)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
-    # Only the free pin draws the wire from the row, whose line ends at the name of its point
-    # (decisions #237).
+    # Only the free pin draws the wire from the row, whose line ends at the name of its point.
     "a row that only names its point, for a free pin of a ZIPLink": (
         "    with power(P, ret=N1):\n"
         "        with wire(LS1): sense(PLC1.x[1])\n"
         "        with wire(LS2) as A: ...\n"
         '    PLC1.pin("C1", N1).pin("X2", A)\n' + spare("PLC1", PLC1_PINS, "C1 X1 X2")
     ),
-    # Only the return of a block uses the name (decisions #237).
+    # Only the return of a block uses the name.
     "a row that only names its point, for the return of a block": (
         "    with power(N1):\n"
         "        with wire(LS2) as A: ...\n"
@@ -699,7 +697,7 @@ SHAPES = {
         "        with wire(LS1): load(R1)\n"
     ),
     # The row is wider than a sheet, so a cut puts the module's terminals on one page and the
-    # cores on the next (decisions #237).
+    # cores on the next.
     "a row of twelve limit switches into an input on a ZIPLink": (
         "    with power(P, ret=N1):\n"
         f"        with wire({', '.join(f'LS{n}' for n in range(1, 13))}): sense(PLC1.x[1])\n"
@@ -1117,7 +1115,7 @@ SHAPES = {
 
 # Drawings of several sheets. One sheet draws what stands once for a whole cable or device:
 # the free pins of a ZIPLink cable, the spares of a field cable and the note of a cordset.
-# A wire at a free pin's terminal does not say which sheet that is (decisions #235).
+# A wire at a free pin's terminal does not say which sheet that is.
 _FIRST = (
     '    with power(P, ret=N1):\n        with wire(LS1): sense(PLC1.x[1])\n    PLC1.pin("C1", N1)\n'
 )
@@ -1334,7 +1332,7 @@ SLOW = [HealthCheck.too_slow, HealthCheck.data_too_large]
 
 
 # The errors of a package that a drawing may have: a row or a block taller than a page. The cut
-# measures each one on the grid and the page still draws (decisions #156).
+# measures each one on the grid and the page still draws.
 TOO_TALL = ("row-not-drawn", "block-too-tall")
 
 
@@ -1361,13 +1359,13 @@ def check_grid(text: str, style: Style = STYLE) -> None:
     drawn by the topmost line that brings it in, and by no other line
     (`shared_faults`). The parts of a block device on rows that follow
     each other on the sheet are one span, in one column, and no line
-    enters a span from above or below (`span_faults`, `unspanned`,
-    decisions #190). The cores of a cable on rows that follow each other
+    enters a span from above or below (`span_faults`, `unspanned`).
+    The cores of a cable on rows that follow each other
     are one capsule, and each spare core of a cable stands once, on a
-    track where no line runs (`uncabled`, `spare_faults`, `spares_once`,
-    decisions #229). The cores of the pre-made cables of a pin stand next
+    track where no line runs (`uncabled`, `spare_faults`, `spares_once`).
+    The cores of the pre-made cables of a pin stand next
     to it on its line, and the pages hold what Sam ruled on pre-made
-    cables (`premade_faults`, `premade_rules`, decisions #235). A span splits
+    cables (`premade_faults`, `premade_rules`). A span splits
     only where a page ends (`pieces`).
     When the build finds no error, each reference stands by the glyph
     that prints it (`astray`). No text of a page stands on a text or on
@@ -1427,7 +1425,7 @@ def check_grid(text: str, style: Style = STYLE) -> None:
 
 def test_a_fixed_set_of_blocks_from_a_bank_draws_as_a_package_that_checks_clean() -> None:
     # The blocks from a bank sense inputs of a PLC and start rows from its outputs, so their
-    # pages hold spans (decisions #190). Some run onto several pages.
+    # pages hold spans. Some run onto several pages.
     @settings(
         max_examples=20,
         derandomize=True,
@@ -1456,7 +1454,7 @@ def test_a_fixed_set_of_composed_drawings_draws_as_a_package_that_checks_clean()
     @given(drawings())
     def run(text: str) -> None:
         # The fixed set draws one drawing in 4 in the iec preset too, whose blocks have one rail
-        # for each return (decisions #247). `make test-hypothesis` draws each one in both.
+        # for each return. `make test-hypothesis` draws each one in both.
         seen.append(text)
         check_grid(text)
         if len(seen) % 4 == 0:
@@ -1507,7 +1505,7 @@ def test_a_long_name_in_nested_ors_stands_clear_of_every_line() -> None:
     check_grid(drawing(LONG_NAME_IN_NESTED_ORS))
 
 
-# A supply output named like the coil pin R2:A1, on the point of that pin (decisions #208).
+# A supply output named like the coil pin R2:A1, on the point of that pin.
 # The wire from PWS1:+ to the output's name and the wire from PWS1:+ to the pin print alike.
 NAMED_LIKE_A_PIN = RAILS + (
     'with Location("Main"):\n'

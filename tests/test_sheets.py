@@ -257,13 +257,13 @@ def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> N
 
 
 def test_a_block_is_drawn_on_the_first_sheet_whose_rows_name_it(built: BuiltProject) -> None:
-    # Sam's ruling on 2026-12-04: "First use (Recommended)".
+    # Sam ruled that a block is drawn where it is used first.
     assert {d.tag: d.sheet for d in built.devices if d.drawn_as == "block"} == {
         "PWS1": 2,  # load(PWS1) on AC Power
         "PLC1": 4,  # sense(PLC1.x[1]) on PLC
         "AI2": 5,  # sense(AI2.tc[1]) on PLC - Therm Card
         "R5-8": 4,  # load(R5_8.coil[1]) on PLC, before its contacts on Control
-        "HMI1": 7,  # load(HMI1) on HMI. The HMI is drawn as a block (decisions #158).
+        "HMI1": 7,  # load(HMI1) on HMI. The HMI is drawn as a block.
     }
     # A device that is not a block has no sheet of its own.
     assert {d.sheet for d in built.devices if d.drawn_as is None} == {None}
@@ -283,7 +283,7 @@ def line(text: str) -> int:
 
 
 def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProject) -> None:
-    # Decisions #199. The row on Burner Loop draws both ends, and the end at R5-8:11 also comes
+    # The row on Burner Loop draws both ends, and the end at R5-8:11 also comes
     # from the CALL_HEAT name of the Control sheet, whose block draws its line and its arrow.
     row = ("row", 8, line("with wire(TB4[1], LS3"))
     assert places(built, "R5-8:11>TB4:1") == [[("as", 6, line("as CALL_HEAT")), row], [row]]
@@ -317,7 +317,7 @@ with Location("Main"):
 def test_a_screw_that_a_power_of_another_sheet_names_is_drawn_on_that_sheet(
     tmp_path: Path, screw: str
 ) -> None:
-    # Decisions #199. The row on sheet A names the screw with its own wires only.
+    # The row on sheet A names the screw with its own wires only.
     text = f"""{HEAD}
 with Sheet("A"):
     with power(P, ret=N1):
@@ -337,7 +337,7 @@ def write(tmp_path: Path, text: str) -> Path:
     return path
 
 
-def test_lead_colours_are_listed_by_pin(built: BuiltProject) -> None:
+def test_lead_colors_are_listed_by_pin(built: BuiltProject) -> None:
     assert {d.tag: d.leads for d in built.devices if d.leads} == {
         "MTR2": {"1": "WHT/BRN", "2": "BRN/WHT"},
         "R3": {"2": "White/Purple"},
@@ -899,7 +899,7 @@ with Sheet("S"):
 
 
 def test_each_input_of_a_load_lists_the_return_pin_that_they_share(tmp_path: Path) -> None:
-    # Sam ruled on 2026-12-05 (decisions #135).
+    # Sam ruled that the line of each input lists its Return pin, also a pin that the inputs share.
     _, built = build_text(tmp_path, LATCH, "panel.py")
     assert built.findings == []
     _, block, _ = built.sheets[0].blocks
@@ -1650,7 +1650,7 @@ def test_a_name_that_is_not_text_is_reported_and_stands_in_as_text(
     if field in names:
         assert names[field].startswith("<")
     else:
-        # A key that is not text names no pin, so the colour is left out.
+        # A key that is not text names no pin, so the color is left out.
         assert device(built, "LS1").leads == {}
     json.dumps(built.as_dict())
 

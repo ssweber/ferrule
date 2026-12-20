@@ -3,8 +3,8 @@
 A part's `symbol=` names its symbol, such as "coil" or "limit_switch". The
 symbols of the ANSI set were drawn for ferrule in the usual ANSI form, and
 those of the IEC set in the form of IEC 60617. None is copied from another
-symbol library. docs/symbols.md lists the drawings that each IEC symbol
-looks like.
+symbol library. A comment over the IEC pieces lists the drawings that each
+IEC symbol looks like.
 
 `symbol(name, lines, nc)` returns a `Symbol` in its own coordinates. Pin
 "in" of line 0 is at (0, 0). The default style has level pages, so line i
@@ -50,8 +50,8 @@ contact, a round body such as a coil, the poles of one device with the link
 between them, a box, the pins, and the earth mark. A symbol with a body of
 its own, such as a fuse or a transformer, still uses the kit's leads, poles
 and pins. Every size comes from `style.py`, and every pin falls on the grid
-of `Style.grid`. The kit is internal. Design §12 says that it becomes the
-public API once a project can add symbols of its own.
+of `Style.grid`. The kit is internal, because a project can't add a symbol
+of its own (issue #257).
 """
 
 from __future__ import annotations
@@ -280,7 +280,7 @@ class Entry:
     its description, such as "5 A" at a fuse.
 
     `spread` draws the symbol as one box over the rows of a span, whose
-    lines stand as far apart as their rows (decisions #190). It is None
+    lines stand as far apart as their rows. It is None
     for a symbol that joins no span. `spread()` calls it.
     """
 
@@ -328,13 +328,13 @@ def spread(
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
-    That is the box of a span, whose lines are rows of their own heights
-    (decisions #190), or the capsule of a cable over its cores (#229). *ys*
+    That is the box of a span, whose lines are rows of their own heights,
+    or the capsule of a cable over its cores. *ys*
     holds how far each line stands across the lines from the first. A cable
     draws a spare core with each marking of *spares* on its last lines, one
     on each. *plugs* puts a chevron at a pin for each molded plug that it
     goes through (`plugged()`), such as where an extension's plug meets a
-    bulkhead's receptacle (#235). Raise `LookupError` when the entry of
+    bulkhead's receptacle. Raise `LookupError` when the entry of
     *name* in the set has no `Entry.spread`.
     """
     if style.labels != labels:
@@ -519,7 +519,7 @@ def name_mark(
     dx, dy = WAY[side]
     a, gap = style.arrow, style.label_gap
     shapes: list[Shape] = []
-    # How far the marks reach from the ends of the lines towards the text.
+    # How far the marks reach from the ends of the lines toward the text.
     reach = 0.0
     # An arrow lies along its line, and points the way the current runs: to the right, or
     # down the page. It starts at the end of a line that comes from the left or from above,
@@ -557,7 +557,7 @@ def name_mark(
     level = side in ("top", "bottom")
     spread = (max(xs) - min(xs)) if level else (max(ys) - min(ys))
     if len(offsets) > 1 and spread > 0:
-        # A bracket across the lines, with a tick back towards each end of it.
+        # A bracket across the lines, with a tick back toward each end of it.
         reach += gap
         tick = style.text_gap
         if level:
@@ -675,7 +675,7 @@ def _zigzag(mx: float, top: float, k: SymbolSizes) -> list[Shape]:
 
 
 def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list[Shape], float]:
-    """Return a circle of radius *r* centred on the lines, with a lead from each line, and its centre's y.
+    """Return a circle of radius *r* centered on the lines, with a lead from each line, and its center's y.
 
     *right* is False for a symbol with no pin on its right, such as a motor.
     """
@@ -692,7 +692,7 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
 
 
 def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape], float]:
-    """Return a ring of radius *r* centred on the lines, with a lead from the left of each line, and its centre's y.
+    """Return a ring of radius *r* centered on the lines, with a lead from the left of each line, and its center's y.
 
     When the ring reaches each line within 60° above or below its middle,
     each lead runs level to the ring. Otherwise each lead that is off the
@@ -768,7 +768,7 @@ def _rect(ys: list[float], w: float, style: Style) -> list[Shape]:
 
 
 Body = Callable[[float, float, float, Style], list[Shape]]
-"""A function that draws inside a ring, from the ring's middle x, its centre's y and its radius."""
+"""A function that draws inside a ring, from the ring's middle x, its center's y and its radius."""
 
 
 def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = True) -> Draw:
@@ -870,7 +870,7 @@ def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> lis
     """Return a pushbutton as Square D draws it: a bridge across two posts and a push rod up from it.
 
     The source is Table 1, "Push buttons – momentary contact", of Square D's
-    Wiring Diagram Book (docs/symbols.md).
+    Wiring Diagram Book.
 
     The bridge of a normally open button stands `bridge_rise` above the
     posts. The bridge of a normally closed one runs under the posts and
@@ -904,7 +904,7 @@ def _mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
 
 
 def _returned(draw: Draw, bottom: Callable[[SymbolSizes, bool], float]) -> Draw:
-    """Return *draw* with pin "return" under the middle of its body, on one line (decisions #175).
+    """Return *draw* with pin "return" under the middle of its body, on one line.
 
     *bottom* returns how far below the line the body ends, from the sizes
     and whether the contact is normally closed.
@@ -953,7 +953,7 @@ def _breaker(y: float, w: float, style: Style) -> list[Shape]:
     k = style.sizes
     c = w / 2
     shapes = _posts(y, w, k)
-    # The arc of a breaker: part of a circle through both posts, centred below the line.
+    # The arc of a breaker: part of a circle through both posts, centered below the line.
     r = k.breaker_radius
     d = math.degrees(math.asin(k.post / r))
     cy = y + r * math.cos(math.radians(d)) - k.breaker_rise
@@ -973,7 +973,7 @@ def _overload(y: float, w: float, style: Style) -> list[Shape]:
 def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shape]:
     """Return a terminal: a circle, with a slash when *slash* is True and the style has no look.
 
-    In a style with a look, a terminal is an open round mark (decisions #184).
+    In a style with a look, a terminal is an open round mark.
     """
     slash = slash and style.look is None
     r = style.sizes.terminal_radius
@@ -995,7 +995,7 @@ def _capsule_x(style: Style) -> tuple[float, float, float]:
     """Return the width of a cable's capsule, and where its middle and each core's slash stand, along the row.
 
     The capsule stands in the middle of the width, so that the tag over it
-    and the references under it are centred as on every symbol. Each
+    and the references under it are centered as on every symbol. Each
     slash stands `slash_offset` past the middle.
     """
     k = style.sizes
@@ -1019,7 +1019,7 @@ def _capsule(cx: float, first: float, last: float, dashed: bool, k: SymbolSizes)
 
     A dashed capsule is a shielded cable. It draws in the role "link", and a
     solid one in the role "detail". A core keeps the role of a symbol, because
-    the line of its wire runs through it (decisions #242).
+    the line of its wire runs through it.
     """
     half = k.capsule_half
     role: Stroke = "link" if dashed else "detail"
@@ -1042,7 +1042,7 @@ def _cable(dashed: bool) -> Spread:
     its slash or past the widest marking of the spares, whichever is
     further. So the marking over the stub ends before the stub does, and
     "spare" stands past the end of the stub. The capsule reaches over every
-    line (decisions #229).
+    line.
     """
 
     def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Drawing:
@@ -1073,7 +1073,7 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style) -> Symbol:
     the pin, on the line, and the chevron opens away from the symbol. Each
     next one stands `chevron_pitch` further out. The names at the pin move
     clear of the chevrons, as the labels of *style* say
-    (`ferrule.labels.Labels.plugged`, decisions #229).
+    (`ferrule.labels.Labels.plugged`).
     """
     k = style.sizes
     h = k.chevron_half
@@ -1202,10 +1202,34 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
 # ── The IEC pieces ─────────────────────────────────────────────────────
 #
 # The IEC set draws a switching contact as a blade that leans off the line, in the form
-# of IEC 60617. Each drawing below follows the look of the QElectroTech element library
-# and of the OpenECraft pump starter (docs/symbols.md lists the source of each). Every
-# size comes from `SymbolSizes`, and the blade spans the same width as the posts of an
-# ANSI switch.
+# of IEC 60617. Every size comes from `SymbolSizes`, and the blade spans the same width
+# as the posts of an ANSI switch.
+#
+# No drawing copies the geometry of another library. Each one follows the look of these
+# public drawings:
+#
+# - The QElectroTech element library, github.com/qelectrotech/qelectrotech-elements, in
+#   10_electric/10_allpole. The list names each element by its file.
+# - The OpenECraft example "Pump P1 – direct-on-line starter", github.com/nilres/OpenECraft,
+#   docs/launch/ai/demo/control.svg.
+#
+# contact, overload_contact, speed_switch: con_simple, con_simple_nf, and OpenECraft's
+#     contacts 13-14 and 21-22
+# power_contact: com_puiss1, com_puiss_nf1
+# breaker: disjoncteur2
+# limit_switch: fin_de_course_no, fin_de_course_nf
+# temp_switch: thermostat_nc
+# prox: capteur_inductif_no, capteur_inductif_nc
+# pushbutton: poussoir, poussoir_nf, in 380_signaling_operating/20_push_buttons
+# mushroom: au, in the same folder
+# fuse: pojistka1p
+# overload: relais_mono
+# terminal: borne_2, and OpenECraft's terminals of strip X2
+# coil: bobine3, and OpenECraft's coil K1
+# transformer: transfo_mono
+#
+# These match the ANSI drawing: lampe2, moteur_tri, electrovanne (a solenoid valve),
+# avertisseur (a horn) and thermocouple.
 
 
 def _blade_low(nc: bool, k: SymbolSizes) -> float:
@@ -1433,6 +1457,8 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
 _BOX = _box(_rect)
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
+# IEC 60617 marks the cores of one cable with a loop across them, and a shielded cable with
+# a dashed loop. Nobody has checked the capsule and the slash against the text of the standard.
 _CABLE = _cable(dashed=False)
 _SHIELDED_CABLE = _cable(dashed=True)
 
@@ -1460,7 +1486,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         ),
         # A core of a cable that a sheet draws alone is a slash on its line. A run of cores
         # is a capsule over them, with a slash on each, and a shielded cable's capsule is
-        # dashed. The IEC set draws them so too (decisions #229).
+        # dashed. The IEC set draws them so too.
         "core": Entry(
             _poles(_core, link=False, width=lambda k: 2 * k.capsule_half, names="marking"),
             per_line=True,
@@ -1477,7 +1503,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         # The symbol of a part whose `symbol=` the set does not list (`ferrule.built.BOX`).
         "box": _BOX,
         # The default of a role that has no drawing of its own, and the parts of a module.
-        # Step 4 draws a module's parts with the module's block.
+        # The figure of the module's block draws the parts of a module.
         **dict.fromkeys(
             (
                 "path",
@@ -1505,10 +1531,11 @@ _IEC_COIL = Entry(_iec_coil, per_line=False)
 
 IEC: Mapping[str, Entry] = MappingProxyType(
     {
-        # The IEC set draws the ANSI drawing of each symbol that it does not list below.
-        # docs/symbols.md says why for each: the drawing is the same in IEC 60617 (a lamp,
-        # a motor, a solenoid valve, a horn, a thermocouple and a box), or the ANSI set
-        # draws no mark for it either (a speed switch and an overload's contact).
+        # The IEC set draws the ANSI drawing of each symbol that it does not list below,
+        # because the drawing is the same in IEC 60617: a lamp, a motor, a solenoid valve,
+        # a horn, a thermocouple and a box. IEC has a mark of its own for a speed switch
+        # and for an overload's contact. The set draws both as a plain contact, as the
+        # ANSI set does (issue #266).
         **ANSI,
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),

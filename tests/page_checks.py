@@ -16,27 +16,25 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `references_of()` says what each reference names.
   `unnamed_references()` reports a reference that names nothing, and a
   missing reference.
-- `figure_faults()` checks the figures of the devices drawn as blocks
-  (decisions #158, #178).
-- `cut_faults()` checks the reference at each arrow and name of a page cut
-  (decisions #156).
-- `earth_faults()` checks the name beside each earth mark (decisions #150).
+- `figure_faults()` checks the figures of the devices drawn as blocks.
+- `cut_faults()` checks the reference at each arrow and name of a page cut.
+- `earth_faults()` checks the name beside each earth mark.
 - `silent_faults()` reports a text of a slot that prints nothing.
 - `spare_faults()` reports a line that runs into the stub of a spare core
-  of a cable (decisions #229).
+  of a cable.
 - `chevron_faults()` reports a chevron of a molded plug that stands on
-  other ink or on a text (decisions #235).
+  other ink or on a text.
 - `tag_faults()` reports a module terminal of a free pin that prints the
   wrong texts: the first of a run prints the module's tag, and the others
-  do not (decisions #237).
+  do not.
 - `pitch_faults()` reports free pins that stand closer together than their
   texts allow or further apart than they need, and a cable with more than
-  one pitch on its pages (decisions #237).
+  one pitch on its pages.
 - `room_faults()` reports an overlap that the page does not report, and the
-  name of a pin that leaves its box (decisions #245). `unsaid()` compares
+  name of a pin that leaves its box. `unsaid()` compares
   the drawn texts itself.
 - `weight_faults()` reports a connected line that changes its pen along the
-  way (decisions #242).
+  way.
 """
 
 from __future__ import annotations
@@ -349,17 +347,16 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
 
     - Each terminal whose pin a row draws prints the reference to the
       first place on the figure's own page where a row draws the pin, or
-      else to the first place in the package (decisions #206). A terminal whose pin no row
+      else to the first place in the package. A terminal whose pin no row
       draws prints no zone, or "(not drawn)" when a row that the cut sets
       aside names the pin. The second line runs beside a terminal when a
-      row of its own page draws the pin (decisions #158).
+      row of its own page draws the pin.
     - Each jumper has a dot on the stub of each pin that it joins, and
       each such pin is on the jumper's point. A fitted link of the device
       joins each pair of them. The link touches no other stub.
     - The reference under each part of a block lists every figure that
       draws one of its pins, once each and in the order of the pages, and
-      each reference in it names a terminal of one of those pins
-      (decisions #206).
+      each reference in it names a terminal of one of those pins.
     - The note under a figure that does not draw every terminal names each
       run of the others, with the reference to the run's first terminal on
       every figure that draws it.
@@ -369,7 +366,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
       the order of the pages. No other rail prints a reference.
     - The body, each terminal, each stub and each jumper of a figure stand
       a whole number of grid units right of and below the corner of the
-      room of the rows (decisions #178).
+      room of the rows.
     """
     found: list[str] = []
     blocks = figures.blocks(built)
@@ -460,7 +457,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                             "where no figure draws a pin of it"
                         )
                     # One reference lists every figure that draws a pin of the part, once each,
-                    # in the order of the pages (decisions #206).
+                    # in the order of the pages.
                     pages_of = [
                         label for label in order if any(label in on.get(pin, {}) for pin in pins)
                     ]
@@ -473,7 +470,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                 pins = [pin for pin in _outputs(built, grid, glyph) if pin in on]
                 outputs = {cited for pin in pins for cited in on[pin].values()}
                 # The reference lists the output's terminal on each figure that draws it, once
-                # each, in the order of the pages (decisions #206).
+                # each, in the order of the pages.
                 wanted = [[on[pin][label] for label in order if label in on[pin]] for pin in pins]
                 for entry in entries:
                     words = cites(entry.text)
@@ -504,7 +501,7 @@ def _note(
     the device in the order of the module, that the figure does not draw.
     Each run reads its first and its last terminal, then the reference to
     its first terminal on every figure that draws it, in the order of the
-    pages, such as "rest: V1..Y6 (4-A-13) (6-A-13)" (decisions #206).
+    pages, such as "rest: V1..Y6 (4-A-13) (6-A-13)".
     *on* holds the reference to each pin on each page whose figure draws
     it, by the pin's id and the page.
     """
@@ -532,8 +529,8 @@ def _page(cited: str) -> str:
 def _outputs(built: BuiltProject, grid: Grid, glyph: Glyph) -> list[PinId]:
     """Return the id of each pin of a supply output that the rail *glyph* stands for, such as PWS1:+.
 
-    The rail stands for the output that its name names (design.md §5,
-    "Rails"). The name of a rail from a part of a block starts with the
+    The rail stands for the output that its name names.
+    The name of a rail from a part of a block starts with the
     block's tag, and a pin can follow the tag:
 
     - A name with a pin, such as "PS1 - / 2", stands for that pin when the
@@ -604,7 +601,7 @@ def cut_faults(pages: Package, style: Style = STYLE) -> list[str]:
     Each arrow or name of a cut prints one reference. It names the arrow
     or the name at the other end of its line: a glyph of the cut on the
     page that it names, which names this page back and is on a point of
-    the same line (decisions #156).
+    the same line.
     """
     found: list[str] = []
     ends: dict[str, list[tuple[str | None, frozenset[NodeId], str]]] = {}
@@ -654,8 +651,7 @@ def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
     """Return each earth mark whose name is wrong.
 
     A mark has the name of its rail beside it only when the project has
-    several earth rails, and then it names the rail of its stub
-    (decisions #150).
+    several earth rails, and then it names the rail of its stub.
     """
     earths = {rail.name for rail in built.rails if rail.earth}
     points = {point.id: point.name for point in built.points}
@@ -735,7 +731,7 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
 
 
 def room_faults(built: BuiltProject, pages: Package) -> list[str]:
-    """Return each text with no room that the page does not report, as a sentence (decisions #245).
+    """Return each text with no room that the page does not report, as a sentence.
 
     `ferrule.grid.place.overlaps()` finds a text on another text, on a
     symbol or on a line, and `ferrule.figures.crowded()` does so in a
@@ -813,7 +809,7 @@ def _holds(outer: Rect, box: Box) -> bool:
 
 
 def weight_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
-    """Return each place where a connected line changes its pen, as a sentence (decisions #242).
+    """Return each place where a connected line changes its pen, as a sentence.
 
     Sam: "we never make step changes on Connected lines." Two things must
     hold on each page. Every solid line that ends on another solid line
@@ -971,7 +967,7 @@ def free_runs(built: BuiltProject, page: Page) -> list[FreeRun]:
 
 
 def tag_faults(built: BuiltProject, pages: Package) -> list[str]:
-    """Return each module terminal of a free pin that prints the wrong texts, as a sentence (decisions #237).
+    """Return each module terminal of a free pin that prints the wrong texts, as a sentence.
 
     The first terminal of each run on a page prints the tag of its module
     and its own marking. Each terminal under it prints only its marking.
@@ -1000,7 +996,7 @@ def tag_faults(built: BuiltProject, pages: Package) -> list[str]:
 
 
 def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
-    """Return each two free pins that stand the wrong distance apart, as a sentence (decisions #237).
+    """Return each two free pins that stand the wrong distance apart, as a sentence.
 
     The pins of one cable have one pitch on all the pages of the sheet,
     so the lines of two pages side by side stand equally far apart. Each
@@ -1094,7 +1090,7 @@ def chevron_faults(pages: Package) -> list[str]:
     """Return each chevron of a molded plug that stands on other ink or on a text, as a sentence.
 
     A chevron stands at a pin of a glyph's symbol, for each plug of the
-    glyph (`Glyph.plugs`, decisions #229, #235). Its box stays clear of
+    glyph (`Glyph.plugs`). Its box stays clear of
     every text of the page and of the other ink of its symbol: a slash,
     a capsule or a body. The line that it stands on runs through it, so
     a level or upright line does not count. `ferrule.grid.place.overlaps()`
@@ -1170,7 +1166,7 @@ def _tied(built: BuiltProject) -> dict[NodeId, list[NodeId]]:
 
 
 def core_faults(built: BuiltProject, pages: Package) -> list[str]:
-    """Return each fault in the cores of the pre-made cables that *pages* draw, as a sentence (#235).
+    """Return each fault in the cores of the pre-made cables that *pages* draw, as a sentence.
 
     A page draws cores and a capsule only for a cable that plugs into a
     strip or another device, such as a ZIPLink cable in its module. The
@@ -1221,12 +1217,12 @@ def core_faults(built: BuiltProject, pages: Package) -> list[str]:
 
 
 def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
-    """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence (#224, #235).
+    """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence.
 
-    A pin on a connector prints as its colour, its pin number, or both,
-    such as "4 BK" (`Style.labels.leads`). The colour is the one of the lead at
+    A pin on a connector prints as its color, its pin number, or both,
+    such as "4 BK" (`Style.labels.leads`). The color is the one of the lead at
     the end of the sensor's cables, whatever tags these have. A sensor whose
-    cables plug into another device prints its own colour. The check
+    cables plug into another device prints its own color. The check
     finds the lead by the ties of mounting. A stub prints the pins that it draws
     side by side. A glyph with lines about spare leads (`Glyph.notes`) prints
     the note.
@@ -1235,7 +1231,7 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
     cables = {d.tag for d in built.devices if d.premade}
     tied = _tied(built)
 
-    def colour(pin: PinId) -> str:
+    def color(pin: PinId) -> str:
         seen: list[PinId] = [pin]
         while further := [
             end
@@ -1250,9 +1246,9 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
         number = numbers.get(pin.tag, {}).get(pin.pin) if isinstance(pin, PinId) else None
         if number is None or not isinstance(pin, PinId):
             return None
-        name = colour(pin)
+        name = color(pin)
         both = number if number == name else f"{number} {name}"
-        return {"colour": name, "pin": number, "both": both}[style.labels.leads]
+        return {"color": name, "pin": number, "both": both}[style.labels.leads]
 
     out: list[str] = []
     for page in pages.pages:
@@ -1285,8 +1281,8 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
 def spare_faults(pages: Package) -> list[str]:
     """Return each line of a page that runs into the stub of a spare core of a cable, as a sentence.
 
-    A spare core of a cable is a stub from the capsule to its pin "spare"
-    (decisions #229). No line of a cell may meet it, so the stub reads as
+    A spare core of a cable is a stub from the capsule to its pin "spare".
+    No line of a cell may meet it, so the stub reads as
     a core that joins nothing. Whether its "spare" stands on a line,
     `ferrule.grid.place.overlaps()` reports.
     """

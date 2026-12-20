@@ -1,29 +1,27 @@
 """The sizes of the drawing style: sheet, border, rows, symbols, strokes and text.
 
 Every size that the ladder sheet, its symbols and its writers use is here, in
-points (1/72 inch). Design §5 settles the sheet (ANSI B, landscape) and the
-zone grid (rows A to K, columns 1 to 14). The rest are plain defaults that no
-decision settles yet.
+points (1/72 inch). The sheet is ANSI B, landscape, and the zone grid has
+rows A to K and columns 1 to 14, as the Tumbler package has.
 
 A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
 and weight. A writer reads the sizes from here.
 
 `Style.direction` says which way the rows run on every ladder page. The
-`us` preset draws level pages, and the `iec` preset upright ones (decisions
-#243).
+`us` preset draws level pages, and the `iec` preset upright ones.
 
 A `Look` holds the relations that the eight principles of docs/symbols.md
 state: the line gap in grid units, the pen as a share of it, and three text
 sizes. `Style.line` and `Style.text` say how heavy each kind of line and text
-is (decisions #242). `looked()` returns a style whose pens, text sizes and
-symbol sizes are worked out from them (decisions #184). Both presets
+is. `looked()` returns a style whose pens, text sizes and
+symbol sizes are worked out from them. Both presets
 of `PRESETS` have the look, and `STYLE`, the style of a project that names no
 preset, is the `us` preset. A `Style()` built from the defaults of its fields
 has no look.
 
 A project sets any field of `Style`, and of the dataclasses that it holds,
-from its ferrule.toml (`ferrule.settings`, decisions #261). `NAMED` lists the
+from its ferrule.toml (`ferrule.settings`). `NAMED` lists the
 types whose values the file writes as a name.
 """
 
@@ -197,7 +195,7 @@ class SymbolSizes:
     # A terminal: a circle, with a slash when the style has no look.
     terminal_radius: float = _units(3)
 
-    # A cable (decisions #229): a capsule across its cores, `capsule_half` to each side of its
+    # A cable: a capsule across its cores, `capsule_half` to each side of its
     # middle, reaching `capsule_reach` past the first and the last core. Each core has a slash
     # `slash_offset` along the row from the middle of the capsule. The slash reaches
     # `core_slash_half` along the row to each side and `core_slash_rise` across it. A spare
@@ -280,7 +278,7 @@ class SymbolSizes:
 class Pitch:
     """The grid unit of a style preset, and each gap of a page as a whole number of units.
 
-    The unit belongs to the preset: 0.1 inch for an ANSI drawing (decisions #171, #176).
+    The unit belongs to the preset: 0.1 inch for an ANSI drawing.
     A density setting changes only the counts, and these counts are the normal density.
     `Style` has a property for each gap, in points.
     """
@@ -313,7 +311,7 @@ class Pitch:
 
 @dataclass(frozen=True)
 class Border:
-    """What the border prints, and what a reference names (decisions #180).
+    """What the border prints, and what a reference names.
 
     The border's bands stand on all four edges. The bands across the top
     and the bottom print `columns`: the zone columns as numbers or letters,
@@ -345,9 +343,9 @@ class Border:
         return self.cites == "line" or self.rows == "lines" or self.rail_lines
 
 
-# Zones on the border, and references by zone: the form of the IEC tools (decisions #180).
+# Zones on the border, and references by zone: the form of the IEC tools.
 IEC = Border()
-# Zones on the border, line numbers by the rail, and references by line (decisions #180).
+# Zones on the border, line numbers by the rail, and references by line.
 US = Border(rail_lines=True, cites="line")
 
 
@@ -362,8 +360,7 @@ class LabelStyle:
     "turned" reads from the bottom up, along the line. "level" reads from
     left to right. A level number that is wider than the room between two
     lines stands on the next line, and the placement reports it. The name
-    and the reference at a page cut of an upright line read the same way
-    (decisions #249).
+    and the reference at a page cut of an upright line read the same way.
 
     `upright_pins` says which side of an upright line the pin names of a
     part stand on. With "left", the tag and the description stand left of
@@ -379,23 +376,22 @@ class LabelStyle:
     it.
 
     `leads` says how a pin on a connector prints, such as the BK lead of a
-    sensor with `connector=M12_4`. "colour" prints the lead's colour,
+    sensor with `connector=M12_4`. "color" prints the lead's color,
     "BK". "pin" prints the connector's pin number, "4". "both" prints the
-    number and then the colour, "4 BK". The wire list prints the colour
+    number and then the color, "4 BK". The wire list prints the color
     with every setting. "both" is the default, because Sam ruled on
-    2026-12-18 that each lead of a cordset prints its pin and its colour
-    (decisions #224, #235).
+    2026-12-18 that each lead of a cordset prints its pin and its color.
     """
 
     upright_numbers: Literal["turned", "level"] = "turned"
     upright_pins: Literal["left", "right"] = "left"
     terminals: Literal["joined", "split"] = "joined"
-    leads: Literal["colour", "pin", "both"] = "both"
+    leads: Literal["color", "pin", "both"] = "both"
 
 
 @dataclass(frozen=True)
 class Look:
-    """The relations that the pens, the text sizes and the symbol sizes of a style come from (decisions #184).
+    """The relations that the pens, the text sizes and the symbol sizes of a style come from.
 
     Each of the first fields states a relation of the principles in
     docs/symbols.md. A module is a quarter of the line gap, and a pen is the
@@ -426,7 +422,8 @@ class Look:
     # Principle 3: the pen is the line gap over this number.
     strokes: int = 30
     # Principle 4: the pen of a mark around or across a line, and of the outer frame, as shares
-    # of the wire's pen. `Style.line` says which lines take each.
+    # of the wire's pen. `Style.line` says which lines take each. At half a pen, the marks of a
+    # cable vanish in a simulated photocopy at Letter size.
     fine: float = 2 / 3
     frame: float = 3 / 2
     # Principle 5: an open round mark (a post, a terminal), in pens across.
@@ -480,7 +477,7 @@ class LineLevels(_ByRole[Stroke, LineLevel]):
 
     A wire runs through a terminal and into a symbol, so "line" and
     "symbol" share one weight. Sam: "we never make step changes on
-    Connected lines" (decisions #242).
+    Connected lines".
     """
 
     line: LineLevel = LineLevel("wire")
@@ -493,7 +490,10 @@ class LineLevels(_ByRole[Stroke, LineLevel]):
 
 @dataclass(frozen=True)
 class TextLevels(_ByRole[Font, TextLevel]):
-    """How heavy each kind of text prints in a style with a look. `ferrule.scene.Font` says what each kind is."""
+    """How heavy each kind of text prints in a style with a look. `ferrule.scene.Font` says what each kind is.
+
+    Only the tag of a device is bold, because a reader looks for it first.
+    """
 
     tag: TextLevel = TextLevel("large", bold=True)
     port: TextLevel = TextLevel("large")
@@ -681,16 +681,18 @@ class Style:
 
     # Which way the lines of the rows run on every ladder page. `LEVEL` draws rungs, from
     # left to right. `UPRIGHT` draws paths down the page, side by side. This is the one home
-    # of the direction, and it does not depend on `symbol_set` (decisions #243).
+    # of the direction, and it does not depend on `symbol_set`.
     direction: Flow = LEVEL
 
     # The foot of the page: the depth of the band between the return rail and the end of the
-    # room for the rows, in grid units (decisions #247). The return rail of each block then
-    # stands at one place on every page, and the loads stand in line before it. None draws no
+    # room for the rows, in grid units. The return rail of each block then
+    # stands at one place on every page, and the loads stand in line before it. So a reader
+    # finds them at the same height on each page. None draws no
     # such band, and the rows end halfway along the page or further.
     foot: int | None = None
 
-    # The sheet: ANSI B, 17 x 11 inches, landscape.
+    # The sheet: ANSI B, 17 x 11 inches, landscape. No source asks for this size. A project
+    # can set another.
     page_width: float = 17 * 72
     page_height: float = 11 * 72
 
@@ -711,11 +713,12 @@ class Style:
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
     dot: float = 1.6
-    # Half the base of an arrow. The arrow is twice this long (decisions #157).
+    # Half the base of an arrow. The arrow is twice this long.
     arrow: float = 4
     hop: float = 3
-    # How a line crosses another that it does not join (decisions #193): "hop" arcs the
-    # line along the row over the other, and "plain" draws both straight, with no dot.
+    # How a line crosses another that it does not join: "hop" arcs the
+    # line along the row over the other, and "plain" draws both straight, with no dot. US
+    # readers know the first, and IEC readers the second.
     crossing: Literal["hop", "plain"] = "hop"
 
     # The gaps between text and what it labels.
@@ -725,14 +728,13 @@ class Style:
     # The least space between a text and an upright line that runs beside it.
     line_clear: float = 3
 
-    # The figure of a device drawn as a block (decisions #158). The figures of a page stand
+    # The figure of a device drawn as a block. The figures of a page stand
     # in a column at least `figure_edge` left of the inner frame, the first one at least
     # `figure_top` below it, each at least `figure_gap` under the one before. A terminal's
     # name starts `figure_label` inside its face. The line that marks the terminals of the
     # page's own rows runs `figure_here` inside the face. The mark under a row's part that
     # points to the figure is a box `figure_mark` wide and `figure_mark_height` tall. The
-    # sizes that place a line or a terminal of a figure are counts of `pitch` (decisions
-    # #178).
+    # sizes that place a line or a terminal of a figure are counts of `pitch`.
     figure_edge: float = 12
     figure_top: float = 10
     figure_gap: float = 22
@@ -741,12 +743,12 @@ class Style:
     figure_mark: float = 6
     figure_mark_height: float = 4
 
-    # The grid unit and the gaps of a page, each a whole number of units (decisions #176).
+    # The grid unit and the gaps of a page, each a whole number of units.
     pitch: Pitch = field(default_factory=Pitch)
 
     # Whether the pages draw the spare conductors that have no note: a stub for each spare
     # core of a field cable, and a line such as "WH spare" under a sensor with a cordset.
-    # `draw_spares` in ferrule.toml sets it (decisions #236).
+    # `draw_spares` in ferrule.toml sets it.
     draw_spares: bool = True
 
     # The set of symbols that the sheets draw, a key of `ferrule.symbols.SYMBOLS`, and
@@ -759,7 +761,7 @@ class Style:
     # Where the grid prints wire numbers, pin names and terminals.
     labels: LabelStyle = LabelStyle()
 
-    # How heavy each kind of line and of text is (decisions #242). `looked()` works out
+    # How heavy each kind of line and of text is. `looked()` works out
     # `pens` and `types` from these two and the look. To change the look of one kind, change
     # its field here. To change every fine line, change `Look.fine`, and to change a text
     # size, change `Look.texts`. The placement measures each text in the size and the weight
@@ -974,7 +976,7 @@ def looked(style: Style, look: Look = Look()) -> Style:
     )
 
 
-# The styles that ferrule ships, by name, each with the look of decisions #184 (#180, #183).
+# The styles that ferrule ships, by name, each with the default `Look`.
 PRESETS: dict[str, Style] = {
     "us": looked(Style(border=US)),
     "iec": looked(
@@ -989,7 +991,7 @@ PRESETS: dict[str, Style] = {
     ),
 }
 
-# The style of a project that names no preset (#180).
+# The style of a project that names no preset.
 STYLE = PRESETS["us"]
 
 # The types whose values a ferrule.toml writes as a name, such as `direction = "upright"`.

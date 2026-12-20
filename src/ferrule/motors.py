@@ -1,7 +1,7 @@
 """Work out each motor's full-load current from the NEC tables, and the contactors and overloads on it.
 
 A motor is a part that the device type's `hp=` describes as a size, such as
-the windings of `Motor` (design §7, "Motors"):
+the windings of `Motor`:
 
 - Its table current (FLC) comes from NEC Table 430.250 for a three-phase
   motor and Table 430.248 for a single-phase one, by its `hp=` and the

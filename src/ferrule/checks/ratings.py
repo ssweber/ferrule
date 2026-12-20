@@ -41,7 +41,7 @@ def rating_differs(model: Model) -> list[Finding]:
     """Warn where a declaration states a value that differs from the value of its part class.
 
     A part class states facts about its part, such as `volts = "24vdc"` or
-    `draw=Watts(0.2)` on a coil (decisions #210). A keyword of the
+    `draw=Watts(0.2)` on a coil. A keyword of the
     declaration may state the same kind of value for one of the same
     parts. The build then reads the declaration's value. When the two
     values differ, one of them is wrong, so the check warns.
@@ -224,7 +224,7 @@ def _part_classes(model: Model) -> dict[str, dict[str, tuple[_Kind, Callable[[st
     """Map each part number to the part classes that state it, each with its kind and site maker.
 
     The classes are those of devices, of strips, of the terminals on a
-    strip (#232) and of cables (#227). The site maker takes a label and
+    strip and of cables. The site maker takes a label and
     returns the frame at the class's `part = "..."` line, or at the first
     declaration that uses the class when that line can't be found.
     """

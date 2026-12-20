@@ -1,4 +1,4 @@
-"""Read what `.spare(..., note=...)` says about the conductors of a project (decisions #236).
+"""Read what `.spare(..., note=...)` says about the conductors of a project.
 
 A note is free text that says what to do with a spare conductor, such as
 "cut" or "wrap, heat shrink". ferrule prints it and reads no meaning into

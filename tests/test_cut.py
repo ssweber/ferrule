@@ -269,9 +269,9 @@ def sheet_cells(whole: Grid) -> dict[tuple[int, int], tuple[Cell, Glyph | None]]
 def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
     """Return *cell* of a span as the cell of a part of its own, with that part.
 
-    A cut through a span splits it (decisions #190), so the pages and the
+    A cut through a span splits it, so the pages and the
     sheet agree once each line of a span is a part. A cut gives each
-    piece of a capsule the spare cores that it draws (decisions #229),
+    piece of a capsule the spare cores that it draws,
     so the part keeps none. `spares_of()` and `spares_once()` check the
     spares.
     """
@@ -357,7 +357,7 @@ def track_stops(whole: Grid) -> set[int]:
     one in its block or row, because the tracks over the first one go
     with it. The first one in a row starts a page too when it starts
     below the row's header. No page starts inside a glyph, except between
-    the lines of a span (decisions #190).
+    the lines of a span.
     """
     stops: set[int] = set()
     solid = [glyph for glyph in whole.glyphs if not glyph.parts]
@@ -387,9 +387,9 @@ def track_stops(whole: Grid) -> set[int]:
     return stops
 
 
-# The warning of a block or a row that the cut breaks between rows (decisions #195, ruling 3).
+# The warning of a block or a row that the cut breaks between rows (rule 3 of `rulings()`).
 SPLIT = ("block-split-between-rows", "warning")
-# The spare cores of a cable go on to the next page (decisions #229).
+# The spare cores of a cable go on to the next page.
 SPARES_SPLIT = ("cable-spares-split", "warning")
 
 
@@ -406,7 +406,7 @@ def children(whole: Grid, parent: Range) -> list[Range]:
 
 
 def rule_breaks(whole: Grid) -> tuple[dict[int, int], set[int]]:
-    """Return the tracks inside a block or a row where rulings 2 and 5 of decisions #195 let a page start, with their levels, and the orphans.
+    """Return the tracks inside a block or a row where rules 2 and 5 of `rulings()` let a page start, with their levels, and the orphans.
 
     A boundary is the start of a nested block, the start of what follows
     one, or the start of a child that draws a group sharing none with the
@@ -454,9 +454,9 @@ def spare_tracks(whole: Grid, built: BuiltProject) -> dict[int, str]:
     """Return the tag of the cable of each track of *whole* that holds a spare core of the build.
 
     The spares of a field cable are its cores that no wire ends at. A
-    capsule draws them on its last lines (decisions #229), so each capsule
+    capsule draws them on its last lines, so each capsule
     that draws spares draws the spares of its cable that the build names.
-    A pre-made cable draws no spare (decisions #235, `premade_rules`).
+    A pre-made cable draws no spare (`premade_rules`).
     """
     known: dict[tuple[str, str | None], set[str]] = {
         (tag, None): set(cores) for tag, cores in _spare_cores(built).items()
@@ -479,26 +479,29 @@ def spare_tracks(whole: Grid, built: BuiltProject) -> dict[int, str]:
 def rulings(
     found: Cut, whole: Grid, built: BuiltProject, over: Measure, style: Style = STYLE
 ) -> None:
-    """Assert that the pages of *found* keep the rulings of decisions #195.
+    """Assert that the pages of *found* keep the rules of the cut.
 
-    A top-level block that fits on a page is never split (ruling 1). A
+    The numbers are those of this list, and the comments of this file
+    cite them.
+
+    A top-level block that fits on a page is never split (rule 1). A
     page ends inside a block at the boundaries of the largest pieces
-    that do not fit (ruling 2), and else between rows, with the warning
-    of ruling 3 at the innermost block or row that holds the cut. The
+    that do not fit (rule 2), and else between rows, with the warning
+    of rule 3 at the innermost block or row that holds the cut. The
     hint names the child of that block or row where the page ends, and
     the text speaks of the piece between boundaries when the block or the
     row holds one. A page that ends at a boundary could not have run on
-    to the next boundary of the same level or a larger one (ruling 4).
+    to the next boundary of the same level or a larger one (rule 4).
     No page before a cut could run on to the end of a block or a row
     around the cut where a page may end, or to the end of the sheet,
     because a page that ends there can lack some of the arrows at the
     cut. No page ends after a heading alone or after a heading and a
-    first row alone, unless no other end fits on the page (ruling 5).
+    first row alone, unless no other end fits on the page (rule 5).
     A page that ends among the spare cores of a cable needs the warning
-    `cable-spares-split` instead (decisions #229).
+    `cable-spares-split` instead.
 
-    The warning of ruling 3 speaks only of the rows that the author wrote
-    (decisions #235). *author* is the sheet without the free pins of its
+    The warning of rule 3 speaks only of the rows that the author wrote.
+    *author* is the sheet without the free pins of its
     ZIPLink cables. A piece that fits on a page there gets no warning. In
     another piece, the warning names the pages of the author's rows around
     the cut, and the hint names the author's next row.
@@ -556,8 +559,8 @@ def rulings(
     for k, track in enumerate(found.tracks, start=1):
         top = tops[k - 1]
         if track in spares:
-            # The spare cores of a cable go on to the next page with their own warning
-            # (decisions #229), and a long ZIPLink cable has many (#235).
+            # The spare cores of a cable go on to the next page with their own warning,
+            # and a long ZIPLink cable has many.
             goes = f"from sheet {labels[k - 1]} to sheet {labels[k]}"
             assert any(
                 f.code == "cable-spares-split" and goes in f.problem and spares[track] in f.problem
@@ -734,7 +737,7 @@ def cut_clean(
     The measure is *over*, or else the one of the page of *style*. Each
     wire into a shared pin of a block device is drawn once on the
     pages, by the topmost line that brings it in, and the pages give
-    back the sheet. The spans of the sheet are where decisions #190 puts
+    back the sheet. The spans of the sheet are where `unspanned()` asks for
     them, and the cut splits a span only where a page ends.
     """
     over = kept(over or measure(built, style))
@@ -784,7 +787,7 @@ def _text(text: str) -> tuple[BuiltProject, BuiltSheet]:
     return built, sheet
 
 
-# The shapes with contacts on the return side of a load (decisions #166).
+# The shapes with contacts on the return side of a load.
 ODD_RETURNS = {"odd return to a terminal", "odd return to the right rail"}
 # Shapes where terminals keep the point that they are on, where a part of one pole stands on
 # a row of three lines, and where a point and a terminal share an Or.
@@ -841,10 +844,10 @@ def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean
 @WAYS
 def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, flow: Flow) -> None:
     # The low level page and the small upright page break the outputs of PLC1 on Tumbler sheet 4, Y1 to Y4, over two pages:
-    # the outputs are one Group, too tall for the page, so the cut breaks them between rows
-    # (decisions #195). Each page draws its outputs as one box, or as a part when one is
+    # the outputs are one Group, too tall for the page, so the cut breaks them between rows.
+    # Each page draws its outputs as one box, or as a part when one is
     # left. One wire runs into V1, so the first box draws V1 and the box on the next page
-    # draws no V1 (decisions #190).
+    # draws no V1.
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else LOW, flow))
     outputs = [
@@ -884,7 +887,7 @@ def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, 
 def test_a_run_of_a_span_ends_where_a_part_would_appear_twice(
     children: str, spans: list[tuple[str, ...]]
 ) -> None:
-    # The run Y1, Y2 ends at the second Y1, which starts a run of its own (decisions #190).
+    # The run Y1, Y2 ends at the second Y1, which starts a run of its own.
     built, sheet = _text(bank(children))
     whole = composed(built, sheet)
     assert [g.parts for g in whole.glyphs if g.parts] == spans
@@ -1231,8 +1234,8 @@ def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean(
 def test_a_fixed_set_of_sheets_from_a_bank_cuts_to_small_pages_that_check_clean(
     fed: bool, size: int, back: bool, two: bool, later: bool
 ) -> None:
-    # A bank that is full, or that nothing feeds, cuts as cleanly as one with room (decisions
-    # #196, #197). `given` decorates a function inside the test, as above.
+    # A bank that is full, or that nothing feeds, cuts as cleanly as one with room.
+    # `given` decorates a function inside the test, as above.
     @settings(
         max_examples=3,
         derandomize=True,
@@ -1270,8 +1273,8 @@ def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
         assert bool(found.columns) == (name in COLUMN_CUTS)
     # No row and no block is taller or wider than a sheet. A row gets an info when a cut
     # between two columns goes through it.
-    # A block taller than a sheet that the cut breaks between rows gets a warning (decisions
-    # #195), which `cut_clean` checks.
+    # A block taller than a sheet that the cut breaks between rows gets a warning,
+    # which `cut_clean` checks.
     assert {(f.code, f.level) for f in found.findings} - {SPLIT, SPARES_SPLIT} == (
         {("row-too-wide", "info")} if found.columns else set()
     )
@@ -1305,7 +1308,7 @@ def test_the_rail_of_the_deep_drawing_has_its_arrow_down_on_the_third_page() -> 
     assert len(cut_clean(built, sheet).pages) == 3
     found = cut_clean(built, sheet, SHORT)
     # The last block starts below the one before it, since no page keeps its heading from
-    # its first row (decisions #195). Its one row holds no nested block, so it breaks
+    # its first row. Its one row holds no nested block, so it breaks
     # between rows, with a warning at each row that holds a cut.
     assert [page.label for page in found.pages] == ["2", "2.1", "2.2", "2.3"]
     assert {(f.code, f.level) for f in found.findings} == {SPLIT}
@@ -1695,10 +1698,10 @@ PAGE_CASES = {
         _RET + f"        with wire(Or({', '.join(f'LS{n}' for n in range(1, 10))})): load(R1)\n"
     ),
     "the guards of Tumbler and 14 more": pages.tumbler_guards(14),
-    # A reference under a box of a block lists each figure that draws its pins (#206).
+    # A reference under a box of a block lists each figure that draws its pins.
     "a block on two sheets": pages.TWO_SHEETS,
     "a block whose groups run over pages and sheets": pages.card(20),
-    # A cable's capsule splits where a page ends, and its spares stand on the last page (#229).
+    # A cable's capsule splits where a page ends, and its spares stand on the last page.
     "a cable of 32 cores on 30 rows": pages.long_cable(30),
 }
 DRAWINGS = SHAPES | {f"page case: {name}": text for name, text in PAGE_CASES.items()}
@@ -1749,7 +1752,7 @@ def test_a_row_added_below_a_block_moves_only_rows_of_its_last_page(
 def test_a_block_taller_than_a_page_with_no_boundary_breaks_between_rows_and_says_so(
     tmp_path: Path,
 ) -> None:
-    # Ruling 3 of decisions #195: a block of thirty rows holds no nested block and no Group,
+    # Rule 3: a block of thirty rows holds no nested block and no Group,
     # so the cut breaks it between rows, and warns at the block with the row to split at.
     text = pages.panel(pages.block(1, 30))
     built = build_text(tmp_path, text, "panel.py")[1]
@@ -1808,7 +1811,7 @@ def test_a_row_ends_at_arrows_below_its_header_when_its_body_does_not_fit_there(
     assert below & set(found.tracks)
 
 
-# ── The rulings of decisions #195 ─────────────────────────────────────
+# ── The rules of the cut ──────────────────────────────────────────────
 
 
 def _loads(first: int, stop: int, indent: str = "") -> str:
@@ -1896,7 +1899,7 @@ def _blocks(whole: Grid, depth: int) -> list[Range]:
 
 
 def test_a_block_that_fits_on_a_page_of_its_own_is_never_split() -> None:
-    # Ruling 1: the block from the bank does not fit below the first block, and fits on a
+    # Rule 1: the block from the bank does not fit below the first block, and fits on a
     # page of its own, so it starts the next page whole.
     built, sheet, whole = _ruled("NESTED")
     (_, block) = _blocks(whole, 0)
@@ -1907,8 +1910,8 @@ def test_a_block_that_fits_on_a_page_of_its_own_is_never_split() -> None:
 
 @pytest.mark.parametrize("tall", range(8, 17))
 def test_a_block_taller_than_a_page_breaks_only_before_or_after_a_nested_block(tall: int) -> None:
-    # Ruling 2: the block from the bank breaks only where one of its nested blocks starts,
-    # and the pieces fill the pages in order (ruling 4).
+    # Rule 2: the block from the bank breaks only where one of its nested blocks starts,
+    # and the pieces fill the pages in order (rule 4).
     built, sheet, whole = _ruled("NESTED")
     starts = {s.track for s in _blocks(whole, 1)}
     found = cut_clean(built, sheet, over=counted(tall, 999))
@@ -1920,7 +1923,7 @@ def test_a_block_taller_than_a_page_breaks_only_before_or_after_a_nested_block(t
 
 
 def test_a_block_breaks_at_its_largest_boundary_into_the_fewest_pieces() -> None:
-    # Ruling 2, with ruling 4. A page of 12 tracks holds the first block, the bank's
+    # Rule 2, with rule 4. A page of 12 tracks holds the first block, the bank's
     # heading, R1 and the first nested block, and then the second and the third nested
     # blocks together. The last page is not balanced against the first.
     built, sheet, whole = _ruled("NESTED")
@@ -1937,7 +1940,7 @@ def test_a_block_breaks_at_its_largest_boundary_into_the_fewest_pieces() -> None
 
 
 def test_a_block_breaks_between_the_groups_of_a_device(tumbler) -> None:
-    # Ruling 2: Tumbler sheet 4 draws the inputs and then the outputs of PLC1, each a Group
+    # Rule 2: Tumbler sheet 4 draws the inputs and then the outputs of PLC1, each a Group
     # of the type. The short page holds the inputs, and the outputs start the next page.
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SHORT)
@@ -1948,7 +1951,7 @@ def test_a_block_breaks_between_the_groups_of_a_device(tumbler) -> None:
 
 
 def test_a_row_with_no_group_between_two_groups_keeps_the_boundary() -> None:
-    # Ruling 2: the outputs are compared with the inputs, the nearest child before them that
+    # Rule 2: the outputs are compared with the inputs, the nearest child before them that
     # draws a group, so the row of LS1 between them does not hide the boundary.
     text = bank(
         "".join(f"sense(PLC1.x[{n}])\n" for n in range(1, 5))
@@ -1965,7 +1968,7 @@ def test_a_row_with_no_group_between_two_groups_keeps_the_boundary() -> None:
 
 
 def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(tumbler) -> None:
-    # Ruling 3: the inputs of PLC1 on Tumbler sheet 4 fit on no small page, and the block
+    # Rule 3: the inputs of PLC1 on Tumbler sheet 4 fit on no small page, and the block
     # holds the boundary before the outputs. So the warning speaks of the rows between the
     # boundaries, not of the block, and it lists each page that the rows go on to between
     # two rows, in one warning.
@@ -1989,7 +1992,7 @@ def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
 
 
 def test_no_page_ends_after_a_heading_and_a_first_row_alone() -> None:
-    # Ruling 5: a page of 5 tracks holds the first block, the heading of the block from the
+    # Rule 5: a page of 5 tracks holds the first block, the heading of the block from the
     # bank and R1. It does not end there: the block from the bank starts the next page.
     built, sheet, whole = _ruled("FLAT")
     (_, block) = _blocks(whole, 0)
@@ -2001,7 +2004,7 @@ def test_no_page_ends_after_a_heading_and_a_first_row_alone() -> None:
 
 
 def test_a_page_runs_on_to_a_later_stop_when_the_arrows_at_its_foot_do_not_fit() -> None:
-    # Rulings 4 and 5: the page that starts at the row of R5 runs on to the end of the sheet. A
+    # Rules 4 and 5: the page that starts at the row of R5 runs on to the end of the sheet. A
     # cut that tests the page only up to the stop of each piece ends it after R5 alone, a part of
     # the first row of the block, and puts R6 and R7 on a page of their own.
     built, sheet = _text(FOOT)
@@ -2030,7 +2033,7 @@ def test_a_page_runs_on_to_the_end_of_the_sheet_past_a_later_block() -> None:
 def test_an_extra_page_numbers_as_before_and_the_next_sheet_keeps_its_number(
     tmp_path: Path,
 ) -> None:
-    # Ruling 6: the extra pages of sheet 2 print as 2.1 and 2.2, and sheet 3 keeps its number.
+    # The extra pages of sheet 2 print as 2.1 and 2.2, and sheet 3 keeps its number.
     text = pages.panel(pages.block(1, 40), pages.block(41, 2))
     built = build_text(tmp_path, text, "panel.py")[1]
     labels = [page.label for page in package(built).pages]
@@ -2074,7 +2077,7 @@ def test_no_page_ends_after_an_orphan_and_no_block_that_fits_is_split(
     name: str, size: str, tumbler
 ) -> None:
     # The shapes, the drawings above and Tumbler, each cut on pages of several sizes, and the
-    # drawings above on the level small pages too. `rulings()` checks rulings 1 to 5 on the pages.
+    # drawings above on the level small pages too. `rulings()` checks rules 1 to 5 on the pages.
     if name == "tumbler":
         built = tumbler
     else:
@@ -2117,7 +2120,7 @@ FREE_PINS = {
 def test_a_split_among_free_pins_warns_only_of_the_rows_that_the_author_wrote(
     rows: str, tall: int
 ) -> None:
-    """`rulings()` checks each warning. A block whose own rows fit on a page gets none (#235)."""
+    """`rulings()` checks each warning. A block whose own rows fit on a page gets none."""
     built, sheet = _text(shapes.drawing(_RET + rows + _REST))
     found = cut_clean(built, sheet, over=counted(tall, 999))
     warnings = [f for f in found.findings if f.code == SPLIT[0]]
@@ -2148,7 +2151,7 @@ def test_a_sheet_without_its_free_pins_is_the_sheet_that_the_composer_draws_with
     name: str,
 ) -> None:
     # The warning of a split asks whether the author's rows alone would fit on a page. So the
-    # grid that the cut makes of them draws what the composer draws (#235).
+    # grid that the cut makes of them draws what the composer draws.
     text = SHAPES[name] if name in SHAPES else shapes.drawing(_RET + FREE_PINS[name] + _REST)
     built = ferrule.build(shapes._record(text))
     for sheet in ladders(built):

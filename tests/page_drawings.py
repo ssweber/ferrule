@@ -2,7 +2,7 @@
 
 Each drawing here has a sheet "One" with more rows than fit above the
 title band. Sheet "One" is sheet 2, so its extra pages print as 2.1 and
-2.2, and sheet "Two" stays sheet 3 (decisions #156).
+2.2, and sheet "Two" stays sheet 3.
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ def motors(count: int) -> str:
 
 
 # A block whose two groups the rows of two sheets draw, so that each sheet draws a figure of
-# it and a reference lists both figures (decisions #206).
+# it and a reference lists both figures.
 TWO_SHEETS = """\
 from ferrule import *
 from ferrule.hardware.generic import *

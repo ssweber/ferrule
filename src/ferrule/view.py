@@ -158,7 +158,7 @@ class DeviceView:
     declaration or the device type states, with the line that states it.
     `ratings` lists what the part class states, each with `part_class` set:
     its keyword values, such as `volts = "24vdc"`, the values that it writes
-    on its parts, and the limits of its groups (decisions #210). A keyword
+    on its parts, and the limits of its groups. A keyword
     value of the declaration replaces the class's in `values` but not here.
     """
 

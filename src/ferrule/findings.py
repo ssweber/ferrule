@@ -76,7 +76,7 @@ def _name(file: str) -> str:
 class Frame:
     """One site of a finding: where it is, the source written there, and the caret.
 
-    `label` is the short problem on the caret, or "" for an unlabelled caret.
+    `label` is the short problem on the caret, or "" for an unlabeled caret.
     `token` is the text that the caret underlines, as the file writes it. The
     recorder or a check sets it when one token on the line is wrong. Without
     it, the caret underlines the span of the Where. `lines` are the source
@@ -153,7 +153,7 @@ def site(where: Where, label: str = "", token: str = "") -> Frame:
 def finding(
     code: str, *sites: Frame | Where, hint: str, problem: str = "", level: Level = "error"
 ) -> Finding:
-    """Return a finding with *code* at *sites*. A bare Where is a site with an unlabelled caret."""
+    """Return a finding with *code* at *sites*. A bare Where is a site with an unlabeled caret."""
     frames = tuple(s if isinstance(s, Frame) else Frame(s) for s in sites)
     return Finding(code, level, frames, problem, hint)
 
@@ -163,7 +163,7 @@ class RecordError(Exception):
 
     That happens for an unknown name, an option value that the type does not
     allow, a device or strip declared outside a Location block, and a `wire`
-    with no enclosing `power` (decisions #163, #230). The recorder never
+    with no enclosing `power`. The recorder never
     lets it reach the drawing. The method or block that the drawing called
     catches it, adds it to the findings with `RecordedProject.refuse()`, and
     leaves the statement out. Where the drawing expects a value back, it

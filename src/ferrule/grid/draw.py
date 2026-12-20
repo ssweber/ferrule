@@ -11,7 +11,7 @@ holds:
 - A wire: the lines meet in the middle of the cell. Three lines that meet
   have a dot.
 - A crossing: the line along the row arcs over the line across it, or
-  crosses it straight when the style says so (decisions #193).
+  crosses it straight when the style says so.
 - A part or a screw: the line of the W side ends at pin "in" of the
   cell's line of the symbol, and the line of the E side at pin "out".
   The line past a core of a ZIPLink cable that the card has no pin for
@@ -31,8 +31,7 @@ data `cell`, as "track,column". A cell whose lines belong to several
 owners has a group for each owner. The texts and shapes of a layer entry
 are a group with the classes ("layer", layer).
 
-Those groups sit in the groups of what they draw in the built project
-(decisions #136):
+Those groups sit in the groups of what they draw in the built project:
 
 - a part has the classes ("part",) and the data `device`, its tag, and
   `part`, such as "OL1.trip";
@@ -251,13 +250,13 @@ def _part_key(
     tag = glyph.device
     if tag is None:
         return None
-    # A core of a pre-made cable has the cable's class, under the tag that it prints (#235).
+    # A core of a pre-made cable has the cable's class, under the tag that it prints.
     cable = tag in cables or glyph.cable is not None
     if tag in strips or cable:
         # The build gives each terminal or core of a row its own part, such as
-        # each of TB[1, 2, 3], so the glyph of one draws one line (#136). The capsule
+        # each of TB[1, 2, 3], so the glyph of one draws one line. The capsule
         # of a cable draws a core on each line, and its group names each core that a row
-        # wires. A spare core has no port (#229).
+        # wires. A spare core has no port.
         assert glyph.lines == 1 or cable, f"{tag} draws {glyph.lines} terminals as one glyph"
         names = []
         for track, column in cells_of(glyph)[: glyph.lines - len(glyph.spares)]:
@@ -336,7 +335,7 @@ def _hop(placed: Placed, track: int, column: int) -> tuple[list[Shape], list[Sha
     """Return a crossing: the line across the row, which runs straight, and the line along the row.
 
     The line along the row arcs over the other when the style's crossing
-    is "hop", and runs straight when it is "plain" (decisions #193).
+    is "hop", and runs straight when it is "plain".
     """
     st = placed.style
     x, y = placed.middle(track, column)

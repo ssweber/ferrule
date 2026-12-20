@@ -1,7 +1,7 @@
 """Drawings that Hypothesis composed, for `tests/test_grid.py`.
 
 An earlier layout joined two poles of a breaker in each drawing of `SHORTS`, and set a block
-of each aside so that it drew no short (decisions #154). Hypothesis found each drawing of
+of each aside so that it drew no short. Hypothesis found each drawing of
 `FOUND` when its grid did not check clean, or when the check did not miss a glyph that the test
 took away. The grid of every drawing here must check clean.
 
@@ -100,7 +100,7 @@ with Sheet("S"):
 }
 
 FOUND = {
-    # The check missed the rail name when the test took it away (decisions #259).
+    # The check missed the rail name when the test took it away.
     "a name after a terminal that a supply output feeds": """\
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -282,7 +282,7 @@ with Sheet("S"):
 
 # Two lines of the pen draw one level step in each drawing of `OVERLAPS`. When the stamps
 # were put on lines, a wire stood on both, so it stood on a spur with three legs where they
-# parted. A step is now one link, set once (decisions-history #192). A review found them by
+# parted. A step is now one link, set once. A review found them by
 # rewriting the drawing of `FOUND` that Hypothesis gave
 # (seed 177316195191229221435684803104269212595).
 OVERLAPS = {

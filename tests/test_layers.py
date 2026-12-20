@@ -46,11 +46,11 @@ RECORDER = {
 # read the built project, and the ends module says what each end of a wire is. They write CSV
 # through the tables module, and sort names with `name_order` from the project module. The
 # wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
-# data files' reader imports only quantities, for the types that it parses each row into
-# (#124). Quantities imports only recording modules, and they may not import data, so every
+# data files' reader imports only quantities, for the types that it parses each row into.
+# Quantities imports only recording modules, and they may not import data, so every
 # layer can read ratings. The boxes module reads a wire header of the built project as
 # series-parallel boxes. The board holds the lines of the figures of one page and imports
-# nothing. The figures module places the figure of each device drawn as a block (#158). It
+# nothing. The figures module places the figure of each device drawn as a block. It
 # reads the built project. It measures text with the fonts module, it takes the types of a box
 # and of a text role from the scene, its sizes from the style and the form of a reference from
 # the xref module. It puts the stubs and the jumpers of a page's figures on a board. The under
@@ -60,8 +60,8 @@ RECORDER = {
 # the SVG writer reads only the scene and the style. The fonts module measures text from a data
 # file, for the grid and the figures, and the symbols module measures the text inside a symbol
 # with it. The frame measures the texts of the title band with it, to size the cells of the
-# title-block fields. The principles module measures a style against the principles of its look
-# (#184). It draws symbols to measure them and reads the stems of the font. The nicknames module
+# title-block fields. The principles module measures a style against the principles of its look.
+# It draws symbols to measure them and reads the stems of the font. The nicknames module
 # reads the nickname file of the PLC program and joins it to the channels that the I/O list finds.
 # The config module reads the style of a project from a TOML file and reads no drawing. The
 # settings module applies the table of that file to a preset, and knows nothing of files or
@@ -143,7 +143,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
         "xref",
     },
 }
-# The ids module holds the typed ids of points, wires and their ends (decisions #208). It imports
+# The ids module holds the typed ids of points, wires and their ends. It imports
 # nothing from ferrule, and every layered module may import it.
 LAYERS = {name: allowed | {"ids"} for name, allowed in LAYERS.items()} | {"ids": set()}
 
@@ -255,7 +255,7 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # Every ferrule module that each module of the grid package imports. The check reads the built
 # project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
 # composer. It asks `grid.screws`, which reads only the built project, what a bank is, as the
-# composer does, so the two have one rule for it (decisions #197). The cells import nothing.
+# composer does, so the two have one rule for it. The cells import nothing.
 # The cut reads the cells and the nets, and nothing of the composer either.
 GRID = {
     "grid": set(),
@@ -403,21 +403,21 @@ def test_a_module_of_the_grid_gets_each_symbol_from_the_grid_helper(path: Path) 
     assert not (called | taken) & DRAWN, f"{module_name(path)} calls ferrule.symbols directly"
 
 
-# The modules that may ask which way the lines of a page run (#240, #241).
+# The modules that may ask which way the lines of a page run.
 FLOW_HOMES = {"flow", "labels"}
 
 
 def asks_the_flow(tree: ast.Module) -> set[str]:
     """Return the name of each function of *tree* that asks which way the lines of a page run.
 
-    `Flow` has no public value that says so (decisions #241). So code can
+    `Flow` has no public value that says so. So code can
     ask in only a few ways, and each of these is a question:
 
     - The name `LEVEL` or `UPRIGHT`. Three uses are no question: the
       default of the field `Style.direction`, the keyword `direction=` in
       a constant of a module, such as `PRESETS`, and a loop over both. A
       default of a parameter counts as a question. A caller that forgot
-      the argument would draw its page one way in every style (#243).
+      the argument would draw its page one way in every style.
     - The private field `_angle`.
     - A comparison that has a flow, or the side that `flow.face()`
       returns, on either side. A `match` on one of them is a comparison

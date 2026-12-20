@@ -32,7 +32,7 @@ def rating_missing(model: Model) -> list[Finding]:
     no number when it can count none of them.
 
     The check runs only on a build with no error (`ADVICE`), so a rating
-    that the build can't use has its own finding, and no note (decisions #250).
+    that the build can't use has its own finding, and no note.
     """
     found = [_supply(model, total) for total in supply_totals(model)]
     found += [_protection(model, x) for x in protections(model) if not _rated(x.rec, (x.part,))]
@@ -138,7 +138,7 @@ def _driven(model: Model, found: Carried) -> tuple[list[MotorLoad], Carried]:
 
     The motors are those that go off when the part opens. A motor that keeps
     its supply is one too when the part may carry no other motor. The
-    contactors of a reversing starter are an example (decisions #250).
+    contactors of a reversing starter are an example.
     """
     known = {(id(m.rec), m.part): m for m in motors(model)}
     every = [x for x in (*found.off, *found.unsure, *found.dead) if _motor(x)]

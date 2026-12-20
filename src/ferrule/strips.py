@@ -63,30 +63,30 @@ from ferrule.project import (
 from ferrule.quantities import Wrong, number, shown
 
 WIRES = 2
-"""How many wires a terminal accepts when neither the drawing nor its part says (#87, #95, #168)."""
+"""How many wires a terminal accepts when neither the drawing nor its part says."""
 
 TerminalKind = Literal["plain", "fuse", "disconnect", "ground"]
 """What a terminal part is: a plain feed-through, a fuse, a disconnect or a ground terminal."""
 
-# The ratings that a part class of `Terminals` may state in its body (decisions #232).
+# The ratings that a part class of `Terminals` may state in its body.
 _TERMINAL_RATINGS = ("wires", "levels", "kind", "jumpers", "amps", "colors")
 
 PLAIN_COLOR = "gray"
-"""The color of a terminal block when the drawing writes none (decisions #238)."""
+"""The color of a terminal block when the drawing writes none."""
 
 
 @dataclass(frozen=True)
 class TerminalPart:
-    """What the part class of a strip's terminals states about its part (decisions #232).
+    """What the part class of a strip's terminals states about its part.
 
-    `part`, `maker` and `catalog` are the facts of #209. `generic` is the
+    `part`, `maker` and `catalog` are the part facts of the class. `generic` is the
     first class up the MRO that states no part number, such as "Terminals".
     `part_class` is the class's module and qualified name. `wires` is how
     many wires the terminal accepts, `levels` how many levels it has, `kind`
     what it is, and `amps` the current that it carries. `jumpers` lists each
     jumper bar that fits it as its number of poles and its part number,
     from the shortest. `colors` lists each color as its name and its order
-    number, in the order of the class (#238). Each rating is None, or empty,
+    number, in the order of the class. Each rating is None, or empty,
     when the class doesn't state it. `part_at` and `wires_at` are where the
     class states `part` and `wires`, for a finding.
     """
@@ -116,7 +116,7 @@ class TerminalPart:
 
 
 class _Group:
-    """A group of a strip that a row may name after a dot, such as the bank `TB2.P` (decisions #238).
+    """A group of a strip that a row may name after a dot, such as the bank `TB2.P`.
 
     The strip takes each group out of the class body and answers
     `__getattr__` for it. Only a type checker reads `__get__` here. It says
@@ -138,7 +138,7 @@ class _Group:
         """Keep what the call gives, as `__init__`, so that a wrong call stops no run.
 
         A value with no place, such as the name in `Bank("P", 6)`, goes into
-        `_stray`, and the strip reports it (decisions #238).
+        `_stray`, and the strip reports it.
         """
         own = fields(cast(Any, self))
         names = [f.name for f in own if not f.kw_only]
@@ -164,12 +164,11 @@ class Bank(_Group):
     so a row names this one `TB2.P`. A number is how many terminals there
     are. A list holds the marking of each one, and may repeat a marking:
     `N=Bank([3] * 9)`. A part class with a count gives the bank its terminals
-    and their part: `P=Bank(KN_T12(10))` (decisions #232). Each terminal
+    and their part: `P=Bank(KN_T12(10))`. Each terminal
     accepts the `wires` of its part, or two when it has no part or the part
     states none. `P=Bank(6, wires=4)` sets another number. `level=` is the
     level of the block that the bank is on. Level 1 is the bottom, nearest
-    the DIN rail. `stop_after=True` puts an end stop after the bank
-    (decisions #238).
+    the DIN rail. `stop_after=True` puts an end stop after the bank.
     """
 
     size: int | Sequence[int | str] | Terminals
@@ -192,8 +191,8 @@ class Terminals(_Group):
     say what they say on a `Bank`.
 
     A part class of a terminal is a subclass that states `part`, `maker` and
-    `catalog` as a device's part class does (#209), and its ratings as plain
-    class attributes (#232, #238):
+    `catalog` as a device's part class does, and its ratings as plain
+    class attributes:
 
     - `wires`, how many wires each terminal accepts;
     - `levels`, how many levels the block has;
@@ -247,7 +246,7 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
     """Return what *cls* states about its part, or raise TypeError for a rating that is wrong.
 
     A class that sets its own `part` is another part, and it inherits none of
-    the ratings of the class above it (#210). A class that keeps the part
+    the ratings of the class above it. A class that keeps the part
     number of the class above it states no rating of its own.
     """
     own = vars(cls)
@@ -291,7 +290,7 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
         part_at=line_of(cls, "part"),
         wires_at=line_of(cls, "wires") if "wires" in own else None,
     )
-    # A variant with its own part number states its own catalog text, or has none (#209).
+    # A variant with its own part number states its own catalog text, or has none.
     if "catalog" not in own:
         cls.catalog = None
     return rated
@@ -382,7 +381,7 @@ def _colors_rating(cls: type, value: object) -> tuple[tuple[str, str], ...]:
 
 @dataclass(frozen=True)
 class Seat:
-    """Where a terminal is on its strip, and the color of its block (decisions #238).
+    """Where a terminal is on its strip, and the color of its block.
 
     `position` is the number of its block, from 1 at the left. `level` is
     its level on the block, from 1 at the bottom. `color` is None when the
@@ -451,8 +450,7 @@ class Spare:
 def _holds_stand_in(value: object) -> bool:
     """Say whether a group of a strip holds a stand-in, such as `Bank(KN_T12(TB.nope))`.
 
-    A finding reports the stand-in already, so the strip reports nothing more
-    (decisions #230).
+    A finding reports the stand-in already, so the strip reports nothing more.
     """
     if isinstance(value, Bank | Terminals):
         return spoiled(list(vars(value).values())) or _holds_stand_in(value.size)
@@ -570,7 +568,7 @@ def _class_place(owner: type[Strip], name: str) -> GroupPlace | None:
 def _is_stated(name: str, value: object) -> bool:
     """Say whether the body of a strip class writes *value* under *name* as a group.
 
-    A value that is no group counts too, so that a misspelt word or a bare
+    A value that is no group counts too, so that a misspelled word or a bare
     number is a finding. A method, a face and a private name don't count.
     """
     if name in ("part", "color"):
@@ -676,7 +674,7 @@ class Strip(Places):
     strip with no groups has a name and a location only.
 
     A strip that you use more than once is a class, with its groups as
-    attributes (decisions #238):
+    attributes:
 
         class Sensors16(Strip):
             part = KN_TL14
@@ -710,7 +708,7 @@ class Strip(Places):
     declaration with no groups marks each terminal with the name of the card
     pin that reaches it, as a ZIPLink label sheet does. A row may still name
     a terminal of a strip part by its number, as `ZL1[12]` names the
-    terminal marked X1 (decisions #227).
+    terminal marked X1.
     """
 
     part: ClassVar[str | type[Terminals] | None] = None
@@ -747,7 +745,7 @@ class Strip(Places):
         bought = _is_bought(cls)
         groups = any(isinstance(value, _Group) for value, _ in stated.values())
         # The terminals of a part are fixed. So the groups of its subclass divide them up in
-        # another way, as the groups of a call do, and add none (decisions #227, #238).
+        # another way, as the groups of a call do, and add none.
         cls._stated = stated if groups and any(map(_is_bought, above)) else cls._stated | stated
         if not bought:
             cls._holds, cls._regrouped = None, False
@@ -807,7 +805,7 @@ class Strip(Places):
         # labels never replace those groups.
         self._own_groups = bool(groups) or cls._regrouped
         # Whether the strip took a card's labels (`_take_card_labels`).
-        self._labelled = False
+        self._labeled = False
         readable = _check_class(project, cls, self.where)
         read = self._read_groups(project, unnamed, part, color, groups)
         if read is None or not readable:
@@ -911,7 +909,7 @@ class Strip(Places):
         A number in brackets names the place of a strip part's terminal,
         the number printed on the part, whatever its marking. So `ZL1[12]`
         names the terminal marked X1, and a marking is named after a dot,
-        such as `ZL1.X1` (decisions #227).
+        such as `ZL1.X1`.
         """
         return self._names_places and type(number) is int
 
@@ -927,7 +925,7 @@ class Strip(Places):
         does, such as C1, X1 and X2 for a C0-10DD2E-D, with no groups in the
         declaration. The names are the card's own pin names, which its part
         class states. A terminal that no pin reaches keeps its number. A
-        group in the declaration wins (decisions #227).
+        group in the declaration wins.
 
         Each `.mount()` call runs this on every strip, so the labels come
         with the call that joins the strip to the card, whichever of the
@@ -939,12 +937,12 @@ class Strip(Places):
         stated = [value for value, _ in type(self)._stated.values()]
         if self._own_groups or len(stated) != 1 or not isinstance(stated[0], Terminals):
             return
-        if self._labelled:
+        if self._labeled:
             return
         labels = self._card_labels()
         if not labels:
             return
-        self._labelled = True
+        self._labeled = True
         marking = {key: mark for mark, key in self._keys.items()}
         # A card pin named by a number, such as 5 on a 16-point card, marks its terminal with
         # that number. A row names that terminal by its place, as it names any terminal of a
@@ -997,7 +995,7 @@ class Strip(Places):
         strip, counting banks too, because the part fixes which pin of a
         plug meets which terminal. A terminal of a bank is not a point of
         its own, so no pin of the face meets it, and the build reports
-        `strip-item` (decisions #227). A face with `plug=True` is a
+        `strip-item`. A face with `plug=True` is a
         `strip-item` too, and the build reads it as a socket: wires land on
         the socket side of a connection, which is the strip.
         """
@@ -1246,7 +1244,7 @@ class Strip(Places):
     ) -> bool:
         """Report *value*, which a strip writes under *name* and which is no group.
 
-        It may be a misspelt `part` or `color`, a word that goes on a group, or
+        It may be a misspelled `part` or `color`, a word that goes on a group, or
         a group with no kind, such as a bare number. *inherited* says that a class
         above writes a group of that name. Return True when the value stands for
         a group, so that the strip lacks one.
@@ -1307,7 +1305,7 @@ class Strip(Places):
             return _Read(name, Comb, wrong, self._level_of(wrong, value.level, None, place))
         if isinstance(value, Terminals) and value._rated is not None:
             # It could be a bank whose Bank() was left out, so it is never read as separate
-            # terminals in silence (decisions #238).
+            # terminals in silence.
             text = _shown(value) if value.size is not None else f"{type(value).__name__}(10)"
             wrong(
                 f"{type(value).__name__}(...) names a part, not whether its terminals are joined",
@@ -1417,7 +1415,7 @@ class Strip(Places):
 
         *words* says where the drawing writes each argument. A name in the call,
         as in `Bank("P", 6)`, and a color on a group in place of its part each
-        get a hint with the right form (decisions #238).
+        get a hint with the right form.
         """
         size = getattr(value, "size", None)
         rated = isinstance(value, Terminals) and value._rated is not None
@@ -1512,7 +1510,7 @@ class Strip(Places):
         Each level counts its positions from 1. A bank's part has the bank's
         name. Terminal 9's part is "[9]", and the part of a terminal marked
         GND is "GND". On a strip with levels, a counted terminal is marked with
-        its position and its level, such as 5.3 (decisions #238).
+        its position and its level, such as 5.3.
         """
         clash = (
             "give each terminal and bank its own marking. A marking may repeat only inside one "
@@ -1643,8 +1641,8 @@ class Strip(Places):
 
         *declared* is what the group writes in `wires=`, or None. The group's
         value replaces the rating of the part, and the build warns
-        `rating-differs` when the two differ, as it does for a device
-        (#210). With neither, a terminal accepts two (#168, #232). *place* is
+        `rating-differs` when the two differ, as it does for a device.
+        With neither, a terminal accepts two. *place* is
         where the drawing writes the group, for the caret.
         """
         states = None if rated is None else rated.states.wires
@@ -1674,8 +1672,8 @@ class Strip(Places):
 
         A group holds another call only to give its terminals a part, so
         `Bank(Terminals(4))` is `Bank(4)` written another way. `wires=`,
-        `level=` and `stop_after=` go on the group, so each has one place
-        (#232, #238). *outer* is the kind of the group *name*, such as "Bank".
+        `level=` and `stop_after=` go on the group, so each has one place.
+        *outer* is the kind of the group *name*, such as "Bank".
         """
         part = type(inner).__name__
         if inner._rated is not None:
@@ -1704,7 +1702,7 @@ class Strip(Places):
         """Warn when the part of a group is a fuse or a disconnect, which the build draws as plain.
 
         A plain terminal is one point. A fuse or a disconnect sits between its
-        two sides, and the build does not model that yet (decisions #232). *at*
+        two sides, and the build does not model that yet. *at*
         is where the drawing writes the part. *lead* starts the label, as
         `GroupPlace.lead` says.
         """
@@ -1799,7 +1797,7 @@ class Strip(Places):
         return part_name(self.tag, names[0]) if names else self._written(key)
 
     def _written(self, key: str) -> str:
-        """Return how brackets name the part *key*: on a strip part, by its place (#227, #233).
+        """Return how brackets name the part *key*: on a strip part, by its place.
 
         A strip part with its own groups marks its terminal 5 as 105, say. Its
         part is "[105]", but `TB[105]` names place 105, so this returns `TB[5]`.
@@ -1830,8 +1828,8 @@ class Strip(Places):
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
                 f"write {' or '.join(self._written(key) for key in keys)}",
             )
-        if _faces(type(self)) and not self._own_groups and not self._labelled:
-            # The card's labels come with the mount that joins the strip to the card (#227).
+        if _faces(type(self)) and not self._own_groups and not self._labeled:
+            # The card's labels come with the mount that joins the strip to the card.
             first, last = sorted(self._places)[0], sorted(self._places)[-1]
             tag = py_name(self.tag)
             self._unknown(
@@ -1891,8 +1889,8 @@ class Strip(Places):
     def mount(self, *devices: Any, **faces: Any) -> Self:
         """Mount devices on a face of this strip, as `Device.mount` does: `ZL1.mount(...)`.
 
-        Only a strip whose class declares a face takes a device (decisions
-        #227). Mount the device before a row names the strip, because the
+        Only a strip whose class declares a face takes a device.
+        Mount the device before a row names the strip, because the
         mount may mark the terminals with a card's labels.
         """
         mount_on(self, devices, faces)
@@ -1905,9 +1903,9 @@ class Strip(Places):
         the strip marks it. A row may start from a marked terminal
         that no row feeds, and end on one that no row starts from. The build
         never picks a marked terminal for a row. `TB.spare(TB.V24)` marks the
-        terminal of a group that holds one (decisions #238). A mistake in a marking is a
+        terminal of a group that holds one. A mistake in a marking is a
         finding, and the call goes on to the next marking. A terminal is no
-        conductor, so a *note* is a `spare-note` finding (decisions #236).
+        conductor, so a *note* is a `spare-note` finding.
         """
         if spoiled(self):
             return self
@@ -2023,7 +2021,7 @@ class Strip(Places):
 
         On a strip part, a number names a place, not a marking. So when a
         card's labels mark terminal 14 as 3, a hint writes 14 for it, and
-        never 3, which names terminal 3 (decisions #227, #233).
+        never 3, which names terminal 3.
         """
         if not self._names_place(marking):
             return marking
@@ -2078,8 +2076,8 @@ class Strip(Places):
 def _check_class(project: RecordedProject, cls: type[Strip], at: Where) -> bool:
     """Report each mistake in the class of a strip that its groups alone don't show.
 
-    Strips of one class repeat a finding, and the build keeps one (decisions
-    #238). *at* is the strip's declaration, for a class whose source can't
+    Strips of one class repeat a finding, and the build keeps one.
+    *at* is the strip's declaration, for a class whose source can't
     be found. Return False when the strip lacks a group for it.
     """
     classes = [c for c in cls.__mro__ if issubclass(c, Strip) and c is not Strip]
@@ -2140,7 +2138,7 @@ def _check_bought(project: RecordedProject, owner: type[Strip]) -> None:
 
     Text in `part` says that the strip is one part that you buy whole. It is a
     likely mistake when a known part class of terminals has the number, or
-    when the class has a bank and names no maker (decisions #238).
+    when the class has a bank and names no maker.
     """
     number_, at = vars(owner).get("part"), line_of(owner, "part")
     if not isinstance(number_, str) or at is None:
@@ -2184,7 +2182,7 @@ def _check_blocks(placed: Sequence[tuple[_Read, range]]) -> None:
     """Report the first group on blocks that another level gives another part or color.
 
     The terminals at one position are levels of one block, so each level
-    has the same part and the same color there (decisions #238).
+    has the same part and the same color there.
     """
     blocks: dict[int, _Read] = {}
     for g, spots in placed:

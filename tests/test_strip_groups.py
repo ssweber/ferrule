@@ -1,4 +1,4 @@
-"""The groups of a strip: names, levels, colors, classes and stops (decisions #238)."""
+"""The groups of a strip: names, levels, colors, classes and stops."""
 
 from __future__ import annotations
 
@@ -69,8 +69,13 @@ UNNAMED = 'write each group as a keyword, whose name says what the group is for:
 KN_COLORS = '"gray", "blue", "brown", "black", "green", "orange", "red", "yellow", "white"'
 
 MISTAKES = {
-    "a misspelt part": ("prt=KN_T12, P=Bank(6)", "prt", "a strip has no prt=", "write part=KN_T12"),
-    "a misspelt color": (
+    "a wrong word for part": (
+        "prt=KN_T12, P=Bank(6)",
+        "prt",
+        "a strip has no prt=",
+        "write part=KN_T12",
+    ),
+    "a misspelled color": (
         'part=KN_T12, colour="red", P=Bank(6)',
         "colour",
         "a strip has no colour=",
@@ -157,7 +162,7 @@ MISTAKES = {
         'write the color on the part, such as P=Bank(KN_T12(2, "red")), or write color="red" on '
         "the strip, beside its part",
     ),
-    "a misspelt word of a group": (
+    "a wrong word of a group": (
         "P=Bank(2, wire=4)",
         "wire=4",
         "Bank(...) takes no wire=",
@@ -599,7 +604,7 @@ PLACES = {
 def test_the_name_of_a_group_of_one_names_its_terminal(
     tmp_path: Path, decl: str, cls: str, number: str, row: str
 ) -> None:
-    # Both spellings give the same wires, numbers, lists and lock (Sam, #238).
+    # Both spellings give the same wires, numbers, lists and lock (Sam).
     relay = '; R2 = ControlRelay("R2").spare("contact")'
     made = []
     for name in ("TB.V", number):

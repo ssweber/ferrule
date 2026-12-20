@@ -1,4 +1,4 @@
-"""Read the style of a project from ferrule.toml or pyproject.toml (decisions #173, #234, #236).
+"""Read the style of a project from ferrule.toml or pyproject.toml.
 
 ```toml
 # ferrule.toml, beside the drawing file
@@ -28,9 +28,9 @@ project's repository is never read.
 
 The file's `style` names a preset of `ferrule.style.PRESETS`. `us` draws
 ANSI symbols on level pages, and `iec` draws IEC symbols on upright pages,
-with the circuits down the page (decisions #243). Every other key sets a
-field of the style, such as `draw_spares` (decisions #236).
-`ferrule.settings` applies the keys (decisions #261).
+with the circuits down the page. Every other key sets a
+field of the style, such as `draw_spares`.
+`ferrule.settings` applies the keys.
 
 Each mistake is a finding at the line of its key. The other keys still
 apply, and the pages still draw, in `us` when the file names no preset that
@@ -60,7 +60,7 @@ from ferrule.settings import Fault, applied
 from ferrule.style import STYLE, WORKED_OUT, Style
 from ferrule.tomlkeys import Key, KeyPath, keys
 
-# The preset that a project draws in when no file names one (decisions #180).
+# The preset that a project draws in when no file names one.
 DEFAULT = "us"
 
 

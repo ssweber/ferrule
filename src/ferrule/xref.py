@@ -1,12 +1,12 @@
-"""Say what each cross-reference of the ladder sheets reads (design §5, decisions #155).
+"""Say what each cross-reference of the ladder sheets reads.
 
 A reference names a place on a sheet in one of two forms, as
-`Style.border.cites` says (decisions #180). By zone, it reads
+`Style.border.cites` says. By zone, it reads
 sheet-row-column, such as "(8-E-2)": the sheet's number, then the zone row
-A to K and the zone column 1 to 14 that the place is in (decisions #60). By
+A to K and the zone column 1 to 14 that the place is in. By
 line, it reads the sheet's number and the grid line that the place is on,
 such as "(8-06)". An extra page of a sheet prints its own number, such as
-"(4.1-B-7)" or "(4.1-06)" (decisions #156). The list below says "the
+"(4.1-B-7)" or "(4.1-06)". The list below says "the
 zone" for the place that a reference names. When `cites` is "line", the
 reference names the line instead. These are the references:
 
@@ -19,15 +19,15 @@ reference names the line instead. These are the references:
   the zone of each arrow at the other end of its point.
 - Beside the arrow under a rail that a page break splits, and after the
   rail's name on the next page, the zone of the arrow at the other side of
-  the break (decisions #157).
+  the break.
 - Under a box of a device drawn as a block, one line with a small box and
   the zone of the part's first pin on each figure of the device that
-  draws one of the part's pins, in the order of the pages (`XRef.figure`,
-  decisions #158, #206). A part that prints one of the lines above prints
+  draws one of the part's pins, in the order of the pages (`XRef.figure`).
+  A part that prints one of the lines above prints
   no such line.
 - At each terminal of a figure, the zone of the first row on the
   figure's own page that draws the pin, or else of the first row in the
-  package that draws it (decisions #206). After the name of a rail on a
+  package that draws it. After the name of a rail on a
   supply output of a block, the zone of the output's terminal on each
   figure that draws it.
 
@@ -35,8 +35,7 @@ Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
 part that is wired but that no row draws, such as a contact that `.pin()`
 wires, reads "(not drawn)". A part whose every pin is spare, such as a
-contact that no row uses, has no line under the part that moves it
-(decisions #236).
+contact that no row uses, has no line under the part that moves it.
 
 This module places nothing. `ferrule.grid.page` tells it where each part
 and each arrow is drawn. Before `ferrule.grid.page` places a page, it asks
@@ -92,7 +91,7 @@ class XRef:
     coil starts with, and None for a line with no contact. `figure` is True
     for the line under a part of a device drawn as a block. The line starts
     with a small box, and its zones say where each figure of the device
-    draws the part's first pin (decisions #158, #206).
+    draws the part's first pin.
     """
 
     text: str
@@ -110,7 +109,7 @@ class End:
 
     `pair` is None for the arrow of a point that continues on another
     sheet. For an arrow on a rail where a page break splits a block, it
-    names the break: the page before it, such as "4.1" (decisions #157).
+    names the break: the page before it, such as "4.1".
     An end matches only the ends on the other side with the same `pair`,
     so a rail such as 24vdc that two breaks split cites each break on its
     own.
@@ -119,7 +118,7 @@ class End:
     is None. It is set on a rail that starts under the arrow of a name on
     the first page after a break that its block's rail goes on past. That
     arrow then answers both the arrows of the name and the arrow down on
-    the page before (decisions #157).
+    the page before.
     """
 
     side: Side
@@ -145,7 +144,7 @@ def zone(x: float, y: float, style: Style = STYLE) -> tuple[str, int]:
 
 
 def reference(sheet: int | str, x: float, y: float, style: Style = STYLE) -> str:
-    """Return the sheet-row-column reference of (x, y) on *sheet*, such as "8-E-2" (decisions #60).
+    """Return the sheet-row-column reference of (x, y) on *sheet*, such as "8-E-2".
 
     *sheet* is the sheet's number as it prints, such as 8 or "4.1".
     """
@@ -241,7 +240,7 @@ class Moves:
         part that moves others, each part that it moves gets a line for
         each place that *named* lists, or one line when no row names it. A
         place that no sheet draws reads "(not drawn)". A part whose every
-        pin is spare has no line (decisions #236). A part that is wired, by
+        pin is spare has no line. A part that is wired, by
         `.pin()` for one, and that no row names reads "(not drawn)" too.
         """
         device = key[0]
@@ -320,7 +319,7 @@ def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
 
     *sheets* holds the number of each sheet as it prints, such as "4.1".
     The width counts both forms, whatever `Style.border.cites` says, so
-    that no place on a sheet depends on the form (decisions #180).
+    that no place on a sheet depends on the form.
     """
     return fonts.text_width(widest_text(sheets, style), "xref", style)
 

@@ -1,6 +1,6 @@
 """Check the search for the way of one wire (`ferrule.grid.stamp._Ways`) on small sheets.
 
-The search goes on from few ways at each place (decisions #248). These
+The search goes on from few ways at each place. These
 tests hold its answer against two searches that go on from every way
 (`tests/stamps.py`, `exact_way` and `every_way`), and they count the ways
 that it goes on from. `tests/test_grid.py` runs `exact_way` over

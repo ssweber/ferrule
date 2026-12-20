@@ -2,7 +2,7 @@
 
 Mounting, a device's jumper and a `Joins` are ties. Two `Joins` that share a
 pin, such as `Joins("A2", "M")` and `Joins("M", "B2")`, act as one
-`Joins("A2", "M", "B2")` (decisions #200). Each case builds a short drawing
+`Joins("A2", "M", "B2")`. Each case builds a short drawing
 file. test_resolve.py builds the same texts with their rows and declarations
 in other orders.
 """

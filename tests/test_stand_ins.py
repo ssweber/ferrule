@@ -1,4 +1,4 @@
-"""A statement that the recorder can't record is one finding, and the build goes on (#163, #230).
+"""A statement that the recorder can't record is one finding, and the build goes on.
 
 Each case writes one mistake into a small drawing that has one other
 mistake: `sense(LS2)` on a limit switch, which is `wrong-verb`. The build

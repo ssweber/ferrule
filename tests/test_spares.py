@@ -1,4 +1,4 @@
-"""`.spare()`: its notes, the `draw_spares` setting, and the contact sets that need no `.spare()` (decisions #236).
+"""`.spare()`: its notes, the `draw_spares` setting, and the contact sets that need no `.spare()`.
 
 A note says what to do with a spare conductor: a core of a field cable, or
 a lead of a cordset. The pages print it by the cable's capsule or under the
@@ -83,7 +83,7 @@ with Sheet("S"):
 
 
 # A noted cable, a noted cordset and the free pins of a ZIPLink cable on one sheet. A `.pin()`
-# wires the free pin X3, so its line goes on to a name (decisions #237).
+# wires the free pin X3, so its line goes on to a name.
 ZIPLINK = """\
 from ferrule import *
 from ferrule.hardware.automationdirect import *

@@ -29,7 +29,7 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     A terminal with no wire has one row, with "spare" for its far end.
     A terminal that mounting ties to a pin, such as a terminal of a
     ZIPLink module, carries that pin. With no wire, it is spare only when
-    the pin is, and its far end is empty otherwise (decisions #227).
+    the pin is, and its far end is empty otherwise.
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
     as one terminal with all their wires, because the build does not say
     which of them a wire is on. When a strip or a bank has no terminal
@@ -61,7 +61,7 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
         },
         key=end_order,
     )
-    banked = _bank_neighbours(strip)
+    banked = _bank_neighbors(strip)
     rows: list[Row] = []
     for node in [*listed, *whole]:
         terminal = ends.end(node).rest
@@ -91,7 +91,7 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
     return rows
 
 
-def _bank_neighbours(strip: BuiltStrip) -> dict[NodeId, set[NodeId]]:
+def _bank_neighbors(strip: BuiltStrip) -> dict[NodeId, set[NodeId]]:
     """Return the terminals that jumper bars join to each terminal of a bank of *strip*.
 
     The bars join each terminal of a bank to the next one in the strip's

@@ -1,4 +1,4 @@
-"""The findings on a sheet that does not match the wires of the build (decisions #259)."""
+"""The findings on a sheet that does not match the wires of the build."""
 
 from __future__ import annotations
 
@@ -425,7 +425,7 @@ with Sheet("B"):
 def test_a_sheet_that_enters_a_bank_past_its_feed_matches_the_wiring(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, style: str
 ) -> None:
-    """Sheet 2 draws the wire from P to TB:1, and sheet 3 draws a line from P to TB:2 (#260)."""
+    """Sheet 2 draws the wire from P to TB:1, and sheet 3 draws a line from P to TB:2."""
     built = build_text(tmp_path, BANK, "panel.py")[1]
     assert _mismatches(built, STYLES[style]) == []
     _wrong(monkeypatch, _on_page("3", lambda found: without_line(found, "TB:2", "W")))

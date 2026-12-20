@@ -11,11 +11,11 @@
   at its right edge.
 - `span`, the first and the last line of `rows` that the border numbers.
 
-`border()` returns what the border prints as `Style.border` says
-(decisions #180), with the title band (decisions #132). Both `ferrule.ladder`
+`border()` returns what the border prints as `Style.border` says,
+with the title band. Both `ferrule.ladder`
 and `ferrule.grid.page` draw the border of a page with it. `title_cells()`
 returns the cells of the title band, with the title-block fields that
-`Project(...)` states (decisions #234). `title_overflow()` returns each
+`Project(...)` states. `title_overflow()` returns each
 cell whose text is wider than the cell.
 """
 
@@ -33,7 +33,7 @@ from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import STYLE, Style
 
 # The caption of each title-block field of `Project(...)`, by its keyword, in the order that
-# the title band prints the fields from left to right (decisions #234).
+# the title band prints the fields from left to right.
 TITLE_CAPTIONS = {
     "customer": "CUSTOMER",
     "job": "JOB NO.",
@@ -165,7 +165,7 @@ def border(
 def _lines(
     cx: float, edge: float, side: int, cited: Collection[int], span: tuple[int, int], style: Style
 ) -> list[Shape]:
-    """Return the line numbers of a band or column centred on *cx*, with a tick at each line.
+    """Return the line numbers of a band or column centered on *cx*, with a tick at each line.
 
     Each tick runs from *edge* into the band: left of it when *side* is
     -1, and right of it when *side* is 1. A number prints at each line of
@@ -209,7 +209,7 @@ def title_cells(
     """Return the cells of the title band, from left to right.
 
     The band holds the project, the sheet's title, a cell for each
-    title-block field of *fields*, and "Sheet n" (decisions #132, #234).
+    title-block field of *fields*, and "Sheet n".
     *fields* maps a keyword of `TITLE_CAPTIONS` to its text. A field cell
     is as wide as its caption or its text, whichever is wider, and the
     field cells stand in the order of `TITLE_CAPTIONS`, left of the sheet
@@ -224,7 +224,7 @@ def title_cells(
     inset = st.title_inset
     title = title or ""
     if continued:
-        # An extra page of a sheet goes on from the sheet before it (decisions #156).
+        # An extra page of a sheet goes on from the sheet before it.
         title = f"{title} (continued)".lstrip()
     stated: list[TitleCell] = []
     x = split2

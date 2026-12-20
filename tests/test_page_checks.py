@@ -489,9 +489,8 @@ def test_a_rail_named_after_a_plain_pin_of_a_supply_prints_no_reference() -> Non
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        'design.md:904 says that the rail "PS1 / 2" prints the zone of the terminal - of PS1. '
-        "The grid prints no zone when no wire lands on the pin of the rail's own part. "
-        "The grid did this before the layout was deleted."
+        'issue #204: the rail "PS1 / 2" must print the zone of the terminal - of PS1. '
+        "The grid prints no zone when no wire lands on the pin of the rail's own part."
     ),
     raises=AssertionError,
 )
@@ -569,7 +568,7 @@ def test_an_earth_mark_with_a_name_in_a_project_of_one_earth_rail_is_reported(
 
 
 def test_a_chevron_on_a_text_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A pin of a sensor on an extension in a receptacle draws two chevrons (decisions #235).
+    # A pin of a sensor on an extension in a receptacle draws two chevrons.
     # Six at each pin reach the name of the Return stub's rail under the sensor, when the stub
     # does not grow with them.
     text = drawing(COMPOSED["prox on an extension in a receptacle"])

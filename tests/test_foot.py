@@ -1,4 +1,4 @@
-"""The return rail of a page with a foot rail stands at one place, and each block has one (decisions #247).
+"""The return rail of a page with a foot rail stands at one place, and each block has one.
 
 `Style.foot` is the depth of the band between the rail and the end of the
 room for the rows. The iec preset sets it. The tests of the rule read the

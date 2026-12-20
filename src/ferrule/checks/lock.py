@@ -55,7 +55,7 @@ _EXAMPLE = {
 
 
 def lock_chains(model: Model) -> list[Finding]:
-    """Report each chain in the lock that the build could not follow (decisions #177).
+    """Report each chain in the lock that the build could not follow.
 
     The build then chains the wires by the rows, as if the lock had no
     entry. When a row has a mistake, its wires are missing, so every chain

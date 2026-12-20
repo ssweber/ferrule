@@ -5,7 +5,7 @@ file says, in source order. From the resolved model they add the ids of the
 points that `as` names, the pins and points that each part in a row uses,
 the pins that each `.pin()` connects, the point of each terminal of a strip,
 and the sheet of each device drawn as a block. A renderer reads the result
-from the built project and never needs the recorder (design §10).
+from the built project and never needs the recorder.
 """
 
 from __future__ import annotations
@@ -127,8 +127,8 @@ class Drawing:
             for key, node in ends:
                 self.on_bank[key].append((wire, node, index))
         # The number of the sheet of each device, by the device's id: the first sheet
-        # whose show= lists it, else the first sheet whose rows name it (#130, #134), else
-        # the first sheet whose show= lists one of its groups (#158).
+        # whose show= lists it, else the first sheet whose rows name it, else
+        # the first sheet whose show= lists one of its groups.
         self.first: dict[int, int] = {}
         for sheet in project.sheets:
             for block in sheet.body:
@@ -150,7 +150,7 @@ class Drawing:
         self.askers = askers(model)
         # `lands` maps an element's id and a pin's node to the wire that a row or a `ret=`
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
-        # the wire that joins that end. `named` maps a labelled supply output's node and
+        # the wire that joins that end. `named` maps a labeled supply output's node and
         # the id of its name to the wire between them. Each value is an index in `model.wires`.
         self.lands: dict[tuple[int, int], int] = {}
         self.joins: dict[tuple[int, int], int] = {}
@@ -179,9 +179,9 @@ class Drawing:
     def block_sheet(self, rec: DeviceRec) -> int | None:
         """Return the number of the sheet that draws *rec* as a block.
 
-        A sheet whose `show=` lists the block places it (decisions #134).
+        A sheet whose `show=` lists the block places it.
         Otherwise it is the first sheet, in source order, whose rows name one
-        of the device's parts or pins (design §5, Milestone 6 plan). It is
+        of the device's parts or pins. It is
         None for a device that is not a block, and for a block that neither
         places; `block_sheet` in checks/sheets.py reports that block.
         """
@@ -320,11 +320,11 @@ class Drawing:
         if isinstance(named, Terminal) and named.bank and el.terminal is None:
             return self.bank(el, paths)
         if rec.named_on is not None and rec.shown_on is rec.named_on and part in rec.named_as:
-            # The part of a block is drawn as the part of its host (decisions #79),
+            # The part of a block is drawn as the part of its host,
             # unless its labels clash and it stays under its own tag.
             rec, part = rec.named_on, rec.named_as[part]
         text = el.text
-        # A lead of a cordset is drawn at the sensor, so `CB["BK"]` is read as `PX1["BK"]` (#235).
+        # A lead of a cordset is drawn at the sensor, so `CB["BK"]` is read as `PX1["BK"]`.
         leads: dict[NodeId, PinId] = {}
         if id(rec) in self.mounted.flying:
             rec, leads = self.mounted.users[id(rec)], self.mounted.leads

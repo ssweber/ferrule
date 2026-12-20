@@ -1,4 +1,4 @@
-"""The check of a page takes the terminals of a jumper bar for one place (decisions #260)."""
+"""The check of a page takes the terminals of a jumper bar for one place."""
 
 from __future__ import annotations
 

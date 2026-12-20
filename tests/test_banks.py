@@ -379,7 +379,7 @@ def test_mistake_in_a_bank(tmp_path: Path, items: str, label: str, hint: str) ->
         "A=Bank(1), N_PE=Bank(['N/PE'] * 3)",
         "A=Bank(1), L_=Bank(['L+'] * 4)",
         "N_PE=Bank(2), A=Bank(['N/PE'])",
-        # A marking may be the name of its own bank (decisions #107).
+        # A marking may be the name of its own bank.
         "A=Bank(['A'] * 3)",
         "A=Bank(['A', 'B']), C=Bank(1)",
     ],
@@ -389,7 +389,7 @@ def test_markings_that_one_bank_may_have(tmp_path: Path, items: str) -> None:
     assert built.findings == []
 
 
-# ── jumper bars (decisions #198) ────────────────────────────────────────
+# ── jumper bars ────────────────────────────────────────
 
 
 def bars(built: ferrule.BuiltProject) -> dict[str, BuiltWire]:

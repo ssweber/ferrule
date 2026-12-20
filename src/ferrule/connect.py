@@ -3,7 +3,7 @@
 `collect(project)` is the build's first pass. It walks mounting, the rows
 sheet by sheet, the `.pin()` declarations and the cables, and returns the
 nodes and the connections between them. A node is a device pin, a rail, a
-terminal or bank of a strip, a core of a cable, or the name of a labelled
+terminal or bank of a strip, a core of a cable, or the name of a labeled
 supply output. A connection joins two nodes and says what asked for it: a
 row, a `.pin()`, a supplied link, mounting, a jumper that a device type
 declares, pins that a type joins inside the device, or a comb between two
@@ -117,7 +117,7 @@ class Node:
     """A place where a connection can end.
 
     `kind` is `"pin"` for a device pin, `"rail"` for a Rail, `"supply"` for the
-    name of a labelled supply output, such as 24vdc on PWS1:+, and `"terminal"`
+    name of a labeled supply output, such as 24vdc on PWS1:+, and `"terminal"`
     for a terminal or a bank of a strip, such as TB4:9 or TB2:P, and for a
     core of a cable, such as CBL3:BN. `id` says what the node is, and `text`
     is how the wire list writes it. `source` is True for a rail and for
@@ -130,7 +130,7 @@ class Node:
     by device tag and then in the order of the device type's pins. The rails
     follow by name, then the terminals of the strips and the cores of the
     cables by tag. The order of the declarations changes none of these
-    places (decisions #202). The collector makes a supply node, and the
+    places. The collector makes a supply node, and the
     terminal node of a bare strip that a row lands on, while it reads the
     rows, so these come after all the others.
     """
@@ -163,7 +163,7 @@ class Node:
 
 @dataclass(frozen=True)
 class Place:
-    """A place in the drawing file that puts an end of a wire on a sheet (decisions #199).
+    """A place in the drawing file that puts an end of a wire on a sheet.
 
     `kind` says what the place is:
 
@@ -193,7 +193,7 @@ class Connection:
     - `"or"`: an `Or` joins the end of one branch to the end of another.
     - `"ret"`: a block's `ret=` lands a Return pin of a part that a row in
       the block ends on. `where` is where `ret=` writes its point.
-    - `"supply"`: a labelled supply output feeds its supply node.
+    - `"supply"`: a labeled supply output feeds its supply node.
     - `"pin"`: a `.pin()` connects a pin to its point.
     - `"feed"` and `"link"`: a `jumpered=True` declaration's feed wire, and a
       supplied link between two adjacent pins.
@@ -304,7 +304,7 @@ class Ret:
     """A wire that a block's `ret=` asks for, from its point to a Return pin.
 
     `connection` runs from the point to the pin. `supply` is the connection
-    that names the supply output, when `ret=` names a labelled one. The build
+    that names the supply output, when `ret=` names a labeled one. The build
     adds neither until the resolver has decided that the wire lands.
     """
 
@@ -347,11 +347,10 @@ class Collected:
     mounting. `unmounted` holds the ids of the devices that a mistake in
     mounting drops. `empty` holds the socket pins of a connector whose
     number the plug in it lacks, such as the WH lead of a cordset on a
-    3-wire sensor. They are spare (decisions #224).
+    3-wire sensor. They are spare.
     `tied` maps the node of each terminal that mounting ties to a plug's
     pin, such as a terminal of a ZIPLink module, to the node of that pin.
-    Such a terminal is not free: the build never picks it for a bare strip
-    (decisions #227).
+    Such a terminal is not free: the build never picks it for a bare strip.
     `terminals` holds the nodes of the terminals and banks of the strips, and
     of the cores of the cables. In the lists below, a terminal may also be a
     core, unless the text says otherwise.
@@ -606,7 +605,7 @@ class _Collector:
         self.loads: list[tuple[Endpoint, Element, Part, SheetBlock | None]] = []
         # `passes` lists each part in a `wire()` header whose device has Return pins that
         # no part holds, such as BU of a 3-wire sensor, with the block and the sheet. Those
-        # pins land on the block's ret= (decisions #175, #223). `header` is the `wire()` block
+        # pins land on the block's ret=. `header` is the `wire()` block
         # whose header is being read.
         self.passes: list[tuple[WireBlock, Element, SheetBlock | None]] = []
         self.header: WireBlock | None = None
@@ -631,7 +630,7 @@ class _Collector:
         self.crossings: dict[int, list[tuple[int, int]]] = {}
         out = self.out
         # The nodes, and the connections that declarations make, follow these orders, which
-        # the order of the declarations does not change (decisions #202).
+        # the order of the declarations does not change.
         self.devices = sorted(project.devices, key=DeviceRec.order)
         self.strips = sorted(
             project.strips, key=lambda strip: (name_order(strip._rec.tag), strip.location.name)
@@ -764,7 +763,7 @@ class _Collector:
         used = {id(rec.named_on or rec) for rec in project.devices if id(rec) in self.out.used}
         self.out.used.update(id(rec) for rec in project.devices if id(rec.named_on or rec) in used)
         # A row that names a relay lands on the screws of its socket, so a plug in use puts
-        # the socket that its pins sit in to use too, under a tag of its own as well (#220).
+        # the socket that its pins sit in to use too, under a tag of its own as well.
         for plug, socket in self.seated:
             if id(plug) in self.out.used:
                 self.out.used.add(id(socket))
@@ -922,7 +921,7 @@ class _Collector:
                 self.mounted.setdefault(b, []).append(a)
             socket = found.socket.attach[found.socket_face]
             if socket.numbers is not None and plug.attach[found.plug_face].numbers is not None:
-                # A connector pin with nothing plugged into it carries nothing (#224).
+                # A connector pin with nothing plugged into it carries nothing.
                 taken = {pin for pin, _ in joined}
                 out.empty.update(
                     out.pin(found.socket, pin) for pin in socket.pins if pin not in taken
@@ -1806,7 +1805,7 @@ class _Collector:
         self.out.endpoints.append(el)
         paths: list[tuple[int, ...]] = [(self.out.pin(rec, name),) for name in ins]
         if isinstance(part, Load):
-            # Each input's line lists the Return pins, even a pin that the inputs share (#135).
+            # Each input's line lists the Return pins, even a pin that the inputs share.
             returns = tuple(self.out.pin(rec, name) for name in part.returns)
             paths = [path + returns for path in paths]
         self._path(el, paths)
@@ -1861,7 +1860,7 @@ class _Collector:
             for ep, el, part, sheet in self.loads
         ]
         # A part that a row passes through brings the Return pins that no part of its
-        # device holds (decisions #175). When rows under two ret= points pass parts of one
+        # device holds. When rows under two ret= points pass parts of one
         # device, the resolver reports ret-two-points, as it does for a load.
         wanted += [
             (block_of, el, lone_returns(el.device.parts, el.device.pins), sheet)
@@ -2063,7 +2062,7 @@ class _Collector:
             out.connections.append(connection)
 
     def _switched(self, decl: PinDecl, target: Switched, names: tuple[str, ...]) -> None:
-        """Connect an odd return: from the pin through the contacts, then to the point (decisions #166).
+        """Connect an odd return: from the pin through the contacts, then to the point.
 
         The contacts take one line, as in a `wire()` header, and the wire
         from the last contact to the point is the .pin()'s own.
@@ -2212,16 +2211,16 @@ def effective_pins(project: RecordedProject, decl: PinDecl) -> tuple[str, ...]:
     function for that pin, if the function still reaches another pin. A label
     that takes every pin of the function overrides nothing.
     """
-    labelled = {
+    labeled = {
         pin
         for other in project.pin_decls
         if other is not decl and other.device is decl.device
         for pin in other.pins
         if pin not in other.function_pins
     }
-    if set(decl.function_pins) <= labelled:
+    if set(decl.function_pins) <= labeled:
         return decl.pins
-    return tuple(n for n in decl.pins if n not in decl.function_pins or n not in labelled)
+    return tuple(n for n in decl.pins if n not in decl.function_pins or n not in labeled)
 
 
 def side_text(el: Element) -> str:

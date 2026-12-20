@@ -317,7 +317,7 @@ def test_many_paths_are_cut_short(tmp_path: Path) -> None:
     )
     _, built = build_text(tmp_path, drawing, "panel.py")
     # The seven branches of the Or meet on STOP:12 and LS1:14. The build chains their wires
-    # from switch to switch, so neither screw is full (decisions #112).
+    # from switch to switch, so neither screw is full.
     chained = sorted(f.problem.split(" is")[0] for f in built.findings if f.code == "chained")
     assert chained == ["LS1:14", "STOP:12"]
     (meet,) = [f for f in built.findings if f.code != "chained"]
@@ -352,7 +352,7 @@ JOINED = {
         "with power(P):\n    with wire(FU1): feed(TB1[4])\n    with wire(FU2): feed(TB1[4])",
         'FU1, FU2 = Fuse("FU1"), Fuse("FU2")',
     ),
-    # A sensor's output is a transistor, as a PLC's is, so two of them may not meet (#224).
+    # A sensor's output is a transistor, as a PLC's is, so two of them may not meet.
     "two sensors": plain(
         "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
         "\n".join(f'PX{n} = Sensor("PX{n}").pin(Return, N1)' for n in (1, 2)),
@@ -559,7 +559,7 @@ ONE_OR = {
         "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2) as Y: ...\n"
         "with power(P):\n    with wire(Or(And(X, TB1[4]), And(Y, TB1[4]))): load(R1)",
     ),
-    # A jumper row joins TB1[4] and TB1[5], the same as a comb would (decisions #109).
+    # A jumper row joins TB1[4] and TB1[5], the same as a comb would.
     "terminals that a jumper row joins": or_starter(START_4, HOLD_5, rows=JUMPER_4_5),
     "terminals that a jumper row joins the other way": or_starter(
         START_4, HOLD_5, rows="with power(TB1[5]): feed(TB1[4])\n"
@@ -578,7 +578,7 @@ ONE_OR = {
 
 
 # In the nested Or, three branches start at STOP:12. The build chains the wire to LS1:13 from
-# START:13, so STOP:12 has two wires (decisions #112).
+# START:13, so STOP:12 has two wires.
 CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:13."]}
 
 

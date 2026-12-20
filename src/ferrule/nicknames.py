@@ -1,6 +1,6 @@
 """Read the nickname file of a CLICK program, and join it to the I/O channels of a build.
 
-The PLC program owns the name of each I/O point (decisions #211). CLICK
+The PLC program owns the name of each I/O point. CLICK
 Programming Software imports and exports these names as a nickname file,
 and pyrung reads and writes the same file (`TagMap.from_nickname_file`,
 `TagMap.to_nickname_file`). Its header is
@@ -28,7 +28,7 @@ An address that is not in CLICK's form joins nothing.
 Only the channels whose module type states an address are joined. Today
 that is the CPU of a CLICK, whose points are X001 and so on. An expansion
 module's address depends on its slot, and the drawing does not state the
-slot yet (design §11, PLC racks). The CLICK project assigns each analog
+slot yet. The CLICK project assigns each analog
 channel a DF register, which the drawing does not state either. A
 nickname on an address that no channel states is not checked.
 """
@@ -326,7 +326,7 @@ def join_nicknames(built: BuiltProject, read: Nicknames, declared: Mapping[str, 
     - `nickname-unwired`: a nickname on the address of a channel that no
       wire reaches. A nickname on an address that no channel states is not
       checked, because the drawing does not state the address of every
-      module (decisions #211).
+      module.
     """
     joined = Joined(findings=list(read.findings))
     if read.rows is None:

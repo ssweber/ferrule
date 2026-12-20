@@ -90,7 +90,7 @@ class SameAsBuiltIn(Device):
 
 
 @dataclass(kw_only=True)
-class RelabelledAux(Device):
+class RelabeledAux(Device):
     parts_on_host = True
     aux = Contact(no=(Pin("a", label="13"), Pin("b", label="14")))
     plug = Attach(kind="aux-block", plug=True)
@@ -373,7 +373,7 @@ def test_a_block_adds_its_contact_to_the_hosts_family(tmp_path: Path) -> None:
 
 def test_a_block_whose_contact_no_row_uses(tmp_path: Path) -> None:
     text = AUX.replace('with wire(M1.aux[2]("7")): load(R1)', "load(R1)")
-    # The drawing says nothing of the contact, and its pins are spare (decisions #236).
+    # The drawing says nothing of the contact, and its pins are spare.
     _, built = build_text(tmp_path, text, "panel.py")
     assert built.findings == []
     assert {"M1:53", "M1:54"} <= set(printed(built.spares))
@@ -532,7 +532,7 @@ def test_two_fitted_parts_that_print_the_same_label(
     text = TYPES + (
         "with MAIN:\n"
         '    AUX1, AUX2, AUX3 = AuxBlock("AUX1"), AuxBlock("AUX2"), SameAsBuiltIn("AUX3")\n'
-        '    AUX4 = RelabelledAux("AUX4")\n'
+        '    AUX4 = RelabeledAux("AUX4")\n'
         + MOTOR.format(fitted=fitted, unused='1L1", "3L2", "5L3", "2T1", "4T2", "6T3')
     )
     path = tmp_path / "panel.py"
@@ -545,7 +545,7 @@ def test_two_fitted_parts_that_print_the_same_label(
 
 
 # An untagged block whose pins are named 13 and 14, like M1's own, and print 63 and 64. Its
-# pins stand apart, under the prefix "M1:", and the build reports `pin-clash` (#228).
+# pins stand apart, under the prefix "M1:", and the build reports `pin-clash`.
 APART = TYPES + (
     "\n\n@dataclass(kw_only=True)\n"
     "class SameNames(Device):\n"
@@ -582,7 +582,7 @@ def test_an_untagged_block_whose_pins_print_like_its_hosts_pins_is_a_pin_clash(
     tmp_path: Path,
 ) -> None:
     # The block's pins 13 and 14 print the labels 63 and 64, so no label clashes. The wire
-    # list and the lock still name them M1:13 and M1:14, the ids of M1's own pins (#228).
+    # list and the lock still name them M1:13 and M1:14, the ids of M1's own pins.
     text = apart('", "A1", "13", "14", "M1:13", "M1:14')
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
@@ -597,21 +597,21 @@ def test_two_untagged_blocks_whose_pins_print_one_id_are_a_pin_clash(tmp_path: P
     # blocks borrow PB1's tag, so the wire list would name a pin of each PB1:13.
     text = TYPES + (
         "\n\n@dataclass(kw_only=True)\n"
-        "class Relabelled(Device):\n"
+        "class Relabeled(Device):\n"
         "    parts_on_host = True\n"
         '    block = Contact(no=(Pin("13", label="63"), Pin("14", label="64")))\n'
         '    plug = Attach(kind="pb-block", plug=True)\n'
         "\n\nwith MAIN:\n"
-        '    PB1 = Operator("PB1").mount([NOBlock(), Relabelled()])'
+        '    PB1 = Operator("PB1").mount([NOBlock(), Relabeled()])'
         '.spare("13", "14", "PB1:13", "PB1:14")\n'
     )
     path, built = build_all(tmp_path, text)
     assert [f.code for f in built.findings] == ["pin-clash"]
     finding = found(built.findings, "pin-clash", path, line_of(text, "PB1 = "))
     assert (
-        finding.message == "PB1's NOBlock and PB1's Relabelled both print the ids PB1:13 and PB1:14"
+        finding.message == "PB1's NOBlock and PB1's Relabeled both print the ids PB1:13 and PB1:14"
     )
-    assert caret_text(finding) == "Relabelled()"
+    assert caret_text(finding) == "Relabeled()"
 
 
 MIXED = TYPES + (
@@ -676,7 +676,7 @@ def test_a_tagged_block_prints_under_its_tag_when_an_untagged_block_has_its_pin_
     tmp_path: Path, line: str
 ) -> None:
     # Only the tagged block can print its pins under a tag that no other pin prints. So it
-    # does that in every face order and with separate calls (#231).
+    # does that in every face order and with separate calls.
     line = line.replace("UNTAGGED", "TaggedB()")
     _, built = build_all(tmp_path, MIXED.replace(MIXED_LINE, f"    {line}\n"))
     assert [f for f in built.findings if f.code.endswith("-clash")] == []
@@ -692,7 +692,7 @@ def test_a_tagged_block_is_the_label_clash_when_an_untagged_block_prints_its_lab
     tmp_path: Path, line: str
 ) -> None:
     # LabelsX borrows M1's tag and prints the labels x1 and x2 of AUXA's pins. The finding
-    # names the tagged block and points at its mount, in every order (#231).
+    # names the tagged block and points at its mount, in every order.
     line = line.replace("UNTAGGED", "LabelsX()")
     text = MIXED.replace(MIXED_LINE, f"    {line}\n")
     path, built = build_all(tmp_path, text)
@@ -722,7 +722,7 @@ def test_a_block_that_borrows_the_tag_of_a_tagged_block_does_not_set_it_apart(
     tmp_path: Path, blocks: str
 ) -> None:
     # The untagged block sits on B2 and borrows B2's tag, not PB1's. A tagged block is not
-    # compared with the blocks that borrow its own tag (#231). So B2 prints its pins on PB1,
+    # compared with the blocks that borrow its own tag. So B2 prints its pins on PB1,
     # and the untagged block prints its pins under B2.
     text = NESTED + f'    PB1 = Operator("PB1").mount([{blocks}])\n'
     _, built = build_all(tmp_path, text)
@@ -832,7 +832,7 @@ def test_a_declaration_on_one_device_of_a_stack_uses_the_whole_stack(
 ) -> None:
     # No row names PB1, so only the declarations use the stack. B3 is in use too, so the
     # build checks its pins rather than report it as unused. The first text wires no pin of
-    # B3, so its contact is spare (decisions #236). The second wires one of its two pins.
+    # B3, so its contact is spare. The second wires one of its two pins.
     line, tail = declared
     text = UNROWED.replace(line, line.removesuffix("\n") + tail + "\n")
     _, built = build_text(tmp_path, text, "panel.py")
@@ -1144,7 +1144,7 @@ def test_a_coil_only_host_whose_block_is_in_no_row(tmp_path: Path) -> None:
     finding = found(built.findings, "contacts-unused", path, line_of(BLOCK_UNREAD, "K1 = "))
     assert finding.message == "K1.coil is in a row, and K1.aux is in none"
     assert finding.hint == 'use K1.aux in a row, or declare K1.spare("aux") if it stays unwired'
-    # The contact's pins have no finding of their own (decisions #236).
+    # The contact's pins have no finding of their own.
     assert "unconnected-pin" not in [f.code for f in built.findings]
 
 

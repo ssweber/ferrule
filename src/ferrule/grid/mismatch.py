@@ -5,7 +5,7 @@ the final pages of one sheet. It returns one `page-mismatch` warning when
 the check finds a fault, and the warning lists the faults. ferrule drew the
 sheet wrong, and no change to the drawing file is known to fix it. So the
 warning says that the wire list is right. It asks the user to check the
-sheet by hand and to report the drawing (decisions #259).
+sheet by hand and to report the drawing.
 
 The warning names the sheet and lists its pages. One missing line can leave
 faults on several pages, and the faults do not say which page misses the
@@ -14,8 +14,9 @@ it leaves out no fault because of another one, except the pins of a part
 that it names as not drawn.
 
 Some wires are known to be on no page yet: the jumpers that a device type
-fits, and some of the wires that only a `.pin()` asks for (design §5,
-"These limits remain"). They go in a `wire-not-drawn` info.
+fits, and some of the wires that only a `.pin()` asks for.
+They go in a `wire-not-drawn` info. It is no warning, because `--strict`
+would then fail a drawing that the user can't change (issue #229).
 
 A build with an error gets neither. Its wire list is not final until the
 error is fixed, so a finding could not say that it is right.
@@ -237,7 +238,7 @@ def _wire(wire: BuiltWire) -> str:
 
 
 def _not_drawn_yet(built: BuiltProject, pages: Sequence[Grid]) -> set[WireId]:
-    """Return the wires of *built* that ferrule is known not to draw yet (design §5).
+    """Return the wires of *built* that ferrule is known not to draw yet.
 
     The wire's own record says that it is one:
 

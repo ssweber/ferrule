@@ -2,8 +2,8 @@
 
 PDF_WIRES was read from the Tumbler PDF, sheet by sheet. The test does not
 need the PDF. Each entry is (wire number, from, to). A pin is "TAG:PIN". A
-wire that the PDF draws through a cable core skips the core, because cores are
-assigned in a later milestone. The terminals that tumbler.py names are in
+wire that the PDF draws through a cable core skips the core, because tumbler.py
+names no core. The terminals that tumbler.py names are in
 PDF_WIRES. Their numbers come from the strip tables on sheets 7 and 8. A wire
 that the PDF draws through any other terminal skips it. If that wire comes
 from a rail, it is written from the rail's name. The PDF's TB1 on sheet 7 is
@@ -113,7 +113,7 @@ PDF_WIRES: set[Wire] = {
     ("PE", "PE", "HMI1:3"),
     ("0vdc", "0vdc", "AS1:A2"),
     # Sheet 8, Burner Loop. The PDF prints no number on the wire from TS2 to
-    # R3, only the lead colour Purple.
+    # R3, only the lead color Purple.
     ("24", "LS3:2", "TB4:2"),
     ("24", "TB4:2", "R4:A1"),
     ("24", "TB4:2", "MTR2:1"),

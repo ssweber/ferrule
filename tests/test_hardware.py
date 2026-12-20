@@ -94,7 +94,7 @@ def test_the_star_import_brings_no_device_type() -> None:
     assert types == ["Device"]
 
 
-# The base that Pushbutton and EStop share, which no drawing declares (decisions #226).
+# The base that Pushbutton and EStop share, which no drawing declares.
 PRIVATE_BASES = {"_Operator"}
 
 
@@ -110,7 +110,7 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
             and value.__module__ == module.__name__
             and name not in PRIVATE_BASES
         }
-        # A module may also list the connectors that it ships, such as M12_4 (decisions #224).
+        # A module may also list the connectors that it ships, such as M12_4.
         connectors = {
             name for name in module.__all__ if isinstance(getattr(module, name), ferrule.Connector)
         }
@@ -123,8 +123,8 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
     assert listed["Contactor"] == "ferrule.hardware.generic"
 
 
-# The labels of each part of the generic types that carry standard markings (decisions #213 to
-# #215), and of each pin that is in no part, such as an earth, by the tag that GENERICS declares.
+# The labels of each part of the generic types that carry standard markings,
+# and of each pin that is in no part, such as an earth, by the tag that GENERICS declares.
 STANDARD = {
     "CB1": {"poles": ("1", "2", "3", "4", "5", "6")},
     "FU1": {"path": ("1", "2")},

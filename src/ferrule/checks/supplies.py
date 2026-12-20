@@ -25,7 +25,7 @@ def same_supply(model: Model) -> list[Finding]:
     off the drawing. A Reference part carries no current, so the walk does
     not pass through it. Nor does it pass through a device's own power, such
     as a sensor's Load from BN to BU: the sensor's supply is not a path for
-    the current of what it switches (decisions #223).
+    the current of what it switches.
 
     The loads under one tag whose pins are on the same points get one
     finding that names each of them. A relay's coil and the diode module in
@@ -104,7 +104,7 @@ def _inputs(
     NPN sensor on an input whose common is on the -. The walk leaves out
     every part of the input's own device, so it does not pass from the
     input to its common inside the device. The finding is a warning when
-    either walk reaches a terminal or a core first (decisions #98, #223).
+    either walk reaches a terminal or a core first.
     """
     col = model.collected
     found: list[Finding] = []
@@ -342,7 +342,7 @@ def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
     has its finding at the wire to its last pin. The finding is a warning
     when any of the loads reaches a terminal or a core first.
     """
-    # Sorted by name, so that the order of the declarations changes no message (#201).
+    # Sorted by name, so that the order of the declarations changes no message.
     loads = sorted(loads, key=lambda load: load.text)
     tied = ("mount", "jumper", "join")
     ends = {load.pins[-1] for load in loads}

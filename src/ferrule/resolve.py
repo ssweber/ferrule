@@ -33,7 +33,7 @@ the wires back on their screws. The steps:
 4. Joins. Before any step runs, the resolver closes every tie once:
    mounting, a device's jumper and a `Joins`. Pins that ties connect,
    directly or through other pins, make one group, and each group with a
-   `Joins` in it is judged as one pin (decisions #200). So two `Joins` that
+   `Joins` in it is judged as one pin. So two `Joins` that
    share a pin act as one `Joins` of all their pins. A group's pins are one
    point once something else connects one of them. When other connections
    put them on two points that a row, a `.pin()` or a source places, the
@@ -219,7 +219,7 @@ class _Way:
     It comes through a switch contact or along a row, from the node `start`.
     `start` is None when it comes any other way, such as from a rail or
     through a fuse. `name` is the name of the contact, or empty. `solid` is
-    True for a transistor output, such as a sensor's (decisions #224).
+    True for a transistor output, such as a sensor's.
     """
 
     to: int
@@ -278,7 +278,7 @@ class ModelWire:
     On each wire of a chain (chain.py), `chain` is the full screw, and
     `drawn` is the connection as the rows draw it, from that screw. A wire
     that lands on a socket pin in place of the plug pin that the rows name
-    has `drawn` too, with the plug pin (decisions #216). Both are None on
+    has `drawn` too, with the plug pin. Both are None on
     every other wire.
     """
 
@@ -670,6 +670,7 @@ class _Resolver:
         self.claims: dict[int, list[Claim]] = {}
         self.tied: dict[int, list[int]] = {}
         # Many supplies have two + screws that are joined inside, so the two are one source.
+        # AutomationDirect's drawing of the PSP24-060S shows two screws for each output.
         self.joined = _same_sources(collected)
         # The ids that two rails, or two supply outputs, share, such as two `Rail("L1")`
         # (`_point_id`). A rail and a supply output with one name have two ids.
@@ -866,7 +867,7 @@ class _Resolver:
             ends is on the place. A wire of an `Or` that joins two terminals
             of the place also reaches it. A row outside any `Or` that only
             joins two terminals is a jumper row. It does not reach the place.
-            A comb does not either (decisions #109).
+            A comb does not either.
             """
             rows = [
                 *landed[at],
@@ -1001,7 +1002,7 @@ class _Resolver:
             paths.update(some[:_PATHS])
             solid.append({w for path in some for w in path if w.solid})
         # Two transistor outputs, such as two sensors', may not meet. One may meet a contact,
-        # and one that every path shares is before the place where they meet (decisions #224).
+        # and one that every path shares is before the place where they meet.
         shared = set.intersection(*solid) if solid else set()
         if sum(bool(each - shared) for each in solid) > 1:
             return None
@@ -1473,8 +1474,8 @@ class _Resolver:
         hosts (`_leads_past_hosts`) to a pin that reaches a circuit or that
         gets a finding of its own. An overload or a cordset leads past its
         host. A mounted load, such as an LED module across a coil, is a load
-        beside the host's part, so it never connects the host's pin
-        (decisions #207). The build reports the host's pins, and not the
+        beside the host's part, so it never connects the host's pin.
+        The build reports the host's pins, and not the
         pins of the devices mounted on it.
 
         The pins are spare when `.spare()` names one of them, when a device
@@ -1521,7 +1522,7 @@ class _Resolver:
             if n.index in spared or n.index in open_sides or self._spare_pin(n.index)
         }
         # A separate terminal that `.spare()` marks is a spare for the pins mounted on it, such
-        # as the CPU pin that a ZIPLink cable ties to a module's terminal (decisions #227).
+        # as the CPU pin that a ZIPLink cable ties to a module's terminal.
         declared |= {
             col.pin(strip._rec, part)
             for strip in self.project.strips
@@ -1610,7 +1611,7 @@ class _Resolver:
         return sources, leads
 
     def _idle_contacts(self, standing: list[Connection]) -> set[int]:
-        """Return the pins of each contact set that nothing uses, which need no `.spare()` (decisions #236).
+        """Return the pins of each contact set that nothing uses, which need no `.spare()`.
 
         Nothing uses a contact set when no row names it, and no wire, no
         `.pin()` and no port is on a pin of its own, or on what that pin is
@@ -1771,7 +1772,7 @@ class _Resolver:
             ]
             if left:
                 if drawn.intersection(own):
-                    # A row places the pins, as with a return that a row switches (#66).
+                    # A row places the pins, as with a return that a row switches.
                     continue
                 targets = {at[id(ret)] for ret in left}
                 source = self._tied_source(tied, own, uf, targets)
@@ -1798,7 +1799,7 @@ class _Resolver:
         """Return the nodes that rows place, and the other pins that `.pin()`s place.
 
         A `.pin()` to a point that `as` names is a return switched in a row, so
-        it counts as a row (decisions #66). So does a jumper or mounting that
+        it counts as a row. So does a jumper or mounting that
         a row's line runs through.
         """
         drawn = {n for c in base if c.kind in ("row", "or") for n in (c.a, c.b)}
@@ -1878,7 +1879,7 @@ class _Resolver:
         return found
 
     def _ret_pin(self, ret: Ret) -> int:
-        """Return the node that *ret* names, which is the output pin for a labelled supply."""
+        """Return the node that *ret* names, which is the output pin for a labeled supply."""
         supply_of = self.nodes[ret.connection.a].supply_of
         return ret.connection.a if supply_of is None else supply_of
 
@@ -1934,7 +1935,7 @@ class _Resolver:
         Each wire comes with the connection that the rows draw, or None when
         that is the wire itself. They differ when an end of the connection is
         a mounted plug pin. A plug pin carries no wire, so the wire lands on
-        the socket pin under it (decisions #216). `wire_of` lists each
+        the socket pin under it. `wire_of` lists each
         connection that draws a wire, with the wire's index. A connection
         that repeats a wire's ends draws that wire.
         """
@@ -2084,8 +2085,8 @@ class _Resolver:
         members: dict[int, list[int]] = {}
         for node in self.nodes:
             members.setdefault(uf.find(node.index), []).append(node.index)
-        labelled = {uf.find(label.node) for label in col.labels}
-        alone = labelled | bonded | first_wire.keys()
+        labeled = {uf.find(label.node) for label in col.labels}
+        alone = labeled | bonded | first_wire.keys()
 
         def unused_output(nodes: list[int]) -> bool:
             return len({self.joined.get(n) for n in nodes}) == 1 and nodes[0] in self.joined
@@ -2145,10 +2146,10 @@ class _Resolver:
 
         The id is the first Source pin. A point with none takes its first rail
         or supply output whose id no other rail or supply output has, then its
-        first pin, then its first terminal or core, then its first node
-        (decisions #202). Two rails declared with one name are two points, so
+        first pin, then its first terminal or core, then its first node.
+        Two rails declared with one name are two points, so
         neither name is an id. A rail and a supply output with one name have
-        two ids of two kinds, so each name can still be an id (#208).
+        two ids of two kinds, so each name can still be an id.
         """
         found = [self.nodes[n] for n in nodes]
         for wanted in (
@@ -2168,9 +2169,9 @@ class _Resolver:
         Source pins that a device joins inside are one source. The pin kept
         for them is one that a supply name labels, if there is one.
         """
-        labelled = {self.nodes[n].supply_of for n in nodes}
+        labeled = {self.nodes[n].supply_of for n in nodes}
         found: dict[int, int] = {}
-        for n in sorted(nodes, key=lambda n: (n not in labelled, self.nodes[n].key)):
+        for n in sorted(nodes, key=lambda n: (n not in labeled, self.nodes[n].key)):
             if self.nodes[n].source:
                 found.setdefault(self.joined.get(n, n), n)
         return tuple(sorted(found.values(), key=lambda n: self.nodes[n].key))
@@ -2373,6 +2374,8 @@ def _name_points(model: Model) -> None:
             point.anchor = model.pin_id(node)
     if model.project.numbering != "sequential":
         return
+    # A number is never used again, and a gap is never filled. Otherwise one number could
+    # stand on the markers of two wires in the history of one panel.
     used = [label.text for label in model.collected.labels]
     used += list(model.lock.numbers.values())
     nxt = 1 + max((int(n) for n in used if n and all(c in _DIGITS for c in n)), default=0)

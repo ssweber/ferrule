@@ -1,4 +1,4 @@
-"""The rules that every symbol of every set follows, from docs/symbols.md.
+"""The rules that every symbol of every set follows.
 
 Each rule is one test, run over every symbol of each set on one to four
 lines, in its normally open form and, when it has one, its normally closed
@@ -76,7 +76,7 @@ def params(
 
     Each of *extras* maps the id of each value of one more argument to the
     value. Each variant that *broken* accepts is a strict expected failure.
-    docs/symbols.md lists each symbol that breaks a rule. When a fix makes
+    Issue #266 lists the symbols that break a rule. When a fix makes
     the symbol follow the rule, its case passes, and pytest fails the run
     until you remove the mark.
 
@@ -87,7 +87,7 @@ def params(
     run must fail when a fix makes one pass. Every other case has the
     `hypothesis` mark.
     """
-    mark = pytest.mark.xfail(strict=True, reason="the symbol breaks the rule (docs/symbols.md)")
+    mark = pytest.mark.xfail(strict=True, reason="issue #266: the symbol breaks the rule")
     kept = {v for v in variants() if keep(*v)}
     tails: list[tuple[int, tuple[str, ...]]] = [
         (lines, keys) for lines in LINES for keys in itertools.product(*extras)
@@ -155,11 +155,11 @@ def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
 
 
 # Each fuse opens alone, and each terminal is a terminal of its own, so no link joins them.
-# Each core drawn alone is a core of its own too (decisions #229).
+# Each core drawn alone is a core of its own too.
 UNLINKED = {"fuse", "terminal", "core"}
 
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
-# colour of each core by its slash instead (decisions #229).
+# color of each core by its slash instead.
 UNNAMED = {"marking", "cable"}
 
 
@@ -432,14 +432,14 @@ def dashed(shape: Shape, sym: Symbol) -> bool:
     """Say whether *shape* is a dashed line that *sym* may draw: the link between its poles.
 
     The link stands upright. The capsule of a shielded cable is dashed too,
-    with an arc at each end (decisions #229).
+    with an arc at each end.
     """
     upright = isinstance(shape, Line) and shape.x1 == shape.x2
     return upright or (sym.names == "cable" and isinstance(shape, Arc))
 
 
 def marks_a_cable(shape: Shape, name: str) -> bool:
-    """Say whether *shape* is a solid capsule of a cable or the slash of a core (decisions #242).
+    """Say whether *shape* is a solid capsule of a cable or the slash of a core.
 
     A core itself is a level line, and it keeps the stroke of a symbol.
     """
@@ -524,7 +524,7 @@ def test_the_poles_of_a_symbol_do_not_touch(
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
-def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred(
+def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centered(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
@@ -536,7 +536,7 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     tags = [s for s in sym.slots if s.name in ("tag", "cable")]
     descriptions = [s for s in sym.slots if s.name == "description"]
     if sym.names == "cable":
-        # A cable's description stands between its tag and its capsule (decisions #229).
+        # A cable's description stands between its tag and its capsule.
         (tag,), (description,) = tags, descriptions
         assert (description.x, description.anchor, description.grow) == (
             sym.width / 2,
@@ -637,7 +637,7 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
         expected = [(sym.width / 2, i, "middle") for i in range(lines)]
         assert [(s.x, s.line, s.anchor) for s in middles] == expected
     elif sym.names == "cable":
-        # The colour of each core stands over its line, past the middle of the capsule.
+        # The color of each core stands over its line, past the middle of the capsule.
         ys = {p.line: p.y for p in sym.pins if p.name == "in"}
         assert [s.line for s in middles] == list(range(lines))
         for slot in middles:
@@ -905,8 +905,8 @@ def test_the_style_picks_the_set_that_draws_each_symbol(flipped: Style) -> None:
 def test_a_symbol_spreads_over_the_rows_of_a_span_only_when_it_draws_as_a_box(
     symbol_set: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Only a part whose symbol draws as a box joins a span (decisions #190). A cable's
-    # capsule spreads over the rows of its cores too (decisions #229).
+    # Only a part whose symbol draws as a box joins a span. A cable's
+    # capsule spreads over the rows of its cores too.
     if symbol_set == "flipped":
         style = use_flipped(monkeypatch)
     else:
@@ -1467,10 +1467,10 @@ REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry
     "cable",
     "shielded_cable",
 }
-"""The symbols that the IEC set draws as the ANSI set does. docs/symbols.md says why for each."""
+"""The symbols that the IEC set draws as the ANSI set does. A comment in `symbols.IEC` says why."""
 
 
-def test_the_iec_set_draws_the_ansi_drawing_only_where_the_docs_say() -> None:
+def test_the_iec_set_draws_the_ansi_drawing_only_of_the_reused_symbols() -> None:
     for name in NAMES:
         same_drawing = symbols.entry(name, "iec") is symbols.entry(name, "ansi")
         assert same_drawing == (name in REUSED), name
@@ -1608,7 +1608,7 @@ def leaves(items: Sequence[Scene | Group | Shape], kind: str, inside: bool = Fal
 
 
 # ── The look ───────────────────────────────────────────────────────────
-# The presets draw each symbol with the sizes of the look (decisions #184). The rules
+# The presets draw each symbol with the sizes of the look. The rules
 # below are those of the sections above that the look could break. Each runs over every
 # symbol of each set, with the preset of the set.
 
@@ -1741,7 +1741,7 @@ RULES: list[Callable[[SymbolSet, str, int, bool], None]] = [
     test_the_ink_stays_between_pin_in_and_pin_out_and_above_a_bottom_pin,
     test_a_pin_on_the_bottom_has_a_stub_from_the_ink_down_to_it,
     test_the_ink_reaches_the_first_and_the_last_line,
-    test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centred,
+    test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it_all_centered,
     test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box,
     test_an_upright_symbol_is_the_level_symbol_with_x_and_y_swapped,
     test_upright_the_tag_the_description_and_the_references_stack_left_of_the_ink,

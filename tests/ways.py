@@ -1,6 +1,6 @@
 """The styles that the tests draw pages in, each with the direction of its pages.
 
-The direction of a page is a setting of its style (decisions #243). So a
+The direction of a page is a setting of its style. So a
 test that draws a page both ways asks `directed()` for a style of each
 direction. `STYLES` holds each preset, and the `iec` preset with level
 pages. A project can draw the IEC symbols on a ladder too, so the tests

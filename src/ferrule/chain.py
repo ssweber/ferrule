@@ -1,4 +1,4 @@
-"""Chain the wires of a full device screw from device to device (decisions #112).
+"""Chain the wires of a full device screw from device to device.
 
 A drawing often branches one screw out to several devices:
 
@@ -65,7 +65,7 @@ The device that a wire starts at depends on the order of the rows. Whether
 a screw gets a chain does not: the groups, where the chain enters and
 leaves each one, and the counts don't depend on that order.
 
-The lock can fix the order of a chain (decisions #177). `write_lock()`
+The lock can fix the order of a chain. `write_lock()`
 writes each chain as an entry: the full screw, then the screws that the
 chain passes after it, in order. When the lock has an entry for a full
 screw, the build follows the entry instead of the rules above, if these
@@ -116,12 +116,12 @@ class _Group:
 
 @dataclass(frozen=True)
 class Chain:
-    """A chain that the build made from the full screw `hub` (decisions #112).
+    """A chain that the build made from the full screw `hub`.
 
     `path` lists the screws that the chain runs through after `hub`, in
     order. `first` is the first wire that the chain moved. The `chained`
     finding points at its row. `locked` is True when the chain follows an
-    entry of the lock (#177).
+    entry of the lock.
     """
 
     hub: int
@@ -164,7 +164,7 @@ class _Options:
 
 @dataclass(frozen=True)
 class Stale:
-    """Why the build could not follow a chain entry of the lock (decisions #177).
+    """Why the build could not follow a chain entry of the lock.
 
     `label` says why, in a few words. `shares` is the other full screw when
     the chain would pass a screw of that screw's chain. It is None for any

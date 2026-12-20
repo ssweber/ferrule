@@ -14,7 +14,7 @@ The composer reads a row's header as series-parallel boxes
   item goes below, and its lines drop from lanes right of the header.
 - Every load, sense, feed and arrow stands in one column, `Grid.end`.
 - The contacts of an odd return stand right of their load, on the line of
-  its Return pin, one column each (decisions #166, #175). The right rails
+  its Return pin, one column each. The right rails
   stand right of the longest such run of the sheet.
 
 Columns come in groups: lanes for upright lines, then one column for
@@ -37,8 +37,8 @@ other (`ferrule.grid.stamp`). No later step works them out again.
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
 `ferrule.grid.cut` reads them to find the tracks that a page may end at.
 
-A line starts at the screw that the build starts its wire at (decisions
-#179), and a page draws that screw once. These rules say which cell
+A line starts at the screw that the build starts its wire at,
+and a page draws that screw once. These rules say which cell
 draws a pin:
 
 - A header draws each pin that it names, with one exception. Several
@@ -47,7 +47,7 @@ draws a pin:
   drawn once on the sheet, by the topmost row whose header brings it in
   (`BuiltPinAt.wire`). Each lower row that brings in the same wire
   draws no pin there and no line into it. A lower row that brings in
-  another wire draws its own (decisions #175, #189, #190). The pages
+  another wire draws its own. The pages
   that the cut makes play no part in this.
 - A line that starts at a pin that a header draws runs from the pin's
   cell, in a lane of its own beside it (`Pen.tap`).
@@ -68,7 +68,7 @@ as a glyph of kind "source". A Return pin lands the same way, on the far
 side of its load.
 
 In a style with a foot rail, the loads of one block that return to one
-place share one rail with one name (`_Composer._share`, decisions #247).
+place share one rail with one name (`_Composer._share`).
 In any other style, each load with no rail on its point ends at a name
 of its own.
 
@@ -77,9 +77,9 @@ walk over the sheet cannot know every cell. `grid()` walks the sheet
 again until every such line starts at the cell that the walk put.
 
 When the walk is done, `grid()` joins the parts of a block device on
-rows that follow each other into one span (decisions #190). It then
+rows that follow each other into one span. It then
 joins the cores of a cable on rows that follow each other into one
-capsule (decisions #229). Last, it copies to each glyph the molded
+capsule. Last, it copies to each glyph the molded
 plugs that each of its pins meets (`Glyph.plugs`). None of these adds
 or removes a line.
 """
@@ -168,7 +168,7 @@ answers this for the symbol set of a style.
 """
 _ANY = frozenset({"earth", "return"})
 # What stands between a pin and where its wire lands: a core of a pre-made cable, or the
-# terminal that the wire lands on (decisions #235).
+# terminal that the wire lands on.
 _Piece: TypeAlias = "BuiltCord | StripEnd"
 # A cable on a page: its tag, and the class of a pre-made cable or None for a field cable.
 _Cable = tuple[str, str | None]
@@ -211,18 +211,18 @@ def grid(
     style.
 
     *spreads* says which symbols can stand as one box over the rows of a
-    span. Only their parts join a span (decisions #190). Without it,
+    span. Only their parts join a span. Without it,
     every part of a block device can join one. The grid knows no pages.
     The cut splits a span that a page ends in.
 
     *draw_spares* says whether the sheet draws the spare conductors that
     have no note: the spare cores of a field cable, and the line that lists
-    the spare leads of a cordset. A note prints either way (decisions #236).
+    the spare leads of a cordset. A note prints either way.
 
     *one_return* says whether a block draws its returns as one rail. The
     loads of a block that return to one place then share one line with one
-    name, and a `ret=` rail that no load reaches draws no name (decisions
-    #247). Without it, each load of a block with no rail on its point ends
+    name, and a `ret=` rail that no load reaches draws no name.
+    Without it, each load of a block with no rail on its point ends
     at a name of its own.
 
     A line that starts at a pin of a header runs from the cell of that
@@ -243,7 +243,7 @@ def grid(
     A block or a header can start at the `as` name of a row that it
     stands in. Only the walk knows whether it goes on from the row's line
     or starts at the name. When it starts at the name, the next walk ends
-    the row at the name too (decisions #244).
+    the row at the name too.
     """
     known: dict[NodeId, _Where] = {}
     names: frozenset[NodeId] = frozenset()
@@ -458,10 +458,10 @@ class _Composer:
         self.cables = self.screws.cables
         self.strips = self.screws.strips
         # The pre-made cables that the page draws as cores, between each pin and the terminal
-        # where a wire to it lands, as of a ZIPLink (decisions #235).
+        # where a wire to it lands, as of a ZIPLink.
         self.cords = drawn_cords(built)
         # Each pin that a line of this sheet draws a wire into. Only that line has the pin's
-        # cores, and not another line into the pin (`_pieces_in`, decisions #235).
+        # cores, and not another line into the pin (`_pieces_in`).
         self.entered = {
             line[0].pin for line in row_lines(built, self.sheet) if line[0].wire is not None
         }
@@ -469,7 +469,7 @@ class _Composer:
         self.first = first_sheets(built)
         # How many symbol columns each device keeps in front of each of its parts in a header,
         # the most that the pieces in front of a pin of it take. So its parts on rows that
-        # follow each other stand in one column, and join one span (decisions #190, #235).
+        # follow each other stand in one column, and join one span.
         self.depth: dict[str, int] = {}
         for pin, cords in self.cords.items():
             assert isinstance(pin, PinId)
@@ -491,11 +491,11 @@ class _Composer:
         }
         # The line of each bank, such as TB:P, that a block outside the one being composed
         # draws, so that a block from the bank goes on from it through a block from another
-        # bank between them (decisions #198).
+        # bank between them.
         self.bank_lines: dict[BankId, _At] = {}
         # How many times the blocks of the project start from each `as` name, and the `as` names
         # that the `ret=` of a block names. A name is a `BuiltPointRef` here and below, and not its
-        # text, because several rows can have one text (decisions #246).
+        # text, because several rows can have one text.
         self.starts: dict[BuiltPointRef, int] = {}
         self.returned: set[BuiltPointRef] = set()
         # What the lines touch at the end of the row of each `as` name, on any sheet.
@@ -525,7 +525,7 @@ class _Composer:
                                 self.joined[pin] = self.joined.get(pin, _Touched()) | line
         for name, line in self.rows.items():
             self.touched.setdefault(name, []).append(line)
-        # The odd return of each Return pin that has one, by the pin (decisions #166).
+        # The odd return of each Return pin that has one, by the pin.
         self.switched = odd_returns(built)
         # The pins that the loads, senses and feeds of the sheet draw, with the pins of the
         # contacts of their odd returns, and the pins that its headers draw.
@@ -705,7 +705,7 @@ class _Composer:
         end when its row ends at it. A part in the middle of a row joins
         no span. The parts of a run are of one device and one class, in
         one column, on tracks that follow each other. No part appears
-        twice in a run (decisions #190). The cut splits a span that a page
+        twice in a run. The cut splits a span that a page
         ends in.
         """
         reach: dict[tuple[int, str], int] = {}
@@ -758,7 +758,7 @@ class _Composer:
     # ── Cables ─────────────────────────────────────────────────────────
 
     def _cabled(self, found: Grid) -> Grid:
-        """Return *found* with each run of cores of one cable as one capsule (decisions #229).
+        """Return *found* with each run of cores of one cable as one capsule.
 
         A run is the cores of one cable, of one kind, in one column, on
         tracks that follow each other. A capsule reaches over its run only,
@@ -776,13 +776,13 @@ class _Composer:
         spares, on tracks of their own (`_spared`), and prints its notes
         over the cable's first capsule (`_capsule_notes`). A ZIPLink cable has no
         spares: the first sheet whose rows draw a pin of it draws each of its
-        free pins joined (`_connected`, decisions #235). A shielded cable's
+        free pins joined (`_connected`). A shielded cable's
         capsule is dashed. The capsule prints the cable's description, or
         its part when the cable has none.
         """
         cables = {cable.tag: cable for cable in self.built.cables}
         # How the capsule of each cable looks, by the cable's tag and the class of a pre-made
-        # cable (decisions #235): its symbol and its description.
+        # cable: its symbol and its description.
         looks: dict[_Cable, tuple[str, str | None]] = {
             (tag, None): (
                 "cable" if cable.shield is None else "shielded_cable",
@@ -866,7 +866,7 @@ class _Composer:
         A spare core is a core that no wire of the build ends at. The
         first sheet whose rows draw a core of the cable draws the spares
         and prints the notes. A core with a note is in the second value
-        only, so it draws no stub (decisions #236).
+        only, so it draws no stub.
         """
         used: dict[str, set[str]] = {}
         for wire in self.built.wires:
@@ -900,7 +900,7 @@ class _Composer:
         look: tuple[str, str | None],
         positions: tuple[BuiltFreePin, ...],
     ) -> Grid:
-        """Return *found* with each of *positions* of *cable* drawn joined, on a row of its own (decisions #235).
+        """Return *found* with each of *positions* of *cable* drawn joined, on a row of its own.
 
         A row holds the module terminal, the cable's core and the card's
         pin, in that order from the left when the topmost core of the cable
@@ -949,8 +949,7 @@ class _Composer:
             new = replace(glyph, symbol=look[0], description=look[1])
             found = _added(found, last, column, markings, None, new)
             index = len(found.glyphs) - 1
-        # The first of these rows stands as any row does, and the others stand close under it
-        # (decisions #237).
+        # The first of these rows stands as any row does, and the others stand close under it.
         rows = range(last + 1, last + 1 + len(positions))
         kinds = (Track("row"), *(Track("close"),) * (len(rows) - 1))
         tracks = (*found.tracks[: rows.start], *kinds, *found.tracks[rows.stop :])
@@ -1199,9 +1198,9 @@ class _Composer:
         The build reports any other pin
         that has no wire, so its lead is not listed. A lead with a `note=`
         prints in the line of its note instead, such as "WH cut", and so
-        does the lead of a pigtail (decisions #236). The lines stand on the
+        does the lead of a pigtail. The lines stand on the
         first glyph of the device, on the first sheet whose rows draw the
-        device (decisions #235).
+        device.
         """
         drawn = self.cords
         open_pins = set(self.built.spares)
@@ -1365,7 +1364,7 @@ class _Composer:
                 ref = place.item
                 if isinstance(ref, BuiltBankRef) and self._bare(ref):
                     # No cell draws a bank that no wire ends at. The line starts at a name of
-                    # the bank's rail, as from a fed bank (decisions #197).
+                    # the bank's rail, as from a fed bank.
                     for j, point in enumerate(place.outs):
                         if shared and _key(ref, point) in shared:
                             lines.append(shared[_key(ref, point)])
@@ -1476,8 +1475,7 @@ class _Composer:
         *block* or a block inside it picks. When no cell draws that terminal
         yet and a bar joins it to the terminal before, the line starts at
         that terminal instead: at its cell, or at a name of it. The bars
-        say the trunk, and the block's rows draw their terminals on it
-        (decisions #198).
+        say the trunk, and the block's rows draw their terminals on it.
         """
         ref = place.item
         if place.kind != "part" or not isinstance(ref, BuiltPartRef | BuiltBankRef):
@@ -1733,7 +1731,7 @@ class _Composer:
         """Put terminal or core *pin*, which no row names, and join the line at *at* to it.
 
         A full bank is such a screw too, and its text is the bank as the
-        wire list writes it, "TB:P" (decisions #197). The port of the
+        wire list writes it, "TB:P". The port of the
         screw draws the end of *wire*, and its cell prints *number*.
         """
         tag = pin.tag
@@ -1801,7 +1799,7 @@ class _Composer:
                 and (at.lane is None or top <= at.track < top + tall)
                 for at in outs
             ]
-            # Line 1 drops in the rightmost lane, so that the lines nest (decisions #147).
+            # Line 1 drops in the rightmost lane, so that the lines nest.
             outs = [
                 replace(at, lane=base + n - 1 - i) if at is not None and moved[i] else at
                 for i, at in enumerate(outs)
@@ -1849,8 +1847,8 @@ class _Composer:
     def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
         """Say whether *row* ends at *name*, because its line goes on somewhere else.
 
-        A row with no body always does, because only the name ends its line
-        (decisions #237). A row with a body does when a block outside it
+        A row with no body always does, because only the name ends its line.
+        A row with a body does when a block outside it
         starts from the name, and when the `ret=` of any block names it. It
         also does when a block or a header inside it starts at the name and
         not at the row's line. A `power(X)` under a `wire(LS2)` in the row
@@ -1967,7 +1965,7 @@ class _Composer:
         """Compose the branches of an `Or` under each other, between the lanes that split and join its lines."""
         n = found.lines
         base = self._lanes(column)
-        # Line 1 splits in the rightmost lane, so that the lines nest (decisions #147).
+        # Line 1 splits in the rightmost lane, so that the lines nest.
         split: list[_At | None] = []
         for i in range(n):
             at = ats[i] if i < len(ats) else None
@@ -2027,7 +2025,7 @@ class _Composer:
     # ── Pre-made cables ────────────────────────────────────────────────
 
     def _pieces_in(self, track: int, line: tuple[BuiltPinAt, ...], at: _At | None) -> list[_Piece]:
-        """Return what stands in front of the pin that *line*, on *track*, enters, from the left (decisions #235).
+        """Return what stands in front of the pin that *line*, on *track*, enters, from the left.
 
         That is the core of each pre-made cable under the pin, from the
         outermost in. When the wire lands on a terminal, such as a ZIPLink
@@ -2055,7 +2053,7 @@ class _Composer:
         return pieces
 
     def _pieces_out(self, line: tuple[BuiltPinAt, ...]) -> list[_Piece]:
-        """Return what stands after the pin that *line* leaves, from the left (decisions #235).
+        """Return what stands after the pin that *line* leaves, from the left.
 
         That is the core of each pre-made cable under the pin, from the pin
         out. A terminal that the wire lands on stands last, even where a
@@ -2463,7 +2461,7 @@ class _Composer:
         rail, or in the first column past it where no other rail runs over
         its tracks, and its name stands on its first track. The line of a
         return that shares its place with no other ends at its name in the
-        column that its rail would have (decisions #247).
+        column that its rail would have.
         """
         # The first and the last track of each rail, by its column.
         held: dict[int, list[tuple[int, int]]] = {}
@@ -2513,7 +2511,7 @@ class _Composer:
         pin's pre-made cables, such as a ZIPLink module's, is the exception.
         The pin's line draws it after the cable's core (`_pieces_out`), so it
         stands twice when a row starts from it too. The build reports
-        `terminal-full` for such a terminal (decisions #235). A line whose wire lands on a screw
+        `terminal-full` for such a terminal. A line whose wire lands on a screw
         that the page draws elsewhere, or on a pin of another part, ends at
         a name that gives the screw. So does a line on another point than
         the rail's. This method draws no such line, and returns it.
@@ -2570,7 +2568,7 @@ class _Composer:
         and it is not drawn as a block. Each `.pin()` entry on an earth
         rail is one stub, for the pins that no cell draws. The Return pins
         that no part holds are one stub for each point that the build has
-        them on (decisions #175). A stub hangs under the topmost glyph of
+        them on. A stub hangs under the topmost glyph of
         its device whose symbol has a pin for it (`Glyph.stubs`). A device
         with no such glyph on the page has no stub here.
         """
@@ -2646,7 +2644,7 @@ class _Composer:
 
         A pin that sits in a socket under the device's tag has the id of
         the socket's pin, as a wire to it has, such as a sensor's BU on the
-        lead of its cordset (decisions #224).
+        lead of its cordset.
         """
         return tuple(
             Port(pin, device.points.get(name))
@@ -2694,7 +2692,7 @@ class _Composer:
         *item* is the source of that line, and *point* is its point.
 
         A bank's line comes from its own terminals and bars, never from the line of another
-        bank that happens to be on its point (decisions #198). So a block from a bank goes on
+        bank that happens to be on its point. So a block from a bank goes on
         from the line of that bank that a block outside it draws, though a block from another
         bank stands between. Otherwise it goes on from the line on its point of the block just
         outside it, unless that line is another bank's: it leaves a terminal of another bank,
@@ -2757,8 +2755,7 @@ class _Composer:
         claims a wire into a pin draws it, and no other line does. Asking
         again from that line's track gives the same answer. A shared pin
         of a block device draws its wire once (`_part`), and the pre-made
-        cables of a pin go on the line that draws its wire (`_into`,
-        decisions #235).
+        cables of a pin go on the line that draws its wire (`_into`).
         """
         first = line[0]
         if first.wire is None:
@@ -2802,7 +2799,7 @@ class _Composer:
                 if isinstance(ref, BuiltPartRef) and len(pins) == 1:
                     (pin,) = pins
                     if self.screws.terminal(pin) and self.screws.landed(pin):
-                        # The drawing names the terminal, so the rail does too (decisions #260).
+                        # The drawing names the terminal, so the rail does too.
                         self.named_returns.add(pin)
                         return f"{self.screws.text(pin)} / {name}", frozenset(pins)
                 return self.screws.rail(ref, point, name, body, self._cell_of)
@@ -2824,7 +2821,7 @@ _KINDS: dict[str, Literal["block", "row", "end"]] = {
 def _capsule_notes(
     found: Grid, cable: _Cable, look: tuple[str, str | None], notes: tuple[BuiltNote, ...]
 ) -> Grid:
-    """Return *found* with *notes* over the first capsule of *cable*, from the top down (decisions #236).
+    """Return *found* with *notes* over the first capsule of *cable*, from the top down.
 
     When no core of the cable has room for a capsule, as on the second line
     of a row, the cores with a note stand as spares in a capsule of their
@@ -2851,13 +2848,13 @@ def _capsule_notes(
 
 
 def _spared_under(found: Grid, cable: _Cable, spares: tuple[str, ...]) -> Grid | None:
-    """Return *found* with the spare cores *spares* of *cable* under a capsule of it, or None (#229).
+    """Return *found* with the spare cores *spares* of *cable* under a capsule of it, or None.
 
     The spares stand under the first capsule of the cable, from the top
     down, that has room under its last track. The spares of another
     cable may stand on the tracks under it already, and then the spares
     of this cable stand beside them, on those tracks, with nothing on
-    them in the capsule's column (`_spare_room`, #235). The composer adds
+    them in the capsule's column (`_spare_room`). The composer adds
     a track for each spare that these tracks leave over, under the last
     of them. No glyph may have lines both on that track and on the track
     below, and no line may go down from its cell in the capsule's
@@ -2883,7 +2880,7 @@ def _spared_under(found: Grid, cable: _Cable, spares: tuple[str, ...]) -> Grid |
 def _spared(
     found: Grid, cable: _Cable, look: tuple[str, str | None], spares: tuple[str, ...]
 ) -> Grid:
-    """Return *found* with the spare cores *spares* of *cable*, each on a track of spares (decisions #229).
+    """Return *found* with the spare cores *spares* of *cable*, each on a track of spares.
 
     *look* is the symbol and the description of the cable's capsule.
 

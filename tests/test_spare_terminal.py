@@ -79,7 +79,7 @@ GOOD["bank"] = spare(
     "with power(P): feed(TB.N)\nwith power(TB.N):\n    load(R1)\n    load(R2)",
     f"{R1N}\n{R2N}",
 )
-# The drawing in design.md §2: a spare input on TB:5, and a dry contact from TB:6 to TB:7.
+# A spare input on TB:5, and a dry contact from TB:6 to TB:7.
 DRY_ROWS = "with power(TB[5]): load(R1)\nwith power(TB[6]):\n    with wire(LS1): feed(TB[7])"
 GOOD["spare input and dry contact"] = spare(
     "5, 6, 7", DRY_ROWS, SWITCHED, 'TB = Strip("TB", T=Terminals(8))'

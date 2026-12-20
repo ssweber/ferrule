@@ -1,4 +1,4 @@
-"""The checks of a sensor's connector and the cordset on it (decisions #224).
+"""The checks of a sensor's connector and the cordset on it.
 
 A device with a connector has a plug face whose pins have numbers, such as
 a `Sensor` with `connector=M8_3`. The pieces mounted on it, from the
@@ -14,8 +14,8 @@ checks walk each chain from the device:
   an extension, because no lead of the cordset carries that pin.
 
 `cable-open` reports a pre-made cable that a `.mount()` call joins at one
-end only, such as a ZIPLink cable on its module with no card (decisions
-#227). The pins of its open end are not `unconnected-pin` too, because a
+end only, such as a ZIPLink cable on its module with no card.
+The pins of its open end are not `unconnected-pin` too, because a
 row can't name them. An extension whose far end waits for a cordset is
 `cordset-missing` alone.
 """

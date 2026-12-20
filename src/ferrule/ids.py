@@ -1,4 +1,4 @@
-"""The ids of the ends of wires, of the points and of the wires (decisions #208).
+"""The ids of the ends of wires, of the points and of the wires.
 
 Each id is a small frozen record that says what kind of thing it names. A
 pin, a terminal of a strip and a rail can print the same text, as "R1:A1",

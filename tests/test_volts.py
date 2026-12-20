@@ -216,7 +216,7 @@ def test_a_three_phase_draw_in_another_unit_is_compared_with_root_3(tmp_path: Pa
     [
         # The long form states the voltage to neutral, even with three lines.
         (("L1", "L2", "L3"), "480y/277vac", "277vac", ac(277)),
-        # One short-form line gives the voltage as written (decisions #117).
+        # One short-form line gives the voltage as written.
         (("L1",), "120vac", "120vac", ac(120)),
     ],
 )
@@ -619,7 +619,7 @@ def test_two_rails_with_one_name_are_two_points_with_two_ids(
     }
     codes = {f.code for f in built.findings}
     assert "number-two-points" in codes
-    # A name that is not text is a rail-name finding only, as it was before decisions #202.
+    # A name that is not text is a rail-name finding only.
     assert ("duplicate-tag" in codes) is twice
 
 

@@ -31,7 +31,7 @@ Placement runs in this order:
 
 A text that wrapped then gets the free room beside its glyph: up to the
 nearest symbol, line or text on either side, and no further than half of
-the gap to a neighbour whose text wraps too. Steps 2 to 4 run once more
+the gap to a neighbor whose text wraps too. Steps 2 to 4 run once more
 with that room. A text that then stands on something goes back to the
 room of its own bands, and the steps run again.
 
@@ -73,7 +73,7 @@ angle, and `fonts.box()` returns its box on the page. The placement
 sizes the bands from that box, and `overlaps()` checks it. `ferrule.svg`
 draws the text at the same angle.
 
-One rule gives each text its room, on both pages (decisions #245). It
+One rule gives each text its room, on both pages. It
 lays out the texts and measures each one in the type of its own role.
 From their boxes it works out three sizes:
 
@@ -104,7 +104,7 @@ not `tight` is a bug in the placement, and the tests fail on it.
 The free pins of a ZIPLink cable stand close under each other, on tracks
 of kind "close". Their pitch is the least one on the grid that keeps the
 texts and the symbols of two such tracks `Style.line_clear` apart
-(`_fit_close`, decisions #237). `pitched()` reads the pitch from the
+(`_fit_close`). `pitched()` reads the pitch from the
 whole sheet before the cut, so a cable has one pitch on all its pages
 (`Track.pitch`). The first of the pins and the last have the room of any
 row on their other side.
@@ -341,7 +341,7 @@ def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
     *grid* is a whole sheet. A page that a cut makes of it can hold only
     the cores of the free pins of a cable, or only the module's terminals.
     The texts on that page would then give a pitch of its own, so the
-    pitch comes from the sheet before the cut (decisions #237, #245). The
+    pitch comes from the sheet before the cut. The
     cut tries many pages, and none of them measures these tracks again.
     """
     placer = _Placer(grid, tuple(entries), style)
@@ -1377,7 +1377,7 @@ class _Placer:
         Everything that stands at two such tracks keeps `Style.line_clear`
         between the two, the tags and the symbols too. A marking under its
         terminal then stands clearly nearer to it than to the terminal of
-        the next track (decisions #237).
+        the next track.
         """
         if not any(self.close):
             return
@@ -1502,7 +1502,7 @@ class _Placer:
         With `Style.foot`, the return rail of a block (`Grid.rail`) then
         stands that far before the end of the room. A page whose circuits
         are too long for that keeps its length, so its rail stands further
-        on (decisions #247). Without `Style.foot`, the column
+        on. Without `Style.foot`, the column
         where the rows end stands halfway along the page or further.
         """
         st, end = self.st, self.grid.end
@@ -1748,7 +1748,7 @@ class _Placer:
 
         The text may reach as far as the nearest symbol, line or text on
         each side that stands beside its lines, less `Style.label_gap`.
-        Towards a glyph whose text wraps too, it may reach to the middle
+        Toward a glyph whose text wraps too, it may reach to the middle
         of the gap between the bands of the two glyphs. The result holds
         only the texts that get more room than their own bands give.
         """
@@ -1797,7 +1797,7 @@ class _Placer:
                 if other is not None and getattr(other.at, "glyph", None) == at.glyph:
                     continue
                 if other is not None and other.wrap and isinstance(other.at, AtSlot):
-                    # The two texts share the room between them. Two centred texts meet
+                    # The two texts share the room between them. Two centered texts meet
                     # halfway between their middles, and any others halfway between the
                     # bands of their glyphs.
                     assert index is not None

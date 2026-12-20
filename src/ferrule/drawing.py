@@ -48,7 +48,7 @@ Names = Literal["outside", "inside", "marking", "cable"]
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
 - "cable": the symbol is the capsule of a cable. It prints the marking of
-  each core, such as its colour, by the core's slash, and "spare" at the end
+  each core, such as its color, by the core's slash, and "spare" at the end
   of a spare.
 """
 
@@ -76,9 +76,9 @@ class Pin:
     line 0. No row's line meets it. The stub to an earth
     mark leaves it when the device has an earth pin on an earth rail. Pin
     "return" is on the bottom of a sensor too. The stub to the name of the
-    device's return leaves it (decisions #175). Pin "spare" is the free
+    device's return leaves it. Pin "spare" is the free
     end of the stub of a spare core, on a line of its own under the cores
-    of a cable (decisions #229). No line meets it. On an upright page, "in" is
+    of a cable. No line meets it. On an upright page, "in" is
     on the top, "out" on the bottom, and "earth" and "return" on the right.
 
     `bare` is True when the symbol draws no ink at the pin, as a name
@@ -132,7 +132,7 @@ class Slot:
 
     `angle` turns the text about its place, clockwise. On an upright page,
     the name and the references of a page cut read from the bottom up, at
-    -90 (decisions #249). "Past the end of the widest line" then counts
+    -90. "Past the end of the widest line" then counts
     along the turned text.
 
     `into` names the slot that prints

@@ -2,7 +2,7 @@
 
 Answer key for the DSL: every row below corresponds to a row on the PDF, corrected where the PDF is
 wrong or silent. For illustration only, not a design for construction: see README.md.
-Tumbler is a controls retrofit. `leads=` gives the colours of factory wiring that was left in place.
+Tumbler is a controls retrofit. `leads=` gives the colors of factory wiring that was left in place.
 
 A power block's `ret=` connects the Return pins of the parts that its rows end on. Other pins
 that no row reaches are declared with `.pin(function_or_label, point)` or `.pin({...})`, or marked

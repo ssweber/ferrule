@@ -89,12 +89,12 @@ NESTED = panel(
 def test_nested_power_names_its_own_ret(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NESTED, "panel.py")
     # The three rows all start from the one screw of LS1, so the build chains
-    # them (decisions #112) and the screw is not full.
+    # them and the screw is not full.
     assert [f.message for f in built.findings] == ["LS1:14 is chained to R1:A1, R2:A1, R3:A1."]
     assert [point_of(built, f"R{n}:A2") for n in (1, 2, 3)] == ["N1", "N2", "N1"]
 
 
-# The guard switches R1's return, so ret= leaves R1:A2 on the guard's point (#66).
+# The guard switches R1's return, so ret= leaves R1:A2 on the guard's point.
 SWITCHED = panel(
     f"{LS1}\n{TS1}\n{R1}\n{R2}",
     "with power(P, ret=N1):\n"
@@ -1087,7 +1087,7 @@ def test_a_shared_return_under_one_ret_point_takes_one_wire(tmp_path: Path) -> N
     assert [end for end, *_ in ends(built, "S1:BU")] == ["N1"]
 
 
-# An odd return: K1's NC contact switches LT1's X2 to N (decisions #166). Line 15
+# An odd return: K1's NC contact switches LT1's X2 to N. Line 15
 # writes the .pin().
 ODD = """\
 from ferrule import *

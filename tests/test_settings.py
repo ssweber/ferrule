@@ -1,4 +1,4 @@
-"""Every field of the style works from ferrule.toml, through `ferrule.settings` (decisions #261)."""
+"""Every field of the style works from ferrule.toml, through `ferrule.settings`."""
 
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ def test_a_table_of_a_field_that_holds_none_starts_from_its_defaults() -> None:
 
 
 def test_a_field_of_a_kind_that_no_style_has_yet_can_be_read() -> None:
-    """`_fields()` reads the types of any dataclass, so #231 can add `turns` to `TextLevel`."""
+    """`_fields()` reads the types of any dataclass, so a new kind of field, such as `turns` of issue #231, needs no change."""
 
     @dataclass(frozen=True)
     class Turning(TextLevel):

@@ -5,18 +5,21 @@ page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
 with an info that says so. Drawing the pages adds their findings, such as
 a text with no room of its own.
+
 `check` writes nothing. `build` writes each page as an SVG file, such as
 `tumbler.page-4.1.svg`, and five lists: the wire list, the terminal list,
-the field connection list, the I/O list and the BOM. If an
-earlier build wrote a page that the drawing no longer has, `build`
-removes that file. When the build finds no error, `build` also
-adds new wire numbers to `ferrule.lock`. When the build finds an
-error, `build` leaves the lock alone, and each list starts with a line
-that says it is not clean and counts the errors (#174). Each page prints
-such a line above its border. An error that drawing a page finds, such
-as `row-not-drawn`, marks every page, because a row can be missing from
-them. It does not change the lock and does not mark the lists. The wire list reads the pages only
-for the page that prints each wire's number.
+the field connection list, the I/O list and the BOM. If an earlier build
+wrote a page that the drawing no longer has, `build` removes that file.
+The wire list reads the pages only for the page that prints each wire's
+number.
+
+When the build finds no error, `build` also adds new wire numbers to
+`ferrule.lock`. When the build finds an error, `build` leaves the lock
+alone, and each list starts with a line that says it is not clean and
+counts the errors. Each page prints such a line above its border. An
+error that drawing a page finds, such as `row-not-drawn`, marks every
+page, because a row can be missing from them. It does not change the lock
+and does not mark the lists.
 
 `--nicknames FILE` reads the nickname file of the CLICK program. The I/O
 list then prints each channel's nickname, and the build warns about each
@@ -167,7 +170,7 @@ def _write_outputs(
     stream = sys.stderr if quiet else sys.stdout
     lock = lock_path(file)
     if built.errors:
-        # A build with an error could lock numbers on points that the error left wrong (#72).
+        # A build with an error could lock numbers on points that the error left wrong.
         print(
             f"Did not write {_shown(str(lock))}. "
             "Fix the errors, and the next build adds the new numbers.",

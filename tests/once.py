@@ -2,13 +2,13 @@
 
 Several parts of a block device can take a line in at one pin, such as
 the outputs of a PLC at V1. Each wire of the build into such a pin is
-drawn once on the sheet, by the topmost row whose header brings it in
-(decisions #175, #189, #190). `shared_faults()` and `drawn_twice()`
+drawn once on the sheet, by the topmost row whose header brings it in.
+`shared_faults()` and `drawn_twice()`
 read which wire each row brings in from the build, and which wire each
 port brings in from `Port.wire`. They read no line. `undrawn()` asks that
 the pages of a sheet draw every wire of the sheet, and a wire into such
 a pin must reach the port that brings it in. The parts of a block device
-on rows that follow each other are one box, a span (decisions #190).
+on rows that follow each other are one box, a span.
 `unspanned()` works out where the spans of a sheet must be from the rows
 of the build and the tracks that the composer gave them, and `pieces()`
 asks that a page cut split a span only where a page ends. The
@@ -60,7 +60,7 @@ from ferrule.ids import CoreId, NodeId, PinId, TerminalId, WireId
 # The kinds of glyph that draw a part reference of a row.
 PARTS = ("part", "terminal", "core", "end")
 
-# The kinds of glyph that draw a core of a cable, alone or in its capsule (decisions #229).
+# The kinds of glyph that draw a core of a cable, alone or in its capsule.
 CABLE_KINDS = ("core", "derived", "end")
 
 
@@ -139,7 +139,7 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     that brings it in draws the pin or has a line into its W side. Pages
     above or left of others hold the higher lines. A wire into a pin that
     a ZIPLink cable joins to a module's terminal ends at the terminal, so
-    the port of the pin names no wire (decisions #235).
+    the port of the pin names no wire.
     """
     cored = drawn_cords(built)
     found = takes(built, sheet)
@@ -325,12 +325,12 @@ def _refs(found: Box) -> list[BuiltRef]:
 
 
 def span_faults(found: Grid) -> list[str]:
-    """Return each span of *found* that breaks a rule of decisions #190, as a sentence.
+    """Return each span of *found* that breaks a rule of a span, as a sentence.
 
     - A span has a line for each of its parts, two or more, and no part
-      appears twice. A cable's capsule can have one line (decisions #229).
+      appears twice. A cable's capsule can have one line.
       A line of a card's pin that is a part of none, such as C2, names
-      the part "" (decisions #235).
+      the part "".
     - Each of its cells is on the page, so no span reaches past a page.
     - No line enters a cell of a span from above or below.
     """
@@ -361,7 +361,7 @@ Span = tuple[str, int, int, tuple[str, ...]]
 def unspanned(
     found: Grid, built: BuiltProject, sheet: BuiltSheet, spreads: Callable[[str], bool]
 ) -> list[str]:
-    """Return each run of parts that decisions #190 makes a span and *found* does not, as a sentence.
+    """Return each run of parts that must be a span and that *found* draws as none, as a sentence.
 
     *found* is the grid of *sheet* that the composer made, with its
     `Grid.ranges`. The ranges say which track each row and each end of
@@ -426,7 +426,7 @@ def unspanned(
             if len(run) > 1
         }
     # A span may go on over the lines of the pins of pre-made cables that carry no wire, which
-    # no row names (decisions #235). Only the lines that rows name make the run.
+    # no row names. Only the lines that rows name make the run.
     tied = tied_pins(built)
     spans = {
         (g.device, g.column, g.track, parts)
@@ -442,7 +442,7 @@ def unspanned(
     ]
     out += [
         f"the span of {device} {', '.join(parts)} at track {track} of page {found.label}"
-        " is no run of decisions #190"
+        " is no run of parts that makes a span"
         for device, _, track, parts in sorted(spans - runs)
     ]
     return out
@@ -515,7 +515,7 @@ def _rowed(built: BuiltProject) -> dict[PinId, int]:
 
 
 def tied_pins(built: BuiltProject) -> frozenset[NodeId]:
-    """Return each pin of a ZIPLink cable that no row draws, and the pins tied to it (decisions #235).
+    """Return each pin of a ZIPLink cable that no row draws, and the pins tied to it.
 
     A page draws such a pin joined to its module terminal and to the
     card's pin, as the build ties them (`BuiltProject.ties`). No row names
@@ -579,7 +579,7 @@ def _meets(
 def premade_rules(
     pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = True
 ) -> list[str]:
-    """Return each place where *pages* break Sam's ruling on pre-made cables, as a sentence (#235).
+    """Return each place where *pages* break Sam's ruling on pre-made cables, as a sentence.
 
     *pages* are the pages of every sheet of *built*. Sam ruled on 2026-12-18:
 
@@ -721,7 +721,7 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -
     A lead is spare when no wire ends at it and the device has no pin on
     it, or only a spare pin. Each lead with a note, of a cordset or of a
     pigtail, is in the line of its note. The others are in the line
-    "spare" when the pages draw the spares (decisions #236). The pages
+    "spare" when the pages draw the spares. The pages
     print the lines once when a row of theirs draws the device, on
     whichever sheet.
     """
@@ -776,7 +776,7 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -
 
 
 def uncabled(found: Grid, built: BuiltProject) -> list[str]:
-    """Return each run of cores that decisions #229 makes a capsule and *found* does not, as a sentence.
+    """Return each run of cores that must be a capsule and that *found* draws as none, as a sentence.
 
     A run is the cores of one cable, of one kind of glyph, each alone on
     its line, in one column, on tracks that follow each other. Each run
@@ -791,7 +791,7 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
     Each spare is a core of the cable that no wire ends at, on one of the
     capsule's last lines. A capsule that holds spares only stands under
     the rows of its cable, so it names no run. A core with a note is a
-    spare only there, when the capsule prints the notes (decisions #236).
+    spare only there, when the capsule prints the notes.
     """
     cables = {cable.tag: cable for cable in built.cables}
     spare, noted = _spare_cores(built), _noted_cores(built)
@@ -860,14 +860,14 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
     ]
     out += [
         f"the capsule of {tag} {', '.join(parts)} at track {track} of page {found.label}"
-        " is no run of decisions #229"
+        " is no run of cores that makes a capsule"
         for tag, _, track, parts in sorted(capsules - runs)
     ]
     return out
 
 
 def spare_faults(found: Grid) -> list[str]:
-    """Return each spare core of a cable that stands apart or where a line is, as a sentence (#229).
+    """Return each spare core of a cable that stands apart or where a line is, as a sentence.
 
     A spare stands on a track that holds only spares, with a cell of its
     own in the capsule's column. That cell joins nothing. No cell on the
@@ -876,7 +876,7 @@ def spare_faults(found: Grid) -> list[str]:
     own cells only, which `span_faults` asks.
 
     The spares stand in a capsule of their own only when no capsule of
-    the cable's cores on *found* has room under it (#235). A capsule has
+    the cable's cores on *found* has room under it. A capsule has
     room when no line goes down from its last cell. Each glyph with lines
     on both its last track and the track below must then be a capsule
     whose spares stand on the track below, and the capsule's column must
@@ -930,7 +930,7 @@ def spare_faults(found: Grid) -> list[str]:
 
 
 def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
-    """Return each pin of *found* whose pre-made cores stand wrong, as a sentence (#235).
+    """Return each pin of *found* whose pre-made cores stand wrong, as a sentence.
 
     The wire of a pin with pre-made cables that a page draws as cores (`drawn_cords`) runs
     through a core of each of them. A core is the cable's tag, its class
@@ -1019,7 +1019,7 @@ def premade_faults(found: Grid, built: BuiltProject) -> list[str]:
 
 
 def spares_once(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = True) -> list[str]:
-    """Return each spare core of a cable that *pages* do not draw once, as a sentence (decisions #229).
+    """Return each spare core of a cable that *pages* do not draw once, as a sentence.
 
     When the pages draw a core of a cable, they draw each of its spare
     cores once, on the first sheet that draws a core of the cable. They
@@ -1028,7 +1028,7 @@ def spares_once(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool = 
     That sheet prints a line for each note, once, with every core that has
     the note, whatever *draw_spares* is. A core with a note draws no stub,
     unless its stub is in the capsule that prints the notes and holds no
-    core of a row (decisions #236).
+    core of a row.
     """
     noted = _noted_cores(built)
     lines: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
@@ -1082,7 +1082,7 @@ def pieces(pages: Sequence[Grid], whole: Grid) -> list[str]:
     """Return each span of *pages* that is no piece of a span of *whole*, as a sentence.
 
     *pages* are the pages that the cut made of *whole*. A cut splits a
-    span only where a page ends (decisions #190). So each span of a page
+    span only where a page ends. So each span of a page
     holds parts that follow each other in a span of *whole*. Two pieces of
     one span that stand one under the other on a page are one piece too
     many.

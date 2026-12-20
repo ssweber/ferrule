@@ -1,4 +1,4 @@
-"""Pushbuttons, e-stops, illuminated buttons and contact blocks (decisions #226).
+"""Pushbuttons, e-stops, illuminated buttons and contact blocks.
 
 A `Pushbutton` with `contacts=` is the quick form. An operator with
 `ContactBlock`s mounted on it is the form for real parts: each block takes
@@ -187,7 +187,7 @@ def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
 
 @pytest.mark.parametrize("declared", ['EStop("ES1")', 'EStop("ES1").mount(ECX1030())'])
 def test_a_bare_family_of_one_contact_names_the_one_part(tmp_path: Path, declared: str) -> None:
-    # The family is always indexed (decisions #226). So the bare name is a finding even with
+    # The family is always indexed. So the bare name is a finding even with
     # one member, and its hint writes the one name.
     text = drawing(
         f'    R1 = ControlRelay("R1").spare("contact")\n    ES1 = {declared}\n',

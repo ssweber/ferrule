@@ -1,4 +1,4 @@
-"""A range of indexed parts, such as `.spare("ch[1..4]")`, in `.pin()` and `.spare()` (#222)."""
+"""A range of indexed parts, such as `.spare("ch[1..4]")`, in `.pin()` and `.spare()`."""
 
 from __future__ import annotations
 

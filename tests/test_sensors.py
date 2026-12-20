@@ -1,4 +1,4 @@
-"""The sensor types, and the options that a part class fixes or narrows (decisions #223)."""
+"""The sensor types, and the options that a part class fixes or narrows."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def test_a_row_writes_the_side_that_the_output_has(tmp_path: Path, contacts: str
     assert [f.code for f in built.findings] == []
     wires = {(str(w.start), str(w.end)) for w in built.wires}
     assert {("P", "PX1:BN"), ("PX1:BK", "R1:A1")} <= wires
-    # The row passes the sensor's output, so ret= lands its BU too (decisions #223).
+    # The row passes the sensor's output, so ret= lands its BU too.
     assert ("N1", "PX1:BU") in wires or ("PX1:BU", "N1") in wires
 
 
@@ -212,8 +212,8 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
         ('Sensor, contacts=("NO", ["NC"])', r"is a tuple\. Write .* a tuple of text"),
         ("Breaker, poles=[2, 3]", r"Bad\(poles=\.\.\.\) is a list\. Write .* a tuple"),
         (
-            'Sensor, colour="red"',
-            "colour is not an option of Bad. Its options are switching, contacts",
+            'Sensor, color="red"',
+            "color is not an option of Bad. Its options are switching, contacts",
         ),
         ('Sensor, volts="24vdc"', r"volts is a value that the part states\. Write volts = \.\.\."),
         ("Breaker, poles=Breaker", r"is not a value\. Write text, a number, None or a connector"),

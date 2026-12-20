@@ -1,4 +1,4 @@
-"""The ratings that a part class states, and the warnings that compare them (decisions #210).
+"""The ratings that a part class states, and the warnings that compare them.
 
 Every number here is made up, except the ratings of the example part classes, which their
 comments cite. Tumbler's totals and group currents are pinned in test_totals.py and

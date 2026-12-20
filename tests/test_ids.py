@@ -1,4 +1,4 @@
-"""Check the typed ids of points, wires and their ends (`ferrule.ids`, decisions #208)."""
+"""Check the typed ids of points, wires and their ends (`ferrule.ids`)."""
 
 from __future__ import annotations
 

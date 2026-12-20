@@ -1,7 +1,7 @@
 """The bill of materials: one line for each part number, with its devices and tags.
 
 The Maker and Description columns hold the maker and the short description
-that the part's class states (decisions #209).
+that the part's class states.
 """
 
 from __future__ import annotations
@@ -29,22 +29,22 @@ def bom(built: BuiltProject) -> list[Row]:
 
     A terminal block of a part class, such as each of `KN_T12(10)`, is
     counted on the line of the order number of its color, with the tags of
-    its strips. A block counts once, whatever its number of levels (#238).
+    its strips. A block counts once, whatever its number of levels.
     The bars of a bank of such terminals are counted on the line of each
     bar's part number, with the tags of their banks, such as TB2:P. They
-    cover the whole bank, in the sizes that the part lists (decisions #232).
+    cover the whole bank, in the sizes that the part lists.
     A strip with blocks that have no part has a line with an empty part,
     which counts those blocks. It is empty in that column when the strip
     lists no terminals. The bars of a bank whose terminals have no part, or
     whose part lists no bars, have a line with an empty part too, so that
     none of them drops off the list. Each cable has a line of its own too,
-    with the part facts that its class states, or empty cells (#227). A
+    with the part facts that its class states, or empty cells. A
     strip whose class states a part, such as a ZIPLink module, is one part,
     with its facts and a quantity of 1. The lines come in the order of their
     first tag.
 
     A device that ships with another, because the other's part class mounts
-    it, is not ordered on its own (decisions #220). Its line comes after the
+    it, is not ordered on its own. Its line comes after the
     line of that device, with an empty quantity. The Tags column says what
     is included: "4 included with R5-8" for the four relays of an RS4N-DE.
     A device that has a tag of its own is named by it instead of counted.
@@ -55,7 +55,7 @@ def bom(built: BuiltProject) -> list[Row]:
     bars: dict[str, list[tuple[str, BuiltTerminalPart, BuiltBar]]] = {}
     for strip in sorted(built.strips, key=lambda s: name_order(s.tag)):
         if strip.part is not None:
-            # A module bought whole is one part, such as a ZIPLink module (decisions #227).
+            # A module bought whole is one part, such as a ZIPLink module.
             facts = (strip.part, "Strip", strip.maker or "", strip.catalog or "", "1")
             rows.append((strip.tag, (*facts, strip.tag)))
             continue

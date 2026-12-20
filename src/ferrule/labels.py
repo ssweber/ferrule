@@ -20,7 +20,8 @@ place for a text, and it does not know which way the page runs.
 end of a line. The name goes by the sides that its own lines leave on, and
 the rule is the same on both pages. There is one exception. The name that a
 page cut adds at an upright line stands at the angle of a wire number, which
-comes from the table (`Sides.number_angle`).
+comes from the table (`Sides.number_angle`). A level name there would push the
+lines of an upright page about four gaps apart.
 """
 
 from __future__ import annotations
@@ -351,7 +352,7 @@ def _over_and_under(
 ) -> tuple[Slot, ...]:
     """Return the stack of a level symbol: the first group of `STACK` over its ink, and the second under it.
 
-    Both are centred on the width of the symbol. The group over the ink
+    Both are centered on the width of the symbol. The group over the ink
     grows up, away from the ink. It stands `label_gap` over the ink, and
     `text_gap` over the highest of *names* too. The group under the ink
     starts under the lowest of *names*.

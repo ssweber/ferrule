@@ -2,7 +2,7 @@
 
 The nightly run (.github/workflows/nightly.yml) writes a JUnit report. This script groups its
 failures by test function, so every failing case of one parametrized test shares an issue.
-For each test function with a failing case, it opens an issue labelled `nightly`, titled by
+For each test function with a failing case, it opens an issue labeled `nightly`, titled by
 the function, and the body lists the id of each failing case. If an issue with that title is
 open, it comments on it instead, so a fault that fails every night stays one issue. Whoever
 fixes the fault adds the failing example as a regression case, and the fix's pull request

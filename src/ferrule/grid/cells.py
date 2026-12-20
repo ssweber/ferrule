@@ -30,7 +30,7 @@ left, and the link on its N side the S link of the cell above
 (`Grid.link`). So each edge between two cells has one owner, and a line
 can't be drawn twice over one edge or joined on one side only.
 `Cell.sides` lists the open sides: its E and S are the cell's own
-links, and its N and W repeat the links of the neighbours, as a
+links, and its N and W repeat the links of the neighbors, as a
 reader's view of them. A side that faces no open side is "loose"
 (`ferrule.grid.nets`), which no composed grid has. `groups()` returns the nets inside one cell. No other rule joins
 anything, so `ferrule.grid.nets` reads what a page connects from the
@@ -97,9 +97,9 @@ SIDES: tuple[Side, ...] = ("N", "E", "S", "W")
 NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return", "onward", "from"})
 # The kinds of glyph that a page cut puts where it goes through a line.
 CUT_KINDS: frozenset[GlyphKind] = frozenset({"onward", "from"})
-# The symbols of the capsule over the cores of a cable, a span that may have one line (#229).
+# The symbols of the capsule over the cores of a cable, a span that may have one line.
 CAPSULES: frozenset[str] = frozenset({"cable", "shielded_cable"})
-# The neighbour on each side as (tracks down, columns right), and the side that faces back.
+# The neighbor on each side as (tracks down, columns right), and the side that faces back.
 STEP: dict[Side, tuple[int, int]] = {"N": (-1, 0), "E": (0, 1), "S": (1, 0), "W": (0, -1)}
 BACK: dict[Side, Side] = {"N": "S", "E": "W", "S": "N", "W": "E"}
 
@@ -125,10 +125,9 @@ class Port:
     draws, sorted: each wire whose way the stamper runs from or to the
     port (`ferrule.grid.stamp`). It holds `wire` when the page draws that
     wire. Every port that draws an end of a wire lists it: the ports of
-    parts, screws, names and arrows, and the ports of a stub (decisions
-    #198). It can list a wire of another sheet that no link of this sheet
-    carries, where the way of that wire starts or ends at the port
-    (decisions #199).
+    parts, screws, names and arrows, and the ports of a stub.
+    It can list a wire of another sheet that no link of this sheet
+    carries, where the way of that wire starts or ends at the port.
     """
 
     pin: NodeId | None
@@ -245,13 +244,13 @@ class Glyph:
     every other kind.
 
     `parts` is empty unless the glyph is a span: the parts of one block
-    device on tracks that follow each other, drawn as one box (decisions
-    #190). It then holds the part of each line, and `part` is the first
+    device on tracks that follow each other, drawn as one box.
+    It then holds the part of each line, and `part` is the first
     of them. The tracks of a span are rows, each as tall as its row needs.
 
     A span whose symbol is in `CAPSULES` is the capsule of a cable over a
-    run of its cores, in one column on tracks that follow each other
-    (decisions #229). Its kind is "core", "derived" or "end", and it may
+    run of its cores, in one column on tracks that follow each other.
+    Its kind is "core", "derived" or "end", and it may
     have one line. Its last lines can be spare cores, cores that no wire
     of the build ends at. `spares` holds the marking of each, in the order
     of the lines, and each draws a stub that ends "spare". A spare's cell is a
@@ -267,16 +266,16 @@ class Glyph:
 
     `cable` is the class of the pre-made cable whose core the glyph
     draws, such as "ZL_C0_CBL20", on a core that the composer puts
-    between a pin and the terminal where its wire lands (`drawn_cords`,
-    decisions #235). The tag and the class together tell the cable.
+    between a pin and the terminal where its wire lands (`drawn_cords`).
+    The tag and the class together tell the cable.
     `cable` is None on every other glyph.
 
     `notes` lists lines of text about spare conductors, one for each line
     that prints. On the first capsule of a field cable, and on the first
     glyph of a device with a cordset or a pigtail, they are the notes of
-    `.spare()`, each with its conductors, such as "RD, WH cut" (decisions #236). On
-    the device, the line "WH spare" lists the spare leads with no note
-    (decisions #235). `notes` is empty on every other glyph.
+    `.spare()`, each with its conductors, such as "RD, WH cut". On
+    the device, the line "WH spare" lists the spare leads with no note.
+    `notes` is empty on every other glyph.
 
     `wire` is the id of the wire of the build that a name draws by itself,
     because the name lists both of its ends. Such a name stands where a
@@ -343,7 +342,7 @@ class Track:
       block before it.
     - "close": a free pin of a ZIPLink cable under another free pin of the
       same cable. The two stand as close together as their texts allow
-      (`close_tracks`, decisions #237).
+      (`close_tracks`).
 
     `pitch` is the least distance in points from the track to the track
     before it. `ferrule.grid.place.pitched` sets it from the texts of the
@@ -367,8 +366,7 @@ class Range:
     itself has depth 0. `file` and `line` are the place of the block, the
     row or the end in the drawing file. `groups` holds each `Group` of a
     device whose parts the block, the row or the end draws, at any depth,
-    as "PLC1.inputs". The cut reads it to find where a block may break
-    (decisions #195).
+    as "PLC1.inputs". The cut reads it to find where a block may break.
     """
 
     kind: Literal["block", "row", "end"]
@@ -399,7 +397,7 @@ class Grid:
     rail of a block that stands in no other block. It stands right of `end`,
     and no line need run in it. `one_return` says whether a block draws its
     returns as one rail, and so no name for a `ret=` rail that no load
-    reaches (decisions #247). `title` and `label` are the page's
+    reaches. `title` and `label` are the page's
     title and its number as the title band prints them. `stubs` holds the
     earth and return stubs of the page. `ranges` holds the tracks of each
     block, row and end of the sheet, for the page cut. A page that a cut
@@ -497,13 +495,13 @@ def lead_sides(glyph: Glyph, cell: Cell) -> str:
     They are the open sides of the cell. A core of a ZIPLink cable that
     the card has no pin for joins nothing on the card's side. Its line
     runs to that side of the cell too, so it ends past the slash and the
-    marking (decisions #235).
+    marking.
     """
     return "EW" if glyph.cable is not None and cell.sides in ("E", "W") else cell.sides
 
 
 def close_tracks(grid: Grid) -> list[bool]:
-    """Say of each track whether it stands close under the track before it (decisions #237).
+    """Say of each track whether it stands close under the track before it.
 
     That holds for a track of kind "close". The first track of a page has
     no track before it, and neither has one that only the names of a page
