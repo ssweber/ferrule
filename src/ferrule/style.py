@@ -646,6 +646,11 @@ class Style:
         if self.symbols.breaker_radius < self.symbols.post:
             # The arc of a breaker runs through both posts.
             raise ValueError("`symbols.breaker_radius` can't be less than `symbols.post`")
+        if self.pitch.figure_stub < 2:
+            # A jumper between two terminals of a block stands halfway along their stubs.
+            raise ValueError(
+                "`pitch.figure_stub` has to be 2 or more, so that a jumper stands clear of the block"
+            )
         if not self.zone_rows and (self.border.rows == "letters" or self.border.cites == "zone"):
             raise ValueError(
                 "`zone_rows` has to have a letter for each zone row, because the border prints"

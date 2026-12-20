@@ -207,7 +207,7 @@ def test_a_field_that_the_look_works_out_is_no_key_and_the_hint_names_the_key_to
     found = read(folder, f'style = "us"\n[{name}.grid]\nwidth = 2\n')
     (fault,) = found.findings
     assert (fault.code, under(fault), found.style) == ("config-key", name, PRESETS["us"])
-    assert f"write one of these: `{instead}`." in fault.hint
+    assert fault.hint == f"remove the key, or write one of these: `{instead}`"
 
 
 @pytest.mark.parametrize(
@@ -545,3 +545,14 @@ def test_a_page_draws_with_any_three_values_that_the_file_accepts(folder: Path, 
     built = ferrule.build(ferrule.record(EXAMPLES / "pump" / "pump.py"))
     for page in package(built, found.style).pages:
         svg(draw(built, page), found.style)
+
+
+@pytest.mark.parametrize("name", sorted(PRESETS))
+@pytest.mark.parametrize("stub", [0, 1, 2])
+def test_a_jumper_of_a_block_has_room_on_the_stubs(folder: Path, name: str, stub: int) -> None:
+    """A jumper on the face of a block can touch the stub of another point, as on Tumbler."""
+    text = f'style = "{name}"\npitch.figure_stub = {stub}\npitch.figure_terminal = 13\n'
+    found = read(folder, text)
+    refused = [f for f in found.findings if "figure_stub" in f.message + (f.hint or "")]
+    assert [f.code for f in refused] == (["config-value"] if stub < 2 else [])
+    assert package(ferrule.build(ferrule.record(TUMBLER)), found.style).pages

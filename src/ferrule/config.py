@@ -57,7 +57,7 @@ from typing import Any, assert_never
 from ferrule.carets import place, reader
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.settings import Fault, applied
-from ferrule.style import STYLE, Style
+from ferrule.style import STYLE, WORKED_OUT, Style
 from ferrule.tomlkeys import Key, KeyPath, keys
 
 # The preset that a project draws in when no file names one (decisions #180).
@@ -177,7 +177,7 @@ def _fault(fault: Fault, where: Where) -> Finding:
     match fault.kind:
         case "key":
             hint = f"remove the key, or write one of these: {fault.allowed}"
-            if len(fault.path) == 1:
+            if len(fault.path) == 1 and fault.path[0] not in WORKED_OUT:
                 hint += ". The title-block data goes in `Project(...)` in the drawing file"
             return finding("config-key", site(where, fault.problem), hint=hint, level="warning")
         case "value":
