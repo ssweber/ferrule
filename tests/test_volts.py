@@ -350,172 +350,174 @@ def test_a_supply_lists_its_rails_lines_first(tmp_path: Path) -> None:
 # ── Findings on rails and supplies ──────────────────────────────────────
 
 
-SUPPLY_HINT = (
-    "remove volts= and neutral= from Rail(), and state the supply's voltage and neutral with "
-    'Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", '
-    'volts="480y/277vac")'
-)
+def kind_hint(name: str | None) -> str:
+    """Return the hint of `rail-kind` for a plain call that names the rail *name*."""
+    line, earth = (name, name) if name is not None else ("L1", "PE")
+    return (
+        f'declare incoming power with ({line},) = Rail.supply("{line}", volts="480vac"), '
+        f'or earth with {earth} = Rail.earth("{earth}")'
+    )
 
 
 @pytest.mark.parametrize(
-    ("rail", "token"),
+    ("rail", "name"),
     [
-        ('L1 = Rail("L1", volts="480vac")', "volts="),
-        ('L1 = Rail("L1", volts=480)', "volts="),
-        ('L1 = Rail("L1", volts="120/240vac")', "volts="),
-        ('N = Rail("N", neutral=True)', "neutral="),
-        ('N = Rail("N", neutral=True, volts="120vac")', "volts="),
+        ('L1 = Rail("L1")', "L1"),
+        ('PE = Rail("PE", earth=True)', "PE"),
+        ('L1 = Rail("L1", volts="480vac")', "L1"),
+        ('N = Rail("N", neutral=True)', "N"),
+        ("X = Rail(1)", None),
+        ('X = Rail("")', None),
+        ("X = Rail()", None),
+        ('X = Rail("X", "Y", colour="red")', "X"),
     ],
-    ids=["short", "number", "split", "neutral", "neutral-volts"],
+    ids=["line", "earth", "volts", "neutral", "int", "empty", "no-name", "wrong-arguments"],
 )
-def test_a_voltage_or_a_neutral_on_rail_is_one_rail_supply_finding_with_a_fixed_hint(
-    tmp_path: Path, rail: str, token: str
+def test_the_plain_call_is_one_rail_kind_error_whose_hint_shows_both_forms(
+    tmp_path: Path, rail: str, name: str | None
 ) -> None:
     built = build(tmp_path, panel("pass", "pass", rail))
     (found,) = built.findings
-    assert (found.code, found.where.line, found.hint) == ("rail-supply", 4, SUPPLY_HINT)
-    assert found.frames[0].token == token
-    (made,) = built.rails
-    assert (made.voltage, made.neutral, made.supply) == (None, False, ())
+    assert (found.code, found.level, found.where.line) == ("rail-kind", "error", 4)
+    assert found.frames[0].label == "Rail() does not say whether the rail is a supply or earth"
+    assert found.hint == kind_hint(name)
+    # The rail is left out, so the built project has none.
+    assert built.rails == []
 
 
-def test_the_example_in_the_rail_supply_hint_builds_with_no_finding(tmp_path: Path) -> None:
-    example = SUPPLY_HINT.split("such as ", 1)[1]
-    built = build(tmp_path, panel("pass", "pass", example))
+@pytest.mark.parametrize("form", ["supply", "earth"])
+@pytest.mark.parametrize("name", ["L1", "PE", None])
+def test_each_form_in_the_rail_kind_hint_builds_with_no_finding(
+    tmp_path: Path, form: str, name: str | None
+) -> None:
+    plain = build(tmp_path, panel("pass", "pass", f"X = Rail({name or 1!r})"))
+    (found,) = plain.findings
+    forms = re.fullmatch(r"declare incoming power with (.+), or earth with (.+)", found.hint)
+    assert forms is not None, found.hint
+    supply, earth = forms.groups()
+    built = build(tmp_path, panel("pass", "pass", supply if form == "supply" else earth))
     assert built.findings == []
-    assert [(r.name, r.neutral, r.voltage) for r in built.rails] == [
-        ("L1", False, ac(480)),
-        ("L2", False, ac(480)),
-        ("L3", False, ac(480)),
-        ("N", True, None),
-    ]
-
-
-def test_an_earth_rail_reports_each_wrong_keyword(tmp_path: Path) -> None:
-    rail = 'PE = Rail("PE", earth=True, neutral=True, volts="480vac")'
-    built = build(tmp_path, panel("pass", "pass", rail))
-    found = [(f.code, f.frames[0].token, f.hint) for f in built.findings]
-    assert found == [
-        ("rating-value", "volts=", "remove volts="),
-        ("rail-supply", "neutral=", "remove neutral="),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("rail", "found"),
-    [
-        # A string for neutral= is not a neutral, and its voltage is not kept.
-        (
-            'L1 = Rail("L1", neutral="N", volts="120vac")',
-            [
-                ("rating-value", "neutral=", "remove neutral="),
-                ("rail-supply", "volts=", SUPPLY_HINT),
-            ],
-        ),
-        ('N = Rail("N", neutral="N")', [("rating-value", "neutral=", "remove neutral=")]),
-        ('N = Rail("N", neutral=1)', [("rating-value", "neutral=", "remove neutral=")]),
-        ('PE = Rail("PE", earth="yes")', [("rating-value", "earth=", "write earth=True")]),
-        ('PE = Rail("PE", earth=0)', [("rating-value", "earth=", "remove earth=")]),
-        (
-            'PE = Rail("PE", earth="yes", volts="480vac")',
-            [
-                ("rating-value", "earth=", "write earth=True"),
-                ("rating-value", "volts=", "remove volts="),
-            ],
-        ),
-    ],
-    ids=[
-        "neutral-str-volts",
-        "neutral-str",
-        "neutral-int",
-        "earth-str",
-        "earth-zero",
-        "earth-str-volts",
-    ],
-)
-def test_earth_and_neutral_on_rail_must_be_a_bool(
-    tmp_path: Path, rail: str, found: list[tuple[str, str, str]]
-) -> None:
-    built = build(tmp_path, panel("pass", "pass", rail))
-    assert [(f.code, f.frames[0].token, f.hint) for f in built.findings] == found
     (made,) = built.rails
-    assert (made.earth, made.neutral, made.voltage, made.supply) == (False, False, None, ())
+    assert (made.name, made.earth) == (
+        name or ("L1" if form == "supply" else "PE"),
+        form == "earth",
+    )
 
 
-def followed(rail: str, hints: list[str]) -> str:
-    """Return *rail* after doing what each of *hints* says to its keywords."""
-    for hint in hints:
-        if hint == SUPPLY_HINT:
-            keywords = ["volts=", "neutral="]
-        elif hint == "write earth=True":
-            rail = re.sub(r"earth=[^,)]*", "earth=True", rail)
-            continue
-        else:
-            assert hint.startswith("remove "), hint
-            keywords = [hint.removeprefix("remove ")]
-        for keyword in keywords:
-            rail = re.sub(rf", {keyword}[^,)]*", "", rail)
-    return rail
+def test_a_row_and_a_pin_that_name_a_plain_rail_report_nothing_more(tmp_path: Path) -> None:
+    rails = 'X = Rail("X")\nG = Rail("G", earth=True)\n(N,) = Rail.supply("N", volts="24vdc")'
+    devices = (
+        'R1 = ControlRelay("R1").spare("contact")\n'
+        'R2 = ControlRelay("R2").spare("contact").pin("A1", X).pin("A2", N)\n'
+        'MTR1 = Motor("MTR1").pin(Earth, G).spare("T1", "T2", "T3")'
+    )
+    built = build(tmp_path, panel(devices, "with power(X, ret=N): load(R1)", rails))
+    # Only the two declarations are findings. The row, the .pin() calls and the pins that
+    # they leave open report nothing.
+    assert [(f.code, f.where.line) for f in built.findings] == [("rail-kind", 4), ("rail-kind", 5)]
+
+
+def test_an_earth_rail_is_a_rail_that_rail_earth_declares(tmp_path: Path) -> None:
+    built = build(tmp_path, panel("pass", "pass", 'PE = Rail.earth("PE")'))
+    assert built.findings == []
+    (made,) = built.rails
+    assert (made.name, made.earth, made.neutral, made.voltage, made.supply) == (
+        "PE",
+        True,
+        False,
+        None,
+        (),
+    )
 
 
 @pytest.mark.parametrize(
-    ("rail", "role"),
+    ("rails", "notes"),
     [
-        ('L1 = Rail("L1", volts="480vac")', "rail"),
-        ('L1 = Rail("L1", volts=480)', "rail"),
-        ('N = Rail("N", neutral=True)', "rail"),
-        ('N = Rail("N", neutral=True, volts="480y/277vac")', "rail"),
-        ('L1 = Rail("L1", neutral="N", volts="120vac")', "rail"),
-        ('N = Rail("N", neutral=0)', "rail"),
-        ('PE = Rail("PE", earth="yes", volts="480vac")', "earth"),
-        ('PE = Rail("PE", earth=0)', "rail"),
-        ('PE = Rail("PE", earth=True, volts="480vac")', "earth"),
-        ('PE = Rail("PE", earth=True, neutral=True, volts="480vac")', "earth"),
+        (
+            'L1, L2, L3 = Rail.supply("L1", "L2", "L3")',
+            [
+                (
+                    4,
+                    "L1, L2 and L3 state no voltage, so nothing checks the loads on them.",
+                    'write the voltage of the supply, such as volts="480vac"',
+                )
+            ],
+        ),
+        (
+            'L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N")',
+            [
+                (
+                    4,
+                    "L1, L2 and L3 state no voltage, so nothing checks the loads on them.",
+                    'write the voltage of the supply, such as volts="480y/277vac"',
+                )
+            ],
+        ),
+        (
+            'L1, N = Rail.supply("L1", neutral="N")',
+            [
+                (
+                    4,
+                    "L1 states no voltage, so nothing checks the loads on it.",
+                    'write the voltage of the supply, such as volts="120vac"',
+                )
+            ],
+        ),
+        (
+            'P, N = Rail.supply("P", "N")\n(X,) = Rail.supply("X")\n'
+            'L1, L2 = Rail.supply("L1", "L2", volts="480vac")',
+            [
+                (
+                    4,
+                    "P and N state no voltage, so nothing checks the loads on them.",
+                    'write the voltage of the supply, such as volts="480vac"',
+                ),
+                (
+                    5,
+                    "X states no voltage, so nothing checks the loads on it.",
+                    'write the voltage of the supply, such as volts="120vac"',
+                ),
+            ],
+        ),
     ],
-    ids=[
-        "line",
-        "line-number",
-        "neutral",
-        "neutral-wye",
-        "neutral-str-volts",
-        "neutral-zero",
-        "earth-str-volts",
-        "earth-zero",
-        "earth-volts",
-        "earth-neutral-volts",
-    ],
+    ids=["three-lines", "wye", "one-line", "two-supplies"],
 )
-def test_following_the_hints_of_any_rail_gives_no_error_and_the_right_role(
-    tmp_path: Path, rail: str, role: str
+def test_a_supply_with_no_voltage_is_one_info_at_its_declaration(
+    tmp_path: Path, rails: str, notes: list[tuple[int, str, str]]
 ) -> None:
-    built = build(tmp_path, panel("pass", "pass", rail))
-    assert built.findings
-    drawing = followed(rail, [f.hint for f in built.findings])
-    again = build(tmp_path, panel("pass", "pass", drawing))
-    assert again.findings == [], drawing
-    (made,) = again.rails
-    assert (made.neutral, made.voltage) == (False, None), drawing
-    assert ("earth" if made.earth else "rail") == role, drawing
+    built = build(tmp_path, panel("pass", "pass", rails))
+    assert {(f.code, f.level) for f in built.findings} == {("volts-missing", "info")}
+    assert [(f.where.line, f.message, f.hint) for f in built.findings] == notes
+
+
+def test_each_example_in_the_volts_missing_hint_builds_with_no_finding(tmp_path: Path) -> None:
+    for rails in (
+        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")',
+        'L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N")',
+        'L1, N = Rail.supply("L1", neutral="N")',
+    ):
+        (found,) = build(tmp_path, panel("pass", "pass", rails)).findings
+        volts = found.hint.partition("such as ")[2]
+        again = build(tmp_path, panel("pass", "pass", rails.replace(")", f", {volts})")))
+        assert again.findings == [], volts
+
+
+def test_a_build_with_an_error_does_not_note_a_supply_with_no_voltage(tmp_path: Path) -> None:
+    built = build(tmp_path, panel("pass", "pass", '(X,) = Rail.supply("X")\nY = Rail("Y")'))
+    assert [f.code for f in built.findings] == ["rail-kind"]
 
 
 LINE_HINT = 'give each line a name in quotes, such as Rail.supply("L1", "L2", volts="480vac")'
-RAIL_HINT = 'give the rail a name in quotes, such as Rail("L1")'
+EARTH_HINT = 'give the rail a name in quotes, such as Rail.earth("PE")'
 
 
 @pytest.mark.parametrize(
     ("rails", "row", "token", "hint"),
     [
-        ("X = Rail(True)", "with power(X): load(SV1)", "True", RAIL_HINT),
-        ("X = Rail(1)", "with power(X): load(SV1)", "1", RAIL_HINT),
-        ('X = Rail("")', "with power(X): load(SV1)", '""', RAIL_HINT),
-        # A rail written with neutral=True is not a neutral, so it gets the hint for a rail.
-        ("X = Rail(True, neutral=True)", "with power(X): load(SV1)", "True", RAIL_HINT),
-        (
-            "X = Rail(True, earth=True)",
-            "with power(X): load(SV1)",
-            "True",
-            'give the rail a name in quotes, such as Rail("PE", earth=True)',
-        ),
+        ("(X,) = Rail.supply(True)", "with power(X): load(SV1)", "True", LINE_HINT),
+        ("X = Rail.earth(1)", "with power(X): load(SV1)", "1", EARTH_HINT),
+        ('X = Rail.earth("")', "with power(X): load(SV1)", '""', EARTH_HINT),
+        ("X = Rail.earth(True)", "with power(X): load(SV1)", "True", EARTH_HINT),
         (
             'L1, L2 = Rail.supply("L1", 2, volts="480vac")',
             "with power(L1, ret=L2): load(SV1)",
@@ -529,13 +531,13 @@ RAIL_HINT = 'give the rail a name in quotes, such as Rail("L1")'
             'give the neutral a name in quotes, such as neutral="N"',
         ),
         (
-            'PE = Rail("PE", earth=True)\n(L1,) = Rail.supply(PE, volts="480vac")',
+            'PE = Rail.earth("PE")\n(L1,) = Rail.supply(PE, volts="480vac")',
             "with power(L1): load(SV1)",
-            "Rail('PE', earth=True)",
+            "<Rail 'PE'>",
             LINE_HINT,
         ),
     ],
-    ids=["bool", "int", "empty", "neutral-rail", "earth", "line", "neutral", "rail"],
+    ids=["bool", "int", "empty", "earth", "line", "neutral", "rail"],
 )
 def test_a_rail_name_that_is_not_text_is_a_finding(
     tmp_path: Path, rails: str, row: str, token: str, hint: str
@@ -550,11 +552,10 @@ def test_a_rail_name_that_is_not_text_is_a_finding(
 @pytest.mark.parametrize(
     ("rails", "row", "example"),
     [
-        ('X = Rail("SV1:2")', "with power(X): load(SV1)", 'Rail("L1")'),
         (
-            'X = Rail("SV1:2", earth=True)\nL1 = Rail("L1")',
+            'X = Rail.earth("SV1:2")\n(L1,) = Rail.supply("L1", volts="120vac")',
             "with power(L1): load(SV1)",
-            'Rail("PE", earth=True)',
+            'Rail.earth("PE")',
         ),
         (
             'L1, X = Rail.supply("L1", "SV1:2", volts="480vac")',
@@ -567,7 +568,7 @@ def test_a_rail_name_that_is_not_text_is_a_finding(
             'neutral="N"',
         ),
     ],
-    ids=["rail", "earth", "line", "neutral"],
+    ids=["earth", "line", "neutral"],
 )
 def test_a_rail_name_with_a_colon_is_a_warning_and_the_rail_keeps_it(
     tmp_path: Path, rails: str, row: str, example: str
@@ -608,7 +609,7 @@ TWO_RAILS = (
 def test_two_rails_with_one_name_are_two_points_with_two_ids(
     tmp_path: Path, name: object, shown: str, twice: bool, swap: bool
 ) -> None:
-    declared = [f"A = Rail({name!r})", f"B = Rail({name!r})"]
+    declared = [f"(A,) = Rail.supply({name!r})", f"(B,) = Rail.supply({name!r})"]
     rails = "\n".join([*(reversed(declared) if swap else declared), '(N,) = Rail.supply("N")'])
     built = build(tmp_path, panel(*TWO_RAILS, rails))
     # Both rails show the name, or share the stand-in of a name that is not text, in either
@@ -867,14 +868,6 @@ def supply(lines: str, neutral: bool, volts: str | None) -> str:
             "volts='24vac/dc' gives AC and DC, and a supply gives one of them",
             'write "24vac" or "24vdc"',
             [("24vac", True), ("24vdc", True)],
-        ),
-        (
-            "L1",
-            True,
-            None,
-            "the supply states no voltage",
-            'write the voltage between its lines, such as volts="480vac"',
-            [("480vac", True)],
         ),
     ],
 )

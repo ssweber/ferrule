@@ -172,10 +172,12 @@ class Location:
 class Rail:
     """A named point: an incoming line, a neutral or protective earth.
 
-    `Rail("PE", earth=True)` declares an earth rail: earth pins land on it,
-    and supplies are bonded to it. `Rail("L1")` declares a rail with no
-    voltage. `Rail.supply()` declares the lines of one supply and its
-    neutral, with their voltage.
+    A drawing declares a rail in one of two ways. `Rail.supply()` declares
+    the lines of one supply and its neutral, with their voltage.
+    `Rail.earth()` declares an earth rail: earth pins land on it, and
+    supplies are bonded to it. The plain call `Rail(...)` is a `rail-kind`
+    error whose hint shows both forms. The rail it returns is left out,
+    with every row that names it.
 
     A rail declared inside a `Location` block is mounted there, where its
     bar is, and `location` holds that block. A rail declared outside every
@@ -186,40 +188,42 @@ class Rail:
     form, such as "480y/277vac" or "120/240vac", sets `to_neutral`. On a
     supply with one line, the build reads a short form as the voltage to the
     neutral too (`volts.to_neutral()`). `supply_names` names the rails of
-    the supply, lines first and then the neutral. It is empty on a rail
-    that `Rail.supply()` did not declare.
+    the supply, lines first and then the neutral. It is empty on an earth
+    rail.
 
-    On `Rail()`, `volts=` and `neutral=True` give one `rail-supply`
-    finding, because only `Rail.supply()` states a voltage or a neutral.
-    `earth=` and `neutral=` that are not a bool are `rating-value`
-    findings, and so is a voltage on an earth rail. `_rail_call()` lists
-    these findings, and each hint is fixed text. After a finding, the rail
-    has no voltage and is not a neutral. It is an earth rail only when
-    `earth=True`. A name that is not a non-empty str is a `rail-name`
-    finding, and a name with a colon is a `name-colon` finding
-    (`_declare()`).
+    A name that is not a non-empty str is a `rail-name` finding, and a name
+    with a colon is a `name-colon` finding (`_declare()`).
     """
 
-    def __init__(
-        self, name: str, *, earth: bool = False, neutral: bool = False, volts: object = None
-    ) -> None:
+    def __init__(self, *given: object, **keywords: object) -> None:
+        # The plain call takes any arguments, so that a mistake in it is a finding and
+        # not a TypeError. The hint shows both forms with the name that the call gives.
         at = where()
-        project = current()
-        for code, token, label, hint in _rail_call(earth, neutral, volts):
-            project.report(code, site(at, label, token), hint=hint)
-        earth = earth is True
-        self._declare(name, "earth" if earth else "rail", at)
+        name = given[0] if given else None
+        typed = name if isinstance(name, str) and name.strip() else None
+        line, earth = (typed, typed) if typed is not None else ("L1", "PE")
+        current().report(
+            "rail-kind",
+            site(at, "Rail() does not say whether the rail is a supply or earth"),
+            hint=f'declare incoming power with ({line},) = Rail.supply("{line}", '
+            f'volts="480vac"), or earth with {earth} = Rail.earth("{earth}")',
+        )
+        self._declare(None, "line", at, dead=True)
 
-    def _declare(self, given: object, role: str, at: Where, *, lines: Sequence[str] = ()) -> None:
+    def _declare(
+        self, given: object, role: str, at: Where, *, lines: Sequence[str] = (), dead: bool = False
+    ) -> None:
         """Set up the rail named *given* and add it to the project.
 
-        *role* is "rail", "earth", "line" or "neutral", and picks the fixed
-        hint when the name is wrong. A name that is not a non-empty str is a
-        `rail-name` error, and the rail gets a stand-in name in angle
-        brackets, such as `<1>`. A name with a colon is a `name-colon`
-        warning, and the rail keeps the name. Two rails that the file names
-        alike in text are a `duplicate-tag` finding. *lines* are the names
-        that the file writes for the lines of the neutral's own supply.
+        *role* is "earth", "line" or "neutral", and picks the fixed hint
+        when the name is wrong. With *dead*, a finding reports the rail
+        already, and the rail is left out as for a spoiled name. A name that
+        is not a non-empty str is a `rail-name` error, and the rail gets a
+        stand-in name in angle brackets, such as `<1>`. A name with a colon
+        is a `name-colon` warning, and the rail keeps the name. Two rails
+        that the file names alike in text are a `duplicate-tag` finding.
+        *lines* are the names that the file writes for the lines of the
+        neutral's own supply.
         """
         project = current()
         self.is_earth = role == "earth"
@@ -232,12 +236,11 @@ class Rail:
         self.to_neutral: Voltage | None = None
         self.supply_names: tuple[str, ...] = ()
         examples = {
-            "rail": 'Rail("L1")',
-            "earth": 'Rail("PE", earth=True)',
+            "earth": 'Rail.earth("PE")',
             "line": 'Rail.supply("L1", "L2", volts="480vac")',
             "neutral": 'neutral="N"',
         }
-        if spoiled(given):
+        if dead or spoiled(given):
             # A finding reports the name already. The rail is left out, with every row
             # that names it.
             self._written, self.name, self._dead = None, "<?>", True
@@ -247,7 +250,7 @@ class Rail:
         self._written = given if isinstance(given, str) and given.strip() else None
         if self._written is None:
             self.name = f"<{shown(given)}>"
-            whom = {"line": "each line", "neutral": "the neutral"}.get(role, "the rail")
+            whom = {"line": "each line", "neutral": "the neutral", "earth": "the rail"}[role]
             hint = f"give {whom} a name in quotes, such as {examples[role]}"
             token = "neutral=" if role == "neutral" else '""' if given == "" else shown(given)
             label = f"{shown(given)} is not a rail name"
@@ -300,10 +303,9 @@ class Rail:
         supply. A supply with no `volts=` builds, and the `volts-missing`
         check notes it. A voltage that doesn't fit the supply is a
         `rating-value` finding, and the lines then have no voltage. A supply
-        with no lines
-        is a `rail-supply` finding. A name that is not a non-empty str is a
-        `rail-name` finding, and a name with a colon is a `name-colon`
-        finding. A name used twice is a `duplicate-tag` finding.
+        with no lines is a `rail-supply` finding. A name that is not a
+        non-empty str is a `rail-name` finding, and a name with a colon is a
+        `name-colon` finding. A name used twice is a `duplicate-tag` finding.
         """
         at = where()
         rails = []
@@ -334,7 +336,7 @@ class Rail:
         return tuple(rails)
 
     def __repr__(self) -> str:
-        return f"Rail({self.name!r}, earth=True)" if self.is_earth else f"Rail({self.name!r})"
+        return f"<Rail {self.name!r}>"
 
     def __invert__(self) -> Rail:
         misused_point(self.name, "rail", None)
@@ -343,47 +345,6 @@ class Rail:
     def __call__(self, *labels: object) -> Rail:
         misused_point(self.name, "rail", labels)
         return self
-
-
-SUPPLY_HINT = (
-    "remove volts= and neutral= from Rail(), and state the supply's voltage and neutral "
-    'with Rail.supply, such as L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", '
-    'volts="480y/277vac")'
-)
-"""The fixed hint of `rail-supply` on `Rail()`. Its example builds with no finding."""
-
-
-def _rail_call(earth: object, neutral: object, volts: object) -> list[tuple[str, str, str, str]]:
-    """Return a finding for each wrong keyword of `Rail(...)`, as (code, token, label, hint).
-
-    `earth=` and `neutral=` that are not a bool are `rating-value`
-    findings. On an earth rail, `volts=` is a `rating-value` finding and
-    `neutral=True` is a `rail-supply` finding, and each hint says to remove
-    the keyword. On any other rail, `volts=` and `neutral=True` give one
-    `rail-supply` finding with `SUPPLY_HINT`. No hint is built from the
-    values in the call.
-    """
-    found = []
-    if not isinstance(earth, bool):
-        hint = "write earth=True" if earth else "remove earth="
-        found.append(("rating-value", "earth=", f"earth={shown(earth)} is not a bool", hint))
-    if not isinstance(neutral, bool):
-        label = f"neutral={shown(neutral)} is not a bool"
-        found.append(("rating-value", "neutral=", label, "remove neutral="))
-        neutral = False
-    if earth:
-        if volts is not None:
-            found.append(
-                ("rating-value", "volts=", "an earth rail has no voltage", "remove volts=")
-            )
-        if neutral:
-            label = "an earth rail is not a neutral"
-            found.append(("rail-supply", "neutral=", label, "remove neutral="))
-    elif volts is not None or neutral:
-        token = "volts=" if volts is not None else "neutral="
-        label = "only Rail.supply states a voltage or a neutral"
-        found.append(("rail-supply", token, label, SUPPLY_HINT))
-    return found
 
 
 @dataclass(frozen=True)

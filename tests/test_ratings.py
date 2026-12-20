@@ -466,17 +466,6 @@ def test_a_wrong_rail_voltage_is_a_finding(
     assert rail.voltage is None
 
 
-def test_an_earth_rail_has_no_voltage(tmp_path: Path) -> None:
-    _, built = build_any(tmp_path, drawing("", rails='P = Rail("P", earth=True, volts="480vac")'))
-    (found,) = rating_findings(built)
-    assert (found.code, found.message, found.hint) == (
-        "rating-value",
-        "an earth rail has no voltage",
-        "remove volts=",
-    )
-    assert built.rails[0].voltage is None
-
-
 def test_a_supply_gives_one_voltage_for_each_output_pair(tmp_path: Path) -> None:
     devices = (
         'PWS1 = PowerSupply("PWS1", volts_in="100..240vac", volts_out="24vdc", phases=3)\n'

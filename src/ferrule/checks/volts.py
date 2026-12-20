@@ -117,8 +117,12 @@ def volts_missing(model: Model) -> list[Finding]:
     found = []
     for names, lines in supplies.items():
         state, them = ("states", "it") if len(lines) == 1 else ("state", "them")
-        long = len(lines) > 1 and len(names) > len(lines)
-        example = "480y/277vac" if long else "480vac"
+        # A supply with a neutral and two or more lines needs the long form, which gives
+        # the voltage to the neutral too. With one line, a short form gives it.
+        if len(lines) == 1:
+            example = "120vac"
+        else:
+            example = "480y/277vac" if len(names) > len(lines) else "480vac"
         found.append(
             finding(
                 "volts-missing",

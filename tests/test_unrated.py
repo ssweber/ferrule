@@ -117,13 +117,9 @@ def drawing(devices: str, rows: str) -> str:
 
 
 def bare(text: str) -> str:
-    """Return *text* with a plain `Rail()` for each rail of a `Rail.supply()`, so no rail has volts=."""
-    made = re.sub(
-        r"= Rail\.supply\((.*?), volts=\"[^\"]*\"\)",
-        lambda m: "= " + ", ".join(f"Rail({name})" for name in re.findall(r'"\w+"', m[1])),
-        text,
-    )
-    assert made.count("Rail.supply") == 0 < text.count("Rail.supply")
+    """Return *text* with no `volts=` on each `Rail.supply()`, so no rail has a voltage."""
+    made = re.sub(r"(= Rail\.supply\(.*?), volts=\"[^\"]*\"\)", r"\1)", text)
+    assert "Rail.supply" in text and not re.search(r"Rail\.supply\(.*volts=", made)
     return made
 
 

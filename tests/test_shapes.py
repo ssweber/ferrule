@@ -1507,7 +1507,11 @@ def test_a_long_name_in_nested_ors_stands_clear_of_every_line() -> None:
 
 # A supply output named like the coil pin R2:A1, on the point of that pin.
 # The wire from PWS1:+ to the output's name and the wire from PWS1:+ to the pin print alike.
-NAMED_LIKE_A_PIN = RAILS + (
+NAMED_LIKE_A_PIN = (
+    "from ferrule import *\n"
+    "from ferrule.hardware.generic import *\n"
+    'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\n'
+    'PE = Rail.earth("PE")\n'
     'with Location("Main"):\n'
     '    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE)\n'
     '    R1 = ControlRelay("R1").spare("contact")\n'

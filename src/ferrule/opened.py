@@ -48,7 +48,7 @@ class Source:
     They have one potential. `supplies` names the supplies that they belong
     to: the rails of a `Rail.supply()`, or the index of the device whose
     outputs have a stated voltage. It is None when one of them belongs to no
-    supply that the build knows, such as `Rail("L1")`.
+    supply that the build knows, such as an earth rail.
     """
 
     number: int
