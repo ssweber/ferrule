@@ -2,9 +2,10 @@
 
 A drawing file does `from ferrule import *` and gets what `__all__` lists:
 the words of the language (`as`, `~`, `.pin()` and `.spare()` need no
-import), the pin functions and the declarations around the rows. No device
-type comes with it. The types that ferrule ships are in the type catalog,
-`ferrule.hardware`, and a drawing file imports each one that it uses by name:
+import), the pin functions, the declarations around the rows, and
+`tolerance_of` for a declaration's `tolerance=`. No device type comes with
+it. The types that ferrule ships are in the type catalog, `ferrule.hardware`,
+and a drawing file imports each one that it uses by name:
 
     from ferrule import *
     from ferrule.hardware.generic import Contactor, Overload
