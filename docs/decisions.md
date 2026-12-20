@@ -300,7 +300,7 @@ A tag ends the first line of each entry in T1 to T16:
 - A nested `power()` with its own `ret=` replaces the outer one for its rows. A nested one-line `power()` without `ret=` keeps the outer one. A nested `power()` of two or three lines does not inherit it, and `ret=` on one is the error `ret-lines` (#84). [dsl]
 - A Return pin that no part holds draws as a stub under its symbol, off the signal path. The stub ends at the screws that its wires land on and the name of its point (#175, #179). [style]
 - Each screw, pin or core that a sheet names is the one that the build lands the wire on (#179). [style]
-- A `ret=` that names one terminal prints that terminal and the rail, such as `BOX1-2.3 / 0V`. A page that has no right rail for the block prints it at the return stub (#260). [style]
+- A `ret=` that names one terminal prints that terminal and the rail, such as `BOX1-2.3 / 0V`. An `iec` page also prints it at the return stub (#260). [style]
 - The name of any other rail on a page gives one of three things (#179, #198). It gives a device's pin only when the device has several screws on the point. [style]
   - A strip's terminal or a cable's core, such as `TB-8 / N1`, when every line on the page that lands on that strip or cable lands on that one screw.
   - The terminal that a bar comes from, such as `TB-6 / P`, when the first terminal of a bank that the page hasn't drawn yet has a bar into it.

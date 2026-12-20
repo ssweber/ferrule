@@ -459,9 +459,10 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
             if check(fewer, built, sheet):
                 continue
             pins = {port.pin for at in cells_of(glyph) for port in found.cells[at].ports}
-            if glyph.kind == "derived" and pins <= bars.keys():
-                # The other terminals of the bar hold each line of this one, and the terminal
-                # list says which terminal a wire lands on (decisions #260).
+            left = {bars.get(p.pin) for c in fewer.cells.values() for p in c.ports if p.pin}
+            if glyph.kind == "derived" and all(pin in bars and bars[pin] in left for pin in pins):
+                # Another terminal of the bar on the page holds each line of this one, and the
+                # terminal list says which terminal a wire lands on (decisions #260).
                 continue
             # A name with no line joins nothing that a reader follows, such as the name that a
             # block starts at when its only row goes into a pin that a row above draws.

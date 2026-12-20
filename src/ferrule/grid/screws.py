@@ -105,21 +105,12 @@ class Screws:
                     self.bank_of[TerminalId(s.tag, t.marking)] = bank
                     self.bank_of[bank] = bank
         # One id for each place of a jumper bar: the terminals of a bank, the bank itself, and
-        # the banks that a comb joins to it (decisions #260). Two banks that repeat a marking
-        # share the id of a terminal, so they share this id too.
-        self.bar_of: dict[NodeId, NodeId] = {}
-        ones = [
-            (TerminalId(s.tag, t.marking), BankId(s.tag, t.bank))
-            for s in built.strips
-            for t in s.terminals
-            if t.bank
-        ]
-        combs = [(BankId(s.tag, a), BankId(s.tag, b)) for s in built.strips for a, b in s.combs]
-        for one, two in (*ones, *combs):
-            near, far = self.one(one), self.one(two)
-            if one in self.bar_of:
+        # the banks that a comb joins to it (decisions #260).
+        self.bar_of: dict[NodeId, NodeId] = dict(self.bank_of)
+        for s in built.strips:
+            for a, b in s.combs:
+                near, far = self.one(BankId(s.tag, a)), self.one(BankId(s.tag, b))
                 self.bar_of |= {pin: far for pin, bar in self.bar_of.items() if bar == near}
-            self.bar_of |= dict.fromkeys((one, two), far)
 
     def one(self, pin: NodeId) -> NodeId:
         """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""

@@ -110,8 +110,7 @@ A sheet asks its pages for each of these:
 - Something that feeds each terminal of a jumper bar that a page draws
   (decisions #260). One of these feeds it:
   - A pin with a wire into the bar, at the other end of the line.
-  - A name of the terminal's point on the line. An arrow at the end of a
-    row is no such name, because it says where the line goes on to.
+  - A name of the terminal's point on the line.
   - Another terminal of the bar on the line, when something feeds that
     one.
   - The header of a block that starts at the terminal.
@@ -695,7 +694,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.token == "wire" and len(cell.sides) == 4:
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
-    found += _in_air(pages, lines, built, sheet, screws)
+    found += _in_air(pages, lines, built, sheet)
     reasons = _Reasons(built, screws)
     for line in lines:
         if line.cells and not reasons.wired(line.ports):
@@ -1432,9 +1431,9 @@ def _unfed(
     """
     into: dict[NodeId, set[NodeId]] = {}
     for wire in built.wires:
-        for start, end in ((wire.start, wire.end), wire.drawn or (wire.start, wire.end)):
-            if screws.one(start) != screws.one(end):
-                into.setdefault(screws.one(end), set()).add(start)
+        start, end = wire.drawn or (wire.start, wire.end)
+        if screws.one(start) != screws.one(end):
+            into.setdefault(screws.one(end), set()).add(start)
     cells = {
         (k, at): (cell.w.pin, cell.w.point)
         for k, page in enumerate(pages)
@@ -1444,10 +1443,8 @@ def _unfed(
 
     def feeds(bar: NodeId, point: NodeId | None, place: Place, port: Port) -> bool:
         """Say whether *port*, at *place*, stands for something that feeds *bar*."""
-        cell = pages[place[0]].cells[place[1]]
-        # An arrow at the end of a row is where the line goes on to, not where it comes from.
         if port.pin is None:
-            return port.point == point and not (cell.token == "arrow" and cell.sides == "W")
+            return port.point == point
         return place[:2] in fed or port.pin in into.get(bar, ())
 
     # A block can start at a terminal, and another place shows what feeds the bar.
@@ -1507,7 +1504,6 @@ def _in_air(
     lines: Sequence[Stretch],
     built: BuiltProject,
     sheet: BuiltSheet,
-    screws: Screws,
 ) -> list[Fault]:
     """Return a fault for each pin where a row goes on and the page draws no line that does.
 
@@ -1533,10 +1529,7 @@ def _in_air(
                 continue
             part = cell.token == "part"
             on = cell.w is not None and cell.w.pin is not None and here.get(cell.w.pin, set())
-            # A wire of another terminal of the bar can leave a terminal of it.
-            leaves = cell.w is not None and (
-                cell.w.pin in screws.bar_of or (not part and on and on != {cell.w.wire})
-            )
+            leaves = not part and on and cell.w is not None and on != {cell.w.wire}
             for port, sides in (
                 (cell.w, "W" if part else "NES" if leaves else "NESW"),
                 (cell.e, "E"),
