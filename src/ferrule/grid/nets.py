@@ -694,7 +694,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.token == "wire" and len(cell.sides) == 4:
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
-    found += _in_air(pages, lines, built, sheet)
+    found += _in_air(pages, lines, built, sheet, screws)
     reasons = _Reasons(built, screws)
     for line in lines:
         if line.cells and not reasons.wired(line.ports):
@@ -1502,7 +1502,11 @@ def _ties(built: BuiltProject, drawn: Collection[NodeId]) -> list[tuple[NodeId, 
 
 
 def _in_air(
-    pages: Sequence[Grid], lines: Sequence[Stretch], built: BuiltProject, sheet: BuiltSheet
+    pages: Sequence[Grid],
+    lines: Sequence[Stretch],
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    screws: Screws,
 ) -> list[Fault]:
     """Return a fault for each pin where a row goes on and the page draws no line that does.
 
@@ -1528,7 +1532,10 @@ def _in_air(
                 continue
             part = cell.token == "part"
             on = cell.w is not None and cell.w.pin is not None and here.get(cell.w.pin, set())
-            leaves = not part and cell.w is not None and on and on != {cell.w.wire}
+            # A wire of another terminal of the bar can leave a terminal of it.
+            leaves = cell.w is not None and (
+                cell.w.pin in screws.bar_of or (not part and on and on != {cell.w.wire})
+            )
             for port, sides in (
                 (cell.w, "W" if part else "NES" if leaves else "NESW"),
                 (cell.e, "E"),

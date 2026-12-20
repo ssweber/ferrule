@@ -9,7 +9,7 @@ where a line starts and where a Return pin lands.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypeAlias, TypeGuard, assert_never
 
 from ferrule.built import (
@@ -339,19 +339,23 @@ class Screws:
             return f"{text} / {name}", frozenset({one})
         return f"{tag} / {name}", frozenset(on)
 
-    def lands(self, pins: Sequence[NodeId], wire: WireId | None) -> list[NodeId]:
+    def lands(
+        self, pins: Sequence[NodeId], wire: WireId | None, named: Collection[NodeId] = ()
+    ) -> list[NodeId]:
         """Return the screws that the wires from *pins* land on, sorted.
 
         These are the far end of *wire*, and the far end of each wire at
         one of *pins* that only a declaration asks for. No row draws such a
-        wire, so the sheet names its far end where the pin's line ends.
+        wire, so the sheet names its far end where the pin's line ends. The
+        far end of any other wire counts when it is one of *named*.
         """
         found: set[NodeId] = set()
         for each in self.built.wires:
-            if each.id != wire and each.sheet is not None:
-                continue
+            asked = each.id == wire or each.sheet is None
             for pin in pins:
                 far = self.far(each.id, pin)
+                if not asked and far not in named:
+                    continue
                 if far is not None and far not in pins and self.text(far) is not None:
                     found.add(far)
         return sorted(found)

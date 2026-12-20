@@ -420,6 +420,8 @@ class _Composer:
     shown: set[BuiltPointRef] = field(default_factory=set)
     pending: list[_Ending | _Going] = field(default_factory=list)
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
+    # The terminals that a `ret=` names alone.
+    returned: set[NodeId] = field(default_factory=set)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
     ranges: list[Range] = field(default_factory=list)
@@ -2629,7 +2631,10 @@ class _Composer:
             returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None)
+                # On a page with no right rail for the block, only the stub gives the terminal
+                # that `ret=` names.
+                named = self.returned if self.one_return else frozenset()
+                screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None, named)
                 to = Port(None, point, tuple(screws))
                 found.append(stub(returned, "return", ports, to))
         return tuple(found)
@@ -2798,6 +2803,7 @@ class _Composer:
                     (pin,) = pins
                     if self.screws.terminal(pin) and self.screws.landed(pin):
                         # The drawing names the terminal, so the rail does too (decisions #260).
+                        self.returned.add(pin)
                         return f"{self.screws.text(pin)} / {name}", frozenset(pins)
                 return self.screws.rail(ref, point, name, body, self._cell_of)
 
