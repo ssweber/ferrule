@@ -279,13 +279,21 @@ class Rail:
         project.rails.append(self)
 
     @classmethod
-    def earth(cls, name: str, **wrong: object) -> Rail:
+    def earth(cls, name: str, *more: object, **wrong: object) -> Rail:
         """Declare an earth rail, such as `PE = Rail.earth("PE")`.
 
         Earth pins land on it, and the supplies are bonded to it. An earth
-        rail takes no keyword, and each one is a finding.
+        rail takes one name and no keyword. A second name is a `rail-kind`
+        finding, and the build declares the rail with the first name only.
+        Each keyword is a finding too.
         """
         at = where()
+        if more:
+            current().report(
+                "rail-kind",
+                site(at, "Rail.earth() takes one name"),
+                hint='declare each earth rail in a call of its own, such as PE = Rail.earth("PE")',
+            )
         for keyword in wrong:
             _wrong_keyword("earth", keyword, at)
         rail = cls.__new__(cls)

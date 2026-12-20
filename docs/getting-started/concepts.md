@@ -16,12 +16,12 @@ machine = Location("Machine")
 
 with panel:
     L, N = Rail.supply("L", neutral="N", volts="120vac")
-    PE   = Rail("PE", earth=True)
+    PE   = Rail.earth("PE")
 ```
 
 A `Location` is where things are mounted. Everything declared under `with panel:` is in the panel, and you can open the block again later. A wire from one location to another is field wiring, and the build lists those wires apart.
 
-A `Rail` is a point that power comes in on, or the ground bar. `Rail.supply` declares the lines and the neutral of one supply, with the voltage.
+A `Rail` is a point that power comes in on, or the ground bar. `Rail.supply` declares the lines and the neutral of one supply, with the voltage. `Rail.earth` declares the ground bar. Earth pins land on it.
 
 ## Devices
 

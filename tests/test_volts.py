@@ -451,6 +451,20 @@ def test_a_keyword_that_the_form_does_not_take_is_a_finding(
     assert build(tmp_path, panel("pass", "pass", fixed)).findings == [], fixed
 
 
+def test_a_second_name_on_rail_earth_is_a_finding(tmp_path: Path) -> None:
+    built = build(tmp_path, panel("pass", "pass", 'PE = Rail.earth("PE", "G")'))
+    assert [(f.code, f.where.line, f.frames[0].label, f.hint) for f in built.findings] == [
+        (
+            "rail-kind",
+            4,
+            "Rail.earth() takes one name",
+            'declare each earth rail in a call of its own, such as PE = Rail.earth("PE")',
+        )
+    ]
+    # The rail keeps the first name.
+    assert [(r.name, r.earth) for r in built.rails] == [("PE", True)]
+
+
 def test_a_row_and_a_pin_that_name_a_plain_rail_report_nothing_more(tmp_path: Path) -> None:
     rails = 'X = Rail("X")\nG = Rail("G", earth=True)\n(N,) = Rail.supply("N")'
     devices = (

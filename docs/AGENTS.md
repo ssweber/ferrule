@@ -34,7 +34,7 @@ Use American spelling: color, gray, center, labeled.
 - Put the return on the block: `with power(DC_24V, ret=DC_0V):`. Write `.pin(Return, ...)` only for a return that goes somewhere else.
 - Write the bare device name in a row. Add the part's name only when the row needs another part: `pump_starter.aux`.
 - Connect several pins with one dict: `.pin({...})`.
-- Declare incoming power with `Rail.supply(...)` and its `volts=`.
+- Declare incoming power with `Rail.supply(...)` and its `volts=`, with all the lines of one supply in one call. Declare earth with `Rail.earth(...)`.
 - Name a terminal, `TB1[5]`, or a bank, `TB1.P`. Never name a bare strip.
 - Only two keys of `ferrule.toml` are for users: `style` and `draw_spares`.
 
