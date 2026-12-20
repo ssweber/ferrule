@@ -260,6 +260,7 @@ def test_a_subclass_that_restates_the_family_draws_its_contacts_and_blocks_alike
     tmp_path: Path,
 ) -> None:
     text = HEAD + (
+        "from ferrule.device import Each\n"
         "class MyStop(EStop):\n"
         "    contact = Each()\n"
         "with MAIN:\n"

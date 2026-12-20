@@ -176,6 +176,8 @@ R2 = R1.replace("R1", "R2")
 LS4 = switch("LS4")
 # A device type with two poles on one contact part, and one with a form C contact.
 TYPES = """from dataclasses import dataclass
+from ferrule.device import Device
+from ferrule.parts import Contact, Load
 @dataclass(kw_only=True)
 class TwoPole(Device):
     contact = Contact(no=[("1", "2"), ("3", "4")], default=True)

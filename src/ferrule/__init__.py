@@ -18,7 +18,7 @@ the module that defines them. Each of these modules lists them in its
 
 - `ferrule.device`: `Device`, the base of every type, and its options.
 - `ferrule.parts`: the parts and pins of a type, such as `Load` and `Contact`.
-- `ferrule.quantities`: the ratings and draws, such as `VA(12)`, and `tolerance_of`.
+- `ferrule.quantities`: the ratings and draws, such as `VA(12)`.
 - `ferrule.view`, `ferrule.findings` and `ferrule.rules`: what a type's
   `check(view)` method reads, returns and calls.
 
@@ -44,6 +44,7 @@ from ferrule.lock import new_terminals as new_terminals
 from ferrule.lock import write_lock as write_lock
 from ferrule.parts import Earth, Return, Shield, Supply
 from ferrule.project import RecordedProject as RecordedProject
+from ferrule.quantities import tolerance_of
 from ferrule.record import record as record
 from ferrule.strips import Bank, Comb, Strip, Terminals
 
@@ -76,4 +77,6 @@ __all__ = [
     "Terminals",
     "Comb",
     "Cable",
+    # a row of a tolerances table, for the tolerance= of a declaration
+    "tolerance_of",
 ]

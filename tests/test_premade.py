@@ -26,7 +26,9 @@ from ferrule.terminallist import terminal_list
 # plugs. In ferrule, the plug is the side that hands its wire to its mate.
 TIED = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Input, Pin, Through
 
 class Card(Device):
     x = Input("X1", symbol="plc_input")
@@ -653,7 +655,9 @@ def test_a_missing_place_on_a_strip_part_is_named_as_a_place(tmp_path: Path) -> 
 
 NUMBERED = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.automationdirect import *
+from ferrule.parts import Attach, Pin
 
 class Card(Device):
     def define(self):
@@ -903,6 +907,7 @@ def test_a_lead_after_a_dot_names_its_cordset_and_how_to_name_a_screw(tmp_path: 
 PLUGGED_STRIP = """\
 from ferrule import *
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
 
 class Lead(PremadeCable):
     part = "LEAD"

@@ -31,10 +31,11 @@ from typing import Literal, TypeVar
 
 from ferrule.findings import Where, site
 
-# What a file that writes its own device type imports from this module.
-__all__ = ["HP", "VA", "Amps", "Watts", "tolerance_of"]
+# What a file that writes its own device type imports from this module. `ferrule` exports
+# tolerance_of, because a declaration may write it as its tolerance=.
+__all__ = ["HP", "VA", "Amps", "Watts"]
 
-Kind =Literal["draw", "rating", "size", "setting", "volts", "tolerance", "signal"]
+Kind = Literal["draw", "rating", "size", "setting", "volts", "tolerance", "signal"]
 T = TypeVar("T")
 
 

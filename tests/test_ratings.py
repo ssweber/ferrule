@@ -142,12 +142,13 @@ def test_a_keyword_gives_the_same_quantity_as_the_part_would(tmp_path: Path) -> 
 
 def test_the_kind_of_a_keyword_comes_from_takes(tmp_path: Path) -> None:
     types = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Source\n"
         "@dataclass(kw_only=True)\nclass Own(Device):\n"
         '    takes = {"va": ("draw", "out")}\n'
         '    out = Source("1")\n'
     )
     _, built = build_any(tmp_path, drawing('D1 = Own("D1", va=10)', types=types))
-    assert values(built, "D1") == [(("out",), "draw", VA(10), 12)]
+    assert values(built, "D1") == [(("out",), "draw", VA(10), 14)]
 
 
 def test_a_keyword_may_go_with_a_part_number(tmp_path: Path) -> None:
@@ -259,7 +260,10 @@ def test_shown_never_raises() -> None:
 
 # ── Quantities on the parts of a type ──────────────────────────────────
 
-OWN = """
+OWN = """\
+from ferrule.device import Device
+from ferrule.parts import Load, Through
+from ferrule.quantities import HP, VA, Amps, Watts
 @dataclass(kw_only=True)
 class Own(Device):
     coil = Load("A1", Return("A2"), draw={draw}, default=True)
@@ -268,7 +272,7 @@ class Own(Device):
 
 
 def own(draw: str = "None", rating: str = "None") -> str:
-    """Return a drawing that declares the type Own, with its coil on line 7 and its poles on 8."""
+    """Return a drawing that declares the type Own, with its coil on line 9 and its poles on 10."""
     return drawing('D1 = Own("D1")', types=OWN.format(draw=draw, rating=rating))
 
 
@@ -276,8 +280,8 @@ def test_draw_and_rating_are_listed_with_the_lines_that_write_them(tmp_path: Pat
     _, built = build_any(tmp_path, own("VA(sealed=7, inrush=70)", "HP(5, volts='480vac')"))
     assert rating_findings(built) == []
     assert values(built, "D1") == [
-        (("coil",), "draw", VA(7, inrush=70), 7),
-        (("poles",), "rating", HP(5, volts=ac(480)), 8),
+        (("coil",), "draw", VA(7, inrush=70), 9),
+        (("poles",), "rating", HP(5, volts=ac(480)), 10),
     ]
     (_, _, coil, _), _ = values(built, "D1")
     assert isinstance(coil, VA) and type(coil.sealed) is float
@@ -375,6 +379,7 @@ WRITE_A_NUMBER = "write 'va' as ('draw', 'rating' or 'size', \"part\", ...)"
 def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) -> None:
     types = (
         "from typing import Literal\n"
+        "from ferrule.device import Device, PartOption\nfrom ferrule.parts import Load\n"
         "@dataclass(kw_only=True)\nclass Own(Device):\n"
         f"    takes = {takes}\n"
         "    poles: PartOption[Literal[1, 2]] = PartOption(1)\n"
@@ -409,6 +414,7 @@ def test_a_draw_or_a_size_on_more_than_one_part_raises(
 ) -> None:
     # The build can't split one draw among two parts, so a type can't ask it to.
     types = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Load\n"
         "class Twin(Device):\n"
         f"    takes = {takes}\n"
         '    a = Load("1", Return("2"))\n'

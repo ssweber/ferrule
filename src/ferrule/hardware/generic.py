@@ -43,7 +43,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
-from ferrule import Earth, Return, Supply
+from ferrule import Earth, Return, Supply, tolerance_of
 from ferrule.device import REQUIRED, Device, Each, PartOption
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import (
@@ -61,7 +61,6 @@ from ferrule.parts import (
     Through,
     Transform,
 )
-from ferrule.quantities import tolerance_of
 from ferrule.rules import check_interlock
 from ferrule.view import DeviceView
 

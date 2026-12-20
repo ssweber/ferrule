@@ -36,7 +36,7 @@ TCLP_97 = _outputs_line()
 TYPES = """
 from ferrule.device import Device
 from ferrule.parts import Contact, Group, Input, Load, Pin, Through
-from ferrule.quantities import Amps, Watts
+from ferrule.quantities import VA, Amps, Watts
 
 class Lamp(Device):
     takes = {"fla": ("draw", "lamp")}

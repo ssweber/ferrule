@@ -32,6 +32,9 @@ DC24 = Voltage(24, 24, ac=False, dc=True)
 AD = "ferrule.hardware.automationdirect."
 
 TYPES = """
+from ferrule.parts import Group, Load
+from ferrule.quantities import Amps, Watts
+
 class X1(GasValve):
     part = "X-1"
     va = 12

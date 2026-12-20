@@ -37,7 +37,12 @@ BOTH = "R1 has P on both sides"
 def types(text: str, *lines: str, name: str = "Valve", base: str = "Device") -> str:
     """Return *text* with a device type called *name*, whose body is *lines*."""
     body = "".join(f"    {line}\n" for line in lines)
-    return "from dataclasses import dataclass\n" + text.replace(
+    head = (
+        "from dataclasses import dataclass\n"
+        "from ferrule.device import Device\n"
+        "from ferrule.parts import Attach, Load, Pin, Through\n"
+    )
+    return head + text.replace(
         "MAIN = ", f"@dataclass(kw_only=True)\nclass {name}({base}):\n{body}MAIN = ", 1
     )
 

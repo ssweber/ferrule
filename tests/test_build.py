@@ -1667,7 +1667,7 @@ with Sheet("S"):
     with power(DC_24V):
         with wire(LS1): load(CR3)
 {rows}"""
-CR3_LINE = 22
+CR3_LINE = 24
 R1_ROW = "        with wire(LS2): load(R1)\n"
 NEVER_READ = UNREAD.format(decl="", rows=R1_ROW)
 SEVERAL_UNREAD = """\

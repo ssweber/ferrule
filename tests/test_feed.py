@@ -338,7 +338,7 @@ FEED_MISTAKES = {
     "unfed": (UNFED, "not-fed", 9, "end a row on it with feed(FU1)"),
     "unfed but passed": (UNFED_PASSED, "not-fed", 12, "`as NAME`"),
     "unfed poles": (UNFED_POLES, "not-fed", 10, "feed(C1.poles)"),
-    "unfed side": (UNFED_SIDE, "not-fed", 17, "feed(~CR1.contact)"),
+    "unfed side": (UNFED_SIDE, "not-fed", 19, "feed(~CR1.contact)"),
     "two feeds": (TWO_FEEDS, "contact-twice", 12, "feed FU1 from one row only"),
     "feed and wire": (FEED_AND_WIRE, "contact-twice", 12, "power(FU1)"),
     "line count": (COUNT, "line-count", 10, ""),

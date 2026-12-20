@@ -20,6 +20,9 @@ from ferrule.quantities import Signal, UnreadSignal, Unusable, Wrong, parse, sig
 from ferrule.resolve import resolve
 
 PARTS = """\
+from ferrule.device import Device, Each
+from ferrule.parts import Input, Through
+
 class Selectable(Transmitter, signal=("4..20ma", "0..10vdc")):
     part = "PT-SEL"
 
@@ -489,6 +492,8 @@ def test_a_part_that_writes_another_signal_than_a_parent_class_line_fixes_names_
 POSITIONAL = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
+from ferrule.parts import Source
 
 @dataclass
 class Loose(Device):

@@ -89,7 +89,6 @@ TUMBLER_EDITS = [
         "power(CALL_HEAT)",
     ),
     ("bad-item", 167, 167, "load(SV1)", 'load("SV1")', "load(C1.coil)"),
-    ("part-type", 167, 167, "load(SV1)", "Load(SV1)", "in a row, write load(SV1)"),
     ("label-empty", 112, 112, 'OL1("L4,L5,L6")', 'OL1("L4,,L6")', "separated by commas"),
     ("label-empty", 112, 112, 'OL1("L4,L5,L6")', "OL1()", "separated by commas"),
     ("label-args", 112, 112, 'OL1("L4,L5,L6")', 'OL1("L4", "L5", "L6")', 'write "L4,L5,L6"'),

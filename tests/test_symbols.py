@@ -1790,7 +1790,9 @@ def test_no_two_slots_of_the_symbol_that_the_docs_write_overlap(
 HEATED = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Load
 
 
 @dataclass(kw_only=True)

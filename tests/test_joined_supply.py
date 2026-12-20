@@ -21,6 +21,8 @@ import ferrule
 from ferrule.built import BuiltProject
 
 SUPPLY = (
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Joins, Source, Transform\n"
     "class Psp(Device):\n"
     '    inp = Transform("L", "N", default=True)\n'
     '    pos = Source("+V1")\n'
@@ -132,7 +134,7 @@ MISTAKES = {
             FEED + 'with power(PS1["+V1"], ret=PS1["-V1"]): load(R1)',
         ),
         "two-sources",
-        16,
+        18,
         "shorts PS1:+V1 and PS1:-V1",
         'PS1["+V2"]',
     ),
@@ -146,7 +148,7 @@ MISTAKES = {
             'with power(PS2["+V2"], ret=PS2["-V2"]): load(R2)',
         ),
         "pin-two-points",
-        18,
+        20,
         "PS2:+V1 is already on R2:A1",
         'PS1["+V2"]',
     ),
@@ -159,7 +161,7 @@ MISTAKES = {
             'with power(PS2["+V2"]): load(R1)',
         ),
         "two-sources",
-        17,
+        19,
         "shorts PS1:+V1 and PS2:+V1",
         'PS1["+V2"]',
     ),
@@ -169,7 +171,7 @@ MISTAKES = {
             FEED + 'with power(PS1["+V1"], ret=PS1["+V2"]): load(R1)',
         ),
         "same-supply",
-        19,
+        21,
         "R1 has PS1:+V1 on both sides",
         'PS1["+V2"]',
     ),
@@ -192,7 +194,7 @@ def test_each_wire_stays_on_its_screw(tmp_path: Path, name: str) -> None:
 @pytest.mark.parametrize("name", GOOD)
 def test_the_joined_screws_are_one_point(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, GOOD[name], "panel.py")
-    expected = [("shared-minus", 18)] if name == "the minus screws of two supplies" else []
+    expected = [("shared-minus", 20)] if name == "the minus screws of two supplies" else []
     assert codes(built) == expected
     assert {"PS1:+V1", "PS1:+V2"} <= point_with(built, "PS1:+V1")
     assert {"PS1:-V1", "PS1:-V2"} <= point_with(built, "PS1:-V1")
@@ -207,7 +209,7 @@ def test_a_name_on_both_screws_names_one_point(tmp_path: Path) -> None:
 
 def test_the_minus_screws_of_two_supplies_are_one_minus(tmp_path: Path) -> None:
     path, built = build_text(tmp_path, GOOD["the minus screws of two supplies"], "panel.py")
-    note = found(built.findings, "shared-minus", path, 18)
+    note = found(built.findings, "shared-minus", path, 20)
     # Each supply's minus is one source, so the note names two of them.
     assert note.message == "PS1:-V1 and PS2:-V1 are one point"
 

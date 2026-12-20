@@ -169,6 +169,8 @@ def test_a_coil_across_two_reversing_motor_leads_is_single_phase(tmp_path: Path)
 
 THREE_PIN = (
     "from dataclasses import dataclass\n"
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Load\n"
     "@dataclass(kw_only=True)\n"
     "class Heater(Device):\n"
     '    takes = {"va": ("draw", "elements"), "volts": ("volts", "elements")}\n'
@@ -186,6 +188,8 @@ def test_a_three_phase_load_draws_va_over_v_times_root_3(tmp_path: Path) -> None
 
 HEATER_CLASS = (
     "from dataclasses import dataclass\n"
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Load\n"
     "@dataclass(kw_only=True)\n"
     "class Heater(Device):\n"
     "    takes = {\n"
@@ -795,7 +799,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_in_ret_and_in_a_pin(
 SUPPLY_TYPE = (
     "from dataclasses import dataclass\n"
     "from ferrule.device import Device\n"
-    "from ferrule.parts import Source, Transform\n"
+    "from ferrule.parts import Attach, Source, Transform\n"
     'L1, N = Rail.supply("L1", neutral="N", volts="120vac")\n'
     "@dataclass(kw_only=True)\n"
     "class Supply(Device):\n"
@@ -1212,6 +1216,8 @@ def test_a_split_phase_rail_gives_240_between_lines_and_120_to_neutral(tmp_path:
 def test_every_screw_of_a_supply_output_has_its_voltage(tmp_path: Path) -> None:
     types = (
         "from dataclasses import dataclass\n"
+        "from ferrule.device import Device\n"
+        "from ferrule.parts import Joins, Source\n"
         "@dataclass(kw_only=True)\n"
         "class Psp(Device):\n"
         '    takes = {"volts_out": ("volts", "pos", "neg")}\n'
@@ -1613,6 +1619,8 @@ def test_a_drawing_tolerance_may_name_a_row_of_the_tolerances_table(tmp_path: Pa
 
 LAMP = (
     "from dataclasses import dataclass\n"
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Load\n"
     "@dataclass(kw_only=True)\n"
     "class Lamp(Device):\n"
     '    takes = {"volts": ("volts", "lamp")}\n'

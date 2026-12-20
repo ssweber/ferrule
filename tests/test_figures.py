@@ -558,7 +558,7 @@ def test_show_rejects_a_group_of_a_device_that_is_not_a_block(tmp_path: Path) ->
     (finding,) = ferrule.record(path).findings
     assert (finding.code, finding.where.line, finding.frames[0].label) == (
         "show-item",
-        14,
+        16,
         "not a strip, a cable or a block",
     )
     assert finding.hint == (

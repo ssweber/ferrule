@@ -19,6 +19,8 @@ from texts import printed
 from ferrule.built import BuiltProject
 
 TYPES = """\
+from ferrule.device import Device
+from ferrule.parts import Attach, Joins, Jumper, Load, Pin, Source, Through
 class Chained(Device):
     a = Load("A1", Return("A2"), default=True)
     b = Load("B1", Return("B2"))

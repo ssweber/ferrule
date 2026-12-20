@@ -19,6 +19,10 @@ TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 DC = Voltage(24, 24, ac=False, dc=True)
 AC = Voltage(24, 24, ac=True, dc=False)
 TYPES = """
+from ferrule.device import Device
+from ferrule.parts import Bus, Host, Load, Through
+from ferrule.quantities import VA, Amps
+
 class Lamp(Device):
     takes = {"fla": ("draw", "lamp")}
     lamp = Load("1", Return("2"))
