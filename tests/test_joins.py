@@ -95,7 +95,7 @@ class Pair(Device):
     c1 = Pin("c1")
     c2 = Pin("c2")
     tie = Joins("c1", "c2")
-class Host(Device):
+class Carrier(Device):
     coil = Load("A1", Return("A2"), default=True)
     socket = Attach("A2", kind="s1")
 class Led(Device):
@@ -519,11 +519,11 @@ TWO_SCREWS = 'with power(P, ret=B["c1"]): load(C1)\nwith power(P, ret=B["c2"]): 
 # A .pin() puts c1 on N2. B's jumper ties c2 to c3, so without the Joins, c2 and c3 are on a
 # point of their own.
 SCREWS_PINNED = typed(
-    'LED = Led("LED")\nC1 = Host("C1").mount(LED)\nB = Bus("B").pin("c1", N2)',
+    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)\nB = Bus("B").pin("c1", N2)',
     TWO_SCREWS,
 )
 # B has no jumper, and nothing else connects it.
-SCREWS_ALONE = typed('LED = Led("LED")\nC1 = Host("C1").mount(LED)\nB = Pair("B")', TWO_SCREWS)
+SCREWS_ALONE = typed('LED = Led("LED")\nC1 = Carrier("C1").mount(LED)\nB = Pair("B")', TWO_SCREWS)
 
 
 def test_two_rets_on_two_joined_screws_name_one_point(tmp_path: Path) -> None:
@@ -566,8 +566,8 @@ ONE_HOST = "with power(P): load(K)"
 # drawing without them, and the findings of both.
 REACH_NOTHING = {
     "one host, one LED": (
-        typed(LEDA + 'K = Host("K").mount(LEDA)', ONE_HOST),
-        typed('K = Host("K")', ONE_HOST),
+        typed(LEDA + 'K = Carrier("K").mount(LEDA)', ONE_HOST),
+        typed('K = Carrier("K")', ONE_HOST),
         [("unconnected-pin", "K:A2 (Return) is unconnected")],
     ),
     "two hosts, one LED": (
@@ -606,7 +606,7 @@ def test_an_accessory_that_reaches_nothing_past_its_host_changes_no_finding(
 
 
 # The LED's pin 1 is on N1, and its pin 2 is mounted on K's A2.
-LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Host("K").mount(LEDA)', ONE_HOST)
+LED_TO_RAIL = typed('LEDA = Led("LEDA").pin("1", N1)\nK = Carrier("K").mount(LEDA)', ONE_HOST)
 
 
 def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
@@ -616,14 +616,14 @@ def test_a_fitted_load_never_connects_its_hosts_pin(tmp_path: Path) -> None:
 
 
 # T is mounted on K's A2, and its pole leads on to its pin T. C is mounted on T and has no part.
-STACK_PAST = typed('C = Cap("C")\nT = Tap("T").mount(C)\nK = Host("K").mount(T)', ONE_HOST)
+STACK_PAST = typed('C = Cap("C")\nT = Tap("T").mount(C)\nK = Carrier("K").mount(T)', ONE_HOST)
 
 
 def test_a_missing_wire_past_a_stack_of_poles_is_reported_once(tmp_path: Path) -> None:
     # The finding is on T:T, past the pole, and K:A2 gets none.
     _, built = build_text(tmp_path, STACK_PAST, "panel.py")
     assert messages(built) == [("unconnected-pin", "T:T is unconnected")]
-    bare = typed('T = Tap("T")\nK = Host("K").mount(T)', ONE_HOST)
+    bare = typed('T = Tap("T")\nK = Carrier("K").mount(T)', ONE_HOST)
     _, without = build_text(tmp_path, bare, "bare.py")
     assert messages(without) == messages(built)
 

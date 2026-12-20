@@ -8,7 +8,7 @@ message or a hint does not.
 
 A name counts only where the drawing uses it and does not define it: an import, a class, an
 assignment or an `as` defines a name. A name in a class or a function does not count either.
-A class is a device type, and a function of a drawing builds the parts of one, and a file that
+A class is a device type. A function in a drawing builds the parts of a type. A file that
 writes a type imports its primitives by name.
 """
 
@@ -33,13 +33,12 @@ DRAWING_CALLS = {"pin", "spare", "mount"}
 # A declaration of a type that ferrule ships, such as GasValve("SV1"), is drawing text too.
 WORDS = DRAWING_WORDS | set(generic.__all__) | set(automationdirect.__all__)
 # Names that only a device type, a check or a calculation writes. Each was in the star import
-# before #278. Host is left out: tests/test_joins.py and tests/test_ret.py name a type of their
-# own Host, in a piece apart from the declarations that use it.
+# before #278.
 MOVED = ("REQUIRED", "Device", "Each", "PartOption", "Ref")
 MOVED += ("Attach", "Bus", "Connector", "Contact", "Decl", "Faces", "Group", "Input", "Joins")
 MOVED += ("Jumper", "Load", "Pin", "Port", "Reference", "Source", "Through", "Transform")
 MOVED += ("HP", "VA", "Amps", "Watts", "DeviceView", "PartView", "Finding", "finding", "site")
-MOVED += ("Where", "check_interlock")
+MOVED += ("Host", "Where", "check_interlock")
 
 
 def parsed(text: str) -> ast.Module | None:

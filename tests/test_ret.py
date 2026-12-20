@@ -366,7 +366,7 @@ class TwoJoined(Device):
     a = Load("A1", Return("A2"), default=True)
     b = Load("B1", Return("B2"))
     inside = Joins("A2", "B2")
-class Host(Device):
+class Carrier(Device):
     coil = Load("A1", Return("A2"), default=True)
     socket = Attach("A2", kind="s1")
 class Mid(Device):
@@ -580,7 +580,7 @@ BY_JUMPER_SAME = BY_JUMPER.replace("power(N2)", "power(N1)")
 # TOP plugs into MID, so MID's spare pin is declared after the stack.
 BY_STACK = typed(
     f'{TS1}\n{R1}.pin(Return, P)\nMID = Mid("MID")\nTOP = Top("TOP")\n'
-    'C1 = Host("C1").mount(MID, TOP)',
+    'C1 = Carrier("C1").mount(MID, TOP)',
     "with power(N2):\n    with wire(~TS1, TOP.mon): load(R1)\nwith power(P, ret=N1): load(C1)",
     'MID.spare("1")\n',
 )
@@ -594,7 +594,7 @@ BY_JOINS_DIRECT = typed(
 )
 AS_RET = "with power(N1):\n    with wire(~TS1) as RET: ...\n"
 AS_STACK = typed(
-    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").spare("3")\nC1 = Host("C1").mount(MID, TOP)',
+    f'{TS1}\nMID = Mid("MID")\nTOP = Top("TOP").spare("3")\nC1 = Carrier("C1").mount(MID, TOP)',
     AS_RET + "with power(P, ret=N1): load(C1)",
     'MID.spare("1")\nTOP.pin("2", RET)\n',
 )
@@ -664,11 +664,11 @@ TWO_JUMPERED = typed(
 )
 TWO_JOINED = TWO_JUMPERED.replace('= Two("K")', '= TwoJoined("K")')
 MOUNTED_LED = typed(
-    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)\nwith power(P, ret=N2): load(LED)",
 )
 MOUNTED_LED_REVERSED = typed(
-    'LED = Led("LED")\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)',
     "with power(P, ret=N2): load(LED)\nwith power(P, ret=N1): load(C1)",
 )
 
@@ -980,7 +980,7 @@ NAME_WITH_NO_WIRE = panel(
     "R1.pin(Return, RET)\n",
 )
 PIN_ON_MOUNT = typed(
-    'LED = Led("LED").spare("1").pin("2", N1)\nC1 = Host("C1").mount(LED)',
+    'LED = Led("LED").spare("1").pin("2", N1)\nC1 = Carrier("C1").mount(LED)',
     "with power(P, ret=N1): load(C1)",
 )
 
