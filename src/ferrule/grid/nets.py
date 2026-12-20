@@ -105,9 +105,15 @@ A sheet asks its pages for each of these:
 - The line of each wire that the build draws on the sheet
   (`drawing_sheets`). The rows of the sheet draw it (`BuiltWire.sheets`),
   or only a free pin that the sheet draws does (`BuiltFreePin.alone`,
-  decisions #235). The jumper bars of a bank are such wires too, so the
-  line between two terminals of a bank is asked for by its bar
-  (decisions #198).
+  decisions #235). The sheet does not ask for the links of a jumper bar.
+- Something that feeds each terminal of a jumper bar that a page draws
+  (decisions #260). One of these feeds it:
+  - A pin with a wire into the bar, at the other end of the line.
+  - A name of the terminal's point on the line. An arrow at the end of a
+    row is no such name, because it says where the line goes on to.
+  - Another terminal of the bar on the line, when something feeds that
+    one.
+  - The header of a block that starts at the terminal.
 - The line of each mounting that a row goes through, and the line through
   each core of a ZIPLink cable that the sheet draws (`BuiltProject.ties`).
   No wire stands for these lines. A row goes through a mounting when its
@@ -126,6 +132,14 @@ mounting or a core is drawn in two cases:
 The line into a W port that names a wire has to lead to the other end of
 that wire, or to a name of its point. So an arrow after TB:1 does not
 stand for the rail name before TB:1.
+
+A jumper bar makes the terminals of its bank one place, as a `Joins` does
+for the pins of a device, and a comb makes the banks on its two sides one
+place (`Screws.bar_of`, decisions #260). So a line to one terminal of a
+bar stands for a line to any other terminal of that bar. A line at a bar
+is "false" when no wire joins the bar to anything else on the line, and
+every other port of the line gives a pin. The terminal list says which
+terminal each wire lands on.
 
 The sheet also asks for this:
 
@@ -176,9 +190,11 @@ The check has these limits:
   to a name when another name of the point still stands for each wire.
 - "undrawn" asks for no line that is not a wire, a mounting or a core. So
   it misses a line between two pins of one point that the build joins in
-  another way, such as the line from a rail name to a terminal that a
-  comb feeds, or from a terminal to a name when no other wire ends at the
-  terminal.
+  another way, such as the line from a terminal to a name when no other
+  wire ends at the terminal.
+- A name that gives only the rail stands for everything that feeds a bar
+  on the rail's point. So the check accepts the bare name `P` before a
+  terminal that another bank of P feeds.
 - "undrawn" accepts a pin that the sheet draws twice when one of the two
   cells has the line.
 - "undrawn" asks for no line at a mounted device that a row starts at. The
@@ -1079,9 +1095,9 @@ def _ends(
     The port draws an end of each wire that it lists (`Port.wire` and
     `Port.wires`). The wire must end at the port's pin, at a pin that a
     name gives, or, for a name of the wire's point, at a pin that the
-    page does not draw. The net must hold both ends of the
-    wire. No page has to draw a certain link of a jumper bar, so the ends
-    of a bar do not count (decisions #260).
+    page does not draw. The net must hold both ends of the wire. A page
+    need not draw each link of a jumper bar, so a bar that a port lists is
+    not checked (decisions #260).
     """
     found: list[Fault] = []
     # A name is told by what it lists, as its text prints it, or by its point.
@@ -1097,9 +1113,7 @@ def _ends(
         )
         if wire is None or not held:
             found.append(Fault("misnamed", f"{name} at {where}", at, page, ends=_first(port)))
-        elif net is None or not all(
-            _holds(net.ports, wire, end, here, screws) for end in ends
-        ):
+        elif net is None or not all(_holds(net.ports, wire, end, here, screws) for end in ends):
             text = f"the line of {name} at {where}"
             found.append(Fault("undrawn", text, at, page, wire=name, ends=ends))
     return found
@@ -1421,10 +1435,10 @@ def _unfed(
             if screws.one(start) != screws.one(end):
                 into.setdefault(screws.one(end), set()).add(start)
     cells = {
-        (k, at): (screws.bar_of[cell.w.pin], cell)
+        (k, at): (cell.w.pin, cell.w.point)
         for k, page in enumerate(pages)
         for at, cell in sorted(page.cells.items())
-        if cell.w is not None and cell.w.pin in screws.bar_of
+        if cell.w is not None and cell.w.pin is not None and cell.w.pin in screws.bar_of
     }
 
     def feeds(bar: NodeId, point: NodeId | None, place: Place, port: Port) -> bool:
@@ -1438,23 +1452,23 @@ def _unfed(
     # A block can start at a terminal, and another place shows what feeds the bar.
     fed = {
         (k, at)
-        for (k, at), (_, cell) in cells.items()
-        if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "source"
+        for k, at in cells
+        if (glyph := pages[k].cells[at].glyph) is not None
+        and pages[k].glyphs[glyph].kind == "source"
     }
     more = True
     while more:
         more = False
         for line in lines:
             for at in {place[:2] for place in line.ends} & cells.keys() - fed:
-                bar, cell = cells[at]
-                assert cell.w is not None
-                if any(feeds(bar, cell.w.point, *end) for end in line.ends.items()):
+                pin, point = cells[at]
+                if any(feeds(screws.one(pin), point, *end) for end in line.ends.items()):
                     fed.add(at)
                     more = True
     return [
-        Fault("undrawn", f"what feeds {cell.w.pin}", at, pages[k].label, ends=(cell.w.pin,))
-        for (k, at), (_, cell) in cells.items()
-        if (k, at) not in fed and cell.w is not None and cell.w.pin is not None
+        Fault("undrawn", f"what feeds {pin}", at, pages[k].label, ends=(pin,))
+        for (k, at), (pin, _) in cells.items()
+        if (k, at) not in fed
     ]
 
 
