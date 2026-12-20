@@ -7,13 +7,15 @@ with an info that says so. Drawing the pages adds their findings, such as
 a text with no room of its own.
 `check` writes nothing. `build` writes each page as an SVG file, such as
 `tumbler.page-4.1.svg`, and five lists: the wire list, the terminal list,
-the field connection list, the I/O list and the BOM. It removes a page
-file of an earlier build whose page the drawing no longer has. When the build finds no error, `build` also
+the field connection list, the I/O list and the BOM. If an
+earlier build wrote a page that the drawing no longer has, `build`
+removes that file. When the build finds no error, `build` also
 adds new wire numbers to `ferrule.lock`. When the build finds an
 error, `build` leaves the lock alone, and each list starts with a line
 that says it is not clean and counts the errors (#174). Each page prints
-that line above its border. An error that drawing a page finds, such as
-`row-not-drawn`, does not change the lock and marks no file not clean. The wire list reads the pages only
+such a line above its border. An error that drawing a page finds, such
+as `row-not-drawn`, marks every page, because a row can be missing from
+them. It does not change the lock and does not mark the lists. The wire list reads the pages only
 for the page that prints each wire's number.
 
 `--nicknames FILE` reads the nickname file of the CLICK program. The I/O
@@ -135,7 +137,8 @@ def _parser() -> argparse.ArgumentParser:
                 "--out",
                 type=Path,
                 default=None,
-                help="folder for the pages and the lists (default: the drawing file's folder)",
+                help="folder for the pages and the lists, where each drawing needs a file name of its own "
+                "(default: the drawing file's folder)",
             )
     return parser
 
@@ -182,12 +185,7 @@ def _write_outputs(
     files = {
         f"{file.stem}.page-{page.label}.svg": svg(draw(built, page), style) for page in pages.pages
     }
-    # A page of an earlier build that is gone would pass for a page of this one.
-    page_file = re.compile(re.escape(file.stem) + r"\.page-\d+(\.\d+)?\.svg")
-    for old in sorted(folder.iterdir()):
-        if page_file.fullmatch(old.name) and old.name not in files:
-            old.unlink()
-            print(f"Removed {_shown(str(old))}. The drawing no longer has this page.", file=stream)
+    notes = dict.fromkeys(files, any(page.note for page in pages.pages))
     files |= {
         f"{file.stem}.wires.csv": wire_list_csv(built, pages),
         f"{file.stem}.terminals.csv": terminal_list_csv(built),
@@ -199,8 +197,23 @@ def _write_outputs(
         target = folder / name
         if not target.exists() or target.read_text(encoding="utf-8") != text:
             target.write_text(text, encoding="utf-8", newline="\n")
-            marked = ", marked not clean" if built.not_clean_note else ""
+            marked = ", marked not clean" if notes.get(name, built.not_clean_note) else ""
             print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
+    # A reader would take a page that only an earlier build had for a page of this build.
+    page_file = re.compile(re.escape(file.stem) + r"\.page-\d+(\.\d+)?\.svg")
+    for old in sorted(folder.iterdir()):
+        if not page_file.fullmatch(old.name) or old.name in files or not old.is_file():
+            continue
+        try:
+            old.unlink()
+        except OSError as error:
+            print(
+                f"Could not remove {_shown(str(old))} ({error.strerror}). "
+                "This drawing has no such page. Close the file and delete it.",
+                file=stream,
+            )
+        else:
+            print(f"Removed {_shown(str(old))}. This drawing has no such page.", file=stream)
 
 
 def _shown(path: str) -> str:

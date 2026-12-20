@@ -558,7 +558,7 @@ def test_build_writes_each_page_and_removes_a_page_that_is_gone(
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(rows(1, 2, 3), encoding="utf-8")
-    # Only a page file of this drawing goes.
+    # The build removes only the page files of this drawing, so it keeps these.
     others = ["panel.page-notes.svg", "panel2.page-9.svg", "panel.page-9.svg.bak"]
     for name in ["panel.page-9.svg", "panel.page-9.1.svg", *others]:
         (tmp_path / name).write_text("old", encoding="utf-8")
@@ -570,10 +570,52 @@ def test_build_writes_each_page_and_removes_a_page_that_is_gone(
     assert pages
     assert sorted(p.name for p in tmp_path.glob("*.svg*")) == sorted([*pages, *others])
     out = capsys.readouterr().out
-    assert "panel.page-9.1.svg. The drawing no longer has this page.\n" in out
+    assert "panel.page-9.1.svg. This drawing has no such page.\n" in out
     for name in pages:
         text = (tmp_path / name).read_text(encoding="utf-8")
         assert "<svg" in text and "NOT CLEAN" not in text
+
+
+def test_build_goes_on_when_it_cannot_remove_an_old_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def locked(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1, 2, 3), encoding="utf-8")
+    (tmp_path / "panel.page-9.svg").write_text("old", encoding="utf-8")
+    (tmp_path / "panel.page-8.svg").mkdir()
+    monkeypatch.setattr(Path, "unlink", locked)
+    assert main(["build", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "panel.page-9.svg (Permission denied). This drawing has no such page." in out
+    assert "page-8" not in out
+    assert (tmp_path / "panel.wires.csv").exists()
+
+
+def test_an_error_of_the_pages_marks_the_pages_and_not_the_lists(tmp_path: Path) -> None:
+    path = tmp_path / "panel.py"
+    tags = [f"LS{n}" for n in range(1, 31)]
+    switches = "".join(f'    {tag} = LimitSwitch("{tag}")\n' for tag in tags)
+    path.write_text(
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        'P, N = Rail("P"), Rail("N")\nwith Location("Main"):\n'
+        f'    R1 = ControlRelay("R1").spare("contact")\n{switches}'
+        'with Sheet("S"):\n    with power(P, ret=N):\n'
+        f"        with wire(Or({', '.join(tags)})): load(R1)\n",
+        encoding="utf-8",
+    )
+    built = ferrule.build(ferrule.record(path))
+    found = package(built)
+    assert not built.errors
+    assert [f.code for f in found.findings if f.level == "error"] == ["row-not-drawn"]
+    assert main(["build", str(path)]) == 1
+    assert found.pages
+    for page in found.pages:
+        text = (tmp_path / f"panel.page-{page.label}.svg").read_text(encoding="utf-8")
+        assert "NOT CLEAN: the build found 1 error." in text
+    assert "NOT CLEAN" not in (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
 
 
 def test_build_with_an_error_writes_the_lists_marked_not_clean(
