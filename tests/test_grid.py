@@ -865,9 +865,9 @@ def test_the_check_reports_a_load_that_the_page_leaves_out() -> None:
 TWO_L1 = """from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-A = Rail("L1")
-B = Rail("L1")
-N = Rail("N")
+(A,) = Rail.supply("L1")
+(B,) = Rail.supply("L1")
+(N,) = Rail.supply("N")
 with MAIN:
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
@@ -894,7 +894,7 @@ def test_the_check_reports_the_row_of_the_second_of_two_rails_with_one_name() ->
 
 NAME_OF_A_SHEET = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R0 = ControlRelay("R0").spare("contact")
@@ -923,7 +923,8 @@ def test_a_name_after_a_terminal_does_not_stand_for_the_name_that_feeds_it() -> 
 
 FROM_OUTPUT = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N, N1, PE = Rail("P"), Rail("N"), Rail("N1"), Rail("PE", earth=True)
+P, N, N1 = Rail.supply("P", "N", "N1")
+PE = Rail.earth("PE")
 with Location("Main"):
     PS1 = PowerSupply("PS1").pin(Earth, PE)
     R1 = ControlRelay("R1").spare("contact")
@@ -947,7 +948,8 @@ def test_a_block_from_a_supply_output_asks_for_the_output_or_the_name_of_its_rai
 
 OVERLOAD = """from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
@@ -970,7 +972,8 @@ def test_the_check_reports_a_missing_line_of_a_mounting() -> None:
 
 ONE_MOUNTED = """from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
@@ -988,7 +991,7 @@ from ferrule.hardware.generic import *
 class FormC(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(no=("11", "14"), nc=("11", "12"))
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     K1 = FormC("K1")
     R1 = ControlRelay("R1").spare("contact")
@@ -1799,7 +1802,7 @@ TWO_SHEETS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -2043,7 +2046,7 @@ def _bank_clean(text: str, sample: int | None = None) -> BuiltProject:
 _TWO_BANKS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     TB = Strip("TB", P=Bank(8))
     TC = Strip("TC", P=Bank(8))

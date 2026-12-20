@@ -334,8 +334,8 @@ TWO_SUPPLIES = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Panel"):
 {supplies}
     K1 = ControlRelay("K1").spare("contact")
@@ -538,7 +538,7 @@ class Card(Device):
     b = Through("V", "B")
     outs = Group("a", "b", common="V")
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     K1 = Card("K1").pin("V", P)
     R1 = ControlRelay("R1").spare("contact")
@@ -580,8 +580,8 @@ class Meter(Device):
     s2 = Pin("S2")
     s3 = Pin("S3")
 
-P, N1 = Rail("P"), Rail("N1")
-PE = Rail("PE", earth=True)
+P, N1 = Rail.supply("P", "N1")
+PE = Rail.earth("PE")
 with Location("Main"):
     M1 = Meter("M1").pin(Earth, PE).spare("S1", "S2", "S3")
 with Sheet("One"{show}):

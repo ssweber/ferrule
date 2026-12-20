@@ -12,9 +12,9 @@ PINNED = {
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -110,9 +110,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -242,9 +242,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -305,9 +305,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -390,9 +390,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     LS1 = LimitSwitch("LS1")
@@ -466,9 +466,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -547,9 +547,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -568,9 +568,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     LS1 = LimitSwitch("LS1")
@@ -610,9 +610,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     LS1 = LimitSwitch("LS1")
@@ -653,9 +653,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     LS1 = LimitSwitch("LS1")
@@ -685,9 +685,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -704,9 +704,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -746,9 +746,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     MTR1 = Motor("MTR1").pin(Earth, PE)
     CB1 = Breaker("CB1", poles=3)
@@ -779,9 +779,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -827,9 +827,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -868,9 +868,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -917,9 +917,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -965,9 +965,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -1064,9 +1064,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -1133,9 +1133,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -1184,9 +1184,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     LS1 = LimitSwitch("LS1")
@@ -1206,9 +1206,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     LS1 = LimitSwitch("LS1")
@@ -1228,9 +1228,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -1245,9 +1245,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -1273,9 +1273,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     S = [LimitSwitch(f"LS{n}") for n in range(1, 24)]
     R1, R2, R3, R4, R5 = (ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3, 4, 5))
@@ -1294,7 +1294,7 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     S = [LimitSwitch(f"LS{n}") for n in range(1, 26)]
     R1 = ControlRelay("R1").spare("contact")
@@ -1308,7 +1308,7 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     S = [LimitSwitch(f"LS{n}") for n in range(1, 18)]
     LS30 = LimitSwitch("LS30")
@@ -1323,7 +1323,7 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     S = [LimitSwitch(f"LS{n}") for n in range(1, 66)]
     R1 = ControlRelay("R1").spare("contact")
@@ -1339,7 +1339,7 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
     LS4, LS5 = LimitSwitch("LS4"), LimitSwitch("LS5")
@@ -1352,9 +1352,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     MTR1 = Motor("MTR1").pin(Earth, PE)
     CB1 = Breaker("CB1", poles=3)
@@ -1383,9 +1383,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -1445,8 +1445,8 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -1476,8 +1476,8 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     MTR1 = Motor("MTR1").pin(Earth, PE)
     LS1 = LimitSwitch("LS1")
@@ -1532,9 +1532,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     MTR1 = Motor("MTR1", "BlowerMotorDrive").pin(Earth, PE)
     CB1 = Breaker("CB1", poles=3)
@@ -1568,9 +1568,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
@@ -1613,9 +1613,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -1671,9 +1671,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
@@ -1760,9 +1760,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     LS1 = LimitSwitch("LS1")
@@ -1790,9 +1790,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -1830,9 +1830,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1", "Rotate").pin(Earth, PE)
@@ -1867,9 +1867,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -1931,9 +1931,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -1964,9 +1964,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -2034,9 +2034,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -2061,8 +2061,8 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR2 = Motor("MTR2").pin(Earth, PE)
@@ -2077,9 +2077,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -2105,9 +2105,9 @@ with Sheet("S"):
     "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": """\nfrom ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
@@ -2139,9 +2139,9 @@ with Sheet("S"):
     "three terminals that a page draws again for a block that starts from the name on them, Hypothesis": """\nfrom ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -2167,8 +2167,8 @@ with Sheet("S"):
     "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": """\
 from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     MTR3 = Motor("MTR3").pin(Earth, PE)
     MTR4 = Motor("MTR4").pin(Earth, PE)
@@ -2182,8 +2182,8 @@ with Sheet("S"):
     "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": """\
 from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     LS1 = LimitSwitch("LS1")
@@ -2200,9 +2200,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1")
@@ -2219,10 +2219,10 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
-EARTH2 = Rail("EARTH2", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+EARTH2 = Rail.earth("EARTH2")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -2238,9 +2238,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     LS1 = LimitSwitch("LS1")
@@ -2256,9 +2256,9 @@ with Sheet("S"):
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)

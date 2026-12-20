@@ -176,7 +176,7 @@ from ferrule import *
 from ferrule.hardware.automationdirect import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 with MAIN:
     PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc", phases=3).pin(Earth, PE).spare("L1", "L2", "L3")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
@@ -222,7 +222,8 @@ class Card(Device):
     b = Input("B", address="x001")
     c = Input("C", address="DI-0.1.1.1")
 MAIN = Location("Main")
-DC_24V, PE = Rail("DC_24V"), Rail("PE", earth=True)
+(DC_24V,) = Rail.supply("DC_24V")
+PE = Rail.earth("PE")
 with MAIN:
     LS1, LS2, LS3 = LimitSwitch("LS1", "One"), LimitSwitch("LS2", "Two"), LimitSwitch("LS3", "Three")
     IO1 = Card("IO1")

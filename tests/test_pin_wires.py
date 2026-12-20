@@ -127,7 +127,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
     "earth wires": (
         typed(
             'ground = Earth("G", wires=1)\ncoil = Load("1", Return("2"), default=True)',
-            'PE = Rail("PE", earth=True)\nA1 = Own("A1").pin(Return, N1).pin(Earth, PE)\n'
+            'PE = Rail.earth("PE")\nA1 = Own("A1").pin(Return, N1).pin(Earth, PE)\n'
             'A2 = Own("A2").pin(Return, N1).pin(Earth, A1["G"])',
             "with power(P):\n    load(A1)\n    load(A2)",
         ),
@@ -149,7 +149,7 @@ COUNTED: dict[str, tuple[str, list[str]]] = {
     ),
     "a labeled supply output": (
         panel(
-            'PE = Rail("PE", earth=True)\n'
+            'PE = Rail.earth("PE")\n'
             f'PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).spare("-")\n{R1N}\n{R2N}\n{R3N}',
             'with power(PWS1.pos("24vdc")):\n    load(R1)\n    load(R2)\n    load(R3)\n'
             "with power(P, N1, N2): load(PWS1)",

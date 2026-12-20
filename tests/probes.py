@@ -22,7 +22,7 @@ BRANCH_FROM_A_ROW_WITH_TERMINALS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with MAIN:
     TB = Strip("TB", T=Terminals(4, wires=4))
     LS1 = LimitSwitch("LS1")
@@ -51,7 +51,7 @@ TWO_BRANCHES_FROM_A_ROW_WITH_TERMINALS = BRANCH_FROM_A_ROW_WITH_TERMINALS.replac
 RETURN_ON_A_TERMINAL = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     TB = Strip("TB", T=Terminals(4, wires=4))
     R1 = ControlRelay("R1").pin(Return, TB[2]).spare("contact")
@@ -93,7 +93,7 @@ _ODD = (
     'class Lamp(Device):\n    lamp = Load("X1", Return("X2"))\n'
     'class Relay(Device):\n    coil = Load("A1", Return("A2"), default=True)\n'
     '    contact = Contact(nc=("21", "22"), default=True)\n'
-    'P, N = Rail("P"), Rail("N")\n'
+    'P, N = Rail.supply("P", "N")\n'
     'with Location("Main"):\n'
     '    TB = Strip("TB", N=Bank(4))\n'
     '    LS1 = LimitSwitch("LS1")\n    K1 = Relay("K1")\n    LT1 = Lamp("LT1")\n'

@@ -18,7 +18,7 @@ STRIPS = (
     'TB = Strip("TB", P=Bank(4), J=Comb(), Q=Bank(4))\nTC = Strip("TC", P=Bank(4), T=Terminals(2))'
 )
 PWS1 = (
-    'PE = Rail("PE", earth=True)\n'
+    'PE = Rail.earth("PE")\n'
     'PWS1 = PowerSupply("PWS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)'
 )
 T1 = 'T1 = Transformer("T1", primary="480vac", secondary="115vac").spare("X1", "X2")'
@@ -32,7 +32,7 @@ DEVICES = {
     "PWS1": PWS1,
     "FU1": 'FU1 = Fuse("FU1")',
     "CB1": 'CB1 = Breaker("CB1", poles=2)',
-    "MTR1": 'PE = Rail("PE", earth=True)\nMTR1 = Motor("MTR1").pin(Earth, PE)',
+    "MTR1": 'PE = Rail.earth("PE")\nMTR1 = Motor("MTR1").pin(Earth, PE)',
     "T1": T1,
 }
 CABLE = 'CBL3 = Cable("CBL3", cores=["BN", "BU"], ends=(MAIN, Location("Field")))\n'

@@ -105,9 +105,9 @@ DEEP = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
-EARTH2 = Rail("EARTH2", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+EARTH2 = Rail.earth("EARTH2")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -928,7 +928,7 @@ UNSPLIT = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
@@ -1844,7 +1844,7 @@ FOOT = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with MAIN:
     TB = Strip("TB", P=Bank(1), N=Bank(1))
     TC = Strip("TC", P=Bank(1))

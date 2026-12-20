@@ -540,7 +540,7 @@ def test_an_earth_mark_with_no_name_in_a_project_of_two_earth_rails_is_reported(
     tmp_path: Path,
 ) -> None:
     head = DEFECT_HEAD.replace(
-        'Motor("MTR2").pin(Earth, PE)', 'Motor("MTR2").pin(Earth, Rail("PE2", earth=True))'
+        'Motor("MTR2").pin(Earth, PE)', 'Motor("MTR2").pin(Earth, Rail.earth("PE2"))'
     )
     rows = "    with power(L1, L2, L3):\n        load(MTR1)\n        load(MTR2)\n"
     built = build_text(tmp_path, head + rows, "panel.py")[1]

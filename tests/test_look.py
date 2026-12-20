@@ -165,7 +165,7 @@ class Meter(Device):
     w1, w2 = Pin("WESTSUPPLY1"), Pin("WESTSUPPLY2")
     e1, e2 = Pin("EASTSUPPLY1"), Pin("EASTSUPPLY2")
 
-P, N = Rail("CONTROLSUPPLY24VDC"), Rail("CONTROLSUPPLY0VDC")
+P, N = Rail.supply("CONTROLSUPPLY24VDC", "CONTROLSUPPLY0VDC")
 with Location("Main"):
     K1 = Card("CONTROLLER101", "Northernmost entrance controller").pin(("V", "W"), P).spare("C")
     M1 = Meter("M1").pin(("WESTSUPPLY1", "EASTSUPPLY1"), P).pin(("WESTSUPPLY2", "EASTSUPPLY2"), N)
@@ -195,7 +195,7 @@ with Sheet("Two"):
 MOTOR = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1")
@@ -218,7 +218,7 @@ class Card(Device):
     c1, c2, c3, c4, c5, c6, c7 = (Through("W", f"C{n}") for n in range(1, 8))
     more = Group("c1", "c2", "c3", "c4", "c5", "c6", "c7", common="W")
 
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     K1 = Card("K1").pin(("V", "W"), P)
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(8)]

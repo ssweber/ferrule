@@ -1799,8 +1799,9 @@ class Heater(Device):
     earth = Earth("PE")
 
 
-L, N = Rail("L"), Rail("N")
-PE, TE = Rail("PE", earth=True), Rail("TE", earth=True)
+L, N = Rail.supply("L", "N")
+PE = Rail.earth("PE")
+TE = Rail.earth("TE")
 with Location("Main"):
     HTR1 = Heater("HTR1", "Tank heater").pin(Earth, TE)
     HTR2 = Heater("HTR2", "Tank heater").pin(Earth, PE)

@@ -32,7 +32,7 @@ HUGE_SHOWN = "<int too long to show>"
 TAPPED = "from ferrule.hardware.automationdirect import PH50MLI"
 
 
-def drawing(devices: str, types: str = "", rails: str = 'P, N = Rail("P"), Rail("N")') -> str:
+def drawing(devices: str, types: str = "", rails: str = 'P, N = Rail.supply("P", "N")') -> str:
     """Return a drawing with *types*, the rails, and *devices* in Main. The first device is on line 8."""
     return (
         "from dataclasses import dataclass\n"
@@ -422,7 +422,7 @@ def test_a_voltage_is_parsed_once_from_its_text(text: str, parsed: Voltage) -> N
 
 
 def test_a_rail_keeps_its_voltage(tmp_path: Path) -> None:
-    rails = '(P,) = Rail.supply("P", volts="480vac")\nN = Rail("N")'
+    rails = '(P,) = Rail.supply("P", volts="480vac")\n(N,) = Rail.supply("N")'
     _, built = build_any(tmp_path, drawing("", rails=rails))
     shown = {(r.name, r.voltage, r.line) for r in built.rails}
     assert shown == {("P", ac(480), 6), ("N", None, 7)}

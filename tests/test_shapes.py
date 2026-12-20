@@ -64,9 +64,9 @@ RAILS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 """
 
 # The declaration of each device by its tag. A drawing declares only the devices that its rows
@@ -1235,7 +1235,7 @@ BESIDE_THE_RAIL = {
         "            load(R2)\n",
     ),
     "the rail's name at an earth mark": (
-        "{word} = Rail('{word}', earth=True)\n",
+        "{word} = Rail.earth('{word}')\n",
         "    MTR1 = Motor('MTR1').pin(Earth, {word})\n",
         "    with power(P, ret=N1):\n"
         "        with wire(LS1):\n"
@@ -1293,8 +1293,8 @@ LOAD_AFTER_A_BLOCK_FROM_ITS_NAME = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, PE)

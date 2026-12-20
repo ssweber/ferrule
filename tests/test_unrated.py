@@ -97,7 +97,7 @@ class Heater(Device):
 class BareFuse(Device):
     path = Through("1", "2", symbol="fuse", protects=True, confirmed=False)
 
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
 H, N = Rail.supply("H", neutral="N", volts="120vac")
 with Location("Main"):

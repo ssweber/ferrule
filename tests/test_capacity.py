@@ -58,8 +58,8 @@ def drawing(devices: str, sheet: str) -> str:
         "from ferrule.hardware.automationdirect import *\n"
         f"{TYPES}\n"
         'MAIN = Location("Main")\n'
-        'PE = Rail("PE", earth=True)\n'
-        'P, N = Rail("P"), Rail("N")\n'
+        'PE = Rail.earth("PE")\n'
+        'P, N = Rail.supply("P", "N")\n'
         "with MAIN:\n"
         '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3)\n'
         '    DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
@@ -687,7 +687,7 @@ SINGLE_PHASE = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail("L1"), Rail("N")
+L1, N = Rail.supply("L1", "N")
 with MAIN:
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     C1 = Contactor("C1", single_phase=True).mount(OL1).pin(Return, N).spare("A1")

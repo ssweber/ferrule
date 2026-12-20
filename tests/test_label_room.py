@@ -42,7 +42,7 @@ class Card(Device):
     a = Through("PERMISSIVESUPPLY", "PERMISSIVEOUT1")
     b = Through("PERMISSIVESUPPLY", "PERMISSIVEOUT2")
     outs = Group("a", "b", common="PERMISSIVESUPPLY")
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     K1 = Card("K1").pin("PERMISSIVESUPPLY", P)
     R1 = ControlRelay("R1").spare("contact")
@@ -259,7 +259,7 @@ class Card(Device):
     east = "OUT1 OUT2"
     a = Through("SUPPLY", "OUT1")
     b = Through("SUPPLY", "OUT2")
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     K1 = Card("K1").pin("SUPPLY", P)
     R1 = ControlRelay("R1").spare("contact")
@@ -315,7 +315,7 @@ def test_a_group_of_terminals_prints_its_strip_once_where_the_style_splits_the_t
 GROUP = """
 from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     TB = Strip("TB", T=Terminals(9))

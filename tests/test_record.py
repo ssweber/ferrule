@@ -416,7 +416,7 @@ def test_as_names_on_shared_and_split_with_statements(tmp_path: Path) -> None:
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V = Rail("DC_24V")
+(DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")

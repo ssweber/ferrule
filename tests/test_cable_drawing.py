@@ -71,9 +71,9 @@ class Card(Device):
     b = Through("V", "B")
     outs = Group("a", "b", common="V")
 
-P, N1 = Rail("P"), Rail("N1")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, N1 = Rail.supply("P", "N1")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     K1 = Card("K1").pin("V", P)
     R1 = ControlRelay("R1").spare("contact")
@@ -125,7 +125,8 @@ class M12Receptacle(Cordset, connector=M12_4):
     part = "RCPT12"
 
 MAIN, MACH = Location("Main"), Location("Machine")
-P, N, PE = Rail("P"), Rail("N"), Rail("PE", earth=True)
+P, N = Rail.supply("P", "N")
+PE = Rail.earth("PE")
 SPARE = ("X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
 with MAIN:
     PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare("ETH", "24vdc", "0V", *SPARE)
@@ -550,7 +551,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1")
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])

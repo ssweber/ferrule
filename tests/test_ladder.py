@@ -52,7 +52,7 @@ from ferrule import *
 from ferrule.hardware.generic import ControlRelay, Fuse, Horn, LimitSwitch, TempSwitch
 
 Project("Small")
-L1, N = Rail("L1"), Rail("N")
+L1, N = Rail.supply("L1", "N")
 MAIN = Location("Main")
 with MAIN:
     FU1 = Fuse("FU1", amps=2)
@@ -87,7 +87,7 @@ from ferrule import *
 from ferrule.hardware.generic import ControlRelay, LimitSwitch
 
 Project("Three")
-L1, N = Rail("L1"), Rail("N")
+L1, N = Rail.supply("L1", "N")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -105,7 +105,7 @@ from ferrule import *
 from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload
 
 Project("Power")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3, amps=15)
     OL1 = Overload("OL1", amps=(2.5, 4)).spare("95", "96", "97", "98")
@@ -364,7 +364,7 @@ OR_HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import ControlRelay, LimitSwitch
 
-P, Q, N1 = Rail("P"), Rail("Q"), Rail("N1")
+P, Q, N1 = Rail.supply("P", "Q", "N1")
 with Location("Main"):
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
     LS3, LS4 = LimitSwitch("LS3"), LimitSwitch("LS4")
@@ -602,7 +602,7 @@ from ferrule.parts import Contact
 class Odd(Device):
     contact = Contact(no=("1", "2"), symbol="lmit_switch", default=True)
 
-L1 = Rail("L1")
+(L1,) = Rail.supply("L1")
 with Location("Main"):
     S1 = Odd("S1").spare("1", "2")
     S2 = Odd("S2").spare("1", "2")
@@ -626,7 +626,7 @@ from ferrule.parts import Load
 class Heater(Device):
     element = Load("1", Return("2"), Return("3"), default=True)
 
-P, N1, N2 = Rail("P"), Rail("N1"), Rail("N2")
+P, N1, N2 = Rail.supply("P", "N1", "N2")
 with Location("Main"):
     H1 = Heater("H1").pin("3", N2)
     R1 = ControlRelay("R1").spare("contact")
@@ -658,8 +658,8 @@ def test_each_terminal_that_a_row_names_on_several_lines_has_a_group_of_its_own(
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")\n'
-        'PE = Rail("PE", earth=True)\n'
+        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\n'
+        'PE = Rail.earth("PE")\n'
         "with MAIN:\n"
         '    TB = Strip("TB", T=Terminals(3))\n'
         '    MTR1 = Motor("MTR1").pin(Earth, PE)\n'
@@ -709,9 +709,9 @@ DEFECT_HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import Breaker, ControlRelay, LimitSwitch, Motor
 
-P, Q, N1, N2 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2 = Rail.supply("P", "Q", "N1", "N2")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
     R1, R2, R3, R4 = (ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3, 4))
@@ -770,7 +770,7 @@ def test_an_earth_mark_names_its_rail_when_the_project_has_two_earth_rails(
     tmp_path: Path,
 ) -> None:
     head = DEFECT_HEAD.replace(
-        'Motor("MTR2").pin(Earth, PE)', 'Motor("MTR2").pin(Earth, Rail("PE2", earth=True))'
+        'Motor("MTR2").pin(Earth, PE)', 'Motor("MTR2").pin(Earth, Rail.earth("PE2"))'
     )
     assert head != DEFECT_HEAD
     rows = "    with power(L1, L2, L3):\n        load(MTR1)\n        load(MTR2)\n"

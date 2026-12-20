@@ -1004,8 +1004,9 @@ TWO_EARTHS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE, TE = Rail("PE", earth=True), Rail("TE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+TE = Rail.earth("TE")
 with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     MTR1 = Motor("MTR1").pin(Earth, TE)

@@ -44,7 +44,7 @@ def drawing(items: str, n: int, classes: str = "", land: str = "TB[1]") -> str:
     return (
         f"{head}{body}"
         'MAIN = Location("Main")\n'
-        f'P, N = Rail("P"), Rail("N")\nwith MAIN:\n    TB = Strip("TB", {items})\n{relays}'
+        f'P, N = Rail.supply("P", "N")\nwith MAIN:\n    TB = Strip("TB", {items})\n{relays}'
         f'with Sheet("S"):\n    with power(P): feed({land})\n    with power({land}):\n'
         + "".join(f"    {row}\n" for row in rows.splitlines())
     )

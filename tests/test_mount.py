@@ -93,8 +93,9 @@ class WideRelay(Device):
 
 
 MAIN = Location("Main")
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")
 """
 
 # A contactor, its overload and a motor. {devices} declares OL1 and C1.

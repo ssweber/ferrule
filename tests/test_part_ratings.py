@@ -59,7 +59,7 @@ def drawing(devices: str, sheet: str = "pass", supply: str = 'volts_out="24vdc"'
         "from ferrule.hardware.automationdirect import *\n"
         f"{TYPES}\n"
         'MAIN = Location("Main")\n'
-        'PE = Rail("PE", earth=True)\n'
+        'PE = Rail.earth("PE")\n'
         "with MAIN:\n"
         f'    PWS1 = PowerSupply("PWS1", phases=3, {supply}).pin(Earth, PE).spare("L1", "L2", "L3")\n'
         '    P, N = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'

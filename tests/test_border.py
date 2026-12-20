@@ -281,7 +281,7 @@ STARTS_AT_A_PIN = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail("P"), Rail("N1")
+P, N1 = Rail.supply("P", "N1")
 with Location("Main"):
     {tag} = IgnitionControl("{tag}")
     SV1 = GasValve("SV1")

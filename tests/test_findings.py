@@ -232,7 +232,7 @@ HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V = Rail("DC_24V")
+(DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")

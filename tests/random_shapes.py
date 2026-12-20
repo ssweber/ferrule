@@ -35,16 +35,16 @@ HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
-PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail.supply("P", "Q", "N1", "N2", "N3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 """
 # The output that the main block of some drawings starts at, and the block that feeds its supply.
 SUPPLY = '    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE)'
 OUTPUTS = 'DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
 SUPPLY_FED = "    with power(L1, L2, L3): load(PWS1)\n"
 # The second earth rail of a drawing that has two. Each earth mark then names its rail.
-SECOND_EARTH = 'EARTH2 = Rail("EARTH2", earth=True)\n'
+SECOND_EARTH = 'EARTH2 = Rail.earth("EARTH2")\n'
 
 DECLARATIONS = {
     "LS": 'LimitSwitch("{tag}")',

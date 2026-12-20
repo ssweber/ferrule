@@ -47,7 +47,7 @@ class M12Ext(Extension, connector=M12_4):
 class M8Ext(Extension, connector=M8_3):
     part = "EXT8"
 MAIN = Location("Main")
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with MAIN:
     R1 = ControlRelay("R1").spare("contact")
 """

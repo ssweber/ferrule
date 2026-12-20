@@ -29,7 +29,7 @@ EXAMPLES = Path(__file__).parent.parent / "examples"
 
 PANEL = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -159,7 +159,7 @@ def test_each_page_of_the_examples_matches_the_wiring(name: str, style: str) -> 
 # `FU1.pin("2", X)` asks for the wire from LS1:14 to FU1:2, and no page draws it yet.
 BESIDE = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     FU1 = Fuse("FU1")
     LS1 = LimitSwitch("LS1")
@@ -235,7 +235,7 @@ def test_a_return_wire_that_the_page_leaves_out_is_a_warning(
 
 LONG = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS = [LimitSwitch(f"LS{n}") for n in range(2, 50)]
@@ -251,7 +251,7 @@ with Sheet("A"):
 # One row over three pages. The wire from the last contact to R1:A1 runs back over them.
 WIDE = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     LS = [LimitSwitch(f"LS{n}") for n in range(1, 41)]
     R1 = ControlRelay("R1").spare("contact")
@@ -325,7 +325,8 @@ def _warns(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> boo
 
 REVERSING = """from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     OL1 = Overload("OL1").spare("95", "96", "97", "98")
     F = Contactor("F").mount(OL1).spare("A1", "A2")
@@ -338,7 +339,8 @@ with Sheet("S"):
 # The mounted block starts a row of its own, so no row asks for a line from C1 to B1.
 MOUNTED_START = """from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
 with Location("Main"):
     class Block(Device):
         a, b, c = Pin("a"), Pin("b"), Pin("c")
@@ -352,7 +354,7 @@ with Sheet("S"):
 """
 ONE_SCREW = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
@@ -406,7 +408,7 @@ def test_a_missing_line_out_of_a_terminal_is_a_fault(
 
 BANK = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
     R1 = ControlRelay("R1").spare("contact")
@@ -437,7 +439,7 @@ def test_a_sheet_that_enters_a_bank_past_its_feed_matches_the_wiring(
 # The wires behind LS1 go from coil to coil, and the page draws each from LS1:14.
 CHAIN = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 6)]
@@ -475,7 +477,7 @@ def test_a_clause_denies_no_wire_of_a_chain(tmp_path: Path) -> None:
 # P is at the start of the first and of the third block, with one name in each.
 TWO_NAMES = """from ferrule import *
 from ferrule.hardware.generic import *
-P, N, P2, N2 = Rail("P"), Rail("N"), Rail("P2"), Rail("N2")
+P, N, P2, N2 = Rail.supply("P", "N", "P2", "N2")
 with Location("Main"):
     LS = [LimitSwitch(f"LS{n}") for n in range(1, 5)]
     R = [ControlRelay(f"R{n}").spare("contact") for n in range(1, 5)]
@@ -508,7 +510,7 @@ def test_a_loose_line_is_not_at_a_pin_whose_line_is_right(tmp_path: Path) -> Non
 
 TWICE = """from ferrule import *
 from ferrule.hardware.generic import *
-L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
 with Location("Main"):
     F = Contactor("F").spare("A1", "A2")
     V = Contactor("V").spare("A1", "A2")

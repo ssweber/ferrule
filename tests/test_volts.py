@@ -328,7 +328,7 @@ def test_a_load_wired_to_the_neutral_with_the_wrong_voltage_is_an_error(tmp_path
 
 
 def test_a_rail_that_is_not_the_supply_neutral_gives_no_voltage_to_a_line(tmp_path: Path) -> None:
-    rails = '(L1,) = Rail.supply("L1", volts="480y/277vac")\nN = Rail("N")'
+    rails = '(L1,) = Rail.supply("L1", volts="480y/277vac")\n(N,) = Rail.supply("N")'
     devices = 'SV1 = GasValve("SV1", va=48, volts="120vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=N): load(SV1)", rails))
     assert seen(built, "SV1") == (None, (), NO_VOLTS)
@@ -609,7 +609,7 @@ def test_two_rails_with_one_name_are_two_points_with_two_ids(
     tmp_path: Path, name: object, shown: str, twice: bool, swap: bool
 ) -> None:
     declared = [f"A = Rail({name!r})", f"B = Rail({name!r})"]
-    rails = "\n".join([*(reversed(declared) if swap else declared), 'N = Rail("N")'])
+    rails = "\n".join([*(reversed(declared) if swap else declared), '(N,) = Rail.supply("N")'])
     built = build(tmp_path, panel(*TWO_RAILS, rails))
     # Both rails show the name, or share the stand-in of a name that is not text, in either
     # order. Two points have the name, so neither takes it as its id.
@@ -633,7 +633,7 @@ def test_a_rail_named_like_a_supply_output_keeps_its_name_as_its_id(
         'R2 = ControlRelay("R2").spare("contact")'
     )
     sheet = "with power(X, ret=N): load(R1)\nwith power(DC, ret=OV): load(R2)"
-    rails = 'X, N = Rail("24vdc"), Rail("N")\nPE = Rail("PE", earth=True)'
+    rails = 'X, N = Rail.supply("24vdc", "N")\nPE = Rail.earth("PE")'
     built = build(tmp_path, panel(devices, sheet, rails))
     # The rail's id is RailId, and the supply output's id is its Source pin. Two points
     # have the name, and number-two-points reports it.

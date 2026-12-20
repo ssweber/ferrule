@@ -18,7 +18,7 @@ PANEL = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 {project}
-DC_24V, DC_0V = Rail("DC_24V"), Rail("DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")
 with Location("Main"):
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     LS1 = LimitSwitch("LS1")

@@ -13,7 +13,7 @@ _HEAD = """from ferrule import *
 from ferrule.hardware.generic import *
 class Prox(Sensor):
     part = "PX"
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
 {devices}    TB = Strip("TB", {strip})
 """
@@ -236,7 +236,8 @@ class Box4(Strip):
     N = Bank(["1.3", "2.3", "3.3", "4.3"])
     S = Terminals(["1.4", "2.4", "3.4", "4.4"])
 MAIN, FIELD = Location("Main"), Location("Field")
-P, N, PE = Rail("24V"), Rail("0V"), Rail("PE", earth=True)
+P, N = Rail.supply("24V", "0V")
+PE = Rail.earth("PE")
 HR = Cable("CBL1", "Home run", cores=["BN", "BU", "WH", "GN", "YE", "GY"], ends=(MAIN, FIELD))
 with MAIN:
     PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).pin("C1", N)
@@ -265,7 +266,7 @@ class Supply(Device):
     neg, neg2 = Source("-V1", minus=True), Source("-V2", minus=True)
     plus = Joins("+V1", "+V2")
     minus = Joins("-V1", "-V2")
-P, N = Rail("P"), Rail("N")
+P, N = Rail.supply("P", "N")
 with Location("Main"):
     PS1 = Supply("PS1").spare("-V2")
     LS1, LS2 = (LimitSwitch(f"LS{n}") for n in range(1, 3))

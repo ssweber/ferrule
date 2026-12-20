@@ -138,7 +138,7 @@ class Y2(ControlRelay):
 
 
 MAIN = Location("Main")
-PE = Rail("PE", earth=True)
+PE = Rail.earth("PE")
 with MAIN:
     PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).spare("L", "N")
     P, N = PS1.pos("24vdc"), PS1.neg("0vdc")
