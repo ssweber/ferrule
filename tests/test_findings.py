@@ -231,7 +231,9 @@ def test_separate_wire_numbers_label_the_wires_as_one_string() -> None:
 
 HEAD = """\
 from ferrule import *
+from ferrule.device import Device, Each
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Input, Load, Pin, Port, Source, Through, Transform
 MAIN = Location("Main")
 (DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
@@ -494,7 +496,8 @@ PART_TYPES = [
 
 @pytest.mark.parametrize(("call", "hint"), PART_TYPES, ids=[c for c, _ in PART_TYPES])
 def test_a_part_type_written_in_a_row_is_a_finding(tmp_path: Path, call: str, hint: str) -> None:
-    # The star import includes the part types, so a row can call Load where it means load.
+    # HEAD imports the part types, as a file that writes its own types does, so a row can call
+    # Load where it means load.
     path, project = record_text(
         tmp_path,
         f"""\

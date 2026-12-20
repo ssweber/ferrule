@@ -605,7 +605,9 @@ def test_another_text_keeps_the_place_and_the_alignment_of_an_entry(
 
 EARTH = """
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Load
 
 class Heater(Device):
     element = Load("1", Return("2"), symbol="valve", default=True)

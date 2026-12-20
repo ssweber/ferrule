@@ -216,7 +216,9 @@ def test_two_cpus_that_state_one_address_join_neither_and_warn_once(tmp_path: Pa
 
 CARD = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Input
 class Card(Device):
     a = Input("A", address="X1")
     b = Input("B", address="x001")

@@ -146,7 +146,9 @@ ROWS: dict[str, tuple[Font, TextLevel]] = {
 # a part of the layout that measures a text in another size than the page prints shows a fault.
 LONG_TEXTS = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Load, Pin, Through
 
 class Card(Device):
     drawn_as = "block"
@@ -209,7 +211,9 @@ with Sheet("One"):
 # the widest part of that figure, so its references need all the room that the figure gives them.
 MANY_REFERENCES = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Through
 
 class Card(Device):
     drawn_as = "block"

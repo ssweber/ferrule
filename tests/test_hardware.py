@@ -401,6 +401,7 @@ def test_a_pin_of_a_tap_keeps_its_flags_when_the_tap_is_spare(tmp_path: Path) ->
     text = (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import Tap, Transformer\n"
+        "from ferrule.parts import Pin\n"
         "class Taps(Transformer):\n"
         '    primaries = {240: Tap("H1", Pin("H3", confirmed=False)), 480: Tap("H1", "H2")}\n'
         'with Location("Main"):\n'
@@ -490,6 +491,7 @@ def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None
 WIDE_INPUT = """\
 from ferrule import *
 from ferrule.hardware.generic import PowerSupply
+from ferrule.parts import Transform
 
 
 class WideInput(PowerSupply):
@@ -515,6 +517,7 @@ def test_a_supply_whose_part_class_restates_its_input_draws_those_pins_on_the_we
 
 # A part class whose sheet lets its coil run 20 % low, where the "contactor-coil" row says 15 %.
 WIDE_COIL = (
+    "from ferrule.parts import Load\n"
     "class WideCoil(Contactor):\n"
     '    coil = Load("A1", Return("A2"), symbol="coil", default=True, tolerance=(0.20, 0.10))\n'
 )

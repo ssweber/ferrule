@@ -1434,7 +1434,9 @@ def test_poles_whose_inputs_a_jumper_links_take_one_line(
 # The type's own jumper ties the coil's return to a contact, or to an output.
 JUMPERED_RETURN = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Jumper, Load, Source
 class Jmp(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(no=("3", "4"))
@@ -1637,7 +1639,9 @@ def test_a_guard_names_a_pin_of_the_host_the_way_pin_reads_a_name(tmp_path: Path
 UNREAD = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load
 
 
 @dataclass(kw_only=True)

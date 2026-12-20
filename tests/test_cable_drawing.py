@@ -63,7 +63,9 @@ W7 = 'W7 = Cable("W7", cores=80, ends=(PANEL, FIELD))\n'
 # with no cable must leave as they are: each pole on a line of its own.
 SPAN_AND_POLES = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Through
 
 class Card(Device):
     drawn_as = "block"

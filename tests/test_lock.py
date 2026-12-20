@@ -192,7 +192,9 @@ def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
 # rows, has no pin to key it by.
 COLON_PINS = (
     "from ferrule import *\n"
+    "from ferrule.device import Device\n"
     "from ferrule.hardware.generic import *\n"
+    "from ferrule.parts import Contact, Load\n"
     "\n"
     "\n"
     "class Card(Device):\n"
@@ -248,7 +250,9 @@ def test_a_pin_name_with_a_colon_is_a_warning_where_the_type_declares_it(tmp_pat
 # Card's define() puts a part with the pin 1:3 in place of the class's contact.
 REPLACED = (
     "from ferrule import *\n"
+    "from ferrule.device import Device\n"
     "from ferrule.hardware.generic import *\n"
+    "from ferrule.parts import Contact, Load\n"
     "\n"
     "\n"
     "class Card(Device):\n"
@@ -369,7 +373,9 @@ def test_a_key_on_a_blocks_pin_with_a_colon_is_fixed_under_its_hosts_tag(
 # R2's coil pin is A:1, so the chain from SS1:14 passes R2:A:1, which the lock can't key.
 COLON_CHAIN = (
     "from ferrule import *\n"
+    "from ferrule.device import Device\n"
     "from ferrule.hardware.generic import *\n"
+    "from ferrule.parts import Load\n"
     "\n"
     "\n"
     "class Card(Device):\n"

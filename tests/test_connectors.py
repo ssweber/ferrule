@@ -31,6 +31,7 @@ from ferrule.style import STYLE, LabelStyle
 HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
+from ferrule.parts import Connector, Pin
 class CylSwitch(Sensor, switching="PNP", connector=M8_3):
     part = "CPS9Q-AP-F"
 class M8Cord(Cordset, connector=M8_3):

@@ -35,7 +35,9 @@ from ferrule.style import Style, Type
 # Two rows of one part of a CPU, whose two pins have long names.
 LONG_NAMES = """
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Through
 class Card(Device):
     drawn_as = "block"
     part = "X"
@@ -251,7 +253,9 @@ def test_the_page_names_two_pin_names_that_have_no_room(monkeypatch: pytest.Monk
 
 CUSTOM = """
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Through
 class Card(Device):
     drawn_as = "block"
     part = "X"

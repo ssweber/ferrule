@@ -24,6 +24,10 @@ from ferrule.quantities import Unusable, Voltage
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
 
 TYPES = """
+from ferrule.device import Device
+from ferrule.parts import Load, Through
+from ferrule.quantities import HP
+
 class OnePhase(Device):
     takes = {"hp": ("size", "windings"), "fla": ("draw", "windings"), "volts": ("volts", "windings")}
     windings = Load("1", Return("2"))

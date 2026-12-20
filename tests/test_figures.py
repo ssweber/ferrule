@@ -531,7 +531,9 @@ def test_a_group_shown_on_two_sheets_is_reported(tmp_path: Path) -> None:
 
 GROUPED = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Through
 
 class Card(Device):
     a = Through("V", "A")
@@ -566,7 +568,9 @@ def test_show_rejects_a_group_of_a_device_that_is_not_a_block(tmp_path: Path) ->
 
 FOUR = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Load, Pin
 
 class Meter(Device):
     drawn_as = "block"
@@ -698,6 +702,8 @@ def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path
 
 SIDES = """\
 from ferrule import *
+from ferrule.device import Device
+from ferrule.parts import Faces, Load, Pin
 
 class Meter(Device):
     {body}

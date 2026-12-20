@@ -16,7 +16,9 @@ from ferrule.parts import Through
 from ferrule.project import RecordedProject
 
 TYPES = """
+from ferrule.device import Device
 from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D
+from ferrule.parts import Attach, Contact, Jumper, Load, Pin
 
 class PrintedFuse(Fuse):
     labels = {"1": "LINE", "2": "LOAD"}
