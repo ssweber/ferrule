@@ -118,7 +118,9 @@ def _read(file: Path, table: str | None) -> Preset | None:
         return _broken(file, Where(str(file), 0), f"ferrule can't read {file.name}: {err}", "")
     try:
         data: dict[str, Any] = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as err:
+    except (ValueError, RecursionError) as err:
+        # A number of thousands of digits is a plain ValueError, and lists in lists in lists go
+        # too deep for Python.
         at = re.search(r"at line (\d+)", str(err))
         where = Where(str(file), int(at[1]) if at else 0)
         return _broken(file, where, f"{file.name} is not valid TOML: {err}", text)
@@ -144,7 +146,7 @@ def _read(file: Path, table: str | None) -> Preset | None:
                 site(
                     Where(str(file), line),
                     "ferrule.toml has no `tool.ferrule` table",
-                    text.splitlines()[line - 1].strip(),
+                    text.split("\n")[line - 1].strip(),
                 ),
                 hint=(
                     'write `style = "us"` or `style = "iec"` at the top of ferrule.toml,'

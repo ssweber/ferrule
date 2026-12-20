@@ -47,23 +47,12 @@ Join = Literal["miter", "round", "bevel"]
 """How the writer joins two lines at a corner: the values of SVG's `stroke-linejoin`."""
 
 
-def _above_zero(sizes: object, *names: str) -> None:
-    """Raise `ValueError` when a field of *names* is zero or less. No page can be drawn with it. None is fine."""
-    for name in names:
-        value = getattr(sizes, name)
-        if value is not None and not value > 0:
-            raise ValueError(f"`{name}` has to be more than 0")
-
-
 @dataclass(frozen=True)
 class Pen:
     """How a stroke role is drawn: its width, and the length of each dash and gap, or None for a solid line."""
 
     width: float
     dash: float | None = None
-
-    def __post_init__(self) -> None:
-        _above_zero(self, "width", "dash")
 
 
 @dataclass(frozen=True)
@@ -72,9 +61,6 @@ class Type:
 
     size: float
     bold: bool = False
-
-    def __post_init__(self) -> None:
-        _above_zero(self, "size")
 
 
 Role = TypeVar("Role", bound=str)
@@ -289,12 +275,6 @@ class SymbolSizes:
     earth_half: float = _units(6)
     earth_step: float = _units(2)
 
-    def __post_init__(self) -> None:
-        _above_zero(self, "post", "winding_loops")
-        if not self.breaker_radius >= self.post:
-            # The arc of a breaker runs through both posts.
-            raise ValueError("`breaker_radius` can't be less than `post`")
-
 
 @dataclass(frozen=True)
 class Pitch:
@@ -329,9 +309,6 @@ class Pitch:
     # and the least room for the labels that stand beside a symbol on an upright path.
     lane: int = 2
     label_room: int = 8
-
-    def __post_init__(self) -> None:
-        _above_zero(self, "unit", "figure_pitch")
 
 
 @dataclass(frozen=True)
@@ -466,9 +443,9 @@ class Look:
     wire_cap: Cap = "square"
 
     def __post_init__(self) -> None:
-        _above_zero(self, "line_gap", "strokes", "title")
-        if not min(self.texts) > 0:
-            raise ValueError("each size of `texts` has to be more than 0")
+        # `looked()` divides by it, so it can't wait for `Style.check()`.
+        if not self.strokes > 0:
+            raise ValueError("`look.strokes` has to be more than 0")
 
 
 Weight = Literal["wire", "fine", "frame"]
@@ -633,25 +610,52 @@ of an open or a filled mark (principle 5).
 class Style:
     """One drawing style: the way that its pages run, its symbols, and its sizes in points.
 
-    Raise `ValueError` for a style that no page can be drawn in:
-
-    - Its pages are upright, and its border prints line numbers or cites
-      them (`Border.numbered`).
-    - It has no zone columns. Or it has no zone rows, and the border prints
-      their letters or a reference names one.
-
-    The dataclasses that a style holds raise it too, for a size that has to
-    be more than 0, such as the size of a text.
+    Raise `ValueError` for a style whose pages are upright and whose
+    border prints line numbers or cites them (`Border.numbered`).
+    `check()` refuses the other styles that no page can be drawn in.
     """
 
     def __post_init__(self) -> None:
         if self.border.numbered:
             self.direction.check_line_numbers()
-        _above_zero(self, "zone_columns")
+
+    def check(self) -> None:
+        """Raise `ValueError` when no page can be drawn in this style, and say which size is wrong.
+
+        `ferrule.settings` calls it on the style that a file gives, once
+        each value is in its place. `looked()` builds styles on the way
+        whose sizes the file still changes, so building one checks no size.
+        """
+        above_zero: dict[str, float | None] = {
+            "zone_columns": self.zone_columns,
+            "pitch.unit": self.pitch.unit,
+            "pitch.figure_pitch": self.pitch.figure_pitch,
+            "symbols.post": self.symbols.post,
+            "symbols.winding_loops": self.symbols.winding_loops,
+        }
+        for stroke, drawn in self.pens.items():
+            above_zero |= {f"pens.{stroke}.width": drawn.width, f"pens.{stroke}.dash": drawn.dash}
+        for font, printed in self.types.items():
+            above_zero[f"types.{font}.size"] = printed.size
+        if self.look is not None:
+            above_zero["look.line_gap"] = self.look.line_gap
+        for name, size in above_zero.items():
+            if size is not None and not size > 0:
+                raise ValueError(f"`{name}` has to be more than 0")
+        if self.symbols.breaker_radius < self.symbols.post:
+            # The arc of a breaker runs through both posts.
+            raise ValueError("`symbols.breaker_radius` can't be less than `symbols.post`")
         if not self.zone_rows and (self.border.rows == "letters" or self.border.cites == "zone"):
             raise ValueError(
                 "`zone_rows` has to have a letter for each zone row, because the border prints"
                 " the letters or a reference names one"
+            )
+        edge = self.margin + self.zone_band
+        if self.page_width <= 2 * edge or self.page_height <= 2 * edge + self.title_height:
+            raise ValueError(
+                "the page has no room inside its border. `page_width` has to be more than twice"
+                " `margin` and `zone_band` together, and `page_height` more than that and"
+                " `title_height`"
             )
 
     def __hash__(self) -> int:
@@ -758,7 +762,8 @@ class Style:
     text: TextLevels = TextLevels()
 
     # The relations that the sizes above come from, or None for sizes that no relation
-    # ties. `looked()` sets it, with every size that it works out.
+    # ties. `looked()` sets it, with every size that it works out. With None, nothing reads
+    # `line` and `text`, and `pens` and `types` keep the sizes that they have.
     look: Look | None = None
 
     @property

@@ -20,7 +20,10 @@ preset that the rest of the file changes.
 The type of a field says which values it can have:
 
 - A whole number also counts for a decimal one. `true` and `false` are not
-  numbers, and neither are `inf` and `nan`.
+  numbers, and neither is `nan`.
+- Each number has the range of `SIZES` or `COUNTS`, and a text has at most
+  `LONGEST` characters. No page comes near the ends. Without them, a value
+  such as `pitch.unit = 1e-9` could fill the memory.
 - TOML has no null, so `"none"` stands for `None`.
 - A tuple is a list.
 - A type in `ferrule.style.NAMED`, such as the direction of a page, has names.
@@ -29,7 +32,7 @@ The style is built in three steps. The preset comes first, and then the
 file's values. `looked()` then works out the pens and the sizes, so a size
 in `[look]` reaches each size that comes from it. Last, the file's values go
 in again. So a size that `looked()` works out, and that the file sets too,
-has the file's value.
+has the file's value. `Style.check()` reads only the style at the end.
 
 A mistake never raises. Each one is a `Fault` at its own key, and the style
 has the rest of the file's values.
@@ -37,7 +40,6 @@ has the rest of the file's values.
 
 from __future__ import annotations
 
-import math
 import types
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass, replace
@@ -52,6 +54,15 @@ STYLE_KEY = "style"
 
 NONE = "none"
 """The text that stands for `None` in the file."""
+
+SIZES = (0.01, 10000)
+"""The least and the most that a decimal number of the file can be. It can be 0 too."""
+
+COUNTS = (0, 200)
+"""The least and the most that a whole number of the file can be, where the style has a count."""
+
+LONGEST = 200
+"""The most characters that a text of the file can have."""
 
 
 @dataclass(frozen=True)
@@ -79,7 +90,8 @@ class Applied:
     faults: tuple[Fault, ...]
 
 
-_Leaf = tuple[KeyPath, object]
+# The path of a value, the value that the style has, and the value as the file writes it.
+_Leaf = tuple[KeyPath, object, object]
 
 
 class _Wrong(Exception):
@@ -92,7 +104,7 @@ def applied(table: Mapping[str, object], default: str) -> Applied:
     faults: list[Fault] = []
     _read(table, _keys(), (), leaves, faults)
     name = table.get(STYLE_KEY)
-    preset = next((value for path, value in leaves if path == (STYLE_KEY,)), None)
+    preset = next((value for path, value, _ in leaves if path == (STYLE_KEY,)), None)
     base = preset if isinstance(preset, Style) else NAMED[Style][default]
     assert isinstance(base, Style)
     style, refused = _styled(base, [leaf for leaf in leaves if leaf[0] != (STYLE_KEY,)])
@@ -130,7 +142,7 @@ def _read(
         path = (*above, key)
         if key not in allowed:
             where = f"`[{'.'.join(above)}]` has" if above else "ferrule reads"
-            what = f"{where} no key {key!r}"
+            what = f"{where} no key {_shown(key)}"
             faults.append(Fault("key", path, what, _listed(allowed)))
             continue
         kind = allowed[key]
@@ -139,7 +151,7 @@ def _read(
             _read(value, _fields(cls), path, leaves, faults)
             continue
         try:
-            leaves.append((path, _value(kind, value)))
+            leaves.append((path, _value(kind, value), value))
         except _Wrong:
             if kind is Style:
                 names = ", ".join(_quoted(name) for name in NAMED[Style])
@@ -148,7 +160,10 @@ def _read(
             else:
                 wanted = _wanted(kind)
                 problem = f"{_shown(value)} is not {wanted}"
-                faults.append(Fault("value", path, problem, f"`{key}` can be {wanted}"))
+                allowed_here = f"`{key}` can be {wanted}"
+                if cls is not None:
+                    allowed_here += f". Its keys are {_listed(_fields(cls))}"
+                faults.append(Fault("value", path, problem, allowed_here))
 
 
 def _options(kind: Any) -> tuple[Any, ...]:
@@ -184,33 +199,29 @@ def _value(kind: Any, value: object) -> object:
     elif get_origin(kind) is tuple:
         if isinstance(value, list):
             inner = get_args(kind)
-            if inner[-1] is Ellipsis:
-                inner = (inner[0],) * len(value)
             if len(inner) == len(value):
                 return tuple(_value(k, v) for k, v in zip(inner, value, strict=True))
     elif kind in NAMED:
         if isinstance(value, str) and value in NAMED[kind]:
             return NAMED[kind][value]
     elif kind is float:
-        if type(value) in (int, float):
-            return _decimal(value)
-    elif kind in (bool, int, str):
-        if type(value) is kind:
+        least, most = SIZES
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            if value == 0 or least <= value <= most:
+                return float(value)
+    elif kind is int:
+        least, most = COUNTS
+        if type(value) is int and least <= value <= most:
+            return value
+    elif kind is str:
+        if isinstance(value, str) and len(value) <= LONGEST:
+            return value
+    elif kind is bool:
+        if isinstance(value, bool):
             return value
     elif not is_dataclass(kind):
         raise TypeError(f"ferrule.settings can't read a value of type {kind} from a file")
     raise _Wrong
-
-
-def _decimal(value: Any) -> float:
-    """Return *value* as a float. Raise `_Wrong` when it is `nan`, infinite or too large for one."""
-    try:
-        found = float(value)
-    except OverflowError:
-        raise _Wrong from None
-    if not math.isfinite(found):
-        raise _Wrong
-    return found
 
 
 def _wanted(kind: Any) -> str:
@@ -222,25 +233,27 @@ def _wanted(kind: Any) -> str:
         elif get_origin(each) is Literal:
             words += [_quoted(value) for value in get_args(each)]
         elif get_origin(each) is tuple:
-            inner = [_wanted(part) for part in get_args(each) if part is not Ellipsis]
-            if len(inner) == len(get_args(each)):
-                words.append(f"a list of {len(inner)} values ({', '.join(inner)})")
-            else:
-                words.append(f"a list, and each value in it is {inner[0]}")
+            inner = dict.fromkeys(_wanted(part) for part in get_args(each))
+            words.append(f"a list of {len(get_args(each))} values, each {' or '.join(inner)}")
         elif each in NAMED:
             words += [f'"{name}"' for name in NAMED[each]]
         elif is_dataclass(each):
-            words.append(f"a table with the keys {_listed(_fields(each))}")
+            words.append("a table")
         else:
             words.append(_WORDS[each])
     return " or ".join([", ".join(words[:-1]), words[-1]] if len(words) > 2 else words)
 
 
-_WORDS = {bool: "true or false", int: "a whole number", float: "a number", str: "text in quotes"}
+_WORDS = {
+    bool: "true or false",
+    int: f"a whole number from {COUNTS[0]} to {COUNTS[1]}",
+    float: f"a number from {SIZES[0]} to {SIZES[1]}, or 0",
+    str: f"text in quotes of at most {LONGEST} characters",
+}
 
 
 def _shown(value: object) -> str:
-    """Return the words for a value of the file in a message. A list or a table can be long, so it is not written out."""
+    """Return the words for a value of the file in a message. They are short, however long the value is."""
     match value:
         case bool():
             return "true" if value else "false"
@@ -248,8 +261,13 @@ def _shown(value: object) -> str:
             return "a table"
         case list():
             return "this list"
+        case int() if abs(value) >= 10**20:
+            # Python refuses to write out a number of thousands of digits.
+            return "this number"
+        case str():
+            return repr(value if len(value) <= 40 else f"{value[:40]}...")
         case _:
-            return repr(value)
+            return str(value)
 
 
 def _quoted(value: object) -> str:
@@ -291,32 +309,25 @@ def _styled(base: Style, leaves: list[_Leaf]) -> tuple[Style, list[Fault]]:
                 kept.append(leaf)
         left = waiting
     return style, [
-        Fault("value", path, f"the style can't have {_shown(_written(value))} here", why[path])
-        for path, value in left
+        Fault("value", path, f"the style can't have {_shown(written)} here", why[path])
+        for path, _, written in left
     ]
-
-
-def _written(value: object) -> object:
-    """Return *value* as the file writes it: the name of a value that has one, and "none" for None."""
-    if value is None:
-        return NONE
-    for name, each in NAMED.get(type(value), {}).items():
-        if each == value:
-            return name
-    return list(value) if isinstance(value, tuple) else value
 
 
 def _built(base: Style, leaves: list[_Leaf]) -> Style:
     """Return *base* with the values of *leaves*, and with each size that the file does not set worked out."""
     style = _changed(base, leaves)
-    return style if style.look is None else _changed(looked(style, style.look), leaves)
+    if style.look is not None:
+        style = _changed(looked(style, style.look), leaves)
+    style.check()
+    return style
 
 
 def _changed(node: Any, leaves: list[_Leaf]) -> Any:
     """Return the dataclass *node* with the value of each leaf at its path."""
     under: dict[str, list[_Leaf]] = {}
-    for (name, *rest), value in leaves:
-        under.setdefault(name, []).append((tuple(rest), value))
+    for (name, *rest), value, written in leaves:
+        under.setdefault(name, []).append((tuple(rest), value, written))
     values: dict[str, object] = {}
     for name, inner in under.items():
         if inner[0][0]:
