@@ -11,7 +11,7 @@ as LS1:2, and a rail prints its name, such as 24vdc or L1.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
@@ -1360,10 +1360,7 @@ class BuiltProject:
         Each file that `ferrule build` writes from a build with errors
         carries this note, so that nobody mistakes the file for a clean one.
         """
-        if not (errors := self.errors):
-            return ""
-        found = count(len(errors), "error")
-        return f"NOT CLEAN: the build found {found}. This output may be wrong."
+        return not_clean(self.findings)
 
     def point(self, name: str) -> BuiltPoint:
         """Return the point called *name*."""
@@ -1575,3 +1572,10 @@ def finding_dict(finding: Finding) -> dict[str, Any]:
             for frame in finding.frames
         ],
     }
+
+
+def not_clean(findings: Iterable[Finding]) -> str:
+    """Return the note for a file that *findings* may make wrong, or "" when none is an error."""
+    if not (errors := sum(f.level == "error" for f in findings)):
+        return ""
+    return f"NOT CLEAN: the build found {count(errors, 'error')}. This output may be wrong."

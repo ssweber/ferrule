@@ -129,7 +129,8 @@ def check(built: BuiltProject, found: Package) -> None:
     """Assert what must hold of every figure of *found*."""
     assert [f for f in found.findings if f.level == "error"] == []
     for page in found.pages:
-        scene = draw(built, page)
+        # The note of a drawing with errors stands in the margin, outside the frame.
+        scene = draw(built, replace(page, note=""))
         assert not page.placed.problems, page.label
         assert oracle.outside_frame(scene) == [], page.label
         assert [d.device for d in oracle.drawn_figures(scene, ZONES)] == [

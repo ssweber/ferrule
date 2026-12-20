@@ -5,14 +5,17 @@ page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
 with an info that says so. Drawing the pages adds their findings, such as
 a text with no room of its own.
-Neither command writes a page. `check` writes nothing. `build` writes
-five lists: the wire list, the terminal list, the field connection list,
-the I/O list and the BOM. When the build finds no error, `build` also
+`check` writes nothing. `build` writes each page as an SVG file, such as
+`tumbler.page-4.1.svg`, and five lists: the wire list, the terminal list,
+the field connection list, the I/O list and the BOM. If an
+earlier build wrote a page that the drawing no longer has, `build`
+removes that file. When the build finds no error, `build` also
 adds new wire numbers to `ferrule.lock`. When the build finds an
 error, `build` leaves the lock alone, and each list starts with a line
-that says it is not clean and counts the errors (#174). An error that
-drawing a page finds, such as `row-not-drawn`, does not change the lock
-and does not mark the lists not clean. The wire list reads the pages only
+that says it is not clean and counts the errors (#174). Each page prints
+such a line above its border. An error that drawing a page finds, such
+as `row-not-drawn`, marks every page, because a row can be missing from
+them. It does not change the lock and does not mark the lists. The wire list reads the pages only
 for the page that prints each wire's number.
 
 `--nicknames FILE` reads the nickname file of the CLICK program. The I/O
@@ -33,6 +36,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -42,10 +46,12 @@ from ferrule.built import BuiltProject, finding_dict
 from ferrule.config import preset
 from ferrule.fieldlist import field_list_csv
 from ferrule.findings import Finding, count
-from ferrule.grid.page import Package, package
+from ferrule.grid.page import Package, draw, package
 from ferrule.iolist import io_list_csv
 from ferrule.lock import lock_path, new_chains, new_numbers, new_terminals, write_lock
 from ferrule.record import record
+from ferrule.style import Style
+from ferrule.svg import svg
 from ferrule.terminallist import terminal_list_csv
 from ferrule.wirelist import wire_list_csv
 
@@ -77,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     findings = [*style.findings, *built.findings, *pages.findings]
     _print_findings(findings, args.form)
     if args.command == "build":
-        _write_outputs(built, pages, file, args.out, quiet=args.form == "json")
+        _write_outputs(built, pages, style.style, file, args.out, quiet=args.form == "json")
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
     return 1 if errors or (args.strict and warnings) else 0
@@ -93,9 +99,9 @@ def _parser() -> argparse.ArgumentParser:
         ("check", "Run the build and report the findings. Writes no file."),
         (
             "build",
-            "Run the build and write the wire, terminal, field connection and I/O lists and "
-            "the BOM. If the build finds no error, also add new wire numbers and terminals "
-            "to ferrule.lock. With an error, the lists are marked not clean.",
+            "Run the build and write the pages, the wire, terminal, field connection and "
+            "I/O lists, and the BOM. If the build finds no error, also add new wire numbers and terminals "
+            "to ferrule.lock. With an error, the files are marked not clean.",
         ),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -131,7 +137,8 @@ def _parser() -> argparse.ArgumentParser:
                 "--out",
                 type=Path,
                 default=None,
-                help="folder for the lists (default: the drawing file's folder)",
+                help="folder for the pages and the lists, where each drawing needs a file name of its own "
+                "(default: the drawing file's folder)",
             )
     return parser
 
@@ -155,7 +162,7 @@ def _print_findings(findings: list[Finding], form: str) -> None:
 
 
 def _write_outputs(
-    built: BuiltProject, pages: Package, file: Path, out: Path | None, *, quiet: bool
+    built: BuiltProject, pages: Package, style: Style, file: Path, out: Path | None, *, quiet: bool
 ) -> None:
     stream = sys.stderr if quiet else sys.stdout
     lock = lock_path(file)
@@ -175,19 +182,38 @@ def _write_outputs(
         print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
-    lists = {
-        "wires": wire_list_csv(built, pages),
-        "terminals": terminal_list_csv(built),
-        "field": field_list_csv(built),
-        "io": io_list_csv(built),
-        "bom": bom_csv(built),
+    files = {
+        f"{file.stem}.page-{page.label}.svg": svg(draw(built, page), style) for page in pages.pages
     }
-    for name, text in lists.items():
-        target = folder / f"{file.stem}.{name}.csv"
+    notes = dict.fromkeys(files, any(page.note for page in pages.pages))
+    files |= {
+        f"{file.stem}.wires.csv": wire_list_csv(built, pages),
+        f"{file.stem}.terminals.csv": terminal_list_csv(built),
+        f"{file.stem}.field.csv": field_list_csv(built),
+        f"{file.stem}.io.csv": io_list_csv(built),
+        f"{file.stem}.bom.csv": bom_csv(built),
+    }
+    for name, text in files.items():
+        target = folder / name
         if not target.exists() or target.read_text(encoding="utf-8") != text:
             target.write_text(text, encoding="utf-8", newline="\n")
-            marked = ", marked not clean" if built.not_clean_note else ""
+            marked = ", marked not clean" if notes.get(name, built.not_clean_note) else ""
             print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
+    # A reader would take a page that only an earlier build had for a page of this build.
+    page_file = re.compile(re.escape(file.stem) + r"\.page-\d+(\.\d+)?\.svg")
+    for old in sorted(folder.iterdir()):
+        if not page_file.fullmatch(old.name) or old.name in files or not old.is_file():
+            continue
+        try:
+            old.unlink()
+        except OSError as error:
+            print(
+                f"Could not remove {_shown(str(old))} ({error.strerror}). "
+                "This drawing has no such page. Close the file and delete it.",
+                file=stream,
+            )
+        else:
+            print(f"Removed {_shown(str(old))}. This drawing has no such page.", file=stream)
 
 
 def _shown(path: str) -> str:

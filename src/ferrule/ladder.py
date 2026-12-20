@@ -19,7 +19,7 @@ from ferrule.style import STYLE, Style
 
 
 def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE, extra: int = 0) -> Scene:
-    """Return the scene of sheet *number* of *built*: its border, its rows and its figures.
+    """Return the scene of sheet *number* of *built*: its border, its rows, its figures and its note.
 
     *extra* picks an extra page that the sheet's rows go on to: 1 for
     sheet 4.1 (decisions #156). The scene is the page of

@@ -73,7 +73,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 
 from ferrule import figures, fonts, principles, symbols, xref
-from ferrule.built import BuiltProject, BuiltRailRef
+from ferrule.built import BuiltProject, BuiltRailRef, not_clean
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.frame import Frame, border, title_cells, title_overflow
@@ -87,7 +87,7 @@ from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
 from ferrule.ids import NodeId, PinId
-from ferrule.scene import Group, Item, Scene
+from ferrule.scene import Group, Item, Scene, Text
 from ferrule.style import STYLE, Style
 
 # How many times `package()` cuts the sheets before it gives up. Each pass after the first
@@ -104,13 +104,16 @@ class Page:
     `number` is the number of the page's sheet. `placed` holds the rows,
     with every reference. `figures` holds the figures of the page's block
     devices, each with its zones. `lines` holds the number of each line
-    of the page that a reference names (`xref.line_of`).
+    of the page that a reference names (`xref.line_of`). `note` says that
+    the page may be wrong, when the build or the drawing of the package
+    has an error.
     """
 
     number: int
     placed: Placed
     figures: tuple[FigurePlace, ...] = ()
     lines: frozenset[int] = frozenset()
+    note: str = ""
 
     @property
     def label(self) -> str:
@@ -218,7 +221,8 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         named = [label for pages in more.values() for label in pages]
         changed = {label.split(".")[0] for label in [*wider, *longer, *named]}
         findings.append(_unsettled(built, changed))
-    return Package(pages, tuple(findings))
+    note = not_clean([*built.findings, *findings])
+    return Package(tuple(replace(page, note=note) for page in pages), tuple(findings))
 
 
 def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
@@ -237,7 +241,10 @@ def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
 
 
 def draw(built: BuiltProject, page: Page) -> Scene:
-    """Return the scene of *page* in the style that it was placed with: its border, its rows and its figures."""
+    """Return the scene of *page* in the style that it was placed with: its border, its rows and its figures.
+
+    The note of the page stands in the margin above the border.
+    """
     grid, style = page.placed.grid, page.placed.style
     frame = Frame(style)
     edge = border(
@@ -253,6 +260,9 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
+    if page.note:
+        baseline = style.margin / 2 + style.types["title"].size / 3
+        items.append(Text(style.page_width / 2, baseline, page.note, "title", "middle"))
     return Scene(style.page_width, style.page_height, tuple(items), fit_dashes=True)
 
 
