@@ -313,7 +313,7 @@ def test_a_list_in_the_declaration_wins_over_the_card_labels(tmp_path: Path) -> 
 def test_a_module_with_no_card_keeps_its_numbers(tmp_path: Path) -> None:
     text = (
         "from ferrule import *\nfrom ferrule.hardware.automationdirect import *\n"
-        'MAIN = Location("Main")\n(P,) = Rail.supply("P", volts="24vdc")\nwith MAIN:\n    ZL1 = ZL_RTB20("ZL1")\n'
+        'MAIN = Location("Main")\n(P,) = Rail.supply("P")\nwith MAIN:\n    ZL1 = ZL_RTB20("ZL1")\n'
         'with Sheet("S"):\n    with power(P):\n        feed(ZL1[12])\n'
     )
     _, built = build_all(tmp_path, text)
@@ -605,8 +605,9 @@ def test_a_number_in_spare_names_the_place_of_a_bank_terminal_on_a_strip_part(
     # Place 4 is the bank terminal marked 10, the terminal that TB[4] names. A wire through
     # TB[4] wires it on both sides, so the mark is wrong.
     text = PLACES.format(strip=BANK_PART, spare="4") + (
+        'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
         'with Sheet("S"):\n'
-        '    with power(Rail.supply("P", volts="24vdc"), ret=Rail.supply("N", volts="120vac")):\n'
+        "    with power(P, ret=N):\n"
         '        with wire(TB[4]): load(Horn("H1"))\n'
     )
     _, built = build_all(tmp_path, text)
@@ -663,7 +664,7 @@ class Card(Device):
         return parts
 
 MAIN = Location("Main")
-(P,) = Rail.supply("P", volts="24vdc")
+(P,) = Rail.supply("P")
 with MAIN:
     D1 = Card("D1")
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])

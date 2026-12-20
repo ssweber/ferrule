@@ -304,7 +304,7 @@ class TwoPole(Device):
 
 def test_a_part_with_two_poles_on_the_input_is_one_output(tmp_path: Path) -> None:
     # The second pin of each pole, 2 and 4, is on AI1.ch[1].
-    devices = '(X,) = Rail.supply("X", volts="24vac")\nTP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\nAI1.pin("CH1", X)'
+    devices = '(X,) = Rail.supply("X")\nTP1 = TwoPole("TP1").pin({("1", "3"): P, ("2", "4"): X})\nAI1.pin("CH1", X)'
     text = drawing(devices, "").replace("MAIN = ", TWO_POLES + "MAIN = ", 1)
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")

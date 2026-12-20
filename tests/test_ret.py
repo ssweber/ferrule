@@ -20,7 +20,7 @@ from ferrule.project import PowerBlock
 def panel(devices: str, sheet: str, after: str = "") -> str:
     """Return a drawing file with the rails P, N1 and N2, *devices* in Main, and *sheet* in S.
 
-    P and N1 are the two sides of one supply, and N2 is a line of another supply.
+    P and N2 are the two lines of one 24 VDC supply, and N1 is its 0 V.
 
     Line 6 holds the first device, and the sheet starts on the line after the last.
     """
@@ -28,7 +28,7 @@ def panel(devices: str, sheet: str, after: str = "") -> str:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); (N2,) = Rail.supply("N2", volts="24vdc")\n'
+        'P, N2, N1 = Rail.supply("P", "N2", neutral="N1", volts="24vdc")\n'
         "with MAIN:\n"
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
@@ -205,7 +205,7 @@ class Lamp(Device):
 class Card(Device):
     x = Input("X1")
 MAIN = Location("Main")
-(DC_24V,) = Rail.supply("DC_24V", volts="24vdc")
+(DC_24V,) = Rail.supply("DC_24V")
 PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare().pin(Earth, PE)
@@ -222,7 +222,8 @@ with Sheet("S"):
 
 def test_ret_on_a_block_with_no_return_pin_adds_nothing(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, NO_RETURN, "panel.py")
-    assert built.findings == []
+    # The lone line is a supply-one-line info: nothing measures a voltage on it.
+    assert [f.code for f in built.findings] == ["supply-one-line"]
     # No pin returns to 0vdc, so the supply's output gets no wire.
     assert ends(built, "PWS1:-") == []
 
@@ -259,7 +260,7 @@ from ferrule.hardware.generic import *
 class Pair(Device):
     out = Source("1", "2")
 MAIN = Location("Main")
-(P,) = Rail.supply("P", volts="24vdc")
+(P,) = Rail.supply("P")
 with MAIN:
     S1 = Pair("S1").spare()
     R1 = ControlRelay("R1").spare("contact")
@@ -296,7 +297,7 @@ def test_ret_takes_a_named_point(tmp_path: Path) -> None:
 
 
 def test_ret_on_the_earth_rail_is_a_circuit_on_earth(tmp_path: Path) -> None:
-    text = BASIC.replace('"N2", volts="24vdc")\n', '"N2", volts="24vdc"); PE = Rail.earth("PE")\n')
+    text = BASIC.replace('"N1", volts="24vdc")\n', '"N1", volts="24vdc"); PE = Rail.earth("PE")\n')
     path, built = build_text(tmp_path, text.replace("ret=N1", "ret=PE"), "panel.py")
     finding = found(built.findings, "earth-rail-circuit", path, 10)
     assert caret_text(finding) == "PE"
@@ -332,7 +333,7 @@ def test_record_keeps_ret_on_the_block(tmp_path: Path) -> None:
     project = record_text(tmp_path, NESTED)
     outer = project.sheets[0].body[0]
     assert isinstance(outer, PowerBlock)
-    assert outer.ret is project.rails[1]
+    assert outer.ret is next(rail for rail in project.rails if rail.name == "N1")
     assert outer.ret_at is not None
     assert outer.ret_at.line == 11
 

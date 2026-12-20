@@ -337,7 +337,7 @@ def test_two_numbers_on_one_point(tmp_path: Path) -> None:
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-(DC_24V,) = Rail.supply("DC_24V", volts="24vdc")
+(DC_24V,) = Rail.supply("DC_24V")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -1896,7 +1896,7 @@ from ferrule.hardware.generic import Breaker, ControlRelay, PowerSupply
 Project("P", numbering="sequential")
 MAIN = Location("Panel")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-PE = Rail.earth("PE"); (N0,) = Rail.supply("N0", volts="120vac")
+PE = Rail.earth("PE"); L0, N0 = Rail.supply("L0", neutral="N0", volts="120vac")
 with MAIN:
     CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
@@ -2021,7 +2021,7 @@ def test_a_load_pin_between_earth_and_a_rail_shorts_them(tmp_path: Path) -> None
 
 
 def test_a_rail_is_earth_only_when_declared(tmp_path: Path) -> None:
-    text = BOND.replace('PE = Rail.earth("PE")', '(PE,) = Rail.supply("PE", volts="24vdc")')
+    text = BOND.replace('PE = Rail.earth("PE")', '(PE,) = Rail.supply("PE")')
     path, built = build_text(tmp_path, text, "panel.py")
     # PE is a supply rail, so pinning the 0 V output to it is no bond, and the
     # earth pins have no earth rail to land on.

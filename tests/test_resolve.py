@@ -731,8 +731,8 @@ REDECLARED: dict[str, tuple[str, list[tuple[str, str]]]] = {
         ORDERS["screw, a return to a screw whose own ret= is in conflict in error"],
         [
             (
-                'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); (N2,) = Rail.supply("N2", volts="24vdc")',
-                '(N2,) = Rail.supply("N2", volts="24vdc"); P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")',
+                'P, N2, N1 = Rail.supply("P", "N2", neutral="N1", volts="24vdc")',
+                'N2, P, N1 = Rail.supply("N2", "P", neutral="N1", volts="24vdc")',
             )
         ],
     ),
@@ -1100,7 +1100,7 @@ def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
         (
             46,
             'PE = Rail.earth("PE")',
-            'PE = Rail.earth("PE"); (X,) = Rail.supply("24vdc", volts="24vdc")',
+            'PE = Rail.earth("PE"); (X,) = Rail.supply("24vdc")',
         ),
         (154, "with power(DC_24V,", "with power(X,"),
     )

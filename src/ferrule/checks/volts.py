@@ -1,4 +1,4 @@
-"""The checks of the voltage across each load: one that differs from the load's, and one not stated."""
+"""The checks of voltage: a load across a voltage not its own, and a supply with no voltage."""
 
 from __future__ import annotations
 
@@ -103,37 +103,66 @@ def volts_mismatch(model: Model) -> list[Finding]:
 
 
 def volts_missing(model: Model) -> list[Finding]:
-    """Note each `Rail.supply()` that states no voltage, at its declaration.
+    """Note each `Rail.supply()` whose loads nothing checks, at its declaration.
 
-    Without a voltage, the build can't tell the voltage across a load on the
-    supply's lines, so `volts_mismatch` skips the load. The check runs only
-    on a build with no error (`ADVICE`). So a line has no voltage here only
-    when its supply has no `volts=`, and two supplies never share a name.
+    The build measures a voltage only between two rails of one supply. So a
+    supply of one line and no neutral gets a `supply-one-line` info, also
+    when it states a voltage. A supply with no `volts=` gets a
+    `volts-missing` info, and `volts_mismatch` skips the loads on it.
+
+    The check runs only on a build with no error (`ADVICE`), because an
+    error can make it wrong. A `volts=` that the build can't read is an
+    error, and it leaves the lines with no voltage. A name that two supplies
+    share is an error too. Without an error, a line has no voltage only
+    when its supply writes no `volts=`, and the names of the rails tell the
+    supplies apart.
     """
     supplies: dict[tuple[str, ...], list[Rail]] = {}
     for rail in model.project.rails:
-        if not rail.is_earth and not rail.neutral and rail.voltage is None:
+        if not rail.is_earth and not rail.neutral:
             supplies.setdefault(rail.supply_names, []).append(rail)
     found = []
     for names, lines in supplies.items():
+        neutral = len(names) > len(lines)
+        named = joined([line.name for line in lines])
+        if len(lines) == 1 and not neutral:
+            found.append(
+                finding(
+                    "supply-one-line",
+                    lines[0].where,
+                    problem=f"{named} is the only rail of its supply, so nothing checks the "
+                    "loads on it.",
+                    hint="declare the return in the same call, such as "
+                    'P, N = Rail.supply("P", neutral="N", volts="24vdc")',
+                    level="info",
+                )
+            )
+            continue
+        if lines[0].voltage is not None:
+            continue
         state, them = ("states", "it") if len(lines) == 1 else ("state", "them")
-        # A supply with a neutral and two or more lines needs the long form, which gives
-        # the voltage to the neutral too. With one line, a short form gives it.
-        if len(lines) == 1:
-            example = "120vac"
-        else:
-            example = "480y/277vac" if len(names) > len(lines) else "480vac"
+        example = _example(len(lines), neutral)
         found.append(
             finding(
                 "volts-missing",
                 lines[0].where,
-                problem=f"{joined([line.name for line in lines])} {state} no voltage, "
-                f"so nothing checks the loads on {them}.",
+                problem=f"{named} {state} no voltage, so nothing checks the loads on {them}.",
                 hint=f'write the voltage of the supply, such as volts="{example}"',
                 level="info",
             )
         )
     return found
+
+
+def _example(lines: int, neutral: bool) -> str:
+    """Return a voltage that a supply of *lines* lines, with a neutral or not, accepts."""
+    # With a neutral and two or more lines, the supply needs the long form. The long form
+    # gives the voltage to the neutral too. With one line, a short form gives it.
+    if not neutral:
+        return "480vac"
+    if lines == 1:
+        return "120vac"
+    return "120/240vac" if lines == 2 else "480y/277vac"
 
 
 def tolerance_unlisted(model: Model) -> list[Finding]:

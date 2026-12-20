@@ -176,8 +176,10 @@ class Rail:
     the lines of one supply and its neutral, with their voltage.
     `Rail.earth()` declares an earth rail: earth pins land on it, and
     supplies are bonded to it. The plain call `Rail(...)` is a `rail-kind`
-    error whose hint shows both forms. The rail it returns is left out,
-    with every row that names it.
+    error whose hint shows both forms. The build leaves out the rail that
+    the call returns, and every row that names it. A keyword that the form
+    does not take is a finding too, and the build goes on without it
+    (`_wrong_keyword()`).
 
     A rail declared inside a `Location` block is mounted there, where its
     bar is, and `location` holds that block. A rail declared outside every
@@ -197,16 +199,12 @@ class Rail:
 
     def __init__(self, *given: object, **keywords: object) -> None:
         # The plain call takes any arguments, so that a mistake in it is a finding and
-        # not a TypeError. The hint shows both forms with the name that the call gives.
+        # not a TypeError.
         at = where()
-        name = given[0] if given else None
-        typed = name if isinstance(name, str) and name.strip() else None
-        line, earth = (typed, typed) if typed is not None else ("L1", "PE")
         current().report(
             "rail-kind",
             site(at, "Rail() does not say whether the rail is a supply or earth"),
-            hint=f'declare incoming power with ({line},) = Rail.supply("{line}", '
-            f'volts="480vac"), or earth with {earth} = Rail.earth("{earth}")',
+            hint=KIND_HINT,
         )
         self._declare(None, "line", at, dead=True)
 
@@ -216,11 +214,12 @@ class Rail:
         """Set up the rail named *given* and add it to the project.
 
         *role* is "earth", "line" or "neutral", and picks the fixed hint
-        when the name is wrong. With *dead*, a finding reports the rail
-        already, and the rail is left out as for a spoiled name. A name that
-        is not a non-empty str is a `rail-name` error, and the rail gets a
-        stand-in name in angle brackets, such as `<1>`. A name with a colon
-        is a `name-colon` warning, and the rail keeps the name. Two rails
+        when the name is wrong. Pass *dead* when a finding reports the rail
+        already. The build then leaves the rail out, as it does for a
+        spoiled name. A name that is not a non-empty str is a `rail-name`
+        error, and the rail gets a stand-in name in angle brackets, such as
+        `<1>`. A name with a colon is a `name-colon` warning, and the rail
+        keeps the name. Two rails
         that the file names alike in text are a `duplicate-tag` finding.
         *lines* are the names that the file writes for the lines of the
         neutral's own supply.
@@ -280,18 +279,22 @@ class Rail:
         project.rails.append(self)
 
     @classmethod
-    def earth(cls, name: str) -> Rail:
+    def earth(cls, name: str, **wrong: object) -> Rail:
         """Declare an earth rail, such as `PE = Rail.earth("PE")`.
 
-        Earth pins land on it, and the supplies are bonded to it.
+        Earth pins land on it, and the supplies are bonded to it. An earth
+        rail takes no keyword, and each one is a finding.
         """
+        at = where()
+        for keyword in wrong:
+            _wrong_keyword("earth", keyword, at)
         rail = cls.__new__(cls)
-        rail._declare(name, "earth", where())
+        rail._declare(name, "earth", at)
         return rail
 
     @classmethod
     def supply(
-        cls, *lines: str, neutral: str | None = None, volts: object = None
+        cls, *lines: str, neutral: str | None = None, volts: object = None, **wrong: object
     ) -> tuple[Rail, ...]:
         """Declare the rails of one supply, and return them: the lines, then the neutral.
 
@@ -306,8 +309,11 @@ class Rail:
         with no lines is a `rail-supply` finding. A name that is not a
         non-empty str is a `rail-name` finding, and a name with a colon is a
         `name-colon` finding. A name used twice is a `duplicate-tag` finding.
+        Any other keyword is a finding, and the supply is declared without it.
         """
         at = where()
+        for keyword in wrong:
+            _wrong_keyword("supply", keyword, at)
         rails = []
         for given in lines:
             rails.append(cls.__new__(cls))
@@ -345,6 +351,31 @@ class Rail:
     def __call__(self, *labels: object) -> Rail:
         misused_point(self.name, "rail", labels)
         return self
+
+
+KIND_HINT = (
+    "declare the lines of one supply in one call, such as "
+    'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"), '
+    'and earth with PE = Rail.earth("PE")'
+)
+"""The fixed hint of `rail-kind` on the plain call. Each of its two declarations builds."""
+
+
+def _wrong_keyword(form: str, keyword: str, at: Where) -> None:
+    """Report *keyword* on `Rail.earth()` or `Rail.supply()`, which *form* names.
+
+    `volts=` on an earth rail is a `rating-value` finding. `earth=` on a
+    supply, and any other keyword, is a `rail-kind` finding. Each hint is
+    fixed text that says what to remove.
+    """
+    if form == "earth" and keyword == "volts":
+        label, code, hint = "an earth rail has no voltage", "rating-value", "remove volts="
+    elif form == "supply" and keyword == "earth":
+        label, code = "Rail.supply() declares no earth rail", "rail-kind"
+        hint = 'remove earth=, and declare earth with PE = Rail.earth("PE")'
+    else:
+        label, code, hint = f"Rail.{form}() takes no {keyword}=", "rail-kind", f"remove {keyword}="
+    current().report(code, site(at, label, f"{keyword}="), hint=hint)
 
 
 @dataclass(frozen=True)
