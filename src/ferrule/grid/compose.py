@@ -420,6 +420,8 @@ class _Composer:
     shown: set[BuiltPointRef] = field(default_factory=set)
     pending: list[_Ending | _Going] = field(default_factory=list)
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
+    # The terminals that a `ret=` names alone.
+    named_returns: set[NodeId] = field(default_factory=set)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
     ranges: list[Range] = field(default_factory=list)
@@ -2629,7 +2631,10 @@ class _Composer:
             returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None)
+                # On an `iec` page, the stub gives the terminal that `ret=` names, because a block
+                # without loads has no right rail.
+                named = self.named_returns if self.one_return else frozenset()
+                screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None, named)
                 to = Port(None, point, tuple(screws))
                 found.append(stub(returned, "return", ports, to))
         return tuple(found)
@@ -2793,6 +2798,13 @@ class _Composer:
                 name = self._number(point)
                 if not name:
                     return ref.text, frozenset()
+                pins = {pin.pin for line in ref.pins for pin in line}
+                if isinstance(ref, BuiltPartRef) and len(pins) == 1:
+                    (pin,) = pins
+                    if self.screws.terminal(pin) and self.screws.landed(pin):
+                        # The drawing names the terminal, so the rail does too (decisions #260).
+                        self.named_returns.add(pin)
+                        return f"{self.screws.text(pin)} / {name}", frozenset(pins)
                 return self.screws.rail(ref, point, name, body, self._cell_of)
 
 

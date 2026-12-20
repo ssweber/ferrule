@@ -9,7 +9,7 @@ where a line starts and where a Return pin lands.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypeAlias, TypeGuard, assert_never
 
 from ferrule.built import (
@@ -104,6 +104,17 @@ class Screws:
                     bank = BankId(s.tag, t.bank)
                     self.bank_of[TerminalId(s.tag, t.marking)] = bank
                     self.bank_of[bank] = bank
+        # One id for each place of a jumper bar: the terminals of a bank, the bank itself, and
+        # the banks that a comb joins to it (decisions #260).
+        self.bar_of: dict[NodeId, NodeId] = dict(self.bank_of)
+        for s in built.strips:
+            for a, b in s.combs:
+                near, far = self.one(BankId(s.tag, a)), self.one(BankId(s.tag, b))
+                self.bar_of |= {pin: far for pin, bar in self.bar_of.items() if bar == near}
+
+    def one(self, pin: NodeId) -> NodeId:
+        """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""
+        return self.bar_of.get(pin, pin)
 
     def place(self, pin: NodeId) -> float:
         """Return where *pin* stands on its strip, or -1 when it is no terminal of one.
@@ -281,7 +292,8 @@ class Screws:
         *name* is the name of the point, and *body* holds what hangs on
         the rail. The rail of a strip or a cable gives a screw only when
         every line of *body* that a wire joins to one of its screws uses
-        that one screw, as in "TB-8 / N1". Otherwise it gives the tag alone,
+        that one screw, as in "TB-8 / N1". The rail of a bank counts only
+        the screws on the bar of that bank. Otherwise it gives the tag alone,
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
@@ -298,6 +310,11 @@ class Screws:
         tag = ref.device
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
+            if isinstance(ref, BuiltBankRef):
+                # Only a screw on the bank's bar names its rail. A line can also pass through a
+                # terminal outside the bank.
+                places = {self.one(pin.pin) for line in ref.pins for pin in line}
+                screws = {screw for screw in screws if self.one(screw) in places}
             firsts = screws
             if isinstance(ref, BuiltBankRef):
                 picked: set[NodeId] = {pick.terminal for pick in _picked(body, ref)}
@@ -319,19 +336,23 @@ class Screws:
             return f"{text} / {name}", frozenset({one})
         return f"{tag} / {name}", frozenset(on)
 
-    def lands(self, pins: Sequence[NodeId], wire: WireId | None) -> list[NodeId]:
+    def lands(
+        self, pins: Sequence[NodeId], wire: WireId | None, named: Collection[NodeId] = ()
+    ) -> list[NodeId]:
         """Return the screws that the wires from *pins* land on, sorted.
 
         These are the far end of *wire*, and the far end of each wire at
         one of *pins* that only a declaration asks for. No row draws such a
-        wire, so the sheet names its far end where the pin's line ends.
+        wire, so the sheet names its far end where the pin's line ends. The
+        far end of any other wire counts when it is one of *named*.
         """
         found: set[NodeId] = set()
         for each in self.built.wires:
-            if each.id != wire and each.sheet is not None:
-                continue
+            asked = each.id == wire or each.sheet is None
             for pin in pins:
                 far = self.far(each.id, pin)
+                if not asked and far not in named:
+                    continue
                 if far is not None and far not in pins and self.text(far) is not None:
                     found.add(far)
         return sorted(found)

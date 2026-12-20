@@ -93,6 +93,7 @@ from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.nets import Fault, Place, Stretch, check, check_pages, nets, stretches
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
+from ferrule.grid.screws import Screws
 from ferrule.grid.sheet import composed
 from ferrule.ids import (
     BankId,
@@ -445,6 +446,7 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
     spare: list[str] = []
     sheets = [(sheet, grid(built, sheet)) for sheet in ladders(built)]
     chosen = None if sample is None else _sampled(sheets, sample)
+    bars = Screws(built).bar_of
     for sheet, found in sheets:
         for index, glyph in enumerate(found.glyphs):
             if chosen is not None and (sheet.number, index) not in chosen:
@@ -455,6 +457,13 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
                 continue
             fewer = without(found, index)
             if check(fewer, built, sheet):
+                continue
+            pins = {port.pin for at in cells_of(glyph) for port in found.cells[at].ports}
+            left = {bars.get(p.pin) for c in fewer.cells.values() for p in c.ports if p.pin}
+            held = all(pin is not None and pin in bars and bars[pin] in left for pin in pins)
+            if glyph.kind == "derived" and held:
+                # Another terminal of the bar on the page holds each line of this one, and the
+                # terminal list says which terminal a wire lands on (decisions #260).
                 continue
             # A name with no line joins nothing that a reader follows, such as the name that a
             # block starts at when its only row goes into a pin that a row above draws.
@@ -714,7 +723,7 @@ def _missed(built: BuiltProject) -> list[tuple[str, WireId]]:
     its sheet, and by `count_faults()` with the other pages of its sheet.
     A bar of a bank is left out: where no line joins two terminals, the
     names of their point do, so its links are not asked for. The nets
-    check holds each bar whole (decisions #198).
+    check asks what feeds each terminal instead (decisions #260).
     """
     bars = {wire.id for wire in built.wires if wire.kind == "bar"}
     pages = package(built).pages
@@ -2148,30 +2157,25 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
     [
         # The second block is on a sheet of its own, and starts at a name of TB-2.
         (
-            "    with power(P): feed(TB.P)\n"
             "    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
             'with Sheet("S2"):\n'
             "    with power(TB.P, ret=N1):\n        load(R4)\n"
         ),
         # Both blocks are on one sheet.
         (
-            "    with power(P): feed(TB.P)\n"
             "    with power(TB.P, ret=N1):\n        load(R1)\n        load(R2)\n        load(R3)\n"
             "    with power(TB.P, ret=N1):\n        load(R4)\n        load(R5)\n"
         ),
     ],
 )
-def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path, rows: str) -> None:
-    # A name such as `TB-2 / P` says which terminal the bank's line comes from or gives, so a
-    # name that carries a bar lists one of its ends (decisions #198).
+def test_a_name_of_a_bank_that_lists_another_bank_is_found(tmp_path: Path, rows: str) -> None:
+    # A name such as `TB-2 / P` gives the jumper bar that the line comes from. Each terminal of
+    # that bar is right, and a terminal of another bank on the same rail is wrong (decisions #260).
     count = max(int(n) for n in re.findall(r"\bR(\d+)\b", rows))
     relays = "\n".join(
         f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in range(1, count + 1)
     )
-    text = _TWO_BANKS.replace('    TC = Strip("TC", P=Bank(8))\n', "").format(
-        relays=relays, blocks=""
-    )
-    text = text.replace("    with power(P): feed(TB.P)\n    with power(P): feed(TC.P)\n", rows)
+    text = _TWO_BANKS.format(relays=relays, blocks=rows)
     built = build_text(tmp_path, text, "panel.py")[1]
     assert [f.code for f in built.findings if f.level == "error"] == []
     tried = 0
@@ -2182,19 +2186,15 @@ def test_a_name_of_a_bank_that_lists_the_wrong_terminal_is_found(tmp_path: Path,
             if cell.token != "name" or cell.w is None:
                 continue
             listed = [name for name in cell.w.names if tag_of(name) == "TB"]
-            # A name that lists the other end of a bar that it carries still passes.
-            ends = {
-                end
-                for wire in built.wires
-                if wire.id in cell.w.wires
-                for end in (wire.start, wire.end)
-            }
-            for other in (TerminalId("TB", str(n)) for n in range(1, 6)):
-                if listed and other not in listed and other not in ends:
-                    names = tuple(other if name in listed else name for name in cell.w.names)
-                    wrong = replace(cell, w=replace(cell.w, names=names))
-                    assert check(replace(found, cells={**found.cells, at: wrong}), built, sheet)
-                    tried += 1
+            for tag, n in itertools.product(("TB", "TC"), range(1, 6)):
+                if not listed:
+                    break
+                other = TerminalId(tag, str(n))
+                names = tuple(other if name in listed else name for name in cell.w.names)
+                cells = {**found.cells, at: replace(cell, w=replace(cell.w, names=names))}
+                faults = check(replace(found, cells=cells), built, sheet)
+                assert bool(faults) == (tag == "TC"), (tag, n, faults)
+                tried += 1
     assert tried
 
 
@@ -2253,8 +2253,8 @@ def test_a_block_from_a_bank_draws_the_first_terminal_that_a_block_inside_it_pic
 
 def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
     # The third block's first row takes no terminal, so it starts at a name of the bank and then
-    # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
-    # so the check reports it taken away (decisions #198).
+    # TB-9, and the Or of the fourth block takes TB-9 too. Nothing else feeds TB-9 there, so the
+    # check reports the name taken away (decisions #260).
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with power(TB.P):\n"
@@ -2295,8 +2295,7 @@ def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal()
 
 def test_a_sheet_from_a_bank_checks_clean_when_a_block_starts_at_a_terminal() -> None:
     # The first block starts at the terminal TB-5 that the build picks for it, and its nested
-    # blocks hang on that line. The bars of the bank ask for TB-5, so the check reports it taken
-    # away (decisions #198).
+    # blocks hang on that line. The block starts at TB-5, so the sheet asks for its cell.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
@@ -2376,7 +2375,7 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
 def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None:
     # TB.P is full after the first block, so the second block lands on TB:P itself and starts at
     # the name `TB / P`. The bar from TB:4 into TB:P joins the bank's pin to its terminals, so
-    # the check finds the name taken away (decisions #198, seed 3 of the bank tests).
+    # the check finds the name taken away (seed 3 of the bank tests).
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
@@ -2589,9 +2588,9 @@ def test_a_full_bank_prints_its_name_on_the_page(style: Style) -> None:
 )
 def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str) -> None:
     # Each row takes a terminal of the bank, which hangs on the block's trunk. Cut off from the
-    # trunk, a terminal still holds the wires that leave it, so the bar from the terminal above
-    # says that the line into it is missing (decisions #198). A nested block's line goes on
-    # from its parent's, so its terminals hang on the same trunk.
+    # trunk, a terminal still holds the wires that leave it, and the check says that nothing on
+    # its line feeds it (decisions #260). A nested block's line goes on from its parent's, so its
+    # terminals hang on the same trunk.
     built = _bank_clean(probes.bank_sheet(blocks))
     (sheet,) = ladders(built)
     found = grid(built, sheet)
@@ -2610,9 +2609,7 @@ def test_the_check_reports_a_picked_terminal_cut_off_from_its_block(blocks: str)
         cells[track, column - 1] = replace(trunk, sides=trunk.sides.replace("E", ""))
         cells[track, column] = replace(screw, sides=screw.sides.replace("W", ""))
         faults = check(replace(found, cells=cells), built, sheet)
-        # The bar from the terminal above is not drawn (decisions #198).
-        bar = {"TB:2": "TB:1>TB:2", "TB:3": "TB:2>TB:3"}[pin]
-        assert bar in [fault.text for fault in faults], faults
+        assert f"what feeds {pin}" in [fault.text for fault in faults], faults
 
 
 def test_a_picked_terminal_may_hang_on_the_line_of_another_block_from_its_bank() -> None:
@@ -2660,8 +2657,8 @@ def test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_tak
     # The second block's first row brings its line through the PLC's common, which the first
     # block wires, so it takes no terminal and the block starts at a name of the bank's point.
     # The terminal that the build picks for its second row is the block's first one, and it
-    # hangs on that name. The bar from TB-1 asks for the name, so the check reports it taken
-    # away (decisions #198). The third block starts at the same terminal, which it may, and
+    # hangs on that name. Nothing else feeds the terminal there, so the check reports the name
+    # taken away (decisions #260). The third block starts at the same terminal, which it may, and
     # that does not let it off.
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"

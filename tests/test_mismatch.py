@@ -421,11 +421,17 @@ with Sheet("B"):
 """
 
 
-def test_a_sheet_that_enters_a_bank_past_its_bar_gets_a_warning(tmp_path: Path) -> None:
-    """Sheet 2 draws the wire from P to TB:1, and sheet 3 enters the bank at TB:2."""
-    (found,) = _mismatches(build_text(tmp_path, BANK, "panel.py")[1])
+@pytest.mark.parametrize("style", STYLES)
+def test_a_sheet_that_enters_a_bank_past_its_feed_matches_the_wiring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, style: str
+) -> None:
+    """Sheet 2 draws the wire from P to TB:1, and sheet 3 draws a line from P to TB:2 (#260)."""
+    built = build_text(tmp_path, BANK, "panel.py")[1]
+    assert _mismatches(built, STYLES[style]) == []
+    _wrong(monkeypatch, _on_page("3", lambda found: without_line(found, "TB:2", "W")))
+    (found,) = _mismatches(built, STYLES[style])
     assert found.message.startswith('sheet 3 "B" does not match the wiring: ')
-    assert "the jumper bar from TB:1 to TB:2 is not drawn from end to end" in found.message
+    assert "what feeds TB:2 is not drawn" in found.message
 
 
 # The wires behind LS1 go from coil to coil, and the page draws each from LS1:14.

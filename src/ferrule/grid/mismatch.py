@@ -233,8 +233,7 @@ def _wire(wire: BuiltWire) -> str:
     The ends are those that the wire list gives. The line of a chained wire
     can start at another pin (`BuiltWire.drawn`).
     """
-    kind = "jumper bar" if wire.kind == "bar" else wire.kind
-    return f"the {kind} from {wire.start} to {wire.end}"
+    return f"the {wire.kind} from {wire.start} to {wire.end}"
 
 
 def _not_drawn_yet(built: BuiltProject, pages: Sequence[Grid]) -> set[WireId]:
