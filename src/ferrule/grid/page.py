@@ -52,6 +52,9 @@ order of the pages, and on one page they run from the top track down and
 then from left to right.
 
 `package()` also returns the findings of the pages: those of the cut, a
+`page-mismatch` warning for each sheet that does not match the wires of the
+build and a `wire-not-drawn` info for each sheet that leaves out a wire
+that ferrule does not draw yet (`ferrule.grid.mismatch`, decisions #259), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin, and a
@@ -78,6 +81,7 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.mismatch import mismatches
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
@@ -199,6 +203,10 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     ]
     pages = _refer(built, placed, drawn, held, style)
     findings = [f for found in cuts.values() for f in found.findings]
+    for sheet in built.sheets:
+        if sheet.blocks:
+            final = [page.placed.grid for page in pages if page.number == sheet.number]
+            findings += mismatches(built, sheet, final)
     findings += _crowded(built, pages)
     findings += _earths(built, list(grids.values()), style)
     findings += _notes_left(built, pages)

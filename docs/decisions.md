@@ -506,7 +506,8 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `block-too-tall`: a block whose sources and first load are taller than a page;
   - `earth-not-drawn`;
   - `look-principle`;
-  - the warnings `page-crowded`, `block-split-between-rows`, `cable-spares-split` and `border-*`.
+  - the warnings `page-crowded`, `block-split-between-rows`, `cable-spares-split` and `border-*`;
+  - the warning `page-mismatch`: a sheet whose final pages have lines that are not the wires of the build (#259). A sheet gets one warning, and it does not say which page is wrong. The hint says that the wire list is right and asks for a report. The wires that design §5 lists as not drawn yet go in the info `wire-not-drawn`. It asks for no report. A build with an error gets neither.
 - The cut decides a sheet's pages from its grid. It cuts between two tracks, and between two columns when a page is too wide (#189). [engine]
 - Pages fill in source order, with no balancing (#195). [engine]
   - A top-level block that fits on a page is never split.
@@ -573,7 +574,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 - Open faults, and decided work that is not built, are GitHub issues. These docs keep the rulings, the limits and the open questions. A pull request that fixes an issue closes it with "Closes #N". [process]
 - The live view and the CLICK I/O work are tabled. The next stage is to replicate reference drawings and ask advisors to compare ours with the original (Sam, 2026-12-18, #258). A way to override the settings of `ferrule.style` comes later. [process]
 - Tumbler is the answer key. Ask Sam about shop practice. [process]
-- The test oracle reads the grid by identity. `grid.nets.check` compares the grid's nets with the build's wires, a test per cell checks `draw`, and one check of the SVG's geometry stays on Tumbler (#167, #186). [process]
+- The test oracle reads the grid by identity. `grid.nets.check` compares the grid's nets with the build's wires, a test per cell checks `draw`, and one check of the SVG's geometry stays on Tumbler (#167, #186). `package()` runs the check of the nets on every page that it returns (#259). [process]
 
 ## Not built
 

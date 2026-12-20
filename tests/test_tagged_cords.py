@@ -340,7 +340,7 @@ FAULTS = {
         "no page draws BX:24V, where the cables of PX1:BN end",
         "no page draws BX:S1, where the cables of PX1:BK end",
         "undrawn: P>PX1:BN into BX:24V",
-        "false: P>PX1:BN at CB1:1",
+        "misnamed: P>PX1:BN at CB1:1",
         "undrawn: the line of PX1:BK>R1:A1 at R1:A1",
         "undrawn: PX1:BK>R1:A1",
         "false: a line of no wire, of 1 cells",
@@ -355,7 +355,7 @@ FAULTS = {
         for fault in (
             f"no page draws ZL1:T{terminal}, where the cables of PLC1:{pin} end",
             f"undrawn: {wire} into ZL1:T{terminal}",
-            f"false: {wire} at CB9:P1-{core}",
+            f"misnamed: {wire} at CB9:P1-{core}",
             f"undrawn: {wire}",
             "false: a line of no wire, of 1 cells",
         )

@@ -20,7 +20,7 @@ import itertools
 import random
 import re
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import assert_never, get_args
@@ -68,6 +68,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     OddReturn,
+    drawing_sheets,
     odd_returns,
 )
 from ferrule.grid import compose, stamp
@@ -83,12 +84,13 @@ from ferrule.grid.cells import (
     Grid,
     Link,
     Port,
+    Side,
     cells_of,
     parts_of,
 )
 from ferrule.grid.compose import grid
 from ferrule.grid.layers import AtSlot, layers
-from ferrule.grid.nets import Fault, check, check_pages, nets
+from ferrule.grid.nets import Fault, Place, Stretch, check, check_pages, nets, stretches
 from ferrule.grid.page import package
 from ferrule.grid.pen import Finished, Pen
 from ferrule.grid.sheet import composed
@@ -318,9 +320,28 @@ def without(found: Grid, index: int) -> Grid:
     mistake.
     """
     cells = dict(found.cells)
-    todo = []
+    todo: list[tuple[tuple[int, int], Side]] = []
     for at in cells_of(found.glyphs[index]):
-        todo += [(at, side) for side in cells.pop(at).sides]
+        gone = cells.pop(at)
+        todo += [(at, side) for side in SIDES if side in gone.sides]
+    return replace(found, cells=_erased(cells, todo))
+
+
+def without_line(found: Grid, pin: str, side: Side) -> Grid:
+    """Return *found* without the line at *side* of the one cell that draws *pin* and is open there."""
+    ((at, cell),) = [
+        (at, cell)
+        for at, cell in found.cells.items()
+        if side in cell.sides and pin in {str(p.pin) for p in cell.ports}
+    ]
+    cells = {**found.cells, at: replace(cell, sides=cell.sides.replace(side, ""))}
+    return replace(found, cells=_erased(cells, [(at, side)]))
+
+
+def _erased(
+    cells: dict[tuple[int, int], Cell], todo: list[tuple[tuple[int, int], Side]]
+) -> dict[tuple[int, int], Cell]:
+    """Return *cells* without the line that leaves each cell of *todo* at its side."""
     while todo:
         (track, column), side = todo.pop()
         at = (track + STEP[side][0], column + STEP[side][1])
@@ -335,10 +356,10 @@ def without(found: Grid, index: int) -> Grid:
         sides = cell.sides.replace(back, "")
         if cell.token == "wire" and len(sides) < 2:
             del cells[at]
-            todo += [(at, each) for each in sides]
+            todo += [(at, each) for each in SIDES if each in sides]
         else:
             cells[at] = replace(cell, sides=sides)
-    return replace(found, cells=cells)
+    return cells
 
 
 def joined(found: Grid) -> set[frozenset[NodeId]]:
@@ -454,6 +475,96 @@ def silent(built: BuiltProject, sample: int | None = None) -> tuple[list[str], l
     """Return `holes()` with each glyph that the check must miss and does not as text."""
     found, spare = holes(built, sample)
     return [_hole_text(hole) for hole in found], spare
+
+
+def erased(pages: Sequence[Grid], places: Collection[Place]) -> list[Grid]:
+    """Return *pages* without the line at each end of *places*, as far as the next junction."""
+    found = list(pages)
+    for k, page in enumerate(pages):
+        here = [(at, side) for index, at, side in places if index == k]
+        cells = dict(page.cells)
+        for at, side in here:
+            cells[at] = replace(cells[at], sides=cells[at].sides.replace(side, ""))
+        found[k] = replace(page, cells=_erased(cells, here))
+    return found
+
+
+def lost_lines(
+    built: BuiltProject,
+    pages_of: Callable[[BuiltSheet], Sequence[Grid]] | None = None,
+    report: Callable[[Sequence[Grid], BuiltProject, BuiltSheet], object] = check_pages,
+) -> list[str]:
+    """Erase each stretch of line of *built*, and return each one that *report* misses.
+
+    The function erases each stretch whole, and the line at each end of it.
+    *pages_of* returns the pages of a sheet. Without it, a sheet is one
+    page. *report* returns nothing for pages that it finds right. It can
+    miss a line in the cases that docs/grid.md lists as limits (`_limit()`).
+    """
+    out: list[str] = []
+    drawing = drawing_sheets(built)
+    for sheet in ladders(built):
+        pages = pages_of(sheet) if pages_of is not None else (grid(built, sheet),)
+        wires = {
+            wire.id: wire.drawn or (wire.start, wire.end)
+            for wire in built.wires
+            if sheet.number in drawing[wire.id]
+        }
+        for line in stretches(pages):
+            for places in {(place,) for place in line.ends} | {tuple(line.ends)}:
+                if report(erased(pages, places), built, sheet):
+                    continue
+                left = {p.pin for at, p in line.ends.items() if at not in places} - {None}
+                if not all(
+                    line.ends[place].pin in left or _limit(pages, line, place, wires, built.ties)
+                    for place in places
+                ):
+                    ends = [str(p.pin or p.point) for p in line.ports]
+                    out.append(f"sheet {sheet.number}: the line at {places} of {ends}")
+    return out
+
+
+def _limit(
+    pages: Sequence[Grid],
+    line: Stretch,
+    place: Place,
+    wires: Mapping[WireId, tuple[NodeId, NodeId]],
+    ties: Sequence[tuple[NodeId, NodeId]],
+) -> bool:
+    """Say whether the check can miss the end *place* of *line* by a limit that docs/grid.md states.
+
+    *wires* holds the two ends of each wire that the sheet draws, and
+    *ties* those of each mounting and cable.
+    """
+    port = line.ends[place]
+    cell = pages[place[0]].cells[place[1]]
+    # The arrow and the name of a page cut are a piece of the line, and no name of the point.
+    ports = [
+        p
+        for page in pages
+        for each in page.cells.values()
+        if each.glyph is None or page.glyphs[each.glyph].kind not in CUT_KINDS
+        for p in each.ports
+    ]
+    if port.pin is None:
+        # Another name of the point, or a pin that the name gives, still stands for the name.
+        return len([p for p in ports if p.pin is None and p.point == port.point]) > 1 or any(
+            p.pin in port.names for p in ports if p.pin is not None
+        )
+    if len([p for p in ports if p.pin == port.pin]) > 1:
+        return True
+    others = [p for at, p in line.ends.items() if at != place]
+    for ends in (*wires.values(), *ties):
+        if port.pin not in ends:
+            continue
+        far = ends[0] if ends[1] == port.pin else ends[1]
+        # The wire that the row brings into a terminal runs at its W side, and no other does.
+        into = wires.get(cell.w.wire) if cell.token == "screw" and cell.w is not None else None
+        if into is not None and (ends == into) != (place[2] == "W"):
+            continue
+        if any(far == p.pin or far in p.names for p in others):
+            return False
+    return True
 
 
 def problems(built: BuiltProject, removals: bool = True, sample: int | None = None) -> list[object]:
@@ -768,8 +879,139 @@ def test_the_check_reports_the_row_of_the_second_of_two_rails_with_one_name() ->
     grids = [page.placed.grid for page in package(built).pages if page.number == sheet.number]
     assert check_pages(grids, built, sheet) == [
         Fault("undrawn", "the line of L1>R2:A1 at R2:A1", (3, 1), "2"),
-        Fault("undrawn", "L1>R2:A1", None, None),
+        Fault("undrawn", "L1>R2:A1", (3, 1), "2"),
     ]
+
+
+NAME_OF_A_SHEET = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R0 = ControlRelay("R0").spare("contact")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    TB = Strip("TB", T=Terminals(1, wires=4))
+with Sheet("A"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R0)
+with Sheet("B"):
+    with power(X1, ret=N1):
+        with wire(TB[1]) as Z1: load(R1)
+    with power(Z1, ret=N1): load(R2)
+"""
+
+
+def test_a_name_after_a_terminal_does_not_stand_for_the_name_that_feeds_it() -> None:
+    """Z1 and X1 are one point, and TB:1 is between them (decisions #259)."""
+    built = ferrule.build(shapes._record(NAME_OF_A_SHEET))
+    sheet = ladders(built)[1]
+    found = grid(built, sheet)
+    (index,) = [i for i, g in enumerate(found.glyphs) if g.kind == "arrow"]
+    texts = [f.text for f in check(without(found, index), built, sheet)]
+    assert "LS1:14>TB:1" in texts
+
+
+FROM_OUTPUT = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N, N1, PE = Rail("P"), Rail("N"), Rail("N1"), Rail("PE", earth=True)
+with Location("Main"):
+    PS1 = PowerSupply("PS1").pin(Earth, PE)
+    R1 = ControlRelay("R1").spare("contact")
+DC = PS1.pos("24vdc")
+with Sheet("S"):
+    with power(P, N): load(PS1)
+    with power(DC, ret=N1): load(R1)
+"""
+
+
+def test_a_block_from_a_supply_output_asks_for_the_output_or_the_name_of_its_rail() -> None:
+    built = ferrule.build(shapes._record(FROM_OUTPUT))
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    (index,) = [
+        i for i, g in enumerate(found.glyphs) if g.kind == "rail" and "24vdc" in (g.text or "")
+    ]
+    texts = [f.text for f in check(without(found, index), built, sheet)]
+    assert any(text.startswith("the name of the rail of PS1:") for text in texts), texts
+
+
+OVERLOAD = """from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+with Location("Main"):
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+    C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(C1, OL1): load(MTR1)
+"""
+
+
+def test_the_check_reports_a_missing_line_of_a_mounting() -> None:
+    """No wire joins C1 to the overload that is mounted on it (decisions #259)."""
+    built = ferrule.build(shapes._record(OVERLOAD))
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    assert check(found, built, sheet) == []
+    faults = check(without_line(found, "OL1:1L1", "W"), built, sheet)
+    assert "the line between C1:2T1 and OL1:1L1" in [f.text for f in faults]
+
+
+ONE_MOUNTED = """from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3, PE = Rail("L1"), Rail("L2"), Rail("L3"), Rail("PE", earth=True)
+with Location("Main"):
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+    C1 = Contactor("C1").mount(OL1).spare("A1", "A2")
+    C2 = Contactor("C2").spare("A1", "A2")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(C1): feed(OL1.poles)
+    with power(L3, L2, L1):
+        with wire(C2): feed(OL1.poles)
+    with power(OL1.poles): load(MTR1)
+"""
+SECOND_THROW = """from ferrule import *
+from ferrule.hardware.generic import *
+class FormC(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("11", "14"), nc=("11", "12"))
+P, N1 = Rail("P"), Rail("N1")
+with Location("Main"):
+    K1 = FormC("K1")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N1): load(K1.coil)
+    with power(P): feed(K1.contact)
+    with power(K1.contact, ret=N1): load(R1)
+    with power(~K1.contact, ret=N1): load(R2)
+"""
+
+
+@pytest.mark.parametrize("text", [ONE_MOUNTED, SECOND_THROW])
+def test_a_pin_can_be_drawn_again_with_no_wire_into_it(text: str) -> None:
+    """A wire ends at the pin in one row, and the other row draws a mounting or starts at the pin."""
+    built = ferrule.build(shapes._record(text))
+    assert not [f for f in built.findings if f.level == "error"]
+    (sheet,) = ladders(built)
+    assert check(grid(built, sheet), built, sheet) == []
+
+
+def test_the_check_reports_a_port_that_does_not_name_the_wire_of_its_line() -> None:
+    built = ferrule.build(shapes._record(SECOND_THROW))
+    (sheet,) = ladders(built)
+    found = grid(built, sheet)
+    ((at, cell),) = [
+        (at, c) for at, c in found.cells.items() if c.w is not None and str(c.w.wire) == "P>K1:11"
+    ]
+    assert cell.w is not None
+    cells = {**found.cells, at: replace(cell, w=replace(cell.w, wire=None))}
+    texts = [f.text for f in check(replace(found, cells=cells), built, sheet)]
+    assert "no wire into K1:11" in texts
 
 
 def test_a_name_beside_a_name_that_says_the_same_is_spare() -> None:
@@ -1015,6 +1257,23 @@ def test_the_check_misses_each_glyph_of_the_shape(name: str) -> None:
     assert silent(ferrule.build(shapes._record(SHAPES[name])))[0] == []
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        # The drawing "name267" has the most lines of REMOVALS and takes 20 seconds alone.
+        pytest.param(name, marks=() if name in REMOVALS - {"name267"} else HYPOTHESIS)
+        for name in sorted(SHAPES)
+    ],
+)
+def test_the_check_reports_each_lost_line_of_the_shape(name: str) -> None:
+    assert lost_lines(ferrule.build(shapes._record(SHAPES[name]))) == []
+
+
+def test_the_check_reports_each_lost_line_of_tumbler_and_the_pump(tumbler) -> None:
+    assert lost_lines(tumbler) == []
+    assert lost_lines(ferrule.build(ferrule.record(PUMP))) == []
+
+
 def test_the_usual_run_takes_a_glyph_of_each_kind_away(tumbler, tmp_path: Path) -> None:
     builds = [tumbler, ferrule.build(ferrule.record(PUMP))]
     builds += [build_text(tmp_path, probes.SOURCES[name], "panel.py")[1] for name in PROBES]
@@ -1032,6 +1291,11 @@ def test_the_probe_composes_to_a_grid_that_checks_clean(tmp_path: Path, name: st
     built = build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]
     assert ladders(built)
     assert problems(built) == []
+
+
+@pytest.mark.parametrize("name", PROBES)
+def test_the_check_reports_each_lost_line_of_the_probe(tmp_path: Path, name: str) -> None:
+    assert lost_lines(build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]) == []
 
 
 def _named_instead(found: Grid, pin: str) -> Grid:
