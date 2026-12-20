@@ -29,8 +29,9 @@ arrow that the sheet draws as one page. Each fault is one of these:
   the pin is on a point with a wire. A row's line ends at a symbol or at
   a name, and never in the air (decisions #237). A terminal and a core
   have one port, so the line that runs into one is not the line that
-  leaves it. That line at the W side is enough only when no other wire of
-  the sheet ends at the pin. A drawing can name one contact twice, which
+  leaves it. That line at the W side is enough only when the terminal is
+  in no bank and no other wire of the sheet ends at the pin. A drawing
+  can name one contact twice, which
   the build reports. One line then draws the wire, and the other cell of
   the pin needs none.
 - "false": a stretch of line that the build has no wire for. A stretch

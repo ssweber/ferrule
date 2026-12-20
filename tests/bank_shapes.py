@@ -1,8 +1,7 @@
 """Drawings of banks whose terminals several lines use, and a maker of random ones.
 
-Each drawing of `BANKS` has a line that enters or leaves a bank past the terminal that feeds it,
-so a page has to show what feeds that terminal (decisions #260). `random_banks()` composes
-sheets from the same rows.
+Each drawing of `BANKS` has a line that enters or leaves a bank at another terminal than the one
+that the feed lands on (decisions #260). `random_banks()` composes sheets from the same rows.
 """
 
 from __future__ import annotations

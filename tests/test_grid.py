@@ -2251,8 +2251,8 @@ def test_a_block_from_a_bank_draws_the_first_terminal_that_a_block_inside_it_pic
 
 def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal() -> None:
     # The third block's first row takes no terminal, so it starts at a name of the bank and then
-    # TB-9, and the Or of the fourth block takes TB-9 too. The bar into TB-9 asks for the name,
-    # so the check reports it taken away (decisions #198).
+    # TB-9, and the Or of the fourth block takes TB-9 too. Nothing else feeds TB-9 there, so the
+    # check reports the name taken away (decisions #260).
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
         "    with power(TB.P):\n"
@@ -2293,8 +2293,7 @@ def test_a_sheet_from_a_bank_checks_clean_when_an_or_shares_the_first_terminal()
 
 def test_a_sheet_from_a_bank_checks_clean_when_a_block_starts_at_a_terminal() -> None:
     # The first block starts at the terminal TB-5 that the build picks for it, and its nested
-    # blocks hang on that line. The bars of the bank ask for TB-5, so the check reports it taken
-    # away (decisions #198).
+    # blocks hang on that line. The block starts at TB-5, so the sheet asks for its cell.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with power(TB.P):\n"
@@ -2374,7 +2373,7 @@ def test_a_full_bank_is_drawn_once_as_the_wire_list_names_it() -> None:
 def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None:
     # TB.P is full after the first block, so the second block lands on TB:P itself and starts at
     # the name `TB / P`. The bar from TB:4 into TB:P joins the bank's pin to its terminals, so
-    # the check finds the name taken away (decisions #198, seed 3 of the bank tests).
+    # the check finds the name taken away (seed 3 of the bank tests).
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with wire(Or(And(LS1, LS2), And(LS3, LS4), And(LS5, LS6), And(LS7, LS8),"
@@ -2656,8 +2655,8 @@ def test_the_first_terminal_of_a_block_hangs_on_its_start_when_the_first_row_tak
     # The second block's first row brings its line through the PLC's common, which the first
     # block wires, so it takes no terminal and the block starts at a name of the bank's point.
     # The terminal that the build picks for its second row is the block's first one, and it
-    # hangs on that name. The bar from TB-1 asks for the name, so the check reports it taken
-    # away (decisions #198). The third block starts at the same terminal, which it may, and
+    # hangs on that name. Nothing else feeds the terminal there, so the check reports the name
+    # taken away (decisions #260). The third block starts at the same terminal, which it may, and
     # that does not let it off.
     text = probes.bank_sheet(
         "with power(TB.P, ret=TB.N):\n"
