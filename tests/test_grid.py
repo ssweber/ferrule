@@ -460,7 +460,8 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
                 continue
             pins = {port.pin for at in cells_of(glyph) for port in found.cells[at].ports}
             left = {bars.get(p.pin) for c in fewer.cells.values() for p in c.ports if p.pin}
-            if glyph.kind == "derived" and all(pin in bars and bars[pin] in left for pin in pins):
+            held = all(pin is not None and pin in bars and bars[pin] in left for pin in pins)
+            if glyph.kind == "derived" and held:
                 # Another terminal of the bar on the page holds each line of this one, and the
                 # terminal list says which terminal a wire lands on (decisions #260).
                 continue
