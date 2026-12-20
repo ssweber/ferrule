@@ -5,7 +5,7 @@ What is decided now, by topic. Each entry cites the numbered entries of [decisio
 A tag ends the first line of each entry in T1 to T16:
 - [dsl]: the language.
 - [engine]: holds for every style.
-- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `direction`, `foot`, `border`, `symbol_set` and `texts` are settings today. The presets `us` and `iec` differ in each of them (#180, #183, #243, #247).
+- [style] or [style: name]: a drawing choice. The word after the colon names the setting of a style preset that holds the choice, or will hold it. `direction`, `foot`, `border`, `symbol_set` and `labels` are settings today. The presets `us` and `iec` differ in each of them (#180, #183, #243, #247).
 - [process]: how we work.
 
 ## T1 Principles and scope
@@ -62,6 +62,10 @@ A tag ends the first line of each entry in T1 to T16:
 - The title-block data is set in `Project(...)` as text: `customer`, `job`, `drawing`, `drawn_by`, `date` and `checked_by` (#73, #234). The title band prints a cell for each keyword that the project states, between the sheet's title and the sheet number. A text wider than its cell is a `title-crowded` warning. [dsl]
 - The style preset is set by `style = "us"` in a ferrule.toml, or under `[tool.ferrule]` in a pyproject.toml. ferrule reads the nearest ferrule.toml, or pyproject.toml with a `[tool.ferrule]` table, in the drawing file's folder or a folder above it. The search stops at the root of the repository, the first folder with `.git` or `.hg`, or else at the home folder. With no preset, the pages draw in `us`, and the info `style-default` says so (#173, #234). [engine]
 - `draw_spares = false` beside `style` leaves out the spare conductors that have no note. It defaults to true. It hides no note, no ZIPLink pin, and nothing about contacts, pins or PLC points (#236). [engine]
+- Every field of `ferrule.style.Style`, and of each dataclass that it holds, can be set from the file, through one helper that walks the fields (Sam, #261). Only `pens` and `types` can't, because `line` and `text` set them. Each number of the file has one range. The docs list only the public keys, `style` and `draw_spares`. Any other key can change in any release. [engine]
+  - A table has the name of the field that holds its dataclass, such as `[border]` or `[text.pin]`. `"none"` stands for `None`.
+  - The preset comes first, then the file, then the sizes that `looked()` works out. A size that the file sets too has the file's value.
+  - An unknown key is the warning `config-key`. A value that the field can't have, or that the style refuses, is the error `config-value`. The other keys still apply, and the pages still draw.
 - The lock holds no setting (#73). [engine]
 - Every device and strip is declared inside a Location block, and a cable outside one (#40). [dsl]
 - A rail declared inside a Location block has that location. A rail outside every block has none, and that is not a finding (#205). [dsl]
@@ -540,7 +544,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - `iec` prints the zones alone, and a reference names a zone: `(6-B-3)`.
   - A border setting that leaves a reader nothing to follow a reference by is a `border-*` warning. An example is references to lines on a border that prints no line numbers. The pages still draw.
 - `iec` draws the IEC symbols, and `us` the ANSI symbols (#183). [style: symbol_set]
-- `Style.texts` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting but `leads`, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: texts]
+- `Style.labels` places three texts and says how a sensor's leads print (#183, #224). A wire number stands over the middle of its run, never in a break of the line. `us` takes the first value of each setting but `leads`, and `iec` differs only in `terminals="split"`. A text that a setting crowds still draws, and its placement reports it. [style: labels]
   - `upright_numbers`: `"turned"` to read up the line, or `"level"`. The texts at a page cut of an upright line follow it (#249).
   - `upright_pins`: `"left"` or `"right"` of the line. The wire number takes the other side.
   - `terminals`: `"joined"` (`X2-1`) or `"split"`.
@@ -550,7 +554,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
   - a pen of a thirtieth of the gap;
   - a filled mark of 4 pens and an open mark of 5 pens;
   - text of 6, 7 and 8 pt.
-- One table, `LEVELS` in `style.py`, says which pen each kind of line takes, and which size and weight each kind of text takes (Sam, #242). [style: look]
+- `Style.line` says which pen each kind of line takes, and `Style.text` which size and weight each kind of text takes (Sam, #242, #261). [style: look]
   - A connected line never changes its pen along the way. So every wire, every line of a symbol, every stub of a spare core and every unused row of a ZIPLink uses one pen.
   - A mark around a line or across it uses two thirds of that pen: a cable's capsule, a core's slash and a dashed link.
   - A device's tag is 8 pt bold. No other text on the drawing is bold. A reference and a pin with its device, such as `R3:2`, are not tags.
@@ -572,7 +576,7 @@ How the grid works is in [grid.md](grid.md). The rules here are the ones that a 
 
 - A new decision takes the next history number and is then folded in here. [process]
 - Open faults, and decided work that is not built, are GitHub issues. These docs keep the rulings, the limits and the open questions. A pull request that fixes an issue closes it with "Closes #N". [process]
-- The live view and the CLICK I/O work are tabled. The next stage is to replicate reference drawings and ask advisors to compare ours with the original (Sam, 2026-12-18, #258). A way to override the settings of `ferrule.style` comes later. [process]
+- The live view and the CLICK I/O work are tabled. The next stage is to replicate reference drawings and ask advisors to compare ours with the original (Sam, 2026-12-18, #258). [process]
 - Tumbler is the answer key. Ask Sam about shop practice. [process]
 - The test oracle reads the grid by identity. `grid.nets.check` compares the grid's nets with the build's wires, a test per cell checks `draw`, and one check of the SVG's geometry stays on Tumbler (#167, #186). `package()` runs the check of the nets on every page that it returns (#259). [process]
 

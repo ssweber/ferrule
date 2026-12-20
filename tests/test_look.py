@@ -29,7 +29,6 @@ from ways import STYLES, WAYS
 
 import ferrule
 from ferrule import figures, fonts, principles, symbols
-from ferrule import style as style_module
 from ferrule.built import BuiltProject
 from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
@@ -37,7 +36,6 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import Placed, overlaps
 from ferrule.scene import Box, Circle, Font, Group, Item, Line, Rect, Scene, Shape, Text
 from ferrule.style import (
-    LEVELS,
     LOOK_SIZES,
     PRESETS,
     STYLE,
@@ -47,6 +45,7 @@ from ferrule.style import (
     Style,
     SymbolSizes,
     TextLevel,
+    TextLevels,
     Type,
     looked,
     module,
@@ -135,7 +134,7 @@ SIZES: tuple[Size, ...] = ("small", "middle", "large", "title")
 # Each row of the table of texts with another of the four sizes, and with its boldness turned over.
 ROWS: dict[str, tuple[Font, TextLevel]] = {
     f"{role} {level.size}{' bold' if level.bold else ''}": (role, level)
-    for role, row in LEVELS.texts.items()
+    for role, row in TextLevels().items()
     for level in (
         *(replace(row, size=size) for size in SIZES if size != row.size),
         replace(row, bold=not row.bold),
@@ -329,7 +328,6 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     role: Font,
     level: TextLevel,
     name: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Sam: "this centralizes the decision so we can tweak later" (#242).
 
@@ -351,18 +349,17 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
       with its device. The columns have room to spare for it.
     """
     before = STYLES[name]
-    # The faults of the unchanged table, before the patch.
     known, _ = faults(before)
-    levels = replace(LEVELS, texts={**LEVELS.texts, role: level})
-    for each in (style_module, principles):
-        monkeypatch.setattr(each, "LEVELS", levels)
-    style = looked(before)
+    table = replace(before.text, **{role: level})
+    style = looked(replace(before, text=table))
     look = Look()
     size = (*look.texts, look.title)[SIZES.index(level.size)]
-    assert style == replace(before, types=replace(before.types, **{role: Type(size, level.bold)}))
+    assert style == replace(
+        before, text=table, types=replace(before.types, **{role: Type(size, level.bold)})
+    )
     found, roles = faults(style)
     # No page prints a "note" yet. The drawings print every other kind of text.
-    assert roles == set(LEVELS.texts) - {"note"}
+    assert roles == {role for role, _ in TextLevels().items()} - {"note"}
     added = {
         each: dict(new)
         for each, faults_of in found.items()

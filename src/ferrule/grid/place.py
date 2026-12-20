@@ -66,7 +66,7 @@ the straight line into a glyph, back to the pin, the corner or the hop
 where it starts. The numbers of the lines of one glyph stand one over
 the other, at the middle of the shortest of those runs.
 
-`Style.texts` sets where three texts stand. On an upright page a wire
+`Style.labels` sets where three texts stand. On an upright page a wire
 number is turned to read up its line, and it stands on the side of the
 line that the pin names are not on. A turned text is a `Text` with an
 angle, and `fonts.box()` returns its box on the page. The placement

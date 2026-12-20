@@ -142,6 +142,17 @@ def repeated(cls: type) -> list[tuple[str, Where, Where]]:
     return out
 
 
+def lines_of(text: str) -> list[str]:
+    """Return the lines of *text*, each without its end.
+
+    Only a line break ends a line, as Python and TOML count them.
+    `str.splitlines()` also splits at characters that stand inside a line,
+    such as a form feed or U+2028.
+    """
+    *lines, last = re.split(r"\r\n|\n|\r", text)
+    return [*lines, last] if last else lines
+
+
 def _chars(lines: list[str], line: int, col: int) -> int:
     """Return the column in characters of *col*, a column in UTF-8 bytes on *line* of *lines*."""
     return len(lines[line - 1].encode("utf-8")[:col].decode("utf-8", "replace"))
@@ -209,7 +220,7 @@ def _classes(file: str, stamp: int) -> tuple[list[str], dict[str, list[tuple[ast
                 walk(child, prefix)
 
     walk(tree, "")
-    return text.splitlines(), found
+    return lines_of(text), found
 
 
 def reader(texts: dict[str, str]) -> Read:
@@ -274,7 +285,7 @@ class _Index:
     def _lines(self, file: str) -> list[str] | None:
         if file not in self.lines:
             text = self.read(file)
-            self.lines[file] = None if text is None else text.splitlines()
+            self.lines[file] = None if text is None else lines_of(text)
         return self.lines[file]
 
     def _token(self, where: Where, lines: list[str], token: str) -> tuple[int, int, int] | None:
@@ -325,7 +336,7 @@ def _expressions(text: str | None) -> _Spots | None:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
         return None
-    lines = text.splitlines()
+    lines = lines_of(text)
 
     def chars(line: int, col: int) -> int:
         return _chars(lines, line, col)

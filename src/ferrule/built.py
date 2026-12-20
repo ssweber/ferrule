@@ -947,7 +947,7 @@ class BuiltDevice:
     `numbers` maps each pin on the device's connector to its pin number,
     such as "BK" to "4" on a sensor with `connector=M12_4`. Its keys are
     the names that the page prints, so a sensor's pin is keyed by the lead
-    of the cordset that it sits on. The style setting `Texts.leads` reads
+    of the cordset that it sits on. The style setting `Style.labels.leads` reads
     it (decisions #224).
 
     `seated` maps each pin that sits in a socket under the device's tag to

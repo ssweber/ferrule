@@ -24,7 +24,7 @@ from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
 from ferrule.hardware.generic import M8_3, M8_4, M12_4
-from ferrule.style import STYLE, Texts
+from ferrule.style import STYLE, LabelStyle
 
 HEAD = """\
 from ferrule import *
@@ -395,10 +395,10 @@ def test_two_sensors_in_an_or_have_no_finding(tmp_path: Path) -> None:
 # ── Pin labels ────────────────────────────────────────────────────────
 
 
-LEADS: dict[str, Texts] = {
-    "colour": Texts(leads="colour"),
-    "pin": Texts(leads="pin"),
-    "both": Texts(leads="both"),
+LEADS: dict[str, LabelStyle] = {
+    "colour": LabelStyle(leads="colour"),
+    "pin": LabelStyle(leads="pin"),
+    "both": LabelStyle(leads="both"),
 }
 
 # A cordset whose sheet gives other colours, one of them the sensor's BK on another pin.
@@ -423,7 +423,7 @@ def test_the_style_says_how_a_lead_on_a_connector_prints(
     text = drawing(f'LS1 = Prox18("LS1").mount({cord}())').replace("MAIN = ", f"{OTHER}\nMAIN = ")
     _, built = build_all(tmp_path, text)
     assert built.findings == []
-    style = replace(STYLE, texts=LEADS[setting])
+    style = replace(STYLE, labels=LEADS[setting])
     (sheet,) = [s for s in built.sheets if s.blocks]
     grid = composed(built, sheet, style)
     index = next(i for i, g in enumerate(grid.glyphs) if g.device == "LS1")

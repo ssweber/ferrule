@@ -15,12 +15,16 @@ and weight. A writer reads the sizes from here.
 
 A `Look` holds the relations that the eight principles of docs/symbols.md
 state: the line gap in grid units, the pen as a share of it, and three text
-sizes. `LEVELS` is the one table that says how heavy each kind of line and
-text is (decisions #242). `looked()` returns a style whose pens, text sizes
-and symbol sizes are worked out from a look (decisions #184). Both presets
+sizes. `Style.line` and `Style.text` say how heavy each kind of line and text
+is (decisions #242). `looked()` returns a style whose pens, text sizes and
+symbol sizes are worked out from them (decisions #184). Both presets
 of `PRESETS` have the look, and `STYLE`, the style of a project that names no
 preset, is the `us` preset. A `Style()` built from the defaults of its fields
 has no look.
+
+A project sets any field of `Style`, and of the dataclasses that it holds,
+from its ferrule.toml (`ferrule.settings`, decisions #261). `NAMED` lists the
+types whose values the file writes as a name.
 """
 
 from __future__ import annotations
@@ -28,10 +32,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
-from types import MappingProxyType
-from typing import Literal
+from typing import Any, Generic, Literal, TypeVar
 
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
 from ferrule.scene import Font, Stroke
 
 SymbolSet = Literal["ansi", "iec"]
@@ -60,8 +63,23 @@ class Type:
     bold: bool = False
 
 
+Role = TypeVar("Role", bound=str)
+Value = TypeVar("Value")
+
+
+class _ByRole(Generic[Role, Value]):
+    """The base of a dataclass with one field for each role, and a value of one type in each."""
+
+    def __getitem__(self, role: Role) -> Value:
+        return getattr(self, role)
+
+    def items(self) -> tuple[tuple[Role, Value], ...]:
+        """Return each role and its value, in the order of the fields."""
+        return tuple((f.name, getattr(self, f.name)) for f in fields(self))  # ty: ignore[invalid-argument-type, invalid-explicit-return]
+
+
 @dataclass(frozen=True)
-class Pens:
+class Pens(_ByRole[Stroke, Pen]):
     """The pen of each stroke role. `style.pens["link"]` returns the pen of role "link"."""
 
     line: Pen = Pen(0.8)
@@ -71,16 +89,9 @@ class Pens:
     outline: Pen = Pen(1.2)
     grid: Pen = Pen(0.5)
 
-    def __getitem__(self, role: Stroke) -> Pen:
-        return getattr(self, role)
-
-    def items(self) -> tuple[tuple[Stroke, Pen], ...]:
-        """Return each stroke role and its pen, in the order of the fields."""
-        return tuple((f.name, getattr(self, f.name)) for f in fields(self))  # ty: ignore[invalid-explicit-return]
-
 
 @dataclass(frozen=True)
-class Types:
+class Types(_ByRole[Font, Type]):
     """The type of each text role. `style.types["tag"]` returns the type of role "tag"."""
 
     tag: Type = Type(8.5, bold=True)
@@ -96,13 +107,6 @@ class Types:
     title: Type = Type(12, bold=True)
     caption: Type = Type(7)
     xref: Type = Type(6.5)
-
-    def __getitem__(self, role: Font) -> Type:
-        return getattr(self, role)
-
-    def items(self) -> tuple[tuple[Font, Type], ...]:
-        """Return each text role and its type, in the order of the fields."""
-        return tuple((f.name, getattr(self, f.name)) for f in fields(self))  # ty: ignore[invalid-explicit-return]
 
 
 def _units(points: float) -> float:
@@ -348,7 +352,7 @@ US = Border(rail_lines=True, cites="line")
 
 
 @dataclass(frozen=True)
-class Texts:
+class LabelStyle:
     """Where the grid of `ferrule.grid` prints wire numbers, pin names and terminals.
 
     A wire number stands at the middle of its run of line, beside the
@@ -422,7 +426,7 @@ class Look:
     # Principle 3: the pen is the line gap over this number.
     strokes: int = 30
     # Principle 4: the pen of a mark around or across a line, and of the outer frame, as shares
-    # of the wire's pen. `LEVELS` says which lines take each.
+    # of the wire's pen. `Style.line` says which lines take each.
     fine: float = 2 / 3
     frame: float = 3 / 2
     # Principle 5: an open round mark (a post, a terminal), in pens across.
@@ -438,6 +442,11 @@ class Look:
     join: Join = "miter"
     wire_cap: Cap = "square"
 
+    def __post_init__(self) -> None:
+        # `looked()` divides by it, so it can't wait for `Style.check()`.
+        if not self.strokes > 0:
+            raise ValueError("`look.strokes` has to be more than 0")
+
 
 Weight = Literal["wire", "fine", "frame"]
 """How heavy a line is: the wire's pen, or `Look.fine` or `Look.frame` of it."""
@@ -448,65 +457,58 @@ Size = Literal["small", "middle", "large", "title"]
 
 @dataclass(frozen=True)
 class LineLevel:
-    """The weight of a kind of line, and whether it is dashed. A dash is half a module long."""
+    """The weight of a kind of line, and whether it is dashed. A dash is half a module long.
 
-    weight: Weight
+    The weight is a name, or the width of the pen in points.
+    """
+
+    weight: Weight | float
     dashed: bool = False
 
 
 @dataclass(frozen=True)
 class TextLevel:
-    """The size of a kind of text, and whether it is bold."""
+    """The size of a kind of text, and whether it is bold. The size is a name, or a number of points."""
 
-    size: Size
+    size: Size | float
     bold: bool = False
 
 
 @dataclass(frozen=True)
-class Levels:
-    """How heavy each kind of line and text draws. `ferrule.scene` says what each role is."""
+class LineLevels(_ByRole[Stroke, LineLevel]):
+    """How heavy each kind of line draws in a style with a look. `ferrule.scene.Stroke` says what each kind is.
 
-    lines: Mapping[Stroke, LineLevel]
-    texts: Mapping[Font, TextLevel]
+    A wire runs through a terminal and into a symbol, so "line" and
+    "symbol" share one weight. Sam: "we never make step changes on
+    Connected lines" (decisions #242).
+    """
+
+    line: LineLevel = LineLevel("wire")
+    symbol: LineLevel = LineLevel("wire")
+    detail: LineLevel = LineLevel("fine")
+    link: LineLevel = LineLevel("fine", dashed=True)
+    outline: LineLevel = LineLevel("frame")
+    grid: LineLevel = LineLevel("fine")
 
 
-LEVELS = Levels(
-    lines=MappingProxyType(
-        {
-            # A wire runs through a terminal and into a symbol, so the two share one weight.
-            # Sam: "we never make step changes on Connected lines" (decisions #242).
-            "line": LineLevel("wire"),
-            "symbol": LineLevel("wire"),
-            "detail": LineLevel("fine"),
-            "link": LineLevel("fine", dashed=True),
-            "outline": LineLevel("frame"),
-            "grid": LineLevel("fine"),
-        }
-    ),
-    texts=MappingProxyType(
-        {
-            "tag": TextLevel("large", bold=True),
-            "port": TextLevel("large"),
-            "cable": TextLevel("middle"),
-            "description": TextLevel("middle"),
-            "pin": TextLevel("small"),
-            "number": TextLevel("middle"),
-            "rail": TextLevel("middle"),
-            "mark": TextLevel("large"),
-            "note": TextLevel("middle"),
-            "zone": TextLevel("small"),
-            "title": TextLevel("title", bold=True),
-            "caption": TextLevel("small"),
-            "xref": TextLevel("middle"),
-        }
-    ),
-)
-"""How heavy each kind of line and text draws in a style with a look (decisions #242).
+@dataclass(frozen=True)
+class TextLevels(_ByRole[Font, TextLevel]):
+    """How heavy each kind of text prints in a style with a look. `ferrule.scene.Font` says what each kind is."""
 
-To change the look of one kind, change its row. To change every fine line,
-change `Look.fine`, and to change a text size, change `Look.texts`. The
-placement measures each text in the size and the weight that its row gives.
-"""
+    tag: TextLevel = TextLevel("large", bold=True)
+    port: TextLevel = TextLevel("large")
+    cable: TextLevel = TextLevel("middle")
+    description: TextLevel = TextLevel("middle")
+    pin: TextLevel = TextLevel("small")
+    number: TextLevel = TextLevel("middle")
+    rail: TextLevel = TextLevel("middle")
+    mark: TextLevel = TextLevel("large")
+    note: TextLevel = TextLevel("middle")
+    zone: TextLevel = TextLevel("small")
+    title: TextLevel = TextLevel("title", bold=True)
+    caption: TextLevel = TextLevel("small")
+    xref: TextLevel = TextLevel("middle")
+
 
 Measure = Literal["M", "U", "P", "O", "F"]
 """A measure of `LOOK_SIZES`.
@@ -613,11 +615,54 @@ class Style:
 
     Raise `ValueError` for a style whose pages are upright and whose
     border prints line numbers or cites them (`Border.numbered`).
+    `check()` refuses the other styles that no page can be drawn in.
     """
 
     def __post_init__(self) -> None:
         if self.border.numbered:
             self.direction.check_line_numbers()
+
+    def check(self) -> None:
+        """Raise `ValueError` when no page can be drawn in this style, and say which size is wrong.
+
+        `ferrule.settings` calls it on the style that a file gives, once
+        each value is in its place. `looked()` builds styles on the way
+        whose sizes the file still changes, so building one checks no size.
+        """
+        above_zero: dict[str, float] = {
+            "zone_columns": self.zone_columns,
+            "pitch.unit": self.pitch.unit,
+            "pitch.figure_pitch": self.pitch.figure_pitch,
+            "symbols.post": self.symbols.post,
+            "symbols.winding_loops": self.symbols.winding_loops,
+        }
+        above_zero |= {f"line.{role}.weight": each.width for role, each in self.pens.items()}
+        above_zero |= {f"text.{role}.size": each.size for role, each in self.types.items()}
+        if self.look is not None:
+            above_zero["look.line_gap"] = self.look.line_gap
+        for name, size in above_zero.items():
+            if not size > 0:
+                raise ValueError(f"`{name}` has to be more than 0")
+        if self.symbols.breaker_radius < self.symbols.post:
+            # The arc of a breaker runs through both posts.
+            raise ValueError("`symbols.breaker_radius` can't be less than `symbols.post`")
+        if self.pitch.figure_stub < 2:
+            # A jumper between two terminals of a block stands halfway along their stubs.
+            raise ValueError(
+                "`pitch.figure_stub` has to be 2 or more, so that a jumper stands clear of the block"
+            )
+        if not self.zone_rows and (self.border.rows == "letters" or self.border.cites == "zone"):
+            raise ValueError(
+                "`zone_rows` has to have a letter for each zone row, because the border prints"
+                " the letters or a reference names one"
+            )
+        edge = self.margin + self.zone_band
+        if self.page_width <= 2 * edge or self.page_height <= 2 * edge + self.title_height:
+            raise ValueError(
+                "the page has no room inside its border. `page_width` has to be more than twice"
+                " `margin` and `zone_band` together, and `page_height` more than that and"
+                " `title_height`"
+            )
 
     def __hash__(self) -> int:
         # A style is a key of the caches of the symbols, and hashing every size of it on each
@@ -712,10 +757,21 @@ class Style:
     types: Types = Types()
 
     # Where the grid prints wire numbers, pin names and terminals.
-    texts: Texts = Texts()
+    labels: LabelStyle = LabelStyle()
+
+    # How heavy each kind of line and of text is (decisions #242). `looked()` works out
+    # `pens` and `types` from these two and the look. To change the look of one kind, change
+    # its field here. To change every fine line, change `Look.fine`, and to change a text
+    # size, change `Look.texts`. The placement measures each text in the size and the weight
+    # that this gives it.
+    line: LineLevels = LineLevels()
+    text: TextLevels = TextLevels()
 
     # The relations that the sizes above come from, or None for sizes that no relation
-    # ties. `looked()` sets it, with every size that it works out.
+    # ties. `looked()` sets it, with every size that it works out. With None, nothing reads
+    # `line` and `text`, and `pens` and `types` keep the sizes that they have. A ferrule.toml
+    # with `look = "none"` still works, because `ferrule.settings` works them out from the look
+    # of the preset.
     look: Look | None = None
 
     @property
@@ -863,11 +919,16 @@ def pen(look: Look) -> float:
     return look.line_gap / look.strokes
 
 
+def _points(size: str | float, named: Mapping[Any, float]) -> float:
+    """Return *size* in points. A name has its size in *named*."""
+    return named[size] if isinstance(size, str) else size
+
+
 def looked(style: Style, look: Look = Look()) -> Style:
     """Return *style* with *look*, and with every pen, text size and symbol size worked out from it.
 
-    `LEVELS` says which pen each kind of line takes, and which size each
-    kind of text takes and whether it is bold. The gaps between a text and
+    `Style.line` says which pen each kind of line takes. `Style.text` says
+    which size each kind of text takes and whether it is bold. The gaps between a text and
     what it labels are shares of the smallest size of `Look.texts`. A size of a
     symbol is its count in `LOOK_SIZES`. The grid unit, the pole pitch and
     every other gap of `Pitch` stay as *style* has them.
@@ -897,12 +958,12 @@ def looked(style: Style, look: Look = Look()) -> Style:
         symbols=replace(style.symbols, **counts),
         pens=Pens(
             **{
-                role: Pen(weights[line.weight], m / 2 if line.dashed else None)
-                for role, line in LEVELS.lines.items()
+                role: Pen(_points(line.weight, weights), m / 2 if line.dashed else None)
+                for role, line in style.line.items()
             }
         ),
         types=Types(
-            **{role: Type(sizes[text.size], text.bold) for role, text in LEVELS.texts.items()}
+            **{role: Type(_points(t.size, sizes), t.bold) for role, t in style.text.items()}
         ),
         dot=look.filled_mark / 2 * p,
         hop=m / 2,
@@ -922,7 +983,7 @@ PRESETS: dict[str, Style] = {
             foot=19,
             border=IEC,
             symbol_set="iec",
-            texts=Texts(terminals="split"),
+            labels=LabelStyle(terminals="split"),
             crossing="plain",
         )
     ),
@@ -930,3 +991,9 @@ PRESETS: dict[str, Style] = {
 
 # The style of a project that names no preset (#180).
 STYLE = PRESETS["us"]
+
+# The types whose values a ferrule.toml writes as a name, such as `direction = "upright"`.
+NAMED: Mapping[type, Mapping[str, object]] = {Style: PRESETS, Flow: FLOWS}
+
+# The fields that only `looked()` sets, and the field that a ferrule.toml sets in place of each.
+WORKED_OUT: Mapping[str, str] = {"pens": "line", "types": "text"}

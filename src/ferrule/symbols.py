@@ -103,7 +103,7 @@ from ferrule.scene import (
     Text,
     inked,
 )
-from ferrule.style import STYLE, Style, SymbolSet, SymbolSizes, Texts
+from ferrule.style import STYLE, LabelStyle, Style, SymbolSet, SymbolSizes
 
 Plugs = tuple[tuple[PinName, int, int], ...]
 """How many molded plugs each pin of a symbol goes through, as (pin, line, count)."""
@@ -297,7 +297,7 @@ def symbol(
     lines: int = 1,
     nc: bool = False,
     style: Style = STYLE,
-    texts: Texts = STYLE.texts,
+    labels: LabelStyle = STYLE.labels,
     plugs: Plugs = (),
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
@@ -308,11 +308,11 @@ def symbol(
     a chevron at a pin for each molded plug that it goes through
     (`plugged()`).
 
-    The slots stand where *texts* says, whatever `style.texts` holds.
-    `ferrule.grid` passes `style.texts`.
+    The slots stand where *labels* says, whatever `style.labels` holds.
+    `ferrule.grid` passes `style.labels`.
     """
-    if style.texts != texts:
-        style = replace(style, texts=texts)
+    if style.labels != labels:
+        style = replace(style, labels=labels)
     found = entry(name, style.symbol_set)
     return _symbol(found.draw(max(lines, 1), nc and found.nc, style), plugs, style)
 
@@ -322,7 +322,7 @@ def spread(
     name: str,
     ys: tuple[float, ...],
     style: Style,
-    texts: Texts = STYLE.texts,
+    labels: LabelStyle = STYLE.labels,
     spares: tuple[str, ...] = (),
     plugs: Plugs = (),
 ) -> Symbol:
@@ -337,8 +337,8 @@ def spread(
     bulkhead's receptacle (#235). Raise `LookupError` when the entry of
     *name* in the set has no `Entry.spread`.
     """
-    if style.texts != texts:
-        style = replace(style, texts=texts)
+    if style.labels != labels:
+        style = replace(style, labels=labels)
     draw = entry(name, style.symbol_set).spread
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
@@ -348,9 +348,9 @@ def spread(
 def _symbol(drawing: Drawing, plugs: Plugs, style: Style) -> Symbol:
     """Return *drawing* as a symbol on a page of *style*: turned, with the slots of its texts and its *plugs*."""
     drawn = turned(drawing, style)
-    labels = labels_of(style)
-    slots = labels.slots(drawn, style)
-    earth, ret = (labels.stub(drawn, name, slots, style) for name in STUBS)
+    rules = labels_of(style)
+    slots = rules.slots(drawn, style)
+    earth, ret = (rules.stub(drawn, name, slots, style) for name in STUBS)
     pins = (*drawn.pins, *(stub_pin(name, lead, style) for name, lead in drawn.leads.items()))
     found = Symbol(drawn.shapes, drawn.box, drawn.width, pins, slots, earth, ret, drawn.names)
     return plugged(found, plugs, style) if plugs else found
@@ -513,7 +513,7 @@ def name_mark(
     side = _name_side(sides)
     angle = 0.0
     if turned and sides in (frozenset({"top"}), frozenset({"bottom"})):
-        angle = labels_of(style).sides(style.texts).number_angle
+        angle = labels_of(style).sides(style.labels).number_angle
         if angle:
             side = _ACROSS[min(sides)]
     dx, dy = WAY[side]

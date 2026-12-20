@@ -63,7 +63,9 @@ RECORDER = {
 # title-block fields. The principles module measures a style against the principles of its look
 # (#184). It draws symbols to measure them and reads the stems of the font. The nicknames module
 # reads the nickname file of the PLC program and joins it to the channels that the I/O list finds.
-# The config module reads the style preset from a TOML file and reads no drawing.
+# The config module reads the style of a project from a TOML file and reads no drawing. The
+# settings module applies the table of that file to a preset, and knows nothing of files or
+# findings. The tomlkeys module finds the place of each key in the text.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
@@ -103,7 +105,9 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "boxes": {"built"},
     "board": set(),
     "frame": {"fonts", "scene", "style", "xref"},
-    "config": {"carets", "findings", "style"},
+    "tomlkeys": set(),
+    "settings": {"style", "tomlkeys"},
+    "config": {"carets", "findings", "settings", "style", "tomlkeys"},
     "figures": {"board", "built", "fonts", "scene", "style", "symbols", "xref"},
     "under": {"built", "quantities", "style", "symbols"},
     "xref": {"built", "fonts", "scene", "style"},

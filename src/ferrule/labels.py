@@ -46,7 +46,7 @@ from ferrule.drawing import (
 )
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow, Way
 from ferrule.scene import Anchor, Side, Text
-from ferrule.style import Style, Texts
+from ferrule.style import LabelStyle, Style
 
 STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = MappingProxyType(
     {
@@ -98,7 +98,7 @@ class Labels:
     Each field is an entry of the table: a fact or a rule that differs
     between the pages. Each method is a rule that both pages share.
 
-    - `sides(texts)` returns the side of its line that each text stands on.
+    - `sides(labels)` returns the side of its line that each text stands on.
     - `stack_before` is True when all the texts of `STACK` stand before the
       first line of the symbol. On a level page it is False, and they
       stand over the symbol and under it.
@@ -112,7 +112,7 @@ class Labels:
     """
 
     flow: Flow
-    sides: Callable[[Texts], Sides]
+    sides: Callable[[LabelStyle], Sides]
     stack_before: bool
     core: Callable[[Drawing, float, int, Style], Slot]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
@@ -131,7 +131,7 @@ class Labels:
         It starts `label_gap` right of the end of the line on both pages.
         """
         gap = self._at(style.label_gap, 0)
-        way: tuple[Way, Way] = (1, self.sides(style.texts).end)
+        way: tuple[Way, Way] = (1, self.sides(style.labels).end)
         x, y, _ = _off(self.flow, (along, across), way, gap, style.types["note"].size)
         return x, y
 
@@ -141,7 +141,7 @@ class Labels:
         *middle* is the middle of the line's run, counted along the lines,
         and *across* is where the line runs.
         """
-        sides = self.sides(style.texts)
+        sides = self.sides(style.labels)
         gap = style.label_gap
         if not sides.number_angle:
             size = style.types["number"].size
@@ -158,7 +158,7 @@ class Labels:
         """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
         names = self._names(drawing, style)
         stack = _stack_before if self.stack_before else _over_and_under
-        return (*stack(drawing, names, self.sides(style.texts), style), *names)
+        return (*stack(drawing, names, self.sides(style.labels), style), *names)
 
     def stub(
         self, drawing: Drawing, name: StubName, slots: Sequence[Slot], style: Style
@@ -215,7 +215,7 @@ class Labels:
 
     def _names(self, drawing: Drawing, style: Style) -> list[Slot]:
         """Return the slots of the pin names, or of the markings, as `Drawing.names` says."""
-        sides = self.sides(style.texts)
+        sides = self.sides(style.labels)
         middle = drawing.width / 2
         match drawing.names:
             case "outside" | "inside":
@@ -227,7 +227,7 @@ class Labels:
                 gap = (0, style.pin_gap)
                 strip = self._slot("strip", (middle, first), (0, -1), gap, style)
                 screw = self._slot("screw", (middle, last), (0, 1), gap, style)
-                if style.texts.terminals == "split":
+                if style.labels.terminals == "split":
                     return [strip, screw]
                 one = strip if sides.marking < 0 else screw
                 return [replace(one, name="screw"), replace(one, name="strip", into="screw")]
@@ -251,7 +251,7 @@ class Labels:
         has a slot in the middle of each line, for a line whose two pins
         have one name.
         """
-        sides = self.sides(style.texts)
+        sides = self.sides(style.labels)
         side = sides.inside if inside else sides.pin
         gap = (style.text_gap if inside else style.pin_gap, style.pin_gap)
         slots: list[Slot] = []
@@ -341,7 +341,7 @@ def _column(
 # ── Level ──────────────────────────────────────────────────────────────
 
 
-def _level_sides(texts: Texts) -> Sides:
+def _level_sides(labels: LabelStyle) -> Sides:
     """Return the sides of a level line: a pin's name stands under it, and the other texts over it."""
     return Sides(number=-1, pin=1, inside=0, marking=-1, end=0)
 
@@ -412,15 +412,15 @@ def _core_over(drawing: Drawing, across: float, line: int, style: Style) -> Slot
 # ── Upright ────────────────────────────────────────────────────────────
 
 
-def _upright_sides(texts: Texts) -> Sides:
-    """Return the sides of an upright line: the pin names on the side of `Texts.upright_pins`, and the number on the other.
+def _upright_sides(labels: LabelStyle) -> Sides:
+    """Return the sides of an upright line: the pin names on the side of `Style.labels.upright_pins`, and the number on the other.
 
     A name inside a box stands right of its line, where the box has room
     on every line.
     """
-    side: Way = -1 if texts.upright_pins == "left" else 1
+    side: Way = -1 if labels.upright_pins == "left" else 1
     number: Way = 1 if side < 0 else -1
-    angle = _UP if texts.upright_numbers == "turned" else 0.0
+    angle = _UP if labels.upright_numbers == "turned" else 0.0
     return Sides(number=number, pin=side, inside=1, marking=side, end=1, number_angle=angle)
 
 
@@ -444,7 +444,7 @@ def _stack_before(
 
 def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Slot:
     """Return the marking of a core beside its slash, on the side of the pin names."""
-    side = _upright_sides(style.texts).pin
+    side = _upright_sides(style.labels).pin
     gap = (0, style.sizes.core_slash_rise + style.pin_gap)
     at = (core_slash(drawing.width, style), across)
     x, y, anchor = _off(UPRIGHT, at, (0, side), gap, style.types["pin"].size)

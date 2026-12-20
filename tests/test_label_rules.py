@@ -21,12 +21,12 @@ from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stu
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
 from ferrule.labels import LABELS, STACK, name_slots
 from ferrule.scene import Box, Line, Rect, Side, Text
-from ferrule.style import STYLE, Style, Texts, Type
+from ferrule.style import STYLE, LabelStyle, Style, Type
 from ferrule.symbols import Symbol
 
 FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 SETTINGS = pytest.mark.parametrize("side", ["left", "right"])
-"""Each value of `Texts.upright_pins`."""
+"""Each value of `Style.labels.upright_pins`."""
 
 DRAWN = Drawing(
     shapes=(Rect(0, -6, 60, 30), Line(0, 0, 60, 0), Line(0, 18, 60, 18)),
@@ -46,7 +46,7 @@ PINS = {(pin.name, pin.line): pin for pin in DRAWN.pins}
 
 
 def styled(**texts: str) -> Style:
-    return replace(STYLE, texts=Texts(**cast(Any, texts)))
+    return replace(STYLE, labels=LabelStyle(**cast(Any, texts)))
 
 
 def slots(flow: Flow, names: Names = "outside", style: Style = STYLE) -> tuple[Slot, ...]:
@@ -181,7 +181,7 @@ def test_a_joined_terminal_prints_one_text_on_one_of_those_two_places(
 ) -> None:
     style = styled(upright_pins=side)
     split = by_name(
-        slots(flow, "marking", replace(style, texts=replace(style.texts, terminals="split")))
+        slots(flow, "marking", replace(style, labels=replace(style.labels, terminals="split")))
     )
     found = by_name(slots(flow, "marking", style))
     assert found["strip"] == replace(found["screw"], name="strip", into="screw")

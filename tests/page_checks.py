@@ -1224,7 +1224,7 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
     """Return each glyph that does not print the leads of its cordset as *style* asks, as a sentence (#224, #235).
 
     A pin on a connector prints as its colour, its pin number, or both,
-    such as "4 BK" (`Texts.leads`). The colour is the one of the lead at
+    such as "4 BK" (`Style.labels.leads`). The colour is the one of the lead at
     the end of the sensor's cables, whatever tags these have. A sensor whose
     cables plug into another device prints its own colour. The check
     finds the lead by the ties of mounting. A stub prints the pins that it draws
@@ -1252,7 +1252,7 @@ def lead_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> li
             return None
         name = colour(pin)
         both = number if number == name else f"{number} {name}"
-        return {"colour": name, "pin": number, "both": both}[style.texts.leads]
+        return {"colour": name, "pin": number, "both": both}[style.labels.leads]
 
     out: list[str] = []
     for page in pages.pages:

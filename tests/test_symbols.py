@@ -34,7 +34,7 @@ from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
-from ferrule.style import PRESETS, STYLE, Pitch, Style, SymbolSet, SymbolSizes, Texts, module
+from ferrule.style import PRESETS, STYLE, LabelStyle, Pitch, Style, SymbolSet, SymbolSizes, module
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -49,7 +49,7 @@ SETS: tuple[SymbolSet, ...] = tuple(symbols.SYMBOLS)
 
 def styled(symbol_set: SymbolSet, **texts: str) -> Style:
     """Return the default style with *symbol_set* as its symbols and *texts* as its text settings."""
-    return replace(STYLE, symbol_set=symbol_set, texts=Texts(**cast(Any, texts)))
+    return replace(STYLE, symbol_set=symbol_set, labels=LabelStyle(**cast(Any, texts)))
 
 
 Variant = tuple[SymbolSet, str, int, bool]
@@ -594,7 +594,7 @@ def test_a_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(
 ) -> None:
     joined = symbols.symbol("terminal", lines, style=styled(symbol_set))
     split = styled(symbol_set, terminals="split")
-    sym = symbols.symbol("terminal", lines, style=split, texts=split.texts)
+    sym = symbols.symbol("terminal", lines, style=split, labels=split.labels)
     # A caller that passes no texts gets the default slots, whatever its style holds.
     assert symbols.symbol("terminal", lines, style=split).slots == joined.slots
     (screw,) = [s for s in sym.slots if s.name == "screw"]
@@ -1009,7 +1009,7 @@ def test_upright_the_tag_the_description_and_the_references_stack_left_of_the_in
 
 
 SIDES = pytest.mark.parametrize("side", ["left", "right"])
-"""Each value of `Texts.upright_pins`."""
+"""Each value of `Style.labels.upright_pins`."""
 
 
 @pytest.mark.parametrize(
@@ -1020,7 +1020,7 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
     style = styled(symbol_set, upright_pins=side)
-    sym = symbols.symbol(name, lines, nc, directed(style, UPRIGHT), style.texts)
+    sym = symbols.symbol(name, lines, nc, directed(style, UPRIGHT), style.labels)
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
     ends = [
@@ -1046,7 +1046,7 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
 
 
 def test_the_default_style_prints_upright_pin_names_on_the_left() -> None:
-    assert STYLE.texts.upright_pins == "left"
+    assert STYLE.labels.upright_pins == "left"
     slots = symbols.symbol("contact", style=directed(STYLE, UPRIGHT)).slots
     assert {s.anchor for s in slots if s.name == "pin"} == {"end"}
 
@@ -1065,7 +1065,7 @@ def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
     slot on either side.
     """
     style = styled(symbol_set, upright_pins=side)
-    sym = symbols.symbol(name, lines, nc, directed(style, UPRIGHT), style.texts)
+    sym = symbols.symbol(name, lines, nc, directed(style, UPRIGHT), style.labels)
     stack = [s for s in sym.slots if s.name in STACKED]
     named = sym.names in ("outside", "cable")
     assert {s.clear for s in sym.slots if s not in stack} == {None}
@@ -1104,7 +1104,7 @@ def test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names(
     lines: int, symbol_set: SymbolSet, side: str
 ) -> None:
     style = styled(symbol_set, upright_pins=side)
-    sym = symbols.symbol("terminal", lines, style=directed(style, UPRIGHT), texts=style.texts)
+    sym = symbols.symbol("terminal", lines, style=directed(style, UPRIGHT), labels=style.labels)
     (strip,) = [s for s in sym.slots if s.name == "strip"]
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     # The strip prints with the screw, such as "TB4-1".
@@ -1129,7 +1129,7 @@ def test_upright_a_split_terminal_has_its_strip_left_and_its_screw_right(
     lines: int, symbol_set: SymbolSet, side: str
 ) -> None:
     style = styled(symbol_set, terminals="split", upright_pins=side)
-    sym = symbols.symbol("terminal", lines, style=directed(style, UPRIGHT), texts=style.texts)
+    sym = symbols.symbol("terminal", lines, style=directed(style, UPRIGHT), labels=style.labels)
     (strip,) = [s for s in sym.slots if s.name == "strip"]
     (screw,) = [s for s in sym.slots if s.name == "screw"]
     assert (strip.anchor, strip.into, screw.anchor, screw.into) == ("end", None, "start", None)
@@ -1266,7 +1266,7 @@ def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, flow: Flow, texts: dict[str, str]
 ) -> None:
     style = styled(symbol_set, **texts)
-    sym = symbols.symbol(name, lines, nc, directed(style, flow), style.texts)
+    sym = symbols.symbol(name, lines, nc, directed(style, flow), style.labels)
     for stub in (None, sym.earth, sym.ret):
         if stub is None and sym.slots_for(stub) != sym.slots:
             continue

@@ -182,7 +182,7 @@ def test_the_name_and_the_reference_at_a_cut_turn_with_an_upright_line(
     Both then stand past the end of the line and in line with it, with the
     name next to the line. The name at a level line is level on every page.
     """
-    style = replace(WAYS[way], texts=replace(WAYS[way].texts, upright_numbers=numbers))
+    style = replace(WAYS[way], labels=replace(WAYS[way].labels, upright_numbers=numbers))
     seen: set[tuple[str, float]] = set()
     for page in package(build(SHAPES[name]), style).pages:
         put = page.placed
@@ -292,7 +292,7 @@ def test_a_group_of_terminals_prints_its_strip_once_where_the_style_splits_the_t
     A terminal of another strip prints its own, and so does the one after it.
     """
     style = STYLES[name]
-    splits = style.texts.terminals == "split"
+    splits = style.labels.terminals == "split"
     for group, split, joined in (
         ("TB[7, 8, 9]", "TB 7 8 9", "TB-7 TB-8 TB-9"),
         ("(TB[7], TC[8], TB[9])", "TB 7 TC 8 TB 9", "TB-7 TC-8 TB-9"),
