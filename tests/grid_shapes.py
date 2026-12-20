@@ -2,7 +2,8 @@
 
 An earlier layout joined two poles of a breaker in each drawing of `SHORTS`, and set a block
 of each aside so that it drew no short (decisions #154). Hypothesis found each drawing of
-`FOUND` when its grid did not check clean. The grid of every drawing here must check clean.
+`FOUND` when its grid did not check clean, or when the check did not miss a glyph that the test
+took away. The grid of every drawing here must check clean.
 
 `ORDERS` holds drawings in which a block starts at a pin that a row of the same sheet draws.
 Each entry is the drawing with the block above the row, and then with the block below it.
@@ -99,6 +100,27 @@ with Sheet("S"):
 }
 
 FOUND = {
+    # The check missed the rail name when the test took it away (decisions #259).
+    "a name after a terminal that a supply output feeds": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+PE = Rail("PE", earth=True)
+P, Q, N1, N2, N3 = Rail("P"), Rail("Q"), Rail("N1"), Rail("N2"), Rail("N3")
+L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")
+with Location("Main"):
+    PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE)
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    TB = Strip("TB", T=Terminals(1, wires=4))
+DC, DC0 = PWS1.pos("24vdc"), PWS1.neg("0vdc")
+with Sheet("S"):
+    with power(L1, L2, L3): load(PWS1)
+    with power(DC, ret=DC0):
+        with wire(TB[1]) as Z1:
+            load(R1)
+    with power(Z1, ret=N1): load(R2)
+""",
     "an Or with a branch of no pins before an Or that takes its line in on no branch": """\
 from ferrule import *
 from ferrule.hardware.generic import *

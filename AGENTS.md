@@ -36,7 +36,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's). Milestones 1
   - A step never decides what only a later step knows. Compose never guesses where a page ends.
   - After the cut, a step may close or split what the cut crosses, through `split()` in `grid/cut.py`, and add arrows and references. It never adds or removes a line.
   - Never infer from geometry what the build knows. Which wire a line carries, or which row feeds a pin, comes from the build's wires.
-  - Every wire of the build is drawn whole on some page of its sheet, once, with no false line. The checks read the grid and run on the composed drawings, not only on Tumbler.
+  - Every wire of the build is drawn whole on some page of its sheet, once, with no false line. The checks read the grid and run on the composed drawings, not only on Tumbler. `package()` runs the check of the nets on the final pages too, and a sheet with a fault gets one `page-mismatch` warning. A wire that design §5 lists as not drawn yet is a `wire-not-drawn` info (#259).
   - Fix a drawing fault with a rule and a test over the composed drawings, never with a case for one sheet.
   - A text belongs to one symbol and stands by it.
 - **Findings, not exceptions.** Every mistake, grammar included, becomes a finding with `file:line` and a fix; only Python errors stop a run.
