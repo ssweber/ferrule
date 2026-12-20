@@ -9,7 +9,8 @@ holds those too, because the cut of an upright page differs most from the
 cut of a level one. The last list holds only Tumbler and the pump. It is
 there for the hops, because the iec preset draws a crossing without one.
 The file holds the first 16 hex digits of the SHA-256 of each page's SVG.
-Each page is a page of the package that `ferrule.grid.page` draws.
+Each page is a page of the package that `ferrule.grid.page` draws, without
+the note that a page of a drawing with errors prints in its margin.
 
 Before decisions #189, the file held the pages that `ferrule.layout` drew,
 in the default style with the border of the iec preset. #189 moved every
@@ -33,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -71,9 +73,8 @@ def hashes(text: str, folder: Path, way: str) -> tuple[list[str], bool]:
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     found = package(built, WAYS[way])
-    pages = [
-        hashlib.sha256(svg(draw(built, page)).encode()).hexdigest()[:16] for page in found.pages
-    ]
+    scenes = [draw(built, replace(page, note="")) for page in found.pages]
+    pages = [hashlib.sha256(svg(scene).encode()).hexdigest()[:16] for scene in scenes]
     return pages, not any(page.continued for page in found.pages)
 
 
