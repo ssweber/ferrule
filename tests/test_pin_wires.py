@@ -28,7 +28,7 @@ def typed(body: str, devices: str, sheet: str, after: str = "") -> str:
         "from ferrule.device import Device\n"
         "from ferrule.parts import Contact, Jumper, Load, Pin, Port\n"
     )
-    own ="@dataclass(kw_only=True)\nclass Own(Device):\n" + "".join(
+    own = "@dataclass(kw_only=True)\nclass Own(Device):\n" + "".join(
         f"    {line}\n" for line in body.splitlines()
     )
     return head + text.replace("MAIN = ", own + "MAIN = ", 1)

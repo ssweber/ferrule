@@ -12,6 +12,7 @@ from ferrule.view import DeviceView
 # What a file that writes its own device type imports from this module.
 __all__ = ["check_interlock"]
 
+
 def check_interlock(view: DeviceView) -> list[Finding]:
     """Return a warning for each coil of a host of *view* that no NC contact of another host breaks.
 

@@ -61,7 +61,7 @@ __all__ = [
     "Transform",
 ]
 
-Role =Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
+Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
 
 DEFINING: ContextVar[type | None] = ContextVar("ferrule.defining", default=None)
 """The device type whose own `define()` is running, or None.
