@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from test_resolve import reverse, shuffle
+from texts import without_ratings
 
 import ferrule
 from ferrule.built import BuiltMotor, BuiltProject
@@ -77,8 +78,8 @@ def motor(built: BuiltProject, device: str = "MTR1") -> BuiltMotor:
 
 
 def found(built: BuiltProject) -> list[tuple[str, str, str, str]]:
-    """Return each finding as (code, level, message, hint)."""
-    return [(f.code, f.level, f.message, f.hint) for f in built.findings]
+    """Return each finding as (code, level, message, hint), without the notes on parts with no rating."""
+    return [(f.code, f.level, f.message, f.hint) for f in without_ratings(built.findings)]
 
 
 TABLE_430_250 = (
@@ -314,7 +315,7 @@ def test_a_contactor_that_switches_a_motor_with_no_hp_is_a_note(tmp_path: Path) 
             "write the horsepower on MTR1's nameplate with hp=",
         )
     ]
-    (note,) = built.findings
+    (note,) = without_ratings(built.findings)
     assert "hp=3" in note.frames[0].lines[0]
 
 
@@ -330,7 +331,7 @@ def test_a_rating_at_a_voltage_counts_only_in_the_motors_column(
     tmp_path: Path, rated: str, codes: list[str]
 ) -> None:
     built = build(tmp_path, starter('hp=10, volts="460vac"', kind="Rated"), rated=rated)
-    assert [f.code for f in built.findings] == codes
+    assert [f.code for f in without_ratings(built.findings)] == codes
 
 
 def test_a_contactor_with_no_rating_in_the_motors_column_is_a_note(tmp_path: Path) -> None:

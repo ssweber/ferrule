@@ -33,7 +33,7 @@ from ferrule.capacity import Reach, reach
 from ferrule.data import Source, motor_columns, motor_current, unread
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
-from ferrule.quantities import HP, AmpRange, Amps, Unusable, Value, Voltage
+from ferrule.quantities import HP, NUMBERS, AmpRange, Amps, Unusable, Value, Voltage
 from ferrule.resolve import Model
 from ferrule.volts import voltages
 
@@ -85,6 +85,15 @@ class MotorLoad:
             else None
         )
 
+    @property
+    def current_keywords(self) -> str:
+        """The keywords that state the nameplate current, such as "fla=", or "" when the type has none."""
+        return " or ".join(
+            f"{name}="
+            for name, (kind, parts) in self.rec.takes.items()
+            if kind == "draw" and self.part in parts and NUMBERS.get(name, (None,))[0] is Amps
+        )
+
 
 def motors(model: Model) -> list[MotorLoad]:
     """Return every motor of every device, in declaration order.
@@ -111,8 +120,7 @@ def _motors(model: Model) -> list[MotorLoad]:
     for rec in model.project.devices:
         host = rec.named_on or rec
         if host.contactor:
-            poles = [n for n, p in rec.parts.items() if isinstance(p, Through) and not p.contact]
-            for key in _reached(model, downstream, rec, poles):
+            for key in _reached(model, downstream, rec, main_poles(rec)):
                 if all(host is not other for other in switched.get(key, [])):
                     switched.setdefault(key, []).append(host)
         stated = setting(rec)
@@ -192,6 +200,11 @@ def _reached(
         return set()
     fed, _ = downstream.fed(downstream.walk(starts))
     return {(id(load.rec), load.part) for load in fed if load.part in load.rec.motors}
+
+
+def main_poles(rec: DeviceRec) -> list[str]:
+    """Return the Through parts of *rec* that are not auxiliary contacts, such as a contactor's poles."""
+    return [n for n, p in rec.parts.items() if isinstance(p, Through) and not p.contact]
 
 
 def column(phases: Literal[1, 3], volts: Voltage) -> tuple[int, Source] | None:

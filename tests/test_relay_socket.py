@@ -14,6 +14,7 @@ import pytest
 from test_build import build_all, caret_text
 from test_mount import HEAD as MOUNT_HEAD
 from test_resolve import reverse
+from texts import without_ratings
 
 import ferrule
 from ferrule.bom import bom
@@ -93,7 +94,7 @@ def generic(devices: str, rows: str) -> str:
 
 def test_an_ice_cube_drawing_builds_with_no_finding(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, ICE_CUBE)
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert package(built).findings == ()
 
 
@@ -277,7 +278,7 @@ def test_a_varistor_module_for_24_volts_suits_an_ac_or_a_dc_coil(
     tmp_path: Path, volts: str, rail: str
 ) -> None:
     _, built = build_all(tmp_path, relay_with("AD_BSMM_24", volts, rail))
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
 
 
 def test_a_varistor_module_for_24_volts_does_not_suit_120_vac(tmp_path: Path) -> None:

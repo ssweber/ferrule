@@ -1572,7 +1572,7 @@ T1   = Transformer("T1", primary="480vac", secondary="24vac", va=75)
   - a load on a point that the pair feeds whose voltage the build can't tell, listed on each pair that reaches it: "SV1.coil: the build can't tell the voltage across it";
   - a module's draw through a CPU whose voltage the build can't tell, listed on each pair that feeds a point of the CPU's logic part, or on every pair when none does: "AI2.logic: the build can't tell the voltage across PLC1.logic, which powers it";
   - a module's draw when the declaration names no CPU that fits, listed on every pair with the reason that `BuiltLoad.bus` holds, such as "AI2.logic: no cpu= names the device whose bus powers it".
-- The rating is the keyword that the type's `takes` gives to the pair: `amps=` on a `PowerSupply`, `va=` on a `Transformer`, or another keyword in your own type, such as `watts=`. A pair with no rating is not checked, but `BuiltProject.supplies` still shows its total.
+- The rating is the keyword that the type's `takes` gives to the pair: `amps=` on a `PowerSupply`, `va=` on a `Transformer`, or another keyword in your own type, such as `watts=`. A pair with no rating is not checked. `BuiltProject.supplies` still shows its total, and a note says what rating it needs (Parts with no rating, below).
 - A rating that can't be given in the unit of the total is a `rating-value` error, at the keyword. Examples are `watts=` on AC, `va=` on DC, and `amps=` on a pair whose voltage is a range. `BuiltSupply.rating` and `source` are then None, as when nothing states a rating. When the voltage is a range, the hint is "give PWS2 one voltage".
 - A rating on a supply output pair with no voltage is a `rating-value` error at the keyword too: "the build can't check PWS2's amps= without a voltage". The hint names the type's voltage keyword for that pair: "write volts_out=". The build has no total for such a pair. The check looks only at a rating of two `Source` parts, so a two-pole fuse's `amps=` needs no voltage. It matches the voltage to the rating whichever order the type lists the two parts in. A rating that doesn't read, such as `amps=-1`, gets its own finding and not this one.
 - A DC pair over its rating is `supply-current`, and an AC pair over its rating is `supply-va`. Each is an error over the rating, and a warning above 80 % of it, as for outputs. The message gives the total in the unit that you wrote the rating in, so `amps=0.5` on a 24 VAC pair reads "PWS2 supplies 0.8 A to SV1 and SV2, over its rating of 0.5 A". The hint names the device by its tag: "use a PWS2 with a larger rating, or move loads off PWS2".
@@ -1584,7 +1584,7 @@ T1   = Transformer("T1", primary="480vac", secondary="24vac", va=75)
 - The CLICK C0-10DD2E-D has a `logic` part, a Load from 24vdc to 0V. Its draw is the 120 mA that `C0_10DD2E_D` states (tCLP-19), so the CPU counts on the supply that feeds those terminals. An expansion module such as the C0-04THM draws its power through the CPU's bus, and its declaration names the CPU with `cpu=` (§4, #127). Its 25 mA, which `C0_04THM` states on its `Bus` (tCLP-20), counts on the pair that counts the CPU's logic draw. A CPU that only rails feed counts on no pair, and neither do its modules. When the build can't tell the voltage across the CPU's logic part, the 25 mA is listed with the reason, never dropped.
 - The CLICK C0-10DD2E-D's parts `outputs_v1` and `outputs_v2` are `Reference` parts, from V1 to C0 and from V2 to C0 (§5). No total counts or lists them. The output group's common stays V1 and V2 (#120), because no load current flows through C0.
 
-On Tumbler, PWS1 carries 0.178 A: 0.12 A for PLC1, 0.025 A for AI2 through PLC1's bus, and 0.0083 A for each coil of R5-8. It lists HMI1 and AS1, which state no draw. T1 counts nothing. It lists the coils of C1, C2 and R4, and R3's call input, which state no draw. It also lists SV1, whose voltage the build can't tell, because R3's valve output has none. Neither PWS1 nor T1 states a rating, so the build reports no finding for them.
+On Tumbler, PWS1 carries 0.178 A: 0.12 A for PLC1, 0.025 A for AI2 through PLC1's bus, and 0.0083 A for each coil of R5-8. It lists HMI1, AS1, LS4 and the suppressors of R5-8, which state no draw. T1 carries 15 VA for the coils of C1 and C2. It lists R4's coil and R3's call input, which state no draw. It also lists SV1, whose voltage the build can't tell, because R3's valve output has none. Both state a rating well above their totals, so the build reports no finding for them.
 
 **Protection.** A protective part protects the wires after it. A part is protective when its type marks it `protects=True`, as `Breaker` does for its poles and `Fuse` for its path. The type maps a keyword to the part, `amps=` on both. The part's rating is the value of that keyword, or of the part's `rating=`. A load counts on the pole that feeds it. A pole that carries only the load's Return pin lists the load with that reason and counts no current for it, though the same current flows through it.
 
@@ -1602,15 +1602,16 @@ with power(DC_24V, ret=DC_0V):
 - The part protects the point on the load side of each pole. It also protects each point that the capacity walk reaches from there before the walk crosses another protective part. The walk never enters a point that a rail or a supply output is on. So a breaker that feeds a transformer's primary does not protect the wires of its secondary.
 - `BuiltPoint.protection` lists the tag of each part that protects the point, sorted by tag. The list is empty for a point that no protective part protects, such as a rail.
 - Each pole carries the loads that the walk reaches from its load side, past any protective part further down. The count is the one for an output of a group: every load counts as on at once, and a load with no current is listed, not counted.
+- A rating that a keyword gives to one protective part wins. A rating that a keyword gives to several parts rates each of them that has none of its own (#250).
 - `BuiltProject.protections` lists each protective part with its rating, the current through each pole, and the points that it protects. The build picks no part and no rating (§8). For an agent that picks a part, it also lists:
   - `minimum` is 1.25 times the current of the pole that carries the most.
   - `fuse_rating` and `breaker_rating` are the smallest ratings in NEC Table 240.6(A) at or above `minimum`. A breaker has no fuse-only rating, such as 3 A.
   - `gauge` is the thinnest copper wire, from 18 AWG up, that NEC 240.4(D) allows under the rating. 240.4(D) covers 18 AWG to 10 AWG. Above its largest limit, `gauge` is an `Unusable` with the reason.
 - A part whose load is above 80 % of its rating is `protection-current`. It is an error over the rating, and a warning up to the rating, as for a supply. So the rating must be at least 1.25 times the load. The hint gives that number: "use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1". The caret marks `amps=`.
-- A part with no stated rating is not checked. A rating that the build can't give in amps, such as `rating=HP(1)` on a type's protective part, is a `rating-value` error.
+- A part with no stated rating is not checked, and a note says what rating it needs (Parts with no rating, below). A rating that the build can't give in amps, such as `rating=HP(1)` on a type's protective part, is a `rating-value` error.
 - The motor rule for a breaker or a fuse, 430.52, is not built. A breaker that feeds a motor is checked by the 1.25 rule, like any other part. The contactor and overload rules are built (Motors, below).
 
-On Tumbler, CB1 protects L10, L11 and L12, and FU1 protects 20, 1 and 2. Neither states a rating, so the build reports no finding for them.
+On Tumbler, CB1 protects L10, L11 and L12, and FU1 protects 20, 1 and 2. Neither states a rating. CB1 gets a note that PWS1 and T1 state no draw. FU1 feeds PLC inputs only, so it gets no note.
 
 **Wire gauge.** The lock's `[gauges]` table sets the gauge of the wires on a point (§10). An entry is keyed by one pin on the point, as a wire number is. Its value is the size in AWG:
 
@@ -1664,9 +1665,46 @@ with power(L1, L2, L3):
   - A range whose bottom is above 115 % of the FLA is a warning up to 125 %, and an error above 125 %: "OL1 can't be set below 4.5 A. That is 132% of MTR1's nameplate current of 3.4 A, and NEC 430.32(A)(1) allows 125% at most." 430.32(A)(1) allows 125 % on a motor with a service factor of 1.15 or more, or a temperature rise of 40 °C or less, and 115 % on any other motor. The build can't tell which motor it is, so the warning's hint names both.
   - 430.32(A)(1) covers motors over 1 hp. A motor whose `hp=` is 1 or less gets only the first check. A motor with no `hp=` gets both.
   - When the motor states no `fla=`, the overload gets the note `overload-unchecked`: "MTR1 states no nameplate current, so the build did not check the range of OL1".
-  - An overload that states no range, or that protects more than one motor, is not checked.
+  - An overload that states no range, or that protects more than one motor, is not checked. One with no range gets a note (Parts with no rating, below).
 - The caret of each overload finding marks `amps=`.
-- On Tumbler, MTR1 and MTR2 state no `hp=` and no `fla=`, and C1, C2, OL1 and OL2 state no rating. `BuiltProject.motors` lists both motors, each with its contactor, and the build reports no motor finding.
+- On Tumbler, MTR1 and MTR2 state no `hp=` and no `fla=`, and C1, C2, OL1 and OL2 state no rating. `BuiltProject.motors` lists both motors, each with its contactor, and each of C1, C2, OL1 and OL2 gets a note that its motor states no `hp=` or no `fla=`.
+
+**Parts with no rating.** You can draw with generic parts and state no ratings. The build then adds a note, `rating-missing`, at the declaration of each part whose load it can see. The note says what the part needs (#250):
+
+```
+[rating-missing] info
+  PWS1 states no rating. Its loads add up to 3.4 A. AS1 states no draw, so the total can be higher.
+ --> panel.py:8:12
+  |
+  |  PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc")
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = hint: pick one rated 4.25 A or more, and write its rating with amps=
+```
+
+| Part | The note gives | The hint gives |
+| --- | --- | --- |
+| A supply output pair | The total of its loads | 1.25 times the total |
+| A breaker, a fuse or another protective part | The current of the pole that carries the most | 1.25 times the current, and the next standard rating in NEC Table 240.6(A) |
+| A breaker or a fuse that feeds a motor | The motor's full-load current, from the NEC table or else from its nameplate | No rating, because the build does not have NEC 430.52 |
+| A contactor that switches motors | The sum of their `hp=` | That horsepower, at the voltage of the motors |
+| An overload | The motor's `fla=` | The current that its range must hold |
+
+- The numbers are the ones that the checks of a stated rating read. A rating in a hint is rounded up to four digits, so a part with that rating passes its check with no warning. When you write the rating, the note goes away and the check takes over.
+- The hint names the keyword of the part's own type, and gives the number in its unit. A type that takes `watts=` for its output gets a number in watts. When the type has no keyword for the rating of the part alone, the hint gives the number and says so.
+- The note names each load that it does not count, with the reason. With some of them counted, it says that the total can be higher. When it can count none of them, it gives no rating to pick. The hint then names a keyword for the draw of a load. When no load has such a keyword, the hint asks you to pick the part by hand. A breaker that feeds a supply is an example. The build does not work out what a supply draws from its input.
+- To find the loads that a part carries, the build opens its poles and sees which loads go off. Every other contact and pole counts as closed. A load goes off when one of its pins loses its supply, so it does not matter whether the pole feeds the load or takes its return. A contactor or an overload opens all its poles together. A breaker or a fuse opens one pole at a time.
+- A load that stays on can still draw current through the part, when it has a second path. The build looks for a path from a pin of the load, through a pole of the part, to a source. The path ends at the first source that it meets, and visits no point twice. The note says that the build can't tell: "B keeps a supply when F1 opens, so the build can't tell whether F1 also carries B." The build does not know which contacts never close together. So each contactor of a reversing starter behind a breaker gets this sentence about a load beside the starter.
+- A breaker, a fuse or an overload gets a number only when the build can tell every load that it carries. An overload also gets one when the only doubt is its one motor (below). For a breaker or a fuse, those loads must also be the ones that the total counts. The build does not add up the current that returns through a breaker or a fuse. When current can return through one, the note names the loads and gives no number: "CB1 states no rating. It is in the circuit of A and B. Current can return through it, and the build does not add that up." Current returns through a two-pole breaker on L1 and L2 when its loads have their Return on L2.
+- A pin has a supply when it and another pin of the load reach two different sources. A source is a rail or an output of a supply. Two sources do not count when the build knows that there is no voltage between them: they are one point, or they share no supply. The build does not see a supply that runs through a bond to PE, or through a contact or a fuse between two minuses. A voltage that the build can't tell counts, so this works on rails with no `volts=` too. When the part may carry a load with no such supply, the note names the load as a doubt. A breaker, a fuse or an overload then gets no number.
+- A load whose type takes its draw as `fla=` is a motor here, so its breaker or fuse gets no rating to pick.
+- A part whose device states any rating for it gets no note, even a rating that the build does not check.
+- A contactor on single-phase motors gets a hint that says so, because contactors have separate single-phase and three-phase ratings. The horsepower of motors of different kinds, such as single-phase and three-phase, does not add up, so the note says the kind of each motor and gives no number. Other loads that it carries or may carry are named, and the horsepower does not include them. The note gives no number when one that it may carry is a motor.
+- An overload on more than one motor, or on a motor and another load, gets no number.
+- A contactor or an overload is sized for the motors that go off with it, whether it feeds the motor or takes its return. A motor that stays on counts too when it is the only motor that the part may carry. Each contactor of a reversing starter is such a part. With two motors on a reversing starter, the note names both as a doubt and gives no number.
+- A part that carries nothing gets no note.
+- The notes come only in a build with no error. With an error, a row may be missing, and the totals would then be too low.
+- A note never changes the exit code, even with `--strict`.
 
 **Data files.** Standards numbers are TOML files in `src/ferrule/data/` (#113). A part's ratings are on its part class (§5, "Part classes", #210). Here is part of `tolerances.toml`:
 
@@ -1712,8 +1750,8 @@ rows = [
 
 ## 8. Selection
 
-1. **Compute.** `ferrule requirements` writes one record per item to choose: what it is, the numbers it must meet, the defaults that apply. E.g. *PWS1: 24 VDC out, ≥ 4.2 A, input 480 V three-phase.*
-2. **Select.** An agent reads the user's module of part classes, picks a part per record, and writes its part class into the declaration. When no class in the module fits, the agent writes a new part class there, from the maker's sheet (§5, "Part classes", #210).
+1. **Compute.** You draw with generic parts, such as `PowerSupply` and `Contactor`. `ferrule check` then says what each part with no rating needs (§7, Parts with no rating, #250).
+2. **Select.** An agent reads the user's module of part classes, picks a part for each note, and writes its part class into the declaration. When no class in the module fits, the agent writes a new part class there, from the maker's sheet (§5, "Part classes", #210).
 3. **Validate.** The library re-runs every calculation against the chosen part's ratings. A shortfall is an error, whoever picked.
 
 ## 9. Checks
@@ -1878,6 +1916,7 @@ A finding has one of three levels. An error and a warning report a mistake. An i
 | Wire thinner than 18 AWG | Warning | The lock sets `"SV1:1" = "22 AWG"`: "22 AWG is thinner than 18 AWG". Hint: change the entry to "SV1:1" = "18 AWG" (NFPA 79 2024 12.6.3, control wire in an enclosure), or keep 22 AWG only on electronic I/O, which 12.6.4.2 allows down to 26 AWG. It fires whatever protects the point. The caret marks the lock entry. The code is `thin-gauge` |
 | Wire the build can't check against its protection | Info | The lock sets `"SV2:1" = "8 AWG"`, and FU1 protects that point at 10 A: "FU1 protects 8 AWG wire at 10 A. The build checks a wire against its protection only for 18, 16, 14, 12 and 10 AWG copper, under NEC 240.4(D), so it did not check this wire." Hint: check by hand that 8 AWG wire may be protected at 10 A. The code is `gauge-unchecked` |
 | Two gauges on one point | Error | `"SV1:1" = "16 AWG"` and `"FU1:2" = "14 AWG"` in the lock, on one point. Hint: keep one entry for the point: delete "FU1:2" or "SV1:1". The code is `two-gauges` |
+| Part with no rating | Info | `Fuse("FU1")` feeds SV1, which states `ma=400`: "FU1 states no rating. It carries 0.4 A to SV1." Hint: pick one rated 0.5 A or more, and write its rating with amps=. The next standard rating is 1 A (NEC Table 240.6(A)). Supplies, transformers, contactors and overloads get the note too (§7, Parts with no rating). The build gives it only when the build has no error. The code is `rating-missing` (#250) |
 | Contactor rated below its motors | Error | `Contactor("C1", hp=3)` switches MTR1, which states `hp=5`: "C1 is rated 3 hp, and it switches MTR1, which is 5 hp." Hint: use a C1 rated 5 hp or more. The contactor's horsepower must reach the sum of the motors that it switches. A rating at a voltage counts only in the motor's column of NEC Table 430.250 or 430.248 (§7, Motors). The carets mark the contactor's `hp=` and each motor's, in name order. The code is `contactor-hp` |
 | Contactor rating the build can't check | Info | `Contactor("C1", hp=3)` switches MTR1, which states no `hp=`: "MTR1 states no hp=, so the build did not check the rating of C1". Hint: write the horsepower on MTR1's nameplate with hp=. A contactor whose ratings are all at another column's voltage gets the note too: "C1 states no rating at 460 V, the column of MTR1 in NEC Table 430.250, so the build did not check the rating of C1". The caret marks the contactor's first rating. The code is `contactor-unchecked` |
 | Overload range that does not suit its motor | Error, or a warning from 115 % to 125 % | `Overload("OL1", amps=(1.6, 2.5))` on MTR1 with `fla=3.4`: "OL1 can be set to 2.5 A at most, below MTR1's nameplate current of 3.4 A". Hint: use an overload whose range holds 3.4 A. A range whose bottom is above 115 % of the FLA is a warning up to 125 % and an error above, under NEC 430.32(A)(1): "OL1 can't be set below 4.5 A. That is 132% of MTR1's nameplate current of 3.4 A, and NEC 430.32(A)(1) allows 125% at most." The warning's hint says that 125 % needs a service factor of 1.15 or more, or a temperature rise of 40 °C or less. A motor whose `hp=` is 1 or less gets only the first check. The caret marks `amps=`. The code is `overload-range` |

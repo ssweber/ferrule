@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from refused import refused
 from test_build import caret_text
+from texts import without_ratings
 
 import ferrule
 from ferrule import Finding, Through
@@ -145,7 +146,7 @@ def test_a_row_names_a_screw_by_its_new_label(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     path.write_text(drawing(devices, sheet), encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert {str(w.id) for w in built.wires} == {"P>FU1:LINE", "FU1:LOAD>R1:A1", "N>R1:A2"}
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from test_resolve import reverse
+from texts import without_ratings
 
 import ferrule
 from ferrule.bom import COLUMNS, bom, bom_csv
@@ -157,7 +158,7 @@ def built_relays(tmp_path: Path, text: str = RELAYS) -> BuiltProject:
     path = tmp_path / "relays.py"
     path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     return built
 
 
@@ -215,7 +216,9 @@ def test_build_writes_the_bom_and_check_reports_nothing_about_parts(
     # A preset keeps the `style-default` info out of the output (decisions #173).
     (tmp_path / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
     assert main(["check", "--concise", str(path)]) == 0
-    assert capsys.readouterr().out.splitlines() == ["0 errors, 0 warnings."]
+    *notes, last = capsys.readouterr().out.splitlines()
+    assert ["info[rating-missing]: PS1 states no rating" in note for note in notes] == [True]
+    assert last == "0 errors, 0 warnings, 1 info."
     assert main(["build", str(path)]) == 0
     text = (tmp_path / "relays.bom.csv").read_text(encoding="utf-8")
     assert text.splitlines()[2] == 'X-1,ControlRelay,Maker A,"Relay, 24 VDC coil",2,"R1, R2"'

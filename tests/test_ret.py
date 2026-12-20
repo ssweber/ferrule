@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from test_build import build_text, caret_text, found, tumbler
+from texts import without_ratings
 
 import ferrule
 from ferrule.built import BuiltBranches, BuiltPartRef, BuiltProject, BuiltRailRef
@@ -419,7 +420,7 @@ def lands(built: BuiltProject, pin: str) -> list[str]:
 
 def messages(built: BuiltProject) -> list[tuple[str, str]]:
     """Return the code and message of each finding, sorted."""
-    return sorted((f.code, f.message) for f in built.findings)
+    return sorted((f.code, f.message) for f in without_ratings(built.findings))
 
 
 def apart(pin: str, one: str, two: str) -> tuple[str, str]:

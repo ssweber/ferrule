@@ -14,6 +14,7 @@ from test_build import TWO_SUPPLIES, build_text, caret_text
 from test_feed import three_lines
 from test_resolve import reverse, shuffle
 from test_ret import LS1, R1, R2, panel
+from texts import without_ratings
 
 import ferrule
 
@@ -419,7 +420,7 @@ def test_a_load_that_may_reach_another_supply_has_no_error(
     tmp_path: Path, text: str, codes: list[str]
 ) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
-    assert sorted(f.code for f in built.findings) == codes
+    assert sorted(f.code for f in without_ratings(built.findings)) == codes
 
 
 @pytest.mark.parametrize(

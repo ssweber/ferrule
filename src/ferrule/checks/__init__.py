@@ -78,6 +78,7 @@ from ferrule.checks.strips import (
     terminal_not_started,
 )
 from ferrule.checks.supplies import same_supply
+from ferrule.checks.unrated import rating_missing
 from ferrule.checks.volts import tolerance_unlisted, volts_mismatch
 from ferrule.findings import Finding
 from ferrule.resolve import Model
@@ -156,8 +157,9 @@ CHECKS: tuple[Check, ...] = (
 
 
 # The checks that advise on a drawing that is otherwise right. They run only on a build with no
-# error (decisions #239).
-ADVICE: tuple[Check, ...] = (not_tapped,)
+# error (decisions #239). With an error, a row may be missing from the build, so a total that
+# says what a part needs would be too low (decisions #250).
+ADVICE: tuple[Check, ...] = (not_tapped, rating_missing)
 
 
 def run_checks(model: Model, others: Sequence[Finding] = ()) -> list[Finding]:

@@ -455,6 +455,13 @@ A tag ends the first line of each entry in T1 to T16:
 - A part's tolerance must hold the supply's swing (#118). [engine]
 - Each supply totals its loads, as if all are on at once (#122). [engine]
 - A stated value that a calculation can't use is `Unusable`, never `None` (#124). [engine]
+- You draw with generic parts, and `ferrule check` says what each part with no rating needs, in the note `rating-missing` (Sam, #250). There is no command `ferrule requirements`. [engine]
+  - The note gives the load, the rating to pick and the keyword that states it. The rating passes the check that reads it, with no warning.
+  - It names each load that it does not count, and says that the total can be higher. When it counts none, it gives no number.
+  - The build does not add up the current that returns through a breaker or a fuse. When current can return through one, the note names the loads, says so and gives no number.
+  - To find the loads of a part, the build opens its poles and sees which loads go off. A load with a second path gets named as a doubt. A breaker or a fuse then gets no number. Neither does an overload, unless the load is the only motor that it may carry. A contactor keeps the horsepower of its motors, unless the doubt is about another motor.
+  - A breaker or a fuse on a motor gets the motor's full-load current and no rating, because NEC 430.52 is not built.
+  - The build gives these notes only when it has no error.
 
 ## T14 Drawing: the engine
 

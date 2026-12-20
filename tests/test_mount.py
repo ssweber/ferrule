@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from test_build import build_all, build_text, caret_text, found
 from test_fitting import line_of, names_on
+from texts import without_ratings
 
 import ferrule
 from ferrule import Attach, Contact, Device, Load
@@ -124,7 +125,7 @@ def starter(devices: str) -> str:
 def outcome(built: BuiltProject) -> dict[str, object]:
     """Return the findings, the hosts of each device, the points and the wire list."""
     return {
-        "findings": [str(f) for f in built.findings],
+        "findings": [str(f) for f in without_ratings(built.findings)],
         "hosts": sorted((d.tag, d.host, d.hosts) for d in built.devices),
         "points": sorted(sorted(map(str, p.pins)) for p in built.points),
         "wires": sorted((str(w.start), str(w.end), w.number) for w in built.wires),
@@ -145,7 +146,7 @@ DIRECTIONS = {
 def test_a_mount_pairs_the_same_faces_in_either_direction(tmp_path: Path, devices: str) -> None:
     _, built = build_text(tmp_path, starter(devices), "panel.py")
     _, first = build_text(tmp_path, starter(DIRECTIONS["the contactor mounts the overload"]))
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert outcome(built) == outcome(first)
     ol1 = next(d for d in built.devices if d.tag == "OL1")
     assert (ol1.host, ol1.hosts) == ("C1", ("C1",))
@@ -164,7 +165,7 @@ def test_calls_add_up(tmp_path: Path, devices: str) -> None:
     text = starter(devices)
     _, built = build_text(tmp_path, text, "panel.py")
     _, first = build_text(tmp_path, starter(CALLS["one call"]))
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert outcome(built) == outcome(first)
     assert names_on(tmp_path, text, "C1")["aux"] == ("AUX1", "aux")
 

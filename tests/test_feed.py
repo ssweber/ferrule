@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from test_build import build_text, caret_text, codes, found
 from test_ret import ends, panel, point_of
-from texts import printed
+from texts import printed, without_ratings
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -128,7 +128,7 @@ def wires(built: BuiltProject) -> list[tuple[str, str, str]]:
 @pytest.mark.parametrize("text", list(FEED_TEXTS.values()), ids=list(FEED_TEXTS))
 def test_a_feed_text_has_no_findings(tmp_path: Path, text: str) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
 
 
 def test_feed_lands_on_the_line_side_and_power_starts_from_the_load_side(tmp_path: Path) -> None:
@@ -1237,7 +1237,7 @@ def test_following_a_not_started_hint_builds_clean(
     if rows is not None:
         more = f'with MAIN:\n    {device}\nwith Sheet("T"):\n{rows}'
         _, started = build_text(tmp_path, text + more, "started.py")
-        assert started.findings == []
+        assert without_ratings(started.findings) == []
     declared = {m[1] for m in (re.search(r"declare (.*) if", hint) for hint in hints) if m}
     if declared:
         _, opened = build_text(tmp_path, text + "\n".join(sorted(declared)) + "\n", "open.py")
@@ -1257,7 +1257,7 @@ def test_power_on_a_part_mounted_on_a_fed_part(tmp_path: Path) -> None:
         "power(C1.poles):\n        with wire(OL1.poles): load(MTR1)",
     )
     _, started = build_text(tmp_path, fixed, "started.py")
-    assert started.findings == []
+    assert without_ratings(started.findings) == []
 
 
 @pytest.mark.parametrize("name", ["other side only", "other side only, NC fed"])
@@ -1470,7 +1470,7 @@ def test_power_on_a_mounted_part_that_a_row_passes_through(tmp_path: Path) -> No
     fixed = rows.replace("wire(OL1.poles): load(MTR1)", "wire(OL1.poles) as X: load(MTR1)")
     fixed = fixed.replace("power(OL1.poles)", "power(X)")
     _, started = build_text(tmp_path, three_lines(panel(TWO_MOTORS, fixed)), "fixed.py")
-    assert started.findings == []
+    assert without_ratings(started.findings) == []
 
 
 def test_two_powers_on_one_mounted_part(tmp_path: Path) -> None:
@@ -1489,7 +1489,7 @@ def test_two_powers_on_one_mounted_part(tmp_path: Path) -> None:
         "feed(C1.poles)\nwith power(C1.poles):\n    with wire(OL1.poles) as X: ...\n",
     )
     _, started = build_text(tmp_path, three_lines(panel(TWO_MOTORS, fixed)), "fixed.py")
-    assert started.findings == []
+    assert without_ratings(started.findings) == []
 
 
 def pinned(device: str, pins: tuple[str, ...], more: str = "") -> str:

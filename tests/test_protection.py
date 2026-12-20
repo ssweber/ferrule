@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from texts import printed
+from texts import printed, without_ratings
 
 import ferrule
 from ferrule.built import BuiltCurrent, BuiltProject, BuiltProtection
@@ -365,7 +365,7 @@ def test_a_fuse_with_less_than_125_percent_of_its_load_is_a_finding(
             "use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1",
         )
     ]
-    (finding,) = built.findings
+    (finding,) = without_ratings(built.findings)
     assert finding.frames[0].where.line == 13
     assert "amps=" in finding.frames[0].lines[0]
 
@@ -442,7 +442,7 @@ def test_a_gauge_thicker_than_240_4_d_covers_is_a_note(tmp_path: Path) -> None:
             "check by hand that 8 AWG wire may be protected at 10 A",
         )
     ]
-    (finding,) = built.findings
+    (finding,) = without_ratings(built.findings)
     assert [(f.where.line, f.label) for f in finding.frames] == [(2, "8 AWG")]
 
 
@@ -467,7 +467,7 @@ def test_a_gauge_thinner_than_18_awg_is_a_warning_wherever_it_is(tmp_path: Path)
             "enclosure)",
         ),
     ]
-    assert [f.where.line for f in built.findings] == [2, 3]
+    assert [f.where.line for f in without_ratings(built.findings)] == [2, 3]
 
 
 def test_a_gauge_on_a_point_with_no_protection_is_not_checked(tmp_path: Path) -> None:

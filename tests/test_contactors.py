@@ -9,6 +9,7 @@ from test_build import build_text, caret_text, steady
 from test_feed import three_lines, wires
 from test_resolve import reverse, shuffle
 from test_ret import panel
+from texts import without_ratings
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -58,7 +59,7 @@ def warned(built: BuiltProject) -> list[str]:
 
 
 def codes(built: BuiltProject) -> list[str]:
-    return [f.code for f in built.findings]
+    return [f.code for f in without_ratings(built.findings)]
 
 
 PAIR = "C1 and C2 feed the same point."
@@ -73,7 +74,7 @@ BARE = drawing(POWER + RUN + COILS)
 def test_the_approved_drawing_is_clean(tmp_path: Path) -> None:
     built = build(tmp_path, APPROVED)
     # OL1 is on neither contactor here, so nothing asks for its trip contact.
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     links = {(a, b) for _, a, b in wires(built)}
     for pin, load in (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3")):
         assert {(f"C1:{load}", f"OL1:{pin}"), (f"C2:{load}", f"OL1:{pin}")} <= links
@@ -115,7 +116,7 @@ def test_the_rows_may_start_from_fed_contactors(tmp_path: Path) -> None:
     rows = (POWER + RUN + CROSSED).replace("with wire(C1): feed(OL1.poles)", "feed(C1.poles)")
     text = drawing(rows + "with power(C1.poles): feed(OL1.poles)\n", options=AUX)
     built = build(tmp_path, text)
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert wires(built) == wires(build(tmp_path, APPROVED))
 
 
@@ -201,7 +202,10 @@ def test_without_contacts_a_pair_warns_once(tmp_path: Path, rows: str) -> None:
 
 def test_load_with_contacts_is_clean(tmp_path: Path) -> None:
     ol = OL.replace('"95", "96", "97", "98"', "")
-    assert build(tmp_path, drawing(DIRECT + CROSSED, options=AUX, ol=ol)).findings == []
+    assert (
+        without_ratings(build(tmp_path, drawing(DIRECT + CROSSED, options=AUX, ol=ol)).findings)
+        == []
+    )
 
 
 def test_one_missing_contact_is_the_only_one_named(tmp_path: Path) -> None:
@@ -264,7 +268,7 @@ def test_a_mechanical_interlock_with_contacts_is_clean(tmp_path: Path) -> None:
     built = build(
         tmp_path, drawing(POWER + RUN + CROSSED, options=AUX, c1=MOUNT, c2=MOUNT, more=MI)
     )
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
 
 
 def test_a_mechanical_interlock_between_coils_with_no_power_still_warns(tmp_path: Path) -> None:

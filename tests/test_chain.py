@@ -13,7 +13,7 @@ import pytest
 from test_build import build_text
 from test_ret import panel
 from test_strips import build_any
-from texts import printed
+from texts import printed, without_ratings
 
 import ferrule
 from ferrule import chain as chain_module
@@ -259,8 +259,10 @@ def full(built: BuiltProject) -> list[str]:
 def test_the_build_chains_the_wires_of_a_full_screw(tmp_path: Path, name: str) -> None:
     text, expected = CASES[name]
     _, built = build_text(tmp_path, text, "panel.py")
-    assert [(f.code, f.level) for f in built.findings] == [("chained", "info")] * len(CHAINED[name])
-    assert [f.problem for f in built.findings] == CHAINED[name]
+    assert [(f.code, f.level) for f in without_ratings(built.findings)] == [
+        ("chained", "info")
+    ] * len(CHAINED[name])
+    assert [f.problem for f in without_ratings(built.findings)] == CHAINED[name]
     assert on_screws(built) == expected
     ends = [frozenset((w.start, w.end)) for w in built.wires]
     assert len(set(ends)) == len(ends), "two wires have the same ends"

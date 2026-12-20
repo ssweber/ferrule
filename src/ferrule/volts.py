@@ -23,14 +23,33 @@ finding. The `volts-mismatch` check (checks/volts.py) reads the loads.
 from __future__ import annotations
 
 import math
+from collections.abc import Set
 from dataclasses import dataclass
-from typing import Literal, assert_never
+from typing import Literal, TypeVar, assert_never
 
 from ferrule.parts import Load, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
-from ferrule.quantities import VA, Ambiguous, Amps, Quantity, Unusable, Value, Voltage, Watts
+from ferrule.quantities import (
+    NUMBERS,
+    VA,
+    Ambiguous,
+    Amps,
+    Kind,
+    Quantity,
+    Unusable,
+    Value,
+    Voltage,
+    Watts,
+    Wrong,
+    parse,
+)
 from ferrule.resolve import Model
 from ferrule.view import Circuit
+
+T = TypeVar("T")
+
+UNITS = {"watts": "W", "va": "VA", "ma": "mA", "amps": "A", "fla": "A"}
+"""The unit that each number keyword of a draw or a rating is written in."""
 
 
 @dataclass(frozen=True)
@@ -221,13 +240,24 @@ def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozen
                 found.add(outputs[model.joined.get(node, node)])
         if found:
             fed[point.index] = frozenset(found)
+    return spread(model, fed)
+
+
+def spread(
+    model: Model, fed: dict[int, frozenset[T]], opened: Set[frozenset[int]] = frozenset()
+) -> dict[int, frozenset[T]]:
+    """Return *fed* with each point that its points reach through the poles of Through parts.
+
+    Every pole carries, except the poles in *opened*, each written as its
+    two pins.
+    """
     # A point with a source of its own takes nothing through a pole.
     links: dict[int, set[int]] = {}
-    for a, b, _ in Circuit.of(model).edges:
+    for a, b, _ in Circuit.of(model, opened).edges:
         links.setdefault(a, set()).add(b)
         links.setdefault(b, set()).add(a)
     sourced = {p.index for p in model.points if p.sources}
-    reached: dict[int, set[Feed]] = {}
+    reached: dict[int, set[T]] = {}
     for start, found in fed.items():
         seen = {start}
         queue = [start]
@@ -394,6 +424,30 @@ def normalize(
     if isinstance(stated, VA):
         return stated.sealed / (v * (math.sqrt(3) if three_phase else 1))
     return (stated.amps or 0.0) * v
+
+
+def keywords_for(
+    rec: DeviceRec,
+    kind: Kind,
+    parts: tuple[str, ...],
+    unit: Literal["A", "VA"],
+    volts: Voltage | None,
+) -> list[tuple[str, float]]:
+    """Return each keyword that states a *kind* of *parts* of *rec*, with 1 of it in *unit* at *volts*.
+
+    A keyword that `normalize()` can't give in *unit*, such as `watts=` on
+    AC, is left out. So is one that rates other outputs with a pair.
+    """
+    found = []
+    for keyword, (each, on) in rec.takes.items():
+        same = set(on) == set(parts) or (len(parts) == 1 and parts[0] in on)
+        if each != kind or not same or keyword not in NUMBERS:
+            continue
+        one = parse(keyword, 1.0, kind)
+        scale = None if isinstance(one, Wrong) else normalize(one, unit, volts)
+        if isinstance(scale, float):
+            found.append((keyword, scale))
+    return found
 
 
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:

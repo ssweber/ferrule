@@ -12,7 +12,7 @@ import pytest
 from refused import refused
 from test_build import build_all, build_text, caret_text, codes, found, steady
 from test_ret import LS1, R1, R2, TS1, ends, panel
-from texts import printed
+from texts import printed, without_ratings
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -172,7 +172,9 @@ CHAINED = {
 def test_builds_without_other_findings(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, GOOD[name], "panel.py")
     full = [f"{screw} has 3 wires, and the screw accepts 2." for screw in FULL_SCREWS.get(name, [])]
-    assert sorted(f.message for f in built.findings) == sorted(full + CHAINED.get(name, []))
+    assert sorted(f.message for f in without_ratings(built.findings)) == sorted(
+        full + CHAINED.get(name, [])
+    )
 
 
 def test_bank_wires_have_the_name_of_the_supply(tmp_path: Path) -> None:
@@ -227,7 +229,7 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
         "with power(P, L2, L3):\n    with wire(C1): load(MTR1)",
     )
     _, built = build_text(tmp_path, text, "panel.py")
-    assert built.findings == []
+    assert without_ratings(built.findings) == []
     assert {("PB:14", "TB:3", "1"), ("C1:14", "C1:A1", "1")} <= wires(built)
 
 
