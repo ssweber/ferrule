@@ -893,3 +893,63 @@ def test_a_lead_after_a_dot_names_its_cordset_and_how_to_name_a_screw(tmp_path: 
         'BK is a screw of E1\'s M12Cord, not a part: write E1["BK"] in power() or ret=, or '
         'declare E1.pin("BK", point)',
     )
+
+
+# ── A strip that a class makes a plug ────────────────────────────────────
+
+PLUGGED_STRIP = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+class Lead(PremadeCable):
+    part = "LEAD"
+    BN, BU = Pin("BN"), Pin("BU")
+    box = Attach("BN", "BU", kind="home")
+
+class Box(Strip):
+    part = "BOX"
+    T = Terminals(2)
+    home = Attach(kind="home", plug=True)
+
+P, N = Rail("P"), Rail("N")
+with Location("Main"):
+    CR1 = ControlRelay("CR1").spare("13", "14")
+    B1 = Box("B1").mount(Lead("W1"))
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(B1[1]): load(CR1)
+    with power(P, ret=N): feed(B1[2])
+"""
+
+
+# The cable of PLUGGED_STRIP with its face as the plug, which is the side that a cable has.
+CABLE_PLUG = PLUGGED_STRIP.replace('"BU", kind="home")', '"BU", kind="home", plug=True)')
+LANDED = {("P", "B1:1"), ("B1:1", "CR1:A1"), ("P", "B1:2")}
+
+
+@pytest.mark.parametrize("mount", ['Lead("W1")', 'home=Lead("W1")'])
+def test_a_plug_face_on_a_strip_is_one_error(tmp_path: Path, mount: str) -> None:
+    _, built = build_all(tmp_path, CABLE_PLUG.replace('.mount(Lead("W1"))', f".mount({mount})"))
+    (found,) = [f for f in built.findings if f.level == "error"]
+    assert found.code == "strip-item"
+    assert found.message == "Box.home has plug=True, and a face of a strip is a socket"
+    assert found.hint == (
+        "leave out plug=True on home. The face of the cable that goes into it has plug=True"
+    )
+    # The rows still land on the terminals that they name.
+    assert ends(built) >= LANDED
+
+
+def test_the_fix_for_a_plug_face_on_a_strip_builds(tmp_path: Path) -> None:
+    _, built = build_all(
+        tmp_path, CABLE_PLUG.replace('Attach(kind="home", plug=True)', 'Attach(kind="home")')
+    )
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    assert ends(built) >= LANDED
+
+
+def test_a_cable_with_no_plug_on_that_strip_is_told_to_have_one(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, PLUGGED_STRIP)
+    errors = [f for f in built.findings if f.level == "error"]
+    assert [f.code for f in errors] == ["strip-item", "mount-misfit"]
+    assert "with plug=True" in errors[1].hint

@@ -128,6 +128,19 @@ def test_a_nested_block_taps_the_output_of_a_supply_that_a_row_feeds(tmp_path: P
     assert found.hint.endswith("with power(PWS1.pos, ret=PWS1.neg): ...")
 
 
+def test_a_point_with_no_wire_comes_after_every_point_that_has_one(tmp_path: Path) -> None:
+    # A `ret=` adds a wire and no connection. So N2's first wire has a higher index than the
+    # number of connections, and N2 still comes before a point with no wire.
+    rows = (
+        "with power(P, ret=N1):\n    load(PWS1)\n    with power(PWS1.pos, ret=PWS1.neg): load(R1)\n"
+        "with power(P, ret=N2): load(R2)"
+    )
+    _, built = build_any(tmp_path, sheet(rows))
+    wired = [any(w.point == p.id for w in built.wires) for p in built.points]
+    assert False in wired and True in wired
+    assert wired == sorted(wired, reverse=True)
+
+
 OWN = "give it a block of its own at the sheet's level"
 NOTE = ". The block around it has ret=N1, so write that ret= too"
 # The rows of each drawing, the label and the end of the hint.

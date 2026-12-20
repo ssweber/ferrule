@@ -997,7 +997,9 @@ class Strip(Places):
         strip, counting banks too, because the part fixes which pin of a
         plug meets which terminal. A terminal of a bank is not a point of
         its own, so no pin of the face meets it, and the build reports
-        `strip-item` (decisions #227).
+        `strip-item` (decisions #227). A face with `plug=True` is a
+        `strip-item` too, and the build reads it as a socket: wires land on
+        the socket side of a connection, which is the strip.
         """
         faces = _faces(type(self))
         if not faces:
@@ -1012,10 +1014,19 @@ class Strip(Places):
             return
         places = sorted(self._places)
         for name, face in faces.items():
+            if face.plug:
+                project.report(
+                    "strip-item",
+                    site(
+                        self.where,
+                        f"{type(self).__name__}.{name} has plug=True, and a face of a strip is a socket",
+                    ),
+                    hint=f"leave out plug=True on {name}. The face of the cable that goes into it "
+                    "has plug=True",
+                )
             made = Attach(
                 *(self._places[p] for p in places),
                 kind=face.kind,
-                plug=face.plug,
                 numbers=[str(p) for p in places],
             )
             made.attr = name
