@@ -16,6 +16,28 @@ With a nickname file, `join_nicknames()` (nicknames.py) also joins the
 file's names to the I/O channels of the built project, and compares them.
 
 The result is a BuiltProject: plain data that every output reads.
+
+The order of rows, sheets and declarations never changes which pins share a
+point, or which findings the build reports. Devices, strips and cables sort
+by tag (`Device.order()`) and rails by name, so the place where one is
+declared changes no choice among equal answers. Two devices with one tag keep
+the order of their declarations, and `duplicate-tag` reports them. The order
+changes only these:
+
+- A choice among equal answers, until the lock holds it: the derived
+  numbers, the new terminal picks, and the device that each wire of a chain
+  starts at.
+- Where a thing is drawn: the number of a sheet without `number=`, the sheet
+  of a block or the page of a block's figure that no `show=` lists, the page
+  that a row lands on, the place of each figure on its page, the row that a
+  terminal's zone cites, the row that draws a wire into a shared pin of a
+  block device, the wire that owns a line that several runs share, and the
+  rows that join a span. So the `sheet-number` finding, and the findings that
+  `package()` reports on a page, can change too.
+- Where a finding points: its line, and the order of the names in its message.
+- The comment that a channel's Name falls back to in the I/O list: the first
+  `comment()` among the rows that name the channel.
+- Whether a `.mount()` call is `mount-late`.
 """
 
 from __future__ import annotations

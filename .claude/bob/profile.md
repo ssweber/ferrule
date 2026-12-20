@@ -12,18 +12,16 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
   `refactor/`, `docs/`), which makes `../ferrule-wt/<name>` from `origin/main`.
 - `<jobs>` is `../ferrule-wt/.bob/jobs`: one folder per job (`BRIEF.md`, `HANDOFF.md`,
   `REVIEW.md`, `PR.md`) and the arc's `LEDGER.md`.
-- The plan of record is the milestone list in `AGENTS.md`, with `docs/design.md` and
-  `docs/decisions.md` as the spec. Arc docs live under `<jobs>/<arc>/ARC.md`, outside the
-  repo. When an arc closes, move its open questions into `docs/design.md` §12.
+- The GitHub issues are the plan of record. Arc docs live under `<jobs>/<arc>/ARC.md`, outside
+  the repo. When an arc closes, open an issue for each question that it leaves.
 
 ## Correctness contract (put in every builder and reviewer brief)
 
-- `AGENTS.md`, `docs/design.md` and `docs/decisions.md` are the contract. Read them before
-  writing code. If the code needs a decision to change, the branch adds an entry with the
-  next number to `docs/decisions-history.md`, folds it into its topic in `docs/decisions.md`,
-  and says so in its hand-back. Nobody changes a decision silently.
-- The vocabulary is fourteen words. A new word in the language needs the rule in design.md §3,
-  a numbered entry in decisions-history.md folded into decisions.md, and Sam's agreement.
+- `AGENTS.md` and `docs/decisions.md` are the contract. Read them before writing code. If the
+  code needs a ruling to change, the builder stops and says so in its hand-back. Once Sam
+  agrees, the branch changes the line in `docs/decisions.md`. Nobody changes a ruling silently.
+- The vocabulary is fourteen words. A new word in the language needs the rule in
+  `docs/decisions.md`, "Language", and Sam's agreement.
 - `examples/tumbler/tumbler.py` is the answer key. Code changes to fit it, not the other way
   round. A change to that file needs a reason in the hand-back.
 - Building a file only records. `ferrule.build()` resolves, numbers and checks. Keep the
@@ -99,8 +97,7 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 The Tumbler PDF and Sam. Tests compare derived output (points, wire numbers, the wire list)
 with what the PDF shows, and `examples/tumbler/README.md` lists the PDF's known mistakes. Ask
-Sam about shop practice (terminals, jumpers, colors, numbering) rather than guess, batched in
-milestone reports. A pull request that depends on an answer stays open.
+Sam about shop practice (terminals, jumpers, colors, numbering) rather than guess. A pull request that depends on an answer stays open.
 
 ## Gotcha
 
