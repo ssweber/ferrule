@@ -140,7 +140,7 @@ Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`
 
 | File | What is in it |
 |------|---------------|
-| `conveyor.page-2.svg` | one drawing page for each file |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2`, `page-3` and `page-4` |
 | `conveyor.wires.csv` | every wire, from pin to pin |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

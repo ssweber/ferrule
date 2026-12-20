@@ -88,7 +88,7 @@ Check again. The error is gone, and the last line reads:
 0 errors, 0 warnings, 5 info.
 ```
 
-Each info names a part that has no rating yet. You can draw first and rate the parts later.
+Each info says that a part has no rating yet. You can draw first and rate the parts later.
 
 ## Build it
 
