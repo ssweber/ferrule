@@ -1,0 +1,42 @@
+# ferrule
+
+Write a control panel in Python, the way the schematic reads. ferrule draws it, numbers the wires and checks it.
+
+```python
+from ferrule import *
+from ferrule.hardware.generic import Fuse, Horn, Pushbutton
+
+with Location("Panel"):
+    L, N   = Rail.supply("L", neutral="N", volts="120vac")
+    fuse   = Fuse("FU1")
+    button = Pushbutton("PB1", "Call", contacts="NO")
+    horn   = Horn("AH1", "Dock horn")
+
+with Sheet("Dock horn"):
+    with power(L, ret=N):
+        with wire(fuse, button):  load(horn)
+```
+
+![One row: the fuse, the button and the horn, from L to N](images/index-horn.svg)
+
+Read the last line like the drawing: from L, through the fuse and the button, to the horn. `ret=N` takes the other side of the horn back to N.
+
+**Start with the [Quickstart](getting-started/quickstart.md).** You draw a motor starter, fix one mistake and open the drawing.
+
+## How it works
+
+**You write what connects.** Each device is declared once. Each row says what the current passes through and what it ends on.
+
+**ferrule works out the rest.** It adds the wire numbers, pin numbers, cross-references, terminals, wire list, I/O list and parts list. You never place anything on a page.
+
+**It never guesses a connection.** ferrule reports a pin that nothing reaches, with its line and the fix.
+
+**Wire numbers stay put.** The first build writes them to `ferrule.lock`. Later builds only add to it.
+
+## Where to go
+
+1. [Quickstart](getting-started/quickstart.md): a pump panel, from an empty folder to a drawing.
+2. [Core concepts](getting-started/concepts.md): the rest of the vocabulary, on a conveyor with a CLICK PLC.
+3. [`examples/tumbler/tumbler.py`](../examples/tumbler/tumbler.py): a real package of nine sheets.
+
+ferrule is the companion to [pyrung](https://pyrung.com), which writes and tests the ladder logic. The examples are not designs to build from.

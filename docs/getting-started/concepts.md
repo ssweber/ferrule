@@ -1,0 +1,158 @@
+# Core concepts
+
+This page covers the vocabulary of a drawing file. Its Python blocks, put together in order, are one file that builds: a box stop on a conveyor, run by a CLICK PLC.
+
+## Locations and supplies
+
+```python
+from ferrule import *
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import Breaker, ControlRelay, Fuse, LimitSwitch, PowerSupply, Sensor
+
+Project("Conveyor")
+
+panel   = Location("Panel")
+machine = Location("Machine")
+
+with panel:
+    L, N = Rail.supply("L", neutral="N", volts="120vac")
+    PE   = Rail("PE", earth=True)
+```
+
+A `Location` is where things are mounted. Everything declared under `with panel:` is in the panel, and you can open the block again later. A wire from one location to another is field wiring, and the build lists those wires apart.
+
+A `Rail` is a point that power comes in on, or the ground bar. `Rail.supply` declares the lines and the neutral of one supply, with the voltage.
+
+## Devices
+
+```python
+with panel:
+    breaker       = Breaker("CB1", "Control power", poles=1)
+    power_supply  = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+    DC_24V, DC_0V = power_supply.pos("24vdc"), power_supply.neg("0vdc")
+    fuse          = Fuse("FU1", "24V field power")
+    stop_relay    = ControlRelay("CR1", "Box stop")
+
+with machine:
+    guard    = LimitSwitch("LS1", "Guard closed")
+    photoeye = Sensor("PX1", "Box at stop")
+```
+
+A device has a tag and a description, which the drawing prints. The Python name is for you: make it say what the device does, and the rows read well.
+
+A power supply makes new points. `power_supply.pos("24vdc")` is its positive output, and `"24vdc"` is the name that the drawing prints on it.
+
+`ferrule.hardware.generic` has types that many makers build. `ferrule.hardware.automationdirect` has parts you can order, so the parts list prints their part numbers.
+
+## Pins
+
+```python
+with panel:
+    plc = (C0_10DD2E_D("PLC1")
+           .pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
+           .spare("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+```
+
+Every pin needs an answer. A row lands on it, `.pin()` says what it connects to, or `.spare()` says that you left it empty on purpose. ferrule reports a pin with no answer.
+
+Write pins by the labels on the part, such as `"C1"`. `Earth` means whichever pin is the ground.
+
+## Terminals
+
+```python
+with panel:
+    TB1 = Strip("TB1", P=Bank(4), T=Terminals(4))
+```
+
+`P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`.
+
+## Your own devices
+
+```python
+class AirValve(Device):
+    coil = Load("1", Return("2"), symbol="valve")
+
+with machine:
+    stop_valve = AirValve("SV1", "Box stop")
+```
+
+When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on.
+
+## Rows
+
+```python
+with Sheet("Power"):
+    with power(L, ret=N):
+        with wire(breaker):                       load(power_supply)
+    with power(DC_24V):
+        with wire(fuse):                          feed(TB1.P)
+```
+
+A `Sheet` is a sheet of the drawing. `power` is where the current starts, and `wire` lists what it passes through, in order. The word at the end says what the row is for:
+
+- `load` ends on something that uses power: a coil, a lamp, a motor.
+- `sense` ends on an input that reads the signal.
+- `feed` ends on a terminal that passes the power on.
+
+`ret=` names the return for every load in the block. Name three points in `power`, and each row has three lines, as the motor circuit in the [quickstart](quickstart.md) does.
+
+## Named points
+
+```python
+with Sheet("Inputs"):
+    with power(TB1.P, ret=DC_0V):
+        with wire(guard("101")) as GUARD_CLOSED:  sense(plc.x[1])
+        comment("Box waiting at the stop")
+        with wire(photoeye, TB1[5]):              sense(plc.x[2])
+```
+
+`as` names the point at the end of the wire. `GUARD_CLOSED` is the wire between the guard switch and the PLC, and another row can start there, on this sheet or a later one.
+
+`guard("101")` gives that wire a number. Leave it out, and the build numbers the wire.
+
+`comment()` describes the next row, and the I/O list prints it. A `#` comment stays in your file.
+
+`photoeye` is a three-wire sensor. The row names its output, and its 0 V lead lands on `ret=`.
+
+## Parts of a device
+
+```python
+with Sheet("Outputs"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(plc.y[1]):                      load(stop_relay)
+    with power(GUARD_CLOSED, ret=DC_0V):
+        with wire(stop_relay):                    load(stop_valve)
+```
+
+![The Outputs sheet, with the relay's coil in the first row and its contact in the second](../images/concepts-outputs.svg)
+
+A relay is a coil and a contact, drawn apart. The bare name is the part that fits the place: `load(stop_relay)` is the coil, and `wire(stop_relay)` is the contact. Write the part's name when you mean another one, such as `pump_starter.aux` in the quickstart, or when there are several, such as `plc.y[1]`.
+
+`~` picks the normally closed contact. It is not "not". The stop button in the quickstart is `~stop` because the button has a normally closed contact.
+
+Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`.
+
+## Findings
+
+`ferrule check` prints what it finds and writes nothing. An error is a mistake. The build still draws the pages so that you can look at them, but prints NOT CLEAN on each and leaves the lock alone. A warning is something to look at. An info is something that you haven't stated yet.
+
+## What the build writes
+
+| File | What is in it |
+|------|---------------|
+| `conveyor.page-2.svg` | one page for each sheet: `page-2`, `page-3` and `page-4` |
+| `conveyor.wires.csv` | every wire, from pin to pin |
+| `conveyor.field.csv` | each end of the wires between locations |
+| `conveyor.terminals.csv` | what lands on each terminal |
+| `conveyor.io.csv` | each PLC point, with its device and wire |
+| `conveyor.bom.csv` | the parts |
+| `ferrule.lock` | the wire numbers and terminals that the build picked |
+
+Keep the lock with the drawing file, and give each drawing a folder of its own. To change a number, edit it in the lock.
+
+`ferrule.toml` sets how the pages look. `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages.
+
+## Next steps
+
+- [`examples/pump/pump.py`](../../examples/pump/pump.py): a small pump panel with a CLICK PLC.
+- [`examples/tumbler/tumbler.py`](../../examples/tumbler/tumbler.py): a real package of nine sheets.

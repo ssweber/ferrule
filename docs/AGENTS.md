@@ -1,0 +1,45 @@
+# ferrule documentation: style guide
+
+This guide is for the user pages: `index.md` and everything in `getting-started/`. The other files in this folder are for people who work on ferrule.
+
+## The reader
+
+One person: someone who wires control panels, knows a little Python, and has never seen ferrule. They know what a seal-in contact is, so don't explain it. They don't know what `ret=` is, so do.
+
+## The pitch
+
+You write what connects, and the file reads like the schematic. ferrule draws the pages, numbers the wires, writes the lists, and reports what you left out. It never guesses a connection.
+
+Don't present an example as a design to build from. Say so once on a page that links to the examples.
+
+## Tone and style
+
+- **Direct.** Say what it does. No "powerful" or "elegant".
+- **Code first.** Show a drawing file that builds, then one short paragraph on how to read it.
+- **Show what the build makes.** Where a page has rows, show the drawing of them.
+- **A real panel, not a tour of the API.** The quickstart is a motor starter, not "Step 1: Declare devices".
+- **One concept per section.** Short paragraphs. Use a list only when the items are a list.
+- **One way to write each thing.** The next section lists them.
+- **Explain a thing once.** Link to it from the other pages.
+- **Only what works today.** No plans and no history.
+- **No list of findings.** A finding explains itself where the mistake is. The quickstart shows one, because reading one is part of using ferrule. If a finding needs a paragraph in the docs, fix its message.
+- **Keep a line only if the reader would write something different after reading it,** and couldn't find it out by running `ferrule check`. A review asks "what can go?" as well as "is it right?".
+
+Use American spelling: color, gray, center, labeled.
+
+## One way to write each thing
+
+- Name a Python variable for what the device does, `pump_starter`. The string is the tag on the drawing, `"M1"`.
+- Name devices and locations in snake_case, as PEP 8 does: `pump_starter`, `panel`, `plc`. Rails and points keep the names that the drawing prints: `L1`, `N`, `PE`, `DC_24V`.
+- Put the return on the block: `with power(DC_24V, ret=DC_0V):`. Write `.pin(Return, ...)` only for a return that goes somewhere else.
+- Write the bare device name in a row. Add the part's name only when the row needs another part: `pump_starter.aux`.
+- Connect several pins with one dict: `.pin({...})`.
+- Declare incoming power with `Rail.supply(...)` and its `volts=`.
+- Name a terminal, `TB1[5]`, or a bank, `TB1.P`. Never name a bare strip.
+- Only two keys of `ferrule.toml` are for users: `style` and `draw_spares`.
+
+## Examples and pictures
+
+`tests/test_docs.py` runs every Python block and checks every picture and every link to a file. The Python blocks of a page are one drawing file, in order. In the quickstart, the second block replaces a line of the first.
+
+A picture is a page that the build wrote, cropped to the corner that has the rows. Never edit one by hand. After a change to the drawing, write them again with `uv run python tests/test_docs.py`.
