@@ -20,13 +20,15 @@ from ferrule.project import PowerBlock
 def panel(devices: str, sheet: str, after: str = "") -> str:
     """Return a drawing file with the rails P, N1 and N2, *devices* in Main, and *sheet* in S.
 
+    P and N1 are the two sides of one supply, and N2 is a line of another supply.
+
     Line 6 holds the first device, and the sheet starts on the line after the last.
     """
     return (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'P, N1, N2 = Rail.supply("P", "N1", "N2")\n'
+        'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); (N2,) = Rail.supply("N2", volts="24vdc")\n'
         "with MAIN:\n"
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
@@ -203,7 +205,7 @@ class Lamp(Device):
 class Card(Device):
     x = Input("X1")
 MAIN = Location("Main")
-(DC_24V,) = Rail.supply("DC_24V")
+(DC_24V,) = Rail.supply("DC_24V", volts="24vdc")
 PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare().pin(Earth, PE)
@@ -232,7 +234,7 @@ from ferrule.hardware.generic import *
 class Coil2(Device):
     coil = Load("A1", "B1", Return("C"))
 MAIN = Location("Main")
-L1, L2, N = Rail.supply("L1", "L2", "N")
+L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")
 with MAIN:
     K1 = Coil2("K1")
 with Sheet("S"):
@@ -257,7 +259,7 @@ from ferrule.hardware.generic import *
 class Pair(Device):
     out = Source("1", "2")
 MAIN = Location("Main")
-(P,) = Rail.supply("P")
+(P,) = Rail.supply("P", volts="24vdc")
 with MAIN:
     S1 = Pair("S1").spare()
     R1 = ControlRelay("R1").spare("contact")
@@ -294,7 +296,7 @@ def test_ret_takes_a_named_point(tmp_path: Path) -> None:
 
 
 def test_ret_on_the_earth_rail_is_a_circuit_on_earth(tmp_path: Path) -> None:
-    text = BASIC.replace('"N2")\n', '"N2"); PE = Rail.earth("PE")\n')
+    text = BASIC.replace('"N2", volts="24vdc")\n', '"N2", volts="24vdc"); PE = Rail.earth("PE")\n')
     path, built = build_text(tmp_path, text.replace("ret=N1", "ret=PE"), "panel.py")
     finding = found(built.findings, "earth-rail-circuit", path, 10)
     assert caret_text(finding) == "PE"
@@ -1058,7 +1060,7 @@ class Twin(Device):
     b = Through("WH1", "WH", symbol="prox")
     ret = Return("BU")
 MAIN = Location("Main")
-P, N1, N2 = Rail.supply("P", "N1", "N2")
+P, N1, N2 = Rail.supply("P", "N1", "N2", volts="24vac")
 with MAIN:
     S1 = Twin("S1")
     {R1}
@@ -1099,7 +1101,7 @@ class Relay(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(nc=("21", "22"), default=True)
 MAIN = Location("Main")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     K1 = Relay("K1")
@@ -1167,7 +1169,7 @@ class Relay(Device):
     coil = Load("A1", Return("A2"), default=True)
     contact = Contact(nc=("21", "22"), default=True)
 MAIN = Location("Main")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
     K1 = Relay("K1")
     K2 = Relay("K2")

@@ -23,7 +23,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import RB105_DE, RS4N_DE
 MAIN = Location("Main")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
 """
 
@@ -242,7 +242,10 @@ def test_reversing_every_order_changes_no_screw_that_a_relay_lands_on(tmp_path: 
     # row through ch[2] comes from another rail. The relays in K share its tag, and the
     # build reads them in the order of their sockets, so each point keeps its name.
     text = (
-        HEAD.replace('P, N = Rail.supply("P", "N")', 'P, N, M = Rail.supply("P", "N", "M")')
+        HEAD.replace(
+            'P, N = Rail.supply("P", neutral="N", volts="24vdc")',
+            'P, N, M = Rail.supply("P", "N", "M", volts="24vac")',
+        )
         + '    K = RS4N_DE("K").spare("1", "2", "3", "4", "5", "6", "7", "8", "11", "12")\n'
         + "".join(f'    R{n} = ControlRelay("R{n}").spare("contact")\n' for n in (1, 2, 3))
         + '    K.pin("13..16", R1["A1"], jumpered=True)\n'

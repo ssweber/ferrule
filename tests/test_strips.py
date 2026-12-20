@@ -128,7 +128,7 @@ OR_GOOD = {
 }
 # Earth pins land on a bank that the earth rail feeds.
 THREE = (
-    'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\nPE = Rail.earth("PE")\n'
+    'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\nPE = Rail.earth("PE")\n'
     'CB1 = Breaker("CB1", poles=3)\nC1 = Contactor("C1").pin(Return, N1)\n'
     'TB = Strip("TB", T=Terminals(6), G=Bank(2))\nMTR1 = Motor("MTR1").pin(Earth, TB.G)'
 )
@@ -222,7 +222,7 @@ def test_a_branch_may_be_a_point_on_a_terminal(tmp_path: Path) -> None:
     text = panel(
         f"{TB}\n{LS1.replace('LS1', 'PB')}\n"
         'C1 = Contactor("C1", aux="NO").pin(Return, N1)\n'
-        'L2, L3 = Rail.supply("L2", "L3")\nPE = Rail.earth("PE")\n'
+        'L2, L3 = Rail.supply("L2", "L3", volts="480vac")\nPE = Rail.earth("PE")\n'
         'MTR1 = Motor("MTR1").pin(Earth, PE)',
         "with power(P):\n    with wire(PB, TB[3]) as B: ...\n"
         "    with wire(Or(C1.aux, B)): load(C1)\n"
@@ -657,7 +657,7 @@ MISTAKES = {
         "another terminal",
     ),
     "three lines": (
-        f'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\n{TB}',
+        f'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\n{TB}',
         "with power(L1, L2, L3): feed(TB[1])",
         "line-count",
         9,

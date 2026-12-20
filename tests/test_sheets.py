@@ -305,7 +305,7 @@ def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProje
 HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -477,7 +477,7 @@ PANEL = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail.supply("L1", "N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     OL1 = Overload("OL1").spare("97", "98", "2T1", "4T2", "6T3")
     C1 = Contactor("C1").mount(OL1).spare("1L1", "3L2", "5L3")
@@ -555,7 +555,7 @@ SHEETS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail.supply("L1", "N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").spare("contact")
@@ -745,7 +745,7 @@ CABLE = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 CBL1 = Cable("CBL1", "Prox", cores=["BN", "BU", "BK"], ends=(MAIN, FIELD), shield={shield})
 with FIELD:
     PRS1 = Sensor("PRS1")
@@ -881,7 +881,7 @@ class LatchingRelay(Device):
     coils = Load("A1", "B1", Return("A2"), default=True)
 
 
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -925,7 +925,7 @@ def test_a_pin_on_a_block_is_left_out_of_the_row_of_its_point(tmp_path: Path) ->
         PANEL
         + """\
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
-L2, L3 = Rail.supply("L2", "L3")
+L2, L3 = Rail.supply("L2", "L3", volts="480vac")
 with Sheet("S"):
     with power(L1, L2, L3): load(PWS1)
     with power(N):
@@ -1047,7 +1047,7 @@ def test_a_block_that_a_row_names_stays_on_that_sheet(tmp_path: Path) -> None:
         PANEL
         + """\
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
-L2, L3 = Rail.supply("L2", "L3")
+L2, L3 = Rail.supply("L2", "L3", volts="480vac")
 with Sheet("A"):
     with power(N):
         with wire(LS1) as EARTHY: ...
@@ -1065,7 +1065,7 @@ SHOWN = (
     PANEL
     + """\
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3)
-L2, L3 = Rail.supply("L2", "L3")
+L2, L3 = Rail.supply("L2", "L3", volts="480vac")
 with Sheet("A"):
     with power(L1, L2, L3): load(PWS1)
 with Sheet("B"{b}):
@@ -1201,7 +1201,7 @@ def test_a_bank_in_a_row_lists_the_terminals_that_the_build_picked(tmp_path: Pat
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail.supply("L1", "N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
@@ -1249,7 +1249,7 @@ BANKS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail.supply("L1", "N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
@@ -1379,7 +1379,7 @@ ONE_BANK = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, N = Rail.supply("L1", "N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
@@ -1476,7 +1476,7 @@ TEXTS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 CBL1 = Cable("CBL1", {cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
     R1 = ControlRelay("R1", {device}).spare("contact")
@@ -1595,7 +1595,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 Project({project})
 MAIN, FIELD = Location({location}), Location("Field")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 CBL1 = Cable({cable}, cores=2, ends=(MAIN, FIELD))
 with MAIN:
     R1 = ControlRelay({device}).spare("contact")
@@ -1702,7 +1702,7 @@ JOINS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
     CB2 = Breaker("CB2", poles=3)
@@ -1825,7 +1825,7 @@ def test_an_or_inside_a_branch_dropped_for_its_line_count_names_no_point(tmp_pat
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
     CB3 = Breaker("CB3", poles=3)

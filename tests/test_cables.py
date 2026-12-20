@@ -61,7 +61,7 @@ def drawing(devices: str, sheet: str, cables: str = CABLES) -> str:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'PANEL, FIELD = Location("Panel"), Location("Field")\n'
-        'P, N1, N2, L1, L2, L3 = Rail.supply("P", "N1", "N2", "L1", "L2", "L3")\n'
+        'P, N1, N2, L1, L2, L3 = Rail.supply("P", "N1", "N2", "L1", "L2", "L3", volts="24vac")\n'
         'PE = Rail.earth("PE")\n'
         + cables
         + "with FIELD:\n"
@@ -1571,7 +1571,7 @@ def test_a_pin_hint_names_a_rail(tmp_path: Path) -> None:
 def test_a_pin_hint_names_a_point_as_the_file_writes_it(
     tmp_path: Path, args: str, code: str, hint: str
 ) -> None:
-    devices = f'{TB}(HOT,), OUT = Rail.supply("X1"), TB[4]\n{R1}.pin({args})'
+    devices = f'{TB}(HOT,), OUT = Rail.supply("X1", volts="120vac"), TB[4]\n{R1}.pin({args})'
     _, built = build_any(tmp_path, drawing(devices, "with power(P): load(R1)"))
     assert next(f for f in built.findings if f.code == code).hint == hint
 

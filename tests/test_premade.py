@@ -43,7 +43,7 @@ class Lead(Device):
     module = Attach("A", kind="zl1", plug=True)
 
 MAIN = Location("Main")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
     LS1 = LimitSwitch("LS1")
     D1 = Card("D1")
@@ -107,7 +107,7 @@ class Prox3(Cable):
     catalog = "3-core 22 AWG cable"
     cores = ("BN", "BU", "BK")
 MAIN, MACH = Location("Main"), Location("Machine")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 CBL3 = Prox3("CBL3", "Prox", ends=(MAIN, MACH){cores})
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, N).spare("contact")
@@ -175,7 +175,7 @@ class M12Ext(Extension, connector=M12_4):
 class M12Receptacle(Cordset, connector=M12_4):
     part = "RCPT12"
 MAIN, MACH = Location("Main"), Location("Machine")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MAIN:
     R1 = ControlRelay("R1").spare("contact")
 {main}
@@ -245,7 +245,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 MAIN, MACH = Location("Main"), Location("Machine")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 PE = Rail.earth("PE")
 SPARE = ("X3", "X4", "C2", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4", "V2")
 with MAIN:
@@ -313,7 +313,7 @@ def test_a_list_in_the_declaration_wins_over_the_card_labels(tmp_path: Path) -> 
 def test_a_module_with_no_card_keeps_its_numbers(tmp_path: Path) -> None:
     text = (
         "from ferrule import *\nfrom ferrule.hardware.automationdirect import *\n"
-        'MAIN = Location("Main")\n(P,) = Rail.supply("P")\nwith MAIN:\n    ZL1 = ZL_RTB20("ZL1")\n'
+        'MAIN = Location("Main")\n(P,) = Rail.supply("P", volts="24vdc")\nwith MAIN:\n    ZL1 = ZL_RTB20("ZL1")\n'
         'with Sheet("S"):\n    with power(P):\n        feed(ZL1[12])\n'
     )
     _, built = build_all(tmp_path, text)
@@ -470,7 +470,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 MAIN = Location("Main")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 PE = Rail.earth("PE")
 with MAIN:
     PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare("C1..C2", "X1..X8", "Y1..Y6", "V1", "V2")
@@ -606,7 +606,7 @@ def test_a_number_in_spare_names_the_place_of_a_bank_terminal_on_a_strip_part(
     # TB[4] wires it on both sides, so the mark is wrong.
     text = PLACES.format(strip=BANK_PART, spare="4") + (
         'with Sheet("S"):\n'
-        '    with power(Rail.supply("P"), ret=Rail.supply("N")):\n'
+        '    with power(Rail.supply("P", volts="24vdc"), ret=Rail.supply("N", volts="120vac")):\n'
         '        with wire(TB[4]): load(Horn("H1"))\n'
     )
     _, built = build_all(tmp_path, text)
@@ -663,7 +663,7 @@ class Card(Device):
         return parts
 
 MAIN = Location("Main")
-(P,) = Rail.supply("P")
+(P,) = Rail.supply("P", volts="24vdc")
 with MAIN:
     D1 = Card("D1")
     ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), D1])
@@ -840,7 +840,7 @@ EXT_OPEN = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 class M12Ext(Extension, connector=M12_4): pass
 with MAIN:
     PX1 = Sensor("PX1", connector=M12_4).mount(M12Ext())
@@ -862,7 +862,7 @@ from ferrule.hardware.generic import *
 class M12Cord(Cordset, connector=M12_4): pass
 class M12Ext(Extension, connector=M12_4): pass
 MACH = Location("Machine")
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with MACH:
     E1 = M12Ext("E1").mount(M12Cord())
 """
@@ -913,7 +913,7 @@ class Box(Strip):
     T = Terminals(2)
     home = Attach(kind="home", plug=True)
 
-P, N = Rail.supply("P", "N")
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
     CR1 = ControlRelay("CR1").spare("13", "14")
     B1 = Box("B1").mount(Lead("W1"))

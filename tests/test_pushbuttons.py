@@ -30,7 +30,7 @@ from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import ECX1030, ECX1040, GCX3221_24, GCX3226_24
 MAIN = Location("Main")
-L1, N = Rail.supply("L1", "N")
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 """
 
 

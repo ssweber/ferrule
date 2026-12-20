@@ -306,16 +306,16 @@ class DualPrimary(Transformer):
     }
 
 
-L1, L2 = Rail.supply("L1", "L2")
+L1, L2 = Rail.supply("L1", "L2", volts="240vac")
+X1, X2 = Rail.supply("X1", "X2", volts="480vac")
 with Location("Main"):
     T1 = DualPrimary("T1", primary="240vac", secondary="24vac")
     T2 = DualPrimary("T2", primary="480vac", secondary="24vac")
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
 with Sheet("S"):
-    with power(L1, L2):
-        load(T1)
-        load(T2)
+    with power(L1, L2): load(T1)
+    with power(X1, X2): load(T2)
     with power(T1.x1, ret=T1.x2):
         load(R1)
     with power(T2.x1, ret=T2.x2):
@@ -451,7 +451,7 @@ def test_a_generic_supply_with_three_phases_gives_24_vdc(tmp_path: Path) -> None
     text = (
         "from ferrule import *\n"
         "from ferrule.hardware.generic import ControlRelay, PowerSupply\n"
-        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\nPE = Rail.earth("PE")\n'
+        'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\nPE = Rail.earth("PE")\n'
         'with Location("Main"):\n'
         '    PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(\n'
         "        Earth, PE\n"

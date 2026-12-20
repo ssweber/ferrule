@@ -76,7 +76,7 @@ class TwinNC(FrontNC):
 
 MAIN = Location("Main")
 FIELD = Location("Field")
-DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 """
 
 HOST = '    {tag} = SideContactor("{tag}").mount({fitted}).pin(Return, DC_0V).spare({spare})\n'
@@ -183,7 +183,7 @@ def test_the_generic_interlock_on_the_generic_contactor(tmp_path: Path) -> None:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")\n'
+        'DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")\n'
         "with MAIN:\n"
         '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
         '    MI1 = MechInterlock("MI1")\n'

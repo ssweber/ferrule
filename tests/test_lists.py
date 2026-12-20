@@ -307,7 +307,7 @@ RAILS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 PANEL, FIELD = Location("Panel"), Location("Field")
-(L9,) = Rail.supply("L9")
+(L9,) = Rail.supply("L9", volts="120vac")
 with PANEL:
     PE = Rail.earth("PE")
     PS1 = PowerSupply("PS1", volts_out="24vdc", phases=3).pin(Earth, PE).pin("L1", L9).spare("L2", "L3")
@@ -338,8 +338,8 @@ def test_a_wire_to_a_located_rail_crosses_only_from_another_location(tmp_path: P
 
 def test_the_lines_and_the_neutral_of_a_supply_are_mounted_in_its_block(tmp_path: Path) -> None:
     text = RAILS.replace(
-        '(L9,) = Rail.supply("L9")',
-        '(L9,) = Rail.supply("L9")\nwith FIELD:\n    UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")',
+        '(L9,) = Rail.supply("L9", volts="120vac")',
+        '(L9,) = Rail.supply("L9", volts="120vac")\nwith FIELD:\n    UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")',
     )
     built = build_text(tmp_path, text, "supply.py")[1]
     assert "outside-location" not in {f.code for f in built.findings}
@@ -369,7 +369,7 @@ from ferrule.hardware.generic import *
 MAIN, FIELD = Location("Main"), Location("Field")
 PE = Rail.earth("PE")
 with FIELD:
-    Q, N = Rail.supply("TB", "N")
+    Q, N = Rail.supply("TB", "N", volts="24vac")
     LS1 = LimitSwitch("LS1", "Door")
 with MAIN:
     T = Strip("TB", T=Terminals(4))
@@ -405,7 +405,7 @@ def test_a_rail_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -
 
 
 def test_a_supply_output_named_like_a_strip_is_no_terminal_of_the_strip(tmp_path: Path) -> None:
-    text = STRIP_NAMED.replace('    Q, N = Rail.supply("TB", "N")\n', "").replace(
+    text = STRIP_NAMED.replace('    Q, N = Rail.supply("TB", "N", volts="24vac")\n', "").replace(
         "with MAIN:\n",
         "with MAIN:\n"
         '    PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3).pin(Earth, PE).spare("L1", "L2", "L3")\n'
@@ -605,7 +605,7 @@ class Card(Device):
     x = Input("X1")
     y = Through("Y1A", "Y1B")
 MAIN = Location("Main")
-(DC_24V,) = Rail.supply("DC_24V")
+(DC_24V,) = Rail.supply("DC_24V", volts="24vdc")
 PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", volts_in="480vac", volts_out="24vdc", phases=3).spare().pin(Earth, PE)

@@ -101,7 +101,7 @@ def drawing(devices: str, sheet: str = "") -> str:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         f"{TYPES}\n"
-        'P, N = Rail.supply("P", "N")\n'
+        'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
         'with Location("Main"):\n'
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'

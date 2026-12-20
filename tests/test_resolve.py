@@ -327,7 +327,7 @@ CROSS = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     R2 = ControlRelay("R2").pin(Return, DC_0V).spare("13", "14")
@@ -345,7 +345,7 @@ CROSS_RAIL = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14").pin("A1", DC_0V)
     R2 = ControlRelay("R2").pin(Return, DC_0V).spare("13", "14").pin("A1", DC_0V)
@@ -358,8 +358,7 @@ AS_PINNED = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, L2, L3 = Rail.supply("L1", "L2", "L3")
-PE = Rail.earth("PE")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
 with MAIN:
     C1 = Contactor("C1").spare("A1", "A2")
     MTR1 = Motor("MTR1").pin(Earth, PE)
@@ -612,7 +611,7 @@ class Jumpered(Device):
     contact = Contact(no=("3", "4"))
     link = Jumper("A2", "3")
 
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 """
 
 # Each drawing and the ids of the wires whose ids it tests.
@@ -732,8 +731,8 @@ REDECLARED: dict[str, tuple[str, list[tuple[str, str]]]] = {
         ORDERS["screw, a return to a screw whose own ret= is in conflict in error"],
         [
             (
-                'P, N1, N2 = Rail.supply("P", "N1", "N2")',
-                'N2, N1, P = Rail.supply("N2", "N1", "P")',
+                'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); (N2,) = Rail.supply("N2", volts="24vdc")',
+                '(N2,) = Rail.supply("N2", volts="24vdc"); P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")',
             )
         ],
     ),
@@ -1098,7 +1097,11 @@ def test_two_supplies_with_one_name(tmp_path: Path) -> None:
 
 def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
     text = tumbler(
-        (46, 'PE = Rail.earth("PE")', 'PE = Rail.earth("PE"); (X,) = Rail.supply("24vdc")'),
+        (
+            46,
+            'PE = Rail.earth("PE")',
+            'PE = Rail.earth("PE"); (X,) = Rail.supply("24vdc", volts="24vdc")',
+        ),
         (154, "with power(DC_24V,", "with power(X,"),
     )
     path, built = build_text(tmp_path, text)

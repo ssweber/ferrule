@@ -17,8 +17,8 @@ panel = Location("Panel")
 field = Location("Field")
 
 with panel:
-    L1, L2, L3 = Rail("L1"), Rail("L2"), Rail("L3")  # 480 VAC in
-    PE = Rail("PE", earth=True)                      # the panel's ground bar
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")                            # the panel's ground bar
 
     pump_breaker   = Breaker("CB1", "Pump", poles=3)
     supply_breaker = Breaker("CB2", "24V supply", poles=3)

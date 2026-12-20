@@ -207,7 +207,7 @@ from ferrule import *
 from ferrule.hardware.generic import ControlRelay, LimitSwitch
 
 Project("Relays")
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -246,7 +246,7 @@ from ferrule import *
 from ferrule.hardware.generic import AuxBlock, Contactor, ControlRelay
 
 MAIN = Location("Main")
-DC_24V, DC_0V = Rail.supply("DC_24V", "DC_0V")
+DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
     M1 = (Contactor("M1", "Pump", aux="NO").mount(AuxBlock("AUX1"))
@@ -301,7 +301,7 @@ from ferrule import *
 from ferrule.hardware.generic import ControlRelay, LimitSwitch
 
 Project("Arrows")
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     LS2 = LimitSwitch("LS2")
@@ -346,7 +346,7 @@ class Twin(Device):
     second = Contact(no=("3", "4"))
 {moves}
 Project("Twin")
-P, N1 = Rail.supply("P", "N1")
+P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     K1 = Twin("K1")
@@ -458,7 +458,7 @@ from ferrule import *
 from ferrule.hardware.generic import ControlRelay, LimitSwitch
 
 Project("Pinned")
-P, N1, Q = Rail.supply("P", "N1", "Q")
+P, N1, Q = Rail.supply("P", "N1", "Q", volts="24vac")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1 = ControlRelay("R1").pin("13", P).pin("14", Q)
