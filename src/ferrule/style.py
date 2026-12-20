@@ -32,7 +32,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
-from typing import Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
 from ferrule.scene import Font, Stroke
@@ -457,17 +457,20 @@ Size = Literal["small", "middle", "large", "title"]
 
 @dataclass(frozen=True)
 class LineLevel:
-    """The weight of a kind of line, and whether it is dashed. A dash is half a module long."""
+    """The weight of a kind of line, and whether it is dashed. A dash is half a module long.
 
-    weight: Weight
+    The weight is a name, or the width of the pen in points.
+    """
+
+    weight: Weight | float
     dashed: bool = False
 
 
 @dataclass(frozen=True)
 class TextLevel:
-    """The size of a kind of text, and whether it is bold."""
+    """The size of a kind of text, and whether it is bold. The size is a name, or a number of points."""
 
-    size: Size
+    size: Size | float
     bold: bool = False
 
 
@@ -626,21 +629,19 @@ class Style:
         each value is in its place. `looked()` builds styles on the way
         whose sizes the file still changes, so building one checks no size.
         """
-        above_zero: dict[str, float | None] = {
+        above_zero: dict[str, float] = {
             "zone_columns": self.zone_columns,
             "pitch.unit": self.pitch.unit,
             "pitch.figure_pitch": self.pitch.figure_pitch,
             "symbols.post": self.symbols.post,
             "symbols.winding_loops": self.symbols.winding_loops,
         }
-        for stroke, drawn in self.pens.items():
-            above_zero |= {f"pens.{stroke}.width": drawn.width, f"pens.{stroke}.dash": drawn.dash}
-        for font, printed in self.types.items():
-            above_zero[f"types.{font}.size"] = printed.size
+        above_zero |= {f"line.{role}.weight": each.width for role, each in self.pens.items()}
+        above_zero |= {f"text.{role}.size": each.size for role, each in self.types.items()}
         if self.look is not None:
             above_zero["look.line_gap"] = self.look.line_gap
         for name, size in above_zero.items():
-            if size is not None and not size > 0:
+            if not size > 0:
                 raise ValueError(f"`{name}` has to be more than 0")
         if self.symbols.breaker_radius < self.symbols.post:
             # The arc of a breaker runs through both posts.
@@ -763,7 +764,9 @@ class Style:
 
     # The relations that the sizes above come from, or None for sizes that no relation
     # ties. `looked()` sets it, with every size that it works out. With None, nothing reads
-    # `line` and `text`, and `pens` and `types` keep the sizes that they have.
+    # `line` and `text`, and `pens` and `types` keep the sizes that they have. A ferrule.toml
+    # with `look = "none"` still works, because `ferrule.settings` works them out from the look
+    # of the preset.
     look: Look | None = None
 
     @property
@@ -911,6 +914,11 @@ def pen(look: Look) -> float:
     return look.line_gap / look.strokes
 
 
+def _points(size: str | float, named: Mapping[Any, float]) -> float:
+    """Return *size* in points. A name has its size in *named*."""
+    return named[size] if isinstance(size, str) else size
+
+
 def looked(style: Style, look: Look = Look()) -> Style:
     """Return *style* with *look*, and with every pen, text size and symbol size worked out from it.
 
@@ -945,12 +953,12 @@ def looked(style: Style, look: Look = Look()) -> Style:
         symbols=replace(style.symbols, **counts),
         pens=Pens(
             **{
-                role: Pen(weights[line.weight], m / 2 if line.dashed else None)
+                role: Pen(_points(line.weight, weights), m / 2 if line.dashed else None)
                 for role, line in style.line.items()
             }
         ),
         types=Types(
-            **{role: Type(sizes[text.size], text.bold) for role, text in style.text.items()}
+            **{role: Type(_points(t.size, sizes), t.bold) for role, t in style.text.items()}
         ),
         dot=look.filled_mark / 2 * p,
         hop=m / 2,
@@ -981,3 +989,6 @@ STYLE = PRESETS["us"]
 
 # The types whose values a ferrule.toml writes as a name, such as `direction = "upright"`.
 NAMED: Mapping[type, Mapping[str, object]] = {Style: PRESETS, Flow: FLOWS}
+
+# The fields that only `looked()` sets, and the field that a ferrule.toml sets in place of each.
+WORKED_OUT: Mapping[str, str] = {"pens": "line", "types": "text"}

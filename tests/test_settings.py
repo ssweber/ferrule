@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import tomllib
 import types
 from collections.abc import Iterator
@@ -16,12 +17,13 @@ from ferrule.config import Preset, preset
 from ferrule.findings import Finding
 from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
 from ferrule.grid.page import draw, package
-from ferrule.settings import _changed, _fields, _value, _wanted
-from ferrule.style import IEC, PRESETS, Look, Pen, Style, TextLevel, Type, looked
+from ferrule.settings import COUNTS, LONGEST, SIZES, _changed, _fields, _value
+from ferrule.style import IEC, PRESETS, WORKED_OUT, Look, Pen, Style, TextLevel, Type, looked
 from ferrule.svg import svg
 from ferrule.tomlkeys import KeyPath, keys
 
-TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
+EXAMPLES = Path(__file__).parent.parent / "examples"
+TUMBLER = EXAMPLES / "tumbler" / "tumbler.py"
 
 
 @pytest.fixture
@@ -48,9 +50,14 @@ def under(found: Finding) -> str:
 
 
 def every_field(node: Any, above: KeyPath = ()) -> Iterator[tuple[KeyPath, Any, object]]:
-    """Yield the path, the type and the value of each field of *node* and of the dataclasses in it."""
+    """Yield the path, the type and the value of each field of *node* and of the dataclasses in it.
+
+    The fields that only `looked()` sets are left out.
+    """
     hints = get_type_hints(type(node))
     for each in fields(node):
+        if not above and each.name in WORKED_OUT:
+            continue
         value = getattr(node, each.name)
         if is_dataclass(value) and not isinstance(value, Flow):
             yield from every_field(value, (*above, each.name))
@@ -66,6 +73,8 @@ def others(kind: Any, value: object) -> list[object]:
         return [each for each in get_args(kind) if each != value]
     if kind is types.NoneType:
         return [] if value is None else [None]
+    if kind is float and isinstance(value, str):
+        return [3.5]
     match value:
         case None:
             return [3]
@@ -133,7 +142,7 @@ def test_the_look_can_be_left_out(folder: Path, name: str) -> None:
 
 
 def test_a_table_of_a_field_that_holds_none_starts_from_its_defaults() -> None:
-    assert _changed(Style(), [(("look", "strokes"), 25)]).look == Look(strokes=25)
+    assert _changed(Style(), [(("look", "strokes"), 25, 25)]).look == Look(strokes=25)
 
 
 def test_a_field_of_a_kind_that_no_style_has_yet_can_be_read() -> None:
@@ -144,8 +153,6 @@ def test_a_field_of_a_kind_that_no_style_has_yet_can_be_read() -> None:
         turns: bool = False
 
     assert _fields(Turning)["turns"] is bool
-    assert _value(tuple[int, ...], [1, 2]) == (1, 2)
-    assert _wanted(tuple[int, ...]) == "a list, and each value in it is a whole number"
     with pytest.raises(TypeError, match="can't read a value of type"):
         _value(dict[str, int], {})
 
@@ -166,7 +173,7 @@ def test_a_size_that_comes_from_the_look_follows_the_file(folder: Path) -> None:
 def test_a_size_that_the_file_sets_stands_when_the_look_changes_too(folder: Path) -> None:
     found = read(
         folder,
-        'style = "us"\nlabel_gap = 1.5\n[look]\ntexts = [9, 10, 12]\n[types.tag]\nsize = 11\n',
+        'style = "us"\nlabel_gap = 1.5\n[look]\ntexts = [9, 10, 12]\n[text.tag]\nsize = 11\n',
     )
     assert (found.style.label_gap, found.style.line_clear) == (1.5, 4.5)
     assert found.style.types.tag == Type(11, bold=True)
@@ -181,6 +188,47 @@ def test_the_levels_of_a_text_and_a_line_reach_its_size_and_its_pen(folder: Path
     us = PRESETS["us"]
     assert found.style.types == replace(us.types, pin=Type(8, bold=True))
     assert found.style.pens == replace(us.pens, detail=Pen(us.pens.line.width, us.pens.link.dash))
+
+
+def test_a_text_and_a_line_take_a_number_of_points(folder: Path) -> None:
+    us = PRESETS["us"]
+    for look in ("", 'look = "none"\n'):
+        text = f'style = "us"\n{look}text.pin.size = 6.5\nline.grid.weight = 1\ntext.mark.size = "small"\n'
+        found = read(folder, text)
+        assert found.findings == ()
+        assert found.style.types == replace(us.types, pin=Type(6.5), mark=Type(6))
+        assert found.style.pens == replace(us.pens, grid=Pen(1))
+
+
+@pytest.mark.parametrize(("name", "instead"), WORKED_OUT.items())
+def test_a_field_that_the_look_works_out_is_no_key_and_the_hint_names_the_key_to_write(
+    folder: Path, name: str, instead: str
+) -> None:
+    found = read(folder, f'style = "us"\n[{name}.grid]\nwidth = 2\n')
+    (fault,) = found.findings
+    assert (fault.code, under(fault), found.style) == ("config-key", name, PRESETS["us"])
+    assert f"write one of these: `{instead}`." in fault.hint
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "look.line_gap = 1\nsymbols.breaker_radius = 2",
+        "look.line_gap = 1\nsymbols.post = 0.4",
+        "look.fine = 0\nline.detail.weight = 1\nline.link.weight = 1\nline.grid.weight = 1",
+        "look.frame = 0\nline.outline.weight = 2",
+    ],
+)
+def test_only_the_style_at_the_end_is_checked(folder: Path, text: str) -> None:
+    """The sizes of the look alone fit no page here, and the file's own sizes make them fit."""
+    found = read(folder, f'style = "us"\n{text}\n')
+    assert found.findings == ()
+    for line in text.split("\n"):
+        path, value = line.split(" = ")
+        held: Any = found.style
+        for part in path.split("."):
+            held = getattr(held, part)
+        assert held == float(value)
 
 
 def test_the_grid_unit_reaches_the_pens(folder: Path) -> None:
@@ -225,14 +273,18 @@ WRONG = {
         "columns",
         '\'roman\' is not "numbers", "letters" or "none"',
     ),
-    "bool for a count or none": ("foot = false", "foot", 'false is not a whole number or "none"'),
+    "bool for a count or none": (
+        "foot = false",
+        "foot",
+        'false is not a whole number (0 to 200) or "none"',
+    ),
     "a short list": ("look.texts = [6, 7]", "texts", "this list is not a list of 3 values"),
     "a list with text": ('look.texts = [6, 7, "8"]', "texts", "this list is not a list of 3"),
-    "value for a table": ("border = 3", "border", "3 is not a table with the keys `columns`"),
+    "value for a table": ("border = 3", "border", "3 is not a table"),
     "text for a table or none": (
         'look = "big"',
         "look",
-        "'big' is not a table with the keys `line_gap`",
+        "'big' is not a table",
     ),
     "table for a value": ("dot = {size = 1}", "dot", "a table is not a number"),
     "list of tables for a table": ("[[border]]\nrows = 1", "border", "this list is not a table"),
@@ -243,12 +295,27 @@ WRONG = {
         "size",
         '\'big\' is not "small", "middle"',
     ),
+    # Values outside the range of every number and text of the file.
+    "a huge number": ("pitch.unit = 1e300", "unit", "1e+300 is not a number (0, or 0.05 to 5000)"),
+    "a tiny number": ("pitch.unit = 1e-9", "unit", "1e-09 is not a number (0, or 0.05 to 5000)"),
+    "a negative number": ("symbols.blade_over = -2", "blade_over", "-2 is not a number"),
+    "a huge count": ("zone_columns = 1000000", "zone_columns", "is not a whole number (0 to 200)"),
+    "a count past the largest float": (
+        f"look.line_gap = 1{'0' * 400}",
+        "line_gap",
+        "this number is not a whole number",
+    ),
+    "a number too long to print": (f"dot = 0x{'f' * 5000}", "dot", "this number is not a number"),
+    "a long text": (f'crossing = "{"x" * 5000}"', "crossing", f"'{'x' * 40}...' is not"),
+    "a long text for a text": (f'zone_rows = "{"x" * 201}"', "zone_rows", "(at most 200"),
     # Values that the style refuses itself.
+    "a page as wide as its margins": ("margin = 612", "margin", "the style can't have 612 here"),
+    "a page with no height": ("page_height = 36", "page_height", "the style can't have 36 here"),
     "no zone rows": ('zone_rows = ""', "zone_rows", "the style can't have '' here"),
-    "a size of zero": ("[types.pin]\nsize = 0", "size", "the style can't have 0.0 here"),
+    "a size of zero": ("[text.pin]\nsize = 0", "size", "the style can't have 0 here"),
     "no strokes": ("look.strokes = 0", "strokes", "the style can't have 0 here"),
     "a text size of zero": ("look.texts = [0, 7, 8]", "texts", "the style can't have this list"),
-    "wide posts": ("symbols.post = 40", "post", "the style can't have 40.0 here"),
+    "wide posts": ("symbols.post = 40", "post", "the style can't have 40 here"),
     "upright with line numbers": (
         'direction = "upright"',
         "direction",
@@ -272,7 +339,9 @@ def test_a_wrong_value_is_an_error_at_its_key_and_the_other_keys_apply(
 
 def test_the_hint_lists_the_values_that_a_key_can_have(folder: Path) -> None:
     (fault,) = read(folder, 'style = "us"\ntext.pin.size = "big"\n').findings
-    assert fault.hint.startswith('`size` can be "small", "middle", "large" or "title". ')
+    assert fault.hint.startswith(
+        '`size` can be "small", "middle", "large", "title" or a number (0, or 0.05 to 5000). '
+    )
 
 
 @pytest.mark.parametrize(
@@ -297,7 +366,9 @@ def test_an_unknown_key_is_a_warning_at_the_key_and_lists_the_keys_there(
 
 
 def test_each_mistake_has_a_finding_in_the_order_of_the_file(folder: Path) -> None:
-    text = 'pens.x = 1\nstyle = "ansi"\ndirection = "upright"\ndot = true\npens.y = 1\narrow = 7\n'
+    text = (
+        'pitch.x = 1\nstyle = "ansi"\ndirection = "upright"\ndot = true\npitch.y = 1\narrow = 7\n'
+    )
     found = read(folder, text)
     assert [(f.code, f.where.line) for f in found.findings] == [
         ("config-key", 1),
@@ -314,7 +385,7 @@ def test_an_upright_page_takes_the_keys_that_make_room_for_it_in_any_order(folde
     found = read(folder, text)
     assert (found.findings, found.style.direction, found.style.border) == ((), UPRIGHT, IEC)
     # The same keys still make room when the style refuses another one.
-    found = read(folder, f"{text}[types.pin]\nsize = 0\n")
+    found = read(folder, f"{text}[text.pin]\nsize = 0\n")
     assert [f.where.line for f in found.findings] == [7]
     assert (found.style.direction, found.style.border) == (UPRIGHT, IEC)
 
@@ -327,6 +398,18 @@ def test_the_style_takes_the_values_that_fit_and_says_why_it_refuses_the_rest(fo
     assert found.style == replace(
         PRESETS["us"], border=replace(PRESETS["us"].border, rail_lines=False)
     )
+
+
+def test_a_number_of_thousands_of_digits_is_a_finding(folder: Path) -> None:
+    """`tomllib` raises a plain ValueError for it."""
+    (fault,) = read(folder, f"dot = {'1' * 5000}\n").findings
+    assert fault.code == "config-unreadable"
+
+
+def test_a_caret_stands_after_a_comment_with_a_unicode_line_separator(folder: Path) -> None:
+    """Only a line break ends a line of TOML."""
+    (fault,) = read(folder, 'style = "us" # a\u2028b\x85c\n\ndots = 1\n').findings
+    assert (fault.where.line, under(fault)) == (3, "dots")
 
 
 # ── The places of the keys ────────────────────────────────────────────
@@ -426,3 +509,39 @@ columns = "letters"
         text = svg(draw(built, page), found.style)
         assert "text.pin{font-size:7px;font-weight:bold}" in text
         assert ">A</text>" in text
+
+
+def odd(kind: Any, rng: random.Random) -> object:
+    """Return a value that the file accepts for *kind*, often at an end of its range."""
+    if get_origin(kind) in (Union, types.UnionType):
+        return odd(rng.choice(get_args(kind)), rng)
+    if get_origin(kind) is Literal:
+        return rng.choice(get_args(kind))
+    if get_origin(kind) is tuple:
+        return tuple(odd(each, rng) for each in get_args(kind))
+    if kind is types.NoneType:
+        return None
+    if kind is bool:
+        return rng.random() < 0.5
+    if kind is int:
+        return rng.choice([*COUNTS, 1, rng.randint(*COUNTS)])
+    if kind is float:
+        return rng.choice([0, *SIZES, 1, 10 ** rng.uniform(-1.3, 3.69)])
+    if kind is str:
+        return rng.choice(["", "A", "W" * LONGEST])
+    assert kind is Flow
+    return rng.choice(list(FLOWS.values()))
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_a_page_draws_with_any_three_values_that_the_file_accepts(folder: Path, seed: int) -> None:
+    """Each value is accepted or is a finding, and the pages draw with no Python error."""
+    rng = random.Random(seed)
+    name = rng.choice(sorted(PRESETS))
+    chosen = rng.sample(list(every_field(PRESETS[name])), 3)
+    lines = [f"{'.'.join(path)} = {written(odd(kind, rng))}" for path, kind, _ in chosen]
+    found = read(folder, "\n".join([f'style = "{name}"', *lines]) + "\n")
+    assert {f.code for f in found.findings} <= {"config-value"}, lines
+    built = ferrule.build(ferrule.record(EXAMPLES / "pump" / "pump.py"))
+    for page in package(built, found.style).pages:
+        svg(draw(built, page), found.style)

@@ -15,7 +15,8 @@ size = "large"
 A key has the name of its field, and a table has the name of the field that
 holds its dataclass. No field is named here, so a field that is added to a
 style works from the file too. `style` is the one other key. It names the
-preset that the rest of the file changes.
+preset that the rest of the file changes. The fields in
+`ferrule.style.WORKED_OUT` are no keys, because `line` and `text` set them.
 
 The type of a field says which values it can have:
 
@@ -46,7 +47,7 @@ from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import cache
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
-from ferrule.style import NAMED, Style, looked
+from ferrule.style import NAMED, WORKED_OUT, Look, Style, looked
 from ferrule.tomlkeys import KeyPath
 
 STYLE_KEY = "style"
@@ -55,7 +56,7 @@ STYLE_KEY = "style"
 NONE = "none"
 """The text that stands for `None` in the file."""
 
-SIZES = (0.01, 10000)
+SIZES = (0.05, 5000)
 """The least and the most that a decimal number of the file can be. It can be 0 too."""
 
 COUNTS = (0, 200)
@@ -116,8 +117,8 @@ def applied(table: Mapping[str, object], default: str) -> Applied:
 
 
 def _keys() -> dict[str, Any]:
-    """Return the type of each key at the top of the file: `style`, and the fields of `Style`."""
-    return {STYLE_KEY: Style, **_fields(Style)}
+    """Return the type of each key at the top of the file: `style`, and the fields of `Style` that a file sets."""
+    return {STYLE_KEY: Style} | {k: v for k, v in _fields(Style).items() if k not in WORKED_OUT}
 
 
 @cache
@@ -143,7 +144,8 @@ def _read(
         if key not in allowed:
             where = f"`[{'.'.join(above)}]` has" if above else "ferrule reads"
             what = f"{where} no key {_shown(key)}"
-            faults.append(Fault("key", path, what, _listed(allowed)))
+            instead = WORKED_OUT.get(key) if not above else None
+            faults.append(Fault("key", path, what, f"`{instead}`" if instead else _listed(allowed)))
             continue
         kind = allowed[key]
         cls = _table_of(kind)
@@ -246,9 +248,9 @@ def _wanted(kind: Any) -> str:
 
 _WORDS = {
     bool: "true or false",
-    int: f"a whole number from {COUNTS[0]} to {COUNTS[1]}",
-    float: f"a number from {SIZES[0]} to {SIZES[1]}, or 0",
-    str: f"text in quotes of at most {LONGEST} characters",
+    int: f"a whole number ({COUNTS[0]} to {COUNTS[1]})",
+    float: f"a number (0, or {SIZES[0]} to {SIZES[1]})",
+    str: f"text in quotes (at most {LONGEST} characters)",
 }
 
 
@@ -317,8 +319,8 @@ def _styled(base: Style, leaves: list[_Leaf]) -> tuple[Style, list[Fault]]:
 def _built(base: Style, leaves: list[_Leaf]) -> Style:
     """Return *base* with the values of *leaves*, and with each size that the file does not set worked out."""
     style = _changed(base, leaves)
-    if style.look is not None:
-        style = _changed(looked(style, style.look), leaves)
+    # With `look = "none"`, the names of sizes in `line` and `text` are those of the preset.
+    style = _changed(looked(style, style.look or base.look or Look()), leaves)
     style.check()
     return style
 

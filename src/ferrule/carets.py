@@ -149,7 +149,8 @@ def lines_of(text: str) -> list[str]:
     `str.splitlines()` also splits at characters that stand inside a line,
     such as a form feed or U+2028.
     """
-    return re.split(r"\r\n|\n|\r", text.removesuffix("\n")) if text else []
+    *lines, last = re.split(r"\r\n|\n|\r", text)
+    return [*lines, last] if last else lines
 
 
 def _chars(lines: list[str], line: int, col: int) -> int:
