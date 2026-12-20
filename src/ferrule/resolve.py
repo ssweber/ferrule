@@ -2096,7 +2096,8 @@ class _Resolver:
             if (len(nodes) > 1 and not unused_output(nodes)) or r in alone
         ]
         least = {r: min(self.nodes[n].key for n in members[r]) for r in roots}
-        roots.sort(key=lambda r: (first_wire.get(r, len(col.connections)), least[r]))
+        # A point with no wire comes after every point that has one.
+        roots.sort(key=lambda r: (r not in first_wire, first_wire.get(r, 0), least[r]))
         names: dict[int, list[str]] = {}
         for point, node in col.bound:
             if point.name:
