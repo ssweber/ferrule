@@ -97,7 +97,8 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 The Tumbler PDF and Sam. Tests compare derived output (points, wire numbers, the wire list)
 with what the PDF shows, and `examples/tumbler/README.md` lists the PDF's known mistakes. Ask
-Sam about shop practice (terminals, jumpers, colors, numbering) rather than guess. A pull request that depends on an answer stays open.
+Sam about shop practice (terminals, jumpers, colors, numbering) rather than guess. A pull
+request that depends on an answer stays open.
 
 ## Gotcha
 

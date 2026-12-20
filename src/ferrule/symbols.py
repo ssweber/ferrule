@@ -1503,7 +1503,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         # The symbol of a part whose `symbol=` the set does not list (`ferrule.built.BOX`).
         "box": _BOX,
         # The default of a role that has no drawing of its own, and the parts of a module.
-        # Step 4 draws a module's parts with the module's block.
+        # The figure of the module's block draws the parts of a module.
         **dict.fromkeys(
             (
                 "path",

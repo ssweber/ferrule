@@ -1899,7 +1899,7 @@ def _blocks(whole: Grid, depth: int) -> list[Range]:
 
 
 def test_a_block_that_fits_on_a_page_of_its_own_is_never_split() -> None:
-    # Ruling 1: the block from the bank does not fit below the first block, and fits on a
+    # Rule 1: the block from the bank does not fit below the first block, and fits on a
     # page of its own, so it starts the next page whole.
     built, sheet, whole = _ruled("NESTED")
     (_, block) = _blocks(whole, 0)
@@ -1910,7 +1910,7 @@ def test_a_block_that_fits_on_a_page_of_its_own_is_never_split() -> None:
 
 @pytest.mark.parametrize("tall", range(8, 17))
 def test_a_block_taller_than_a_page_breaks_only_before_or_after_a_nested_block(tall: int) -> None:
-    # Ruling 2: the block from the bank breaks only where one of its nested blocks starts,
+    # Rule 2: the block from the bank breaks only where one of its nested blocks starts,
     # and the pieces fill the pages in order (rule 4).
     built, sheet, whole = _ruled("NESTED")
     starts = {s.track for s in _blocks(whole, 1)}
@@ -1940,7 +1940,7 @@ def test_a_block_breaks_at_its_largest_boundary_into_the_fewest_pieces() -> None
 
 
 def test_a_block_breaks_between_the_groups_of_a_device(tumbler) -> None:
-    # Ruling 2: Tumbler sheet 4 draws the inputs and then the outputs of PLC1, each a Group
+    # Rule 2: Tumbler sheet 4 draws the inputs and then the outputs of PLC1, each a Group
     # of the type. The short page holds the inputs, and the outputs start the next page.
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SHORT)
@@ -1951,7 +1951,7 @@ def test_a_block_breaks_between_the_groups_of_a_device(tumbler) -> None:
 
 
 def test_a_row_with_no_group_between_two_groups_keeps_the_boundary() -> None:
-    # Ruling 2: the outputs are compared with the inputs, the nearest child before them that
+    # Rule 2: the outputs are compared with the inputs, the nearest child before them that
     # draws a group, so the row of LS1 between them does not hide the boundary.
     text = bank(
         "".join(f"sense(PLC1.x[{n}])\n" for n in range(1, 5))
@@ -1968,7 +1968,7 @@ def test_a_row_with_no_group_between_two_groups_keeps_the_boundary() -> None:
 
 
 def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(tumbler) -> None:
-    # Ruling 3: the inputs of PLC1 on Tumbler sheet 4 fit on no small page, and the block
+    # Rule 3: the inputs of PLC1 on Tumbler sheet 4 fit on no small page, and the block
     # holds the boundary before the outputs. So the warning speaks of the rows between the
     # boundaries, not of the block, and it lists each page that the rows go on to between
     # two rows, in one warning.
@@ -1992,7 +1992,7 @@ def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
 
 
 def test_no_page_ends_after_a_heading_and_a_first_row_alone() -> None:
-    # Ruling 5: a page of 5 tracks holds the first block, the heading of the block from the
+    # Rule 5: a page of 5 tracks holds the first block, the heading of the block from the
     # bank and R1. It does not end there: the block from the bank starts the next page.
     built, sheet, whole = _ruled("FLAT")
     (_, block) = _blocks(whole, 0)
@@ -2004,7 +2004,7 @@ def test_no_page_ends_after_a_heading_and_a_first_row_alone() -> None:
 
 
 def test_a_page_runs_on_to_a_later_stop_when_the_arrows_at_its_foot_do_not_fit() -> None:
-    # Rulings 4 and 5: the page that starts at the row of R5 runs on to the end of the sheet. A
+    # Rules 4 and 5: the page that starts at the row of R5 runs on to the end of the sheet. A
     # cut that tests the page only up to the stop of each piece ends it after R5 alone, a part of
     # the first row of the block, and puts R6 and R7 on a page of their own.
     built, sheet = _text(FOOT)
@@ -2033,7 +2033,7 @@ def test_a_page_runs_on_to_the_end_of_the_sheet_past_a_later_block() -> None:
 def test_an_extra_page_numbers_as_before_and_the_next_sheet_keeps_its_number(
     tmp_path: Path,
 ) -> None:
-    # Ruling 6: the extra pages of sheet 2 print as 2.1 and 2.2, and sheet 3 keeps its number.
+    # The extra pages of sheet 2 print as 2.1 and 2.2, and sheet 3 keeps its number.
     text = pages.panel(pages.block(1, 40), pages.block(41, 2))
     built = build_text(tmp_path, text, "panel.py")[1]
     labels = [page.label for page in package(built).pages]
