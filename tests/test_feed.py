@@ -68,6 +68,8 @@ def form_c(*rows: str, extra: str = "") -> str:
     )
     return "from dataclasses import dataclass\n" + text.replace(
         "MAIN = ",
+        "from ferrule.device import Device\n"
+        "from ferrule.parts import Contact, Load\n"
         "@dataclass(kw_only=True)\n"
         "class FormC(Device):\n"
         '    coil = Load("A1", Return("A2"), default=True)\n'
@@ -386,7 +388,9 @@ def test_a_feed_with_a_mistake_does_not_also_make_power_unfed(tmp_path: Path) ->
 BOTH = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Source, Through
 
 
 @dataclass(kw_only=True)
@@ -596,7 +600,9 @@ LS2 = LS1.replace("LS1", "LS2")
 TYPES = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Joins, Jumper, Load, Pin, Source, Through
 
 
 @dataclass(kw_only=True)
@@ -1116,6 +1122,10 @@ def test_the_contact_twice_hint_does_not_depend_on_the_rows(tmp_path: Path) -> N
 # ── the hints of not-started and not-fed ─────────────────────────────────
 
 LOAD_TYPES = """\
+from ferrule.device import Device
+from ferrule.parts import Jumper, Pin, Through
+
+
 @dataclass(kw_only=True)
 class SharedLoad(Device):
     a = Through("1", Pin("3", wires=3))

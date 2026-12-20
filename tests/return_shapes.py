@@ -16,7 +16,9 @@ from hypothesis import strategies as st
 
 HEAD = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Load
 
 
 class Latch(Device):

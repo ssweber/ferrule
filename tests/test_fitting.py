@@ -18,7 +18,10 @@ import ferrule
 TYPES = """\
 from dataclasses import dataclass
 from ferrule import *
+from ferrule.device import Device
+from ferrule.findings import finding, site
 from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Contact, Joins, Jumper, Load, Pin, Source, Through
 
 
 @dataclass(kw_only=True)

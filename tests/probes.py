@@ -78,6 +78,8 @@ _R1, _R2 = _RELAY.format(n=1), _RELAY.format(n=2)
 _BANK = 'TB = Strip("TB", P=Bank(3), N=Bank(8))'
 _SWITCHES = 'LS1 = LimitSwitch("LS1")\nLS2 = LimitSwitch("LS2")'
 _SUPPLY = (
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Joins, Pin, Source, Transform\n"
     "class Supply(Device):\n"
     '    inp = Transform("L", "N", default=True)\n'
     '    pos = Source("+")\n'
@@ -90,6 +92,7 @@ _TO_R1 = _R2.replace(".spare", '.pin(Return, R1["A2"]).spare')
 _BANK_RET = "with power(N1): feed(TB.N)\nwith power(P, ret=TB.N):\n    load(R1)\n    load(R2)"
 _ODD = (
     "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+    "from ferrule.device import Device\nfrom ferrule.parts import Contact, Load\n"
     'class Lamp(Device):\n    lamp = Load("X1", Return("X2"))\n'
     'class Relay(Device):\n    coil = Load("A1", Return("A2"), default=True)\n'
     '    contact = Contact(nc=("21", "22"), default=True)\n'

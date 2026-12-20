@@ -93,7 +93,9 @@ def motors(count: int) -> str:
 # it and a reference lists both figures.
 TWO_SHEETS = """\
 from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Group, Through
 
 class Card(Device):
     drawn_as = "block"
@@ -131,7 +133,8 @@ def card(count: int) -> str:
     """
     outs = [f"a{n}" for n in range(1, count + 1)]
     more = [f"c{n}" for n in range(1, 5)]
-    text = "from ferrule import *\nfrom ferrule.hardware.generic import *\n\n"
+    text = "from ferrule import *\nfrom ferrule.device import Device\n"
+    text += "from ferrule.hardware.generic import *\nfrom ferrule.parts import Group, Through\n\n"
     text += 'class Card(Device):\n    drawn_as = "block"\n'
     text += "".join(f'    {name} = Through("V", "{name.upper()}")\n' for name in outs)
     text += "".join(f'    {name} = Through("W", "{name.upper()}")\n' for name in more)

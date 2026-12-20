@@ -69,6 +69,9 @@ with panel:
 ## Your own devices
 
 ```python
+from ferrule.device import Device
+from ferrule.parts import Load
+
 class AirValve(Device):
     coil = Load("1", Return("2"), symbol="valve")
 
@@ -77,6 +80,8 @@ with machine:
 ```
 
 When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on.
+
+`from ferrule import *` doesn't give you `Device` or `Load`, because a drawing that uses only ferrule's types never writes them. Import them by name.
 
 ## Rows
 

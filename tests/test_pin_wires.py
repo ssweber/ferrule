@@ -23,8 +23,12 @@ R4N = R1N.replace("R1", "R4")
 def typed(body: str, devices: str, sheet: str, after: str = "") -> str:
     """Return a drawing that declares the device type `Own`, whose class body is *body*."""
     text = panel(devices, sheet, after)
-    head = "from dataclasses import dataclass\n"
-    own = "@dataclass(kw_only=True)\nclass Own(Device):\n" + "".join(
+    head = (
+        "from dataclasses import dataclass\n"
+        "from ferrule.device import Device\n"
+        "from ferrule.parts import Contact, Jumper, Load, Pin, Port\n"
+    )
+    own ="@dataclass(kw_only=True)\nclass Own(Device):\n" + "".join(
         f"    {line}\n" for line in body.splitlines()
     )
     return head + text.replace("MAIN = ", own + "MAIN = ", 1)
@@ -353,6 +357,7 @@ def subclassed(kind: str, args: str, pin: str) -> str:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         "from ferrule.hardware.automationdirect import *\n"
+        "from ferrule.parts import Pin\n"
         "@dataclass(kw_only=True)\n"
         f"class Big({kind}):\n"
         f'    extra = Pin("{pin}", wires=3)\n'

@@ -258,7 +258,9 @@ with Sheet("A"):
 
 # Two + screws of a supply are one point inside it, and each feeds a terminal of one bank.
 _SUPPLY = """from ferrule import *
+from ferrule.device import Device
 from ferrule.hardware.generic import *
+from ferrule.parts import Joins, Source, Transform
 class Supply(Device):
     figure = "box"
     inp = Transform("L", "N", default=True)
