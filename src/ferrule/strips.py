@@ -79,7 +79,7 @@ PLAIN_COLOR = "gray"
 class TerminalPart:
     """What the part class of a strip's terminals states about its part.
 
-    `part`, `maker` and `catalog` are the facts of #209. `generic` is the
+    `part`, `maker` and `catalog` are the part facts of the class. `generic` is the
     first class up the MRO that states no part number, such as "Terminals".
     `part_class` is the class's module and qualified name. `wires` is how
     many wires the terminal accepts, `levels` how many levels it has, `kind`

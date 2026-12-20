@@ -716,7 +716,7 @@ _STRIPS = 'TA, TB, TC = [Strip(t, T=Terminals(2), P=Bank(2)) for t in ("TA", "TB
 _STRIP = '{0} = Strip("{0}", T=Terminals(2), P=Bank(2))'
 
 # Each drawing, and the text that declares its devices, rails or strips in another order,
-# written as (old, new) pairs. The first four broke decisions #201 while the build sorted pins
+# written as (old, new) pairs. The first four change the wires of a build that sorts pins
 # by their declarations.
 REDECLARED: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "devices in a ring of ret=": (

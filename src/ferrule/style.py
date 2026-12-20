@@ -1,9 +1,8 @@
 """The sizes of the drawing style: sheet, border, rows, symbols, strokes and text.
 
 Every size that the ladder sheet, its symbols and its writers use is here, in
-points (1/72 inch). Design §5 settles the sheet (ANSI B, landscape) and the
-zone grid (rows A to K, columns 1 to 14). The rest are plain defaults that no
-decision settles yet.
+points (1/72 inch). The sheet is ANSI B, landscape, and the zone grid has
+rows A to K and columns 1 to 14, as the Tumbler package has.
 
 A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
@@ -970,7 +969,7 @@ def looked(style: Style, look: Look = Look()) -> Style:
     )
 
 
-# The styles that ferrule ships, by name, each with the look of decisions #184.
+# The styles that ferrule ships, by name, each with the default `Look`.
 PRESETS: dict[str, Style] = {
     "us": looked(Style(border=US)),
     "iec": looked(

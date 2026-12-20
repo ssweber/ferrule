@@ -37,7 +37,8 @@ def bars(terminals: int, jumpers: Sequence[tuple[int, str]]) -> list[Bar]:
     size, it takes the next larger bar, cut to fit. A bank longer than
     the longest bar takes longest bars first. Each bar after the first
     starts on the last terminal of the bar before it, so that the two bars
-    join. This overlap is an assumption that Sam has not ruled on.
+    join. That is wrong: two bars never join in the shop, and a comb in the
+    screw clamps spans the seam (issue #212).
     A bank of one terminal, or a part that lists no bars, takes none.
     """
     if terminals < 2 or not jumpers:

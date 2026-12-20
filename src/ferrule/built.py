@@ -265,9 +265,9 @@ class BuiltChain:
 
     - `"lock"`: the chain follows the lock's entry.
     - `"derived"`: the lock has no entry for the screw, and the build made
-      the chain by the rules of #112.
+      the chain by the rules of `ferrule.chain`.
     - `"stale"`: the lock has an entry for the screw that the build could
-      not follow, so the build made the chain by the rules of #112. A
+      not follow, so the build made the chain by the same rules. A
       `lock-chain` warning says why.
     """
 

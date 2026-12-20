@@ -17,8 +17,7 @@ name.
 what each block said. `ferrule.build(project)` resolves that record into the
 built project: circuit points, devices, wire numbers, the wire list and the
 findings. `ferrule.new_numbers(built)` lists the numbers that the build
-derived, and `ferrule.write_lock(built)` adds them to `ferrule.lock`. See
-docs/design.md.
+derived, and `ferrule.write_lock(built)` adds them to `ferrule.lock`.
 """
 
 from importlib.metadata import version

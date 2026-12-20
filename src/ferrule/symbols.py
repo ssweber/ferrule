@@ -3,8 +3,8 @@
 A part's `symbol=` names its symbol, such as "coil" or "limit_switch". The
 symbols of the ANSI set were drawn for ferrule in the usual ANSI form, and
 those of the IEC set in the form of IEC 60617. None is copied from another
-symbol library. docs/symbols.md lists the drawings that each IEC symbol
-looks like.
+symbol library. A comment over the IEC pieces lists the drawings that each
+IEC symbol looks like.
 
 `symbol(name, lines, nc)` returns a `Symbol` in its own coordinates. Pin
 "in" of line 0 is at (0, 0). The default style has level pages, so line i
@@ -50,8 +50,8 @@ contact, a round body such as a coil, the poles of one device with the link
 between them, a box, the pins, and the earth mark. A symbol with a body of
 its own, such as a fuse or a transformer, still uses the kit's leads, poles
 and pins. Every size comes from `style.py`, and every pin falls on the grid
-of `Style.grid`. The kit is internal. Design §12 says that it becomes the
-public API once a project can add symbols of its own.
+of `Style.grid`. The kit is internal, because a project can't add a symbol
+of its own (issue #257).
 """
 
 from __future__ import annotations
@@ -870,7 +870,7 @@ def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> lis
     """Return a pushbutton as Square D draws it: a bridge across two posts and a push rod up from it.
 
     The source is Table 1, "Push buttons – momentary contact", of Square D's
-    Wiring Diagram Book (docs/symbols.md).
+    Wiring Diagram Book.
 
     The bridge of a normally open button stands `bridge_rise` above the
     posts. The bridge of a normally closed one runs under the posts and
@@ -1202,10 +1202,34 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
 # ── The IEC pieces ─────────────────────────────────────────────────────
 #
 # The IEC set draws a switching contact as a blade that leans off the line, in the form
-# of IEC 60617. Each drawing below follows the look of the QElectroTech element library
-# and of the OpenECraft pump starter (docs/symbols.md lists the source of each). Every
-# size comes from `SymbolSizes`, and the blade spans the same width as the posts of an
-# ANSI switch.
+# of IEC 60617. Every size comes from `SymbolSizes`, and the blade spans the same width
+# as the posts of an ANSI switch.
+#
+# No drawing copies the geometry of another library. Each one follows the look of these
+# public drawings:
+#
+# - The QElectroTech element library, github.com/qelectrotech/qelectrotech-elements, in
+#   10_electric/10_allpole. The list names each element by its file.
+# - The OpenECraft example "Pump P1 – direct-on-line starter", github.com/nilres/OpenECraft,
+#   docs/launch/ai/demo/control.svg.
+#
+# contact, overload_contact, speed_switch: con_simple, con_simple_nf, and OpenECraft's
+#     contacts 13-14 and 21-22
+# power_contact: com_puiss1, com_puiss_nf1
+# breaker: disjoncteur2
+# limit_switch: fin_de_course_no, fin_de_course_nf
+# temp_switch: thermostat_nc
+# prox: capteur_inductif_no, capteur_inductif_nc
+# pushbutton: poussoir, poussoir_nf, in 380_signaling_operating/20_push_buttons
+# mushroom: au, in the same folder
+# fuse: pojistka1p
+# overload: relais_mono
+# terminal: borne_2, and OpenECraft's terminals of strip X2
+# coil: bobine3, and OpenECraft's coil K1
+# transformer: transfo_mono
+#
+# These match the ANSI drawing: lampe2, moteur_tri, electrovanne (a solenoid valve),
+# avertisseur (a horn) and thermocouple.
 
 
 def _blade_low(nc: bool, k: SymbolSizes) -> float:
@@ -1505,10 +1529,11 @@ _IEC_COIL = Entry(_iec_coil, per_line=False)
 
 IEC: Mapping[str, Entry] = MappingProxyType(
     {
-        # The IEC set draws the ANSI drawing of each symbol that it does not list below.
-        # docs/symbols.md says why for each: the drawing is the same in IEC 60617 (a lamp,
-        # a motor, a solenoid valve, a horn, a thermocouple and a box), or the ANSI set
-        # draws no mark for it either (a speed switch and an overload's contact).
+        # The IEC set draws the ANSI drawing of each symbol that it does not list below,
+        # because the drawing is the same in IEC 60617: a lamp, a motor, a solenoid valve,
+        # a horn, a thermocouple and a box. IEC has a mark of its own for a speed switch
+        # and for an overload's contact. The set draws both as a plain contact, as the
+        # ANSI set does (issue #266).
         **ANSI,
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),

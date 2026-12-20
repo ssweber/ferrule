@@ -12,19 +12,9 @@ The file holds the first 16 hex digits of the SHA-256 of each page's SVG.
 Each page is a page of the package that `ferrule.grid.page` draws, without
 the note that a page of a drawing with errors prints in its margin.
 
-Before decisions #189, the file held the pages that `ferrule.layout` drew,
-in the default style with the border of the iec preset. #189 moved every
-page to the grid, so every hash comes from the code of #189 or later. The
-file left out Tumbler before, because the layout drew arrows and brackets
-on its sheets. The grid draws each sheet of Tumbler on one page, so the
-file holds it too. The hashes of the `iec` list were recorded from the
-code of #199. Decisions #243 gave the iec preset upright pages. It moved
-the hashes of its level pages to `iec-level`, and the hashes of
-`iec-upright` to `iec`.
-
-A later change that moves anything on these pages on purpose fails this
-test. Write the file again from the code of that change, and say why in
-the commit:
+A change that moves anything on these pages on purpose fails this test.
+Write the file again from the code of that change, and say why in the
+commit:
 
     uv run python tests/test_unbroken.py
 """

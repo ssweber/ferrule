@@ -489,9 +489,8 @@ def test_a_rail_named_after_a_plain_pin_of_a_supply_prints_no_reference() -> Non
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        'design.md:904 says that the rail "PS1 / 2" prints the zone of the terminal - of PS1. '
-        "The grid prints no zone when no wire lands on the pin of the rail's own part. "
-        "The grid did this before the layout was deleted."
+        'issue #204: the rail "PS1 / 2" must print the zone of the terminal - of PS1. '
+        "The grid prints no zone when no wire lands on the pin of the rail's own part."
     ),
     raises=AssertionError,
 )

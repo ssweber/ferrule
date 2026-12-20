@@ -411,7 +411,7 @@ class Cable(Places):
     shield. A `description` that is not text is a `text-value` finding, and
     the cable then has no description.
 
-    A cable that you buy is a subclass that states the part facts of #209
+    A cable that you buy is a subclass that states the part facts
     as plain class attributes: `part`, `maker` and `catalog`. It may state
     `cores` too, in the same forms as the keyword. If a declaration of
     such a class writes `cores=` as well, the build reports `cable-cores`

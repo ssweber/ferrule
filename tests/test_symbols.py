@@ -1,4 +1,4 @@
-"""The rules that every symbol of every set follows, from docs/symbols.md.
+"""The rules that every symbol of every set follows.
 
 Each rule is one test, run over every symbol of each set on one to four
 lines, in its normally open form and, when it has one, its normally closed
@@ -76,7 +76,7 @@ def params(
 
     Each of *extras* maps the id of each value of one more argument to the
     value. Each variant that *broken* accepts is a strict expected failure.
-    docs/symbols.md lists each symbol that breaks a rule. When a fix makes
+    Issue #266 lists the symbols that break a rule. When a fix makes
     the symbol follow the rule, its case passes, and pytest fails the run
     until you remove the mark.
 
@@ -87,7 +87,7 @@ def params(
     run must fail when a fix makes one pass. Every other case has the
     `hypothesis` mark.
     """
-    mark = pytest.mark.xfail(strict=True, reason="the symbol breaks the rule (docs/symbols.md)")
+    mark = pytest.mark.xfail(strict=True, reason="issue #266: the symbol breaks the rule")
     kept = {v for v in variants() if keep(*v)}
     tails: list[tuple[int, tuple[str, ...]]] = [
         (lines, keys) for lines in LINES for keys in itertools.product(*extras)
@@ -1467,7 +1467,7 @@ REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry
     "cable",
     "shielded_cable",
 }
-"""The symbols that the IEC set draws as the ANSI set does. docs/symbols.md says why for each."""
+"""The symbols that the IEC set draws as the ANSI set does. A comment in `symbols.IEC` says why."""
 
 
 def test_the_iec_set_draws_the_ansi_drawing_only_where_the_docs_say() -> None:

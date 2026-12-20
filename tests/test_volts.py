@@ -619,7 +619,7 @@ def test_two_rails_with_one_name_are_two_points_with_two_ids(
     }
     codes = {f.code for f in built.findings}
     assert "number-two-points" in codes
-    # A name that is not text is a rail-name finding only, as it was before decisions #202.
+    # A name that is not text is a rail-name finding only.
     assert ("duplicate-tag" in codes) is twice
 
 

@@ -206,7 +206,7 @@ def test_the_lines_of_a_cell_reach_exactly_the_middles_of_its_open_sides(
 def test_a_crossing_hops_or_crosses_plain_as_the_style_says(
     preset: str, arcs: int, flow: Flow
 ) -> None:
-    # Decisions #193: `us` hops, `iec` crosses plain. Neither draws a dot.
+    # `us` hops, `iec` crosses plain. Neither draws a dot.
     found = place(one_cell("crossing", "NESW", None, None), (), directed(PRESETS[preset], flow))
     shapes = cell(found, 1, 1)
     assert sum(isinstance(shape, Arc) for shape in shapes) == arcs

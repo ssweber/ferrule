@@ -68,7 +68,9 @@ takes no line away. A pin of a block device that the composer draws
 once on the sheet stays on the one page that holds its cell.
 
 The blocks of the sheet go onto the pages in the order of the file, by
-the rulings of decisions #195. No page is balanced against another.
+the rules below. No page is balanced against another. The 13 published
+packages that ferrule was compared with, about 85 pages of them, break
+between whole circuits, and none of them balances its pages.
 
 1. A block that fits below the blocks before it goes there. A block that
    does not fit there, and that fits on a page of its own, starts the
@@ -976,7 +978,7 @@ class _Tracks:
     `cuts` holds the first track of each page after the first, and
     `refused` holds what `Cut.refused` states for each of them. `tall`
     holds each run that fits on no page. `between` holds each cut that
-    breaks between rows (ruling 3), with the piece that it breaks: a
+    breaks between rows (rule 3), with the piece that it breaks: a
     block, or the tracks between two boundaries, that is taller than a
     page and holds no boundary where the rules let it break. `padded`
     holds each piece of those that would fit on a page without the rows
@@ -1084,7 +1086,7 @@ class _Break:
 
     `level` is the depth of the block or the row whose children the
     break falls between. `boundary` says whether the break is one of
-    ruling 2: before or after a nested block, or between two children
+    rule 2: before or after a nested block, or between two children
     that draw parts of different `Group`s. `orphan` says whether the
     page before the break would end after the heading of the block or
     the row alone, or after the heading of any block around it and the
@@ -1211,11 +1213,11 @@ class _Tracker:
 
         Return the first track of the last page. The tracks go below
         the ones before them when they fit there, and else onto the next
-        page when they fit on a page of its own (rulings 1 and 4).
+        page when they fit on a page of its own (rule 1).
         Otherwise they break at the places of the smallest level inside
         them that *mode* allows, and each piece goes onto pages the same
-        way. *mode* is "boundaries" for the boundaries of ruling 2. With
-        none inside, the tracks break between rows (ruling 3): "rows"
+        way. *mode* is "boundaries" for the boundaries of rule 2. With
+        none inside, the tracks break between rows (rule 3): "rows"
         allows each place that leaves no orphan, and "orphans", only
         when "rows" finds none, each place but the heading of a block.
 

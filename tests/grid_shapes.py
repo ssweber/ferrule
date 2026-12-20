@@ -282,7 +282,7 @@ with Sheet("S"):
 
 # Two lines of the pen draw one level step in each drawing of `OVERLAPS`. When the stamps
 # were put on lines, a wire stood on both, so it stood on a spur with three legs where they
-# parted. A step is now one link, set once (decisions-history #192). A review found them by
+# parted. A step is now one link, set once. A review found them by
 # rewriting the drawing of `FOUND` that Hypothesis gave
 # (seed 177316195191229221435684803104269212595).
 OVERLAPS = {

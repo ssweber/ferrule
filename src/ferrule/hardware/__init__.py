@@ -22,8 +22,8 @@ Each type was first written for a device in the Tumbler package. Terminals
 are listed in the order the Tumbler PDF draws them, unless a comment names
 another source. A type whose docstring names a standard, such as EN 50005,
 uses that standard's labels. Tumbler's drawing lists its own labels in
-stand-in classes. A label that the PDF, `examples/tumbler/tumbler.py`, its
-README and the design documents don't show is marked `confirmed=False`.
+stand-in classes. A label that the PDF, `examples/tumbler/tumbler.py` and its
+README don't show is marked `confirmed=False`, unless a comment names its source.
 Someone must check each one against a datasheet before anything is built from
 it.
 """

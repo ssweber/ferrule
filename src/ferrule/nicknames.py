@@ -28,7 +28,7 @@ An address that is not in CLICK's form joins nothing.
 Only the channels whose module type states an address are joined. Today
 that is the CPU of a CLICK, whose points are X001 and so on. An expansion
 module's address depends on its slot, and the drawing does not state the
-slot yet (design §11, PLC racks). The CLICK project assigns each analog
+slot yet. The CLICK project assigns each analog
 channel a DF register, which the drawing does not state either. A
 nickname on an address that no channel states is not checked.
 """

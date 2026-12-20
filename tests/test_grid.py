@@ -191,17 +191,17 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - Several parts of a block device can take a line in at one pin.
       Each wire into such a pin is drawn by the topmost line that brings
       it in. Each lower line that brings in the same wire leaves the W
-      side of its cell empty (decisions #175, #189, #190, `drawn_twice`,
+      side of its cell empty (`drawn_twice`,
       `shared_faults`).
     - The grid draws every wire of the sheet (`undrawn`).
     - The parts of a block device on rows that follow each other are one
-      span, which draws each of them on a line of its own (decisions
-      #190, `span_faults`, `unspanned`).
+      span, which draws each of them on a line of its own
+      (`span_faults`, `unspanned`).
     - The cores of a cable on rows that follow each other are one
       capsule, and its spare cores stand on tracks of their own, where
-      no line runs (decisions #229, `uncabled`, `spare_faults`).
+      no line runs (`uncabled`, `spare_faults`).
     - The cores of the pre-made cables of a pin stand next to it on its
-      line (decisions #235, `premade_faults`).
+      line (`premade_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
     """
@@ -508,7 +508,7 @@ def lost_lines(
     The function erases each stretch whole, and the line at each end of it.
     *pages_of* returns the pages of a sheet. Without it, a sheet is one
     page. *report* returns nothing for pages that it finds right. It can
-    miss a line in the cases that docs/grid.md lists as limits (`_limit()`).
+    miss a line in the cases that `ferrule.grid.nets` lists as limits (`_limit()`).
     """
     out: list[str] = []
     drawing = drawing_sheets(built)
@@ -540,7 +540,7 @@ def _limit(
     wires: Mapping[WireId, tuple[NodeId, NodeId]],
     ties: Sequence[tuple[NodeId, NodeId]],
 ) -> bool:
-    """Say whether the check can miss the end *place* of *line* by a limit that docs/grid.md states.
+    """Say whether the check can miss the end *place* of *line* by a limit that `ferrule.grid.nets` states.
 
     *wires* holds the two ends of each wire that the sheet draws, and
     *ties* those of each mounting and cable.
@@ -1567,7 +1567,7 @@ ONE_NAME: dict[str, tuple[str, list[list[tuple[str, str]]]]] = {
         "                    with wire(Or(X)): load(R6)\n",
         [[("point", "X")] * 4],
     ),
-    # The composer before #246 drew this one right too, so it is a guard.
+    # A composer that asks only for the names on the point draws this one right too.
     "one in the other, and each starts a line": (
         "    with power(P, ret=N1):\n"
         "        with wire(LS1) as X:\n"
@@ -1631,8 +1631,7 @@ def test_a_name_that_several_rows_use_stands_for_one_row_at_a_time(name: str) ->
 
 
 # The inner blocks from TC.P pick terminals of a bank that nothing feeds, so the bars of the bank
-# must go on from the line of the block outside. The composer before #246
-# drew the fed bank right too, so `fed=True` is a guard.
+# must go on from the line of the block outside.
 BANK_IN_A_BANK = """\
 with power(TC.P, ret=N1):
     with power(TB.P):
@@ -2396,8 +2395,7 @@ def test_the_name_of_a_full_bank_that_a_block_starts_from_is_asked_for() -> None
 def test_a_block_from_a_full_bank_that_picks_nothing_hangs_its_lines_on_the_bar() -> None:
     # Nothing feeds TB.P, and the second block fills it, so its last Or lands on TB:P itself. The
     # first block picks nothing of TB, as only a block from TC.P is in it. Without the bar from
-    # TB:4 into TB:P, its line drew TB:P alone and the second block's lane ended in the air
-    # (decisions #198, seed 5 of the bank tests).
+    # TB:4 into TB:P, its line drew TB:P alone and the second block's lane ended in the air.
     text = probes.bank_sheet(
         "with power(TB.P, ret=N1):\n"
         "    with power(TC.P):\n"

@@ -325,7 +325,7 @@ def _refs(found: Box) -> list[BuiltRef]:
 
 
 def span_faults(found: Grid) -> list[str]:
-    """Return each span of *found* that breaks a rule of decisions #190, as a sentence.
+    """Return each span of *found* that breaks a rule of a span, as a sentence.
 
     - A span has a line for each of its parts, two or more, and no part
       appears twice. A cable's capsule can have one line.
@@ -361,7 +361,7 @@ Span = tuple[str, int, int, tuple[str, ...]]
 def unspanned(
     found: Grid, built: BuiltProject, sheet: BuiltSheet, spreads: Callable[[str], bool]
 ) -> list[str]:
-    """Return each run of parts that decisions #190 makes a span and *found* does not, as a sentence.
+    """Return each run of parts that must be a span and that *found* draws as none, as a sentence.
 
     *found* is the grid of *sheet* that the composer made, with its
     `Grid.ranges`. The ranges say which track each row and each end of
@@ -442,7 +442,7 @@ def unspanned(
     ]
     out += [
         f"the span of {device} {', '.join(parts)} at track {track} of page {found.label}"
-        " is no run of decisions #190"
+        " is no run of parts that makes a span"
         for device, _, track, parts in sorted(spans - runs)
     ]
     return out
@@ -776,7 +776,7 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -
 
 
 def uncabled(found: Grid, built: BuiltProject) -> list[str]:
-    """Return each run of cores that decisions #229 makes a capsule and *found* does not, as a sentence.
+    """Return each run of cores that must be a capsule and that *found* draws as none, as a sentence.
 
     A run is the cores of one cable, of one kind of glyph, each alone on
     its line, in one column, on tracks that follow each other. Each run
@@ -860,7 +860,7 @@ def uncabled(found: Grid, built: BuiltProject) -> list[str]:
     ]
     out += [
         f"the capsule of {tag} {', '.join(parts)} at track {track} of page {found.label}"
-        " is no run of decisions #229"
+        " is no run of cores that makes a capsule"
         for tag, _, track, parts in sorted(capsules - runs)
     ]
     return out

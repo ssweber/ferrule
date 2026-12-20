@@ -375,7 +375,7 @@ def test_a_bank_of_a_part_counts_its_terminals(
 
 
 def test_two_terminal_classes_with_one_part_number_warn(tmp_path: Path) -> None:
-    # #210: one part number names one part, so one class describes it.
+    # One part number names one part, so one class describes it.
     classes = (
         'class A1(Terminals):\n    part = "X-1"\n    wires = 1\n'
         'class A2(Terminals):\n    part = "X-1"\n'
