@@ -19,6 +19,7 @@ from texts import printed, without_ratings
 import ferrule
 from ferrule import BuiltProject, Finding
 from ferrule.cli import main
+from ferrule.grid.page import package
 from ferrule.names import _code_end as code_end
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -546,8 +547,33 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
         b"C0-04THM,PlcModule,AutomationDirect,4-Channel Thermocouple Input Module,1,AI2\n"
     )
     assert all(b"NOT CLEAN" not in text for text in first)
+    pages = {p.name: p.read_bytes() for p in tmp_path.glob("*.svg")}
     assert main(["build", str(path)]) == 0
     assert [file.read_bytes() for file in files] == first
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("*.svg")} == pages
+
+
+def test_build_writes_each_page_and_removes_a_page_that_is_gone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1, 2, 3), encoding="utf-8")
+    # Only a page file of this drawing goes.
+    others = ["panel.page-notes.svg", "panel2.page-9.svg", "panel.page-9.svg.bak"]
+    for name in ["panel.page-9.svg", "panel.page-9.1.svg", *others]:
+        (tmp_path / name).write_text("old", encoding="utf-8")
+    assert main(["check", str(path)]) == 0
+    assert (tmp_path / "panel.page-9.svg").exists()
+    assert main(["build", str(path)]) == 0
+    built = ferrule.build(ferrule.record(path))
+    pages = [f"panel.page-{page.label}.svg" for page in package(built).pages]
+    assert pages
+    assert sorted(p.name for p in tmp_path.glob("*.svg*")) == sorted([*pages, *others])
+    out = capsys.readouterr().out
+    assert "panel.page-9.1.svg. The drawing no longer has this page.\n" in out
+    for name in pages:
+        text = (tmp_path / name).read_text(encoding="utf-8")
+        assert "<svg" in text and "NOT CLEAN" not in text
 
 
 def test_build_with_an_error_writes_the_lists_marked_not_clean(
@@ -556,10 +582,14 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     path = tmp_path / "tumbler.py"
     path.write_text(tumbler((89, ".pin(Return, DC_0V)", "")), encoding="utf-8")
     assert main(["build", str(path)]) == 1
+    pages = [p.name for p in tmp_path.glob("tumbler.page-*.svg")]
+    assert pages
     # The lock is not created.
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
-        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS)]
+        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS), *pages]
     )
+    for name in pages:
+        assert "NOT CLEAN: the build found 1 error." in (tmp_path / name).read_text("utf-8")
     out = capsys.readouterr().out
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out

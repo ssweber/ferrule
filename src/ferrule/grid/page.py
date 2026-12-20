@@ -87,7 +87,7 @@ from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
 from ferrule.ids import NodeId, PinId
-from ferrule.scene import Group, Item, Scene
+from ferrule.scene import Group, Item, Scene, Text
 from ferrule.style import STYLE, Style
 
 # How many times `package()` cuts the sheets before it gives up. Each pass after the first
@@ -237,7 +237,11 @@ def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
 
 
 def draw(built: BuiltProject, page: Page) -> Scene:
-    """Return the scene of *page* in the style that it was placed with: its border, its rows and its figures."""
+    """Return the scene of *page* in the style that it was placed with: its border, its rows and its figures.
+
+    A page of a build with errors prints `BuiltProject.not_clean_note` in
+    the margin above the border.
+    """
     grid, style = page.placed.grid, page.placed.style
     frame = Frame(style)
     edge = border(
@@ -253,6 +257,9 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
+    if note := built.not_clean_note:
+        baseline = style.margin / 2 + style.types["title"].size / 3
+        items.append(Text(style.page_width / 2, baseline, note, "title", "middle"))
     return Scene(style.page_width, style.page_height, tuple(items), fit_dashes=True)
 
 
