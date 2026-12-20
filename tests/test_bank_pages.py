@@ -160,6 +160,14 @@ def test_a_return_to_one_terminal_prints_the_terminal() -> None:
     assert "<BOX1 / 0V>" not in text
 
 
+def test_a_rail_from_a_bank_never_gives_a_terminal_outside_the_bank() -> None:
+    """The return of R1 goes through TB:1 on its way to bank A, so TB-1 is no name of the rail."""
+    built = _built(BANKS["bank, a return through a terminal of no bank"])
+    pages = [dump(page) for _, page in _pages(built)]
+    assert any("<TB / N>" in page for page in pages)
+    assert not any("<TB-1 / N>" in page for page in pages)
+
+
 def test_a_return_stub_of_an_iec_page_gives_the_terminal() -> None:
     """An IEC page draws no right rail for a block without loads, so the stub gives the terminal."""
     built = _built(BANKS["bank, a box of terminals in the field"])

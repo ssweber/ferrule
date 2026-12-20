@@ -309,6 +309,10 @@ class Screws:
         tag = ref.device
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
+            if isinstance(ref, BuiltBankRef):
+                # A return can go through a terminal outside the bank on its way to the rail.
+                places = {self.one(pin.pin) for line in ref.pins for pin in line}
+                screws = {screw for screw in screws if self.one(screw) in places}
             firsts = screws
             if isinstance(ref, BuiltBankRef):
                 picked: set[NodeId] = {pick.terminal for pick in _picked(body, ref)}
