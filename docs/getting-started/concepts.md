@@ -53,7 +53,7 @@ with PANEL:
            .spare("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
 ```
 
-Every pin ends up in one of three places. A row lands on it, `.pin()` says what it connects to, or `.spare()` says that you left it empty on purpose. A pin in none of them is an error.
+Every pin needs an answer. A row lands on it, `.pin()` says what it connects to, or `.spare()` says that you left it empty on purpose. ferrule reports a pin with no answer.
 
 Write pins by the labels on the part, such as `"C1"`. `Earth` means whichever pin is the ground.
 

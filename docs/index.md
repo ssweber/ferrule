@@ -29,7 +29,7 @@ Read the last line like the drawing: from L, through the fuse and the button, to
 
 **ferrule works out the rest.** It adds the wire numbers, pin numbers, cross-references, terminals, wire list, I/O list and parts list. You never place anything on a page.
 
-**It never guesses a connection.** A pin that nothing reaches is an error, and the message tells you the line and the fix.
+**It never guesses a connection.** ferrule reports a pin that nothing reaches, with its line and the fix.
 
 **Wire numbers stay put.** The first build writes them to `ferrule.lock`. Later builds only add to it.
 

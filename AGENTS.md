@@ -8,7 +8,7 @@ Control panel wiring as code, the companion to pyrung (also Sam's).
 2. The GitHub issues hold what is to come: open faults, decided work that is not built, and open questions. Read the issue of your job with `gh issue view`.
 3. `docs/decisions.md` holds Sam's rulings that the code can't explain. Never change one silently. Ask Sam, and change the line there in the same pull request.
 
-The docstring of a module says what the module does. `docs/grid.md` explains how a page is drawn, and `docs/symbols.md` how to write a symbol.
+The docstring of a module says what the module does. `docs/grid.md` explains how a page is drawn, and `docs/symbols.md` how to write a symbol. `docs/AGENTS.md` is the style guide of the user docs, which start at `docs/index.md`.
 
 ## Principles
 

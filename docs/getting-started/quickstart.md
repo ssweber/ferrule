@@ -12,7 +12,7 @@ pip install git+https://github.com/ssweber/ferrule
 
 ## Draw the panel
 
-Make an empty folder. In it, save this line as `ferrule.toml`. It picks ANSI symbols (`"iec"` picks IEC symbols).
+In an empty folder, save this line as `ferrule.toml`. It picks ANSI symbols (`"iec"` picks IEC).
 
 ```toml
 style = "us"
@@ -76,7 +76,7 @@ ferrule check pump.py
 1 error, 0 warnings.
 ```
 
-The file never says where the motor's ground wire goes, and ferrule doesn't guess a connection. The message points at the line, names the pin and tells you the fix. Hints use the tag, so put the `.pin(...)` on the line that declares `MTR1`:
+The file never says where the motor's ground wire goes, and ferrule doesn't guess a connection. The message names the line, the pin and the fix. Hints use the tag, so put the `.pin(...)` on the line that declares `MTR1`:
 
 ```python
     PUMP           = Motor("MTR1", "Pump").pin(Earth, PE)
@@ -104,7 +104,7 @@ You wrote one row. ferrule added the pin numbers, the wire numbers and the refer
 
 The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, and `pump.bom.csv` has the parts.
 
-`ferrule.lock` holds the wire numbers. Keep it with `pump.py`. When you add a row later, the wires you already labeled keep their numbers.
+`ferrule.lock` holds the wire numbers. Keep it with `pump.py`, and wires keep their numbers when you add a row.
 
 ## Next steps
 
