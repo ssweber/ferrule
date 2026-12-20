@@ -1,4 +1,4 @@
-"""The groups of a strip: names, levels, colors, classes and stops (decisions #238)."""
+"""The groups of a strip: names, levels, colors, classes and stops."""
 
 from __future__ import annotations
 
@@ -599,7 +599,7 @@ PLACES = {
 def test_the_name_of_a_group_of_one_names_its_terminal(
     tmp_path: Path, decl: str, cls: str, number: str, row: str
 ) -> None:
-    # Both spellings give the same wires, numbers, lists and lock (Sam, #238).
+    # Both spellings give the same wires, numbers, lists and lock (Sam).
     relay = '; R2 = ControlRelay("R2").spare("contact")'
     made = []
     for name in ("TB.V", number):

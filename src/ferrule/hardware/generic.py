@@ -5,7 +5,7 @@ A type lives here when many makers build the device that it describes.
 `automationdirect`.
 
 The contacts of `ControlRelay`, `LimitSwitch` and `TempSwitch` use the
-standard markings of EN 50005 (decisions #213). The first digit is the
+standard markings of EN 50005. The first digit is the
 contact's position on the device, counted from 1. The second digit is its
 function: 3-4 for a NO contact and 1-2 for an NC contact. So a first NO
 contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
@@ -13,17 +13,17 @@ contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
 `Pushbutton` and `EStop` mark their contacts the same way. A
 `ContactBlock` marks only the function digit. Once the block is mounted,
 the build prints its position on the operator in front of that digit.
-The lamp of an illuminated button is on X1-X2 (decisions #226).
+The lamp of an illuminated button is on X1-X2.
 
-The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2 (decisions
-#214). The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
+The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2.
+The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
 
 The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
 earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
 L3 with `phases=3`. `Transformer` has its primary on H1-H2 and its
-secondary on X1-X2 (decisions #215). `__all__` lists the device types
-and the connectors `M12_4`, `M8_3` and `M8_4` (decisions #224). A part
+secondary on X1-X2. `__all__` lists the device types
+and the connectors `M12_4`, `M8_3` and `M8_4`. A part
 class imports `Tap` by name: `from ferrule.hardware.generic import Tap`.
 
 A drawing whose parts print other labels declares a stand-in class, a
@@ -111,8 +111,8 @@ __all__ = [
     "Transmitter",
 ]
 
-# The connectors of a sensor and its cordset, each with the colour of the lead on each pin
-# (decisions #224). M12 5-pin and 1/2"-20 come later.
+# The connectors of a sensor and its cordset, each with the colour of the lead on each pin.
+# M12 5-pin and 1/2"-20 come later.
 #
 # AutomationDirect, "Connection Cables Sensor and Signal", PDF page 3 (catalog page tSCC-9),
 # "Wiring Diagrams", read 2026-12-17. The 4-wire A-coded M12 cordset: pin 1 BN, 2 WH, 3 BU
@@ -139,7 +139,7 @@ class Breaker(Device):
     """A circuit breaker of one to three poles, on 1-2, 3-4 and 5-6 (CB1).
 
     Each pole runs from its odd screw to its even one. Sam chose these
-    labels for the generic breaker and fuse (decisions #214). No sheet in
+    labels for the generic breaker and fuse. No sheet in
     the repo confirms them yet, so they are marked unconfirmed.
     """
 
@@ -158,7 +158,7 @@ class Fuse(Device):
     """A fuse in its holder, from 1 to 2 (FU1).
 
     The labels are those of a breaker's first pole, and they are marked
-    unconfirmed for the same reason (decisions #214).
+    unconfirmed for the same reason.
     """
 
     takes = {"amps": ("rating", "path")}
@@ -337,7 +337,7 @@ class Overload(Device):
 
     When that contactor sets `single_phase=True`, a jumper runs from 4T2 to
     the contactor's 5L3. Line 2 then passes through pole 2 and pole 3 in series, so
-    all three heaters carry current (design.md section 4).
+    all three heaters carry current.
 
     Write `amps=` for the currents that the overload can be set to trip at:
     a tuple of the lowest and the highest, such as `amps=(2.5, 4)`, or one
@@ -485,12 +485,12 @@ class MechInterlock(Device):
 class ControlRelay(Device):
     """A relay with a coil on A1-A2 and one NO contact on 13-14.
 
-    The labels are the standard markings of EN 50005 (decisions #213).
+    The labels are the standard markings of EN 50005.
 
     You can plug the relay into a socket: `ControlRelay("CR1").mount(RelaySocket())`.
     Its plug fits a face of kind "relay", and a socket is optional. An
     untagged socket takes the relay's tag, and the wire list prints the
-    relay's pins, such as `CR1:A1` (decisions #220).
+    relay's pins, such as `CR1:A1`.
     """
 
     moves = {"coil": ("contact",)}
@@ -540,7 +540,7 @@ class Suppressor(Device):
     coil. So a diode module rated "6..250vdc" on a 24 VAC coil is an error.
 
     The suppressor is a load beside the coil. It draws nothing, and it
-    connects neither pin of the coil (decisions #207).
+    connects neither pin of the coil.
     """
 
     takes = {"volts": ("volts", "suppressor")}
@@ -597,7 +597,7 @@ class Motor(Device):
     """A three-phase motor, with its leads on T1, T2 and T3 and an optional speed switch (MTR1).
 
     T1 to T3 are the lead markings that US makers print. The earth is PE,
-    the protective earth (decisions #215). No cut sheet in the repo shows
+    the protective earth. No cut sheet in the repo shows
     it yet, so it is marked unconfirmed. A motor whose leads are marked U,
     V and W, as IEC 60034-8 marks them, is a subclass that maps the type's
     pins to its labels: `labels = {"T1": "U", "T2": "V", "T3": "W"}`.
@@ -662,8 +662,8 @@ class Sensor(Device):
     `contact[1]`, which a bare `PX1` names in a row. A row writes `~PX1`
     for an NC output. The second is `contact[2]`.
 
-    A row through an output of a PNP sensor lands BU on the row's `ret=`
-    (decisions #223). `ma=` is the current that the sensor draws for its
+    A row through an output of a PNP sensor lands BU on the row's `ret=`.
+    `ma=` is the current that the sensor draws for its
     own power, and `volts=` the voltage that it runs on.
 
     A part class fixes or narrows `switching` and `contacts` on its class
@@ -676,7 +676,7 @@ class Sensor(Device):
     `Extension` and then a cordset: `CylSwitch("LS1").mount(M8Cord())`.
     The face lists each lead of the sensor under the connector pin of its
     colour. Rows still name BN, BU and BK, and each wire lands on the lead
-    of the cordset with the same pin number (decisions #224).
+    of the cordset with the same pin number.
     """
 
     pigtail = True
@@ -719,7 +719,7 @@ class PremadeCable(Device):
     You mount it, as you mount a cordset on its sensor. Its two ends may be
     in two Locations, so `mount-location` does not report it, and the field
     list prints it in its Cable column. A cable whose rows choose the cores
-    is a `Cable` instead (decisions #227).
+    is a `Cable` instead.
     """
 
     premade = True
@@ -741,7 +741,7 @@ class Cordset(PremadeCable):
     other colours, or that leaves a pin with no lead, lists every lead
     in `colours`, from pin number to colour, with the page cited:
     `colours = {1: "BN", 3: "BU", 4: "BK"}` for a 3-wire M12 cordset.
-    A lead whose pin no sensor lead plugs into is spare (decisions #224).
+    A lead whose pin no sensor lead plugs into is spare.
     """
 
     connector: Connector = REQUIRED
@@ -757,7 +757,7 @@ class Cordset(PremadeCable):
         connector: Connector = self.option("connector")
         colours = _colours(type(self), connector)
         # The leads come first, so a subclass that restates one keeps the order of the pins.
-        # A flying lead lands once, so a second wire on it is `screw-full` (decisions #227).
+        # A flying lead lands once, so a second wire on it is `screw-full`.
         parts: dict[str, Decl] = {
             f"lead_{n}": Pin(colour, wires=1) for n, colour in colours.items()
         }
@@ -799,7 +799,7 @@ class Extension(PremadeCable):
     sensor outward: `Prox18("LS2").mount([M12Ext(), M12Cord()])`. The
     extension takes the sensor's tag, and the BOM lists it on a line of its
     own. A part class names its connector on its class line, as a cordset
-    does (decisions #224).
+    does.
     """
 
     connector: Connector = REQUIRED
@@ -822,8 +822,7 @@ class BreakoutCable(PremadeCable):
     A part class states its pins and two faces: one that takes the card's
     connector, and a plug that goes into the module's face. You mount it
     between the module and the card, and it takes the module's tag. A
-    wire to a pin of the card then lands on the module terminal under it
-    (decisions #227).
+    wire to a pin of the card then lands on the module terminal under it.
     """
 
 
@@ -918,7 +917,7 @@ class TempSwitch(Device):
 # (PDF page 2), and the plastic series on page tPIL-3 (PDF page 3), read 2026-12-17. "Typical
 # Wiring" marks a contact block Normally Open on 3-4 and Normally Closed on 1-2, and the
 # Indicator on x1-x2. "Terminal Markings: According to CENELEC EN 50013", and the standards
-# reference is CEI EN 60947-5-1. The build prints the position digit in front (decisions #226).
+# reference is CEI EN 60947-5-1. The build prints the position digit in front.
 # https://cdn.automationdirect.com/static/specs/adcpilotselection.pdf
 _PUSH_POLES = {"NO": ("3", "4"), "NC": ("1", "2")}
 # The contacts of a pushbutton or an e-stop, in physical order. A button with more takes
@@ -1002,7 +1001,7 @@ class Pushbutton(_Operator):
 
     `color` is the colour of the button, as text. `lamp=True` makes it an
     illuminated button: the part `lamp` is a lamp on X1-X2, which a row
-    loads with `load(PB1.lamp)` (decisions #226). The lamp draws the
+    loads with `load(PB1.lamp)`. The lamp draws the
     symbol of a pilot light.
     """
 
@@ -1034,7 +1033,7 @@ class ContactBlock(Device):
     `contacts` is "NO" or "NC", and each declaration or part class states
     it. The block marks only the function digit: NO on 3-4 and NC on 1-2.
     On its operator, the block prints its position in front, so the second
-    contact of a stack prints 23-24 (decisions #226). Mount it with no tag,
+    contact of a stack prints 23-24. Mount it with no tag,
     `PB1.mount(ECX1040())`, and it takes the operator's tag. Rows name its
     contact on the operator, as `PB1` or `PB1.contact[2]`. A block takes
     another block on its back, so a list mounts a stack:
@@ -1074,7 +1073,7 @@ class Thermocouple(Device):
     """A thermocouple, with its two legs named + and - by their polarity.
 
     The labels follow common maker practice. No source in the repo confirms
-    them yet, so they are marked unconfirmed (decisions #213).
+    them yet, so they are marked unconfirmed.
     """
 
     type: str | None = None

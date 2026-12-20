@@ -467,7 +467,7 @@ def test_the_hint_says_what_to_change(tmp_path: Path, name: str, hint: str) -> N
 
 
 def test_a_pnp_sensor_in_the_row_of_its_load_under_ret_is_caught(tmp_path: Path) -> None:
-    # ret=P lands R1's A2 and the sensor's BU on P (decisions #223). The .pin() puts BU on N1.
+    # ret=P lands R1's A2 and the sensor's BU on P. The .pin() puts BU on N1.
     text = panel(f"{PNP}\n{R1}", "with power(P, ret=P):\n    with wire(PRS1): load(R1)")
     _, built = build_text(tmp_path, text, "panel.py")
     assert sorted(f.code for f in built.findings) == ["pin-two-points", "same-supply"]
@@ -507,7 +507,7 @@ def test_an_input_whose_common_is_on_the_other_side_has_no_finding(
 FUSED = 'FU1 = Fuse("FU1")\n'
 # Each drawing, with the supply that the input and its common are both on, and the other side
 # of the supply. The walk does not pass through the sensor's own power from BN to BU, so a
-# fuse before the sensor hides nothing (decisions #223).
+# fuse before the sensor hides nothing.
 UNPAIRED = {
     "NPN sensor, common on the minus": (input_text(SINKING, NPN_PX1, FROM_N1), "N1", "P"),
     "PNP sensor, common on the plus": (input_text(SOURCING, PNP_PX1, FROM_P), "P", "N1"),
@@ -555,7 +555,7 @@ def test_the_hint_names_the_other_side_only_when_the_device_shows_it(tmp_path: P
 
 # R1 has P from the fuse on A1 and P on A2. R2 has the sensor's output on A1 and the fuse's
 # output on A2, so it has P on both sides when the sensor closes. The walk passed through the
-# sensor's own power to N1 before, which hid both (decisions #223).
+# sensor's own power to N1 before, which hid both.
 def test_a_load_beside_a_sensor_is_caught(tmp_path: Path) -> None:
     text = panel(
         f'{FU1}\nPRS1 = Sensor("PRS1").pin(Return, N1)\n{R1}\n{R2}',

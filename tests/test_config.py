@@ -1,4 +1,4 @@
-"""The style preset that ferrule.toml or pyproject.toml names (decisions #173, #234)."""
+"""The style preset that ferrule.toml or pyproject.toml names."""
 
 from __future__ import annotations
 
@@ -247,7 +247,7 @@ def test_a_draw_spares_that_is_not_true_or_false_is_an_error(drawing: Path, valu
 def test_the_commands_draw_each_page_the_way_that_the_preset_runs(
     drawing: Path, monkeypatch: pytest.MonkeyPatch, command: str, name: str, flow: Flow
 ) -> None:
-    """`style = "iec"` gives upright pages, and `style = "us"` level ones (decisions #243)."""
+    """`style = "iec"` gives upright pages, and `style = "us"` level ones."""
     (drawing.parent / "ferrule.toml").write_text(f'style = "{name}"\n', encoding="utf-8")
     drawn: list[Package] = []
 

@@ -26,7 +26,7 @@ def protection_current(model: Model) -> list[Finding]:
     """Report each protective part whose load is over its rating, or over 80 % of it.
 
     Over the rating is an error, and above 80 % of it is a warning, so the
-    rating is at least 1.25 times the load (design §7). The pole that
+    rating is at least 1.25 times the load. The pole that
     carries the most counts. A part with no stated rating is not checked. A
     rating that can't be given in amps is a `rating-value` error. Two
     ratings on one part are not checked, and the recorder has already

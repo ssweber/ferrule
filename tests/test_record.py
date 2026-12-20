@@ -299,7 +299,7 @@ def test_bad_option_value_lists_the_allowed_values() -> None:
 
 
 def test_a_part_keyword_is_a_type_error() -> None:
-    # The part class names the part (decisions #209), so part= is no keyword of a declaration.
+    # The part class names the part, so part= is no keyword of a declaration.
     with pytest.raises(TypeError, match="part"):
         ferrule.record(
             TUMBLER, source=edit(66, '"Therm card", cpu=', '"Therm card", part="X", cpu=')
@@ -339,7 +339,7 @@ with Location("Main"):
 
 def test_a_part_class_with_no_decorator_keeps_its_facts_on_each_device(tmp_path: Path) -> None:
     # A plain class attribute is no dataclass field, so the generated __init__ leaves it alone,
-    # even under a subclass that @dataclass adds an option to (decisions #209).
+    # even under a subclass that @dataclass adds an option to.
     path = tmp_path / "panel.py"
     path.write_text(PART_CLASS, encoding="utf-8")
     project = ferrule.record(path)
@@ -403,7 +403,7 @@ def test_option_and_part_can_share_a_name(tmp_path: Path) -> None:
 def test_unconfirmed_labels_are_marked(tumbler: ferrule.RecordedProject) -> None:
     assert not tumbler.device("PWS1").pins["PE"].confirmed
     assert not tumbler.device("HMI1").pins["ETH"].confirmed
-    # The aux block keeps its own pins (decisions #79). Fuji's catalog confirms 53-54.
+    # The aux block keeps its own pins. Fuji's catalog confirms 53-54.
     assert tumbler.device("AUX1").pins["54"].confirmed
     spares = [n for n, p in tumbler.device("T1").pins.items() if p.spare]
     assert spares == ["240v-7", "2", "115v-4"]

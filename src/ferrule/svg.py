@@ -3,8 +3,8 @@
 Each `Group` of the scene becomes a `<g>` element with the group's classes
 and a `data-` attribute for each pair in its `data`, such as
 `data-wire="OL1:96>C1:A1"`. A page that shows the SVG finds a part, a wire
-or a point by its id in the built project and changes its class (decisions
-#136). The writer gives no element an `id`, because one point or wire can be
+or a point by its id in the built project and changes its class.
+The writer gives no element an `id`, because one point or wire can be
 drawn on several sheets of one file.
 
 Each shape gets its role as its class, such as `class="line"` or
@@ -32,7 +32,7 @@ import xml.etree.ElementTree as ET
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
 from ferrule.style import STYLE, Style
 
-# The page is placed with Helvetica's widths (fonts.py, #212). Nimbus Sans and TeX Gyre
+# The page is placed with Helvetica's widths (fonts.py). Nimbus Sans and TeX Gyre
 # Heros are copies of Helvetica. Arial, Liberation Sans and Arimo have Helvetica's widths
 # for every ASCII character, and differ on a few others, such as ± and µ. A viewer with
 # none of them falls back to sans-serif, whose widths can differ.

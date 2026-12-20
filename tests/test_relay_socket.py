@@ -1,4 +1,4 @@
-"""A relay in a socket of its own, and a suppressor module in the socket (decisions #220).
+"""A relay in a socket of its own, and a suppressor module in the socket.
 
 `ControlRelay("CR1").mount(RelaySocket(), Suppressor())` plugs the relay
 into a socket and the module into the socket's module face. Neither has a
@@ -487,7 +487,7 @@ def test_reversing_every_order_changes_no_wire_bom_line_or_finding(tmp_path: Pat
 
 def test_two_devices_that_borrow_one_tag_sort_the_same_in_any_order(tmp_path: Path) -> None:
     # The socket and the module both meet CR1's tag at the first pin, so their type and their
-    # face break the tie, and not the order of the declarations (decisions #201).
+    # face break the tie, and not the order of the declarations.
     path = tmp_path / "panel.py"
     path.write_text(ICE_CUBE, encoding="utf-8")
     forward = ferrule.record(path)

@@ -199,7 +199,7 @@ def _is_marked(marked: dict[int, dict[tuple[str, TerminalId | None], Spare]], el
     return el.part is not None and (el.part, el.terminal) in marked.get(id(el.device), {})
 
 
-# One wire per clamp is shop practice (#37), so each hint of `terminal-full` says so (#168).
+# One wire per clamp is shop practice, so each hint of `terminal-full` says so.
 _ONE_PER_CLAMP = (
     "one wire per clamp is shop practice: join two wires in a twin ferrule, or jumper to "
     "the next terminal"
@@ -210,7 +210,7 @@ def terminal_full(model: Model) -> list[Finding]:
     """Warn about each separate terminal, and each terminal of a bank that rows name, that has too many wires.
 
     A terminal accepts the number of wires that its group's `wires=` states,
-    or its part's rating, or two (decisions #168, #232). Going over is a
+    or its part's rating, or two. Going over is a
     warning, because a twin ferrule or a jumper may still make it right.
     """
     col = model.collected
@@ -294,7 +294,7 @@ def bar_cut(model: Model) -> list[Finding]:
     """Warn about each bank whose size no jumper bar of its part fits, so a bar must be cut.
 
     The BOM lists the next larger bar, and the bank keeps the size that the
-    drawing writes (decisions #87, #232). A bank longer than the longest bar
+    drawing writes. A bank longer than the longest bar
     takes longest bars first, and only its last bar may need cutting.
     """
     found = []
@@ -327,7 +327,7 @@ def strip_too_small(model: Model) -> list[Finding]:
         problem = f"{rec.tag} has no free terminal for {count(len(short), 'row')}."
         hint = "add a group of Terminals(...) to the strip, or make one larger"
         if tied:
-            # Mounting ties a terminal to a pin, so a pick would join that pin to the row (#227).
+            # Mounting ties a terminal to a pin, so a pick would join that pin to the row.
             problem = (
                 f"{rec.tag} has no free terminal for {count(len(short), 'row')}, because "
                 "mounting ties its terminals to pins."

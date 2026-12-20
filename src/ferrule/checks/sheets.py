@@ -13,7 +13,7 @@ def symbol_unknown(model: Model) -> list[Finding]:
     """Report each `symbol=` that the symbol set does not have, once for each device type.
 
     The finding points at the line of the type that makes the part. The
-    ladder sheet draws such a part as a box (decisions #139).
+    ladder sheet draws such a part as a box.
     """
     first: dict[tuple[str, str], Where] = {}
     for rec in model.project.devices:
@@ -38,7 +38,7 @@ def block_sheet(model: Model) -> list[Finding]:
     """Report each block that is used, or partly spare, and that no sheet places.
 
     A block goes on the first sheet whose `show=` lists it, else on the first
-    sheet whose rows name it (decisions #130, #134). A block reached only by
+    sheet whose rows name it. A block reached only by
     `.pin()` entries has neither, so a renderer would leave it out. A device
     that nothing uses has `device-unused` instead, and so does one that a
     bare `.spare()` declares installed and not wired. A block with only some

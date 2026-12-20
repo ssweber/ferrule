@@ -569,7 +569,7 @@ def test_an_earth_mark_with_a_name_in_a_project_of_one_earth_rail_is_reported(
 
 
 def test_a_chevron_on_a_text_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A pin of a sensor on an extension in a receptacle draws two chevrons (decisions #235).
+    # A pin of a sensor on an extension in a receptacle draws two chevrons.
     # Six at each pin reach the name of the Return stub's rail under the sensor, when the stub
     # does not grow with them.
     text = drawing(COMPOSED["prox on an extension in a receptacle"])

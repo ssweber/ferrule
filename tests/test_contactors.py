@@ -292,7 +292,7 @@ ORDERS = {"approved": APPROVED, "mounted": MOUNTED, "bare": BARE, "three": THREE
 def unchained(built: BuiltProject) -> list[str]:
     """Return the start and end of each wire as the rows draw it.
 
-    A chain starts its wires in the order of the rows (decisions #112). In
+    A chain starts its wires in the order of the rows. In
     THREE, each pole of OL1 gets a wire from all three contactors, so the
     build chains them.
     """

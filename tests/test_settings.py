@@ -1,4 +1,4 @@
-"""Every field of the style works from ferrule.toml, through `ferrule.settings` (decisions #261)."""
+"""Every field of the style works from ferrule.toml, through `ferrule.settings`."""
 
 from __future__ import annotations
 

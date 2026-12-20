@@ -77,7 +77,7 @@ def spare_connected(model: Model) -> list[Finding]:
 
 
 def spare_notes(model: Model) -> list[Finding]:
-    """Report each `note=` on a pin that is no conductor, and each second note of a lead (decisions #236).
+    """Report each `note=` on a pin that is no conductor, and each second note of a lead.
 
     A `.spare()` on a device can give a note to a flying lead of a cordset,
     by the lead or by the sensor's pin that the lead goes to
@@ -116,7 +116,7 @@ def unconnected_pins(model: Model) -> list[Finding]:
     """Report each pin that nothing connects and nothing makes a spare.
 
     A contact set that no row uses is spare without a `.spare()`
-    (`Model.spares`, decisions #236).
+    (`Model.spares`).
 
     The load side of a part that a row feeds and no `power()` starts from has
     a `not-started` finding, which covers the parts mounted on it too. The
@@ -221,8 +221,8 @@ def screw_full(model: Model) -> list[Finding]:
 def chained(model: Model) -> list[Finding]:
     """Report each full screw whose wires the build chained, with the screws of the chain in order.
 
-    Together these findings list every chain in the project (decisions
-    #112). Each one points at the row of the first wire that the chain moved.
+    Together these findings list every chain in the project.
+    Each one points at the row of the first wire that the chain moved.
     """
     found = []
     for chain in model.chains:
@@ -665,7 +665,7 @@ def mount_location(model: Model) -> list[Finding]:
     at each `.mount()` call that mounts it on a host. A device whose
     mounting is in error has its own finding, so this check skips it. A
     pre-made cable runs from one place to another. So the check skips it,
-    and it skips a host that is one (decisions #227).
+    and it skips a host that is one.
     """
     found = []
     held = model.collected.fits

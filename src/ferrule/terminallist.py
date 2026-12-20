@@ -29,7 +29,7 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     A terminal with no wire has one row, with "spare" for its far end.
     A terminal that mounting ties to a pin, such as a terminal of a
     ZIPLink module, carries that pin. With no wire, it is spare only when
-    the pin is, and its far end is empty otherwise (decisions #227).
+    the pin is, and its far end is empty otherwise.
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
     as one terminal with all their wires, because the build does not say
     which of them a wire is on. When a strip or a bank has no terminal

@@ -1,4 +1,4 @@
-"""The chain of wires from a full device screw (decisions #112).
+"""The chain of wires from a full device screw.
 
 When the rows put more wires on a device screw than it accepts, the build
 runs them from device to device, in the order of the rows. test_resolve.py
@@ -355,7 +355,7 @@ def test_the_chain_changes_only_the_ends_of_wires(
     assert summary(built) == summary(drawn)
     assert full(built) == []
     assert full(drawn) != []
-    # The lock is the same, but for the table of chains (decisions #177).
+    # The lock is the same, but for the table of chains.
     lock = path.with_name("ferrule.lock").read_text(encoding="utf-8")
     chains = "".join(f"{lock_entry(str(c.screw), tuple(map(str, c.path)))}\n" for c in built.chains)
     plain_lock = plain_path.with_name("ferrule.lock").read_text(encoding="utf-8")
@@ -371,7 +371,7 @@ def test_the_lock_rebuilds_the_same_chain(tmp_path: Path, name: str) -> None:
     assert again.findings == first.findings
 
 
-# ── the lock keeps the chain (decisions #177) ──────────────────────────
+# ── the lock keeps the chain ──────────────────────────
 
 THREE = CASES["three coils"][0]
 REVERSED = panel(

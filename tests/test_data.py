@@ -56,7 +56,7 @@ def test_the_data_files_are_found() -> None:
 
 
 def test_no_data_file_holds_the_ratings_of_a_part() -> None:
-    # A part class states its part's ratings (decisions #210).
+    # A part class states its part's ratings.
     assert not any("ratings" in parsed(name) for name in data_files())
 
 

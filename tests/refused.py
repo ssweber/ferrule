@@ -1,4 +1,4 @@
-"""Find the one finding that the recorder gave for a statement it left out (#163, #230).
+"""Find the one finding that the recorder gave for a statement it left out.
 
 A mistake such as an unknown name does not stop the run. The recorder
 reports it, leaves the statement out, and goes on. `refused()` takes the

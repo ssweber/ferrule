@@ -1,4 +1,4 @@
-"""The eight principles of the look, one test each, over each preset (docs/symbols.md, #184).
+"""The eight principles of the look, one test each, over each preset (docs/symbols.md).
 
 Each test measures what the preset draws: its sizes, its symbols and the
 pages of Tumbler and the pump. `ferrule.principles.broken()` measures the
@@ -329,7 +329,7 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     level: TextLevel,
     name: str,
 ) -> None:
-    """Sam: "this centralizes the decision so we can tweak later" (#242).
+    """Sam: "this centralizes the decision so we can tweak later".
 
     The pages draw with the changed row and have no fault that they lack
     without the change. The style still keeps every principle of the look.
@@ -378,7 +378,7 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
 @pytest.mark.parametrize("name", STYLES)
 @pytest.mark.parametrize("size", [9, 9.5, 10, 11])
 def test_every_text_has_room_when_the_look_has_larger_texts(size: float, name: str) -> None:
-    """`Look.texts` can hold any size, and no page that draws at that size has a text with no room (#245)."""
+    """`Look.texts` can hold any size, and no page that draws at that size has a text with no room."""
     style = STYLES[name]
     assert style.look is not None
     large = looked(style, replace(style.look, texts=(size, size, size)))
@@ -391,7 +391,7 @@ def test_every_text_has_room_when_the_look_has_larger_texts(size: float, name: s
 def test_the_page_names_a_text_of_a_row_that_stands_on_a_text_of_a_figure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A row that is too wide for its page can run into the figure beside it, and the page says so (#245).
+    """A row that is too wide for its page can run into the figure beside it, and the page says so.
 
     `page_checks.unsaid()` finds such a place when the search of the build
     finds none.
@@ -518,7 +518,7 @@ COMPOSED: list[Any] = [
     cross(COMPOSED, {n: n for n in STYLES}),
 )
 def test_principle_4_a_connected_line_never_changes_its_pen(text: str, name: str) -> None:
-    """Sam: "we never make step changes on Connected lines, that makes things look cheap" (#242)."""
+    """Sam: "we never make step changes on Connected lines, that makes things look cheap"."""
     found = ferrule.build(shapes._record(text))
     style = STYLES[name]
     assert page_checks.weight_faults(found, package(found, style), style) == []
@@ -821,7 +821,7 @@ def test_principle_8_every_wire_runs_whole_between_its_pins_and_no_text_stands_o
 
 
 # ── Fitted dashes ─────────────────────────────────────────────────────
-# On the grid, each dashed line starts and ends on a full dash (Sam, 2026-12-11, #184). The
+# On the grid, each dashed line starts and ends on a full dash (Sam, 2026-12-11). The
 # SVG writer fits the dashes of each line to its length. A scene that does not ask keeps the dash
 # of its pen.
 

@@ -9,14 +9,14 @@ a drawing declares the part class:
 
 A part class needs no `@dataclass` unless it adds an option. It fixes or
 narrows an option on its class line, as `PSR_24_120_3(PowerSupply,
-phases=3)` fixes `phases` to 3 (decisions #223). `maker` names
+phases=3)` fixes `phases` to 3. `maker` names
 the company that makes the part. AutomationDirect also sells the Fuji
 Electric RS4N-DE and the Hammond PH50MLI. `catalog` is the part's short
 description, worded from the maker's sheet. The comment above each class
 names the sheet and says whether the text is quoted from it or composed
 from its cells. The sheets were read on 2026-12-16.
 
-A part class states its ratings in two ways (decisions #210). A value of one
+A part class states its ratings in two ways. A value of one
 part of the type goes on that part, such as `draw=Amps(0.12)` on a `Load` or
 `per_point=` on a `Group`. A value that the type takes as a keyword, such as
 `volts=` on a relay module, is a plain class attribute: `volts = "24vdc"`.
@@ -777,8 +777,8 @@ class ZL_C0_CBL20(BreakoutCable):
     Mount it between the CPU and the module. It takes the module's tag:
     `ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])`. Its face `card` takes
     the CPU's connector, and its face `module` goes into the module. So a
-    wire that a row runs to `PLC1.x[1]` lands on the module's terminal 12
-    (decisions #227). Its pins are the 20 positions of its CLICK end, P1-1
+    wire that a row runs to `PLC1.x[1]` lands on the module's terminal 12.
+    Its pins are the 20 positions of its CLICK end, P1-1
     to P1-20.
     """
 
@@ -816,14 +816,14 @@ class ZL_C0_CBL20_2(ZL_C0_CBL20):
 # page tTBL-3 of AutomationDirect's single-level terminal block sheet, read on 2026-12-17:
 # https://cdn.automationdirect.com/static/specs/konnectsinglereva.pdf
 # The part number here is the model, which the BOM lists for a block with no color written. The
-# BOM counts blocks and bars, not packs (decisions #238). The sheet sells each color in packs of
+# BOM counts blocks and bars, not packs. The sheet sells each color in packs of
 # 100 and of 25, and the bars in packs too, such as KN-10J12 at 5 a pack.
 class KN_T12(Terminals):
     """An AutomationDirect KN-T12: a single-level screw terminal block for 26-12 AWG wire.
 
     `T=Terminals(KN_T12(10))` is ten separate terminals, and
     `P=Bank(KN_T12(10, "red"))` is a bank of ten red ones. The BOM orders
-    the bars of a bank in the sizes that `jumpers` lists (decisions #232).
+    the bars of a bank in the sizes that `jumpers` lists.
     """
 
     part = "KN-T12"
@@ -865,8 +865,7 @@ class KN_TL14(Terminals):
     """An AutomationDirect KN-TL14: a triple-level screw terminal block for 24-12 AWG wire.
 
     Each level is a terminal of its own. So a strip for 3-wire sensors puts
-    the supply, the return and the signals on one level each (decisions
-    #238):
+    the supply, the return and the signals on one level each:
 
         class Sensors16(Strip):
             part = KN_TL14

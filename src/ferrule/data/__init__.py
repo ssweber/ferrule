@@ -1,6 +1,6 @@
 """Standards numbers and tolerances, read from the TOML files in this folder.
 
-A part's ratings are not here. Its part class states them (decisions #210).
+A part's ratings are not here. Its part class states them.
 
 A data file lists its sources under `[sources]`, each under a short key. A
 source has a `publisher`, a `title`, a `page` and the date it was

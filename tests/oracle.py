@@ -34,13 +34,13 @@ Place = tuple[float, float]
 Box4 = tuple[float, float, float, float]
 EPS = 1e-6
 
-# A reference names a sheet such as 4, or an extra page such as 4.1 (decisions #156), then a
-# zone row and column, or a line (decisions #180).
+# A reference names a sheet such as 4, or an extra page such as 4.1, then a
+# zone row and column, or a line.
 CITE = re.compile(r"\((\d+(?:\.\d+)?)-(?:([A-Z])-)?(\d+)\)")
 
 
 def line_y(number: int, style: Style = STYLE) -> float:
-    """Return the y of grid line *number*. Line 1 is the first grid line inside the inner frame (decisions #180)."""
+    """Return the y of grid line *number*. Line 1 is the first grid line inside the inner frame."""
     unit = style.pitch.unit
     inner = style.margin + style.zone_band
     first = 0
@@ -61,7 +61,7 @@ def outside_frame(scene: Scene, style: Style = STYLE) -> list[str]:
     """Return each shape of *scene* that reaches above the frame or below the top of the title band.
 
     The border and the title band are left out. A row too long for the
-    sheet may still reach past the right side of the frame (design §5), so
+    sheet may still reach past the right side of the frame, so
     the check reads only the ys.
     """
     inner = style.margin + style.zone_band
@@ -94,7 +94,7 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
     on its line, and a line that a reference on any page names and that
     is not numbered in each of those places. With `rail_lines`, it also
     reports a shape that is not part of the border and that reaches into
-    the column (decisions #180).
+    the column.
     """
     border = style.border
     inner = style.margin + style.zone_band

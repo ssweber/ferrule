@@ -30,7 +30,7 @@ class BuiltPoint:
     `id` names the point in this build. It is the id of one of the point's
     nodes: its first Source pin, else its first rail or supply output whose
     id no other rail or supply output has, else its first pin, terminal,
-    bank or core (decisions #202, #208). It does not change when rows are reordered.
+    bank or core. It does not change when rows are reordered.
 
     `name` is the point's wire number or rail name. It is None when the point
     has no wire, such as the point that mounting an overload on its contactor
@@ -61,7 +61,7 @@ class BuiltPoint:
     the rails and supplies on it state different voltages.
 
     `protection` lists the tag of each device whose protective part, such
-    as a fuse, protects the point (§7, "Protection"), sorted by tag. The
+    as a fuse, protects the point, sorted by tag. The
     list is empty when no protective part does. `gauge` is the size in AWG that the
     lock's `[gauges]` table sets for the wires on the point, such as "16".
     It is None when the lock sets none, or when two entries set different
@@ -84,7 +84,7 @@ class BuiltPoint:
 
 @dataclass(frozen=True)
 class BuiltPlace:
-    """A place in the drawing file that puts an end of a wire on a sheet (decisions #199).
+    """A place in the drawing file that puts an end of a wire on a sheet.
 
     `kind` is `"row"` for a `power()` call, a `wire()` header or an end,
     `"ret"` for a block's `ret=`, `"pin"` for a `.pin()`, and `"as"` for the
@@ -118,7 +118,7 @@ class BuiltWire:
     that the wires use: they chain the terminals of each bank that wires
     end at, in the strip's order, as TB:1 to TB:2 and TB:2 to TB:3. A bar
     has no number, no sheet and no lock entry, the wire list leaves it out,
-    and its file and line are the strip's (decisions #198). The bars come
+    and its file and line are the strip's. The bars come
     after every other wire. `point` is the id of the point whose name the wire
     carries. A wire that bonds a source to earth carries the earth point's
     name. `point` is None only for a bar whose terminals are on no point.
@@ -134,15 +134,15 @@ class BuiltWire:
     sheet that holds that row or `ret=`, as `BuiltSheet.number` gives it.
     It is None when only a declaration asks for the wire. `chain` names the full screw,
     such as SS1:2, when the build ran this wire as part of a chain from
-    that screw (decisions #112). `drawn` is
+    that screw. `drawn` is
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. A mounted plug pin carries no wire, so a wire that a
     row draws to one ends at the socket pin that holds it, and `drawn`
-    holds the ends as the row draws them (decisions #216). A pin whose
+    holds the ends as the row draws them. A pin whose
     wire runs through a pre-made cable is the exception, such as a CLICK
     card's X1 in a ZIPLink cable. The page draws the cable up to where the
     wire lands. So `drawn` holds the wire's own end, which is the
-    module's terminal (`BuiltDevice.cords`, decisions #235). The lead of a
+    module's terminal (`BuiltDevice.cords`). The lead of a
     cordset is not drawn apart from its sensor. So `drawn` holds the
     sensor's pin PX1:BK for a wire that ends at the lead CB:BK of a cordset
     with a tag of its own. `chain` is None
@@ -150,11 +150,11 @@ class BuiltWire:
     no chain, that no row draws to a mounted plug pin and that ends at no
     such lead. It is None too
     when the plug pin prints as the socket pin under it, as a relay's pin
-    in a base does (decisions #220), because the row then draws the wire's
+    in a base does, because the row then draws the wire's
     own ends.
 
     `places` holds, for each end, the places in the file that put that end
-    on a sheet, sorted (decisions #199). The ends are `drawn` on a wire that
+    on a sheet, sorted. The ends are `drawn` on a wire that
     has them, and `start` and `end` on any other wire. A row, a `power()`
     or a `ret=` puts both ends of its wire on its own place. A `.pin()`
     puts both ends of its wire on its own place, which is on no sheet, and
@@ -164,14 +164,14 @@ class BuiltWire:
     declares is on the places of the rows that name its pins. An end that
     comes from an `as` name is on the place of the block whose `as` names it
     too. A bar is on the places of the wires' ends at the terminal that it
-    runs into, at both of its ends (decisions #198).
+    runs into, at both of its ends.
 
     `sheets` lists the numbers of the sheets of those places, sorted: the
     sheets that draw the wire. An earth pin, a Return pin that no part
     holds and a pin of a block that only its figure draws are on no row,
     so a wire that only a `.pin()` asks for to such a pin is on no sheet.
     A page can still draw such a wire at a free pin of a ZIPLink cable
-    (`BuiltFreePin.alone`, decisions #235).
+    (`BuiltFreePin.alone`).
 
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:
@@ -257,7 +257,7 @@ class BuiltTerminal:
 
 @dataclass(frozen=True)
 class BuiltChain:
-    """A chain that the build made from a full screw (decisions #112, #177).
+    """A chain that the build made from a full screw.
 
     `screw` is the full screw, such as SS1:2, and the chain's key in the
     lock. `path` lists the screws that the chain runs through after it, in
@@ -373,7 +373,7 @@ class BuiltPartRef:
       the row names a screw. It is also None when the row names a bare
       device that has no default part. A finding reports that.
       For the part of a block mounted on M1, `device` is "M1" and `part` is
-      the name that rows use on M1, such as "aux[2]" (decisions #79).
+      the name that rows use on M1, such as "aux[2]".
     - `text` is the name that the row uses, such as `~OL1.trip`, or
       `M1.aux[2]` for the part of a block that is mounted on M1.
     - `written` is the text in the source, such as `DC_24V` for
@@ -552,8 +552,8 @@ class BuiltRow:
     `points` lists the points that `as` names, one for each name in the
     target, in order. `pinned` lists each pin that a `.pin()` puts on one
     of those points, such as `K1:A2`, when the pin's device is not drawn
-    as a block. A renderer draws those pins in this row (design §4,
-    "Switching on the return side"). It draws the pins of a block with the
+    as a block. A renderer draws those pins in this row.
+    It draws the pins of a block with the
     block.
     """
 
@@ -594,7 +594,7 @@ class BuiltSheet:
     gives it. Otherwise it is "derived". The build gives each sheet
     without `number=` one more than the sheet before it, in source order.
     If the first sheet has no `number=`, it is sheet 2, because sheet 1 is
-    the drawing index (decisions #131).
+    the drawing index.
     `title` is None when the title is not text. A finding reports that.
     `show` lists the tags of the strips, cables and blocks that `show=` places on
     the sheet.
@@ -619,8 +619,8 @@ class BuiltPin:
     out. `target` is the point that the entry names. It is None when the
     entry names something that is not a point. A finding reports that.
     It is an "and" `BuiltBranches` for an odd return, such as
-    `.pin("X2", And(~K1, DC_0V))`: the contacts, then the point after them
-    (decisions #166). `jumpered` is True for `jumpered=True`.
+    `.pin("X2", And(~K1, DC_0V))`: the contacts, then the point after them.
+    `jumpered` is True for `jumpered=True`.
     """
 
     what: str
@@ -633,7 +633,7 @@ class BuiltPin:
 
 @dataclass(frozen=True)
 class BuiltNote:
-    """The `note=` of a `.spare()` and the spare conductors that have it (decisions #236).
+    """The `note=` of a `.spare()` and the spare conductors that have it.
 
     `text` is the note, such as "cut". `tag` is the tag of the thing that
     prints it: the cable W4 for a core, or the sensor PX1 for a lead of its
@@ -669,7 +669,7 @@ class BuiltCable:
     location where the shield's drain is grounded, or None. It is None too
     when `shield=` is not one of the cable's locations. A finding reports
     that. `part`, `maker` and `catalog` are the part facts that the cable's
-    class states, or None (decisions #227).
+    class states, or None.
     """
 
     tag: str
@@ -687,15 +687,15 @@ class BuiltCable:
 
 @dataclass(frozen=True)
 class BuiltTerminalPart:
-    """What the part class of a strip's terminals states about them (decisions #232).
+    """What the part class of a strip's terminals states about them.
 
-    `part`, `maker` and `catalog` are the part's facts (#209). `generic` is
+    `part`, `maker` and `catalog` are the part's facts. `generic` is
     the generic type, such as "Terminals". `part_class` is the class's
     module and qualified name. `wires`, `levels`, `kind` and `amps` are the
     ratings that the class states, or None. `jumpers` lists each jumper bar
     that fits the terminal as its number of poles and its part number, from
     the shortest. `colors` lists each color that the class states with its
-    order number (#238). No check reads `kind` or `amps` yet.
+    order number. No check reads `kind` or `amps` yet.
     """
 
     part: str
@@ -724,7 +724,7 @@ class BuiltStripTerminal:
     when nothing connects the terminal. `terminal_part` is what the part
     class of its group states, or None when the group has no part.
     `position` is the number of its block on the strip, from 1 at the left.
-    `level` is its level on the block, from 1 at the bottom (decisions #238).
+    `level` is its level on the block, from 1 at the bottom.
     `color` is the color that the drawing writes for the block, or None.
     `order` is the order number of the block in that color, or None when the
     group has no part.
@@ -743,7 +743,7 @@ class BuiltStripTerminal:
 
 @dataclass(frozen=True)
 class BuiltBar:
-    """A jumper bar that the BOM orders for a bank (decisions #87, #198, #232).
+    """A jumper bar that the BOM orders for a bank.
 
     `bank` is the bank's name. `part` is the bar's part number, and `poles`
     its number of poles. `joins` is the number of terminals that it joins,
@@ -765,12 +765,12 @@ class BuiltStrip:
     of the strip's groups. A strip declared with no groups has none. `combs`
     lists each pair of banks that a comb joins, by their names. `part`,
     `maker` and `catalog` are the part facts that the strip's class states,
-    such as a ZIPLink module's, or None (decisions #227). `bars` lists the
+    such as a ZIPLink module's, or None. `bars` lists the
     jumper bars of each bank whose terminals' part lists bars. They cover
     the whole bank, in the sizes that the part lists (`ferrule.bars`).
     `stops` is the place of each end stop, as the number of blocks to its
     left: one at each end, and one after each group that states
-    `stop_after=True` (#238). It is empty for a strip with no groups, and
+    `stop_after=True`. It is empty for a strip with no groups, and
     for a part that you buy whole.
     """
 
@@ -789,7 +789,7 @@ class BuiltStrip:
 
 @dataclass(frozen=True)
 class BuiltCord:
-    """One pre-made cable that the wire of a pin runs through, such as a cordset (decisions #235).
+    """One pre-made cable that the wire of a pin runs through, such as a cordset.
 
     `tag` is the tag of the device that the cable is mounted on: LS1 for
     a cordset on the sensor LS1, and ZL1 for a ZIPLink cable on the
@@ -820,7 +820,7 @@ class BuiltCord:
 
 @dataclass(frozen=True)
 class BuiltFreePin:
-    """A pin of a ZIPLink cable that no row draws, and what the build ties it to (decisions #235).
+    """A pin of a ZIPLink cable that no row draws, and what the build ties it to.
 
     `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
     terminal and `card` the card's pin that `BuiltProject.ties` ties it
@@ -844,7 +844,7 @@ class BuiltFreePin:
 
 @dataclass(frozen=True)
 class BuiltFreePins:
-    """The free pins of one ZIPLink cable, and the one sheet that draws them all (decisions #235).
+    """The free pins of one ZIPLink cable, and the one sheet that draws them all.
 
     `tag` and `type` name the cable, as `BuiltCord` does. `sheet` is the
     number of the first sheet whose rows draw a pin of the cable. The
@@ -861,7 +861,7 @@ class BuiltFreePins:
 
 @dataclass(frozen=True)
 class BuiltCords:
-    """The pre-made cables between a pin of a device and the place where a wire to the pin lands (decisions #235).
+    """The pre-made cables between a pin of a device and the place where a wire to the pin lands.
 
     `cords` lists the cables from the pin outward. `lands` is the id of
     the place where a wire to the pin ends: a terminal of a ZIPLink
@@ -882,7 +882,7 @@ class BuiltCords:
 
         It does when they plug into a strip or another device, as a ZIPLink
         cable plugs into its module. The flying leads of a cordset plug into
-        nothing, so the page draws no core for them (decisions #235).
+        nothing, so the page draws no core for them.
         """
         return not self.flying
 
@@ -930,14 +930,14 @@ class BuiltDevice:
     every terminal, and None otherwise. `sheet` is the number of the sheet
     that draws a block: the first sheet whose `show=` lists it, else the
     first sheet, in source order, whose rows name one of the device's parts
-    or pins, else the first sheet whose `show=` lists one of its groups
-    (design §5, Milestone 6 plan; decisions #134, #158). It is None for a
+    or pins, else the first sheet whose `show=` lists one of its groups.
+    It is None for a
     device that is not a block, and for a block that none of them places.
 
     `sides` maps "north", "south", "east" and "west" to the names of the
     terminals on that face of the block's figure, in their order along the
     face. It holds only the faces with a terminal, and it is empty for a
-    type that states no side lists (decisions #158).
+    type that states no side lists.
 
     `leads` maps each pin name to the colour of its factory lead, from
     `leads=`. The colour is None when `leads=` gives one that is not text.
@@ -948,7 +948,7 @@ class BuiltDevice:
     such as "BK" to "4" on a sensor with `connector=M12_4`. Its keys are
     the names that the page prints, so a sensor's pin is keyed by the lead
     of the cordset that it sits on. The style setting `Style.labels.leads` reads
-    it (decisions #224).
+    it.
 
     `seated` maps each pin that sits in a socket under the device's tag to
     the name that the page prints for it, such as a sensor's BU to the lead
@@ -960,29 +960,29 @@ class BuiltDevice:
     extension in a bulkhead's receptacle 2 (`BuiltCord.plug`). A plug
     counts when its face is of kind "connector", so a CLICK card in a
     ZIPLink cable counts none. The page draws a chevron at the pin for
-    each (decisions #229, #235).
+    each.
 
     `cords` maps each pin whose wire runs through a pre-made cable, such
     as a cordset or a ZIPLink cable, to those cables and to the place
     where the wire lands, under the name that the page prints. A pin with
     no such cable is left out. The page draws a core of each cable on the
     line of the pin only when the cables plug into a strip or another
-    device, as a ZIPLink cable does (`BuiltCords.cored`, decisions #235).
+    device, as a ZIPLink cable does (`BuiltCords.cored`).
 
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
     lists only the parts that the device has. A part that a block adds to a
     family that the type lists is moved too, so a contactor's coil moves the
     contact of its aux block. It is empty on a device
-    whose type does not say which part moves which (decisions #155).
+    whose type does not say which part moves which.
 
     `returns` lists the Return pins that no part of the device holds, and
     the Return pin of a Load whose other pins are all Supply pins, such as
     BU of a 3-wire sensor. A row through one of its parts lands them on the
-    row's `ret=`, and the sheet draws them as a stub (decisions #175, #223).
+    row's `ret=`, and the sheet draws them as a stub.
 
     `fitted` lists the devices declared with no tag that take this
-    device's tag, such as the four relays in an RS4N-DE (decisions #220).
+    device's tag, such as the four relays in an RS4N-DE.
     Each has this device's tag, and `BuiltProject.devices` leaves them
     out. `included_with` is the tag of the device whose part class mounts
     this one in its own `__post_init__`, or None. The BOM lists such a
@@ -991,14 +991,13 @@ class BuiltDevice:
     `settings` maps each option that the declaration chooses among several
     values, such as a sensor's `switching`, to the chosen value as text. An
     option that the part class fixes to one value is not listed. No sheet
-    prints the settings yet (decisions #223).
+    prints the settings yet.
 
     `tagged` is False for a device declared with no tag that takes none,
     such as a module that fits no face. Its `tag` is then the name of its
     type in angle brackets, and the BOM counts it under no tag.
 
-    `premade` is True for a pre-made cable, such as a cordset (decisions
-    #227).
+    `premade` is True for a pre-made cable, such as a cordset.
     """
 
     tag: str
@@ -1306,14 +1305,14 @@ class BuiltProject:
     socket's pin or terminal, then the pin of the plug in it. A pair whose
     two ends have one id, such as a relay's pin in its socket under one
     tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
-    ZL1:P1-2 and PLC1:X1 (decisions #227).
+    ZL1:P1-2 and PLC1:X1.
 
     `notes` lists the notes of the spare conductors, with one entry for
-    each text on each tag (decisions #236).
+    each text on each tag.
 
     `title_block` maps each title-block keyword that `Project(...)` states,
     such as "job", to its text, in the order of the fields of
-    `ferrule.project.TitleBlock` (decisions #234).
+    `ferrule.project.TitleBlock`.
     """
 
     project: str
@@ -1403,7 +1402,7 @@ BOX = "box"
 
 @dataclass(frozen=True)
 class OddReturn:
-    """The odd return of one Return pin, as in `LT1.pin("X2", And(~K1, DC_0V))` (decisions #166).
+    """The odd return of one Return pin, as in `LT1.pin("X2", And(~K1, DC_0V))`.
 
     `items` holds what the pin writes before the point, in order.
     `contacts` holds the part references in `items`, in the same order.
@@ -1425,7 +1424,7 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     which, so the page draws it as chevrons at the device's pin
     (`BuiltDevice.plugs`), with no core. Sam ruled this on 2026-12-18:
     "on cordsets, they are connected via a molded connector, so there's
-    no ambiguity" (decisions #235).
+    no ambiguity".
     """
     return {
         PinId(d.tag, name): cords
@@ -1486,7 +1485,7 @@ def first_sheets(built: BuiltProject) -> dict[str, int]:
 
     That sheet draws what a page draws once for the whole device or cable:
     the spare cores of a field cable, and the note of a cordset's spare
-    leads (decisions #229, #235). A core that a block starts from is left
+    leads. A core that a block starts from is left
     out, because the page draws it as the block's heading and not as a
     core that spares can stand under.
     """

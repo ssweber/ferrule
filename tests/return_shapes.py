@@ -1,7 +1,7 @@
 """Drawings with parts on the return side of a load, for the tests of `ferrule.grid`.
 
 An odd return runs the Return pin of a load through contacts to a point, as in
-`R1.pin(Return, And(LS2, N1))` (decisions #166, #175). The sheet draws the contacts right of
+`R1.pin(Return, And(LS2, N1))`. The sheet draws the contacts right of
 the load, on the line of the pin.
 
 `RETURNS` holds named drawings, one for each way that such a line can end and for each

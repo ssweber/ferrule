@@ -1,4 +1,4 @@
-"""A user's module of part classes that fix or narrow options on the class line (decisions #223).
+"""A user's module of part classes that fix or narrow options on the class line.
 
 `test_sensors.py` runs `ty check` on this file, which must pass with no
 comment that silences the checker. The part numbers are made up.
@@ -34,7 +34,7 @@ class TwoOrThreePoles(Breaker, poles=(2, 3)):
 
 
 class VoltsTransmitter(Transmitter, signal="0..10vdc"):
-    """A transmitter that puts out 0..10 VDC only: a fixed signal (decisions #225)."""
+    """A transmitter that puts out 0..10 VDC only: a fixed signal."""
 
     part = "PT-V-1"
 

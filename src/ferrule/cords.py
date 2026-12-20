@@ -1,4 +1,4 @@
-"""Read which pins and which device each pre-made cable is mounted between (decisions #235)."""
+"""Read which pins and which device each pre-made cable is mounted between."""
 
 from __future__ import annotations
 

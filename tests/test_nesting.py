@@ -414,7 +414,7 @@ def test_the_hint_keeps_the_return_of_the_rows(tmp_path: Path) -> None:
 
 
 def test_a_nested_block_taps_a_terminal_that_a_later_row_feeds(tmp_path: Path) -> None:
-    # The order of the rows never changes which findings the build reports (decisions #201).
+    # The order of the rows never changes which findings the build reports.
     rows = (
         "with power(P, ret=N1):\n    with power(TC[5]): load(R1)\n    with wire(LS1): feed(TC[5])"
     )

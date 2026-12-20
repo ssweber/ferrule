@@ -263,7 +263,7 @@ def test_a_block_is_drawn_on_the_first_sheet_whose_rows_name_it(built: BuiltProj
         "PLC1": 4,  # sense(PLC1.x[1]) on PLC
         "AI2": 5,  # sense(AI2.tc[1]) on PLC - Therm Card
         "R5-8": 4,  # load(R5_8.coil[1]) on PLC, before its contacts on Control
-        "HMI1": 7,  # load(HMI1) on HMI. The HMI is drawn as a block (decisions #158).
+        "HMI1": 7,  # load(HMI1) on HMI. The HMI is drawn as a block.
     }
     # A device that is not a block has no sheet of its own.
     assert {d.sheet for d in built.devices if d.drawn_as is None} == {None}
@@ -899,7 +899,7 @@ with Sheet("S"):
 
 
 def test_each_input_of_a_load_lists_the_return_pin_that_they_share(tmp_path: Path) -> None:
-    # Sam ruled on 2026-12-05 (decisions #135).
+    # Sam ruled on 2026-12-05.
     _, built = build_text(tmp_path, LATCH, "panel.py")
     assert built.findings == []
     _, block, _ = built.sheets[0].blocks

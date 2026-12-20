@@ -156,7 +156,7 @@ GOOD = {
 
 
 # An Or brings three wires to M1:14 in these drawings. Two of the wires come
-# from terminals, so the build can't chain them (decisions #112).
+# from terminals, so the build can't chain them.
 FULL_SCREWS = {
     "or, nested": ["M1:14"],
     "or, nested in an And": ["M1:14"],
@@ -282,7 +282,7 @@ OR_BRANCHES = [
 def unchained(built: BuiltProject) -> list[str]:
     """Return the wires of or_wires, each with the ends that the rows draw.
 
-    A chain starts its wires in the order of the branches (decisions #112).
+    A chain starts its wires in the order of the branches.
     The ends that the rows draw must not depend on that order.
     """
     pairs = or_wires(built)
@@ -749,7 +749,7 @@ def test_mistake(tmp_path: Path, name: str) -> None:
     assert hint in finding.hint
     assert caret_text(finding) == caret
     errors = [f.code for f in built.findings if f.level == "error"]
-    # Too many wires on a terminal is a warning (decisions #168).
+    # Too many wires on a terminal is a warning.
     assert errors == ([] if code in ("not-started", "terminal-full") else [code])
 
 

@@ -1,4 +1,4 @@
-"""The `labels` dict of a stand-in class, which relabels its type's pins (decisions #214)."""
+"""The `labels` dict of a stand-in class, which relabels its type's pins."""
 
 from __future__ import annotations
 

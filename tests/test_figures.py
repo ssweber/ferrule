@@ -1,4 +1,4 @@
-"""The figures of each device drawn as a block (design §5, decisions #158, #206).
+"""The figures of each device drawn as a block.
 
 The tests read the figures that `ferrule.grid.page` places on each page of
 a package, and the shapes that `oracle.drawn_figures()` measures in the
@@ -150,8 +150,7 @@ def test_tumbler_draws_each_block_on_each_page_whose_rows_draw_it(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
-    # Sheet 4 draws the coils of R5-8 and sheet 6 its contacts, so each draws its figure
-    # (decisions #206).
+    # Sheet 4 draws the coils of R5-8 and sheet 6 its contacts, so each draws its figure.
     assert {page.label: [f.device for f in page.figures] for page in found.pages} == {
         "2": ["PWS1"],
         "3": [],
@@ -177,7 +176,7 @@ def test_a_figure_stands_at_the_top_of_the_right_edge_with_the_next_one_under_it
     plc, relays = figure(found, "4", "PLC1"), figure(found, "4", "R5-8")
     inner = STYLE.margin + STYLE.zone_band
     right = STYLE.page_width - inner - STYLE.figure_edge
-    # Each body is on the grid of the rows (decisions #178), so a figure stands less than
+    # Each body is on the grid of the rows, so a figure stands less than
     # one unit left of the edge, and less than one unit below the place that the gaps give.
     unit = STYLE.grid
     assert right - unit < plc.ink.x + plc.ink.w <= right + 1e-6
@@ -459,8 +458,8 @@ def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_pat
     first, second = figure(found, "4", "PLC1"), figure(found, "6", "PLC1")
     outputs = ["V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6"]
     assert [t.pin for t in second.terminals] == outputs
-    # The rows of sheet 4 draw the inputs and the outputs, so its figure draws them too
-    # (decisions #206). The terminals in no group go with that first figure.
+    # The rows of sheet 4 draw the inputs and the outputs, so its figure draws them too.
+    # The terminals in no group go with that first figure.
     (device,) = [d for d in built.devices if d.tag == "PLC1"]
     assert sorted(t.pin for t in first.terminals) == sorted(device.points)
     assert first.rest == () and first.note is None
@@ -636,7 +635,7 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
     # The cut made room for both references, so no text stands on another.
     assert found.findings == ()
     # Rows on both sheets draw V, so the zone at V on each figure names a row on its own page.
-    # Only sheet 2 draws A, so the zone at A on sheet 3 names that row (decisions #206).
+    # Only sheet 2 draws A, so the zone at A on sheet 3 names that row.
     for place, label in ((one, "2"), (two, "3")):
         zone = terminal_of(place, "V").zone
         assert zone is not None and zone.text.startswith(f"({label}-"), zone
@@ -830,7 +829,7 @@ def test_a_figure_that_would_reach_the_title_band_starts_a_column_to_the_left(
     found = package(built, style)
     plc, relays = figure(found, "4", "PLC1"), figure(found, "4", "R5-8")
     # Each body is on the grid, so each figure is less than one unit from the place that
-    # the gaps give it (decisions #178).
+    # the gaps give it.
     unit = style.grid
     top = style.margin + style.zone_band + style.figure_top
     assert top - 1e-6 <= plc.ink.y < top + unit

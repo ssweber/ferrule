@@ -46,7 +46,7 @@ def field_list(built: BuiltProject) -> list[Row]:
     A row holds the location, the end there, the wire's number, the cores
     of the run from the near end on, the other end and its location. When
     an end is a pin of a pre-made cable, such as the lead of a cordset, the
-    Cable column lists that pin too (decisions #227). The row's last two
+    Cable column lists that pin too. The row's last two
     cells hold the devices in that other location that the other end
     reaches through terminals, cores and pre-made cables
     (`Ends.beyond()`), and their descriptions. A supply's name, such as 24vdc, reaches its supply. A

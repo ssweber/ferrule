@@ -280,7 +280,7 @@ class Entry:
     its description, such as "5 A" at a fuse.
 
     `spread` draws the symbol as one box over the rows of a span, whose
-    lines stand as far apart as their rows (decisions #190). It is None
+    lines stand as far apart as their rows. It is None
     for a symbol that joins no span. `spread()` calls it.
     """
 
@@ -328,13 +328,13 @@ def spread(
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
-    That is the box of a span, whose lines are rows of their own heights
-    (decisions #190), or the capsule of a cable over its cores (#229). *ys*
+    That is the box of a span, whose lines are rows of their own heights,
+    or the capsule of a cable over its cores. *ys*
     holds how far each line stands across the lines from the first. A cable
     draws a spare core with each marking of *spares* on its last lines, one
     on each. *plugs* puts a chevron at a pin for each molded plug that it
     goes through (`plugged()`), such as where an extension's plug meets a
-    bulkhead's receptacle (#235). Raise `LookupError` when the entry of
+    bulkhead's receptacle. Raise `LookupError` when the entry of
     *name* in the set has no `Entry.spread`.
     """
     if style.labels != labels:
@@ -904,7 +904,7 @@ def _mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
 
 
 def _returned(draw: Draw, bottom: Callable[[SymbolSizes, bool], float]) -> Draw:
-    """Return *draw* with pin "return" under the middle of its body, on one line (decisions #175).
+    """Return *draw* with pin "return" under the middle of its body, on one line.
 
     *bottom* returns how far below the line the body ends, from the sizes
     and whether the contact is normally closed.
@@ -973,7 +973,7 @@ def _overload(y: float, w: float, style: Style) -> list[Shape]:
 def _terminal(y: float, w: float, style: Style, slash: bool = True) -> list[Shape]:
     """Return a terminal: a circle, with a slash when *slash* is True and the style has no look.
 
-    In a style with a look, a terminal is an open round mark (decisions #184).
+    In a style with a look, a terminal is an open round mark.
     """
     slash = slash and style.look is None
     r = style.sizes.terminal_radius
@@ -1019,7 +1019,7 @@ def _capsule(cx: float, first: float, last: float, dashed: bool, k: SymbolSizes)
 
     A dashed capsule is a shielded cable. It draws in the role "link", and a
     solid one in the role "detail". A core keeps the role of a symbol, because
-    the line of its wire runs through it (decisions #242).
+    the line of its wire runs through it.
     """
     half = k.capsule_half
     role: Stroke = "link" if dashed else "detail"
@@ -1042,7 +1042,7 @@ def _cable(dashed: bool) -> Spread:
     its slash or past the widest marking of the spares, whichever is
     further. So the marking over the stub ends before the stub does, and
     "spare" stands past the end of the stub. The capsule reaches over every
-    line (decisions #229).
+    line.
     """
 
     def spread(ys: Sequence[float], style: Style, spares: Sequence[str]) -> Drawing:
@@ -1073,7 +1073,7 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style) -> Symbol:
     the pin, on the line, and the chevron opens away from the symbol. Each
     next one stands `chevron_pitch` further out. The names at the pin move
     clear of the chevrons, as the labels of *style* say
-    (`ferrule.labels.Labels.plugged`, decisions #229).
+    (`ferrule.labels.Labels.plugged`).
     """
     k = style.sizes
     h = k.chevron_half
@@ -1460,7 +1460,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         ),
         # A core of a cable that a sheet draws alone is a slash on its line. A run of cores
         # is a capsule over them, with a slash on each, and a shielded cable's capsule is
-        # dashed. The IEC set draws them so too (decisions #229).
+        # dashed. The IEC set draws them so too.
         "core": Entry(
             _poles(_core, link=False, width=lambda k: 2 * k.capsule_half, names="marking"),
             per_line=True,

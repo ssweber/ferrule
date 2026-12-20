@@ -23,7 +23,7 @@ from ferrule.wirelist import wire_list
 
 # The bank A has two terminals marked 3, and one each marked 1.1, GND and U/V.
 STRIP = 'A=Bank([3, 3, "1.1", "GND", "U/V"]), T=Terminals([9])'
-# The end of each hint of `terminal-full` (decisions #168).
+# The end of each hint of `terminal-full`.
 ONE_PER_CLAMP = (
     "one wire per clamp is shop practice: join two wires in a twin ferrule, or jumper to "
     "the next terminal"
@@ -267,7 +267,7 @@ def test_a_full_terminal(
 ) -> None:
     _, built = build_any(tmp_path, named(items, n, item))
     (finding,) = [f for f in built.findings if f.code == "terminal-full"]
-    # Too many wires on a terminal is a warning (decisions #168).
+    # Too many wires on a terminal is a warning.
     assert finding.level == "warning"
     assert finding.problem == problem
     assert finding.hint == (

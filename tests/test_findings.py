@@ -137,8 +137,7 @@ TUMBLER_EDITS = [
 ]
 
 
-# These findings change no wire. A build with only these still writes the lock
-# (decisions #91, #162).
+# These findings change no wire. A build with only these still writes the lock.
 WARNINGS = {"comment-twice", "comment-dangling", "empty-power"}
 
 
@@ -640,7 +639,7 @@ def test_a_family_in_the_parts_of_an_unknown_pin_is_written_as_pin_reads_it(
     tmp_path: Path,
 ) -> None:
     caught = refused(record_text(tmp_path, CARD + 'D1.spare("zz")\n'))
-    # Each name is quoted, because its index holds a comma (#222).
+    # Each name is quoted, because its index holds a comma.
     assert caught.hint == 'use a pin (1a, 1b, 2a, 2b) or a part ("o[1, 1]", "o[2, 1]")'
     _, project = record_text(tmp_path, CARD + 'D1.spare("o[1, 1]", "o[2, 1]")\n')
     assert [decl.pins for decl in project.spare_decls] == [("1a", "1b", "2a", "2b")]

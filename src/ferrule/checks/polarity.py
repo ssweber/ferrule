@@ -50,7 +50,7 @@ def polarity(model: Model) -> list[Finding]:
     voltage give no side, and a part across them is not checked. Nor do
     the rails of two supplies. Two supplies have no common 0 V unless the
     drawing joins them, and a joint drawn in the file merges their points,
-    which the supply-output check then sees (#220). Nor is a part with
+    which the supply-output check then sees. Nor is a part with
     more than one + pin or Return pin. The check never reads a
     side from a `power()` and its `ret=`, because a sinking output puts the
     load on the + side.
@@ -83,7 +83,7 @@ def polarity(model: Model) -> list[Finding]:
             wrong_by[key] = wrong
     found = []
     for (plus_at, minus_at, key), found_loads in found_by.items():
-        # Sorted by name, so that the order of the declarations changes no message (#201).
+        # Sorted by name, so that the order of the declarations changes no message.
         loads = sorted(found_loads, key=lambda load: load.text)
         wrong = wrong_by[key]
         pins = [_pins(load) for load in loads]

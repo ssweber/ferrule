@@ -22,7 +22,7 @@ Steps 2 and 3 depend on each other. The figures of a page take width that
 its rows cannot use, and the pins that the rows of a page draw say which
 figures stand on it. The pages also say how wide the widest reference is,
 because it prints the longest page number. A reference to a pin on a
-figure lists every figure that draws the pin (decisions #206), and the
+figure lists every figure that draws the pin, and the
 figures say how many that is. So `package()` first cuts with no room for
 figures, with room for one figure in each reference, and with the numbers
 of the sheets. Then it repeats steps 2 and 3. It stops when no page has
@@ -54,15 +54,15 @@ then from left to right.
 `package()` also returns the findings of the pages: those of the cut, a
 `page-mismatch` warning for each sheet that does not match the wires of the
 build and a `wire-not-drawn` info for each sheet that leaves out a wire
-that ferrule does not draw yet (`ferrule.grid.mismatch`, decisions #259), a
+that ferrule does not draw yet (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin, and a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `border-*` warning for each
 setting of `Style.border` that leaves a reader unable to follow a
-reference (decisions #180), a `title-crowded` warning for each page whose
-title band has a text wider than its cell (decisions #234), and the error
+reference, a `title-crowded` warning for each page whose
+title band has a text wider than its cell, and the error
 `pages-not-settled` when the cuts of the sheets do not settle. The pages
 still draw.
 """
@@ -147,9 +147,9 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     `Style.direction` says which way the lines of the rows run on every page.
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
-    ends (decisions #190). The sheets are cut again while a figure needs
+    ends. The sheets are cut again while a figure needs
     more room, a page number gets longer or a pin is on more figures than
-    its references made room for (decisions #206). When that does not settle,
+    its references made room for. When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
@@ -159,7 +159,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style, figured)
-        # Each line keeps the pitch that it has on the whole sheet (decisions #237, #245).
+        # Each line keeps the pitch that it has on the whole sheet.
         spaced = {
             number: pitched(grid, entries(grid, built, held, style)[0], style)
             for number, grid in grids.items()
@@ -378,7 +378,7 @@ def _refer(
     def on(keys: list[tuple[str, str]]) -> str:
         """Return the reference to each figure that draws a pin of *keys*, at the first of them on it.
 
-        The figures are in the order of the pages (decisions #206).
+        The figures are in the order of the pages.
         """
         first: dict[str, xref.Spot] = {}
         for key in keys:
@@ -446,7 +446,7 @@ def _refer(
         """Return the zone of the row that the terminal of *key* on page *label* names.
 
         That is the first row on the page that draws the pin, or else the
-        first row in the order of the package (decisions #206).
+        first row in the order of the package.
         """
         places = rows.get(key)
         if not places:
@@ -532,7 +532,7 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
 
 
 def _notes_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
-    """Return a warning for each `note=` on a spare conductor that no page prints (decisions #236).
+    """Return a warning for each `note=` on a spare conductor that no page prints.
 
     The check reads the notes on the pages. So it covers every reason that
     a note can be left out, such as a cable or a sensor that no row draws.
@@ -616,7 +616,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
 
 
 def _principles(built: BuiltProject, style: Style) -> list[Finding]:
-    """Return a warning for each principle of the look that a size of *style* breaks (decisions #184)."""
+    """Return a warning for each principle of the look that a size of *style* breaks."""
     return [
         finding(
             "look-principle",
@@ -672,7 +672,7 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
 def _borders(built: BuiltProject, style: Style) -> list[Finding]:
     """Return a warning for each setting of `style.border` that leaves a reader unable to follow a reference.
 
-    The pages still draw as the settings say (decisions #174, #180). The
+    The pages still draw as the settings say. The
     warnings point at the drawing file.
     """
     border = style.border

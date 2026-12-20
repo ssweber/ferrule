@@ -117,7 +117,7 @@ def draw() -> list[Cell]:
     # The code of a commit before the symbol sets has one table, and no upright path.
     entries: Any = getattr(symbols, "ANSI", None) or symbols.SYMBOLS
     paths = (False, True) if hasattr(symbols, "ANSI") else (False,)
-    # An upright path comes from the style (decisions #243). The code of an older commit takes
+    # An upright path comes from the style. The code of an older commit takes
     # a flow, and before that a flag.
     turned: dict[str, Any] = {"upright": True}
     if "direction" in {field.name for field in fields(STYLE)}:

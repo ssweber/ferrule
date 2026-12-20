@@ -33,7 +33,7 @@ def what_at(decl: PinDecl) -> Where:
 def target_text(decl: PinDecl) -> str:
     """Return the point that *decl* names, as the drawing file writes it.
 
-    For an odd return, that is the point after the contacts (decisions #166).
+    For an odd return, that is the point after the contacts.
     """
     target = decl.target
     if isinstance(target, Switched):

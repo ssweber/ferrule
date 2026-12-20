@@ -119,7 +119,7 @@ def uses(built: BuiltProject) -> dict[tuple[str, str], list[Use]]:
 
     The places of one part are sorted by file and line. So the first place
     is the one nearest the top of the first file. Moving a row can change
-    which place comes first (decisions #201).
+    which place comes first.
     """
     found: dict[tuple[str, str], list[Use]] = {}
 

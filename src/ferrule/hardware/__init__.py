@@ -8,8 +8,8 @@ which parts come from the type catalog and which are the shop's own:
 
 `generic` holds the generic types, such as a breaker or a contactor. A
 generic type names no maker and no part number. A part that you can buy is
-a subclass of its generic type that states `part`, `maker` and `catalog`
-(decisions #209). ferrule ships no shop's parts. `automationdirect` is an
+a subclass of its generic type that states `part`, `maker` and `catalog`.
+ferrule ships no shop's parts. `automationdirect` is an
 example of a module of parts that a shop writes for itself.
 
 The types here have no special powers. A module in this package imports from

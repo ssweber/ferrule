@@ -51,8 +51,7 @@ def build_text(tmp_path: Path, text: str, name: str = "tumbler.py") -> tuple[Pat
 def styled(folder: Path) -> None:
     """Write a ferrule.toml that names the `us` preset into *folder*.
 
-    Without one, `ferrule check` prints the `style-default` info first
-    (decisions #173).
+    Without one, `ferrule check` prints the `style-default` info first.
     """
     (folder / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
 
@@ -67,8 +66,8 @@ def build_all(tmp_path: Path, text: str) -> tuple[Path, BuiltProject]:
 def steady(built: BuiltProject) -> list[str]:
     """Return the message of each finding, sorted. A chained finding shows only its full screw.
 
-    The rest of a chained finding follows the order of the rows (decisions
-    #112): the screws in the chain and the row it points at.
+    The rest of a chained finding follows the order of the rows:
+    the screws in the chain and the row it points at.
     """
     return sorted(
         f"chained {f.problem.split(' is chained to ')[0]}" if f.code == "chained" else f.message
@@ -304,7 +303,7 @@ with Sheet("S"):
 
 def test_an_or_that_never_opens_builds_with_a_warning(tmp_path: Path) -> None:
     # Sam ruled on 2026-12-10, after pyrung's RUNG_TAUTOLOGY, that an Or whose every branch is
-    # only terminals or cores builds and draws as written, with a warning (decisions #181).
+    # only terminals or cores builds and draws as written, with a warning.
     path, built = build_text(tmp_path, OR_ALWAYS_CLOSED.format(header="LS1"), "panel.py")
     assert not built.errors, [str(f) for f in built.errors]
     closed = [(f.level, f.where.line) for f in built.findings if f.code == "or-always-closed"]
@@ -323,7 +322,7 @@ def test_an_or_that_never_opens_builds_with_a_warning(tmp_path: Path) -> None:
 def test_a_branch_of_terminals_beside_a_part_is_bypassed_and_gets_no_warning(
     tmp_path: Path,
 ) -> None:
-    # The branch is the error `bypassed` (decisions #96), which the warning does not repeat.
+    # The branch is the error `bypassed`, which the warning does not repeat.
     path, built = build_text(
         tmp_path, OR_ALWAYS_CLOSED.format(header="Or(LS1, TB[11])"), "panel.py"
     )
@@ -393,7 +392,7 @@ with Sheet("S"):
     assert finding.hint == "declare OL1 in the same Location block as C1"
 
 
-# ── single phase (#71) ──────────────────────────────────────────────────
+# ── single phase ──────────────────────────────────────────────────
 
 SINGLE = """\
 from ferrule import *
@@ -1093,7 +1092,7 @@ def test_a_lock_saved_with_a_byte_order_mark(tmp_path: Path) -> None:
     assert numbers(built) == {"LS1:14": "7", "LS2:14": "8", "LS3:14": "9"}
 
 
-# ── mounting (#62) ──────────────────────────────────────────────────────
+# ── mounting ──────────────────────────────────────────────────────
 
 MOUNT = """\
 from ferrule import *
@@ -1136,7 +1135,7 @@ def test_a_mounted_point_has_no_wire_however_the_row_reaches_it(tmp_path: Path, 
     ]
 
 
-# ── what a device type declares (#77) ───────────────────────────────────
+# ── what a device type declares ───────────────────────────────────
 
 MISFIT = """\
 from ferrule import *
@@ -1475,7 +1474,7 @@ JUMPERED_RETURNS = {
         ("as point", ["TS1:12"], []),
         ("rail", ["N1"], []),
         # Each .pin() adds a wire to TS1:12, and R1 adds the third. K's jumper joins K:3 and
-        # K:A2, so the build chains the wires through R1 and the jumper (decisions #112).
+        # K:A2, so the build chains the wires through R1 and the jumper.
         ("both ends", ["TS1:12"], ["TS1:12 is chained to R1:A1, K:3, K:A2."]),
         ("same source", [], []),
     ],
@@ -1703,7 +1702,7 @@ def test_a_coil_whose_contacts_are_never_used(tmp_path: Path) -> None:
     assert finding.hint == (
         'use CR3.contact in a row, or declare CR3.spare("contact") if it stays unwired'
     )
-    # The pins of the contact have no finding of their own (decisions #236).
+    # The pins of the contact have no finding of their own.
     assert codes(built) == [("contacts-unused", CR3_LINE)]
 
 

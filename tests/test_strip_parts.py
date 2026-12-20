@@ -1,4 +1,4 @@
-"""Part classes of terminals: wires from the part's rating, and jumper bars in the BOM (#232)."""
+"""Part classes of terminals: wires from the part's rating, and jumper bars in the BOM."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def test_wires_written_on_a_part_replace_its_rating_with_a_warning(tmp_path: Pat
 
 
 def test_wires_on_the_part_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
-    # A bank's wires= has one place, the Bank (#232).
+    # A bank's wires= has one place, the Bank.
     items = "A=Bank(KN_T12(4, wires=3), wires=4)"
     path, built = build(tmp_path, drawing(items, 1, land="TB.A"))
     finding = found(built.findings, "strip-item", path, 12)
@@ -131,7 +131,7 @@ def test_wires_on_the_part_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
 
 
 def test_a_plain_terminals_inside_a_bank_is_a_mistake(tmp_path: Path) -> None:
-    # Bank(Terminals(4)) is Bank(4) written another way (#232).
+    # Bank(Terminals(4)) is Bank(4) written another way.
     path, built = build(tmp_path, drawing("A=Bank(Terminals(4))", 1, land="TB.A"))
     finding = found(built.findings, "strip-item", path, 12)
     assert caret_text(finding) == "Terminals"
@@ -344,7 +344,7 @@ def test_a_fuse_terminal_is_drawn_as_a_plain_one(tmp_path: Path) -> None:
     ],
 )
 def test_a_stand_in_in_a_strip_item_gives_one_finding(tmp_path: Path, items: str) -> None:
-    # The unknown name is the one finding, and the strip is left out with nothing more (#230).
+    # The unknown name is the one finding, and the strip is left out with nothing more.
     other = 'OTHER = Location("Other")\nwith OTHER:\n    X = Strip("X", T=Terminals(2))\n\n\n'
     _, built = build(tmp_path, drawing(items, 1, other))
     assert [f.code for f in built.findings if f.level != "info"] == ["unknown-part"]
@@ -361,7 +361,7 @@ def test_a_bank_of_a_part_counts_its_terminals(
     tmp_path: Path, stated: str, listed: str, labels: list[str]
 ) -> None:
     # A strip part class and its declaration count the terminals in a bank of a part. The part
-    # itself is a mistake in the call, because the strip is bought whole (#238).
+    # itself is a mistake in the call, because the strip is bought whole.
     text = (
         "from ferrule import *\nfrom ferrule.hardware.automationdirect import KN_T12\n"
         f'class TBX(Strip):\n    part = "TBX-1"\n    maker = "Shop"\n    {stated}\n'

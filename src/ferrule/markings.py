@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class PartLine:
-    """The part number that a part class of a strip or a cable states, and where (decisions #210).
+    """The part number that a part class of a strip or a cable states, and where.
 
     `part_class` is the key of the class that states it (`device.class_key`).
     `part_at` is the `part = "..."` line, or None when it can't be found.
@@ -113,7 +113,7 @@ class GroupTerminalRef(TerminalRef):
     """The terminal of a group that holds one, as a row names it by its group: `TB5.V24`.
 
     `part` is the terminal, so the row lands where `TB5[1]` does. `name` is
-    the name of the group (decisions #238).
+    the name of the group.
     """
 
     __slots__ = ("name",)
@@ -128,7 +128,7 @@ class GroupTerminalRef(TerminalRef):
 
 
 NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of a Cable, or a lead of a cordset or a pigtail"
-"""The hint for a `note=` on something that is no conductor (`spare-note`, decisions #236)."""
+"""The hint for a `note=` on something that is no conductor (`spare-note`)."""
 
 
 class Places:

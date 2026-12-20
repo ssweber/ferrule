@@ -10,8 +10,7 @@ of a glyph:
   names the part that moves it.
 - Under a part of a device drawn as a block that prints none of those, one
   entry with the mark of a figure. It names each figure of the device that
-  draws a pin of the part, at the place of the part's first pin on it
-  (decisions #206).
+  draws a pin of the part, at the place of the part's first pin on it.
 - At the name at an arrow to or from another sheet, one entry that names
   each arrow at the other end of the point.
 - At the name at an arrow of a page cut, one entry that names the arrow

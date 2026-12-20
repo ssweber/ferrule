@@ -25,7 +25,7 @@ does not show.
 
 The build never picks a terminal that mounting ties to a pin, such as a
 terminal of a ZIPLink module, because the terminal carries that pin. A row
-names such a terminal itself, such as `ZL1.X2` (decisions #227).
+names such a terminal itself, such as `ZL1.X2`.
 """
 
 from __future__ import annotations

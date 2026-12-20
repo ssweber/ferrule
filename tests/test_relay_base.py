@@ -1,8 +1,8 @@
 """A relay in a base: the tag that it borrows, the screws that its wires land on, and its BOM line.
 
 An RS4N-DE mounts four RB105-DE relays in its own `__post_init__`. The
-relays have no tag of their own, so each takes the tag of the base
-(decisions #220). Rows name a relay's parts on the base, as `K.coil[2]`.
+relays have no tag of their own, so each takes the tag of the base.
+Rows name a relay's parts on the base, as `K.coil[2]`.
 """
 
 from __future__ import annotations

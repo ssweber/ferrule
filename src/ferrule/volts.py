@@ -3,7 +3,7 @@
 A point gets its voltage from the rails and supply outputs that feed it:
 
 - The `volts=` of a `Rail.supply()` is the voltage between any two of its
-  lines (decisions #117, #119).
+  lines.
 - The rail that `neutral=` names is the neutral of that supply's lines.
 - Rails of two supplies have no voltage between them, even when the
   supplies state the same voltage.
@@ -84,7 +84,7 @@ class Across:
     `three_phase` is True when three or more of the part's points are fed by a line.
     `short_line` names the line when the voltage runs from a short-form line,
     such as "480vac", to a neutral. The build then takes the written voltage
-    as the voltage to neutral (decisions #117).
+    as the voltage to neutral.
 
     `pairs` holds the key of each supply output pair that gives the voltage,
     as `Feed.pair` writes it. `rails` holds each `Rail.supply()` that gives
@@ -283,7 +283,7 @@ def to_neutral(line: Feed) -> Voltage | None:
     """Return the voltage from *line* to the neutral.
 
     A long form states it: "480y/277vac" gives 277 VAC. A short form gives
-    the voltage as written, so "120vac" gives 120 VAC (decisions #117).
+    the voltage as written, so "120vac" gives 120 VAC.
     """
     return line.to_neutral or line.voltage
 

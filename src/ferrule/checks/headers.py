@@ -102,7 +102,7 @@ def or_always_closed(model: Model) -> list[Finding]:
     No branch has a contact, so the `Or` never opens, as in
     `Or(TB[1, 2, 3], TB[4, 5, 6])`. The build joins the branches and the
     sheet draws the `Or` as written. A branch of terminals beside a branch
-    with a part is the error `bypassed` instead (decisions #96), and a
+    with a part is the error `bypassed` instead, and a
     branch from a rail or a named point brings in another point, so an
     `Or` with either gets no warning. An `Or` inside another one that
     gets the warning is part of that warning.

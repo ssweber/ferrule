@@ -71,7 +71,7 @@ SOURCES["branch from a row with terminals"] = BRANCH_FROM_A_ROW_WITH_TERMINALS
 SOURCES["two branches from a row with terminals"] = TWO_BRANCHES_FROM_A_ROW_WITH_TERMINALS
 SOURCES["return on a terminal"] = RETURN_ON_A_TERMINAL
 
-# Drawings where a line starts or ends at one screw of several on a point (decisions #179), and
+# Drawings where a line starts or ends at one screw of several on a point, and
 # the text that each must print. A strip or a cable always gives its screw in a rail's name.
 _RELAY = 'R{n} = ControlRelay("R{n}").spare("contact")'
 _R1, _R2 = _RELAY.format(n=1), _RELAY.format(n=2)
@@ -153,13 +153,13 @@ SHOWN = {
         ["TB-4 / N1"],
     ),
     # The build lands R1 on TB-4 and R2 on TB-5. The bar TB-4 to TB-5 is the trunk, so the rail
-    # names TB-4, the first terminal, and R2's line draws TB-5 on it (decisions #198).
+    # names TB-4, the first terminal, and R2's line draws TB-5 on it.
     "screws, two loads return to a bank": (
         panel(f"{_BANK}\n{_R1}\n{_R2}", _BANK_RET),
         ["TB-4 / N1", "TB-5"],
     ),
     # The build lands R1 on TB-1 and the nested block's R2 on TB-2. The bar TB-1 to TB-2 is the
-    # trunk, so the rail names TB-1, and the nested block's line draws TB-2 (decisions #198).
+    # trunk, so the rail names TB-1, and the nested block's line draws TB-2.
     "screws, a nested block from a bank": (
         panel(
             f"{_BANK}\n{_R1}\n{_R2}",
@@ -337,7 +337,7 @@ def bank_sheets(
     bank TC.P of the same size, fed as TB.P is, and each block, nested
     ones included, starts from TB.P or TC.P. So a block from one bank
     nests in a block from the other, on the same point, and its line must
-    come from its own bank's terminals and bars (decisions #198). With
+    come from its own bank's terminals and bars. With
     *later*, the drawing has two to four blocks, and those after the first
     one or more are on a second sheet, S2. So a block on S2 goes on along
     the bars from terminals that S picked, and a full bank lands on its

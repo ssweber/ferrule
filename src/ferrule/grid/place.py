@@ -73,7 +73,7 @@ angle, and `fonts.box()` returns its box on the page. The placement
 sizes the bands from that box, and `overlaps()` checks it. `ferrule.svg`
 draws the text at the same angle.
 
-One rule gives each text its room, on both pages (decisions #245). It
+One rule gives each text its room, on both pages. It
 lays out the texts and measures each one in the type of its own role.
 From their boxes it works out three sizes:
 
@@ -104,7 +104,7 @@ not `tight` is a bug in the placement, and the tests fail on it.
 The free pins of a ZIPLink cable stand close under each other, on tracks
 of kind "close". Their pitch is the least one on the grid that keeps the
 texts and the symbols of two such tracks `Style.line_clear` apart
-(`_fit_close`, decisions #237). `pitched()` reads the pitch from the
+(`_fit_close`). `pitched()` reads the pitch from the
 whole sheet before the cut, so a cable has one pitch on all its pages
 (`Track.pitch`). The first of the pins and the last have the room of any
 row on their other side.
@@ -341,7 +341,7 @@ def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
     *grid* is a whole sheet. A page that a cut makes of it can hold only
     the cores of the free pins of a cable, or only the module's terminals.
     The texts on that page would then give a pitch of its own, so the
-    pitch comes from the sheet before the cut (decisions #237, #245). The
+    pitch comes from the sheet before the cut. The
     cut tries many pages, and none of them measures these tracks again.
     """
     placer = _Placer(grid, tuple(entries), style)
@@ -1377,7 +1377,7 @@ class _Placer:
         Everything that stands at two such tracks keeps `Style.line_clear`
         between the two, the tags and the symbols too. A marking under its
         terminal then stands clearly nearer to it than to the terminal of
-        the next track (decisions #237).
+        the next track.
         """
         if not any(self.close):
             return
@@ -1502,7 +1502,7 @@ class _Placer:
         With `Style.foot`, the return rail of a block (`Grid.rail`) then
         stands that far before the end of the room. A page whose circuits
         are too long for that keeps its length, so its rail stands further
-        on (decisions #247). Without `Style.foot`, the column
+        on. Without `Style.foot`, the column
         where the rows end stands halfway along the page or further.
         """
         st, end = self.st, self.grid.end

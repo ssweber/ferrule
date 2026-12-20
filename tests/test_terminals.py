@@ -543,6 +543,6 @@ def test_two_bare_strips_with_the_same_ends(tmp_path: Path) -> None:
 )
 def test_mistakes_with_a_bare_strip(tmp_path: Path, row: str, code: str) -> None:
     _, built = build_any(tmp_path, two(row, TWO))
-    # Too many wires on a terminal is a warning (decisions #168).
+    # Too many wires on a terminal is a warning.
     level = built.warnings if code == "terminal-full" else built.errors
     assert [f.code for f in level] == [code]

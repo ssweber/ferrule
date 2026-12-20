@@ -3,7 +3,7 @@
 `stamp(built, cells, texts)` returns the cells of a composed sheet with
 the wires of each link (`Link.wires`) and the run of each wire.
 
-Each wire that the sheet draws (`BuiltWire.sheets`, decisions #199) runs
+Each wire that the sheet draws (`BuiltWire.sheets`) runs
 from one of its ends to the other along the links of its point. A wire
 of another sheet runs along no link, though the sheet may draw a pin at
 its end, as a block draws a bank's first terminal that a feed of another
@@ -32,8 +32,8 @@ tracks, columns and sides, come first. The search finds exactly that
 way. It walks from glyph to glyph and from tee to tee, over the run of
 links between them in one step (`_Run`), so a long line costs one step.
 At each place it goes on from the first way to reach it, and from a
-later way only when the rest can need it (`_Ways.shortest()`, decisions
-#248). So the number of ways does not double with each branch. The links
+later way only when the rest can need it (`_Ways.shortest()`).
+So the number of ways does not double with each branch. The links
 are set before the stamper runs, and a way depends only on them, so the
 stamps do not depend on the order in which the composer drew its lines.
 A wire with no way, because the sheet draws neither end or no links join

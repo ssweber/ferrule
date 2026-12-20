@@ -80,7 +80,7 @@ class Ends:
         # The location of each rail that a Location block declares.
         self._mounted = {r.name: r.location for r in built.rails if r.location is not None}
         # The pins of the pre-made cables, such as the leads of a cordset, as the wire list
-        # prints them (decisions #227).
+        # prints them.
         self.leads: set[NodeId] = {
             PinId(d.tag, d.seated.get(name, name))
             for d in _every(built.devices)
@@ -133,7 +133,7 @@ class Ends:
 
         Each run is the cable pins on the way, from *node* on, and the end
         that it reaches, which is not such a pin. A run with no cable pin
-        on the way is left out (decisions #227).
+        on the way is left out.
         """
         found: list[tuple[tuple[NodeId, ...], NodeId]] = []
         seen = {node}

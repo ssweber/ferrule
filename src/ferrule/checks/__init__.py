@@ -157,8 +157,8 @@ CHECKS: tuple[Check, ...] = (
 
 
 # The checks that advise on a drawing that is otherwise right. They run only on a build with no
-# error (decisions #239). With an error, a row may be missing from the build, so a total that
-# says what a part needs would be too low (decisions #250).
+# error. With an error, a row may be missing from the build, so a total that
+# says what a part needs would be too low.
 ADVICE: tuple[Check, ...] = (not_tapped, rating_missing)
 
 

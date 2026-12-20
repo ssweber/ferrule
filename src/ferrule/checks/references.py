@@ -75,7 +75,7 @@ def _measured(feed: Feed) -> bool:
     """Return whether the build can tell a voltage from *feed* to another point.
 
     It can for a supply output and for an AC line of a `Rail.supply()`. It
-    can't for a plain rail, or for a line of a DC `Rail.supply()` (§4).
+    can't for a plain rail, or for a line of a DC `Rail.supply()`.
     """
     if feed.pair is not None:
         return True

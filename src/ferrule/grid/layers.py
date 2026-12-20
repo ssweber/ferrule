@@ -22,7 +22,7 @@ The layers:
   words of a name.
 - "pins": the name of each pin, and the strip and the screw of a
   terminal. Terminals of one strip that stand side by side can print
-  the strip once, at the first of them (`_run_tags`, decisions #237, #245).
+  the strip once, at the first of them (`_run_tags`).
 - "numbers": the wire number of the line into a glyph.
 - "references": the cross-references under a part and after a name.
   `layers()` returns only the page that an arrow of a page cut goes on
@@ -128,8 +128,7 @@ class Entry:
     draws at a port. `to` is the second anchor of a link.
 
     `apart` is True for the strip of a terminal that prints on a line of
-    its own over the screw, in a style that prints the two as one text
-    (decisions #237).
+    its own over the screw, in a style that prints the two as one text.
     """
 
     layer: Layer
@@ -181,10 +180,10 @@ def _run_tags(grid: Grid, screws: Screws, style: Style) -> dict[int, bool]:
     There are two kinds of run:
 
     - The free pins of a ZIPLink cable: the tracks that stand close under
-      each other, with the track over them (`close_tracks`, decisions
-      #237). Every module terminal in such a run is in the result.
+      each other, with the track over them (`close_tracks`).
+      Every module terminal in such a run is in the result.
     - The terminals on the lines of one row, in one column
-      (`fixed_tracks`, decisions #245). They share the name only in a
+      (`fixed_tracks`). They share the name only in a
       style that prints the strip and the screw as two texts. Only the
       terminals after the first are in the result, because the first
       prints as any terminal does.
@@ -229,7 +228,7 @@ def _run_tags(grid: Grid, screws: Screws, style: Style) -> dict[int, bool]:
 
 
 def _whole_bank(glyph: Glyph, screws: Screws) -> bool:
-    """Say whether the terminal *glyph* names a whole bank of its strip, such as TB:P (decisions #197)."""
+    """Say whether the terminal *glyph* names a whole bank of its strip, such as TB:P."""
     return glyph.device is not None and screws.bank(BankId(glyph.device, _screw(glyph)))
 
 
@@ -257,8 +256,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     of any other slot that the symbol lacks raises `LookupError` when the
     page places it. A symbol with a slot for a screw, such as a terminal,
     prints its strip and its screw. A full bank prints its text alone
-    where the strip goes, "TB:P", as the wire list writes it (decisions
-    #197). A symbol with a slot in the middle of each line, such as a
+    where the strip goes, "TB:P", as the wire list writes it.
+    A symbol with a slot in the middle of each line, such as a
     box, prints its tag and the name of its pins as one text in its slot
     "port", such as "PLC1:X1", when its pins have one name. It prints one
     name in the middle of a line whose two pins have one name. A symbol
@@ -266,7 +265,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     description, after the rating when its entry is `rated`, and then the
     notes on its spare leads (`Glyph.notes`). A pin on a connector prints as
     `Style.labels.leads` says, and a lead that meets a molded plug prints
-    its number and its colour (decisions #235).
+    its number and its colour.
     """
     assert glyph.symbol is not None
     sym = symbol(glyph, style)
@@ -313,7 +312,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
 
 
 def _capsule(index: int, glyph: Glyph) -> list[Entry]:
-    """Return what the capsule of a cable prints (decisions #229).
+    """Return what the capsule of a cable prints.
 
     The tag, the description and the notes on the spare cores
     (`Glyph.notes`) stand over the capsule. Each core prints
@@ -347,7 +346,7 @@ def _leads(glyph: Glyph, under: Under, style: Style) -> tuple[tuple[str | None, 
     """Return the pin names of *glyph*, with each pin on a connector printed as `Style.labels.leads` says.
 
     "colour" leaves the names as they are, such as "BK". "pin" prints the
-    connector's pin number, "4", and "both" prints "4 BK" (decisions #224).
+    connector's pin number, "4", and "both" prints "4 BK".
     """
     device = None if glyph.device is None else under.devices.get(glyph.device)
     return tuple(

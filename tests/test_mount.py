@@ -1,4 +1,4 @@
-"""`.mount()`: which faces pair, in either direction and across calls (decisions #216 to #219).
+"""`.mount()`: which faces pair, in either direction and across calls.
 
 The device types here exist only for the tests. Their labels come from no
 datasheet, so none of them belongs in the type catalog.

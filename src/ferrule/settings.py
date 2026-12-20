@@ -1,4 +1,4 @@
-"""Apply the table of a ferrule.toml to a style preset (decisions #261).
+"""Apply the table of a ferrule.toml to a style preset.
 
 ```toml
 style = "iec"

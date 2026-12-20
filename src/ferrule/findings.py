@@ -163,7 +163,7 @@ class RecordError(Exception):
 
     That happens for an unknown name, an option value that the type does not
     allow, a device or strip declared outside a Location block, and a `wire`
-    with no enclosing `power` (decisions #163, #230). The recorder never
+    with no enclosing `power`. The recorder never
     lets it reach the drawing. The method or block that the drawing called
     catches it, adds it to the findings with `RecordedProject.refuse()`, and
     leaves the statement out. Where the drawing expects a value back, it

@@ -1,4 +1,4 @@
-"""Place the figure of each device drawn as a block (design §5, decisions #158).
+"""Place the figure of each device drawn as a block.
 
 A figure is a small drawing of the device: its body, and every terminal on
 the face that the type's side lists give it. A type with no side lists has
@@ -9,7 +9,7 @@ they refer to it.
 
 A device splits at the `Group`s of its type. Each group is a piece, and the
 terminals in no group are one more piece. These rules say which pages draw
-each piece (decisions #206):
+each piece:
 
 - Each page whose rows draw one of its terminals draws it.
 - A sheet whose `show=` lists the group draws it too. A sheet whose
@@ -89,7 +89,7 @@ class TerminalPlace:
     when a row of the figure's own page draws the pin. `zone` is the place
     of the reference to a row that draws the pin, or None for a pin that
     no row names. That row is the first on the figure's own page that
-    draws the pin, or else the first in the package (decisions #206). Its
+    draws the pin, or else the first in the package. Its
     text is empty until `ferrule.grid.page` fills it in.
     """
 
@@ -300,7 +300,7 @@ def place(
     place on the grid of the page: the x of the left rail and the y of the
     top rail. The top left corner of each body stands a whole number of
     grid units from it, so every line and every terminal of a figure is on
-    the grid of the rows (decisions #178). A figure moves left and down
+    the grid of the rows. A figure moves left and down
     onto the grid, by less than one unit each way.
     """
     st = style
@@ -400,7 +400,7 @@ def _figure(
     st = style
     points = {point.id: point for point in built.points}
     earths = {rail.name for rail in built.rails if rail.earth}
-    # The pages print nothing at the pins of a contact set that no row uses (decisions #236).
+    # The pages print nothing at the pins of a contact set that no row uses.
     contacts = {pin for part in device.parts if part.contact for pin in part.pins}
     spares = set(built.spares) - {PinId(device.tag, pin) for pin in contacts}
     drawn = set(pins)
@@ -677,7 +677,7 @@ def board(figures: Iterable[FigurePlace], style: Style = STYLE) -> Board:
 
 
 def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
-    """Return the group that draws *figure* (decisions #158).
+    """Return the group that draws *figure*.
 
     The group has the classes ("figure",) and the data `figure`, the
     device's tag. Each terminal is a group inside it with the classes

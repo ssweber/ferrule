@@ -1,7 +1,7 @@
 """Drawings that Hypothesis composed, for `tests/test_grid.py`.
 
 An earlier layout joined two poles of a breaker in each drawing of `SHORTS`, and set a block
-of each aside so that it drew no short (decisions #154). Hypothesis found each drawing of
+of each aside so that it drew no short. Hypothesis found each drawing of
 `FOUND` when its grid did not check clean, or when the check did not miss a glyph that the test
 took away. The grid of every drawing here must check clean.
 
@@ -100,7 +100,7 @@ with Sheet("S"):
 }
 
 FOUND = {
-    # The check missed the rail name when the test took it away (decisions #259).
+    # The check missed the rail name when the test took it away.
     "a name after a terminal that a supply output feeds": """\
 from ferrule import *
 from ferrule.hardware.generic import *

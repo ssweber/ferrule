@@ -1,8 +1,7 @@
 """Work out what protects each point, what each protective part carries, and the wire it allows.
 
 A protective part is a Through part that its type marks `protects=True`,
-such as the poles of a `Breaker` or the path of a `Fuse` (design §7,
-"Protection"):
+such as the poles of a `Breaker` or the path of a `Fuse`:
 
 - A pole's load side is the side where a row leaves the pole, as the
   capacity walk reads it (capacity.py). A pole that no row passes has no
@@ -49,7 +48,7 @@ from ferrule.resolve import Model
 from ferrule.volts import normalize
 
 FACTOR = 1.25
-"""The protection of a circuit is rated at 1.25 times its continuous load or more (design §7)."""
+"""The protection of a circuit is rated at 1.25 times its continuous load or more."""
 
 
 def thinnest() -> tuple[str, str, Source] | None:

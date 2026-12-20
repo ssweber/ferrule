@@ -377,7 +377,7 @@ def built_project(model: Model) -> BuiltProject:
 
 
 def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
-    """Return the pins of each ZIPLink cable of *built* that no row draws, with the sheet that draws them (#235).
+    """Return the pins of each ZIPLink cable of *built* that no row draws, with the sheet that draws them.
 
     A row that names a pin of the card draws the pin of the cable that
     the card's pin is in (`row_pins`, `drawn_cords`). Every other pin of
@@ -439,7 +439,7 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
 
 
 def _bars(built: BuiltProject) -> list[BuiltWire]:
-    """Return the jumper bars of each bank of *built*, as wires of the kind "bar" (decisions #198).
+    """Return the jumper bars of each bank of *built*, as wires of the kind "bar".
 
     A bar joins two terminals of a bank that wires end at and that stand
     next to each other in the strip's order among such terminals, so the
@@ -521,7 +521,7 @@ def _drawn(model: Model, wire: ModelWire, mounted: Mounted) -> tuple[NodeId, Nod
     the wire's own ends. The page draws the pre-made cables of a pin up
     to where its wire lands (`Mounted.lands`). Take a row that draws a wire to a
     CLICK card's X1 in a ZIPLink cable. The drawn end is the wire's own
-    end, the module's terminal X1, not the card's pin (decisions #235).
+    end, the module's terminal X1, not the card's pin.
 
     The page draws no lead of a cordset apart from the sensor. So a wire
     that ends at the lead CB:BK of a cordset with a tag of its own has the
@@ -562,7 +562,7 @@ def _part_symbol(rec: DeviceRec, name: str, part: Part) -> str:
     """Return the symbol that part *name* of *rec* draws.
 
     A family whose `Each(symbol=)` names a symbol draws it for each of its
-    parts, the device's own and those of its blocks (decisions #226). Any
+    parts, the device's own and those of its blocks. Any
     other part draws its own symbol.
     """
     return _listed(rec.family_symbols.get(name.split("[")[0], part.symbol))
@@ -574,8 +574,7 @@ def _numbers(rec: DeviceRec) -> dict[str, str]:
     A sensor's pin prints as the lead that it sits on at the end of its
     chain, such as BK on a cordset or 4 on an extension, so the map uses
     that name. Only the sensor's own connector counts, so a cordset that
-    gives a sensor's colour to another pin can't change its number
-    (decisions #224).
+    gives a sensor's colour to another pin can't change its number.
     """
     found: dict[str, str] = {}
     for face in rec.attach.values():
@@ -605,7 +604,7 @@ def _plugs(rec: DeviceRec, cords: dict[str, BuiltCords]) -> dict[str, int]:
     sensor's lead on a cordset counts 1, and on an extension in a
     bulkhead's receptacle 2. A plug of any other kind, such as a CLICK
     card's connector in a ZIPLink cable, counts nothing. A pin with no
-    such plug is left out (decisions #229, #235).
+    such plug is left out.
     """
     found: dict[str, int] = {}
     for name in rec.pins:
@@ -637,7 +636,7 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
     a ZIPLink module's terminal, or on the last cable's pin. *landed* holds
     every end of a wire of the build, so a cable's pin is spare when the
     place where its chain ends is not in it. A pin with no such cable is
-    left out (decisions #235).
+    left out.
     """
     found: dict[str, BuiltCords] = {}
     for name in rec.pins:
@@ -667,7 +666,7 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
 
 
 def _notes(model: Model, landed: set[NodeId], users: dict[int, DeviceRec]) -> list[BuiltNote]:
-    """Return the notes of the spare conductors, one for each text on each tag (decisions #236).
+    """Return the notes of the spare conductors, one for each text on each tag.
 
     *landed* holds every end of a wire of the build. A conductor with a
     wire has no note here, and `spare-connected` reports it. A lead of a

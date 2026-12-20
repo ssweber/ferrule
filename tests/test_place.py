@@ -158,8 +158,8 @@ def reaches_its_open_sides(found: Placed, track: int, column: int) -> None:
     """Assert that the lines of a cell end on its edge at the middle of each open side, and nowhere else.
 
     A core of a ZIPLink cable that the card has no pin for is open on one
-    side only. Its line runs to the other side too, past its marking
-    (decisions #235). It ends free there, so it stops short of the middle
+    side only. Its line runs to the other side too, past its marking.
+    It ends free there, so it stops short of the middle
     of that side by `Style.free_end`.
     """
     held = found.grid.cells[track, column]

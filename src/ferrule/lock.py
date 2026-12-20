@@ -12,8 +12,8 @@ on a bank is keyed by the bank and the other end of the wire:
     "TB4 LS1:14 PLC1:X1" = "1"
     "TB2:P LS1:13" = "3"
 
-The lock also holds each chain that the build made from a full screw
-(decisions #112, #177). The key is the full screw, and the value lists the
+The lock also holds each chain that the build made from a full screw.
+The key is the full screw, and the value lists the
 screws that the chain runs through after it, in order:
 
     [chains]

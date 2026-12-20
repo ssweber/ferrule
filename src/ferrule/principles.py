@@ -1,10 +1,10 @@
-"""Measure a style against the eight principles of the look (docs/symbols.md, decisions #184).
+"""Measure a style against the eight principles of the look (docs/symbols.md).
 
 `broken(style)` returns each principle that the sizes of *style* break, as
 a `Broken` with the number of the principle and what it measured. It
 returns nothing for a style with no look (`ferrule.style.Look`), because
 such a style makes no promise about its sizes. `ferrule.grid.page.package`
-turns each one into a warning, and the pages still draw (decisions #174).
+turns each one into a warning, and the pages still draw.
 
 Principles 1 to 7 are about sizes, and this module measures them. Parts
 of principles 7 and 8 are about where the grid places texts and lines, and

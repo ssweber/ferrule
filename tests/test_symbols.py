@@ -155,11 +155,11 @@ def per_line(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
 
 
 # Each fuse opens alone, and each terminal is a terminal of its own, so no link joins them.
-# Each core drawn alone is a core of its own too (decisions #229).
+# Each core drawn alone is a core of its own too.
 UNLINKED = {"fuse", "terminal", "core"}
 
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
-# colour of each core by its slash instead (decisions #229).
+# colour of each core by its slash instead.
 UNNAMED = {"marking", "cable"}
 
 
@@ -432,14 +432,14 @@ def dashed(shape: Shape, sym: Symbol) -> bool:
     """Say whether *shape* is a dashed line that *sym* may draw: the link between its poles.
 
     The link stands upright. The capsule of a shielded cable is dashed too,
-    with an arc at each end (decisions #229).
+    with an arc at each end.
     """
     upright = isinstance(shape, Line) and shape.x1 == shape.x2
     return upright or (sym.names == "cable" and isinstance(shape, Arc))
 
 
 def marks_a_cable(shape: Shape, name: str) -> bool:
-    """Say whether *shape* is a solid capsule of a cable or the slash of a core (decisions #242).
+    """Say whether *shape* is a solid capsule of a cable or the slash of a core.
 
     A core itself is a level line, and it keeps the stroke of a symbol.
     """
@@ -536,7 +536,7 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     tags = [s for s in sym.slots if s.name in ("tag", "cable")]
     descriptions = [s for s in sym.slots if s.name == "description"]
     if sym.names == "cable":
-        # A cable's description stands between its tag and its capsule (decisions #229).
+        # A cable's description stands between its tag and its capsule.
         (tag,), (description,) = tags, descriptions
         assert (description.x, description.anchor, description.grow) == (
             sym.width / 2,
@@ -905,8 +905,8 @@ def test_the_style_picks_the_set_that_draws_each_symbol(flipped: Style) -> None:
 def test_a_symbol_spreads_over_the_rows_of_a_span_only_when_it_draws_as_a_box(
     symbol_set: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Only a part whose symbol draws as a box joins a span (decisions #190). A cable's
-    # capsule spreads over the rows of its cores too (decisions #229).
+    # Only a part whose symbol draws as a box joins a span. A cable's
+    # capsule spreads over the rows of its cores too.
     if symbol_set == "flipped":
         style = use_flipped(monkeypatch)
     else:
@@ -1608,7 +1608,7 @@ def leaves(items: Sequence[Scene | Group | Shape], kind: str, inside: bool = Fal
 
 
 # ── The look ───────────────────────────────────────────────────────────
-# The presets draw each symbol with the sizes of the look (decisions #184). The rules
+# The presets draw each symbol with the sizes of the look. The rules
 # below are those of the sections above that the look could break. Each runs over every
 # symbol of each set, with the preset of the set.
 

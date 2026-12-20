@@ -103,7 +103,7 @@ def test_a_bank_names_its_jumper_bars_and_a_spare_past_the_last_wire(tmp_path: P
     built = build_any(tmp_path, loads("A=Bank(4)", 5))[1]
     assert without_ratings(built.findings) == []
     # The Wire column holds only wire numbers. The first row of a terminal names its bars. The
-    # bars cover the whole bank (design §6), so the spare TB:4 is under one too.
+    # bars cover the whole bank, so the spare TB:4 is under one too.
     assert [row[2:] for row in terminal_list(built)] == [
         ("1", "P", "P", "to TB:2"),
         ("1", "P", "R1:A1", ""),
@@ -537,7 +537,7 @@ def test_pump_field_list(pump: BuiltProject) -> None:
 
 def test_tumbler_io_list_matches_sheets_4_and_5(tumbler: BuiltProject) -> None:
     # Without a nickname file, and with no comment() on a row, a channel's name is the
-    # description of what it reaches. The CLICK addresses are X001 and on (decisions #211). The
+    # description of what it reaches. The CLICK addresses are X001 and on. The
     # thermocouple card's type states no address.
     assert io_list(tumbler) == [
         ("AI2", "tc[1]", "", "", "TC1+, TC1-", "22, 21", "TH1", ""),

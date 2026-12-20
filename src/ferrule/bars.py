@@ -1,7 +1,7 @@
-"""The jumper bars that a bank needs, in the sizes that the part of its terminals lists (#87, #232).
+"""The jumper bars that a bank needs, in the sizes that the part of its terminals lists.
 
 This module sizes the bars that the BOM orders. They cover every terminal
-of the declared bank, spares too (decisions #198). The bars of the build,
+of the declared bank, spares too. The bars of the build,
 which the pages draw, stop at the last used terminal.
 """
 
@@ -34,11 +34,11 @@ def bars(terminals: int, jumpers: Sequence[tuple[int, str]]) -> list[Bar]:
 
     *jumpers* lists each bar as its number of poles and its part number. A
     bank that one bar fits takes the bar of its size. When no bar has that
-    size, it takes the next larger bar, cut to fit (#87). A bank longer than
+    size, it takes the next larger bar, cut to fit. A bank longer than
     the longest bar takes longest bars first. Each bar after the first
     starts on the last terminal of the bar before it, so that the two bars
-    join. This overlap is an assumption that Sam has not ruled on (design
-    §12). A bank of one terminal, or a part that lists no bars, takes none.
+    join. This overlap is an assumption that Sam has not ruled on.
+    A bank of one terminal, or a part that lists no bars, takes none.
     """
     if terminals < 2 or not jumpers:
         return []

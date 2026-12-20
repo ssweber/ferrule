@@ -1,4 +1,4 @@
-"""The analog signal of an input and of an output, and the `signal-mismatch` check (decisions #225)."""
+"""The analog signal of an input and of an output, and the `signal-mismatch` check."""
 
 from __future__ import annotations
 

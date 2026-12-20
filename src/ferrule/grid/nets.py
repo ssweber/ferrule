@@ -27,7 +27,7 @@ arrow that the sheet draws as one page. Each fault is one of these:
   A pin of a part, a terminal or a core that a row goes on from is
   "loose" too when a line leaves no cell of the pin for another port and
   the pin is on a point with a wire. A row's line ends at a symbol or at
-  a name, and never in the air (decisions #237). A terminal and a core
+  a name, and never in the air. A terminal and a core
   have one port, so the line that runs into one is not the line that
   leaves it. That line at the W side is enough only when the terminal is
   in no bank and no other wire of the sheet ends at the pin. A drawing
@@ -62,8 +62,8 @@ A sheet asks its pages for each of these:
   though another contactor is wired to the same pin. The place where a
   wire lands past a pin's pre-made cables, such as a ZIPLink module's
   terminal, can name no wire either (`BuiltDevice.cords`). The page draws
-  that terminal after the cable's core, and the wire there leaves it
-  (decisions #235). The composer draws a wire into a shared pin of a
+  that terminal after the cable's core, and the wire there leaves it.
+  The composer draws a wire into a shared pin of a
   block device once on the sheet. The other lines into that pin have no W
   port.
 - A cell for each core of the ZIPLink cable of a card's pin that a row of
@@ -74,17 +74,17 @@ A sheet asks its pages for each of these:
   pins (`BuiltFreePins`). A free pin with a wire at its terminal needs a
   name of its point on its net too. When only the free pin draws the
   wire, a name on the net lists the wire's far end, such as "LS2 14 / 3"
-  (`Screws.lands`, decisions #237).
+  (`Screws.lands`).
 - A cell for the pin that each line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it. The
-  sheet then asks for the pin or that name (decisions #259). A bank that
-  no wire ends at is an exception too (decisions #197). The wires that leave
+  sheet then asks for the pin or that name. A bank that
+  no wire ends at is an exception too. The wires that leave
   the pin do not ask for it alone: a name of its point would hold them.
 - A name for each rail that a block starts from or returns to. On a page
   that draws one rail for the returns of a block (`Grid.one_return`),
   the `ret=` rail needs a name only where a load returns to it. The rule
-  for Return pins asks for that name (decisions #247).
+  for Return pins asks for that name.
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
 - A net that joins the Return pin of each load with a name of the pin's
@@ -101,14 +101,14 @@ A sheet asks its pages for each of these:
     end. A drawing can name the same contact a second time, which the
     build reports, and those other cells of the pin need no such net.
 - For each port that draws an end of a wire (`Port.wire` and
-  `Port.wires`), a net of the port that holds both ends of the wire
-  (decisions #198). A port of a stub counts too.
+  `Port.wires`), a net of the port that holds both ends of the wire.
+  A port of a stub counts too.
 - The line of each wire that the build draws on the sheet
   (`drawing_sheets`). The rows of the sheet draw it (`BuiltWire.sheets`),
-  or only a free pin that the sheet draws does (`BuiltFreePin.alone`,
-  decisions #235). The sheet does not ask for the links of a jumper bar.
-- Something that feeds each terminal of a jumper bar that a page draws
-  (decisions #260). One of these feeds it:
+  or only a free pin that the sheet draws does (`BuiltFreePin.alone`).
+  The sheet does not ask for the links of a jumper bar.
+- Something that feeds each terminal of a jumper bar that a page draws.
+  One of these feeds it:
   - A pin with a wire into the bar, at the other end of the line.
   - A name of the terminal's point on the line.
   - Another terminal of the bar on the line, when something feeds that
@@ -120,7 +120,7 @@ A sheet asks its pages for each of these:
   line runs from one of the two pins to the other, as in `wire(C1, OL1)`
   with OL1 mounted on C1.
 
-The check judges a line by its stretch (`Stretch`, decisions #259). A
+The check judges a line by its stretch (`Stretch`). A
 stretch is the line between two ports, and it ends at every port. The net
 of a port is not enough, because it goes on through a terminal and
 through names, so a way round the missing line can hide it. A wire, a
@@ -135,7 +135,7 @@ stand for the rail name before TB:1.
 
 A jumper bar makes the terminals of its bank one place, as a `Joins` does
 for the pins of a device, and a comb makes the banks on its two sides one
-place (`Screws.bar_of`, decisions #260). So a line to one terminal of a
+place (`Screws.bar_of`). So a line to one terminal of a
 bar stands for a line to any other terminal of that bar. A line at a bar
 is "false" when no wire joins the bar to anything else on the line, and
 every other port of the line gives a pin. The terminal list says which
@@ -869,7 +869,7 @@ def _cores_undrawn(
     sheet: BuiltSheet,
     named: set[NodeId],
 ) -> list[Fault]:
-    """Return a fault for each core of a pre-made cable that *pages* leave out (decisions #235).
+    """Return a fault for each core of a pre-made cable that *pages* leave out.
 
     A pin that the sheet names (*named*) has a core of each pre-made cable
     under it (`drawn_cords`). Each pin of such a cable that no row of the
@@ -953,7 +953,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
         for block in other.blocks
         for name in _starts(block)
     }
-    # The odd return of each Return pin that has one, by the pin (decisions #166).
+    # The odd return of each Return pin that has one, by the pin.
     switched = odd_returns(built)
     lands = {pin: cords.lands for pin, cords in drawn_cords(built).items()}
     found = _Asked()
@@ -1014,11 +1014,11 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
                         found.rails.add(RailId(source.name))
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
-                # never a cell (decisions #197). When a nested block starts from the same
+                # never a cell. When a nested block starts from the same
                 # bank as a block around it, its line continues that block's line. So the bank's own
-                # pin is a cell there only where a wire that this sheet draws ends at it (#239).
+                # pin is a cell there only where a wire that this sheet draws ends at it.
                 # A bank's line leaves the first terminal that the block or a block of the bank
-                # inside it picks, as the composer draws it (`Screws.leaves`, decisions #198).
+                # inside it picks, as the composer draws it (`Screws.leaves`).
                 for ref in (ref for source in item.sources for ref in _parts(source)):
                     starts = [(len(line), line[-1]) for line in ref.pins if line]
                     if isinstance(ref, BuiltBankRef) and all(ref.pins):
@@ -1042,7 +1042,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
             pins.update(pin.pin for line in ref.pins if line for pin in (line[0], line[-1]))
             for line in filter(None, ref.pins):
                 found.named.update(pin.pin for pin in (line[0], line[-1]))
-                # A wire to a pin in a ZIPLink cable ends at the module's terminal (#235).
+                # A wire to a pin in a ZIPLink cable ends at the module's terminal.
                 into = lands.get(line[0].pin, line[0].pin) if line[0].wire else line[0].pin
                 wires = found.into.setdefault(into, set())
                 wires.update([line[0].wire] if line[0].wire is not None else [])
@@ -1097,7 +1097,7 @@ def _ends(
     name gives, or, for a name of the wire's point, at a pin that the
     page does not draw. The net must hold both ends of the wire. A page
     need not draw each link of a jumper bar, so a bar that a port lists is
-    not checked (decisions #260).
+    not checked.
     """
     found: list[Fault] = []
     # A name is told by what it lists, as its text prints it, or by its point.
@@ -1174,7 +1174,7 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[PinId]:
     the pages draws one of its parts with a symbol that has a pin for the
     stub (`Glyph.stubs`). Its earth pins are the pins that a `.pin()` puts
     on an earth rail. Its Return pins are those that no part holds and
-    that the build has on a point (decisions #175). One page draws each of
+    that the build has on a point. One page draws each of
     them, and the other pages need not.
     """
     kinds = ("part", "end", "source")
@@ -1378,7 +1378,7 @@ def _unjoined(
         )
 
     # The page draws the place where a cable's wire lands after the cable's core, on the pin's
-    # line. The wire leaves the place there, so its W port names no wire (decisions #235).
+    # line. The wire leaves the place there, so its W port names no wire.
     cords = drawn_cords(built).values()
     landings = {each.lands for each in cords}
     found: list[Fault] = []
@@ -1425,7 +1425,7 @@ def _unjoined(
 def _unfed(
     pages: Sequence[Grid], lines: Sequence[Stretch], built: BuiltProject, screws: Screws
 ) -> list[Fault]:
-    """Return a fault for each terminal of a jumper bar that nothing on its line feeds (decisions #260).
+    """Return a fault for each terminal of a jumper bar that nothing on its line feeds.
 
     The module docstring states the rule.
     """
@@ -1570,14 +1570,14 @@ class _Reasons:
         """Say whether the build has a reason for a line between two of *ports*.
 
         The reason is a wire or a link between two of their pins, a tie of
-        mounting between them, such as a ZIPLink cable's pin in the card
-        (decisions #235), or a point that the build gave no wire, such as an
+        mounting between them, such as a ZIPLink cable's pin in the card,
+        or a point that the build gave no wire, such as an
         overload mounted on its contactor. A name or an arrow stands for
         every pin of its point. A line between two cells of one pin needs
         no wire: a header that names a contact twice draws it twice. Nor
         does a line between two terminals of one jumper bar. Any other line
         at a terminal of a bar needs something at another port that a wire
-        joins to the bar (decisions #260).
+        joins to the bar.
         """
         pins = {self.screws.one(p.pin) if p.pin is not None else None for p in ports}
         if len(ports) > 1 and len(pins) == 1 and None not in pins:
@@ -1600,5 +1600,5 @@ class _Reasons:
             if all(PinId(link.device, pin) in drawn for pin in link.pins):
                 return True
         # A plug pin in its socket needs no wire, such as a ZIPLink cable's pin in the card
-        # (`BuiltProject.ties`, decisions #235).
+        # (`BuiltProject.ties`).
         return any(drawn.issuperset(tie) for tie in self.ties)

@@ -1,4 +1,4 @@
-"""Check how the grid draws the return side of a load (`ferrule.grid`, decisions #166, #175).
+"""Check how the grid draws the return side of a load (`ferrule.grid`).
 
 An odd return runs the Return pin of a load through contacts to a point.
 `tests/return_shapes.py` holds named drawings with one, and a Hypothesis
@@ -70,7 +70,7 @@ def holds(built: BuiltProject, removals: bool = True, sample: int | None = None)
         # The small page cuts most of these drawings, between tracks and between columns.
         cut_clean(built, sheet, SMALL)
         cut_clean(built, sheet, directed(SMALL, UPRIGHT))
-        # A block of the iec preset has one rail for each return (decisions #247).
+        # A block of the iec preset has one rail for each return.
         cut_clean(built, sheet, PRESETS["iec"])
     for flow in (LEVEL, UPRIGHT):
         for found in pages(built, flow):
@@ -342,7 +342,7 @@ def test_every_part_of_a_build_has_a_symbol_that_every_set_lists() -> None:
 
 
 def test_a_type_that_writes_the_box_as_its_symbol_gets_no_warning() -> None:
-    # "box" is a listed name (decisions #182), so a type can ask for the box.
+    # "box" is a listed name, so a type can ask for the box.
     built = build(ODD.replace("lmit_switch", "box"))
     assert list(built.findings) == []
     (sheet,) = ladders(built)

@@ -91,7 +91,7 @@ def test_tumbler_bom(tumbler: BuiltProject) -> None:
         "TB1", "TB2", "TB3", "TB4", "TB5", "TB5:N", "TH1", "TS1", "TS2", "cbl1", "cbl2", "eth1",
     ]  # fmt: skip
     assert ("", "Sensor", "", "", "1", "LS4") in lines
-    # A stand-in states no part number, so the Type column names it (decisions #213).
+    # A stand-in states no part number, so the Type column names it.
     assert ("", "TumblerLimitSwitch", "", "", "1", "LS1") in lines
     assert ("", "TumblerBreaker", "", "", "1", "CB1") in lines
     assert ("", "TumblerFuse", "", "", "1", "FU1") in lines
@@ -190,7 +190,7 @@ def test_a_subclass_that_states_another_part_keeps_the_maker_and_not_the_text(
     tmp_path: Path, body: str, catalog: str
 ) -> None:
     # X12 is another part number than X1. Its line never shows the X-1's text, so a shop
-    # can't print one part's description on another part's line (decisions #209).
+    # can't print one part's description on another part's line.
     part_class = f'class X12(X1):\n    part = "X-12"\n{body}\n\n'
     text = RELAYS.replace("\nMAIN = ", f"{part_class}MAIN = ", 1)
     text = text.replace('R3 = Y2("R3")', 'R3 = X12("R3")')
@@ -213,7 +213,7 @@ def test_build_writes_the_bom_and_check_reports_nothing_about_parts(
 ) -> None:
     path = tmp_path / "relays.py"
     path.write_text(RELAYS, encoding="utf-8")
-    # A preset keeps the `style-default` info out of the output (decisions #173).
+    # A preset keeps the `style-default` info out of the output.
     (tmp_path / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
     assert main(["check", "--concise", str(path)]) == 0
     *notes, last = capsys.readouterr().out.splitlines()

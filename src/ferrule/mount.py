@@ -1,4 +1,4 @@
-"""Mounting: which face of one device takes which face of another (decisions #216 to #218).
+"""Mounting: which face of one device takes which face of another.
 
 A face is an attachment point that a device type declares with `Attach`,
 under the name of its attribute. A face is a socket, or a plug when the
@@ -43,7 +43,7 @@ that several calls put on interchangeable faces of one device take the
 other faces in the order of `_call_key`: the tag of each call's
 receiver, then the tags of the devices that the call names. Within one
 call, they keep the call's order. So the order of the declarations
-changes no pair (#201). Identical faces with pins never pool across
+changes no pair. Identical faces with pins never pool across
 calls. Each call fills the faces that no keyword holds from the first
 (`_fill_free`), and two calls that do so collide, as a `mount-misfit`.
 Devices mounted on each other in a cycle are a `mount-cycle`.
@@ -141,7 +141,7 @@ class Pair:
         The list is empty when either face has no pins. Such faces fit
         mechanically. When both faces number their pins, as a connector's
         faces do, a pin takes the pin of the same number. A number that
-        only one face lists pairs nothing (decisions #224).
+        only one face lists pairs nothing.
         """
         socket = self.socket.attach[self.socket_face]
         plug = self.plug.attach[self.plug_face]

@@ -43,7 +43,7 @@ def has(screw: str, wires: int, accepts: int = 2) -> str:
 
 OWN = 'contact = Contact(no=("1", {pin}), default=True)'
 # The rows name the screw D1:2, so the build keeps all their wires on it and does not chain
-# them (decisions #112). test_chain.py tests the chain.
+# them. test_chain.py tests the chain.
 FROM_OWN = 'with power(P): feed(D1)\nwith power(D1["2"]):\n'
 # Rows from a named point. A Port pin holds no loose wire, so the build chains none of them.
 FROM_X = "with power(P):\n    with wire(D1) as X: ...\nwith power(X):\n"
@@ -366,7 +366,7 @@ def test_the_list_holds_every_catalog_type_with_a_define() -> None:
     assert catalog_with_define() == set(DEFINED)
 
 
-# The types that fix the number of wires on the pin. A cordset's lead takes one (decisions #227).
+# The types that fix the number of wires on the pin. A cordset's lead takes one.
 FIXED = {"Cordset"}
 
 

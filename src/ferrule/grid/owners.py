@@ -1,4 +1,4 @@
-"""Say which wire and which point of the built project each line of a page draws (decisions #136).
+"""Say which wire and which point of the built project each line of a page draws.
 
 `owners(grid)` returns an `Owners`. `ferrule.grid.draw` reads it to put
 each line of a page in the group of its wire, and each wire in the group

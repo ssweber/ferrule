@@ -3,7 +3,7 @@
 A supply output pair is the two parts of a device that its stated voltage
 is between (`volts.supply_pairs()`). A load counts on a pair when the voltage
 across the load comes from that pair alone (`Across.pairs`). Every load
-counts as on at once (design §7, "Capacity").
+counts as on at once.
 
 - On DC, the total is in amps.
 - On AC, the total is in volt-amps.

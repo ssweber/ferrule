@@ -36,7 +36,7 @@ A sheet that is cut both ways makes one page for each piece, and
 `Grid.piece` says which piece a page is. The pieces between two cuts of
 the tracks follow each other from left to right, and then the pieces
 below them follow. The first page keeps the sheet's number, and the
-others print as 4.1, 4.2 and so on (decisions #156).
+others print as 4.1, 4.2 and so on.
 
 When a page fits
 ----------------
@@ -60,8 +60,8 @@ An end is a load, a sense or a feed. A page ends only where a block, a
 row or an end starts (`Grid.ranges`). It never ends between the lines of
 a part or between the branches of an `Or`. It can end between the lines
 of a span, which are rows, and each page then draws the span's lines on
-its tracks as a span of its own, or as a part when one line is left
-(decisions #190). `split()` makes those pieces, and it is the one place
+its tracks as a span of its own, or as a part when one line is left.
+`split()` makes those pieces, and it is the one place
 that says which glyph splits and how. The cut asks it before it ends a
 page, so a page never ends inside a glyph that cannot split. The cut
 takes no line away. A pin of a block device that the composer draws
@@ -487,7 +487,7 @@ def _without(grid: Grid, free: Set[int]) -> Grid:
     that crosses their tracks goes straight down. A capsule or a card's
     box that goes on over them keeps its lines on the other tracks. When
     the sheet then draws one core of a ZIPLink cable, that core is a lone
-    core with no capsule, as the composer draws it (decisions #229).
+    core with no capsule, as the composer draws it.
     """
     kept = [track for track in range(len(grid.tracks)) if track not in free]
     at = {track: k for k, track in enumerate(kept)}
@@ -538,7 +538,7 @@ def _without(grid: Grid, free: Set[int]) -> Grid:
 
 
 def _spares_split(grid: Grid, tag: str, cuts: Sequence[tuple[int, str, str]]) -> Finding:
-    """Return the warning for the spare cores of the cable *tag*, which go on between pages at *cuts* (decisions #229).
+    """Return the warning for the spare cores of the cable *tag*, which go on between pages at *cuts*.
 
     Each cut comes with the track that starts the page after it and the
     pages on either side. The warning points at the row over the spares.
@@ -565,7 +565,7 @@ def _spares_split(grid: Grid, tag: str, cuts: Sequence[tuple[int, str, str]]) ->
 def _between(
     grid: Grid, holder: Range, cuts: Sequence[tuple[Run, int, str, str]], usable: set[int]
 ) -> Finding:
-    """Return the warning for *holder*, the innermost block or row that holds each cut of *cuts* between rows (decisions #195).
+    """Return the warning for *holder*, the innermost block or row that holds each cut of *cuts* between rows.
 
     Each cut comes with the piece that it breaks and the pages on either
     side. When *holder* holds a boundary of *usable*, the text speaks of
@@ -834,11 +834,11 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     glyph that no cut runs through is its own one piece. A glyph whose
     lines stand side by side on one track, such as the name of several
     points over the rails of a block, is one piece too. A span splits
-    into one piece for the lines between two cuts (decisions #190). A
+    into one piece for the lines between two cuts. A
     piece of two lines or more is a span, and a piece of one line is the
     part of that line. A piece of a cable's capsule is a capsule, even on
-    one line, and it draws the spare cores on its lines (decisions #229).
-    The first piece prints the notes of the glyph (decisions #236).
+    one line, and it draws the spare cores on its lines.
+    The first piece prints the notes of the glyph.
     Each piece prints the tag, and the page that holds it prints its
     references. A split returns pieces of *glyph* only. It changes no
     other glyph, no cell and no line.
@@ -857,7 +857,7 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
     match glyph.kind:
         case "part" | "end" | "core" | "derived" if glyph.parts:
             # A piece of a cable's capsule stays a capsule on one line, and it keeps the
-            # spare cores on its lines (decisions #229).
+            # spare cores on its lines.
             cable = glyph.symbol in CAPSULES
             cores = glyph.lines - len(glyph.spares)
             pieces: list[Glyph] = []

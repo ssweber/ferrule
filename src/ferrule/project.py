@@ -44,7 +44,7 @@ NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
 
 @dataclass(frozen=True)
 class TitleBlock:
-    """The title-block data that `Project(...)` states (decisions #73, #234).
+    """The title-block data that `Project(...)` states.
 
     Each field holds the text as the drawing file writes it, or None when
     the file does not state it. Empty text is stated, and the title band
@@ -77,7 +77,7 @@ def name_order(text: str) -> tuple[list[int | str], str]:
     """Return a sort key for a name, with the numbers in it in order: TB:9, TB:10.
 
     Messages sort names with it, so that they do not follow the declarations.
-    The build sorts devices, rails, strips and cables by it too (decisions #202),
+    The build sorts devices, rails, strips and cables by it too,
     and the lists of the package sort their rows by it.
     """
     parts = re.split(r"(\d+)", text)
@@ -111,7 +111,7 @@ def colon_finding(
     or a terminal's marking. The wire list, the lock and the pages print a
     pin as its tag, a colon and its name, such as R1:A1. So a name with a
     colon reads like a pin there. The build keeps the name as the file
-    writes it (decisions #208). The caret underlines *token* at *at*.
+    writes it. The caret underlines *token* at *at*.
     *example* is the same call with a name that has no colon. A pin name and
     a marking pass their own *label* and *hint*.
     """
@@ -150,7 +150,7 @@ class DeviceRec:
     the drawing shows the terminals. `options` holds the type's own declaration
     options (`aux`, `poles`, `single_phase` and so on). `settings` maps each
     option that the declaration chooses among several allowed values, such
-    as a sensor's `switching`, to the chosen value as text (decisions #223).
+    as a sensor's `switching`, to the chosen value as text.
     An option that the part class fixes to one value is not a setting.
     `leads` maps pin names
     to factory lead colours. `attach` and `jumpers` are the type's faces
@@ -161,15 +161,15 @@ class DeviceRec:
     its faces. A device has one host for each plug, so a mechanical interlock
     has two. `mounted` lists the devices whose plugs go into this one's
     sockets, in the order of its faces. A pair with a mistake is in none of
-    the three (decisions #216, #218).
+    the three.
     `joins` lists the pin groups that are connected inside the device.
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
     type is a contactor. `premade` is True when the type is a pre-made
-    cable, such as a cordset (decisions #227). `pigtail` is True when the
+    cable, such as a cordset. `pigtail` is True when the
     pins are the leads of a cable that comes out of the device, such as a
-    sensor with no connector (decisions #236). `moves` is the type's `moves`, with only the
+    sensor with no connector. `moves` is the type's `moves`, with only the
     moved parts that the device has. Once a block fits, its parts that join
     a family that `moves` lists are moved parts of the device too, under
     their names on the device. `shipped` is True when the type
@@ -202,7 +202,7 @@ class DeviceRec:
     carry only the function digit of EN 50005, such as 3 and 4. Once it
     fits, `printed` maps each of its pins to the name that it prints, with
     its position in the host's family in front, such as 23 for pin 3 of
-    the second contact (decisions #226). `printed` is empty for any other
+    the second contact. `printed` is empty for any other
     device. `family_symbols` maps each family of the type that names a
     symbol with `Each(symbol=)` to that symbol. A block's part that joins
     the family draws it.
@@ -235,7 +235,7 @@ class DeviceRec:
 
     `relabeled` maps each pin that the class's `labels` renames, by its
     name in the type, to its new label, such as {"5L3": "L3"}. It is empty
-    when the class sets no `labels` (decisions #214). `unprinted` lists the
+    when the class sets no `labels`. `unprinted` lists the
     labels that the type prints on the pins that `labels` renames, such as
     "IN" on a pin x1 that the type labels IN. No pin of the device prints
     them. `labels_by` is the
@@ -248,7 +248,7 @@ class DeviceRec:
     when the name that stopped it is the label of that key.
 
     `tagged` is False for a device that its declaration gives no tag, such
-    as `RB105_DE()` (decisions #220). Its `tag` is then the name of its type
+    as `RB105_DE()`. Its `tag` is then the name of its type
     in angle brackets, such as `<RB105_DE>`, until it is mounted with exactly
     one tagged device. That device is its `lender`, and `tag` is the
     lender's tag. Rows name its parts on the lender, as they name a
@@ -360,7 +360,7 @@ class DeviceRec:
         the second contact block. A block whose pins stand apart, under the
         `TAG:` prefix, keeps that prefix. Any other device takes the pin's
         own name. A hint that tells you to write a pin name calls this, so
-        the code in the hint runs (decisions #226).
+        the code in the hint runs.
         """
         # A pin in a socket prints as the screw under it, and the hints name it by its own name.
         if self.tagged or self.named_on is None or name in self.seats:
@@ -376,7 +376,7 @@ class DeviceRec:
         R5-8:5. A plug under a tag of its own keeps its pins, such as the
         line side of OL1 on C1, because its symbol prints them. A pin in a
         strip's socket, such as a ZIPLink cable's in its module, keeps its
-        own name too (decisions #227). A pin of a positioned block prints
+        own name too. A pin of a positioned block prints
         with its position in front, such as PB1:23.
         """
         rec, seen = self, {id(self)}
@@ -411,7 +411,7 @@ class DeviceRec:
 
         A device that borrows its tag shares it with the device that lends
         it, so the tag alone would name the lender. A device with no tag that
-        takes none is "the RelaySocket" (decisions #220).
+        takes none is "the RelaySocket".
         """
         if self.lender is not None:
             return f"{self.tag}'s {self.type}"
@@ -423,7 +423,7 @@ class DeviceRec:
 
         A device that borrows its tag, or has none, is bound to no name that
         the build knows. So code in a hint writes a call of its type, and
-        the hint stays valid Python (decisions #220).
+        the hint stays valid Python.
         """
         if self.lender is None and self.tagged:
             return py_name(self.tag)
@@ -433,8 +433,8 @@ class DeviceRec:
         """Return the name of part *name* under the tag that the build prints.
 
         A device that borrows its tag has its parts named on the device that
-        lends it, so the coil of the first relay of R5-8 is `coil[1]`
-        (decisions #220). Any other part keeps its name.
+        lends it, so the coil of the first relay of R5-8 is `coil[1]`.
+        Any other part keeps its name.
         """
         if self.lender is not None and self.named_on is self.lender:
             return self.named_as.get(name, name)
@@ -443,9 +443,9 @@ class DeviceRec:
     def order(self) -> tuple[object, ...]:
         """Return a sort key for this device that the order of the declarations does not change.
 
-        Devices sort by tag (decisions #202). A device that borrows its tag
+        Devices sort by tag. A device that borrows its tag
         sorts after the device that lends it, by the first pin of the lender
-        where the two meet (#220). So the four relays of R5-8 sort by socket.
+        where the two meet. So the four relays of R5-8 sort by socket.
         Devices that meet it at the same pin, or at none, as two blocks with
         no pins do, sort by type and then by the face of the lender that each
         is on.
@@ -656,7 +656,7 @@ class SheetBlock:
 
 @dataclass(frozen=True, eq=False)
 class ShownGroup:
-    """A terminal group of a block in a sheet's `show=`, such as `PLC1.outputs` (decisions #158).
+    """A terminal group of a block in a sheet's `show=`, such as `PLC1.outputs`.
 
     `rec` is the device, and `group` is the name of the `Group` in its type.
     """
@@ -675,7 +675,7 @@ class Switched:
     """An odd return: contacts that a pin reaches its point through, as in `.pin("X2", And(~K1, DC_0V))`.
 
     `items` are the contacts in series from the pin, as a `wire()` header
-    holds them. `end` is the point after the last contact (decisions #166).
+    holds them. `end` is the point after the last contact.
     """
 
     items: list[Element | Lines | Or | And]
@@ -742,7 +742,7 @@ class _Comment:
 
 @dataclass
 class LeftOut:
-    """What the statements that a finding left out name (decisions #230).
+    """What the statements that a finding left out name.
 
     The build can't tell what such a statement meant, so it hides each of
     these from every check that would report it on its own:
@@ -841,7 +841,7 @@ class RecordedProject:
         """Report *err*, the mistake that stops the recorder from recording a statement.
 
         The caller leaves the statement out. This is the one way that a
-        `RecordError` becomes a finding (decisions #230).
+        `RecordError` becomes a finding.
         """
         self.findings.append(err.finding)
         self._related += err.related
@@ -865,8 +865,7 @@ class RecordedProject:
         """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.spare()`.
 
         The first use settles the device's assembly, so a later `.mount()`
-        that puts a plug into a socket of the device is `mount-late`
-        (decisions #219).
+        that puts a plug into a socket of the device is `mount-late`.
         """
         self._used.setdefault(id(rec), Use(at, how))
 
@@ -965,7 +964,7 @@ class RecordedProject:
         """Return the `note=` of a `.spare()` call at *at* on one line, or None when it states none.
 
         A note that is not text, or that is empty, is a `text-value`
-        finding, and the call then has no note (decisions #236).
+        finding, and the call then has no note.
         """
         text = self.text(value, at, example='note="cut"', token="note=")
         if text is None:

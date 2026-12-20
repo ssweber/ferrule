@@ -136,7 +136,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
         # A bar of a bank runs along the line that the page draws between its two terminals.
-        # Where none is drawn, the names of its point join them (decisions #198). A wire of
+        # Where none is drawn, the names of its point join them. A wire of
         # another sheet may end at pins that this sheet draws too, such as a full bank's TB:P,
         # and is not asked for here: a wire is of the sheets that the build lists for it
         # (`drawing_sheets`).
@@ -243,7 +243,7 @@ def free_wires(built: BuiltProject, number: int) -> set[WireId]:
     """Return the wires at the terminals of the free pins that sheet *number* draws.
 
     The free pins of a ZIPLink cable stand on one sheet
-    (`BuiltProject.free_pins`, decisions #235). At each terminal where a
+    (`BuiltProject.free_pins`). At each terminal where a
     wire ends, the sheet draws a line to the name of the wire's point.
     """
     pins = [pin for cable in built.free_pins if cable.sheet == number for pin in cable.pins]
@@ -259,14 +259,14 @@ def sheet_faults(built: BuiltProject, sheets: Mapping[int, Grid]) -> list[str]:
     draws a wire when it carries a line that no wire of the sheet runs
     along, or a name draws it by itself. A line that a wire of the sheet
     runs along is that wire's, though another wire may end at a pin of it,
-    as a wire into a shared pin of a block device from another sheet does
-    (decisions #199). The other way, that a sheet draws each wire that
+    as a wire into a shared pin of a block device from another sheet does.
+    The other way, that a sheet draws each wire that
     lists it, is what the check of a page asks (`ferrule.grid.nets`).
 
     A wire with an end at a terminal of a bank is left out. The terminals of
     a bank are on one point, so the stamp runs such a wire from a terminal
     that the sheet draws to any name of the point, and which names stand
-    for a bank's terminals is the composer's choice (decisions #198).
+    for a bank's terminals is the composer's choice.
 
     A wire at the terminal of a free pin of a ZIPLink cable is left out on
     the sheet that draws the pin. That sheet draws a line from the terminal

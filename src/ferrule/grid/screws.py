@@ -1,4 +1,4 @@
-"""Find the screw that the build starts or lands each wire on (decisions #179).
+"""Find the screw that the build starts or lands each wire on.
 
 A sheet names a screw only where the build lands a wire on it. `Screws`
 answers that from the built project alone: the far end of a wire, whether
@@ -66,7 +66,7 @@ class Screws:
     def __init__(self, built: BuiltProject) -> None:
         self.built = built
         self.points = {p.id: p for p in built.points}
-        # How a page writes each lead of a cordset, with the sensor's tag (decisions #235).
+        # How a page writes each lead of a cordset, with the sensor's tag.
         self.leads: dict[NodeId, str] = {}
         # The sensor of each lead that no pin of the sensor is on, such as WH. The id of the
         # lead can have a tag of the cordset's own.
@@ -89,8 +89,8 @@ class Screws:
         self.terminals = {s.tag: s.terminals for s in built.strips}
         self.ends = {end for w in built.wires for end in (w.drawn or (w.start, w.end))}
         self.bars = {w.end: w for w in built.wires if w.kind == "bar"}
-        # A full bank's own pin stands after the bank's last terminal, where its bar comes from
-        # (decisions #198), so it sorts there among the screws of a line.
+        # A full bank's own pin stands after the bank's last terminal, where its bar comes from,
+        # so it sorts there among the screws of a line.
         self.order: dict[NodeId, float] = {}
         for s in built.strips:
             for i, t in enumerate(s.terminals):
@@ -105,7 +105,7 @@ class Screws:
                     self.bank_of[TerminalId(s.tag, t.marking)] = bank
                     self.bank_of[bank] = bank
         # One id for each place of a jumper bar: the terminals of a bank, the bank itself, and
-        # the banks that a comb joins to it (decisions #260).
+        # the banks that a comb joins to it.
         self.bar_of: dict[NodeId, NodeId] = dict(self.bank_of)
         for s in built.strips:
             for a, b in s.combs:
@@ -131,7 +131,7 @@ class Screws:
         """Return the pin that each line of *ref*, which starts *block*, leaves.
 
         A bank's line leaves the first terminal, in the strip's order, that
-        *block* or a block of the bank inside it picks (decisions #198). The
+        *block* or a block of the bank inside it picks. The
         composer draws the line from that pin, and the check asks for it.
         """
         leaves = [line[-1] for line in ref.pins]
@@ -146,7 +146,7 @@ class Screws:
         return leaves
 
     def bar_into(self, pin: NodeId) -> BuiltWire | None:
-        """Return the jumper bar from the terminal before *pin* in its bank, or None (decisions #198)."""
+        """Return the jumper bar from the terminal before *pin* in its bank, or None."""
         return self.bars.get(pin)
 
     def far(self, wire: WireId | None, pin: NodeId) -> NodeId | None:
@@ -187,7 +187,7 @@ class Screws:
         screw only where a wire of the build ends at it, because the bank
         was full. The sheet writes it as the wire list does, "TB:P". A bank
         that no wire ends at is never a cell, and a line from it starts at
-        a name of the bank's rail (decisions #197).
+        a name of the bank's rail.
         """
         match pin:
             case BankId() if self.bank(pin):
@@ -298,7 +298,7 @@ class Screws:
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
 
-        A bar of a bank says where the rail comes from (decisions #198).
+        A bar of a bank says where the rail comes from.
         Take the first of the strip's screws, in the strip's order, that
         no cell draws yet (*drawn* says which do). For a bank, that is the
         first that *ref* or a block of the bank in *body* picks, as a line

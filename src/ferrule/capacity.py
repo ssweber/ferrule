@@ -9,7 +9,7 @@ only from the side where a row enters it to the side where the row leaves
 it, so it goes downstream only. It crosses an output of a group from its
 common pin to its far pin. The walk never crosses a pole that no row
 passes, and never enters a point that a rail or a supply output is on.
-Every load counts as on at once (design §7, "Capacity"), so nothing here
+Every load counts as on at once, so nothing here
 guesses a contact's state. The common carries the sum of the loads that
 any output of the group feeds, each load once.
 

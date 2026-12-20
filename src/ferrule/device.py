@@ -130,7 +130,7 @@ ROLES: dict[Verb, tuple[str, ...]] = {
     "power": ("Source", "Through", "Terminal"),
 }
 # The roles whose `default=True` mark a bare name reads, one group at a time. The mark
-# on a contactor's poles is for wire(), so a row in feed() names the poles (decisions #70).
+# on a contactor's poles is for wire(), so a row in feed() names the poles.
 _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
     "wire": (("Through",),),
     "load": (("Load", "Transform"),),
@@ -140,7 +140,7 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
 }
 _BASE_FIELDS = ("tag", "description", "leads", *KEYWORDS, "tolerance")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
-# A range of indexed parts, such as "ch[1..4]" (decisions #222).
+# A range of indexed parts, such as "ch[1..4]".
 _PART_RANGE = re.compile(r"^(\w+)\[(\d+)\.\.(\d+)\]$")
 
 
@@ -181,8 +181,8 @@ def stands_in(lookup: _Lookup) -> _Lookup:
 def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None = None) -> None:
     """Hide what *items* name from the checks, because a finding left out the statement.
 
-    This is the one way that a left-out statement hides what it holds
-    (decisions #230). *items* are what the statement held, as the drawing
+    This is the one way that a left-out statement hides what it holds.
+    *items* are what the statement held, as the drawing
     wrote them or as the recorder read them: devices, parts, screws,
     terminals, cores, named points, and the `And`, `Or` and parentheses
     around them. *verb* is the verb of the row, which says which part a
@@ -511,8 +511,7 @@ class Each:
     device of the type, such as `contact = Each(symbol="mushroom")` on an
     e-stop. It covers the parts that `define()` builds and the parts of
     the blocks that join the family. So one `ContactBlock` draws a
-    pushbutton on a pushbutton and a mushroom on an e-stop (decisions
-    #226).
+    pushbutton on a pushbutton and a mushroom on an e-stop.
 
     A family that a type declares with `Each` is always indexed on a device
     of the type, even when one block brings its only part: `PB1.contact[1]`.
@@ -537,7 +536,7 @@ class Each:
 V = TypeVar("V")
 # The default of an option that each declaration must give: `connector: Connector = REQUIRED`.
 # It is typed Any, so a type checker accepts it as the default of any option. A declaration
-# that leaves the option out gets `option-value` (decisions #224).
+# that leaves the option out gets `option-value`.
 REQUIRED: Any = object()
 
 
@@ -558,7 +557,7 @@ class PartOption(Generic[V]):
     A part class fixes the option to one value on its class line,
     `class QO120(Breaker, poles=1)`, and that value is then the option's
     default. A tuple, `poles=(1, 2)`, narrows it to those values, and the
-    declaration picks one of them (decisions #223).
+    declaration picks one of them.
     """
 
     def __init__(self, default: V = REQUIRED) -> None:
@@ -591,7 +590,7 @@ class Device:
 
     `tag` is the name on the drawing. A device declared with no tag, such
     as `RB105_DE()`, takes the tag of the one device that it is mounted
-    with, and rows name its parts on that device (decisions #220).
+    with, and rows name its parts on that device.
     `description` is the text printed under it. `leads` maps pins to
     factory lead colours. `.mount()` mounts accessories and other devices
     on this one. A part class may call `self.mount(...)` in its own
@@ -610,7 +609,7 @@ class Device:
     attributes, each text or None. `Device` raises TypeError at the class
     statement for any other value, for blank text, and for an annotation of
     one of them, such as `part: str = "X"`. An annotation under `@dataclass`
-    would make it a keyword of the declaration again (decisions #209).
+    would make it a keyword of the declaration again.
 
     A subclass of a part class that sets its own `part` names another part.
     It inherits `maker`, and it states its own `catalog` or has none. The
@@ -624,8 +623,7 @@ class Device:
     are. A pin that gets a new label is confirmed, because the class states
     it. A key that no device of the class has is `labels-pin`. A label that
     two keys give, or that is the name or the printed label of a pin that
-    keeps its name, is `labels-twice`, and so is a key written twice
-    (decisions #214).
+    keeps its name, is `labels-twice`, and so is a key written twice.
 
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
@@ -636,16 +634,15 @@ class Device:
     A block type sets `positioned = True` when its pins carry only the
     function digit of EN 50005, such as 3-4 on a NO contact block. The host
     then prints the block's position in the family that its contact joins
-    as the first digit: the second contact of a pushbutton prints 23-24
-    (decisions #226).
+    as the first digit: the second contact of a pushbutton prints 23-24.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
     A type sets `premade = True` when it is a pre-made cable, whose
     connector fixes which core carries which pin. Its pieces may be in two
-    Locations (decisions #227).
+    Locations.
     A type sets `pigtail = True` when its pins are the leads of a cable
     that comes out of it, such as a sensor's. A spare lead can then take
-    a `note=` (decisions #236). A device with a connector has no pigtail.
+    a `note=`. A device with a connector has no pigtail.
     A type sets `moves` to say which part moves which others, such as
     `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
     part that moves, such as a coil, and its value lists the parts that it
@@ -657,7 +654,7 @@ class Device:
     sheet lists the moved parts under the part that moves them and names
     that part at each of them. A type that cannot state which coil moves
     which contact sets nothing, and its parts print no references until
-    the state table says (decisions #41, #155).
+    the state table says.
     A rule that no flag on a part covers is a `check(view)` static method.
 
     `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
@@ -689,7 +686,7 @@ class Device:
 
     A subclass fixes or narrows an option of its type with a keyword on its
     class line, such as `class E3Z(Sensor, switching="NPN", contacts=("NO",
-    "NC"))` (decisions #223):
+    "NC"))`:
 
     - `switching="NPN"` fixes the option. A declaration of the class
       writes nothing, and a declaration that writes another value gets
@@ -771,7 +768,7 @@ class Device:
 
     def __init_subclass__(cls, **options: object) -> None:
         # The keywords of the class line fix or narrow options, such as
-        # `class QO120(Breaker, poles=1)` (decisions #223). `_narrow` reads them.
+        # `class QO120(Breaker, poles=1)`. `_narrow` reads them.
         # A keyword that a mixin after Device in the MRO names in its own __init_subclass__
         # goes on to it. `_narrow` reports any other keyword that is no option.
         taken = _mixin_keywords(cls)
@@ -1281,7 +1278,7 @@ class Device:
         return self
 
     def mount(self, *devices: Any, **faces: Any) -> Self:
-        """Mount devices on this one: `C1.mount(OL1, AuxBlock("AUX1"))` (decisions #216).
+        """Mount devices on this one: `C1.mount(OL1, AuxBlock("AUX1"))`.
 
         Each device puts a face into a face of this device, or of a device
         that the call mounted before it: a plug into a socket of the same
@@ -1293,10 +1290,10 @@ class Device:
         faces pair, and the build reports a device that fits no face or
         fits more than one. Add to a device before you use it: a call that
         puts a plug into a socket of a device that a row, `.pin()` or
-        `.spare()` has used is `mount-late` (decisions #219). A call that a
+        `.spare()` has used is `mount-late`. A call that a
         part class makes on the device in its own `__post_init__` mounts
         what ships with the part, and the BOM lists those devices as
-        included with it (decisions #220).
+        included with it.
         """
         mount_on(self, devices, faces)
         return self
@@ -1308,7 +1305,7 @@ class Device:
         to be connected. *note* says what to do with a flying lead of a
         cordset or of a pigtail, such as `note="cut"`. The pages print it,
         and nothing reads a meaning into it. A note on a pin that is no
-        lead is a `spare-note` finding (decisions #236).
+        lead is a `spare-note` finding.
         """
         if spoiled(self):
             return self
@@ -1691,7 +1688,7 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     """Record the `.mount()` call that mounts *devices* and *faces* on *receiver*.
 
     `Device.mount` says how the call reads. A `Strip` with a face calls it
-    too (decisions #227). A call that holds something a finding reports,
+    too. A call that holds something a finding reports,
     or that a left-out device makes, records nothing.
     """
     project = current()
@@ -1879,7 +1876,7 @@ def _check_part_name(cls: type, name: str) -> None:
 
     It is a `part-name` finding while a project records, and a TypeError
     otherwise. After the finding, the device keeps the part, and the name
-    after a dot still means the method or the field (decisions #236).
+    after a dot still means the method or the field.
     """
     base = name.split("[")[0]
     if base not in _reserved():
@@ -1955,7 +1952,7 @@ def _listed(values: Sequence[object]) -> str:
 
 
 # The types of a value that a class attribute narrows an option to.
-# A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's (#224).
+# A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's.
 _PLAIN = (str, int, float, bool, type(None), Connector)
 
 
@@ -2005,9 +2002,9 @@ def _narrowable(cls: type[Device]) -> list[str]:
 
     They are the fields that a declaration writes, less the tag and the
     description, the host options, and the options that `takes` maps, which
-    a part class states as class values (decisions #210). An option that
+    a part class states as class values. An option that
     `takes` maps to a signal is a mode of the part, such as 4-20 mA or
-    0-10 V, so a part class narrows it on the class line too (#225).
+    0-10 V, so a part class narrows it on the class line too.
     """
     # `fields()` leaves out the ClassVars, such as `terminals`.
     known = fields(cls) if hasattr(cls, "__dataclass_fields__") else ()
@@ -2026,7 +2023,7 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
 
     *given* holds the keywords of the class statement, such as
     `class QO120(Breaker, poles=1)`: one value fixes the option, and a tuple
-    narrows it (decisions #223). Raise TypeError, with the fix, for a
+    narrows it. Raise TypeError, with the fix, for a
     keyword that is no option, an empty tuple, a value written twice, a list
     or a set, and a value that the option's annotation does not allow. Raise
     it too for a plain attribute or an annotation in the body that restates
@@ -2208,7 +2205,7 @@ def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> Non
     An annotation of `Connector | None` lets None stand for no connector,
     and `Connector` alone does not. A required one has the default
     `REQUIRED`, which `_pick_options` reports when the declaration leaves
-    it out (decisions #224). So `define()` reads a connector, or None
+    it out. So `define()` reads a connector, or None
     where the annotation allows it, and checks nothing.
     """
     cls = type(device)
@@ -2346,9 +2343,9 @@ def _check_part_facts(cls: type[Device]) -> None:
 def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
     """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
 
-    A device's part class and a cable's part class both state these facts
-    (decisions #209, #227). *facts* names the ones to check. A strip class
-    leaves out `part` when it states a part class there (#238).
+    A device's part class and a cable's part class both state these facts.
+    *facts* names the ones to check. A strip class
+    leaves out `part` when it states a part class there.
     """
     annotated = inspect.get_annotations(cls)
     for name in facts:
@@ -2483,7 +2480,7 @@ def _assembling(post_init: types.FunctionType) -> Callable[..., Any]:
     """Return *post_init* wrapped so that `_ASSEMBLING` ends with the device while it runs.
 
     A `.mount()` that the device's class makes on the device in its own
-    `__post_init__` mounts what ships with the part (decisions #220).
+    `__post_init__` mounts what ships with the part.
     """
 
     @functools.wraps(post_init)
@@ -2603,7 +2600,7 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
         else:
             read = parse(name, raw, kind)
         if isinstance(read, Voltage) and len(parts) == 2 and read.ac and read.dc:
-            # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
+            # A supply output pair gives AC or DC, as a Rail.supply() does.
             read = Wrong(f"{name}={shown(raw)} gives AC and DC", "state one of them", f"{name}=")
         if isinstance(read, Wrong):
             raise TypeError(f"{cls.__name__}.{name}: {read.message}. Hint: {read.hint}.")
@@ -2626,7 +2623,7 @@ def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
     `class Contra(LoopTransmitter, signal="4..20ma")` with `loop =
     Through(..., signal="0..10vdc")` in its body states two signals for one
     part. The build would read the part's and drop the class line's, so the
-    class statement stops with both values (decisions #225). Only the parts
+    class statement stops with both values. Only the parts
     in the class body are checked, because define() runs when a device is
     declared.
     """
@@ -2853,7 +2850,7 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
                 f'({_or([repr(k) for k in kinds])}, "part", ...).'
             )
         if entry[0] in ("draw", "size", "setting") and len(entry) != 2:
-            # A draw summed over several parts can't be split among them (#124).
+            # A draw summed over several parts can't be split among them.
             raise TypeError(
                 f"{cls.__name__}.takes: a {entry[0]} describes one part, "
                 f'so write {name!r} as ({entry[0]!r}, "part").'
@@ -2895,7 +2892,7 @@ def _values(
     value that a class line fixes. That value has no keyword and cites the
     class that gave it (`_option_owner`). It stands in only for a part
     that states no value of its kind, so a part class that writes
-    `signal=` on its part replaces it (decisions #225).
+    `signal=` on its part replaces it.
 
     The second list holds what the part class states: each keyword value
     of the class, whether or not the declaration replaces it, each value
@@ -2930,7 +2927,7 @@ def _values(
             # The part still states a signal, so the check reads it as unusable, not as unstated.
             read = UnreadSignal(given.message)
         if isinstance(read, Voltage) and len(on) == 2 and read.ac and read.dc:
-            # A supply output pair gives AC or DC, as a Rail.supply() does (#119).
+            # A supply output pair gives AC or DC, as a Rail.supply() does.
             current().report(
                 "rating-value",
                 site(
@@ -2972,7 +2969,7 @@ def _values(
             continue
         given = [k for k, (w, *o) in cls.takes.items() if w == "volts" and set(o) == set(on)]
         if not any(getattr(device, k, None) is not None for k in given):
-            # A supply's total needs the voltage between its two outputs (design §7).
+            # A supply's total needs the voltage between its two outputs.
             current().report(
                 "rating-value",
                 site(
@@ -3760,7 +3757,7 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     (`_name_parts`). A block that a mistake across calls drops, such as
     one block on two hosts, still names its parts on each host. Only the
     build drops it, so a row that names its parts reads the same before
-    and after the mistake (decisions #83). A device higher in a stack comes
+    and after the mistake. A device higher in a stack comes
     first, so the device at the bottom names the parts last. The
     `label-clash` and `pin-clash` findings of this naming replace those of
     the last one.
@@ -3832,7 +3829,7 @@ def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int
     and the lock name a pin by the tag that it prints under and its name,
     such as M1:13. A block with no tag of its own prints under the tag that
     it borrows. If the host or another block already shows a pin of that
-    name there, two screws would share one id (decisions #228). Each
+    name there, two screws would share one id. Each
     finding points at the mount of the block that borrows the tag. The
     blocks in *clashed* already have a `label-clash` finding with the same
     fix, so they get no second one. A block that clashes with them still
@@ -3853,7 +3850,7 @@ def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int
                 first, under = seen.setdefault(key, (owner, screw))
                 same_screw = under[0] is screw[0] and under[1] == screw[1]
                 # A block with a tag of its own stands apart under that tag when the host or
-                # another block has one of its names (`_name_parts`, decisions #231). So a
+                # another block has one of its names (`_name_parts`). So a
                 # device with a tag of its own never prints the id of another screw.
                 if same_screw or (owner.lender is None and first.lender is None):
                     continue
@@ -3877,7 +3874,7 @@ def _replace_until_mounted(device: Device, stacks: _Stacks) -> None:
     A block joins the family when it sets `parts_on_host` and has a part of
     that family. The pins of a dropped part go too, unless another part has
     them. So `EStop("ES1").mount(ECX1030())` has only the block's contact,
-    and the block takes position 1 (decisions #226).
+    and the block takes position 1.
     """
     rec = device._rec
     families = {
@@ -3911,7 +3908,7 @@ def _declared_at(project: RecordedProject, rec: DeviceRec, at: Where) -> None:
     A part class makes the devices that ship with it in its own
     `__post_init__`, so their own lines are in the class. A finding about
     one of them points at the line that declares the part instead, the line
-    that the user can change (decisions #220).
+    that the user can change.
     """
     for other in project.devices:
         shipped = other
@@ -3934,7 +3931,7 @@ def _lend(devices: Sequence[Device], pairs: Sequence[Pair]) -> None:
     once the file has run.
 
     Each round decides from the lenders of the round before, so the order
-    of the declarations changes no lender (decisions #201).
+    of the declarations changes no lender.
     """
     waiting = []
     for device in devices:
@@ -3963,8 +3960,7 @@ def _givers(rec: DeviceRec) -> list[DeviceRec]:
 
     When no mate has a tag of its own, return the mates that took one. A
     pre-made cable between two tagged mates takes the tag of the one that
-    its plug goes into, as a ZIPLink cable takes its module's (decisions
-    #227).
+    its plug goes into, as a ZIPLink cable takes its module's.
     """
     tagged = [mate for mate in rec.mates if mate.tagged]
     if rec.premade and len(tagged) > 1:
@@ -3977,9 +3973,9 @@ def report_untagged(project: RecordedProject) -> None:
     """Report `untagged` for each device with no tag that takes no tag from a device mounted with it.
 
     The project calls it once the file has run, when every `.mount()` call
-    is known (decisions #220). A device that a `.mount()` call names and
+    is known. A device that a `.mount()` call names and
     that fits no face has a `mount-misfit` error, and that error is its only
-    finding (#80).
+    finding.
     """
     called = {id(request.device) for request in project.mounts}
     # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
@@ -4020,8 +4016,8 @@ def _report_late(project: RecordedProject, recs: Sequence[DeviceRec], at: Where)
     """Report `mount-late` at the `.mount()` call at *at* for each of *recs* already in use.
 
     *recs* are the devices whose sockets the call fills. A device's first
-    use settles what it holds, so add to a device before you use it
-    (decisions #219). A device that plugs in may be used first. The finding
+    use settles what it holds, so add to a device before you use it.
+    A device that plugs in may be used first. The finding
     points at the call and at that use. When the use is a `.pin()` or an
     `.spare()` on the line of the call, the call follows it in a chain.
     """
@@ -4086,7 +4082,7 @@ def _blocks(
     `parts_on_host`, or a device that takes the tag of the device that it
     is mounted with. A block of a block may be its plug, such as a
     suppressor module, or its socket, such as the cordset at the end of an
-    extension (decisions #224).
+    extension.
     """
     out: list[tuple[Pair, DeviceRec]] = []
     for found in stacks.get(id(rec), []):
@@ -4108,7 +4104,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     member keeps the plain name, unless the host's type declares the family
     with `Each`: such a family is always indexed, as its own parts are, so
     `ES1.contact[1]` names the first contact whether a block brings it or
-    not (decisions #226). A family with more is indexed: the host's
+    not. A family with more is indexed: the host's
     own parts come first, then each block's parts, in the order of
     `_blocks`. A pin is shown under the host's tag with the name that the
     block's type gives it. A pin of a positioned block is shown with its
@@ -4122,7 +4118,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     its names. A block that borrows the tag of the block being named does
     not count. If such a block prints one of its labels, the `label-clash`
     finding names the block with the tag of its own. So the face order
-    does not change which block prints under its own tag (decisions #231).
+    does not change which block prints under its own tag.
     A pin that sits in a socket prints as the socket pin under it
     (`DeviceRec.pin_id`), so the host shows only the block's other pins.
     The parts that a block's own `moves` lists move each other under their
@@ -4159,8 +4155,8 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         seen = borrowed
         lent_names: set[str] = set()
         if own:
-            # A block with a tag of its own is the one set apart, whatever the face order
-            # (decisions #231). So it is compared with the names and labels of every block
+            # A block with a tag of its own is the one set apart, whatever the face order.
+            # So it is compared with the names and labels of every block
             # that borrows a tag, before or after it, except a block that borrows its tag.
             # A block that borrows a tag is not compared with the labels of a block with a
             # tag of its own.
@@ -4179,7 +4175,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
             )
             if brec.lender is not None:
                 # The block prints its pins under the host's tag, so its wire ends would read
-                # like the host's. A tag of its own tells them apart (decisions #220).
+                # like the host's. A tag of its own tells them apart.
                 hint = (
                     f'give the {brec.type} a tag of its own, such as {brec.type}("K1"), or '
                     f"choose a part whose labels differ from {owners_text}"
@@ -4276,8 +4272,8 @@ def _positioned(
     The block's contact joins a family of the host. Its position is the
     number of parts already in that family, the host's own and those of the
     blocks before it, plus one. Each pin prints the position, then its own
-    name: pin 3 of the second contact prints 23, as EN 50005 marks it
-    (decisions #226). Return an empty map for a block that is not
+    name: pin 3 of the second contact prints 23, as EN 50005 marks it.
+    Return an empty map for a block that is not
     positioned.
     """
     if not brec.positioned or not brec.parts:

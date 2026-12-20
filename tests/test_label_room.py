@@ -1,4 +1,4 @@
-"""Each text of a page has room, and the page reports each one that has none (decisions #245).
+"""Each text of a page has room, and the page reports each one that has none.
 
 The first tests are one rule for each fault, over the composed drawings in
 each style of `STYLES`. `page_checks.room_faults()` reads the pages, and
@@ -154,7 +154,7 @@ LONG_ROWS = {
 """Drawings with a row longer than an upright page, and the pages that each takes in the `iec` preset.
 
 Level names at the cuts spread the lines, and each drawing then took at
-least two pages more (decisions #249).
+least two pages more.
 """
 
 SHAPES: dict[str, str] = {str(case.id): case.values[0] for case in cast(list[Any], shapes._cases())}
@@ -287,7 +287,7 @@ def test_the_page_names_two_texts_of_a_figure_that_have_no_room() -> None:
 def test_a_group_of_terminals_prints_its_strip_once_where_the_style_splits_the_two(
     name: str,
 ) -> None:
-    """The strip stands at the first line, and the lines keep the gap of the style (#245).
+    """The strip stands at the first line, and the lines keep the gap of the style.
 
     A terminal of another strip prints its own, and so does the one after it.
     """

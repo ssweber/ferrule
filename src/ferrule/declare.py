@@ -67,7 +67,7 @@ class Project:
     numbers a point that has no number: `"sequential"` counts up from the
     highest number in use, and `"sheet-line"` is not built yet.
 
-    The other keywords are the title-block data (decisions #73, #234):
+    The other keywords are the title-block data:
     the customer, the job number, the drawing number, who drew the
     drawing, its date, and who checked or approved it. Each is text, and
     the title band of every page prints it as written. A keyword that you
@@ -416,7 +416,7 @@ class Cable(Places):
     `cores` too, in the same forms as the keyword. If a declaration of
     such a class writes `cores=` as well, the build reports `cable-cores`
     and keeps the class's cores. The BOM prints the part facts on the
-    cable's line (decisions #227).
+    cable's line.
 
     A rule decides between a `Cable` and a Device that you mount. If a
     connector fixes which core carries which pin, the piece is a Device
@@ -516,7 +516,7 @@ class Cable(Places):
         nothing reads a meaning into it. A core with no wire is a spare
         without this call, so a call with no *note* only states it. A
         mistake in a marking is a finding, and the call goes on to the next
-        marking (decisions #236).
+        marking.
         """
         if spoiled(self):
             return self

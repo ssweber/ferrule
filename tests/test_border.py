@@ -1,4 +1,4 @@
-"""What the border prints and what a reference names, as `Style.border` says (decisions #180).
+"""What the border prints and what a reference names, as `Style.border` says.
 
 Four options are values of the same settings, and one renderer draws each:
 zones only, line numbers in the band, zones with line numbers beside the
@@ -6,7 +6,7 @@ rail, and lettered columns with the line numbers as the rows. Each option
 places every part in the same place. Only the border and the text of the
 references change. `named()` of tests/test_xref.py reads each reference
 against the place of its target, and the oracle reads the printed line
-numbers, with no code of the pages (decisions #167).
+numbers, with no code of the pages.
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ def test_a_border_that_cannot_be_followed_is_a_warning_and_still_draws(
     ids=["cites lines", "rows by line", "lines at the rail", "us"],
 )
 def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Border) -> None:
-    """The error comes where the style is built, before any page (decisions #243)."""
+    """The error comes where the style is built, before any page."""
     level = Style(direction=LEVEL, border=border)
     for build in (
         lambda: Style(direction=UPRIGHT, border=border),
@@ -157,7 +157,7 @@ def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Bo
 
 
 def test_the_direction_is_a_setting_beside_the_symbol_set() -> None:
-    """A ladder with IEC symbols is a style too (decisions #243)."""
+    """A ladder with IEC symbols is a style too."""
     us, iec = PRESETS["us"], PRESETS["iec"]
     assert (us.direction, us.symbol_set) == (LEVEL, "ansi")
     assert (iec.direction, iec.symbol_set) == (UPRIGHT, "iec")

@@ -1,4 +1,4 @@
-"""How a page draws a cable and a molded plug (decisions #229).
+"""How a page draws a cable and a molded plug.
 
 The cores of a cable on rows that follow each other stand in one capsule,
 in one lane, with a slash and the marking of each core. The capsule prints
@@ -11,7 +11,7 @@ a chevron for each plug. A cordset, an extension and a receptacle draw no
 core: their molded plugs draw chevrons at the device's pin. A ZIPLink
 cable draws as a field cable does, between a pin and the module terminal
 where its wire lands, and each of its pins that no row draws stands
-joined to its terminal and to the card's pin (decisions #235). The rules
+joined to its terminal and to the card's pin. The rules
 that hold on every composed drawing, that each run is one capsule, that
 the cut splits a capsule only where a page ends, that the cores of a
 pin's pre-made cables stand next to it, and Sam's ruling on pre-made
@@ -245,7 +245,7 @@ def test_a_split_cable_has_a_capsule_for_each_run_and_crosses_no_other_row(
 def test_a_shielded_cable_has_a_dashed_capsule_and_no_drain_that_no_row_states(
     tmp_path: Path,
 ) -> None:
-    """Sam: "Yeah I think it should only draw what the build states." (decisions #229)."""
+    """Sam: "Yeah I think it should only draw what the build states."."""
     built = built_of(tmp_path, "a shielded cable with no drain row")
     found = sheet_grid(built)
     (capsule,) = of(found, "W2")
@@ -312,7 +312,7 @@ def test_a_spare_core_is_a_stub_that_ends_in_spare(tmp_path: Path) -> None:
 def test_the_check_of_a_spare_core_finds_a_line_that_runs_into_its_stub(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
-    """The check reads the stub along the lines of the page, so it works on both pages (#243)."""
+    """The check reads the stub along the lines of the page, so it works on both pages."""
     built = built_of(tmp_path, "two of four cores, and two spares")
     found = package(built, STYLES[preset])
     assert page_checks.spare_faults(found) == []
@@ -453,7 +453,7 @@ def chevrons(found: Package, tag: str, style: Style) -> int:
 
 
 def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: Path) -> None:
-    """A lead through cordsets draws chevrons at the device's pin, and no core (decisions #235).
+    """A lead through cordsets draws chevrons at the device's pin, and no core.
 
     Sam ruled on 2026-12-18 that the molded connector leaves no doubt
     which lead is which. So a cordset, an extension and a receptacle draw
@@ -486,7 +486,7 @@ def test_a_pin_has_a_chevron_for_each_molded_plug_that_its_lead_meets(tmp_path: 
 
 
 def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
-    """A ZIPLink cable draws as a field cable does, with every pin joined (decisions #235).
+    """A ZIPLink cable draws as a field cable does, with every pin joined.
 
     A card's pin in a ZIPLink cable draws the cable's core, and then the
     module's terminal that the wire lands on, with no chevron. Sam ruled on
@@ -519,7 +519,7 @@ def test_a_ziplink_cable_draws_each_of_its_pins_joined(tmp_path: Path) -> None:
         "V1", "Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0",
     ]  # fmt: skip
     assert (card.track, card.column) == (1, capsule.column + 2)
-    # The first stands as a row does, and the others stand close under it (decisions #237). Each
+    # The first stands as a row does, and the others stand close under it. Each
     # is a row of its own, so the cut can end a page between two pins.
     kinds = [found.tracks[track].kind for track in range(4, 21)]
     assert kinds == ["row", *["close"] * 16]
@@ -626,7 +626,7 @@ def cores_on(found: Grid) -> list[str]:
 
 @pytest.mark.parametrize("name", WIRED)
 def test_every_pin_of_a_drawn_ziplink_is_on_a_page(tmp_path: Path, name: str) -> None:
-    """Each pin of the cable is drawn, whichever way the drawing wires its position (decisions #235)."""
+    """Each pin of the cable is drawn, whichever way the drawing wires its position."""
     built = build_text(tmp_path, PANEL + WIRED[name], "panel.py")[1]
     assert problems(built, removals=False) == []
     every = {core for found in grids_of(built) for core in cores_on(found)}
@@ -686,7 +686,7 @@ def test_a_pinned_position_prints_the_point_that_it_is_wired_to(tmp_path: Path) 
 
 
 def test_a_row_that_goes_on_at_a_free_pin_ends_at_the_name_of_its_point(tmp_path: Path) -> None:
-    """The line does not end in the air, on the sheet of the free pin or on another (decisions #237)."""
+    """The line does not end in the air, on the sheet of the free pin or on another."""
 
     def ends(name: str) -> list[tuple[str, str]]:
         """Return the sheet and the text of each name of a point."""
@@ -705,7 +705,7 @@ def test_a_row_that_goes_on_at_a_free_pin_ends_at_the_name_of_its_point(tmp_path
 
 
 def test_the_check_asks_for_the_far_end_in_the_name_at_a_free_pin(tmp_path: Path) -> None:
-    """Only the free pin draws the wire, so its name says where the wire comes from (decisions #237)."""
+    """Only the free pin draws the wire, so its name says where the wire comes from."""
     text = PANEL + WIRED["a pin on the point of a row of another sheet"]
     built = build_text(tmp_path, text, "panel.py")[1]
     sheet = ladders(built)[0]
@@ -744,7 +744,7 @@ PITCHES = {"us": 2, "iec": 4, "iec-level": 3}
 
 @pytest.mark.parametrize("preset", STYLES)
 def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: str) -> None:
-    """The pitch comes from the texts, and a free pin with a name keeps it (decisions #237).
+    """The pitch comes from the texts, and a free pin with a name keeps it.
 
     The drawing has three pins with a `.pin()`, whose point names stand
     beside their terminals.
@@ -764,7 +764,7 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
 def test_the_rules_of_a_run_fire_on_a_broken_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
-    """A page with a wrong tag or a wrong pitch gives a sentence (decisions #237)."""
+    """A page with a wrong tag or a wrong pitch gives a sentence."""
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
     style = STYLES[preset]
@@ -832,7 +832,7 @@ WIDE = "a row of twelve limit switches into an input on a ZIPLink"
 def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_its_cores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
-    """One page has the terminals, the next has the cores and the last has the card (decisions #237).
+    """One page has the terminals, the next has the cores and the last has the card.
 
     Each rule reads the pages by what they draw of the free pins, so each
     fires on a page that holds only one of the three.
@@ -876,7 +876,7 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
 def test_the_check_finds_a_row_whose_line_ends_in_the_air(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """A row's line that goes on elsewhere ends at a symbol or a name (decisions #237)."""
+    """A row's line that goes on elsewhere ends at a symbol or a name."""
     built = ferrule.build(_record(drawing((SHAPES | SHEETS)[name])))
     sheet = ladders(built)[-1]
     assert check(grid(built, sheet), built, sheet) == []
@@ -895,7 +895,7 @@ def test_the_check_finds_a_row_whose_line_ends_in_the_air(
 
 @pytest.mark.parametrize("name", SHEETS)
 def test_what_stands_once_is_on_one_page_of_several_sheets(name: str) -> None:
-    """Each spare core, each spare note and each free pin is on one page (decisions #235)."""
+    """Each spare core, each spare note and each free pin is on one page."""
     built = ferrule.build(_record(drawing(SHEETS[name])))
     assert problems(built) == []
     for preset, style in STYLES.items():
@@ -934,7 +934,7 @@ def test_a_page_that_ends_between_two_free_pins_gives_no_warning(
     """The author wrote no row there, so no warning asks for a split of the block.
 
     The module's tag stands at the first free pin of each page, so each
-    marking leads to its module (decisions #237).
+    marking leads to its module.
     """
     names = range(11, 11 + above)
     switches = "".join(f'    LS{n} = LimitSwitch("LS{n}")\n' for n in names)

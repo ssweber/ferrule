@@ -212,7 +212,7 @@ def resolved(built: ferrule.BuiltProject) -> dict[str, Any]:
     Each terminal that the build picked is written as its strip, because new
     picks follow the order of the rows. A wire of a chain is written with
     the ends that the rows draw, because the chain follows the order of the
-    rows too (decisions #112).
+    rows too.
     """
     derived = {p.id for p in built.points if p.origin == "derived"}
     picked = {f"{t.strip}:{t.number}": t.strip for t in built.terminals if t.origin == "derived"}

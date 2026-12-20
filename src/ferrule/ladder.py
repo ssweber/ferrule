@@ -22,7 +22,7 @@ def ladder_sheet(built: BuiltProject, number: int, style: Style = STYLE, extra: 
     """Return the scene of sheet *number* of *built*: its border, its rows, its figures and its note.
 
     *extra* picks an extra page that the sheet's rows go on to: 1 for
-    sheet 4.1 (decisions #156). The scene is the page of
+    sheet 4.1. The scene is the page of
     `ferrule.grid.page` that prints that number. Raise KeyError when
     *built* has no such page.
     """

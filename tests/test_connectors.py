@@ -1,4 +1,4 @@
-"""A sensor's connector, and the cordset and extensions mounted on it (decisions #224).
+"""A sensor's connector, and the cordset and extensions mounted on it.
 
 `class CylSwitch(Sensor, connector=M8_3)` gives the sensor a plug face
 whose pins carry the connector's numbers. A `Cordset` for the same

@@ -1,4 +1,4 @@
-"""The cross-references that the ladder sheets print (design §5, decisions #155).
+"""The cross-references that the ladder sheets print.
 
 `named()` reads where each part and each arrow is drawn on the pages
 of a package (`references_of()` of tests/test_page.py), and checks that
@@ -125,7 +125,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (4, "R4.contact"): [(None, "(8-B-7)")],
         (4, "C1.aux"): [(None, "(6-B-6)")],
         (4, "C2.aux"): [(None, "(6-C-6)")],
-        # R5-8: coil n moves channel n (the RS4N-DE internal wiring, decisions #155).
+        # R5-8: coil n moves channel n (the RS4N-DE internal wiring).
         (4, "R5-8.coil[1]"): [("no", "(6-B-2)")],
         (4, "R5-8.coil[2]"): [("no", "(6-C-2)")],
         (4, "R5-8.coil[3]"): [("no", "(6-D-2)")],
@@ -142,7 +142,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (8, "R4.coil"): [("no", "(4-C-2)")],
         (8, "MTR2.speed"): [(None, "(2-C-7)")],
         # A box of a device drawn as a block names the first of its terminals on the device's
-        # figure (decisions #158).
+        # figure.
         (2, "PWS1.input"): [(None, "(2-A-13)")],
         (5, "AI2.tc[1]"): [(None, "(5-A-13)")],
         (7, "HMI1.power"): [(None, "(7-A-14)")],
@@ -228,7 +228,7 @@ with Sheet("Contacts"):
 
 @pytest.mark.parametrize("marked", ['.spare("contact")', ""], ids=["marked", "not marked"])
 def test_a_contact_that_no_row_names_has_no_line(tmp_path: Path, marked: str) -> None:
-    """The pages print no word for a spare contact, with a `.spare()` or without (decisions #236)."""
+    """The pages print no word for a spare contact, with a `.spare()` or without."""
     text = RELAYS.replace('.spare("contact")', marked)
     built = build_text(tmp_path, text, "panel.py")[1]
     assert "unconnected-pin" not in [f.code for f in built.findings]
@@ -484,7 +484,7 @@ def test_a_contact_that_pin_wires_and_no_row_draws_reads_not_drawn(tmp_path: Pat
 
 def test_an_arrow_at_a_page_break_names_only_the_other_side_of_its_break() -> None:
     # A rail that two breaks split has an arrow down on 4 and on 4.1, and an arrow on 4.1 and on
-    # 4.2 where it starts again. Each arrow names the other side of its own break (decisions #157).
+    # 4.2 where it starts again. Each arrow names the other side of its own break.
     rail = frozenset({PinId("PWS1", "+")})
     down_4 = xref.End("to", rail, xref.Spot("4", 100, 600), "4")
     top_41 = xref.End("from", rail, xref.Spot("4.1", 100, 62), "4")
