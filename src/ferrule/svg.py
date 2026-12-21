@@ -23,14 +23,17 @@ that the line starts and ends on a full dash. `fitted()` returns the dash
 and the gap. The writer prints them in the line's own `style` attribute,
 which overrides the rule of the line's role. It rounds the gap to two
 decimals and then the dash up, from the printed gap, so that the last dash
-reaches the end of the line. A scene that does not ask for fitted dashes
-draws each dashed line with the dash of its pen.
+reaches the end of the line. The writer fits each straight run of a dashed
+polyline in the same way, so a dash stands on each side of every corner. A
+scene that does not ask for fitted dashes draws each dashed line with the
+dash of its pen.
 """
 
 from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
+from itertools import pairwise
 
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
 from ferrule.style import STYLE, Style
@@ -105,6 +108,30 @@ def fitted(length: float, dash: float) -> tuple[float, float]:
     return (length - (count - 1) * dash) / count, dash
 
 
+def _dashes(points: str, dash: float) -> list[float]:
+    """Return the dashes and the gaps, in turn, that fit the path through *points*, as the file prints it.
+
+    For a path with no corner, that is one dash and one gap, because SVG repeats
+    them. At a corner, the last dash of one straight run and the first dash of
+    the next make one dash.
+    """
+    corners = [tuple(float(v) for v in point.split(",")) for point in points.split(" ")]
+    rule: list[float] = []
+    for (x1, y1), (x2, y2) in pairwise(corners):
+        length = math.hypot(x2 - x1, y2 - y1)
+        if length == 0:
+            continue
+        on, off = fitted(length, dash)
+        count = round((length + off) / (on + off))
+        gap = round(off, 2)
+        up = math.ceil((length - (count - 1) * gap) / count * 100 - 1e-6) / 100
+        if len(corners) == 2:
+            return [up, gap]
+        run = [up, gap] * (count - 1) + [up]
+        rule = [*rule[:-1], rule[-1] + run[0], *run[1:]] if rule else run
+    return rule
+
+
 def _add(parent: ET.Element, item: Item, fit: Style | None) -> None:
     """Add *item* to *parent*, and fit the dashes of each dashed line to the pens of *fit* unless it is None."""
     match item:
@@ -143,18 +170,12 @@ def _add(parent: ET.Element, item: Item, fit: Style | None) -> None:
                 "y2": _num(item.y2),
             }
             dash = None if fit is None else fit.pens[item.role].dash
-            # The length of the line as the file prints it, so that the dashes fill that line.
-            x1, y1, x2, y2 = (float(attrs[k]) for k in ("x1", "y1", "x2", "y2"))
-            length = math.hypot(x2 - x1, y2 - y1)
-            if dash is not None and length > 0:
-                on, off = fitted(length, dash)
-                count = round((length + off) / (on + off))
-                gap = round(off, 2)
-                up = math.ceil((length - (count - 1) * gap) / count * 100 - 1e-6) / 100
-                attrs["style"] = f"stroke-dasharray:{_num(up)} {_num(gap)}"
+            _fit(attrs, _points(((item.x1, item.y1), (item.x2, item.y2))), dash)
             ET.SubElement(parent, "line", attrs)
         case Polyline():
-            ET.SubElement(parent, "polyline", {"class": item.role, "points": _points(item.points)})
+            attrs = {"class": item.role, "points": _points(item.points)}
+            _fit(attrs, attrs["points"], None if fit is None else fit.pens[item.role].dash)
+            ET.SubElement(parent, "polyline", attrs)
         case Polygon():
             role = f"{item.role} fill" if item.fill else item.role
             ET.SubElement(parent, "polygon", {"class": role, "points": _points(item.points)})
@@ -184,6 +205,13 @@ def _add(parent: ET.Element, item: Item, fit: Style | None) -> None:
             if item.angle:
                 attrs["transform"] = f"rotate({_num(item.angle)} {_num(item.x)} {_num(item.y)})"
             ET.SubElement(parent, "text", attrs).text = item.text
+
+
+def _fit(attrs: dict[str, str], points: str, dash: float | None) -> None:
+    """Add to *attrs* the dashes that fit the path through *points*, unless *dash* is None."""
+    rule = [] if dash is None else _dashes(points, dash)
+    if rule:
+        attrs["style"] = f"stroke-dasharray:{' '.join(_num(v) for v in rule)}"
 
 
 def _arc(arc: Arc) -> str:
