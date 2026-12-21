@@ -26,7 +26,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from functools import cache
-from itertools import pairwise
+from itertools import pairwise, product
 from pathlib import Path
 
 import page_checks
@@ -787,6 +787,12 @@ def _text(text: str) -> tuple[BuiltProject, BuiltSheet]:
     return built, sheet
 
 
+def _each(text: str) -> list[tuple[BuiltProject, BuiltSheet]]:
+    """Return the build of *text* with each of its ladder sheets, for a shape of several sheets."""
+    built = ferrule.build(shapes._record(text))
+    return [(built, sheet) for sheet in ladders(built)]
+
+
 # The shapes with contacts on the return side of a load.
 ODD_RETURNS = {"odd return to a terminal", "odd return to the right rail"}
 # Shapes where terminals keep the point that they are on, where a part of one pole stands on
@@ -1266,29 +1272,29 @@ def test_every_sheet_from_a_bank_cuts_to_small_pages_that_check_clean(text: str)
 
 @pytest.mark.parametrize("name", sweep(SHAPES, USUAL))
 def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
-    built, sheet = _shape(name)
-    found = cut_clean(built, sheet)
-    # Only a row drawn past the frame is cut between two columns, and a few rows besides.
-    if "past the frame" not in name and "too long for the sheet" not in name:
-        assert bool(found.columns) == (name in COLUMN_CUTS)
-    # No row and no block is taller or wider than a sheet. A row gets an info when a cut
-    # between two columns goes through it.
-    # A block taller than a sheet that the cut breaks between rows gets a warning,
-    # which `cut_clean` checks.
-    assert {(f.code, f.level) for f in found.findings} - {SPLIT, SPARES_SPLIT} == (
-        {("row-too-wide", "info")} if found.columns else set()
-    )
-    small = cut_clean(built, sheet, SMALL)
-    codes = {(f.code, f.level) for f in small.findings}
-    assert codes <= {
-        SPLIT,
-        SPARES_SPLIT,
-        ("row-not-drawn", "error"),
-        ("block-too-tall", "error"),
-        ("row-too-wide", "info"),
-        ("row-too-wide", "error"),
-    }
-    assert (("row-too-wide", "info") in codes) == bool(small.columns)
+    for built, sheet in _each(SHAPES[name]):
+        found = cut_clean(built, sheet)
+        # Only a row drawn past the frame is cut between two columns, and a few rows besides.
+        if "past the frame" not in name and "too long for the sheet" not in name:
+            assert bool(found.columns) == (name in COLUMN_CUTS)
+        # No row and no block is taller or wider than a sheet. A row gets an info when a cut
+        # between two columns goes through it.
+        # A block taller than a sheet that the cut breaks between rows gets a warning,
+        # which `cut_clean` checks.
+        assert {(f.code, f.level) for f in found.findings} - {SPLIT, SPARES_SPLIT} == (
+            {("row-too-wide", "info")} if found.columns else set()
+        )
+        small = cut_clean(built, sheet, SMALL)
+        codes = {(f.code, f.level) for f in small.findings}
+        assert codes <= {
+            SPLIT,
+            SPARES_SPLIT,
+            ("row-not-drawn", "error"),
+            ("block-too-tall", "error"),
+            ("row-too-wide", "info"),
+            ("row-too-wide", "error"),
+        }
+        assert (("row-too-wide", "info") in codes) == bool(small.columns)
 
 
 def test_the_small_page_cuts_many_shapes_both_ways() -> None:
@@ -1444,8 +1450,9 @@ def test_the_pages_draw_and_join_the_same_with_the_blocks_in_reverse_order(name:
 def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other_page(
     name: str,
 ) -> None:
-    built, sheet = _text(SHAPES.get(name, DEEP))
-    for style in (directed(SHORT, UPRIGHT), SMALL):
+    for (built, sheet), style in product(
+        _each(SHAPES.get(name, DEEP)), (directed(SHORT, UPRIGHT), SMALL)
+    ):
         found = cut(composed(built, sheet), built, measure(built, style))
         assert check_pages(found.pages, built, sheet) == []
         for page in found.pages:
@@ -2259,11 +2266,11 @@ def _said(found: Cut) -> tuple[object, ...]:
 # The usual run shuffles one shape in 12, and a shape that is cut between two columns.
 @pytest.mark.parametrize("name", sweep(SHAPES, {LONG, *sorted(SHAPES)[::12]}))
 def test_the_cut_is_the_same_in_another_order_of_the_glyphs(name: str) -> None:
-    built, sheet = _shape(name)
-    whole = composed(built, sheet)
-    upright = kept(measure(built, SMALL_UPRIGHT))
-    for over in (kept(measure(built, STYLE)), upright, COUNTED):
-        assert _said(cut(permuted(whole, 1), built, over)) == _said(cut(whole, built, over))
+    for built, sheet in _each(SHAPES[name]):
+        whole = composed(built, sheet)
+        upright = kept(measure(built, SMALL_UPRIGHT))
+        for over in (kept(measure(built, STYLE)), upright, COUNTED):
+            assert _said(cut(permuted(whole, 1), built, over)) == _said(cut(whole, built, over))
 
 
 def test_a_page_that_the_second_cut_of_the_tracks_makes_too_wide_ends_at_another_column() -> None:
