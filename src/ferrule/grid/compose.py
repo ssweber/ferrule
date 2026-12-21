@@ -57,6 +57,12 @@ draws a pin:
   one column, so nothing can stand right of such a cell. A line that
   starts at such a pin starts at a name that gives the pin. The same
   holds for a pin of a contact of an odd return.
+- A bank in a header can take a wire in at one terminal and send the
+  next wire out from another. The build picks the two terminals
+  (`BuiltBankRef.picks`). The cell of the bank draws the terminal that
+  the wire comes in at. When the wire into the next part starts at
+  another terminal of the same jumper bar, the line runs on to a cell of
+  that terminal, and the next part stands after it (`_bridge`).
 - When the line leaves the cell of its screw, or a rail whose name gives
   the screw, the line draws nothing more.
 - The topmost line that starts at any other screw draws it, as a glyph of
@@ -83,7 +89,8 @@ load reaches draws no name there, and neither does the rail of a strip's
 terminal or bank that no line joins. A Return stub then gives the
 terminal of the strip that its wire lands on.
 In any other style, each load with no rail on its point ends at a name
-of its own.
+of its own. A Return stub there gives the terminal of a `ret=` that its
+wire lands on, when no cell draws that terminal and no name gives it.
 
 A header can stand below a line that starts at one of its pins, so one
 walk over the sheet cannot know every cell. `grid()` walks the sheet
@@ -1971,12 +1978,43 @@ class _Composer:
                 return outs, g + 1
             case "series":
                 outs = list(ats)
-                for each in found.boxes:
+                for k, each in enumerate(found.boxes):
                     fed = tuple(outs[i] if i < len(outs) else None for i in range(each.lines))
+                    if k:
+                        fed, column = self._bridge(each, fed, top, column)
                     outs, column = self._box(each, fed, top, column, kind)
                 return outs, column
             case "parallel":
                 return self._parallel(found, ats, top, column, kind)
+
+    def _bridge(
+        self, found: Box, ats: tuple[_At | None, ...], top: int, column: int
+    ) -> tuple[tuple[_At | None, ...], int]:
+        """Put a cell for the terminal that the wire into *found* starts at, when a line of *ats* stands on another terminal of its jumper bar.
+
+        *found* follows another box in a series. Return the lines into
+        *found* and the first column that it may stand in. A row such as
+        `wire(TB.A, LS3)` lands the wire from the item before at one
+        terminal of the bank and leaves the bank at another, as the build
+        picked them (`BuiltBankRef.picks`). The cell of the bank draws the
+        terminal that the wire lands on. The wire into LS3 starts at the
+        terminal that `_starts_at` reads from the wire, so the line runs
+        along the bar to a cell of that terminal, and LS3 follows it.
+        """
+        out = list(ats)
+        g = self._symbol_column(column)
+        for i, at in enumerate(ats):
+            screw = self._starts_at(found, at) if at is not None else None
+            if at is None or screw is None:
+                continue
+            # Only a line on the terminal's own bar can run to it. A terminal of another bar can be
+            # on the same point through a wire, and the line can't run along a bar to it.
+            if self.screws.one(screw) not in {self.screws.one(pin) for pin in at.pins}:
+                continue
+            self._screw(screw, at.point, top + i, g, at)
+            out[i] = _At(at.point, top + i, g, pins=frozenset({screw}))
+            column = g + 1
+        return tuple(out), column
 
     def _ends_at(self, name: BuiltPointRef, at: _At) -> bool:
         """Say whether the line at *at* is the line that the row of *name* ends at."""
@@ -2655,6 +2693,18 @@ class _Composer:
             for port in (cell.w, cell.e)
             if port is not None and port.pin is not None
         }
+        given = {
+            name
+            for cell in self.pen.glyphs.values()
+            for port in (cell.w, cell.e)
+            if port is not None
+            for name in port.names
+        }
+        # On an `iec` page, the stub gives the terminal that `ret=` names, or the terminal of its
+        # bank that the stub's wire lands on, because a block without loads has no right rail.
+        # On any other page, a right rail's name gives one terminal of its bank at most. So there
+        # the stub gives each terminal of `ret=` that no cell draws and no name gives.
+        named = self.named_returns if self.one_return else self.named_returns - drawn - given
         first: dict[tuple[str, str], int] = {}
         order = sorted(range(len(self.glyphs)), key=lambda i: (self.glyphs[i].track, i))
         for i in order:
@@ -2705,10 +2755,6 @@ class _Composer:
             returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                # On an `iec` page, the stub gives the terminal that `ret=` names, or the terminal
-                # of its bank that the stub's wire lands on, because a block without loads has no
-                # right rail.
-                named = self.named_returns if self.one_return else frozenset()
                 screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None, named)
                 to = Port(None, point, tuple(screws))
                 found.append(stub(returned, "return", ports, to))

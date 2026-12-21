@@ -9,7 +9,7 @@ import pytest
 import test_shapes as shapes
 from bank_shapes import BANKS, COMBS, _drawing, _sheets, random_banks
 from crossed import HYPOTHESIS
-from terminal_faults import BANK_FAULTS, Known, faults
+from terminal_faults import BANK_FAULTS, faults
 from test_grid import lost_lines
 from ways import STYLES
 
@@ -91,26 +91,20 @@ def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:
     "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(50, 1000, 50))]
 )
 def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
-    """The pages have no fault but those of the terminal check.
+    """The pages have no fault but two: a bank symbol where no wire ends, and one wire's end drawn twice.
 
-    Issues #245, #295 and #296: the pages of about half of the random banks
-    draw a terminal symbol where no wire ends (#245), draw no symbol for the
-    terminal where a row's wire ends (#295), or draw the end of a wire twice
-    (#296). The named drawings of `BANK_FAULTS` show each fault. Until the
-    three are fixed, this test leaves out the three kinds of fault that the
-    terminal check alone writes. It holds the random banks to every other
-    rule.
+    Issues #245 and #296: about a third of the random banks have pages that
+    draw a symbol of a bank that no wire ends at (#245), or that draw the
+    end of a wire twice, where two rows, or a row and an end, bring one
+    wire into a terminal (#296). The named drawings of `BANK_FAULTS` show
+    each fault. Until the two are fixed, this test leaves out those two
+    kinds of fault, which the terminal check alone writes. It holds the
+    random banks to every other rule.
     """
     for seed in range(first, first + 50):
         built = ferrule.build(shapes._record(random_banks(seed)))
-        found = [f for f in faults(built, STYLES["us"]) if not _terminal(f)]
+        found = [f for f in faults(built, STYLES["us"]) if f[0] not in ("unplaced", "twice")]
         assert found == [], f"seed {seed}"
-
-
-def _terminal(fault: Known) -> bool:
-    """Say whether only the terminal check writes *fault*: a symbol that no wire ends at, a wire's end drawn twice, or a wire's end at a terminal drawn nowhere."""
-    kind, text = fault
-    return kind in ("unplaced", "twice") or (kind == "undrawn" and ", the end of " in text)
 
 
 @pytest.mark.parametrize("name", sorted({**BANKS, **PAST}))

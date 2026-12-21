@@ -16,6 +16,11 @@ each drawn end names it (`Port.wires`). An end is a place of the sheet:
 - every name and arrow of the point, when no cell of the sheet draws the
   end, such as a pin on another sheet.
 
+When a port draws the end of the wire at its pin (`Port.wire`), only
+such ports are places of that end. Another cell of the pin can stand on
+the same point, such as a terminal on the rail of its bank, and the wire
+does not end there.
+
 A wire runs along links between glyphs, and through wire cells, and it
 crosses a crossing straight. It stops at the first glyph that it
 reaches: a part, a screw or a name. The names and the arrows of one
@@ -189,6 +194,9 @@ class _Sheet:
         self.drawn: set[NodeId] = set()
         # The nets of the glyphs that hold each end.
         self.at: dict[NodeId, list[_Node]] = {}
+        # The nets of the ports that draw the end of a wire at their pin (`Port.wire`), by the
+        # pin and the wire.
+        self.claims: dict[tuple[NodeId, WireId], list[_Node]] = {}
         # The net of each open side of each cell.
         nets: dict[tuple[int, int, Side], _Node] = {}
         # The links from each net.
@@ -222,6 +230,8 @@ class _Sheet:
                 self.holds[node] = frozenset(held)
                 for name in held:
                     self.at.setdefault(name, []).append(node)
+                if port.pin is not None and port.wire is not None:
+                    self.claims.setdefault((port.pin, port.wire), []).append(node)
         links = 0
         for (track, column), cell in cells.items():
             east, south = cell.east, cell.south
@@ -299,7 +309,12 @@ class _Ways:
         self.wire = wire
         self.ends = tuple(wire.drawn or (wire.start, wire.end))
         self.holds = sheet.holds
-        self.at = sheet.at
+        # The nets that hold each end. When a port draws the end of this wire at its pin
+        # (`Port.wire`), the wire ends there, and at no other cell of the pin. Another cell of
+        # the pin can stand on the same point, such as a terminal of a bank's rail.
+        self.at = {
+            end: sheet.claims.get((end, wire.id)) or sheet.at.get(end, []) for end in self.ends
+        }
         self.names = sheet.names.get(wire.point, {}) if wire.point is not None else {}
         self.away = {end for end in self.ends if end not in sheet.drawn}
         self.step = sheet.step
@@ -435,7 +450,8 @@ class _Ways:
                 # that lists a screw drawn elsewhere is not a way to the screw by itself.
                 if glyph and by == "link":
                     for name in sorted(self.holds.get(node, ())):
-                        yield (0, 0), None, ("end", name), "jump"
+                        if node in self.at.get(name, ()):
+                            yield (0, 0), None, ("end", name), "jump"
                 if glyph and node in self.names:
                     yield (0, 0), None, ("text", self.names[node]), "jump"
                 if glyph and by == "link":

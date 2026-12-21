@@ -122,6 +122,10 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
             " / P > N / with wire(Or(LS2, And(TB.A, LS3))): load(R3)",
         ),
     ),
+    "two rows that name one terminal after the rail": (
+        _FOUR,
+        ("P > N / with wire(TB[2], LS1): load(R1) / with wire(TB[2], LS2): load(R2)",),
+    ),
     "blocks from later terminals": (
         _FOUR,
         (
