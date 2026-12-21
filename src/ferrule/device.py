@@ -30,9 +30,8 @@ import re
 import sys
 import types
 import typing
-import weakref
 from collections import ChainMap, Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import KW_ONLY, MISSING, Field, dataclass, fields, replace
 from typing import (
@@ -754,6 +753,10 @@ class Device:
     pigtail: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
+    # Each family that the class declares with `Each`, and the symbol that it names. The map is
+    # an attribute of the class. A cache keyed by class would keep the classes of every drawing
+    # file in memory.
+    _families: ClassVar[dict[str, str | None]] = {}
     _stated: ClassVar[Mapping[str, _Stated]] = {}
     # The values that the class and the classes above it narrow each option to.
     _narrowed: ClassVar[Mapping[str, tuple[Any, ...]]] = {}
@@ -826,6 +829,7 @@ class Device:
             _check_faces(cls, defs, {k: v for k, v in defs.items() if isinstance(v, Attach)})
         cls._stated = _class_values(cls, statement)
         cls._class_defs = defs
+        cls._families = _each_families(cls)
         own = vars(cls).get("define")
         if isinstance(own, types.FunctionType):
             # Each Part, Group and Bus that the class's own define() makes keeps the class
@@ -972,7 +976,7 @@ class Device:
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
-            family_symbols=dict(_family_symbols(cls)),
+            family_symbols={k: v for k, v in cls._families.items() if v is not None},
             contactor=cls.contactor,
             premade=cls.premade,
             pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
@@ -1929,9 +1933,17 @@ def _use_identity(cls: type) -> None:
         cls.__hash__ = object.__hash__
 
 
-_LITERALS: weakref.WeakKeyDictionary[type, dict[str, tuple[Any, ...]]] = weakref.WeakKeyDictionary()
-# Each option of a type that is annotated `Connector`, and whether it allows None.
-_CONNECTOR_OPTIONS: weakref.WeakKeyDictionary[type, dict[str, bool]] = weakref.WeakKeyDictionary()
+def _kept(cls: type[Device], name: str, make: Callable[[type[Device]], V]) -> V:
+    """Return the attribute *name* of *cls* itself. The first call sets it to `make(cls)`.
+
+    A separate table keyed by class can keep the class in memory, even if its
+    keys are weak. A value in it can be an enum member from the drawing file.
+    The methods of that enum refer to the globals of the file, and the class
+    is one of them.
+    """
+    if name not in vars(cls):
+        setattr(cls, name, make(cls))
+    return vars(cls)[name]
 
 
 def _option_literals(cls: type[Device]) -> dict[str, tuple[Any, ...]]:
@@ -2177,9 +2189,7 @@ def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> 
     does not narrow allows any signal, so it is a choice too. An option
     with one value, or with the value None, is left out.
     """
-    allowed = _LITERALS.get(cls)
-    if allowed is None:
-        allowed = _LITERALS[cls] = _option_literals(cls)
+    allowed = _kept(cls, "_literals", _option_literals)
     signals = [name for name, (kind, *_) in cls.takes.items() if kind == "signal"]
     found: dict[str, str] = {}
     for name in [*options, *signals]:
@@ -2195,10 +2205,7 @@ def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> 
 
 def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
     cls = type(device)
-    allowed = _LITERALS.get(cls)
-    if allowed is None:
-        allowed = _option_literals(cls)
-        _LITERALS[cls] = allowed
+    allowed = _kept(cls, "_literals", _option_literals)
     for name, values in allowed.items():
         value = options[name] if name in options else getattr(device, name)
         if not any(value == v and type(value) is type(v) for v in values):
@@ -2222,9 +2229,7 @@ def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> Non
     where the annotation allows it, and checks nothing.
     """
     cls = type(device)
-    if cls not in _CONNECTOR_OPTIONS:
-        _CONNECTOR_OPTIONS[cls] = _connector_options(cls)
-    for name, takes_none in _CONNECTOR_OPTIONS[cls].items():
+    for name, takes_none in _kept(cls, "_connectors", _connector_options).items():
         value = options.get(name)
         if isinstance(value, Connector) or (value is None and takes_none):
             continue
@@ -2662,38 +2667,21 @@ def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
                 )
 
 
-@functools.cache
-def _family_symbols(cls: type[Device]) -> dict[str, str]:
-    """Return the symbol that each `Each(symbol=)` of *cls* names, by the name of its family.
+def _each_families(cls: type[Device]) -> dict[str, str | None]:
+    """Return each family that *cls* declares with `Each`, and the symbol that its `Each` names.
 
-    A class that declares the name again with no symbol, or as a part,
-    drops the symbol of a class above it.
+    A class that declares the name again with no symbol drops the symbol of
+    a class above it. A class that declares the name again as a part drops
+    the family.
     """
     found: dict[str, str | None] = {}
     for k in reversed(cls.__mro__):
         for name, value in vars(k).items():
             if isinstance(value, Each):
                 found[name] = value.symbol
-            elif name in found:
-                found[name] = None
-    return {name: symbol for name, symbol in found.items() if symbol is not None}
-
-
-@functools.cache
-def _each_families(cls: type[Device]) -> frozenset[str]:
-    """Return the families that *cls* declares with `Each`.
-
-    A class that declares the name again as a part drops the family of a
-    class above it.
-    """
-    found: dict[str, bool] = {}
-    for k in reversed(cls.__mro__):
-        for name, value in vars(k).items():
-            if isinstance(value, Each):
-                found[name] = True
-            elif name in found:
-                found[name] = False
-    return frozenset(name for name, each in found.items() if each)
+            else:
+                found.pop(name, None)
+    return found
 
 
 def _option_owner(cls: type[Device], name: str) -> type[Device]:
@@ -4219,7 +4207,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         brec.shown_on = None if apart else rec
     parts: dict[str, Part] = {}
     rec.names = {}
-    keys = _family_keys(entries, rec, _each_families(type(host)))
+    keys = _family_keys(entries, rec, type(host)._families)
     for (key, part, owner), new in zip(entries, keys, strict=True):
         parts[new] = part
         rec.names[new] = (owner, key)
@@ -4306,7 +4294,7 @@ def _index(key: str) -> int:
 
 
 def _family_keys(
-    entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec, indexed: frozenset[str]
+    entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec, indexed: Collection[str]
 ) -> list[str]:
     """Return the name that each part in *entries* has on *host*, in the same order.
 
