@@ -11,7 +11,10 @@ a text with no room of its own.
 the field connection list, the I/O list and the BOM. If an earlier build
 wrote a page that the drawing no longer has, `build` removes that file.
 The wire list reads the pages only for the page that prints each wire's
-number.
+number. If another program holds a file open, `build` can't write that
+file. Excel on Windows does this with a list that it shows. `build`
+writes the other files and prints a line for each file that it could not
+write or remove.
 
 When the build finds no error, `build` also adds new wire numbers to
 `ferrule.lock`. When the build finds an error, `build` leaves the lock
@@ -29,8 +32,9 @@ Each command prints every finding as a diagnostic with its source line and
 caret, then a count. `--concise` prints one line per finding instead,
 `file:line:col: level[code]: message`, and `--json` prints the findings'
 structure. The exit code is 1 when there are errors, page errors included,
-or warnings with `--strict`. It is 2 when the file does not exist, and 0
-otherwise. An info never changes it.
+or warnings with `--strict`, or when `build` could not write or remove a
+file. It is 2 when the file does not exist, and 0 otherwise. An info never
+changes it.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from ferrule.bom import bom_csv
 from ferrule.build import build
@@ -85,11 +90,14 @@ def main(argv: list[str] | None = None) -> int:
     pages = package(built, style.style)
     findings = [*style.findings, *built.findings, *pages.findings]
     _print_findings(findings, args.form)
+    written = True
     if args.command == "build":
-        _write_outputs(built, pages, style.style, file, args.out, quiet=args.form == "json")
+        written = _write_outputs(
+            built, pages, style.style, file, args.out, quiet=args.form == "json"
+        )
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
-    return 1 if errors or (args.strict and warnings) else 0
+    return 1 if errors or (args.strict and warnings) or not written else 0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -166,8 +174,13 @@ def _print_findings(findings: list[Finding], form: str) -> None:
 
 def _write_outputs(
     built: BuiltProject, pages: Package, style: Style, file: Path, out: Path | None, *, quiet: bool
-) -> None:
+) -> bool:
+    """Write the lock, the pages and the lists, and remove old pages.
+
+    Return False if a file could not be written or removed.
+    """
     stream = sys.stderr if quiet else sys.stdout
+    written = True
     lock = lock_path(file)
     if built.errors:
         # A build with an error could lock numbers on points that the error left wrong.
@@ -176,13 +189,19 @@ def _write_outputs(
             "Fix the errors, and the next build adds the new numbers.",
             file=stream,
         )
-    elif write_lock(built, lock):
-        added = count(len(new_numbers(built)), "new number")
-        if picked := new_terminals(built):
-            added += f", {count(len(picked), 'new terminal')}"
-        if chains := new_chains(built):
-            added += f", {count(len(chains), 'new chain')}"
-        print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
+    else:
+        try:
+            changed = write_lock(built, lock)
+        except PermissionError:
+            _not_written(lock, stream)
+            written = changed = False
+        if changed:
+            added = count(len(new_numbers(built)), "new number")
+            if picked := new_terminals(built):
+                added += f", {count(len(picked), 'new terminal')}"
+            if chains := new_chains(built):
+                added += f", {count(len(chains), 'new chain')}"
+            print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     files = {
@@ -198,10 +217,18 @@ def _write_outputs(
     }
     for name, text in files.items():
         target = folder / name
-        if not target.exists() or target.read_text(encoding="utf-8") != text:
+        # A program that holds the file open, such as Excel on Windows, makes the
+        # read or the write fail. The build still writes the other files.
+        try:
+            if target.exists() and target.read_text(encoding="utf-8") == text:
+                continue
             target.write_text(text, encoding="utf-8", newline="\n")
-            marked = ", marked not clean" if notes.get(name, built.not_clean_note) else ""
-            print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
+        except PermissionError:
+            _not_written(target, stream)
+            written = False
+            continue
+        marked = ", marked not clean" if notes.get(name, built.not_clean_note) else ""
+        print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
     # A reader would take a page that only an earlier build had for a page of this build.
     page_file = re.compile(re.escape(file.stem) + r"\.page-\d+(\.\d+)?\.svg")
     for old in sorted(folder.iterdir()):
@@ -209,14 +236,26 @@ def _write_outputs(
             continue
         try:
             old.unlink()
-        except OSError as error:
+        except OSError:
             print(
-                f"Could not remove {_shown(str(old))} ({error.strerror}). "
-                "This drawing has no such page. Close the file and delete it.",
+                f"Could not remove {_shown(str(old))}. This drawing has no such page. "
+                "If a program such as Excel has it open, close it and build again.",
                 file=stream,
             )
+            written = False
         else:
             print(f"Removed {_shown(str(old))}. This drawing has no such page.", file=stream)
+    return written
+
+
+def _not_written(target: Path, stream: TextIO) -> None:
+    # A read-only file raises the same PermissionError as a held one, so the
+    # line can't say for sure that a program holds the file.
+    print(
+        f"Could not write {_shown(str(target))}. "
+        "If a program such as Excel has it open, close it and build again.",
+        file=stream,
+    )
 
 
 def _shown(path: str) -> str:
