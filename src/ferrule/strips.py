@@ -51,7 +51,7 @@ from ferrule.markings import (
     dot_name,
 )
 from ferrule.names import call_node, node_where
-from ferrule.parts import Attach, Pin, Terminal
+from ferrule.parts import Attach, Connector, Pin, Terminal
 from ferrule.project import (
     DeviceRec,
     RecordedProject,
@@ -709,6 +709,16 @@ class Strip(Places):
     pin that reaches it, as a ZIPLink label sheet does. A row may still name
     a terminal of a strip part by its number, as `ZL1[12]` names the
     terminal marked X1.
+
+    A field box is such a part: `class Box4(Strip, connector=M12_4)` names
+    the connector of its ports on its class line, as a sensor does, and
+    each port is a face of kind "connector" that lists its terminals with
+    their pin numbers. A sensor mounts into a port by its keyword:
+    `Box4("BOX1").mount(HomeRun(), port1=PX1)`. When a pre-made cable such
+    as a home run plugs into the box with loose leads at its far end, a
+    row's wire to a pin of the sensor lands on the lead of the cable at
+    that place (`ferrule.resolve`). With no such cable, it lands on the
+    terminal under the pin.
     """
 
     part: ClassVar[str | type[Terminals] | None] = None
@@ -723,9 +733,18 @@ class Strip(Places):
     _holds: ClassVar[tuple[str, int] | None] = None
     # Whether a subclass of that class groups the terminals in its own way.
     _regrouped: ClassVar[bool] = False
+    # The connector of the part's ports, from `connector=` on the class line.
+    _connector: ClassVar[Connector | None] = None
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
+    def __init_subclass__(cls, connector: Connector | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        if connector is not None and not isinstance(connector, Connector):
+            raise TypeError(
+                f"{cls.__name__}(connector=...): {shown(connector)} is not a connector. Give "
+                "connector= a connector, such as M12_4, with no quotes."
+            )
+        if connector is not None:
+            cls._connector = connector
         stated: dict[str, tuple[Any, type[Strip]]] = {
             n: (v, cls) for n, v in vars(cls).items() if _is_stated(n, v)
         }
@@ -821,7 +840,7 @@ class Strip(Places):
             description=None,
             part=cls.part if isinstance(cls.part, str) else None,
             location=self.location,
-            options={},
+            options={} if cls._connector is None else {"connector": cls._connector},
             pins={name: made.pins[0] for name, made in parts.items()},
             parts=dict(parts),
             leads={},
@@ -994,7 +1013,9 @@ class Strip(Places):
 
         A listed marking that no terminal has is `strip-item`, at the face,
         and the strip gets no such face. When a group of the strip has a
-        mistake, that mistake's finding is the only one.
+        mistake, that mistake's finding is the only one. A face that lists
+        one terminal twice is `strip-item` too, and the strip gets no such
+        face.
 
         A bank that the call or a subclass writes on a part bought whole is
         `strip-item`, and its fix is a jumper wire between separate
@@ -1026,9 +1047,16 @@ class Strip(Places):
         for name, face in faces.items():
             pins = [found.get(pin, "") for pin in face.pins] or [at[p] for p in sorted(at)]
             if lacking := [str(pin) for pin in face.pins if pin not in found]:
-                self._rec.lost.add(name)
+                self._rec.lost[name] = face.kind
                 if not mistaken:
                     self._lacks(project, name, lacking)
+                continue
+            if twice := [
+                str(pin) for pin in dict.fromkeys(face.pins) if pins.count(found[pin]) > 1
+            ]:
+                # One terminal can't take two pins of one plug, so the face is left out.
+                self._rec.lost[name] = face.kind
+                self._repeats(project, name, twice)
                 continue
             if face.plug:
                 project.report(
@@ -1073,6 +1101,20 @@ class Strip(Places):
                 f"{terminals} marked {marks}",
             ),
             hint="name each terminal in Attach(...) by its marking",
+        )
+
+    def _repeats(self, project: RecordedProject, name: str, twice: list[str]) -> None:
+        """Report that the face *name* lists the terminals of the markings *twice* more than once."""
+        cls = type(self)
+        owner = next(c for c in cls.__mro__ if name in vars(c))
+        marks = " and ".join(twice)
+        project.report(
+            "strip-item",
+            site(
+                line_of(owner, name) or cls._class_at or self.where,
+                f"the face {name} of {owner.__name__} lists {marks} twice",
+            ),
+            hint="list each terminal once in Attach(...), one for each pin of the plug",
         )
 
     def _read_groups(

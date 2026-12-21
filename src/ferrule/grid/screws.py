@@ -110,6 +110,11 @@ class Screws:
             for a, b in s.combs:
                 near, far = self.one(BankId(s.tag, a)), self.one(BankId(s.tag, b))
                 self.bar_of |= {pin: far for pin, bar in self.bar_of.items() if bar == near}
+        # The plug pins whose wires land on one flying lead are one place with the lead, as
+        # the terminals of a bank are with its bar. So each sensor in a field box draws the
+        # one wire of the home run's lead at its own pin (`BuiltDevice.lands`).
+        for d in built.devices:
+            self.bar_of |= {PinId(d.tag, name): lead for name, lead in d.lands.items()}
 
     def one(self, pin: NodeId) -> NodeId:
         """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""

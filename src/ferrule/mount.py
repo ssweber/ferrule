@@ -275,7 +275,10 @@ def _call(
         filled = _fill(r, fits, requests)
         mistake = _mistake(r, fits, homes, held, filled=filled)
         if mistake is not None:
-            out.findings.append(mistake)
+            # When the only face left for the device is one that a finding dropped, that finding
+            # covers the device.
+            if not (r.face is None and not fits and _lost_home(x, homes)):
+                out.findings.append(mistake)
             out.drop(_plug_side(r, fits or _fits(r, homes, {})))
             continue
         fit = fits[0]
@@ -402,6 +405,12 @@ def _mistake(
             hint=f"list the same number of pins in both {home.kind} faces",
         )
     return None
+
+
+def _lost_home(x: DeviceRec, homes: Sequence[DeviceRec]) -> bool:
+    """Say whether a face of one of *homes* that a finding left out is of a kind that *x* has."""
+    kinds = {face.kind for face in x.attach.values()}
+    return any(kind in kinds for home in homes for kind in home.lost.values())
 
 
 def _interchangeable(x: DeviceRec, fits: list[_Fit]) -> bool:

@@ -965,6 +965,12 @@ class BuiltDevice:
     line of the pin only when the cables plug into a strip or another
     device, as a ZIPLink cable does (`BuiltCords.cored`).
 
+    `lands` maps each plug pin whose wire lands on the flying lead of a
+    pre-made cable to that lead, under the name that the page prints. A
+    sensor's BN in a field box maps to the BN lead of the box's home run.
+    The sensors in the other ports of the box map to the same lead, so a
+    page draws that one wire at each of them.
+
     `moves` maps each part that moves others, such as "coil", to the parts
     that it moves, such as ("poles", "aux"), from the type's `moves`. It
     lists only the parts that the device has. A part that a block adds to a
@@ -1017,6 +1023,7 @@ class BuiltDevice:
     seated: dict[str, str] = field(default_factory=dict)
     plugs: dict[str, int] = field(default_factory=dict)
     cords: dict[str, BuiltCords] = field(default_factory=dict)
+    lands: dict[str, NodeId] = field(default_factory=dict)
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     sides: dict[Side, tuple[str, ...]] = field(default_factory=dict)
     returns: tuple[str, ...] = ()

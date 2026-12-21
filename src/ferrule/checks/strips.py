@@ -7,7 +7,7 @@ from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.parts import Through
-from ferrule.project import Element, part_name
+from ferrule.project import DeviceRec, Element, part_name
 from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
 from ferrule.strips import TerminalPart
@@ -159,6 +159,10 @@ def spare_wired(model: Model) -> list[Finding]:
     that names the terminal as wiring both of its sides. It counts a `feed()`
     that ends on it, with a `power()`, `ret=` or `.pin()` that starts from it,
     the same way.
+
+    A plug on the terminal, such as a sensor's in a field box, carries a
+    lead to it. So a row or a `.pin()` that wires a pin of the plug wires
+    the terminal too (`_plugged_rows`).
     """
     col = model.collected
     found = []
@@ -167,20 +171,66 @@ def spare_wired(model: Model) -> list[Finding]:
             key = (id(strip._rec), part)
             lands = [(el, verb) for el, _, verb in col.lands if _names(el) == key]
             taps = [el for el, _ in col.taps if _names(el) == key]
-            passes = any(verb == "wire" for _, verb in lands)
-            if not passes and not (lands and taps):
+            both = any(verb == "wire" for _, verb in lands) or bool(lands and taps)
+            heads, plugged = _plugged_rows(model, strip._rec, part)
+            if both:
+                problem = (
+                    f"The rows wire {spare.text} on both sides, so its .spare() mark is wrong."
+                )
+                fix = "remove the wire on one side"
+            elif plugged:
+                # The call may write a bare marking, such as "1.4", which a row writes as BOX1["1.4"].
+                tag = strip._rec.tag
+                text = spare.token if spare.token.startswith(tag) else f"{tag}[{spare.token}]"
+                who = " and ".join(heads)
+                verbs = "plugs into" if len(heads) == 1 else "plug into"
+                carry = "carries" if len(heads) == 1 else "carry"
+                problem = f"{who} {verbs} {text} and {carry} a wire, so its .spare() mark is wrong."
+                fix = f"plug {who} into another port"
+            else:
                 continue
-            rows = sorted({el.where for el in [*(el for el, _ in lands), *taps]}, key=_spot)
+            named = [el.where for el in [*(el for el, _ in lands), *taps]]
+            rows = sorted({*named, *plugged}, key=_spot)
             found.append(
                 finding(
                     "spare-connected",
                     site(spare.where, token=spare.token),
                     *rows,
-                    problem=f"The rows wire {spare.text} on both sides, so its .spare() mark is wrong.",
-                    hint=f"remove {spare.token} from .spare(), or remove the wire on one side",
+                    problem=problem,
+                    hint=f"remove {spare.token} from .spare(), or {fix}",
                 )
             )
     return found
+
+
+def _plugged_rows(model: Model, rec: DeviceRec, part: str) -> tuple[list[str], list[Where]]:
+    """Return the devices whose plug on the terminal *part* of *rec* carries a wire, and its rows.
+
+    The plug may sit on another plug, as a sensor's does on an extension
+    in a port, so the walk climbs the whole stack of mounts. The rows are
+    where a row or a `.pin()` wires a plug pin of the stack.
+    """
+    col = model.collected
+    node = col.pins.get((id(rec), part))
+    if node is None:
+        return [], []
+    plugs: set[int] = set()
+    above = {node}
+    while above:
+        above = {c.b for c in col.connections if c.kind == "mount" and c.a in above} - plugs
+        plugs |= above
+    wired = [
+        c
+        for c in col.connections
+        if c.kind not in ("mount", "join", "bar", "jumper") and {c.a, c.b} & plugs
+    ]
+    heads = {
+        id(device): device.called
+        for c in wired
+        for n in {c.a, c.b} & plugs
+        if (device := col.nodes[n].device) is not None
+    }
+    return list(heads.values()), [c.where for c in wired]
 
 
 def _names(el: Element) -> tuple[int, str | None]:
@@ -206,11 +256,19 @@ def terminal_full(model: Model) -> list[Finding]:
     A terminal accepts the number of wires that its group's `wires=` states,
     or its part's rating, or two. Going over is a
     warning, because a twin ferrule or a jumper may still make it right.
+
+    A terminal with a wire to a place that another finding left in doubt
+    gets no warning (`_unsure`). Once the user fixes that finding, a cable
+    there may join some of the wires into one, so the count is not yet
+    known.
     """
     col = model.collected
+    unsure = _unsure(model)
     found = []
     for node, limit in col.limits.items():
         wires = [w.connection for w in model.wires if node in (w.connection.a, w.connection.b)]
+        if any(col.bar(n) in unsure for c in wires for n in (c.a, c.b) if n != node):
+            continue
         if len(wires) > limit:
             rated = _rated(model, node)
             if rated is not None:
@@ -232,6 +290,21 @@ def terminal_full(model: Model) -> list[Finding]:
                 )
             )
     return found + [_bank_full(full) for full in model.picks.full]
+
+
+def _unsure(model: Model) -> set[int]:
+    """Return the places whose wires another finding leaves in doubt.
+
+    The pins of a device with a face that a finding left out are such
+    places, and so are the pins of a device that a mistake left unmounted.
+    So is each place where two flying leads plug in (`Model.crowded`).
+    """
+    col = model.collected
+    unsure = {place for place, _ in model.crowded}
+    for rec in model.project.devices:
+        if rec.lost or id(rec) in col.unmounted:
+            unsure |= {col.bar(col.pin(rec, name)) for name in rec.pins}
+    return unsure
 
 
 def _rated(model: Model, node: int) -> TerminalPart | None:

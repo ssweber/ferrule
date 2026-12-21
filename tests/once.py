@@ -684,9 +684,18 @@ def _plug_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
 
     A lead on a cordset goes through the plug of the device, and through
     the own plug of each cable under it that has one (`BuiltCord.plug`).
+    A pin on the connector of a device that plugs straight into a field box
+    goes through the plug of the device alone.
     """
     cored = drawn_cords(built)
     want: dict[NodeId | None, int] = {
+        PinId(d.tag, name): 1
+        for d in built.devices
+        if d.hosts and not d.premade
+        for name in d.numbers
+        if name not in d.cords
+    }
+    want |= {
         pin: 1 + sum(cord.plug for cord in cords.cords)
         for d in built.devices
         for name, cords in d.cords.items()

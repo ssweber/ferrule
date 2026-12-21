@@ -286,6 +286,7 @@ def built_project(model: Model) -> BuiltProject:
             seated=_seated(rec),
             plugs=_plugs(rec, cords),
             cords=cords,
+            lands=_lands(rec, model),
             moves=dict(rec.moves),
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
@@ -614,6 +615,20 @@ def _seated(rec: DeviceRec) -> dict[str, str]:
     is left out.
     """
     return {name: found.pin for name in rec.pins if (found := rec.pin_id(name)).pin != name}
+
+
+def _lands(rec: DeviceRec, model: Model) -> dict[str, NodeId]:
+    """Return the flying lead that the wire of each plug pin of *rec* lands on, by the name that the page prints.
+
+    A sensor's BN in a field box lands on the BN lead of the box's home run
+    (`Model.lead_of`). A pin whose wire lands anywhere else is left out.
+    """
+    col = model.collected
+    return {
+        rec.pin_id(name).pin: model.id(lead)
+        for name in rec.pins
+        if (lead := model.lead_of.get(col.pin(rec, name))) is not None
+    }
 
 
 def _plugs(rec: DeviceRec, cords: dict[str, BuiltCords]) -> dict[str, int]:
