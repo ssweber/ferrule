@@ -323,6 +323,16 @@ RETURNS = {
             "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
             "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
         ),
+        # A review found this one. The build picked the terminal of `ret=TB[43]` for the wire
+        # of PX1's stub in the third block. That wire kept the rail of the second block named
+        # "TB-43 / N1", though no line of that block reaches the rail.
+        "a stub of another block on the terminal of ret=, after loads on the bank": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n        load(R2)\n        load(R3)\n        load(R4)\n"
+            "    with power(P, ret=TB[43]):\n        load(R1)\n"
+            "    with power(P, ret=TB.N):\n        with wire(PX1): load(R8)\n"
+            "    R1.pin(Return, And(LS1, N1))\n    R8.pin(Return, And(LS2, N1))\n"
+        ),
         # Enough loads for three pages of the style. A cut between two tracks leaves each
         # contact beside its load.
         "thirty loads, every second one through a contact": _BLOCK

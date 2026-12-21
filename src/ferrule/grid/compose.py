@@ -74,7 +74,8 @@ Return pin joins such a rail only when its wire lands at that place. The
 rail's name gives a screw only when a line joins the rail, or when a
 Return stub draws a wire of the rail's `ret=`: a wire that the build
 picked a terminal of the bank for, or a wire that ends at the terminal
-that `ret=` names. Otherwise the name gives its point alone.
+that `ret=` names and that the build picked for no other `ret=`.
+Otherwise the name gives its point alone.
 
 In a style with a foot rail, the loads of one block that return to one
 place share one rail with one name (`_Composer._share`). A rail that no
@@ -98,7 +99,7 @@ or removes a line.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
@@ -351,7 +352,8 @@ class _Ret:
     ends at one of those places ends at the rail. `asked` holds the wires
     of `ret=` as the build gives them: each wire that the build picked a
     terminal of the bank for (`BuiltBankRef.picks`), or each wire that
-    ends at a terminal that `ret=` names (`BuiltPartRef.pins`).
+    ends at a terminal that `ret=` names (`BuiltPartRef.pins`) and that
+    the build picked for no bank of a `ret=`.
     """
 
     point: NodeId | None
@@ -2869,11 +2871,20 @@ class _Composer:
             case BuiltBankRef():
                 return frozenset(pick.wire for pick in ref.picks)
             case BuiltPartRef() if ref.device in self.strips:
+                # A wire that the build picked for the bank of another `ret=` is that block's.
+                picked = {
+                    pick.wire
+                    for each in _rets(self.built)
+                    if isinstance(each, BuiltBankRef)
+                    for pick in each.picks
+                }
                 pins = {pin.pin for line in ref.pins for pin in line}
                 return frozenset(
                     wire.id
                     for wire in self.built.wires
-                    if wire.kind == "wire" and {wire.start, wire.end} & pins
+                    if wire.kind == "wire"
+                    and {wire.start, wire.end} & pins
+                    and wire.id not in picked
                 )
             case _:
                 return frozenset()
@@ -3262,6 +3273,17 @@ def _key(source: _Ref | _Pin, point: NodeId | None) -> _Shared:
     of key are never equal.
     """
     return source.name if isinstance(source, BuiltRailRef) else point
+
+
+def _rets(built: BuiltProject) -> Iterator[_Ref]:
+    """Yield the `ret=` of each block of each sheet of *built*, at any depth."""
+    stack: list[BuiltPower | BuiltRow | BuiltEnd] = [b for s in built.sheets for b in s.blocks]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, BuiltPower) and item.ret is not None:
+            yield item.ret
+        if not isinstance(item, BuiltEnd):
+            stack.extend(item.body)
 
 
 def _rail_names(block: BuiltPower) -> tuple[str, ...] | None:
