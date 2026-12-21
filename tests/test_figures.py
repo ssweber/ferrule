@@ -778,6 +778,11 @@ from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
 
 with Location("Main"):
+    VFD1 = Drive("VFD1")
+    SS1 = SoftStarter("SS1")
+    PM1 = MonitoringRelay("PM1")
+    SR1 = SafetyRelay("SR1")
+    SSR1 = SolidStateRelay("SSR1")
     PWS1 = PSR_24_120_3("PWS1")
     HMI1 = HMI("HMI1")
     R5 = RS4N_DE("R5")
@@ -808,6 +813,11 @@ def test_every_terminal_of_a_shipped_block_is_in_one_side_list_or_the_type_has_n
     # The catalog states the faces of these, and draws the rest down one face. The relays
     # that R5 mounts borrow its tag and have no figure.
     assert {rec.tag: sorted(rec.sides) for rec in project.devices if rec.tagged} == {
+        "VFD1": ["east", "west"],
+        "SS1": ["east", "west"],
+        "PM1": ["east", "west"],
+        "SR1": ["east", "west"],
+        "SSR1": ["east", "west"],
         "PWS1": ["east", "west"],
         "HMI1": [],
         "R5": ["east", "west"],

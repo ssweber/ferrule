@@ -78,7 +78,7 @@ class Sides:
     `number` is the side of a wire number, and `number_angle` is the angle
     that the number reads at. A name that a page cut adds past the end of
     a line reads at that angle too. `pin` is the side of a pin's name outside
-    its symbol, and `inside` the side of one inside a box. `marking` is
+    its symbol. Inside a box the name centers on the line. `marking` is
     the side of a terminal that its strip and its screw stand on, when
     they print as one text. `end` is the side of a text past the end of a
     line.
@@ -86,7 +86,6 @@ class Sides:
 
     number: Way
     pin: Way
-    inside: Way
     marking: Way
     end: Way
     number_angle: float = 0.0
@@ -248,12 +247,12 @@ class Labels:
 
         The name stands off its pin along the line, out of the symbol or
         into a box. It stands on its side of the line, or on the line
-        itself inside a level box, because no ink runs there. A box also
+        itself inside a box, because no ink runs there. A box also
         has a slot in the middle of each line, for a line whose two pins
         have one name.
         """
         sides = self.sides(style.labels)
-        side = sides.inside if inside else sides.pin
+        side: Way = 0 if inside else sides.pin
         gap = (style.text_gap if inside else style.pin_gap, style.pin_gap)
         slots: list[Slot] = []
         for pin in drawing.pins:
@@ -344,7 +343,7 @@ def _column(
 
 def _level_sides(labels: LabelStyle) -> Sides:
     """Return the sides of a level line: a pin's name stands under it, and the other texts over it."""
-    return Sides(number=-1, pin=1, inside=0, marking=-1, end=0)
+    return Sides(number=-1, pin=1, marking=-1, end=0)
 
 
 def _over_and_under(
@@ -416,13 +415,12 @@ def _core_over(drawing: Drawing, across: float, line: int, style: Style) -> Slot
 def _upright_sides(labels: LabelStyle) -> Sides:
     """Return the sides of an upright line: the pin names on the side of `Style.labels.upright_pins`, and the number on the other.
 
-    A name inside a box stands right of its line, where the box has room
-    on every line.
+    Only the names outside the symbol follow the side setting.
     """
     side: Way = -1 if labels.upright_pins == "left" else 1
     number: Way = 1 if side < 0 else -1
     angle = _UP if labels.upright_numbers == "turned" else 0.0
-    return Sides(number=number, pin=side, inside=1, marking=side, end=1, number_angle=angle)
+    return Sides(number=number, pin=side, marking=side, end=1, number_angle=angle)
 
 
 def _stack_before(
@@ -439,8 +437,8 @@ def _stack_before(
     if drawing.names == "marking":
         marked = [slot.y + style.text_gap for slot in names if slot.anchor == "end"]
         return _column((*above, *below), left, max([top, *marked]), "end", style)
-    side = sides.inside if drawing.names == "inside" else sides.pin
-    return _column((*above, *below), left, top, "end", style, "pin" if side < 0 else None)
+    clear = drawing.names != "inside" and sides.pin < 0
+    return _column((*above, *below), left, top, "end", style, "pin" if clear else None)
 
 
 def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Slot:

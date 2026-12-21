@@ -430,6 +430,8 @@ with Location("Main"):
     MTR1 = Motor("MTR1", speed_switch="NO")
     K1 = RB105_DE("K1")
     CR1 = ADC_782_2C_24D("CR1")
+    PM1 = MonitoringRelay("PM1")
+    SSR1 = SolidStateRelay("SSR1")
 """
 
 

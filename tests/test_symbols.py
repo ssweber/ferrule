@@ -1016,7 +1016,7 @@ SIDES = pytest.mark.parametrize("side", ["left", "right"])
     ("symbol_set", "name", "lines", "nc", "side"),
     params(ANY, NONE, {"left": "left", "right": "right"}),
 )
-def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
+def test_upright_pin_names_center_in_boxes_and_stand_beside_exposed_pins(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, side: str
 ) -> None:
     style = styled(symbol_set, upright_pins=side)
@@ -1028,12 +1028,17 @@ def test_upright_each_pin_name_stands_beside_its_line_by_its_pin(
     ]
     assert set(named) == {(p.name, p.line) for p in ends}
     size = STYLE.types["pin"].size
+    # A one-ended box, such as a drive input, uses its middle slots.
+    if sym.names == "inside":
+        for slot in sym.slots:
+            if slot.name == "pin" and slot.pin is None:
+                assert slot.anchor == "middle" and slot.x == named["in", slot.line].x
     for pin in ends:
         slot = named[pin.name, pin.line]
         top = pin.step == WAY["top"]
         if sym.names == "inside":
-            # Inside the box, by the pin, right of the line with either setting.
-            assert slot.anchor == "start" and slot.x > pin.x
+            # Nothing runs through the box. Keep the name on its wire with either setting.
+            assert slot.anchor == "middle" and slot.x == pin.x
             assert pin.y < slot.y - size if top else slot.y < pin.y
             assert sym.box.y < slot.y - size and slot.y < sym.box.y + sym.box.h
             continue

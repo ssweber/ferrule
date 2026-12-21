@@ -338,7 +338,9 @@ def test_the_rules_find_a_placement_that_gives_no_room(
     part: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     style = STYLES["iec"]
-    built = build({"the gaps": CABLES[LONG_SPARE]}.get(part, PLUGS))
+    # Centered ZIPLink pin names fit even in an unexpanded box. Use
+    # names that actually need the extra width to exercise that check.
+    built = build({"the gaps": CABLES[LONG_SPARE], "the boxes": LONG_NAMES}.get(part, PLUGS))
     assert faults(built, package(built, style)) == []
     match part:
         case "the gaps":

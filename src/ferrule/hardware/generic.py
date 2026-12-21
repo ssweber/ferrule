@@ -25,7 +25,14 @@ and 5L3-6T3.
 The leads of `Motor` are T1, T2 and T3, as US makers mark them, and its
 earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
 L3 with `phases=3`. `Transformer` has its primary on H1-H2 and its
-secondary on X1-X2. `__all__` lists the device types
+secondary on X1-X2.
+
+`Drive`, `SoftStarter`, `MonitoringRelay`, `SafetyRelay` and
+`SolidStateRelay` each have the labels of one maker's model, which the
+docstring of the type names. The labels of `SafetyRelay` and
+`SolidStateRelay` still need a check against the makers' sheets.
+
+`__all__` lists the device types
 and the connectors `M12_4`, `M8_3` and `M8_4`. A part
 class imports `Tap` by name: `from ferrule.hardware.generic import Tap`.
 
@@ -56,6 +63,7 @@ from ferrule.parts import (
     Decl,
     Faces,
     Host,
+    Input,
     Jumper,
     Load,
     Pin,
@@ -108,6 +116,12 @@ __all__ = [
     "Thermocouple",
     "Transformer",
     "Transmitter",
+    # Motor controls and relays
+    "Drive",
+    "SoftStarter",
+    "MonitoringRelay",
+    "SafetyRelay",
+    "SolidStateRelay",
 ]
 
 # The connectors of a sensor and its cordset, each with the color of the lead on each pin.
@@ -595,6 +609,164 @@ class PlcModule(Device):
 
     drawn_as = "block"
     cpu: Device | None = Host()
+
+
+# AutomationDirect DURApulse GS20 Quick-Start Guide, Rev E, p. 1,
+# Main Wiring. PE names the ground symbol. A part adds the control strip,
+# brake terminals and any second earth terminal that the drawing uses.
+# https://cdn.automationdirect.com/static/manuals/gs20m/inserts/gs20quick.pdf
+@dataclass(kw_only=True)
+class Drive(Device):
+    """Three-phase variable-frequency drive. Load the input and start the motor row at its output.
+
+    The labels are those of AutomationDirect's GS20. A drive of another
+    make needs a subclass with its own `labels`, as the module docstring
+    shows. The GS20 sheet prints the ground symbol where the type has PE, so
+    that label is marked unconfirmed.
+
+    The build checks `volts_in=` against the supply of the input. It
+    checks no load against `volts_out=` or `amps=`. A motor that is too
+    large for the drive, or built for another voltage, gets no finding.
+    """
+
+    drawn_as = "block"
+    west = "R/L1 S/L2 T/L3 PE"
+    east = "U/T1 V/T2 W/T3"
+    takes = {
+        "volts_in": ("volts", "input"),
+        "volts_out": ("volts", "output"),
+        "amps": ("rating", "output"),
+    }
+    volts_in: str | None = None
+    volts_out: str | None = None
+    input = Transform("R/L1", "S/L2", "T/L3", default=True)
+    output = Source("U/T1", "V/T2", "W/T3")
+    earth = Earth("PE", confirmed=False)
+
+
+# ABB Softstarter Catalog 1SFC132012C0201 Rev I, p. 27, PSR3 to PSR16.
+# The Run contact shares A1 with the supply. ST is a separate start input.
+# https://library.e.abb.com/public/bb35e59636e4442280934eba1b1d064e/Pages%20from%20SoftstarterCatalog_PSR%20Series.pdf
+@dataclass(kw_only=True)
+class SoftStarter(Device):
+    """Three motor poles, a control supply, a start input and a run contact.
+
+    The labels are those of ABB's PSR3 to PSR16. A soft starter of another
+    make needs a subclass with its own `labels`, as the module docstring
+    shows.
+
+    `volts=` is the voltage of the control supply. The build checks no load
+    against `amps=`, the rating of the motor poles. A motor that is too
+    large for the starter gets no finding.
+    """
+
+    drawn_as = "block"
+    west = "1L1 3L2 5L3 ST A1"
+    east = "2T1 4T2 6T3 Run A2"
+    takes = _load_keywords("control") | {"amps": ("rating", "poles")}
+    poles = Through(*_THREE_POLES, default=True)
+    control = Load("A1", Return("A2"), symbol="box", default=True)
+    start = Input("ST")
+    run = Contact(no=("A1", "Run"))
+
+
+# Schneider Electric RM17 TG00, S1A1958600 04, pp. 1 and 3.
+# The three monitored phases also power the relay.
+# https://download.se.com/files?p_Doc_Ref=S1A1958600&p_enDocType=Instruction+sheet
+@dataclass(kw_only=True)
+class MonitoringRelay(Device):
+    """A phase monitor with a changeover contact. Use ~ for the 11-12 side.
+
+    The contact closes 11-14 while the phases are present and in the right
+    order. It closes 11-12 on a fault, and when the relay has no power.
+
+    The labels are those of Schneider Electric's RM17 TG00. A monitor of
+    another make needs a subclass with its own `labels`, as the module
+    docstring shows.
+
+    `volts=` is the voltage between two phases. The type takes no rating
+    for its contact, so the build checks no load against one.
+    """
+
+    drawn_as = "block"
+    west = "L1 L2 L3"
+    east = "12 11 14"
+    moves = {"supply": ("contact",)}
+    takes = _load_keywords("supply")
+    supply = Load("L1", "L2", "L3", symbol="box", default=True)
+    contact = Contact(no=("11", "14"), nc=("11", "12"), default=True)
+
+
+# Rockwell Automation 440R-IN079D, pp. 2-3, MSR127TP: the four-wire inputs, the reset
+# circuit and table 1.
+# https://literature.rockwellautomation.com/idc/groups/literature/documents/in/440r-in079_-en-p.pdf
+@dataclass(kw_only=True)
+class SafetyRelay(Device):
+    """Two input channels, reset, three NO outputs and an NC auxiliary.
+
+    The terminals describe wiring only. The build does not verify the
+    safety function or the reset circuit.
+
+    The labels are those of Rockwell's MSR127TP. A relay of another make
+    needs a subclass with its own `labels`, as the module docstring shows.
+
+    With two channels on four wires, S52 is joined to S11. One contact of
+    the e-stop is between S11 and S12, and the other between S21 and S22.
+    The reset circuit runs from S12 to S34, through the reset button and an
+    NC contact of each contactor that the relay switches. S12 is an input,
+    so a row can't start from it. Write the reset as a second branch after
+    the contact of the e-stop:
+
+        with power(SR1.s11):
+            sense(SR1.s52)
+            with wire(~ES1.contact[1]):
+                sense(SR1.s12)
+                with wire(PB2, ~K1.aux, ~K2.aux): sense(SR1.reset)
+
+    `volts=` is the voltage of the supply on A1 and A2. The type takes no
+    rating for its contacts, so the build checks no load against one.
+    """
+
+    drawn_as = "block"
+    west = "A1 S11 S52 S12 S21 S22 S34 A2"
+    east = "13 14 23 24 33 34 41 42"
+    takes = _load_keywords("supply")
+    supply = Load("A1", Return("A2"), symbol="box", default=True)
+    s11 = Source("S11")
+    s12 = Input("S12")
+    s21 = Source("S21")
+    s22 = Input("S22")
+    s52 = Input("S52")
+    reset = Input("S34")
+    out1 = Contact(no=("13", "14"))
+    out2 = Contact(no=("23", "24"))
+    out3 = Contact(no=("33", "34"))
+    aux = Contact(nc=("41", "42"))
+
+
+# Sensata Crydom Series 1 installation sheet, p. 1, AC output, DC input.
+# The polarity marks on terminals 3 and 4 apply to the control circuit only.
+# https://www.sensata.com/sites/default/files/a/sensata-series-1-ssr-installation-guide.pdf
+@dataclass(kw_only=True)
+class SolidStateRelay(Device):
+    """A polarized control input switches a solid-state AC output.
+
+    The labels are those of Sensata's Crydom Series 1. A relay of another
+    make needs a subclass with its own `labels`, as the module docstring
+    shows.
+
+    `volts=` is the voltage of the control input. The build checks no load
+    against `amps=`, the rating of the output. A load that is too large
+    for the relay gets no finding.
+    """
+
+    drawn_as = "block"
+    west = "3 4"
+    east = "1 2"
+    moves = {"control": ("out",)}
+    takes = _load_keywords("control") | {"amps": ("rating", "out")}
+    control = Load("3", Return("4"), polarized=True, symbol="box", default=True)
+    out = Contact(no=("1", "2"), solid_state=True, default=True)
 
 
 @dataclass(kw_only=True)
