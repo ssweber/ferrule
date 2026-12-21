@@ -249,13 +249,22 @@ def test_two_rets_to_one_bank_wire_the_terminal_that_comes_first_on_the_strip(
     assert [str(w.id) for w in built.wires if "R1:A2" in str(w.id)] == ["TB:2>R1:A2"]
 
 
-def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(tmp_path: Path) -> None:
-    # P comes to TB[1], and N1 to the whole bank. The message names the bank once, and not
-    # TB:1 beside it.
+@pytest.mark.parametrize(
+    "feeds",
+    [
+        # P comes to TB[1], and N1 to the whole bank.
+        "with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n",
+        # P comes to TB[1] and N2 to TB[3], and no row names the bank whole.
+        "with power(P): feed(TB[1])\nwith power(N2): feed(TB[3])\n",
+    ],
+)
+def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(
+    tmp_path: Path, feeds: str
+) -> None:
+    # The message names the bank once, and none of its terminals.
     text = panel(
         f'TB = Strip("TB", A=Bank(4))\n{relays(2)}',
-        "with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n"
-        "with power(P, ret=TB[3]): load(R1)\nwith power(P, ret=TB[2]): load(R2)",
+        f"{feeds}with power(P, ret=TB[3]): load(R1)\nwith power(P, ret=TB[2]): load(R2)",
     )
     _, built = build_any(tmp_path, text)
     (finding,) = [f for f in built.findings if f.code == "rows-joined"]
