@@ -5,31 +5,6 @@ Control panel wiring as code, the companion to [pyrung](https://pyrung.com).
 Write the panel the way the schematic reads. ferrule numbers the wires, places the terminals, checks the circuits, and draws the pages.
 
 ```python
-from ferrule import *
-from ferrule.hardware.generic import Breaker, Contactor, Motor, Overload, PowerSupply, Pushbutton
-
-Project("Pump")
-
-panel = Location("Panel")
-field = Location("Field")
-
-with panel:
-    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-    PE = Rail.earth("PE")
-
-    pump_breaker = Breaker("CB1", "Pump", poles=3)
-    supply_breaker = Breaker("CB2", "24V supply", poles=3)
-    power_supply = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
-    DC_24V, DC_0V = power_supply.pos("24vdc"), power_supply.neg("0vdc")
-
-    pump_overload = Overload("OL1", "Pump overload")
-    pump_starter = Contactor("M1", "Pump starter", aux="NO").mount(pump_overload)
-    stop = Pushbutton("PB1", "Stop", contacts="NC")
-    start = Pushbutton("PB2", "Start", contacts="NO")
-
-with field:
-    pump = Motor("MTR1", "Pump").pin(Earth, PE)
-
 with Sheet("Power"):
     with power(L1, L2, L3):
         with wire(pump_breaker, pump_starter, pump_overload):
@@ -43,7 +18,7 @@ with Sheet("Control"):
             load(pump_starter)
 ```
 
-Declare each device once, with its tag. Then each row reads left to right, like the schematic: 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `~` means a normally closed contact, and `ret=` names where the other side of the coil goes.
+Each row reads left to right, like the schematic. In the last one, 24 V goes through the stop button, then the start button or the seal-in contact, then the overload's trip contact, to the starter's coil. `~` means a normally closed contact, and `ret=` names where the other side of the coil goes. The [Quickstart](docs/getting-started/quickstart.md) has the whole file, where each device is declared once with its tag.
 
 `ferrule build pump.py` draws the Control sheet like this:
 
