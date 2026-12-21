@@ -110,7 +110,6 @@ OR_GOOD = {
     "seal-in, other order": or_row(SEAL_3, START_4),
     "middle": or_row("And(START, TB[4], LS2)", "M1.contact", more=LS2),
     "bank": or_row("And(START, TB.B)", "M1.contact"),
-    "bare strip": or_row("And(START, TB)", "And(TB, M1.contact)"),
     "nested": or_row("Or(And(START, TB[4]), And(LS2, TB[2]))", "M1.contact", more=LS2),
     "nested in an And": or_row(
         "M1.contact", "And(LS3, Or(And(LS2, TB[2]), And(START, TB[4])))", more=f"{LS2}\n{LS3}"
@@ -674,7 +673,7 @@ MISTAKES = {
         "bare-strip",
         11,
         "TB",
-        "terminal or bank: TB.P",
+        "name a bank: TB.P",
     ),
     "bare strip in a feed": (
         f"{TB}\n{LS1}",
@@ -682,7 +681,7 @@ MISTAKES = {
         "bare-strip",
         10,
         "TB",
-        "TB[1] to TB[4]",
+        "name a free terminal: TB[1], TB[2], TB[3], TB[4]",
     ),
     "bare strip in a power": (
         f"{BANKS}\n{R1N}",
@@ -804,12 +803,11 @@ def test_unknown_name_is_a_finding(tmp_path: Path, line: str, label: str, hint: 
 
 
 @pytest.mark.parametrize(("wires", "codes"), [(2, ["terminal-full"]), (3, []), (4, [])])
-@pytest.mark.parametrize("name", ["TB[1]", "TB"])
 def test_a_strip_says_how_many_wires_a_terminal_accepts(
-    tmp_path: Path, name: str, wires: int, codes: list[str]
+    tmp_path: Path, wires: int, codes: list[str]
 ) -> None:
     declare = f'TB = Strip("TB", T=Terminals(4, wires={wires}))\n{R1N}\n{R2N}'
-    row = f"with power(P):\n    with wire({name}):\n        load(R1)\n        load(R2)"
+    row = "with power(P):\n    with wire(TB[1]):\n        load(R1)\n        load(R2)"
     _, built = build_any(tmp_path, panel(declare, row))
     assert [f.code for f in built.findings] == codes
 
@@ -820,18 +818,3 @@ def test_wires_is_a_number(tmp_path: Path, wires: str) -> None:
     row = "with power(P):\n    with wire(TB[1], TB[5]): load(R1)"
     _, built = build_any(tmp_path, panel(text, row))
     assert [f.code for f in built.findings] == ["strip-item"]
-    # The row names a bare strip, and no terminal of the strip has a valid number.
-    text = text.replace(", T2=Terminals(2)", "")
-    _, built = build_any(tmp_path, panel(text, row.replace("TB[1], TB[5]", "TB")))
-    assert [f.code for f in built.findings] == ["strip-item"]
-
-
-def test_a_bare_strip_accepts_the_smallest_number_of_wires(tmp_path: Path) -> None:
-    text = f'TB = Strip("TB", T=Terminals(1), T2=Terminals(2, wires=4))\n{R1N}\n{R2N}'
-    row = "with power(P):\n    with wire({}):\n        load(R1)\n        load(R2)"
-    _, built = build_any(tmp_path, panel(text, row.format("TB")))
-    (finding,) = built.findings
-    assert "a bare TB accepts 2" in finding.message
-    assert "name a terminal that accepts more" in finding.hint
-    _, built = build_any(tmp_path, panel(text, row.format("TB[2]")))
-    assert built.findings == []

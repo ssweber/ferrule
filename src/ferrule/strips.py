@@ -2123,12 +2123,14 @@ class Strip(Places):
             )
         return super()._index_hint(ref, index)
 
-    def _whole_hint(self, named: set[str]) -> str:
+    def _whole_hint(self, named: set[str], tied: set[str]) -> str:
         """Return the hint for a row that names the whole strip: its banks and free terminals.
 
-        *named* holds the parts that rows name. A free terminal is a separate
-        terminal that no row names and that `.spare()` does not mark. The hint
-        writes each one as a row names it, so that you can paste it.
+        *named* holds the parts that rows name, and *tied* those that `.mount()`
+        ties to the pin of a plug, such as a card's pin. A free terminal is a
+        separate terminal that is in neither set and that `.spare()` does not
+        mark. The hint writes each one as a row names it, so that you can
+        paste it.
         """
         if not self._rec.parts:
             return self._use()
@@ -2142,11 +2144,16 @@ class Strip(Places):
         free = [
             self._row_name(key)
             for key in self._rec.separate
-            if key not in named and key not in self._spares
+            if key not in named and key not in tied and key not in self._spares
         ]
         # A long strip would make a long hint, so it lists the first few free terminals.
         more = f". {name} has {count(len(free), 'free terminal')}" if len(free) > _LISTED else ""
         names = [*banks, *free[:_LISTED]]
+        if not names and tied:
+            return (
+                f"each terminal of {name} carries a pin that mounting ties to it, so land the row "
+                "on a strip of its own, or name the terminal of the pin that the row means"
+            )
         if not names:
             return f"add a group of Terminals(...) to {name}, because rows name all its terminals"
         kinds = " or ".join(

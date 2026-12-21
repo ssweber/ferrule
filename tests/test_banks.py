@@ -53,9 +53,9 @@ GOOD = {
     "joined by a wire": loads("A=Bank([3], wires=3), B=Bank([4, 4])", 4, JOIN).replace(
         "    load(R4)", "with power(TB.B): load(R4)"
     ),
-    "bare strip": panel(
+    "a separate terminal": panel(
         'TB = Strip("TB", A=Bank([30, 30], wires=3), T=Terminals(2))\n' + f"{LS1}\n{relays(1)}",
-        "with power(P): feed(TB.A)\nwith power(TB.A):\n    with wire(LS1, TB): load(R1)",
+        "with power(P): feed(TB.A)\nwith power(TB.A):\n    with wire(LS1, TB[3]): load(R1)",
     ),
 }
 
@@ -297,10 +297,10 @@ def test_a_comb_takes_the_place_of_a_wire_on_each_terminal_beside_it(tmp_path: P
     assert [f.code for f in built.findings] == ["strip-too-small"]
 
 
-def test_the_wires_of_a_bank_are_not_those_of_a_bare_strip(tmp_path: Path) -> None:
+def test_the_wires_of_a_bank_are_not_those_of_its_separate_terminals(tmp_path: Path) -> None:
     text = panel(
         f'TB = Strip("TB", A=Bank(2, wires=1), T=Terminals(2, wires=3))\n{relays(2)}',
-        "with power(P):\n    with wire(TB):\n        load(R1)\n        load(R2)",
+        "with power(P):\n    with wire(TB[3]):\n        load(R1)\n        load(R2)",
     )
     _, built = build_any(tmp_path, text)
     assert built.findings == []
@@ -389,11 +389,13 @@ def test_a_number_and_its_text_are_one_marking(tmp_path: Path) -> None:
 def test_a_list_uses_up_places(tmp_path: Path) -> None:
     text = panel(
         f'TB = Strip("TB", A=Bank([30] * 3), T=Terminals(2))\n{LS1}\n{LS2}\n{relays(1)}',
-        "with power(P):\n    with wire(TB[5], LS1, LS2, TB): load(R1)\n"
+        "with power(P):\n    with wire(TB[5], LS1, LS2, TB[4]): load(R1)\n"
         "    feed(TB.A)\nwith power(TB.A): feed(TB[5])",
     )
     _, built = build_any(tmp_path, text)
-    assert picks(built)["TB LS2:14 R1:A1"] == 4
+    # The bank holds places 1 to 3, so the separate terminals are 4 and 5.
+    assert built.errors == []
+    assert {("LS2:14", "TB:4"), ("TB:4", "R1:A1")} <= {(a, b) for a, b, _ in wires(built)}
 
 
 # ── mistakes ────────────────────────────────────────────────────────────

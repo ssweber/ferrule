@@ -73,7 +73,9 @@ GOOD["number beside a string"] = spare(
     "7", "with power(P):\n    with wire(LS1): feed(TB[7])", LS1, NAMED
 )
 GOOD["counted bank"] = spare("4", "with power(TB[4]): load(R1)", strip=NAMED)
-GOOD["bare strip"] = spare("1, 2", "with power(P):\n    with wire(LS1, TB): load(R1)", SWITCHED)
+GOOD["a row beside the marks"] = spare(
+    "1, 2", "with power(P):\n    with wire(LS1, TB[3]): load(R1)", SWITCHED
+)
 GOOD["bank"] = spare(
     '"6.1"',
     "with power(P): feed(TB.N)\nwith power(TB.N):\n    load(R1)\n    load(R2)",
@@ -376,41 +378,25 @@ def test_a_marked_terminal_can_be_full(tmp_path: Path) -> None:
 # ── the build does not pick a marked terminal ───────────────────────────
 
 
-def test_a_bare_strip_never_picks_a_marked_terminal(tmp_path: Path) -> None:
-    _, built = build_any(tmp_path, GOOD["bare strip"])
-    assert picks(built) == {"TB LS1:14 R1:A1": 3}
-
-
 def test_a_bank_never_picks_a_marked_terminal(tmp_path: Path) -> None:
     _, built = build_any(tmp_path, GOOD["bank"])
     assert sorted(map(str, picks(built).values())) == ["6.2", "6.2", "6.3"]
 
 
 def test_without_the_marks_the_build_picks_them(tmp_path: Path) -> None:
-    _, bare = build_any(tmp_path, GOOD["bare strip"].replace(".spare(1, 2)", "", 1))
     _, bank = build_any(tmp_path, GOOD["bank"].replace('.spare("6.1")', "", 1))
-    assert picks(bare) == {"TB LS1:14 R1:A1": 1}
     assert sorted(map(str, picks(bank).values())) == ["6.1", "6.1", "6.2"]
 
 
-@pytest.mark.parametrize(
-    ("rows", "devices", "marks", "terminal"),
-    [
-        ("with power(P):\n    with wire(LS1, TB): load(R1)", SWITCHED, "1", "TB:1"),
-        ("with power(P): feed(TB.N)\nwith power(TB.N): load(R1)", R1N, '"6.1"', "TB:6.1"),
-    ],
-    ids=["separate", "bank"],
-)
-def test_a_lock_entry_on_a_marked_terminal_is_an_error(
-    tmp_path: Path, rows: str, devices: str, marks: str, terminal: str
-) -> None:
-    path, built = build_any(tmp_path, spare("", rows, devices))
+def test_a_lock_entry_on_a_marked_terminal_is_an_error(tmp_path: Path) -> None:
+    rows = "with power(P): feed(TB.N)\nwith power(TB.N): load(R1)"
+    path, built = build_any(tmp_path, spare("", rows, R1N))
     assert built.findings == []
     ferrule.write_lock(built)
-    path.write_text(spare(marks, rows, devices), encoding="utf-8")
+    path.write_text(spare('"6.1"', rows, R1N), encoding="utf-8")
     again = ferrule.build(ferrule.record(path))
     assert {f.code for f in again.findings} == {"lock-terminal"}
-    hint = f".spare() marks {terminal}, so delete the entry to let the build pick"
+    hint = ".spare() marks TB:6.1, so delete the entry to let the build pick"
     assert {f.hint for f in again.findings} == {hint}
 
 

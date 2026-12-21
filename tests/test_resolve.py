@@ -821,7 +821,6 @@ MEET_PAST_TERMINALS = {
             "seal-in",
             "seal-in, other order",
             "bank",
-            "bare strip",
             "two ends",
             "room on one",
             "other row",

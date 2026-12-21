@@ -786,21 +786,21 @@ def test_a_position_without_its_level(
     assert (finding.code, finding.frames[0].label, finding.hint) == ("unknown-part", label, hint)
 
 
-def test_a_bare_strip_picks_on_level_1_only(tmp_path: Path) -> None:
+def test_a_row_that_names_a_whole_strip_of_levels_lists_its_free_terminals(tmp_path: Path) -> None:
+    # The hint lists the free terminals of every level, as a row names each one.
     decl = (
         'X1 = Strip("X1", part=KN_TL14, S=Terminals(2, level=2), P=Bank(1), T=Terminals(1), '
         "U=Terminals(1))"
     )
-    built = build(tmp_path, decl, "with wire(X1): load(R1)")
-    assert mistakes(built) == []
-    assert ("P", "X1:2.1") in {(str(w.start), str(w.end)) for w in built.wires}
-    # The signals are on level 3, so a bare X1 has nothing to pick.
+    (finding,) = mistakes(build(tmp_path, decl, "with wire(X1): load(R1)"))
+    assert (finding.code, finding.hint) == (
+        "bare-strip",
+        'name a bank or a free terminal: X1.P, X1["1.2"], X1["2.2"], X1["2.1"], X1["3.1"]',
+    )
     (finding,) = mistakes(build(tmp_path, 'X1 = Sensors("X1")', "with wire(X1): load(R1)", SENSORS))
-    assert finding.code == "bare-strip"
-    assert finding.frames[0].label == "names a strip with no separate terminal on level 1"
-    # A strip with no levels has no level to name.
-    (finding,) = mistakes(build(tmp_path, 'X1 = Strip("X1", P=Bank(3))', "with wire(X1): load(R1)"))
-    assert finding.frames[0].label == "names a strip with no separate terminal"
+    assert finding.hint == (
+        'name a bank or a free terminal: X1.P, X1.N, X1["1.3"], X1["2.3"], X1["3.3"], X1["4.3"]'
+    )
 
 
 # ── classes ─────────────────────────────────────────────────────────────

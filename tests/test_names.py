@@ -207,46 +207,45 @@ def test_a_marking_with_a_colon_is_one_warning(tmp_path: Path, items: str) -> No
     )
 
 
-TWO_PICKS = panel(
+TWO_ROWS = panel(
     f"{LISTED}\n{LS1}\n{LS2}\n{R1N}\n{R2N}",
-    "with power(P):\n    with wire(LS1, TB): load(R1)\n    with wire(TB[30], LS2, TB): load(R2)",
+    "with power(P):\n    with wire(LS1, TB[12]): load(R1)\n"
+    "    with wire(TB[30], LS2, TB[31]): load(R2)",
+)
+# The bank P has the markings GND and 24V, and three wires to land.
+ON_A_BANK = panel(
+    f'TB = Strip("TB", P=Bank(["GND", "24V"]))\n{LS1}\n{LS2}\n{R1N}\n{R2N}',
+    "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(LS1): load(R1)\n"
+    "    with wire(LS2): load(R2)",
 )
 
 
-def test_the_build_picks_in_the_order_of_the_list(tmp_path: Path) -> None:
-    assert lock_of(tmp_path, TWO_PICKS) == {"TB LS1:14 R1:A1": 12, "TB LS2:14 R2:A1": 31}
-    (tmp_path / "ferrule.lock").unlink()
-    text = TWO_PICKS.replace("[12, 30, 31, ", '["Z", 30, ').replace('"GND"', '"A"')
-    assert lock_of(tmp_path, text) == {"TB LS1:14 R1:A1": "Z", "TB LS2:14 R2:A1": "A"}
-
-
 def test_the_lock_holds_the_marking(tmp_path: Path) -> None:
-    text = TWO_PICKS.replace("12, 30, 31", "30")
-    text = text.replace('"GND"', '"GND", "24V"')
+    text = ON_A_BANK
     _, built = build_any(tmp_path, text)
     assert ferrule.write_lock(built)
     lock = tmp_path / "ferrule.lock"
     written = lock.read_text(encoding="utf-8")
-    assert '"TB LS1:14 R1:A1" = "GND"\n' in written
-    assert '"TB LS2:14 R2:A1" = "24V"\n' in written
+    assert '"TB:P LS1:13" = "GND"\n' in written
+    assert '"TB:P LS2:13" = "24V"\n' in written
     second = again(tmp_path, text)
     assert second.findings == []
     assert wires(second) == wires(built)
     assert {t.origin for t in second.terminals} == {"lock"}
     assert not ferrule.write_lock(second)
     # A redline in the lock moves the wires. A name that the strip lacks is an error.
-    lock.write_text(written.replace('= "GND"', '= "SPARE"'), encoding="utf-8")
+    lock.write_text(written.replace('LS1:13" = "GND"', 'LS1:13" = "SPARE"'), encoding="utf-8")
     moved = again(tmp_path, text.replace('"24V"', '"24V", "SPARE"'))
     assert moved.findings == []
-    assert picks(moved)["TB LS1:14 R1:A1"] == "SPARE"
+    assert picks(moved)["TB:P LS1:13"] == "SPARE"
     broken = again(tmp_path, text)
     assert [f.code for f in broken.errors] == ["lock-terminal"]
     assert broken.errors[0].frames[0].label == "the build cannot use terminal SPARE"
 
 
 def test_a_locked_marking_does_not_follow_its_place(tmp_path: Path) -> None:
-    locked = lock_of(tmp_path, TWO_PICKS)
-    built = again(tmp_path, TWO_PICKS.replace('[12, 30, 31, "GND"]', '["NEW", 31, "GND", 30, 12]'))
+    locked = lock_of(tmp_path, ON_A_BANK)
+    built = again(tmp_path, ON_A_BANK.replace('["GND", "24V"]', '["24V", "GND"]'))
     assert (built.findings, picks(built)) == ([], locked)
 
 
@@ -261,12 +260,13 @@ def test_the_wire_limit_of_a_list(tmp_path: Path) -> None:
 
 
 ORDER = {
-    "picks": TWO_PICKS,
+    "rows": TWO_ROWS,
+    "bank": ON_A_BANK,
     "or": panel(
         'TB = Strip("TB", T=Terminals(["Z", "B/1", 7, "A"], wires=3), P=Bank(2), T2=Terminals(2))\n'
         f"{LS1}\n{LS2}\n{R1N}",
         "with power(P): feed(TB.P)\nwith power(TB.P):\n"
-        "    with wire(Or(And(LS1, TB.Z), And(LS2, TB.A)), TB[7], TB): load(R1)",
+        "    with wire(Or(And(LS1, TB.Z), And(LS2, TB.A)), TB[7], TB['B/1']): load(R1)",
     ),
     "two circuits": panel(
         f"{LISTED}\n{R1N}",
@@ -311,11 +311,11 @@ def test_a_wire_stays_on_its_marking_when_the_list_changes(
 
 def test_a_range_of_markings(tmp_path: Path) -> None:
     devices = f'TB = Strip("TB", T=Terminals(range(101, 121)))\n{LS1}\n{R1N}'
-    rows = "with power(P):\n    with wire(TB[120], LS1, TB): load(R1)"
+    rows = "with power(P):\n    with wire(TB[120], LS1, TB[101]): load(R1)"
     _, built = build_any(tmp_path, panel(devices, rows))
     assert built.findings == []
-    assert picks(built) == {"TB LS1:14 R1:A1": 101}
-    assert ("P", "TB:120") in {(a, b) for a, b, _ in wires(built)}
+    ends = {(a, b) for a, b, _ in wires(built)}
+    assert {("P", "TB:120"), ("LS1:14", "TB:101")} <= ends
 
 
 # ── the numbers of counted terminals beside a list ──────────────────────
@@ -324,10 +324,10 @@ def test_a_range_of_markings(tmp_path: Path) -> None:
 def test_counted_terminals_are_numbered_by_place(tmp_path: Path) -> None:
     # The list has places 3 and 4, so the next bank starts at 5.
     items = 'P=Bank(2), T=Terminals([12, "GND"]), N=Bank(2), T2=Terminals(2)'
-    rows = "with power(P): feed(TB.N)\nwith power(TB.N):\n    with wire(TB[7], LS1, TB): load(R1)\n"
+    rows = "with power(P): feed(TB.N)\nwith power(TB.N):\n    with wire(TB[7], LS1, TB[12]): load(R1)\n"
     _, built = build_any(tmp_path, one(items, rows))
     assert built.findings == []
-    assert picks(built) == {"TB LS1:14 R1:A1": 12, "TB:N P": 5, "TB:N TB:7": 5}
+    assert picks(built) == {"TB:N P": 5, "TB:N TB:7": 5}
 
 
 @pytest.mark.parametrize(
@@ -397,11 +397,12 @@ def test_unknown_name_is_a_finding(tmp_path: Path, item: str, label: str, hint: 
     assert hint in caught.hint
 
 
-def test_a_bare_strip_hint_lists_the_names(tmp_path: Path) -> None:
+def test_a_bare_strip_hint_lists_the_free_names(tmp_path: Path) -> None:
+    # R1 returns to TB.GND, so the hint leaves it out.
     path, built = build_any(
         tmp_path,
         panel(f"{LISTED}\n{R1}.pin(Return, TB.GND)", "with power(P):\n    feed(TB)\n    load(R1)"),
     )
     finding = found(built.findings, "bare-strip", path, 10)
     assert caret_text(finding) == "TB"
-    assert finding.hint == "name one terminal or bank: TB[12], TB[30], TB[31], TB.GND"
+    assert finding.hint == "name a free terminal: TB[12], TB[30], TB[31]"

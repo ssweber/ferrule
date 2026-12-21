@@ -1166,7 +1166,7 @@ def test_tumbler_lists_its_strips_with_the_point_of_each_terminal(built: BuiltPr
     }
 
 
-def test_a_strip_lists_its_banks_combs_and_picked_terminals(tmp_path: Path) -> None:
+def test_a_strip_lists_its_banks_combs_and_terminals(tmp_path: Path) -> None:
     _, built = build_text(
         tmp_path,
         PANEL
@@ -1175,7 +1175,7 @@ def test_a_strip_lists_its_banks_combs_and_picked_terminals(tmp_path: Path) -> N
     TB = Strip("TB", P=Bank(2), J=Comb(), Q=Bank(2), T=Terminals(2))
 with Sheet("S"):
     with power(L1, ret=N):
-        with wire(TB.P, LS1, TB): load(R1)
+        with wire(TB.P, LS1, TB[5]): load(R1)
 """,
         "panel.py",
     )
@@ -1186,12 +1186,11 @@ with Sheet("S"):
         ("2", "P", "P", "L1"),
         ("3", "Q", "Q", "L1"),
         ("4", "Q", "Q", "L1"),
-        # The build picks terminal 5 for the bare TB. Terminal 6 is free.
+        # The row names terminal 5. Terminal 6 is free.
         ("5", "[5]", None, "1"),
         ("6", "[6]", None, None),
     ]
     assert strip.combs == (("P", "Q"),)
-    # The row names the bare strip. Its part lists the terminal that the build picked.
     assert pins(built, find_row(built, 14).items[2]) == [[("TB:5", "1")]]
 
 
@@ -1605,7 +1604,7 @@ with FIELD:
     LS1 = LimitSwitch("LS1", leads={{{lead}: "RED"}})
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(TB1, CBL1[1], LS1, CBL1[2]): load(R1)
+        with wire(TB1[1], CBL1[1], LS1, CBL1[2]): load(R1)
 """
 GOOD_NAMES = {
     "project": '"Proj"',

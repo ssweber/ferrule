@@ -40,6 +40,7 @@ from ferrule.device import (
 )
 from ferrule.findings import STAND_IN, Frame, RecordError, Where, site
 from ferrule.markings import TerminalRef
+from ferrule.mount import pair
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through
 from ferrule.project import (
@@ -750,8 +751,11 @@ def _report_strip(project: RecordedProject, strip: Strip, label: Frame) -> None:
     The hint is written again once the file has run, so that it leaves out
     each terminal that a later row names.
     """
+    rec = strip._rec
     project.report_named(
-        "bare-strip", label, hint=lambda: strip._whole_hint(_named_parts(project, strip._rec))
+        "bare-strip",
+        label,
+        hint=lambda: strip._whole_hint(_named_parts(project, rec), _tied_parts(project, rec)),
     )
 
 
@@ -1558,6 +1562,16 @@ def _named_parts(project: RecordedProject, rec: DeviceRec) -> set[str]:
         elif isinstance(decl.target, Switched):
             found += [el for item in [*decl.target.items, decl.target.end] for el in _named(item)]
     return {el.part for el in found if el.device is rec and el.part is not None}
+
+
+def _tied_parts(project: RecordedProject, rec: DeviceRec) -> set[str]:
+    """Return the parts of *rec* that `.mount()` ties to a pin of a device plugged into it."""
+    return {
+        socket
+        for found in pair(project.mounts).pairs
+        if found.socket is rec
+        for socket, _ in found.pins()
+    }
 
 
 def _wires(project: RecordedProject) -> list[WireBlock]:
