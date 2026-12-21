@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import gc
 import sys
+import typing
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +16,8 @@ from test_build import caret_text
 
 import ferrule
 from ferrule.context import _active
-from ferrule.device import Device, Ref
+from ferrule.device import Device, Each, Ref
+from ferrule.grid.page import package
 from ferrule.hardware.generic import Breaker, Contactor
 from ferrule.parts import Attach, Contact, Joins, Jumper, Load, Pin
 from ferrule.project import Element, Endpoint, PowerBlock, WireBlock
@@ -623,3 +626,91 @@ def test_required_option_must_be_given(declaring: ferrule.RecordedProject) -> No
     Breaker("CB1")  # Type checkers accept this. The recorder reports it.
     assert "poles" in refused(declaring).message
     assert declaring.devices == []
+
+
+# ── The memory of a drawing ───────────────────────────────────────────
+
+
+FAMILY_TYPE = """import enum
+from dataclasses import dataclass
+from typing import Literal
+from ferrule import *
+from ferrule.device import Device, Each
+from ferrule.hardware.generic import ControlRelay
+from ferrule.parts import Contact
+class Mode(enum.Enum):
+    A = "a"
+    B = "b"
+    def label(self): return self.value
+@dataclass(kw_only=True)
+class {name}(Device):
+    {option}
+    contact = Each(symbol="mushroom")
+    def define(self):
+        return {{"contact[1]": Contact(no=("13", "14"))}}
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    D1 = {name}("D1")
+    R1 = ControlRelay("R1").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(D1.contact[1]): load(R1)
+"""
+
+
+@pytest.mark.parametrize(
+    "option", ["", "mode: Literal[Mode.A, Mode.B] = Mode.A"], ids=["plain", "an enum as an option"]
+)
+def test_a_dropped_drawing_leaves_none_of_its_device_types_in_memory(
+    tmp_path: Path, option: str
+) -> None:
+    """A method refers to the globals of its drawing file. So one type left in memory keeps the whole project."""
+    name = "TypeOfADroppedDrawing"
+    path = tmp_path / "panel.py"
+    path.write_text(FAMILY_TYPE.format(name=name, option=option), encoding="utf-8")
+
+    def alive() -> int:
+        # Python's typing module keeps the last 128 annotations of each kind, such as a `Literal`.
+        for clear in getattr(typing, "_cleanups"):  # noqa: B009
+            clear()
+        gc.collect()
+        # `type(o)` and not `isinstance()`, which would read a dead weak proxy of another test.
+        types = [o for o in gc.get_objects() if issubclass(type(o), type)]
+        return sum(o.__name__ == name for o in types)
+
+    project = ferrule.record(path)
+    assert package(ferrule.build(project)).pages
+    assert project.devices[0].family_symbols == {"contact": "mushroom"}
+    assert alive() == 1
+    del project
+    assert alive() == 0
+
+
+def test_a_type_has_the_families_that_its_nearest_classes_declare() -> None:
+    class Mushroom(Device):
+        contact = Each(symbol="mushroom")
+
+    class Same(Mushroom):
+        pass
+
+    class NoSymbol(Mushroom):
+        contact = Each()
+
+    class OnePart(Mushroom):
+        contact = Contact(no=("13", "14"))  # ty: ignore[incompatible-attribute-override]
+
+    class Again(OnePart):
+        contact = Each(symbol="contact")  # ty: ignore[incompatible-attribute-override]
+
+    class Mixin:
+        input = Each()
+
+    class Mixed(Mixin, Mushroom):
+        pass
+
+    assert Device._families == {}
+    assert Mushroom._families == Same._families == {"contact": "mushroom"}
+    assert NoSymbol._families == {"contact": None}
+    assert OnePart._families == {}
+    assert Again._families == {"contact": "contact"}
+    assert Mixed._families == {"contact": "mushroom", "input": None}
