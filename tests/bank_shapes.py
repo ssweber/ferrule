@@ -126,6 +126,60 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _FOUR,
         ("P > N / with wire(TB[2], LS1): load(R1) / with wire(TB[2], LS2): load(R2)",),
     ),
+    "a row and a feed that bring one wire into a terminal": (
+        _FOUR,
+        (
+            "P > N / with wire(TB[2], LS1): load(R1) / feed(TB[2]) / with wire(TB[2], LS2): load(R2)",
+        ),
+    ),
+    "a feed above a row that brings its wire into the terminal": (
+        _FOUR,
+        ("P > N / feed(TB[2]) / with wire(TB[2], LS1): load(R1)",),
+    ),
+    "two feeds of one terminal": (_FOUR, ("P > N / feed(TB[2]) / P > N / feed(TB[2])",)),
+    "a row whose header is a terminal that a row above draws": (
+        _FOUR,
+        (
+            "P > N / with wire(TB[2], LS1): load(R1) / P > N / with wire(TB[2]):"
+            " /     with wire(LS2): load(R2) /     load(R3)",
+        ),
+    ),
+    "an Or whose branches start at a terminal that a row above draws": (
+        _FOUR,
+        (
+            "P > N / with wire(TB[2], LS1): load(R1)"
+            " / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R2)",
+        ),
+    ),
+    "an Or whose branches are terminals that rows above draw": (
+        _FOUR,
+        (
+            "P > N / with wire(TB[2], LS1): load(R1) / with wire(TB[3], LS2): load(R2)"
+            " / with wire(Or(TB[2], TB[3]), LS3): load(R3)",
+        ),
+    ),
+    "two branches of an Or that start at one terminal": (
+        _FOUR,
+        ("P > N / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R2)",),
+    ),
+    "two branches of an Or and a row that start at one terminal": (
+        _FOUR,
+        (
+            "P > N / with wire(Or(And(TB[2], LS2), And(TB[2], LS3))): load(R2)"
+            " / with wire(TB[2], LS1): load(R1)",
+        ),
+    ),
+    "two rows that run through two terminals": (
+        _FOUR,
+        (
+            "P > N / with wire(TB[2], TB[3], LS1): load(R1)"
+            " / with wire(TB[2], TB[3], LS2): load(R2)",
+        ),
+    ),
+    "two rows whose header is a group of a terminal": (
+        _FOUR,
+        ("P > N / with wire((TB[2],), LS1): load(R1) / with wire((TB[2],), LS2): load(R2)",),
+    ),
     "blocks from later terminals": (
         _FOUR,
         (

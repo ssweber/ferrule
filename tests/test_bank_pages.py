@@ -91,20 +91,76 @@ def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:
     "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(50, 1000, 50))]
 )
 def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
-    """The pages have no fault but two: a bank symbol where no wire ends, and one wire's end drawn twice.
+    """The pages have no fault but one: a bank symbol where no wire ends.
 
-    Issues #245 and #296: about a third of the random banks have pages that
-    draw a symbol of a bank that no wire ends at (#245), or that draw the
-    end of a wire twice, where two rows, or a row and an end, bring one
-    wire into a terminal (#296). The named drawings of `BANK_FAULTS` show
-    each fault. Until the two are fixed, this test leaves out those two
-    kinds of fault, which the terminal check alone writes. It holds the
-    random banks to every other rule.
+    Issue #245: some random banks have pages that draw a symbol of a bank
+    that no wire ends at. A named drawing of `BANK_FAULTS` shows the
+    fault. Until it is fixed, this test leaves out that kind of fault,
+    which the terminal check alone writes. It holds the random banks to
+    every other rule.
     """
     for seed in range(first, first + 50):
         built = ferrule.build(shapes._record(random_banks(seed)))
-        found = [f for f in faults(built, STYLES["us"]) if f[0] not in ("unplaced", "twice")]
+        found = [f for f in faults(built, STYLES["us"]) if f[0] != "unplaced"]
         assert found == [], f"seed {seed}"
+
+
+@pytest.mark.parametrize(
+    ("name", "tapped"),
+    [
+        ("two rows that name one terminal after the rail", "2"),
+        ("a row and a feed that bring one wire into a terminal", "2"),
+        ("a feed above a row that brings its wire into the terminal", ""),
+        ("two feeds of one terminal", ""),
+        ("a row whose header is a terminal that a row above draws", "2"),
+        ("an Or whose branches start at a terminal that a row above draws", "2"),
+        ("an Or whose branches are terminals that rows above draw", "2 3"),
+        ("two branches of an Or that start at one terminal", "2"),
+        ("two branches of an Or and a row that start at one terminal", "2"),
+        ("two rows that run through two terminals", "3"),
+        ("two rows whose header is a group of a terminal", "2"),
+    ],
+)
+def test_a_terminal_that_several_items_bring_one_wire_into_is_drawn_once(
+    name: str, tapped: str
+) -> None:
+    """Issue #296: one cell draws each terminal, and each later row taps off the line just after it.
+
+    *tapped* lists the terminals that a later row taps off. The tap is a
+    dot on the line right of the terminal's cell, with a lane down from
+    it. A load, a sense or a feed draws no terminal that a header draws,
+    and no tap.
+    """
+    built = _built(DRAWINGS[f"bank, {name}"])
+    ((_, page),) = _pages(built)
+    for number in {"2", *tapped.split()}:
+        terminal = TerminalId("TB", number)
+        (at,) = [
+            at
+            for at, cell in page.cells.items()
+            if cell.token == "screw" and cell.w is not None and cell.w.pin == terminal
+        ]
+        if number not in tapped.split():
+            continue
+        track, column = at
+        column += 1
+        while (cell := page.cells.get((track, column))) is not None and cell.sides == "EW":
+            column += 1
+        assert cell is not None, f"TB:{number}: no line right of the cell"
+        assert cell.token == "wire", f"TB:{number}: no dot right of the cell"
+        assert len(cell.sides) >= 3, f"TB:{number}: no dot right of the cell"
+        assert "S" in cell.sides, f"TB:{number}: no lane down from the dot"
+        below = page.cells.get((track + 1, column))
+        assert below is not None, f"TB:{number}: no lane down from the dot"
+        assert "N" in below.sides, f"TB:{number}: no lane down from the dot"
+
+
+def test_a_block_that_draws_nothing_takes_no_track() -> None:
+    """A block whose only feed names a terminal that a block above feeds draws no name of its `ret=` rail."""
+    built = _built(DRAWINGS["bank, two feeds of one terminal"])
+    ((_, page),) = _pages(built)
+    names = [glyph for glyph in page.glyphs if glyph.text == "N"]
+    assert len(names) == 1, names
 
 
 @pytest.mark.parametrize("name", sorted({**BANKS, **PAST}))
