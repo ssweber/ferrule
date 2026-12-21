@@ -697,9 +697,7 @@ ALL_TIED = (
 )
 
 
-@pytest.mark.parametrize(
-    "load", ["sense(PLC1.x[2])", "load(H1)"], ids=["to the card", "to a load"]
-)
+@pytest.mark.parametrize("load", ["sense(PLC1.x[2])", "load(H1)"], ids=["to the card", "to a load"])
 def test_a_row_that_names_a_whole_module_is_an_error(tmp_path: Path, load: str) -> None:
     # Each terminal of the module carries a pin of the CPU, so the hint lists none of them.
     text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", load)

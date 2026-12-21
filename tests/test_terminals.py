@@ -1,4 +1,4 @@
-"""Picking terminals: a wire on a bank and the picks in the lock, and a row that names a whole strip.
+"""Picking terminals on a bank, the picks in the lock, a row that names a whole strip, and runs.
 
 test_resolve.py builds the texts in GOOD with their rows in other orders.
 """
