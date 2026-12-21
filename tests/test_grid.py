@@ -177,6 +177,40 @@ def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
     )
 
 
+def rail_faults(found: Grid, built: BuiltProject) -> list[str]:
+    """Return a sentence for each name of a rail that gives a screw of a strip, where nothing reaches the rail.
+
+    A line reaches the rail when the cell of its name has an open side. A
+    Return stub reaches it when one of the stub's wires ends on the jumper
+    bar of the screw (`Screws.one`), because a stub is one net with every
+    name of its point. A name that gives the screw with nothing on the
+    rail tells the reader that a wire lands there, and none does.
+    """
+    screws = Screws(built)
+    stubbed = {
+        screws.one(end)
+        for stub in found.stubs
+        if stub.name == "return"
+        for wire in stub.to.wires
+        for end in screws.ends_of(wire)
+    }
+    out: list[str] = []
+    for glyph in found.glyphs:
+        if glyph.kind != "rail":
+            continue
+        cell = found.cells[glyph.track, glyph.column]
+        given = (
+            {screws.one(name) for name in cell.w.names if screws.terminal(name)}
+            if cell.w
+            else set()
+        )
+        if given and not cell.sides and not given & stubbed:
+            out.append(
+                f"the rail {glyph.text!r} at {(glyph.track, glyph.column)} has nothing on it"
+            )
+    return out
+
+
 def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each rule of the grid that *found* breaks, as a sentence.
 
@@ -203,6 +237,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       line (`premade_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
+    - The name of a rail gives a terminal or a bank only when a line or a
+      Return stub reaches the rail (`rail_faults`).
     """
     out: list[str] = []
     for index, glyph in enumerate(found.glyphs):
@@ -264,6 +300,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
+    out += rail_faults(found, built)
     # The cores of pre-made cables are left out of this count. `premade_faults` above
     # counts them: the cores of a pin stand on no more tracks than the sheet's wires that
     # land past them, so each core stands once for each wire.

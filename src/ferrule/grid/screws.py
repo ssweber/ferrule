@@ -297,7 +297,9 @@ class Screws:
         the rail. The rail of a strip or a cable gives a screw only when
         every line of *body* that a wire joins to one of its screws uses
         that one screw, as in "TB-8 / N1". The rail of a bank counts only
-        the screws on the bar of that bank. Otherwise it gives the tag alone,
+        the screws on the bar of that bank. It counts the terminal of each
+        wire that *ref* asks for too (`BuiltBankRef.picks`), since a Return
+        stub can draw that wire. Otherwise it gives the tag alone,
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
@@ -344,17 +346,24 @@ class Screws:
         return f"{tag} / {name}", frozenset(on)
 
     def lands(
-        self, pins: Sequence[NodeId], wire: WireId | None, named: Collection[NodeId] = ()
+        self,
+        pins: Sequence[NodeId],
+        wire: WireId | None,
+        named: Collection[NodeId] = (),
+        skip: WireId | None = None,
     ) -> list[NodeId]:
         """Return the screws that the wires from *pins* land on, sorted.
 
         These are the far end of *wire*, and the far end of each wire at
         one of *pins* that only a declaration asks for. No row draws such a
         wire, so the sheet names its far end where the pin's line ends. The
-        far end of any other wire counts when it is one of *named*.
+        far end of any other wire counts when it is one of *named*. The
+        wire with the id *skip* does not count.
         """
         found: set[NodeId] = set()
         for each in self.built.wires:
+            if each.id == skip:
+                continue
             asked = each.id == wire or each.sheet is None
             for pin in pins:
                 far = self.far(each.id, pin)

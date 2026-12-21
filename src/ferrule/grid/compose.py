@@ -67,6 +67,13 @@ no end draws the pin, the topmost block that starts at it draws the part,
 as a glyph of kind "source". A Return pin lands the same way, on the far
 side of its load.
 
+The right rail of a block stands for the place that its `ret=` names.
+When `ret=` names a terminal or a bank of a strip, that place is the
+jumper bar of the terminal or the bank. A line from a Return pin joins
+such a rail only when its wire lands on the bar. The rail's name gives a
+screw only when a line joins the rail, or when a Return stub has a wire
+to the bar. Otherwise the name gives its point alone.
+
 In a style with a foot rail, the loads of one block that return to one
 place share one rail with one name (`_Composer._share`).
 In any other style, each load with no rail on its point ends at a name
@@ -220,7 +227,8 @@ def grid(
 
     *one_return* says whether a block draws its returns as one rail. The
     loads of a block that return to one place then share one line with one
-    name, and a `ret=` rail that no load reaches draws no name.
+    name, and a `ret=` rail that no load reaches draws no name. A rail of
+    a strip's terminal or bank that a Return stub reaches draws its name.
     Without it, each load of a block with no rail on its point ends
     at a name of its own.
 
@@ -2428,6 +2436,8 @@ class _Composer:
                 contacts = self._contacts(line)
                 if contacts and contacts[0].pins and contacts[0].pins[0]:
                     switches[pin.pin] = track
+                # The wire into the last contact, which its line draws already.
+                drawn: WireId | None = None
                 for j, contact in enumerate(contacts):
                     # Every contact gets a glyph. A contact that the build left off the
                     # line gets no line into it and none out of it.
@@ -2438,8 +2448,9 @@ class _Composer:
                         # the wire at this pin and skip the entering wire.
                         leaves = self.screws.wire_to(into[-1].pin, at.point, into[0].wire)
                         pin = replace(into[-1], wire=leaves)
+                        drawn = into[0].wire
                 if at is not None and at.point is not None:
-                    found = self._land(pin, at, waiting.ret, land, waiting.ret in rails)
+                    found = self._land(pin, at, waiting.ret, land, waiting.ret in rails, drawn)
                     if found is not None and self.one_return:
                         apart.append(found)
                     elif found is not None:
@@ -2528,14 +2539,23 @@ class _Composer:
         return () if switched is None else switched.contacts
 
     def _land(
-        self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: bool
+        self,
+        pin: BuiltPinAt,
+        at: _At,
+        ret: _Ret | None,
+        land: int,
+        rail: bool,
+        drawn: WireId | None = None,
     ) -> _Return | None:
         """Draw the line from *pin* to its rail or screw. Return the line when it ends at a name instead.
 
         *pin* is the Return pin of a load, or the pin that the line leaves
         the last contact of an odd return at. *land* is the column that a
         line lands in, left of the right rails. *rail* says whether the
-        name of the right rail of *ret* stands on the sheet.
+        name of the right rail of *ret* stands on the sheet. *drawn* is the
+        wire into that last contact, or None. A terminal has one screw for
+        both wires, and the name at the end of the line does not give the
+        far end of *drawn*.
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
@@ -2584,7 +2604,7 @@ class _Composer:
                 self.pen.across(lane, ret.head, track, point)
                 self.onto.add(ret)
                 return None
-        screws = self.screws.lands((pin.pin,), pin.wire)
+        screws = self.screws.lands((pin.pin,), pin.wire, skip=drawn)
         name = self._number(point) or (str(point) if point is not None else "?")
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
         said = f"{text} / {name}" if text else name
