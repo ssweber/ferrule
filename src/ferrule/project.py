@@ -155,8 +155,10 @@ class DeviceRec:
     `leads` maps pin names
     to factory lead colors. `attach` and `jumpers` are the type's faces
     (attachment points) and jumpers. The pins of each face are the pins that
-    its entries name. `lost` holds the faces that a finding left out of
-    `attach`. A `.mount()` keyword that names one reports nothing more.
+    its entries name. `lost` maps each face that a finding left out of
+    `attach` to its kind. A `.mount()` that names one reports nothing more.
+    When the only face left for a device is one of them, its finding covers
+    that device too.
     `faces` maps each face that `.mount()` pairs to the pair (`ferrule.mount`).
     `hosts` lists the devices that this one's plugs go into, in the order of
     its faces. A device has one host for each plug, so a mechanical interlock
@@ -280,7 +282,7 @@ class DeviceRec:
     hosts: list[DeviceRec] = field(default_factory=list)
     faces: dict[str, Pair] = field(default_factory=dict)
     attach: dict[str, Attach] = field(default_factory=dict)
-    lost: set[str] = field(default_factory=set)
+    lost: dict[str, str] = field(default_factory=dict)
     jumpers: dict[str, Jumper] = field(default_factory=dict)
     joins: tuple[tuple[str, ...], ...] = ()
     groups: dict[str, Group] = field(default_factory=dict)

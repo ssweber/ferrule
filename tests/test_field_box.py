@@ -1,0 +1,465 @@
+"""An M12 field box: sensors plug into its ports, and a home run carries their leads to the panel.
+
+The drawing is the notation of issue #206. The box is a strip part with a
+bank for 24 V, a bank for 0 V and a terminal for each signal. Its face
+`home` takes a home-run cordset, whose leads are loose at the panel end.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from test_build import build_all, caret_text
+from test_strips import wires
+from test_tagged_cords import check_clean
+
+from ferrule.built import BuiltProject
+from ferrule.strips import Strip
+from ferrule.terminallist import terminal_list
+
+FIELD_BOX = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
+
+class Prox18(Sensor, connector=M12_4):
+    part = "PROX18"
+
+class HomeRun(PremadeCable):
+    part = "HOMERUN"
+    BN, BU, WH, GN, YE, GY = (Pin(c, wires=1) for c in ("BN", "BU", "WH", "GN", "YE", "GY"))
+    box = Attach("BN", "BU", "WH", "GN", "YE", "GY", kind="box4-home", plug=True,
+                 numbers=["P", "N", "1.4", "2.4", "3.4", "4.4"])
+
+class Box4(Strip, connector=M12_4):
+    part, maker = "BOX-4", "Generic"
+    P = Bank(["1.1", "2.1", "3.1", "4.1"])
+    N = Bank(["1.3", "2.3", "3.3", "4.3"])
+    S = Terminals(["1.4", "2.4", "3.4", "4.4"])
+    home = Attach("P", "N", "1.4", "2.4", "3.4", "4.4", kind="box4-home",
+                  numbers=["P", "N", "1.4", "2.4", "3.4", "4.4"])
+    port1 = Attach("1.1", "1.3", "1.4", kind="connector", numbers=["1", "3", "4"])
+    port2 = Attach("2.1", "2.3", "2.4", kind="connector", numbers=["1", "3", "4"])
+    port3 = Attach("3.1", "3.3", "3.4", kind="connector", numbers=["1", "3", "4"])
+    port4 = Attach("4.1", "4.3", "4.4", kind="connector", numbers=["1", "3", "4"])
+
+PANEL, FIELD = Location("Panel"), Location("Machine")
+P, N = Rail.supply("24V", neutral="0V", volts="24vdc")
+PE = Rail.earth("PE")
+with PANEL:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).pin("C1", N)
+    PLC1.spare("ETH", "24vdc", "0V", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4")
+    PLC1.spare("V2", "Y5", "Y6", "C0", "C2")
+    TB1 = Strip("TB1", T=Terminals(8))
+with FIELD:
+    PX1, PX2, PX3, PX4 = (Prox18(f"PX{n}", "Part at station") for n in range(1, 5))
+    BOX1 = Box4("BOX1").mount(HomeRun(), port1=PX1, port2=PX2, port3=PX3, port4=PX4)
+with Sheet("Infeed sensors"):
+    with power(P, N): feed((TB1[1], TB1[2]))
+    with power(TB1[1], ret=TB1[2]):
+        with wire(PX1, TB1[3]): sense(PLC1.x[1])
+        with wire(PX2, TB1[4]): sense(PLC1.x[2])
+        with wire(PX3, TB1[5]): sense(PLC1.x[3])
+        with wire(PX4, TB1[6]): sense(PLC1.x[4])
+"""
+# The box with two sensors, on its first two ports.
+TWO = (
+    FIELD_BOX.replace(", port3=PX3, port4=PX4)", ")")
+    .replace("PX1, PX2, PX3, PX4 = (", "PX1, PX2 = (")
+    .replace("range(1, 5))", "range(1, 3))")
+    .replace("        with wire(PX3, TB1[5]): sense(PLC1.x[3])\n", "")
+    .replace("        with wire(PX4, TB1[6]): sense(PLC1.x[4])\n", "")
+    .replace('"0V", "X5"', '"0V", "X3", "X4", "X5"')
+)
+# The wires of the home run: one for each lead, and none from a sensor.
+HOME_RUN = {
+    ("TB1:1", "BOX1:BN"),
+    ("TB1:2", "BOX1:BU"),
+    ("BOX1:WH", "TB1:3"),
+    ("BOX1:GN", "TB1:4"),
+    ("BOX1:YE", "TB1:5"),
+    ("BOX1:GY", "TB1:6"),
+}
+# A box with two signals per port: pin 4 and pin 2 of each port have a core of the home run.
+SPOTS = '("P", "N", "1.4", "1.2", "2.4", "2.2", "3.4", "3.2", "4.4", "4.2")'
+DOUBLE = f"""\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
+
+class Prox18(Sensor, connector=M12_4):
+    part = "PROX18"
+
+class Prox4(Sensor, connector=M12_4, contacts="NO NC"):
+    part = "PROX4"
+
+LEADS = ("BN", "BU", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8")
+SPOTS = {SPOTS}
+
+class HomeRun(PremadeCable):
+    part = "HOMERUN-8"
+    BN, BU, C1, C2, C3, C4, C5, C6, C7, C8 = (Pin(c, wires=1) for c in LEADS)
+    box = Attach(*LEADS, kind="box4-home", plug=True, numbers=list(SPOTS))
+
+class Box4(Strip, connector=M12_4):
+    part, maker = "BOX-4-2", "Generic"
+    P = Bank(["1.1", "2.1", "3.1", "4.1"])
+    N = Bank(["1.3", "2.3", "3.3", "4.3"])
+    S = Terminals(["1.4", "1.2", "2.4", "2.2", "3.4", "3.2", "4.4", "4.2"])
+    home = Attach(*SPOTS, kind="box4-home", numbers=list(SPOTS))
+    port1 = Attach("1.1", "1.2", "1.3", "1.4", kind="connector", numbers=["1", "2", "3", "4"])
+    port2 = Attach("2.1", "2.2", "2.3", "2.4", kind="connector", numbers=["1", "2", "3", "4"])
+    port3 = Attach("3.1", "3.2", "3.3", "3.4", kind="connector", numbers=["1", "2", "3", "4"])
+    port4 = Attach("4.1", "4.2", "4.3", "4.4", kind="connector", numbers=["1", "2", "3", "4"])
+
+PANEL, FIELD = Location("Panel"), Location("Machine")
+P, N = Rail.supply("24V", neutral="0V", volts="24vdc")
+PE = Rail.earth("PE")
+with PANEL:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).pin("C1", N)
+    PLC1.spare("ETH", "24vdc", "0V", "X4", "X5", "X6", "X7", "X8", "V1", "Y1", "Y2", "Y3", "Y4")
+    PLC1.spare("V2", "Y5", "Y6", "C0", "C2")
+    TB1 = Strip("TB1", T=Terminals(8))
+with FIELD:
+    PX1 = Prox4("PX1", "Part at station")
+    PX2 = Prox18("PX2", "Part at station")
+    BOX1 = Box4("BOX1").mount(HomeRun(), port1=PX1, port2=PX2)
+with Sheet("Infeed sensors"):
+    with power(P, N): feed((TB1[1], TB1[2]))
+    with power(TB1[1], ret=TB1[2]):
+        with wire(PX1, TB1[3]): sense(PLC1.x[1])
+        with wire(~PX1.contact[2], TB1[4]): sense(PLC1.x[2])
+        with wire(PX2, TB1[5]): sense(PLC1.x[3])
+"""
+
+
+def ends(built: BuiltProject) -> set[tuple[str, str]]:
+    """Return the two ends of each wire of *built* that has two."""
+    return {(a, b) for a, b, *_ in wires(built) if a and b}
+
+
+def box_ends(built: BuiltProject) -> set[tuple[str, str]]:
+    """Return the ends of each wire of *built* that reaches BOX1."""
+    return {(a, b) for a, b in ends(built) if "BOX1" in a or "BOX1" in b}
+
+
+def findings(built: BuiltProject) -> list[tuple[str, str]]:
+    """Return the code and the message of each finding of *built* that is no info."""
+    return [(f.code, f.message) for f in built.findings if f.level != "info"]
+
+
+def line_of(text: str, part: str) -> int:
+    """Return the number of the first line of *text* that holds *part*."""
+    return next(n for n, line in enumerate(text.splitlines(), 1) if part in line)
+
+
+def test_each_lead_of_the_home_run_is_one_wire_and_the_pages_check_clean(tmp_path: Path) -> None:
+    # Four sensors share the BN lead. So the build has one wire for it, and each row draws it.
+    _, built = build_all(tmp_path, FIELD_BOX)
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN
+    check_clean(built)
+
+
+def test_a_lead_with_no_sensor_on_its_pin_is_spare(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, TWO)
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN - {("BOX1:YE", "TB1:5"), ("BOX1:GY", "TB1:6")}
+    assert {"BOX1:YE", "BOX1:GY"} <= {str(pin) for pin in built.spares}
+    check_clean(built)
+
+
+def test_the_terminal_list_leaves_a_terminal_under_a_plug_unmarked(tmp_path: Path) -> None:
+    # The terminals of port 3 and port 4 have no plug, so they are spare.
+    _, built = build_all(tmp_path, TWO)
+    far = {row[2]: row[4] for row in terminal_list(built) if row[0] == "BOX1"}
+    assert {far[m] for m in ("1.1", "2.1", "1.3", "2.3", "1.4", "2.4")} == {""}
+    assert {far[m] for m in ("3.1", "4.1", "3.3", "4.3", "3.4", "4.4")} == {"spare"}
+
+
+def test_a_box_with_its_cable_molded_on_has_the_same_wires(tmp_path: Path) -> None:
+    # The box is a FieldBox, whose ports share its BN and BU cores.
+    _, built = build_all(tmp_path, molded(FIELD_BOX))
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN
+    check_clean(built)
+
+
+def test_only_a_pre_made_cable_carries_a_wire_through_its_plug(tmp_path: Path) -> None:
+    # A plain device in the home face is no cable, so each wire lands on the box's terminal.
+    text = FIELD_BOX.replace("class HomeRun(PremadeCable):", "class HomeRun(Device):")
+    text = text.replace(
+        "from ferrule.parts", "from ferrule.device import Device\nfrom ferrule.parts"
+    )
+    _, built = build_all(tmp_path, text)
+    assert {("TB1:1", f"BOX1:{n}.1") for n in range(1, 5)} <= ends(built)
+    assert ("BOX1:1.4", "TB1:3") in ends(built)
+    assert not any("BOX1:BN" in pair for pair in ends(built))
+
+
+def test_a_home_run_on_a_terminal_of_the_bank_lands_the_same_wires(tmp_path: Path) -> None:
+    # The face meets 2.1 and 4.3, terminals of the banks, and not the bars.
+    text = FIELD_BOX.replace('    home = Attach("P", "N",', '    home = Attach("2.1", "4.3",')
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN
+    check_clean(built)
+
+
+def test_two_home_runs_on_one_bank_are_one_finding(tmp_path: Path) -> None:
+    second = (
+        '    home2 = Attach("P", "N", "1.4", "2.4", "3.4", "4.4", kind="box4-home",\n'
+        '                   numbers=["P", "N", "1.4", "2.4", "3.4", "4.4"])\n'
+    )
+    text = FIELD_BOX.replace("    home = Attach(", second + "    home = Attach(")
+    text = text.replace(".mount(HomeRun(), ", '.mount(HomeRun("CBL1"), HomeRun("CBL2"), ')
+    _, built = build_all(tmp_path, text)
+    # The wires stay apart, and terminal-full counts the wires to one place of the box as one.
+    (found,) = [f for f in built.findings if f.level != "info"]
+    assert found.code == "cable-crowded"
+    assert found.message == (
+        "CBL1 and CBL2 both have a lead at 6 places of BOX1, such as CBL1:BN and CBL2:BN"
+    )
+    assert caret_text(found) == 'HomeRun("CBL2")'
+    assert found.hint.startswith("plug one cable into each terminal or bank of BOX1")
+
+
+def test_one_cable_with_two_leads_at_one_place_has_its_own_message(tmp_path: Path) -> None:
+    text = FIELD_BOX.replace(
+        '"BN", "BU", "WH", "GN", "YE", "GY", kind="box4-home", plug=True,',
+        '"BN", "BU", "WH", "GN", "YE", "GY", "BU2", kind="box4-home", plug=True,',
+    )
+    text = text.replace(
+        'numbers=["P", "N", "1.4", "2.4", "3.4", "4.4"])\n\nclass Box4',
+        'numbers=["P", "N", "1.4", "2.4", "3.4", "4.4", "4.3"])\n    BU2 = Pin("BU2", wires=1)\n'
+        "\nclass Box4",
+    )
+    # The 7th lead goes into 4.3, a terminal of the bank N, so BU and BU2 are both at N.
+    text = text.replace(
+        '    home = Attach("P", "N", "1.4", "2.4", "3.4", "4.4", kind="box4-home",\n'
+        '                  numbers=["P", "N", "1.4", "2.4", "3.4", "4.4"])',
+        '    home = Attach("P", "N", "1.4", "2.4", "3.4", "4.4", "4.3", kind="box4-home",\n'
+        '                  numbers=["P", "N", "1.4", "2.4", "3.4", "4.4", "4.3"])',
+    )
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.level != "info"]
+    assert found.code == "cable-crowded"
+    assert found.message == "BOX1's HomeRun has two leads at BOX1:N: BU and BU2"
+    assert found.hint.startswith("give each lead of HomeRun a terminal or bank of its own")
+
+
+def test_a_spare_under_a_plug_whose_lead_is_wired_is_spare_connected(tmp_path: Path) -> None:
+    text = FIELD_BOX.replace('Box4("BOX1").mount(', 'Box4("BOX1").spare("3.4").mount(')
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.level == "error"]
+    assert found.code == "spare-connected"
+    assert found.message == (
+        'PX3 plugs into BOX1["3.4"] and carries a wire, so its .spare() mark is wrong.'
+    )
+    assert found.hint == 'remove "3.4" from .spare(), or plug PX3 into another port'
+    lines = [line_of(text, '.spare("3.4")'), line_of(text, "wire(PX3, TB1[5])")]
+    assert [frame.where.line for frame in found.frames] == lines
+
+
+def test_a_spare_under_a_stack_of_plugs_is_spare_connected(tmp_path: Path) -> None:
+    # PX1 plugs into an extension, and the extension into port 1.
+    extension = 'class M12Ext(Extension, connector=M12_4):\n    part = "EXT12"\n\nclass HomeRun'
+    text = FIELD_BOX.replace("class HomeRun", extension, 1)
+    text = text.replace("port1=PX1", "port1=[M12Ext(), PX1]")
+    text = text.replace('Box4("BOX1").mount(', 'Box4("BOX1").spare("1.4").mount(')
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "spare-connected"]
+    assert found.message.startswith('PX1 plugs into BOX1["1.4"]')
+
+
+# Rows that name a place of the box itself, while a home run is mounted (#206 review).
+BOX_BANKS = FIELD_BOX.replace(
+    "    with power(P, N): feed((TB1[1], TB1[2]))\n    with power(TB1[1], ret=TB1[2]):\n",
+    "    with power(P, N): feed((BOX1.P, BOX1.N))\n    with power(BOX1.P, ret=BOX1.N):\n",
+).replace('TB1 = Strip("TB1", T=Terminals(8))', 'TB1 = Strip("TB1", T=Terminals(8)).spare(1, 2)')
+
+
+def test_a_row_on_a_bank_of_the_box_lands_on_the_lead_there(tmp_path: Path) -> None:
+    # The lead is the only conductor at the bank, so the feeds land on BN and BU.
+    _, built = build_all(tmp_path, BOX_BANKS)
+    assert findings(built) == []
+    assert {("24V", "BOX1:BN"), ("0V", "BOX1:BU")} <= ends(built)
+    assert not any(".1" in a or ".3" in a or ".1" in b or ".3" in b for a, b in box_ends(built))
+    check_clean(built)
+
+
+def test_a_row_on_a_free_terminal_of_the_box_lands_on_the_lead_there(tmp_path: Path) -> None:
+    text = TWO.replace('"0V", "X3", "X4", "X5"', '"0V", "X4", "X5"')
+    text += '    with power(BOX1["3.4"]): feed(TB1[5])\n    with power(TB1[5]): sense(PLC1.x[3])\n'
+    _, built = build_all(tmp_path, text)
+    assert ("BOX1:YE", "TB1:5") in ends(built)
+    assert "BOX1:YE" not in {str(pin) for pin in built.spares}
+    assert not any("BOX1:3.4" in pair for pair in ends(built))
+
+
+def test_a_row_on_a_terminal_under_a_plug_is_a_second_wire_on_its_lead(tmp_path: Path) -> None:
+    # PX1 sits on 1.4, so a row that names 1.4 puts a second wire on WH.
+    text = TWO.replace('"0V", "X3", "X4", "X5"', '"0V", "X4", "X5"')
+    text += '    with power(BOX1["1.4"]): sense(PLC1.x[3])\n'
+    _, built = build_all(tmp_path, text)
+    assert ("BOX1:WH", "PLC1:X3") in ends(built)
+    assert ("screw-full", "BOX1:WH has 2 wires, and the screw accepts 1.") in findings(built)
+
+
+def test_a_face_that_lists_a_terminal_twice_is_one_finding(tmp_path: Path) -> None:
+    text = FIELD_BOX.replace('Attach("2.1", "2.3", "2.4"', 'Attach("2.1", "2.1", "2.4"')
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == [("strip-item", "the face port2 of Box4 lists 2.1 twice")]
+    assert built.findings[0].frames[0].where.line == line_of(text, "    port2 = ")
+
+
+def test_a_sensor_mounted_by_place_into_a_lost_face_adds_no_finding(tmp_path: Path) -> None:
+    text = FIELD_BOX.replace('Attach("2.1", "2.3", "2.4"', 'Attach("2.1", "2.3", "2.9"')
+    text = text.replace(
+        ".mount(HomeRun(), port1=PX1, port2=PX2,", ".mount(HomeRun(), PX2, port1=PX1,"
+    )
+    _, built = build_all(tmp_path, text)
+    message = "the face port2 of Box4 names 2.9, and BOX1 has no terminal marked 2.9"
+    assert findings(built) == [("strip-item", message)]
+
+
+def test_a_box_names_its_connector_on_its_class_line(tmp_path: Path) -> None:
+    text = FIELD_BOX.replace(
+        "class Box4(Strip, connector=M12_4):", "class Box4(Strip, connector=M8_3):"
+    )
+    _, built = build_all(tmp_path, text)
+    assert {f.code for f in built.findings if f.level == "error"} == {"connector-mismatch"}
+
+
+def test_a_connector_in_quotes_stops_the_class_statement() -> None:
+    # A wrong value on the class line of a part stops the class, as a wrong rating does.
+    with pytest.raises(TypeError, match="Box4\\(connector=...\\): 'M12_4' is not a connector"):
+
+        class Box4(Strip, connector="M12_4"):  # ty: ignore[invalid-argument-type]
+            pass
+
+
+def test_each_output_of_a_four_wire_sensor_has_its_own_core(tmp_path: Path) -> None:
+    # PX1's NO (BK, pin 4) lands on C1 and its NC (WH, pin 2) on C2. PX2 has 3 wires, so the
+    # core C4 under its pin 2 is spare, and so are the cores of the empty ports.
+    _, built = build_all(tmp_path, DOUBLE)
+    assert findings(built) == []
+    assert {
+        ("BOX1:C1", "TB1:3"),
+        ("BOX1:C2", "TB1:4"),
+        ("BOX1:C3", "TB1:5"),
+        ("TB1:1", "BOX1:BN"),
+        ("TB1:2", "BOX1:BU"),
+    } == box_ends(built)
+    assert {f"BOX1:C{n}" for n in range(4, 9)} <= {str(pin) for pin in built.spares}
+    far = {row[2]: row[4] for row in terminal_list(built) if row[0] == "BOX1"}
+    assert far["2.2"] == "spare"
+    check_clean(built)
+
+
+def test_a_four_wire_sensor_on_a_port_with_one_signal_is_told_the_port_lacks_its_pin(
+    tmp_path: Path,
+) -> None:
+    text = FIELD_BOX.replace(
+        "class HomeRun",
+        'class Prox4(Sensor, connector=M12_4, contacts="NO NC"):\n    part = "PROX4"\n\nclass HomeRun',
+    )
+    text = text.replace("    BOX1 = ", '    PX1 = Prox4("PX1", "Part at station")\n    BOX1 = ')
+    text = text.replace("PX1, PX2, PX3, PX4 = (", "PX2, PX3, PX4 = (").replace(
+        "range(1, 5)", "range(2, 5)"
+    )
+    text = (
+        text.replace('"0V", "X5"', '"0V"')
+        + "        with wire(~PX1.contact[2], TB1[7]): sense(PLC1.x[5])\n"
+    )
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.level == "error"]
+    assert found.code == "cordset-pin"
+    assert found.message == "PX1:WH needs pin 2, and its port on BOX1 has none"
+    assert found.hint.startswith("plug PX1 into a port that carries pin 2")
+    assert found.frames[0].where.line == line_of(text, "wire(~PX1.contact[2]")
+
+
+# A cable with a plug at each end, between a card's socket and a module's socket (#206 review).
+PATCH = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
+
+class Card(Device):
+    part = "CARD4"
+    A1, A2, A3, A4 = (Pin(n) for n in ("A1", "A2", "A3", "A4"))
+    edge = Attach("A1", "A2", "A3", "A4", kind="edge4", numbers=["1", "2", "3", "4"])
+
+class Patch(PremadeCable):
+    part = "PATCH4"
+    C1, C2, C3, C4 = (Pin(n) for n in ("C1", "C2", "C3", "C4"))
+    card = Attach("C1", "C2", "C3", "C4", kind="edge4", plug=True, numbers=["1", "2", "3", "4"])
+    module = Attach("C1", "C2", "C3", "C4", kind="mod4", plug=True, numbers=["1", "2", "3", "4"])
+
+class Mod(Strip):
+    part = "MOD4"
+    T = Terminals(["1", "2", "3", "4"])
+    cable = Attach("1", "2", "3", "4", kind="mod4", numbers=["1", "2", "3", "4"])
+
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    R1 = ControlRelay("R1").spare("13", "14")
+    CARD1 = Card("CARD1")
+    MOD1 = Mod("MOD1")
+    W1 = Patch("W1")
+    MOD1.mount(W1)
+    CARD1.mount(W1)
+    CARD1.spare("A3", "A4")
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(MOD1[1]): load(R1)
+    CARD1.pin("A2", N)
+"""
+
+
+def test_a_cable_with_a_plug_at_each_end_has_no_flying_lead(tmp_path: Path) -> None:
+    # Each core of W1 seats at a place at each end, so the row stays on the module's screw.
+    for text in (
+        PATCH,
+        PATCH.replace(
+            "    MOD1.mount(W1)\n    CARD1.mount(W1)\n", "    CARD1.mount(W1)\n    MOD1.mount(W1)\n"
+        ),
+    ):
+        _, built = build_all(tmp_path, text)
+        assert ("P", "MOD1:1") in ends(built)
+        assert not any("W1:" in a or "W1:" in b for a, b in ends(built))
+
+
+def molded(text: str) -> str:
+    """Return *text* with the box written as a FieldBox, whose home run is molded on."""
+    box = (
+        "class Box4(FieldBox, connector=M12_4):\n"
+        '    part = "BOX-4-CABLE"\n'
+        '    BN, BU, WH, GN, YE, GY = (Pin(c, wires=1) for c in ("BN", "BU", "WH", "GN", "YE", "GY"))\n'
+    ) + "".join(
+        f'    port{n} = Attach("BN", "BU", "{lead}", kind="connector", numbers=["1", "3", "4"])\n'
+        for n, lead in enumerate(("WH", "GN", "YE", "GY"), 1)
+    )
+    start, stop = text.index("class HomeRun"), text.index("PANEL, FIELD")
+    return text[:start] + box + "\n" + text[stop:].replace(".mount(HomeRun(), ", ".mount(")
+
+
+def test_the_cores_under_an_empty_port_of_a_field_box_are_spare(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, molded(TWO))
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN - {("BOX1:YE", "TB1:5"), ("BOX1:GY", "TB1:6")}
+    assert {"BOX1:YE", "BOX1:GY"} <= {str(pin) for pin in built.spares}
+    check_clean(built)
+
+
+def test_an_unwired_sensor_output_over_a_lead_is_one_finding(tmp_path: Path) -> None:
+    # The lead GY under PX4's output is no spare, and the sensor's pin reports the missing wire.
+    text = FIELD_BOX.replace("        with wire(PX4, TB1[6]): sense(PLC1.x[4])\n", "")
+    _, built = build_all(tmp_path, text.replace('"0V", "X5"', '"0V", "X4", "X5"'))
+    assert findings(built) == [("unconnected-pin", "PX4:BK is unconnected")]
+    assert "BOX1:GY" not in {str(pin) for pin in built.spares}

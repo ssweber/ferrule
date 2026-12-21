@@ -79,7 +79,7 @@ The result is a Model, which the checks read. Resolution reports nothing.
 from __future__ import annotations
 
 from collections import Counter, deque
-from collections.abc import Container, Iterable, Iterator, Mapping, Set
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import islice
@@ -384,7 +384,13 @@ class Model:
     maps the full screw of each chain entry of the lock that the build could
     not follow to the reason (`chain.Stale`). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
-    connection that repeats the ends of a wire draws that wire. `places`
+    connection that repeats the ends of a wire draws that wire. `lead_of`
+    maps each mounted plug pin whose wire lands on the flying lead of a
+    pre-made cable to that lead (`_Resolver._leads`), such as a sensor's BN
+    in a field box to the BN lead of the box's home run. In a box whose
+    cable is molded on, the plug pins of two sensors can sit on one pin of
+    the cable. `lead_of` maps each of them to that pin. `crowded` lists
+    each place where two flying leads plug in, with its leads. `places`
     holds the places in the file that put the two ends of each wire on a
     sheet, in the order of `wires` (places.py).
     `voltages` holds the voltages that `volts.voltages()` works out the first
@@ -427,6 +433,8 @@ class Model:
     chains: list[Chain] = field(default_factory=list)
     stale_chains: dict[PinId, Stale] = field(default_factory=dict)
     wire_of: list[tuple[Connection, int]] = field(default_factory=list)
+    lead_of: dict[int, int] = field(default_factory=dict)
+    crowded: list[tuple[int, tuple[int, ...]]] = field(default_factory=list)
     places: list[Ends] = field(default_factory=list)
     voltages: Voltages | None = None
     currents: list[GroupCurrents] | None = None
@@ -657,6 +665,11 @@ class _Resolver:
         self.meets: list[Meet] = []
         self.paths_meet: list[PathsMeet] = []
         self.shared: set[int] = set()
+        self.landed: dict[int, int] = {}
+        self.crowded: list[tuple[int, tuple[int, ...]]] = []
+        self.idle_leads: set[int] = set()
+        self.lead_at: dict[int, int] = {}
+        self.seat: dict[int, int] = {}
         # The connections that `_meet` keeps. The steps after it read no other.
         self.kept: list[Connection] = collected.connections
         self.names: set[int] = set()
@@ -746,8 +759,9 @@ class _Resolver:
         model.shared = self.shared
         model.unfed = self.screws.unfed
         model.wire_of = wire_of
+        model.lead_of, model.crowded = self.landed, self.crowded
         _name_points(model)
-        model.spares = _spares(model, idle)
+        model.spares = _spares(model, idle | self.idle_leads)
         pick(model)
         chain(model)
         model.places = wire_places(model)
@@ -1476,7 +1490,8 @@ class _Resolver:
         The pins are spare when `.spare()` names one of them, when a device
         type declares one spare, when one is on the unused side of a
         changeover contact, or when one is a connector pin with nothing
-        plugged into it (`Collected.empty`). Mounting and the `Joins` of a
+        plugged into it (`Collected.empty`), or a flying lead of a pre-made
+        cable that no wire lands on (`_wires`). Mounting and the `Joins` of a
         mounted device carry this to the other pins, even when that device
         is also a host.
         The `Joins` of a device that is mounted nowhere does not. So a mounted
@@ -1516,6 +1531,7 @@ class _Resolver:
             for n in self.nodes
             if n.index in spared or n.index in open_sides or self._spare_pin(n.index)
         }
+        declared |= self.idle_leads
         # A separate terminal that `.spare()` marks is a spare for the pins mounted on it, such
         # as the CPU pin that a ZIPLink cable ties to a module's terminal.
         declared |= {
@@ -1554,6 +1570,11 @@ class _Resolver:
             for n in alone - spare
             if uf.find(n) not in hosted and self.nodes[n].kind == "pin" and n not in sockets
         }
+        # A flying lead under a sensor's unwired pin is the same missing wire, so only the
+        # sensor's pin reports it.
+        leads_at = set(self.lead_at.values())
+        others = {uf.find(n) for n in need if n not in leads_at}
+        need -= {n for n in leads_at if uf.find(n) in others}
         reporting = {uf.find(n) for n in need}
         onward = [
             (uf.find(a), b)
@@ -1928,7 +1949,12 @@ class _Resolver:
         Each wire comes with the connection that the rows draw, or None when
         that is the wire itself. They differ when an end of the connection is
         a mounted plug pin. A plug pin carries no wire, so the wire lands on
-        the socket pin under it. `wire_of` lists each
+        the socket pin under it. When the flying lead of a pre-made cable
+        plugs in at the same place, the wire lands on that lead instead
+        (`_leads`). So does a wire that a row lands on the place itself, such
+        as on the bank `BOX1.P` or the terminal `BOX1["3.4"]`, because the
+        lead is the only conductor there. A second wire on that lead is then
+        `screw-full`. `wire_of` lists each
         connection that draws a wire, with the wire's index. A connection
         that repeats a wire's ends draws that wire.
         """
@@ -1937,6 +1963,7 @@ class _Resolver:
         for c in standing:
             if c.kind == "mount":
                 seat.setdefault(c.b, c.a)
+        self._leads(standing)
         repeats = self._repeats(standing, run_pins, uf, seat)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
@@ -1949,7 +1976,7 @@ class _Resolver:
                 continue
             if id(c) in repeats:
                 continue
-            wire = _seated(c, seat)
+            wire = _seated(c, self._land_on)
             landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
             ends = frozenset(names.setdefault(self._end(n, uf), n) for n in (wire.a, wire.b))
@@ -1962,6 +1989,8 @@ class _Resolver:
                 continue
             seen.add(key)
             found.append((c, ends))
+        reached = {n for wire in landed.values() for n in (wire.a, wire.b)}
+        self.idle_leads = self._idle_leads(seat) - reached
         # The wires between each two places, by the ends that they name.
         bar = self.col.bar
         between: dict[tuple[bool, _Ends], list[_Ends]] = {}
@@ -2024,6 +2053,103 @@ class _Resolver:
                 piece.union(c.a, c.b)
                 del found[id(c)]
         return set(found)
+
+    def _leads(self, standing: list[Connection]) -> None:
+        """Find the flying leads of the pre-made cables that plug into a host.
+
+        A flying lead is a plug pin of a pre-made cable that no other face
+        of the cable lists, such as a lead of a home run whose far end is
+        loose in the panel. A pin of a cable with a plug at each end, such as
+        a cable between a card and a module, is in two faces, so it is no
+        flying lead. The faces of the cable decide it, and the order of the
+        mounts doesn't. Its place is the socket pin that it plugs into,
+        or the bar of that pin's bank (`Collected.bar`).
+
+        `self.lead_at` maps each place with one lead to that lead. Every end
+        of a wire at that place lands on the lead, because the lead is the
+        only conductor there (`_land_on`). That holds for a sensor's BN on a
+        port of a field box, and for a row that names the bank `BOX1.P` or
+        the terminal `BOX1["3.4"]`. A place with two leads gets none,
+        because the build would have to guess which core a wire takes. It
+        goes in `self.crowded`, for the check `cable-crowded`.
+
+        `self.landed` maps each plug pin to the lead, when the place under
+        the plug pin has one lead and the plug pin is not that lead. In a box
+        whose cable is molded on, the plug pins of two sensors can sit on
+        one pin of the cable. `self.landed` maps each of them to that pin.
+        `Model.lead_of` is `self.landed`. A lead that no wire lands on goes
+        in `self.idle_leads` (`_wires`).
+        """
+        found: dict[int, list[int]] = {}
+        seat: dict[int, int] = {}
+        for c in standing:
+            if c.kind != "mount":
+                continue
+            seat.setdefault(c.b, c.a)
+            node = self.nodes[c.b]
+            rec, pin = node.device, node.pin
+            if rec is None or pin is None or not rec.premade:
+                continue
+            # A pin that a second face lists is a core between two places, never loose.
+            if sum(pin in face.pins for face in rec.attach.values()) > 1:
+                continue
+            found.setdefault(self.col.bar(c.a), []).append(c.b)
+        self.seat = seat
+        self.lead_at = {place: there[0] for place, there in found.items() if len(set(there)) == 1}
+        self.crowded = sorted(
+            (place, tuple(sorted(set(there))))
+            for place, there in found.items()
+            if len(set(there)) > 1
+        )
+        self.landed = {
+            plug: lead
+            for plug in seat
+            if (lead := self.lead_at.get(self.col.bar(_down(plug, seat)))) is not None
+            and lead != plug
+        }
+        # A box whose cable is molded on has no flying lead to land on: its ports seat each
+        # sensor straight on the cable's pins. Two sensors on one pin share its wire, as they
+        # share a lead above.
+        heads = [plug for plug in seat if plug not in seat.values()]
+        shared = Counter(_down(plug, seat) for plug in heads)
+        for plug in heads:
+            under = _down(plug, seat)
+            rec = self.nodes[under].device
+            if shared[under] > 1 and rec is not None and rec.premade:
+                self.landed.setdefault(plug, under)
+
+    def _idle_leads(self, seat: Mapping[int, int]) -> set[int]:
+        """Return the cores that no plug sits on, which are spare when no wire reaches them either.
+
+        A core is a flying lead (`_leads`), or a pin of a pre-made cable with
+        no plug face, such as a `FieldBox`, whose cores are loose at the far
+        end. A core with a plug on it is left out, so an unwired pin of the
+        plug, such as a sensor's output, is still `unconnected-pin`.
+        """
+        bar = self.col.bar
+        leads = set(self.lead_at.values())
+        cores = leads | {
+            self.col.pin(rec, name)
+            for rec in self.project.devices
+            if rec.premade and rec.attach and not any(f.plug for f in rec.attach.values())
+            for name in rec.pins
+        }
+        # The places that a plug other than a lead sits on.
+        taken = {bar(_down(plug, seat)) for plug in seat if plug not in leads}
+        return {n for n in cores if bar(_down(n, seat)) not in taken}
+
+    def _land_on(self, node: int) -> int:
+        """Return the node that a wire to *node* lands on.
+
+        A mounted plug pin lands on the socket pin at the bottom of its
+        stack (`_down`). An end whose place has one flying lead lands on that
+        lead (`_leads`), whether it is a plug pin, a terminal or a bank.
+        """
+        if node in self.landed:
+            return self.landed[node]
+        under = _down(node, self.seat)
+        lead = self.lead_at.get(self.col.bar(under))
+        return under if lead is None else lead
 
     def _end(self, n: int, uf: _UnionFind) -> tuple[int, str]:
         """Return a key that is the same for two nodes that are one end of a wire.
@@ -2198,14 +2324,14 @@ class _Resolver:
 _Ends = frozenset[int]
 
 
-def _seated(c: Connection, seat: Mapping[int, int]) -> Connection:
-    """Return *c* with each end that is a mounted plug pin moved to the socket pin under it.
+def _seated(c: Connection, land: Callable[[int], int]) -> Connection:
+    """Return *c* with each end moved to the node that *land* says its wire lands on.
 
-    *seat* maps each mounted plug pin to its socket pin. A socket pin that is
-    itself a plug pin of a device further down the stack moves on down.
+    A mounted plug pin moves to the socket pin under it, and an end at a
+    place with one flying lead moves to that lead (`_Resolver._land_on`).
     Return *c* itself when no end moves.
     """
-    a, b = _down(c.a, seat), _down(c.b, seat)
+    a, b = land(c.a), land(c.b)
     if (a, b) == (c.a, c.b):
         return c
     return replace(c, a=a, b=b)

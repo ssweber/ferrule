@@ -65,6 +65,7 @@ Some of these look like a missing check. They are not one.
 - **A connected line keeps one width along its way.** So the width of a line never shows that it carries power.
 - **Pages break between whole circuits and leave white space.** They are never balanced.
 - **Only a field cable gets an oval**, because its cores need telling apart. A cordset has a molded connector.
+- **A sensor's return in a field box is a short stub through the box's 0 V pin, and it ends in the name of the rail.** The drawing stays the same whatever stands at the right end of the row: a PLC input card, a load or the rail. A line under the row to the right rail is out, because an input card on the right would block it. A bus in a lane of its own, as some packages draw for a box with many ports, may come back later.
 - **Each unused pin of a ZIPLink cable keeps its own line**, so that somebody can mark it up by hand.
 - **No setting hides a `note=`.** It tells the person who wires the panel what to do.
 - **A page prints no nickname from the PLC program.** The program owns the names of its I/O, and ferrule only reads them. A script can copy nicknames into `comment()`.

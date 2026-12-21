@@ -78,6 +78,7 @@ __all__ = [
     "Cordset",
     "EStop",
     "Extension",
+    "FieldBox",
     "Fuse",
     "GasValve",
     "Horn",
@@ -821,6 +822,31 @@ class BreakoutCable(PremadeCable):
     between the module and the card, and it takes the module's tag. A
     wire to a pin of the card then lands on the module terminal under it.
     """
+
+
+@dataclass(kw_only=True)
+class FieldBox(PremadeCable):
+    """A field box with its home run molded on, and a port for each sensor.
+
+    A part class names the connector of its ports on its class line, and
+    states each core of the cable as a pin named by its color. Each port is
+    a face of the kind "connector" that lists the core under each pin, by
+    pin number. The ports of a box share the cores for 24 V and 0 V:
+
+        class Box4(FieldBox, connector=M12_4):
+            part = "BOX-4"
+            BN, BU, WH, GN = Pin("BN", wires=1), Pin("BU", wires=1), Pin("WH"), Pin("GN")
+            port1 = Attach("BN", "BU", "WH", kind="connector", numbers=["1", "3", "4"])
+            port2 = Attach("BN", "BU", "GN", kind="connector", numbers=["1", "3", "4"])
+
+    You mount each sensor into its port: `Box4("BOX1").mount(port1=PX1,
+    port2=PX2)`. A row that names a sensor's pin lands its wire on the core
+    under it, so the sensors on the BN core share one wire to the panel.
+    A box whose home run plugs into it, or whose cable lands on
+    screw terminals, is a `Strip` with a face for each port instead.
+    """
+
+    connector: Connector = REQUIRED
 
 
 @dataclass(kw_only=True)

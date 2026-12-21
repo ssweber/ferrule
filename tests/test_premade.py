@@ -929,7 +929,9 @@ with Sheet("S"):
 
 # The cable of PLUGGED_STRIP with its face as the plug, which is the side that a cable has.
 CABLE_PLUG = PLUGGED_STRIP.replace('"BU", kind="home")', '"BU", kind="home", plug=True)')
-LANDED = {("P", "B1:1"), ("B1:1", "CR1:A1"), ("P", "B1:2")}
+# The lead of the cable is the only conductor at each terminal, so the wires that the rows land
+# on B1[1] and B1[2] land on its leads BN and BU (#206).
+LANDED = {("P", "W1:BN"), ("W1:BN", "CR1:A1"), ("P", "W1:BU")}
 
 
 @pytest.mark.parametrize("mount", ['Lead("W1")', 'home=Lead("W1")'])
@@ -941,7 +943,7 @@ def test_a_plug_face_on_a_strip_is_one_error(tmp_path: Path, mount: str) -> None
     assert found.hint == (
         "leave out plug=True on home. The face of the cable that goes into it has plug=True"
     )
-    # The rows still land on the terminals that they name.
+    # The rows still land on the leads of the cable under the terminals that they name.
     assert ends(built) >= LANDED
 
 
