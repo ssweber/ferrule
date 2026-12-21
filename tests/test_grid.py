@@ -196,7 +196,8 @@ def rail_faults(found: Grid, built: BuiltProject) -> list[str]:
     }
     out: list[str] = []
     for glyph in found.glyphs:
-        if glyph.kind != "rail":
+        # A rail that a block starts at stands left of its lines. Only a right rail counts here.
+        if glyph.kind != "rail" or glyph.column < found.rail:
             continue
         cell = found.cells[glyph.track, glyph.column]
         given = (

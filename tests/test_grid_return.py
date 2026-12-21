@@ -125,10 +125,13 @@ def _turned(text: str) -> str | None:
 
 
 # The drawings with two blocks or more and no `as` name, with their blocks in reverse order.
+# The build picks the terminals of a bank in the order of the file (`ferrule.build`), so a
+# drawing with two blocks that return to the bank builds other wires in reverse order. Such a
+# drawing is left out.
 TURNED = {
     name: other
     for name, text in RETURNS.items()
-    if " as " not in text and (other := _turned(text)) is not None
+    if " as " not in text and text.count("ret=TB.N") < 2 and (other := _turned(text)) is not None
 }
 
 

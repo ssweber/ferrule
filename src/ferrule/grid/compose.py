@@ -75,7 +75,10 @@ screw only when a line joins the rail, or when a Return stub has a wire
 to the bar. Otherwise the name gives its point alone.
 
 In a style with a foot rail, the loads of one block that return to one
-place share one rail with one name (`_Composer._share`).
+place share one rail with one name (`_Composer._share`). A rail that no
+load reaches draws no name there, and neither does the rail of a strip's
+terminal or bank that no line joins. A Return stub then gives the
+terminal of the strip that its wire lands on.
 In any other style, each load with no rail on its point ends at a name
 of its own.
 
@@ -227,8 +230,7 @@ def grid(
 
     *one_return* says whether a block draws its returns as one rail. The
     loads of a block that return to one place then share one line with one
-    name, and a `ret=` rail that no load reaches draws no name. A rail of
-    a strip's terminal or bank that a Return stub reaches draws its name.
+    name, and a `ret=` rail that no load reaches draws no name.
     Without it, each load of a block with no rail on its point ends
     at a name of its own.
 
@@ -436,7 +438,8 @@ class _Composer:
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
     # The right rails that a line from a Return pin runs into (`_land`).
     onto: set[_Ret] = field(default_factory=set)
-    # The terminals that a `ret=` names alone.
+    # The terminals that a `ret=` names alone, and the terminals of a bank that `ret=` names,
+    # which the build picks for its wires.
     named_returns: set[NodeId] = field(default_factory=set)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
@@ -2457,8 +2460,14 @@ class _Composer:
                         self._alone(found, land)
                     elif waiting.ret is not None:
                         reached[waiting.ret] = at.track
-        # The rail of a strip's terminal or bank is reached by a line that joins it, or by a
-        # Return stub with a wire to its bar. A stub is one net with every name of its point.
+        if self.one_return:
+            # A rail of a strip's terminal or bank that only taps reach draws no name. A Return
+            # stub names the terminal that its wire lands on (`named_returns`).
+            self._rails(land, {ret for ret in reached if ret.bar is None or ret in self.onto})
+            self._share(apart, reached, land)
+            return land, deepest + 1
+        # A line that joins the rail of a strip's terminal or bank reaches it. So does a Return
+        # stub with a wire to the bar, because a stub is one net with every name of its point.
         stubbed = {
             self.screws.one(end)
             for stub in self._stubs()
@@ -2466,19 +2475,9 @@ class _Composer:
             for wire in stub.to.wires
             for end in self.screws.ends_of(wire)
         }
-        bare = {
-            ret
-            for ret in rails
-            if ret.bar is not None and ret not in self.onto and not ret.bar & stubbed
-        }
-        if self.one_return:
-            for ret in rails - bare:
-                if ret.bar is not None:
-                    reached.setdefault(ret, ret.head)
-            self._rails(land, reached.keys() - bare)
-            self._share(apart, reached, land)
-        else:
-            self._rails(land, {ret for ret in rails if ret.bar is not None}, bare)
+        barred = {ret for ret in rails if ret.bar is not None}
+        bare = {ret for ret in barred if ret not in self.onto and stubbed.isdisjoint(ret.bar or ())}
+        self._rails(land, barred, bare)
         return land, deepest + 1
 
     def _alone(self, each: _Return, column: int) -> None:
@@ -2698,8 +2697,9 @@ class _Composer:
             returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                # On an `iec` page, the stub gives the terminal that `ret=` names, because a block
-                # without loads has no right rail.
+                # On an `iec` page, the stub gives the terminal that `ret=` names, or the terminal
+                # of its bank that the stub's wire lands on, because a block without loads has no
+                # right rail.
                 named = self.named_returns if self.one_return else frozenset()
                 screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None, named)
                 to = Port(None, point, tuple(screws))
@@ -2877,6 +2877,9 @@ class _Composer:
                         # The drawing names the terminal, so the rail does too.
                         self.named_returns.add(pin)
                         return f"{self.screws.text(pin)} / {name}", frozenset(pins)
+                if isinstance(ref, BuiltBankRef):
+                    # A Return stub gives the terminal of the bank that its wire lands on.
+                    self.named_returns |= {pick.terminal for pick in ref.picks}
                 return self.screws.rail(ref, point, name, body, self._cell_of)
 
 
