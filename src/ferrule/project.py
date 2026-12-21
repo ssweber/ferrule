@@ -155,7 +155,8 @@ class DeviceRec:
     `leads` maps pin names
     to factory lead colors. `attach` and `jumpers` are the type's faces
     (attachment points) and jumpers. The pins of each face are the pins that
-    its entries name.
+    its entries name. `lost` holds the faces that a finding left out of
+    `attach`. A `.mount()` keyword that names one reports nothing more.
     `faces` maps each face that `.mount()` pairs to the pair (`ferrule.mount`).
     `hosts` lists the devices that this one's plugs go into, in the order of
     its faces. A device has one host for each plug, so a mechanical interlock
@@ -279,6 +280,7 @@ class DeviceRec:
     hosts: list[DeviceRec] = field(default_factory=list)
     faces: dict[str, Pair] = field(default_factory=dict)
     attach: dict[str, Attach] = field(default_factory=dict)
+    lost: set[str] = field(default_factory=set)
     jumpers: dict[str, Jumper] = field(default_factory=dict)
     joins: tuple[tuple[str, ...], ...] = ()
     groups: dict[str, Group] = field(default_factory=dict)
@@ -348,7 +350,7 @@ class DeviceRec:
         return [
             name
             for name, part in self.parts.items()
-            if isinstance(part, Terminal) and not part.bank and part.bar is None
+            if isinstance(part, Terminal) and not part.bank and part.in_bank is None
         ]
 
     def plugged(self, name: str) -> bool:
@@ -510,10 +512,13 @@ class Element:
     labels_at: Where | None = None
 
     @property
-    def bar(self) -> str | None:
-        """The part of the bank that holds the terminal that the element names, or else its part."""
+    def bank_or_part(self) -> str | None:
+        """The name of the bank that holds the terminal that the element names.
+
+        For any other element, its part.
+        """
         part = self.device.parts.get(self.part or "")
-        return (part.bar if isinstance(part, Terminal) else None) or self.part
+        return (part.in_bank if isinstance(part, Terminal) else None) or self.part
 
     @property
     def text(self) -> str:

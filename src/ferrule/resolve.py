@@ -1930,9 +1930,7 @@ class _Resolver:
         Each wire comes with the connection that the rows draw, or None when
         that is the wire itself. They differ when an end of the connection is
         a mounted plug pin. A plug pin carries no wire, so the wire lands on
-        the socket pin under it. When that socket pin is a terminal of a bank,
-        and another plug sits on the bank's bar, the wire follows the bar into
-        that plug. `wire_of` lists each
+        the socket pin under it. `wire_of` lists each
         connection that draws a wire, with the wire's index. A connection
         that repeats a wire's ends draws that wire.
         """
@@ -1941,11 +1939,6 @@ class _Resolver:
         for c in standing:
             if c.kind == "mount":
                 seat.setdefault(c.b, c.a)
-        # A sensor that plugs into a port of a field box lands its lead on a terminal of the
-        # box's 24 V bank. That terminal has no screw. The home-run cable that plugs into the
-        # bank's bar carries the wire to the panel.
-        on_bar = {socket: plug for plug, socket in seat.items() if socket in self.col.bars.values()}
-        into = {t: on_bar[bar] for t, bar in self.col.bars.items() if bar in on_bar}
         repeats = self._repeats(standing, run_pins, uf, seat)
         found: list[tuple[Connection, _Ends]] = []
         seen: set[tuple[bool, _Ends]] = set()
@@ -1958,7 +1951,7 @@ class _Resolver:
                 continue
             if id(c) in repeats:
                 continue
-            wire = _seated(c, seat, into)
+            wire = _seated(c, seat)
             landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
             ends = frozenset(names.setdefault(self._end(n, uf), n) for n in (wire.a, wire.b))
@@ -2207,25 +2200,17 @@ class _Resolver:
 _Ends = frozenset[int]
 
 
-def _seated(c: Connection, seat: Mapping[int, int], into: Mapping[int, int]) -> Connection:
+def _seated(c: Connection, seat: Mapping[int, int]) -> Connection:
     """Return *c* with each end that is a mounted plug pin moved to the socket pin under it.
 
     *seat* maps each mounted plug pin to its socket pin. A socket pin that is
     itself a plug pin of a device further down the stack moves on down.
-    *into* maps a terminal of a bank to the plug pin on the bank's bar. An
-    end that moved down onto such a terminal moves on into that plug pin.
     Return *c* itself when no end moves.
     """
-    a, b = (_landed(n, seat, into) for n in (c.a, c.b))
+    a, b = _down(c.a, seat), _down(c.b, seat)
     if (a, b) == (c.a, c.b):
         return c
     return replace(c, a=a, b=b)
-
-
-def _landed(node: int, seat: Mapping[int, int], into: Mapping[int, int]) -> int:
-    """Return where a wire to *node* lands, as `_seated` says."""
-    down = _down(node, seat)
-    return into.get(down, down) if down != node else node
 
 
 def _down(node: int, seat: Mapping[int, int]) -> int:

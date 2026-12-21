@@ -680,17 +680,17 @@ class Terminal(Part):
     """One terminal of a strip, or the bar of a bank of terminals that are jumpered together.
 
     A `Strip` makes these. No device type declares one. `bank` is True for
-    the bar of a bank. `bar` is the name of the bank for a terminal in one,
-    and None for a separate terminal.
+    the bar of a bank. For a terminal in a bank, `in_bank` is the bank's
+    name. For a separate terminal it is None.
     """
 
     role = "Terminal"
 
-    def __init__(self, name: PinLike, *, bank: bool = False, bar: str | None = None) -> None:
+    def __init__(self, name: PinLike, *, bank: bool = False, in_bank: str | None = None) -> None:
         pin = name if isinstance(name, Pin) else Pin(name)
         super().__init__([pin], symbol="terminal", default=False)
         self.bank = bank
-        self.bar = bar
+        self.in_bank = in_bank
 
 
 class Core(Terminal):

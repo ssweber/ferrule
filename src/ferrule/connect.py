@@ -646,9 +646,9 @@ class _Collector:
                 out.pins[(id(rec), name)] = node
                 out.terminals.add(node)
             out.bars |= {
-                out.pin(rec, name): out.pin(rec, part.bar)
+                out.pin(rec, name): out.pin(rec, part.in_bank)
                 for name, part in terminals.items()
-                if part.bar is not None
+                if part.in_bank is not None
             }
             out.limits |= {out.pin(rec, name): wires for name, wires in strip._wires.items()}
         for rec in (cable._rec for cable in self.cables):
@@ -696,8 +696,8 @@ class _Collector:
             for a, b in strip._combs:
                 self._connect("bar", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
             for name, part in rec.parts.items():
-                if isinstance(part, Terminal) and part.bar is not None:
-                    bar, node = self.out.pin(rec, part.bar), self.out.pin(rec, name)
+                if isinstance(part, Terminal) and part.in_bank is not None:
+                    bar, node = self.out.pin(rec, part.in_bank), self.out.pin(rec, name)
                     self._connect("bar", bar, node, rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
@@ -1513,11 +1513,13 @@ class _Collector:
 
     def _twice(self, group: Lines) -> str:
         """Return what is wrong when *group* names one place twice, or an empty string."""
-        counts = Counter((id(el.device), el.bar, el.screw) for el in group.places)
+        counts = Counter((id(el.device), el.bank_or_part, el.screw) for el in group.places)
         for el in group.places:
-            key = (id(el.device), el.bar, el.screw)
+            key = (id(el.device), el.bank_or_part, el.screw)
             if counts[key] > 1:
-                same = [o.text for o in group.places if (id(o.device), o.bar, o.screw) == key]
+                same = [
+                    o.text for o in group.places if (id(o.device), o.bank_or_part, o.screw) == key
+                ]
                 texts = list(dict.fromkeys(same))
                 if len(texts) > 1:
                     # Terminals of one bank are one point.
@@ -1547,7 +1549,7 @@ class _Collector:
         for el in places:
             if el.part is not None:
                 first.setdefault(
-                    (id(el.device), el.bar or el.part), part_name(el.device.tag, el.part)
+                    (id(el.device), el.bank_or_part or el.part), part_name(el.device.tag, el.part)
                 )
         names = list(first.values())
         more = count - len(names)

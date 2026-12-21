@@ -321,8 +321,8 @@ class Drawing:
         # A terminal of a bank is drawn as a part of the bank.
         bar: str | None = None
         terminal: str | None = None
-        if isinstance(named, Terminal) and named.bar is not None:
-            bar, terminal = named.bar, str(TerminalId(rec.tag, named.pins[0].text))
+        if isinstance(named, Terminal) and named.in_bank is not None:
+            bar, terminal = named.in_bank, str(TerminalId(rec.tag, named.pins[0].text))
         if rec.named_on is not None and rec.shown_on is rec.named_on and part in rec.named_as:
             # The part of a block is drawn as the part of its host,
             # unless its labels clash and it stays under its own tag.
@@ -495,7 +495,7 @@ class Drawing:
         terminals: list[BuiltStripTerminal] = []
         bars: list[BuiltBar] = []
         for name, part in rec.parts.items():
-            if isinstance(part, Terminal) and part.bar is not None:
+            if isinstance(part, Terminal) and part.in_bank is not None:
                 # The bank lists each of its terminals.
                 continue
             point = self.point_id(col.pin(rec, name))
