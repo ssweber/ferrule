@@ -588,7 +588,10 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
                 frames[a.row] = a.where
     on = {c.b for m, _ in meets for c in m.rows}
     pin = model.text(min(on, key=lambda n: nodes[n].key))
-    terminals = on & model.collected.terminals
+    col = model.collected
+    # Rows that meet on a bank, whether they name the bank or its terminals, meet on its bar,
+    # so the text names the bank once.
+    terminals = {col.bar(n) for n in on & col.terminals}
     fix = "use a part with a line side of its own"
     if terminals:
         # Lines that land on several terminals meet through a comb or a row between them.

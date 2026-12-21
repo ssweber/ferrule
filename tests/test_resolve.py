@@ -284,7 +284,7 @@ def circuits_met(tmp_path: Path, text: str) -> list[list[str]]:
 
     point = groups(stands)
     without = groups([c for c in stands if not c.line])
-    inside = ("mount", "jumper", "join", "comb")
+    inside = ("mount", "jumper", "join", "bar")
     live = {point(n) for c in stands if c.kind not in inside for n in (c.a, c.b)}
     starts = {n.index for n in col.nodes if n.source}
     starts |= {b for a, b in col.poles if point(a) != point(b) and point(a) in live}

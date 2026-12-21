@@ -649,7 +649,7 @@ def test_the_wires_reach_every_pin_of_a_point(tmp_path: Path, name: str) -> None
     path.write_text(GOOD[name], encoding="utf-8")
     project = ferrule.record(path)
     model = resolve(project, collect(project), read_lock(None))
-    inside = ("mount", "jumper", "join", "comb", "link", "supply")
+    inside = ("mount", "jumper", "join", "bar", "link", "supply")
     pairs = [(w.connection.a, w.connection.b) for w in model.wires]
     pairs += [(c.a, c.b) for c in model.connections if c.kind in inside]
     place = groups(pairs)

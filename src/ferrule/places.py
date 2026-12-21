@@ -44,7 +44,6 @@ from typing import TYPE_CHECKING
 from ferrule.connect import Collected, Connection, Place
 
 if TYPE_CHECKING:
-    from ferrule.ids import TerminalId
     from ferrule.resolve import Model
 
 Ends = tuple[frozenset[Place], frozenset[Place]]
@@ -80,10 +79,10 @@ def wire_places(model: Model) -> list[Ends]:
             at_b = (here if picked or c.b_by is None else set()) | drawn.named(
                 c.b, c.b_as, False, c.place
             )
-            if fits(c.a, c.a_at, ends.a, ends.a_at) and fits(c.b, c.b_at, ends.b, ends.b_at):
+            if col.same_place(c.a, ends.a) and col.same_place(c.b, ends.b):
                 a |= at_a
                 b |= at_b
-            elif fits(c.a, c.a_at, ends.b, ends.b_at) and fits(c.b, c.b_at, ends.a, ends.a_at):
+            elif col.same_place(c.a, ends.b) and col.same_place(c.b, ends.a):
                 a |= at_b
                 b |= at_a
             else:
@@ -140,11 +139,3 @@ class _Drawn:
         if by is not None and by.sheet is not None:
             rows = {place for place in rows if place.sheet == by.sheet}
         return found | rows
-
-
-def fits(node: int, at: TerminalId | None, other: int, other_at: TerminalId | None) -> bool:
-    """Say whether one end of a connection can be the same end as another's.
-
-    An end that names a bank whole, with no terminal, fits any terminal of the bank.
-    """
-    return node == other and (at is None or other_at is None or at == other_at)

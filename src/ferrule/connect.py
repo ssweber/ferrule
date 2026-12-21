@@ -6,8 +6,8 @@ nodes and the connections between them. A node is a device pin, a rail, a
 terminal or bank of a strip, a core of a cable, or the name of a labeled
 supply output. A connection joins two nodes and says what asked for it: a
 row, a `.pin()`, a supplied link, mounting, a jumper that a device type
-declares, pins that a type joins inside the device, or a comb between two
-banks.
+declares, pins that a type joins inside the device, or a bar across the
+terminals of a strip.
 
 Everything that one kind of device does comes from its type's declarations:
 faces (`Attach`), jumpers (`Jumper`) and joined pins (`Joins`). The pass
@@ -83,13 +83,13 @@ from ferrule.project import (
 
 NodeKind = Literal["pin", "rail", "supply", "terminal"]
 Kind = Literal[
-    "row", "or", "ret", "supply", "pin", "feed", "link", "mount", "jumper", "join", "comb"
+    "row", "or", "ret", "supply", "pin", "feed", "link", "mount", "jumper", "join", "bar"
 ]
 
 JOINING: dict[Kind, Literal["tie", "drawn", "judged"]] = {
     "mount": "tie",
     "jumper": "tie",
-    "comb": "tie",
+    "bar": "tie",
     "row": "drawn",
     "or": "drawn",
     "supply": "drawn",
@@ -101,7 +101,7 @@ JOINING: dict[Kind, Literal["tie", "drawn", "judged"]] = {
 }
 """How the resolver treats each kind of connection.
 
-- `"tie"`: a device, its mounting or a comb joins two nodes. The connection stands.
+- `"tie"`: a device, its mounting or a bar joins two nodes. The connection stands.
 - `"drawn"`: the rows join two nodes. The connection stands, unless it is a row
   that brings a circuit to the line side of a part or to a terminal
   (`Connection.line`). The resolver judges those rows.
@@ -201,7 +201,8 @@ class Connection:
     - `"jumper"`: a jumper that a device type declares (`Jumper`).
     - `"join"`: two pins that a device type lists in a `Joins`. The resolver
       decides whether it stands.
-    - `"comb"`: a comb joins two banks of a strip.
+    - `"bar"`: the bar of a bank joins one terminal of it to the rest, or a comb
+      joins the bars of two banks.
 
     A wire runs from `a` to `b`. `sheet` is the sheet of the row that asks
     for the connection, or None for a declaration. `order` is the position
@@ -214,10 +215,7 @@ class Connection:
     a row that lands on a terminal, unless the row comes from a terminal.
     `screw` is True when `a` is a screw that a `power()`, a `ret=` or a
     `.pin()` names, as in `L1["X1"]`. The wire then starts at the screw, and
-    something else must connect the screw (screws.py). `a_at` and `b_at`
-    are the terminals of a bank that the drawing names at each end, such as
-    `X1:1.1`. They are None at an end that names no such terminal. The node
-    at that end is then the bank. `row_or` is the number of the outermost
+    something else must connect the screw (screws.py). `row_or` is the number of the outermost
     `Or` that made the connection, or None if no `Or` made it. Each use of
     an `Or` gets its own number. `a_by` and `b_by` are the elements that
     name a whole bank at each end, such as `TB1.P`. The build picks a
@@ -238,8 +236,6 @@ class Connection:
     element: Element | None = None
     line: bool = False
     screw: bool = False
-    a_at: TerminalId | None = None
-    b_at: TerminalId | None = None
     row_or: int | None = None
     a_by: Element | None = None
     b_by: Element | None = None
@@ -266,7 +262,6 @@ class Run:
     `pins` are in link order. `feed` is the pin the feed wire lands on: the
     pin written first. `group` is the device's link group that holds them.
     `screw` is True when `target` is a screw that the declaration names.
-    `at` is the terminal of a bank that the declaration names, or None.
     `by` is the element that names a whole bank as the target, or None.
     `named` is the place of the `as` name that the target is, or None.
     """
@@ -278,7 +273,6 @@ class Run:
     group: tuple[str, ...]
     order: int
     screw: bool = False
-    at: TerminalId | None = None
     by: Element | None = None
     named: Place | None = None
 
@@ -362,9 +356,12 @@ class Collected:
     `limits` maps the node of each separate terminal, and of each bare strip,
     to the number of wires that it accepts. A core has no limit, which is
     written as infinity.
-    `loops` lists the wires between two terminals of one bank that a row
-    names, such as `X1[1]` to `X1[2]`. Both ends are on one node, so they
-    are not in `connections`.
+    `bars` maps the node of each terminal of a bank to the node of the bank's
+    bar, such as TB2:P. A row that names the bank and no terminal lands on the
+    bar, and the build picks the terminal. `spots` maps the node of a bank's
+    bar and the id of a terminal of the bank to the terminal's node. Two banks
+    of a strip may repeat a marking after a `strip-item` error, so the id alone
+    does not name the terminal.
     `paths` maps the id of each Element that a row, a `power()`, a `ret=`
     or a `.pin()` names to the nodes of the part that each of its lines
     uses, in the order that current flows. A line through a pole is the
@@ -425,7 +422,8 @@ class Collected:
     screws: list[tuple[Element, int]] = field(default_factory=list)
     bare: dict[int, Element] = field(default_factory=dict)
     limits: dict[int, float] = field(default_factory=dict)
-    loops: list[Connection] = field(default_factory=list)
+    bars: dict[int, int] = field(default_factory=dict)
+    spots: dict[tuple[int, TerminalId], int] = field(default_factory=dict)
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
     drawn: dict[int, set[Place]] = field(default_factory=dict)
     branch_ends: dict[tuple[int, int], list[list[int | None]]] = field(default_factory=dict)
@@ -450,6 +448,18 @@ class Collected:
             if len(self.begun(block)) != 1:
                 return None
         return None
+
+    def bar(self, node: int) -> int:
+        """Return the bar of the bank that *node* is a terminal of, or *node* itself."""
+        # The bar ties the terminals of a bank into one place. A step that asks what a wire
+        # joins, or whether two wires repeat each other, reads each end through the bar.
+        # A row may name the bank or one of its terminals. Without the bar, these steps would
+        # count one bank as several places.
+        return self.bars.get(node, node)
+
+    def same_place(self, a: int, b: int) -> bool:
+        """Say whether *a* and *b* can be one place: one node, or a terminal and its bank's bar."""
+        return a == b or self.bars.get(a) == b or self.bars.get(b) == a
 
     def dropped(self, rec: DeviceRec) -> bool:
         """Say whether a mistake in mounting dropped *rec*, so that it joins none of its pins."""
@@ -492,21 +502,6 @@ class _Screw(_Mark):
     """
 
 
-class _Spot(_Mark):
-    """The node of a bank, with the one terminal of it that a row names, such as `X1:1.1`.
-
-    A line keeps this mark until it lands, so that `_connect` can set
-    `Connection.a_at` and `Connection.b_at`.
-    """
-
-    terminal: TerminalId
-
-    def __new__(cls, node: int, terminal: TerminalId) -> _Spot:
-        made = super().__new__(cls, node)
-        made.terminal = terminal
-        return made
-
-
 class _Bank(_Mark):
     """The node of a bank that a row, a `power()`, a `ret=` or a `.pin()` names whole.
 
@@ -524,27 +519,13 @@ class _Bank(_Mark):
         return made
 
 
-def _spot(node: int, el: Element, part: Part | None = None) -> int:
-    """Return *node* with the mark of the terminal or the whole bank that *el* names.
-
-    *part* is the part that *el* names, when it is a terminal or a bank.
-    """
-    if el.terminal is not None:
-        return _Spot(node, el.terminal)
-    if isinstance(part, Terminal) and part.bank:
-        return _Bank(node, el)
-    return node
-
-
 def _named(line: _Line, place: Place) -> _Line:
     """Return *line* with the mark of the `as` name at *place*, and its other marks."""
     match line:
         case None:
             return None
-        case _Spot():
-            made: _Mark = _Spot(line, line.terminal)
         case _Bank():
-            made = _Bank(line, line.element)
+            made: _Mark = _Bank(line, line.element)
         case _Screw():
             made = _Screw(line)
         case _:
@@ -556,11 +537,6 @@ def _named(line: _Line, place: Place) -> _Line:
 def _as(line: _Line) -> Place | None:
     """Return the place of the `as` name that *line* comes from, or None."""
     return line.named if isinstance(line, _Mark) else None
-
-
-def _at(line: _Line) -> TerminalId | None:
-    """Return the terminal of a bank that *line* is on, or None."""
-    return line.terminal if isinstance(line, _Spot) else None
 
 
 def _by(line: _Line) -> Element | None:
@@ -665,16 +641,20 @@ class _Collector:
                 out.earth.add(self.rails[id(rail)])
         for strip in self.strips:
             rec = strip._rec
-            banks = {
-                name
-                for part in rec.parts.values()
-                if isinstance(part, Terminal) and part.bank
-                for name in part.pin_names
-            }
+            marks = {bank.name: bank.marks for bank in strip._banks}
+            banks = {name for name, p in rec.parts.items() if isinstance(p, Terminal) and p.bank}
             for name, pin in rec.pins.items():
+                # Two terminals of a bank with one marking are one node, because no row can
+                # tell them apart. The terminal nodes are made before the bar's node, so a
+                # terminal sorts before its bar.
+                spots = [TerminalId(rec.tag, str(m)) for m in dict.fromkeys(marks.get(name, ()))]
+                nodes = [self._node("terminal", spot) for spot in spots]
                 made = BankId if name in banks else TerminalId
-                out.pins[(id(rec), name)] = self._node("terminal", made(rec.tag, pin.text))
-                out.terminals.add(out.pin(rec, name))
+                node = self._node("terminal", made(rec.tag, pin.text))
+                out.pins[(id(rec), name)] = node
+                out.spots |= {(node, spot): n for spot, n in zip(spots, nodes, strict=True)}
+                out.bars |= dict.fromkeys(nodes, node)
+                out.terminals.update(nodes, [node])
             out.limits |= {out.pin(rec, name): wires for name, wires in strip._wires.items()}
         for rec in (cable._rec for cable in self.cables):
             for name, core in rec.pins.items():
@@ -717,9 +697,13 @@ class _Collector:
         project = self.project
         self._mount()
         for strip in self.strips:
+            rec = strip._rec
             for a, b in strip._combs:
-                rec = strip._rec
-                self._connect("comb", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
+                self._connect("bar", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
+            banks = {self.out.pin(rec, name) for name in rec.pins}
+            for node, bar in self.out.bars.items():
+                if bar in banks:
+                    self._connect("bar", bar, node, rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
         covered = [*project.covered, *project.left_out.pins]
@@ -845,14 +829,14 @@ class _Collector:
         line: bool = False,
         joins: Or | None = None,
     ) -> None:
-        a_at, b_at = _at(a), _at(b)
-        loop = a == b and a_at is not None and b_at is not None and a_at != b_at
-        if a == b and not loop:
+        # A connection between a terminal of a bank and the bank's bar asks for no wire, because
+        # the bar joins them already. A wire between two terminals of one bank stays.
+        if a == b or (kind != "bar" and self.out.same_place(a, b)):
             return
         self.order += 1
         screw = isinstance(a, _Screw)
         # A jumper that a type declares is the device's, wherever a row lists it.
-        place = None if kind in ("jumper", "comb", "mount", "join") else self.place
+        place = None if kind in ("jumper", "bar", "mount", "join") else self.place
         made = Connection(
             kind,
             int(a),
@@ -865,8 +849,6 @@ class _Collector:
             element,
             line,
             screw,
-            a_at=a_at,
-            b_at=b_at,
             row_or=self.row_or,
             a_by=_by(a),
             b_by=_by(b),
@@ -875,8 +857,7 @@ class _Collector:
             a_as=_as(a),
             b_as=_as(b),
         )
-        # A wire between two terminals of one bank joins no points.
-        (self.out.loops if loop else self.out.connections).append(made)
+        self.out.connections.append(made)
 
     def _report(
         self,
@@ -1122,10 +1103,10 @@ class _Collector:
         if isinstance(part, Through):
             return self._start(el, part)
         if isinstance(part, Terminal):
-            node = self.out.pin(rec, part.pin_names[0])
+            node = self._place(el, part)
             self.out.taps.append((el, node))
             self._path(el, [(node,)])
-            return [_spot(node, el, part)]
+            return [node]
         if part is None or part.role != "Source":
             self.out.failed_starts.append(el)
             return [None]
@@ -1337,7 +1318,7 @@ class _Collector:
             passed = len(out.passes)
             ends = self._ends(branch, lines)
             out.branch_ends[id(item), k] = [
-                [None if end is None else int(end) for end in at] for at in ends
+                [None if end is None else out.bar(int(end)) for end in at] for at in ends
             ]
             if (
                 len(out.lands) > landed
@@ -1451,18 +1432,16 @@ class _Collector:
                 node = c.a
         return node
 
-    def _rank(self, node: _Line) -> tuple[int, float, str, bool, str]:
+    def _rank(self, node: _Line) -> tuple[int, float, str, int]:
         """Return a sort key: parts first, then banks, then terminals from the highest limit to the lowest.
 
-        On one bank, the terminals that the rows name come first, in the order of their names.
+        On one bank, the terminals that the rows name come first, from left to right.
         """
         out = self.out
         if node is None:
-            return (3, 0, "", False, "")
+            return (3, 0, "", 0)
         kind = 2 if node in out.limits else 1 if node in out.terminals else 0
-        at = _at(node)
-        text = "" if at is None else str(at)
-        return (kind, -out.limits.get(node, 0), out.nodes[node].text, at is None, text)
+        return (kind, -out.limits.get(node, 0), out.nodes[out.bar(node)].text, int(node))
 
     def _meet(self, item: Or, ends: _Ends) -> list[_Line]:
         """Join the *ends* of the branches of *item* on each line. Return where each line leaves.
@@ -1483,12 +1462,13 @@ class _Collector:
                     if isinstance(e, _Bank):
                         whole.setdefault(e, e)
                 at = sorted(at, key=self._rank)
-                seen: dict[int, TerminalId | None] = {}
-                at = [e for e in at if e is None or seen.setdefault(e, _at(e)) == _at(e)]
+                bar = self.out.bar
+                seen: dict[int, int] = {}
+                at = [e for e in at if e is None or seen.setdefault(bar(e), e) == e]
                 # A branch's own wire stays on the bank terminal it names. The wires that
                 # join the branches and leave the `Or` go to the bank, so the build picks.
                 # They keep the mark of the first branch that names the bank whole.
-                at = [whole.get(e, int(e)) if isinstance(e, _Spot) else e for e in at]
+                at = [e if e is None or bar(e) == e else whole.get(bar(e), bar(e)) for e in at]
             first = to = at[0]
             chain = []
             for other in at[1:]:
@@ -1649,7 +1629,7 @@ class _Collector:
         """
         out = self.out
         if part is not None:
-            node = out.pin(el.device, part.pin_names[0])
+            node = self._place(el, part)
         else:
             node = self._node("terminal", StripId(el.device.tag))
             out.terminals.add(node)
@@ -1665,15 +1645,21 @@ class _Collector:
             label = f"takes 1 line, and the row brings {len(lines)}"
             self._miscount(el.where, label, self.runs.get(id(el), [el]), len(lines))
             return self._fail(el, part, lines, len(lines))
-        spot = _spot(node, el, part)
         if _any_dead(lines):
             out.unresolved.add(node)
             if len(lines) > 1:
                 return [None] * len(lines)
         elif lines[0] is not None:
             outside = lines[0] not in out.terminals
-            self._connect("row", lines[0], spot, el.where, element=el, line=outside)
-        return [spot]
+            self._connect("row", lines[0], node, el.where, element=el, line=outside)
+        return [node]
+
+    def _place(self, el: Element, part: Terminal) -> int:
+        """Return the node of *part*: the terminal of a bank that *el* names, or the bank's bar."""
+        node = self.out.pin(el.device, part.pin_names[0])
+        if el.terminal is not None:
+            return self.out.spots[node, el.terminal]
+        return _Bank(node, el) if part.bank else node
 
     def _routes(
         self, rec: DeviceRec, poles: Sequence[tuple[Pin, Pin]], jumpered: dict[int, list[int]]
@@ -1894,7 +1880,6 @@ class _Collector:
                         self.order,
                         element=el,
                         screw=isinstance(target, _Screw),
-                        a_at=_at(target),
                         a_by=_by(target),
                         place=self.place,
                         a_as=_as(target),
@@ -2160,7 +2145,6 @@ class _Collector:
             tuple(group),
             self.order,
             screw,
-            _at(target),
             _by(target),
             _as(target),
         )
@@ -2190,7 +2174,6 @@ def run_connections(collected: Collected, run: Run, pins: Sequence[str]) -> list
             order,
             decl=decl,
             screw=run.screw,
-            a_at=run.at,
             a_by=run.by,
             place=Place("pin", None, where, decl),
             a_as=run.named,
