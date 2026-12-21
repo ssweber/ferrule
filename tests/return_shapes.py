@@ -282,6 +282,47 @@ RETURNS = {
             "    R3.pin(Return, And(LS1, N1))\n    R4.pin(Return, And(LS2, N1))\n"
             "    R6.pin(Return, And(LS3, N1))\n"
         ),
+        # A review found the next six. The outer block returns only by an odd return to N1. A
+        # stub of the nested block, whose `ret=` the build picked or named the stub's wire for,
+        # kept the outer rail named with a terminal of the bank, or with the bank.
+        "a stub of a nested ret= on the bank of an outer ret=": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n        load(R2)\n"
+            "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
+            "    R2.pin(Return, And(LS1, N1))\n"
+        ),
+        "a stub and another load of a nested ret= on the bank of an outer ret=": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n        load(R2)\n"
+            "        with power(P, ret=TB.N):\n"
+            "            with wire(PX1): load(R1)\n            load(R3)\n"
+            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+        ),
+        "a stub of a nested ret= on a terminal, under a ret= on the bank": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n        load(R2)\n"
+            "        with power(P, ret=TB[43]):\n            with wire(PX1): load(R1)\n"
+            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+        ),
+        "a stub and an odd return of a nested ret= on the bank of an outer ret=": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n        load(R2)\n"
+            "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
+            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+        ),
+        "a stub of a nested ret= on a rail, under ret= on a terminal and on the bank": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n        load(R2)\n"
+            "        with power(P, ret=TB[43]):\n            load(R3)\n"
+            "            with power(P, ret=N1):\n                with wire(PX1): load(R1)\n"
+            "    R2.pin(Return, And(LS1, N1))\n    R3.pin(Return, And(LS2, N1))\n"
+        ),
+        "a stub of a nested ret= on the bank, under a ret= on a terminal": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB[44]):\n        load(R2)\n"
+            "        with power(P, ret=TB.N):\n            with wire(PX1): load(R1)\n"
+            "    R2.pin(Return, And(LS1, N1))\n    R1.pin(Return, And(LS2, N1))\n"
+        ),
         # Enough loads for three pages of the style. A cut between two tracks leaves each
         # contact beside its load.
         "thirty loads, every second one through a contact": _BLOCK

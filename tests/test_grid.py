@@ -180,15 +180,16 @@ def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
 def rail_faults(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return a sentence for each right rail whose name gives a screw of a strip that nothing of its block reaches.
 
-    A line reaches the rail when the cell of its name has an open side. A
-    Return stub of the rail's block reaches it when one of the stub's wires
-    ends at the place of the screw (`Screws.one`), because a stub is one
-    net with every name of its point. The stub is of the block when its
-    glyph stands among the block's tracks, or when the build picked a
-    terminal of the bank of `ret=` for that wire. The block of the rail is
-    a block with `ret=` that starts on the rail's track. A name that gives
-    the screw with nothing of the block on the rail tells the reader that
-    a wire of the block lands there, and none does.
+    The block of the rail is a block with `ret=` that starts on the rail's
+    track. The build gives the wires of its `ret=`. They are the wires that
+    the build picked a terminal of the bank for (`BuiltBankRef.picks`), or
+    the wires that end at a terminal that `ret=` names
+    (`BuiltPartRef.pins`). A line reaches the rail when the cell of its
+    name has an open side. A Return stub reaches it when it draws one of
+    those wires and the wire ends at the place of the screw (`Screws.one`),
+    because a stub is one net with every name of its point. A name that
+    gives the screw with nothing of the block on the rail tells the reader
+    that a wire of the block lands there, and none does.
     """
     screws = Screws(built)
     rets: dict[tuple[str, int], BuiltPower] = {}
@@ -215,23 +216,19 @@ def rail_faults(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str
         )
         if not given or cell.sides:
             continue
-        blocks = [
-            (r, rets[r.file, r.line])
-            for r in found.ranges
-            if r.kind == "block" and r.track == glyph.track and (r.file, r.line) in rets
-        ]
-        asked = {
-            pick.wire
-            for _, block in blocks
-            if isinstance(block.ret, BuiltBankRef)
-            for pick in block.ret.picks
-        }
+        asked: set[WireId] = set()
+        for r in found.ranges:
+            block = rets.get((r.file, r.line))
+            if r.kind != "block" or r.track != glyph.track or block is None:
+                continue
+            match block.ret:
+                case BuiltBankRef():
+                    asked |= {pick.wire for pick in block.ret.picks}
+                case BuiltPartRef():
+                    named = {pin.pin for line in block.ret.pins for pin in line}
+                    asked |= {w.id for w in built.wires if {w.start, w.end} & named}
         reached = any(
-            (
-                wire in asked
-                or any(r.track <= found.glyphs[stub.glyph].track < r.stop for r, _ in blocks)
-            )
-            and any(screws.one(end) in given for end in screws.ends_of(wire))
+            wire in asked and any(screws.one(end) in given for end in screws.ends_of(wire))
             for stub in stubs
             for wire in stub.to.wires
         )
