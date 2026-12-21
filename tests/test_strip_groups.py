@@ -795,7 +795,7 @@ def test_a_row_that_names_a_whole_strip_of_levels_lists_its_free_terminals(tmp_p
     (finding,) = mistakes(build(tmp_path, decl, "with wire(X1): load(R1)"))
     assert (finding.code, finding.hint) == (
         "bare-strip",
-        'name a bank or a free terminal: X1.P, X1["1.2"], X1["2.2"], X1["2.1"], X1["3.1"]',
+        'name a bank or a free terminal: X1.P, X1["1.2"], X1["2.2"], X1.T, X1.U',
     )
     (finding,) = mistakes(build(tmp_path, 'X1 = Sensors("X1")', "with wire(X1): load(R1)", SENSORS))
     assert finding.hint == (

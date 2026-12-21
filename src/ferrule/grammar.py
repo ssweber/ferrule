@@ -16,7 +16,7 @@ from __future__ import annotations
 import ast
 import copy
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any, Literal, Self, assert_never
 
@@ -745,18 +745,42 @@ _BARE = {
 """What `bare-strip` says about the verb of a row that names a whole strip."""
 
 
-def _report_strip(project: RecordedProject, strip: Strip, label: Frame) -> None:
+def _report_strip(project: RecordedProject, strip: Strip, label: Frame, lines: int = 1) -> None:
     """Report a row that names the whole *strip*, with the banks and free terminals to write.
 
-    The hint is written again once the file has run, so that it leaves out
-    each terminal that a later row names.
+    *lines* is how many lines the row has. The hint is written again once
+    the file has run, so that it leaves out each terminal that a later row
+    names, and finds the row's own ends.
     """
     rec = strip._rec
-    project.report_named(
-        "bare-strip",
-        label,
-        hint=lambda: strip._whole_hint(_named_parts(project, rec), _tied_parts(project, rec)),
-    )
+
+    def hint() -> str:
+        tied = _tied_parts(project, rec)
+        near = _near(project, rec, tied, label.where) if tied else None
+        return strip._whole_hint(_named_parts(project, rec), tied, near, lines)
+
+    project.report_named("bare-strip", label, hint=hint)
+
+
+def _row_lines(project: RecordedProject) -> int:
+    """Return how many lines the row being recorded has, as its blocks say.
+
+    A power() has a line for each source. A wire whose header names a place
+    for each line has that many. Any other wire keeps the lines of its parent.
+    """
+    for block in reversed(project._stack):
+        match block:
+            case PowerBlock():
+                return sum(len(s.places) if isinstance(s, Lines) else 1 for s in block.sources)
+            case WireBlock():
+                widths = [len(item.places) for item in block.header if isinstance(item, Lines)]
+                if widths:
+                    return widths[-1]
+            case SheetBlock():
+                break
+            case other:
+                assert_never(other)
+    return 1
 
 
 def _element(
@@ -765,7 +789,7 @@ def _element(
     place = arg.at or at
     if isinstance(item, Strip):
         label = _BARE.get(verb, "names a strip, and a row names one terminal or a bank")
-        _report_strip(project, item, site(place, label))
+        _report_strip(project, item, site(place, label), _row_lines(project))
         return to_element(Ref(item, None), verb, at=place, written=arg.text)
     element = to_element(item, verb, at=place, written=arg.text)
     check_element(project, element, verb)
@@ -1553,9 +1577,19 @@ def _named(item: Rail | Point | Element | Lines | Or | And) -> Iterator[Element]
             assert_never(other)
 
 
+def _all_blocks(project: RecordedProject) -> list[PowerBlock | WireBlock]:
+    """Return every block of the file, with those that a finding spoils."""
+    # The order of the set does not matter: callers collect names or search for one row.
+    return [*project._blocks, *project._spoiled]
+
+
 def _named_parts(project: RecordedProject, rec: DeviceRec) -> set[str]:
-    """Return the parts of *rec* that a row, a `power()`, a `ret=` or a `.pin()` names."""
-    found = [el for block in project._blocks for el in elements(block)]
+    """Return the parts of *rec* that a row, a `power()`, a `ret=` or a `.pin()` names.
+
+    A row that a finding spoils counts too. Once that row is fixed, it names
+    the part again.
+    """
+    found = [el for block in _all_blocks(project) for el in elements(block)]
     for decl in project.pin_decls:
         if isinstance(decl.target, Element):
             found.append(decl.target)
@@ -1572,6 +1606,61 @@ def _tied_parts(project: RecordedProject, rec: DeviceRec) -> set[str]:
         if found.socket is rec
         for socket, _ in found.pins()
     }
+
+
+def _near(project: RecordedProject, rec: DeviceRec, tied: set[str], at: Where) -> str | None:
+    """Return the terminal of *rec* that `.mount()` ties to an end of the row at *at*, or None.
+
+    A row `with wire(LS2, ZL1): sense(PLC1.x[2])` means `ZL1.X2`, the
+    terminal that the cable ties to that input. The ends of the row are the
+    items of its header and the ends in its body. Return None when no
+    terminal in *tied* reaches one of them through the mounts.
+    """
+    row = _row_at(project, rec, at)
+    if row is None:
+        return None
+    mounted = pair(project.mounts).pairs
+    find = _joined([((id(p.socket), s), (id(p.plug), q)) for p in mounted for s, q in p.pins()])
+    ends = {
+        find((id(el.device), pin.name))
+        for el in row
+        if el.device is not rec and el.part is not None and el.part in el.device.parts
+        for pin in el.device.parts[el.part].pins
+    }
+    return next((key for key in rec.separate if key in tied and find((id(rec), key)) in ends), None)
+
+
+def _row_at(project: RecordedProject, rec: DeviceRec, at: Where) -> list[Element] | None:
+    """Return the items of the wire whose header or end names the whole *rec* at *at*, or None."""
+    for block in _all_blocks(project):
+        if not isinstance(block, WireBlock):
+            continue
+        ends = [end for end in block.body if isinstance(end, Endpoint)]
+        items = [el for item in block.header for el in _named(item)]
+        items += [el for end in ends for el in _named(end.element)]
+        if any(el.device is rec and el.part is None and el.where == at for el in items):
+            return items
+    return None
+
+
+_Pin = tuple[int, str]
+"""A pin as `_near` joins pins: the id of its device and the pin's name."""
+
+
+def _joined(pairs: list[tuple[_Pin, _Pin]]) -> Callable[[_Pin], _Pin]:
+    """Return a function that gives each pin the first pin of the group that *pairs* join."""
+    parent: dict[_Pin, _Pin] = {}
+
+    def find(node: _Pin) -> _Pin:
+        while parent.get(node, node) != node:
+            node = parent[node]
+        return node
+
+    for a, b in pairs:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+    return find
 
 
 def _wires(project: RecordedProject) -> list[WireBlock]:

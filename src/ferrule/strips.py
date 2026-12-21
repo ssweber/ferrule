@@ -1830,8 +1830,13 @@ class Strip(Places):
         return super()._found() | singles | marks | dots
 
     def _row_name(self, key: str) -> str:
-        """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
+        """Return how a row names the part *key*.
+
+        It is `ZL1.X3` for a card's label, `TB5.V24` for the one terminal of
+        the group V24, and `ZL1[14]` for any other terminal.
+        """
         names = [name for name, part in self._dots.items() if part == key]
+        names += [name for name, part in self._single.items() if part == key]
         return part_name(self.tag, names[0]) if names else self._written(key)
 
     def _written(self, key: str) -> str:
@@ -2090,12 +2095,7 @@ class Strip(Places):
                 f'list its terminals: {name} = {type(self).__name__}("{self.tag}", T=Terminals(10))'
             )
         numbers = self._rec.separate
-        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
-        runs = [
-            f"{name}.{bank.name}"
-            for bank in self._banks
-            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
-        ]
+        runs = self._bank_names()
         # Brackets on a strip part name places, whatever the markings.
         if self._blocks:
             runs += [self._run(keys) for keys in self._loose.values() if keys]
@@ -2123,37 +2123,57 @@ class Strip(Places):
             )
         return super()._index_hint(ref, index)
 
-    def _whole_hint(self, named: set[str], tied: set[str]) -> str:
+    def _bank_names(self) -> list[str]:
+        """Return each bank of the strip as a row names it: `TB.P`."""
+        name = py_name(self.tag)
+        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
+        return [
+            f"{name}.{bank.name}"
+            for bank in self._banks
+            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
+        ]
+
+    def _whole_hint(
+        self, named: set[str], tied: set[str], near: str | None = None, lines: int = 1
+    ) -> str:
         """Return the hint for a row that names the whole strip: its banks and free terminals.
 
         *named* holds the parts that rows name, and *tied* those that `.mount()`
         ties to the pin of a plug, such as a card's pin. A free terminal is a
         separate terminal that is in neither set and that `.spare()` does not
-        mark. The hint writes each one as a row names it, so that you can
-        paste it.
+        mark. *near* is the tied terminal on an end of the row, which the row
+        means. *lines* is how many lines the row has, so that the hint names a
+        place for each. The hint writes each place as a row names it, so that
+        you can paste it.
         """
         if not self._rec.parts:
             return self._use()
         name = py_name(self.tag)
-        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
-        banks = [
-            f"{name}.{bank.name}"
-            for bank in self._banks
-            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
-        ]
+        tied_hint = (
+            f"mounting ties each terminal of {name} to a pin of the device plugged into it, so "
+            "name the terminal of the pin that the row goes to{}, or land the row on another strip"
+        )
+        if near is not None:
+            return tied_hint.format(f", {self._row_name(near)}")
+        banks = self._bank_names()
         free = [
             self._row_name(key)
             for key in self._rec.separate
             if key not in named and key not in tied and key not in self._spares
         ]
+        if lines > 1:
+            places = [*free, *banks][:lines]
+            if len(places) < lines:
+                return (
+                    f"the row has {lines} lines, and {name} has {count(len(places), 'free place')}"
+                    f", so add a group of Terminals(...) to {name}"
+                )
+            return f"the row has {lines} lines, so name a place for each: ({', '.join(places)})"
         # A long strip would make a long hint, so it lists the first few free terminals.
         more = f". {name} has {count(len(free), 'free terminal')}" if len(free) > _LISTED else ""
         names = [*banks, *free[:_LISTED]]
         if not names and tied:
-            return (
-                f"each terminal of {name} carries a pin that mounting ties to it, so land the row "
-                "on a strip of its own, or name the terminal of the pin that the row means"
-            )
+            return tied_hint.format("")
         if not names:
             return f"add a group of Terminals(...) to {name}, because rows name all its terminals"
         kinds = " or ".join(

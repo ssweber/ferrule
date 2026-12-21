@@ -340,8 +340,6 @@ class Collected:
     mounting drops. `empty` holds the socket pins of a connector whose
     number the plug in it lacks, such as the WH lead of a cordset on a
     3-wire sensor. They are spare.
-    `tied` maps the node of each terminal that mounting ties to a plug's
-    pin, such as a terminal of a ZIPLink module, to the node of that pin.
     `terminals` holds the nodes of the terminals and banks of the strips, and
     of the cores of the cables. In the lists below, a terminal may also be a
     core, unless the text says otherwise.
@@ -407,7 +405,6 @@ class Collected:
     fits: set[int] = field(default_factory=set)
     unmounted: set[int] = field(default_factory=set)
     empty: set[int] = field(default_factory=set)
-    tied: dict[int, int] = field(default_factory=dict)
     terminals: set[int] = field(default_factory=set)
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
@@ -885,8 +882,6 @@ class _Collector:
             for socket_pin, plug_pin in joined:
                 a, b = out.pin(found.socket, socket_pin), out.pin(plug, plug_pin)
                 self._connect("mount", a, b, plug.where)
-                if a in out.terminals:
-                    out.tied[a] = b
                 self.mounted.setdefault(a, []).append(b)
                 self.mounted.setdefault(b, []).append(a)
             socket = found.socket.attach[found.socket_face]

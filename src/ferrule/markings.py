@@ -170,9 +170,9 @@ class Places:
             hint = f'write the low end first: {py_name(self.tag)}["{high}..{low}"]'
             raise UnknownName("unknown-part", where(), f'"{text}" counts down', hint)
         refs = {n: self._find(self._key_of(n)) for n in range(low, high + 1)}
-        missing = [n for n, ref in refs.items() if ref is None]
-        if missing:
-            self._unknown(f"[{missing[0]}]", where())
+        if any(ref is None for ref in refs.values()):
+            # The run says what the tuple of its numbers says, such as which levels to write.
+            self._wrong(tuple(refs))
         return tuple(ref for ref in refs.values() if ref is not None)
 
     def _key_of(self, marking: int | str) -> str:
@@ -277,12 +277,19 @@ class Places:
         raise NotImplementedError
 
     def __call__(self, *labels: object) -> Self:
-        misused_point(py_name(self.tag), self._ref.kind, labels)
+        misused_point(py_name(self.tag), self._ref.kind, labels, self._write_one())
         return self
 
     def __invert__(self) -> Self:
-        misused_point(py_name(self.tag), self._ref.kind, None)
+        misused_point(py_name(self.tag), self._ref.kind, None, self._write_one())
         return self
+
+    def _write_one(self) -> str:
+        """Return what a hint says to write for the whole strip or cable: one of its places.
+
+        A row never names the whole, so the hint never says to write it.
+        """
+        return f"name one {self._ref.kind} of {py_name(self.tag)}"
 
 
 def _is_list(value: object) -> TypeGuard[Sequence[int | str]]:

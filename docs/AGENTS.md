@@ -35,7 +35,7 @@ Use American spelling: color, gray, center, labeled.
 - Write the bare device name in a row. Add the part's name only when the row needs another part: `pump_starter.aux`.
 - Connect several pins with one dict: `.pin({...})`.
 - Declare incoming power with `Rail.supply(...)` and its `volts=`, with all the lines of one supply in one call. Declare earth with `Rail.earth(...)`.
-- Name a terminal, `TB1[5]`, or a bank, `TB1.P`. Never name a bare strip.
+- Name a terminal `TB1[5]`, a bank `TB1.P`, or a run `TB1["5..7"]`.
 - Only two keys of `ferrule.toml` are for users: `style` and `draw_spares`.
 
 ## Examples and pictures

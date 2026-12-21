@@ -691,21 +691,36 @@ def test_brackets_name_the_place_when_a_card_pin_is_a_number(tmp_path: Path) -> 
 
 
 H1 = '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n'
-ALL_TIED = (
-    "each terminal of ZL1 carries a pin that mounting ties to it, so land the row on a strip of "
-    "its own, or name the terminal of the pin that the row means"
+TIED_HINT = (
+    "mounting ties each terminal of ZL1 to a pin of the device plugged into it, so name the "
+    "terminal of the pin that the row goes to{}, or land the row on another strip"
 )
 
 
-@pytest.mark.parametrize("load", ["sense(PLC1.x[2])", "load(H1)"], ids=["to the card", "to a load"])
-def test_a_row_that_names_a_whole_module_is_an_error(tmp_path: Path, load: str) -> None:
-    # Each terminal of the module carries a pin of the CPU, so the hint lists none of them.
+@pytest.mark.parametrize(
+    ("load", "hint"),
+    [("sense(PLC1.x[2])", TIED_HINT.format(", ZL1.X2")), ("load(H1)", TIED_HINT.format(""))],
+    ids=["to the card", "to a load"],
+)
+def test_a_row_that_names_a_whole_module_is_an_error(tmp_path: Path, load: str, hint: str) -> None:
+    # Each terminal of the module carries a pin of the CPU. The cable ties ZL1.X2 to the input
+    # X2, so a row to that input means ZL1.X2. No terminal of the module reaches the horn.
     text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", load)
     text = text.replace('    LS2 = LimitSwitch("LS2")\n', H1)
     _, built = build_all(tmp_path, text)
     (error,) = [f for f in built.errors if f.code == "bare-strip"]
     assert (error.code, error.where.line, caret_text(error)) == ("bare-strip", 19, "ZL1")
-    assert error.hint == ALL_TIED
+    assert error.hint == hint
+
+
+def test_a_module_with_terminals_of_its_own_lists_those(tmp_path: Path) -> None:
+    # The group T2 adds two terminals that the cable does not reach.
+    module = 'ZL_RTB20("ZL1", T=Terminals(20), T2=Terminals(2))'
+    text = zip_text(module, "ZL1").replace("sense(PLC1.x[2])", "load(H1)")
+    text = text.replace('    LS2 = LimitSwitch("LS2")\n', H1)
+    _, built = build_all(tmp_path, text)
+    (error,) = [f for f in built.errors if f.code == "bare-strip"]
+    assert error.hint == "name a free terminal: ZL1[21], ZL1[22]"
 
 
 # Three orders of the mounts and of a row that names terminal 14 by its place. Each joins the

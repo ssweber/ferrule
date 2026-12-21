@@ -203,6 +203,9 @@ def test_an_entry_for_a_strip_matches_nothing(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BANK, "panel.py")
     stale = found(built.findings, "lock-stale", lock, 2)
     assert stale.frames[0].label == "nothing in the drawing matches this entry"
+    assert (
+        stale.hint == "write TB[1] in the row and delete this entry, because a row names a terminal"
+    )
     assert [f.code for f in built.findings] == ["lock-stale"]
 
 
@@ -316,6 +319,54 @@ def test_an_index_after_a_bank(tmp_path: Path, ref: str, hint: str) -> None:
     assert finding.hint == hint
 
 
+def test_an_index_after_a_core(tmp_path: Path) -> None:
+    cable = 'CBL3 = Cable("CBL3", cores=["BN", "BU"], ends=(MAIN, MAIN))\n'
+    text = strip("T=Terminals(2)", f"{HEAD}    with wire(LS1, CBL3.BN[2]): load(R1)")
+    path, built = build_any(tmp_path, text.replace("with MAIN:\n", f"{cable}with MAIN:\n", 1))
+    finding = found(built.findings, "unknown-part", path, 15)
+    assert (caret_text(finding), finding.frames[0].label) == (
+        "CBL3.BN[2]",
+        "CBL3.BN takes no index",
+    )
+    assert finding.hint == "write CBL3.BN"
+
+
+def test_the_hint_names_the_terminal_of_a_group_of_one_by_the_group(tmp_path: Path) -> None:
+    text = strip(
+        "P=Bank(2), V24=Terminals(1), T=Terminals(2)", f"{HEAD}    with wire(LS1, TB): load(R1)"
+    )
+    path, built = build_any(tmp_path, text)
+    finding = found(built.findings, "bare-strip", path, 14)
+    assert finding.hint == "name a bank or a free terminal: TB.P, TB.V24, TB[4], TB[5]"
+
+
+def test_a_terminal_that_a_row_with_a_mistake_names_is_not_free(tmp_path: Path) -> None:
+    # Once TB[99] is fixed, the second row lands on TB[2] again.
+    rows = "with wire(LS1, TB): load(R1)\n    with wire(LS2, TB[2], TB[99]): load(R2)\n    load(R3)"
+    path, built = build_any(tmp_path, strip("T=Terminals(4)", f"{HEAD}    {rows}"))
+    finding = found(built.findings, "bare-strip", path, 14)
+    assert finding.hint == "name a free terminal: TB[1], TB[3], TB[4]"
+
+
+@pytest.mark.parametrize(
+    ("item", "code", "hint"),
+    [
+        ("~TB", "nc-point", "remove the ~ and name one terminal of TB"),
+        ('TB("5")', "label-point", "name one terminal of TB, and number the wire where it leaves"),
+    ],
+    ids=["~", "a wire number"],
+)
+def test_a_mistake_on_a_whole_strip_never_says_to_write_it(
+    tmp_path: Path, item: str, code: str, hint: str
+) -> None:
+    text = strip("T=Terminals(2)", f"{HEAD}    with wire(LS1, {item}): load(R1)")
+    path, built = build_any(tmp_path, text)
+    assert found(built.findings, code, path, 14).hint.startswith(hint)
+    assert (
+        found(built.findings, "bare-strip", path, 14).hint == "name a free terminal: TB[1], TB[2]"
+    )
+
+
 # ── a run of terminals ──────────────────────────────────────────────────
 
 MOTOR = """\
@@ -344,7 +395,11 @@ def test_a_run_names_the_terminals_from_the_first_to_the_last(tmp_path: Path) ->
     ("run", "label", "hint"),
     [
         ('TB["4..2"]', '"4..2" counts down', 'write the low end first: TB["2..4"]'),
-        ('TB["3..5"]', "TB has no TB[5]", "name one terminal or bank: TB[1] to TB[4]"),
+        (
+            'TB["3..5"]',
+            "TB has no TB[5]",
+            "name one terminal or bank for each line, in parentheses: TB[1] to TB[4]",
+        ),
     ],
     ids=["counts down", "past the end"],
 )
@@ -352,3 +407,36 @@ def test_a_run_with_a_mistake(tmp_path: Path, run: str, label: str, hint: str) -
     path, built = build_any(tmp_path, MOTOR.format(run=run))
     finding = found(built.findings, "unknown-part", path, 10)
     assert (caret_text(finding), finding.frames[0].label, finding.hint) == (run, label, hint)
+
+
+def test_a_run_says_what_the_tuple_of_its_numbers_says(tmp_path: Path) -> None:
+    # Two terminals stand at each position, so a number names none of them.
+    leveled = MOTOR.replace(
+        'Strip("TB", T=Terminals(4))', 'Strip("TB", S=Terminals(3, level=2), T=Terminals(3))'
+    )
+    said = []
+    for run in ('TB["1..3"]', "TB[1, 2, 3]"):
+        path, built = build_any(tmp_path, leveled.format(run=run))
+        finding = found(built.findings, "unknown-part", path, 10)
+        said.append((finding.frames[0].label, finding.hint))
+    assert said[0] == said[1]
+    assert "level" in said[0][1], said[0]
+
+
+@pytest.mark.parametrize(
+    ("terminals", "hint"),
+    [
+        (4, "the row has 3 lines, so name a place for each: (TB[1], TB[2], TB[3])"),
+        (
+            2,
+            "the row has 3 lines, and TB has 2 free places, so add a group of Terminals(...) to TB",
+        ),
+    ],
+    ids=["room", "too few"],
+)
+def test_a_row_of_several_lines_that_names_a_whole_strip(
+    tmp_path: Path, terminals: int, hint: str
+) -> None:
+    text = MOTOR.format(run="TB").replace("Terminals(4)", f"Terminals({terminals})")
+    path, built = build_any(tmp_path, text)
+    assert found(built.findings, "bare-strip", path, 10).hint == hint

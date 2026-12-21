@@ -12,6 +12,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **A common terminal is a label, and not a pin function like `Return`.** The COM of a datasheet has no direction.
 - **A `.pin()` never says which core or terminal its wire passes through.** One row feeds the shared core, and each device names the core.
 - **The build never picks a cable core.** A row names it.
+- **A row names a terminal or a bank, never a whole strip.** The build picks a terminal only inside a bank.
 - **`power()` never starts at a switch in the middle of another row.** Name the point with `as`.
 - **An earth rail is declared.** The build never works it out from the pins on it, because one wrong pin could then make a supply rail look like earth.
 - **A connector that fixes which core carries which pin is a device that you mount**, such as a cordset. If a row chooses the core, it is a `Cable`.

@@ -736,7 +736,7 @@ MISTAKES = {
         "nc-point",
         14,
         "~CBL3",
-        "remove the ~",
+        "remove the ~ and name one core of CBL3",
     ),
     "number on a bare cable": (
         R1N,
@@ -744,7 +744,7 @@ MISTAKES = {
         "label-point",
         14,
         "CBL3('7')",
-        "write CBL3",
+        "name one core of CBL3, and number the wire",
     ),
     "load on a core": (
         R1N,
@@ -1051,7 +1051,7 @@ GROUPS = {
         "TB",
         "bare-strip",
         "TB",
-        "name a bank or a free terminal: TB.A, TB.B, TB[1], TB[2]",
+        "the row has 3 lines, so name a place for each: (TB[1], TB[2], TB[3])",
     ),
     "places in feed": (
         FEED,
