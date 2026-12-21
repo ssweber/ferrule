@@ -961,3 +961,68 @@ def test_a_cable_with_no_plug_on_that_strip_is_told_to_have_one(tmp_path: Path) 
     errors = [f for f in built.findings if f.level == "error"]
     assert [f.code for f in errors] == ["strip-item", "mount-misfit"]
     assert "with plug=True" in errors[1].hint
+
+
+# ── A strip part with a bank of its own, such as an M12 field box ───────
+
+FIELD_BOX = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
+
+class Prox(Sensor):
+    part = "PROX"
+    cord = Attach("BN", "BU", "BK", kind="m12", plug=True, numbers=["1", "3", "4"])
+
+class HomeRun(PremadeCable):
+    part = "HR"
+    BN, BU, WH, GN = (Pin(c, wires=1) for c in ("BN", "BU", "WH", "GN"))
+    box = Attach("BN", "BU", "WH", "GN", kind="home", plug=True)
+
+class Box2(Strip):
+    part, maker = "BOX-2", "Generic"
+    P = Bank(["1.1", "2.1"])
+    N = Bank(["1.3", "2.3"])
+    S = Terminals(["1.4", "2.4"])
+    port1 = Attach("1.1", "1.3", "1.4", kind="m12", numbers=["1", "3", "4"])
+    port2 = Attach("2.1", "2.3", "2.4", kind="m12", numbers=["1", "3", "4"])
+    home = Attach("P", "N", "1.4", "2.4", kind="home")
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    TB1 = Strip("TB1", T=Terminals(4))
+    CR1 = ControlRelay("CR1").spare("13", "14")
+    CR2 = ControlRelay("CR2").spare("13", "14")
+with Location("Machine"):
+    PX1, PX2 = Prox("PX1"), Prox("PX2")
+    BOX1 = Box2("BOX1").mount(HomeRun("CBL1"), port1=PX1, port2=PX2)
+with Sheet("S"):
+    with power(P, N): feed((TB1[1], TB1[2]))
+    with power(TB1[1], ret=TB1[2]):
+        with wire(PX1, TB1[3]): load(CR1)
+        with wire(PX2, TB1[4]): load(CR2)
+"""
+
+
+def test_a_plug_lands_on_a_terminal_of_a_bank_that_the_part_class_states(tmp_path: Path) -> None:
+    # Without the home run, the sensors' supply leads land on the box's bank terminals.
+    text = FIELD_BOX.replace('.mount(HomeRun("CBL1"), ', ".mount(")
+    _, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    assert {("TB1:1", "BOX1:1.1"), ("TB1:1", "BOX1:2.1"), ("TB1:2", "BOX1:1.3")} <= ends(built)
+
+
+def test_a_wire_on_a_bank_terminal_follows_the_bar_into_the_plug_on_it(tmp_path: Path) -> None:
+    # The home run plugs into both bars, so each supply lead of the panel is one wire to it.
+    _, built = build_all(tmp_path, FIELD_BOX)
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    found = ends(built)
+    assert {("TB1:1", "CBL1:BN"), ("TB1:2", "CBL1:BU")} <= found
+    assert not any(end.startswith("BOX1:") and end[-1] in "13" for pair in found for end in pair)
+
+
+def test_a_face_that_names_a_terminal_the_strip_lacks_is_strip_item(tmp_path: Path) -> None:
+    text = FIELD_BOX.replace('Attach("2.1", "2.3"', 'Attach("2.1", "2.9"')
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message) for f in built.findings if f.code == "strip-item"]
+    assert found == [("strip-item", "the face port2 names a terminal that BOX1 lacks")]
