@@ -62,6 +62,7 @@ Some of these look like a missing check. They are not one.
 - **The layout comes from the rows.** No place on a page is in a drawing file or in the lock. No setting is for one sheet or one wire.
 - **Use the conventions that readers know.** ferrule invents no mark of its own. Its readers are small shops, integrators and maintenance engineers, and they trust a complete and plain package.
 - **A page draws only what the build states.** It adds no earth to a shield.
+- **Two rows fed by one terminal share its symbol.** The later row taps a dot on the line just after the terminal.
 - **A connected line keeps one width along its way.** So the width of a line never shows that it carries power.
 - **Pages break between whole circuits and leave white space.** They are never balanced.
 - **Only a field cable gets an oval**, because its cores need telling apart. A cordset has a molded connector.

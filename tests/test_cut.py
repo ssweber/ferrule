@@ -51,6 +51,12 @@ from once import (
     unspanned,
 )
 from probes import BANK_SIZES, bank, bank_blocks, bank_sheets
+from terminal_faults import (
+    REPEATED_INPUT,
+    REPEATED_SWITCHES,
+    Known,
+    assert_pages,
+)
 from test_build import build_text
 from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
 from test_place import WAYS, permuted, picture, sound
@@ -731,6 +737,8 @@ def cut_clean(
     sheet: BuiltSheet,
     style: Style = STYLE,
     over: Measure | None = None,
+    *,
+    known: Sequence[Known] = (),
 ) -> Cut:
     """Cut *sheet*, and assert that the pages check clean, give back the sheet and are full.
 
@@ -743,7 +751,7 @@ def cut_clean(
     over = kept(over or measure(built, style))
     whole = composed(built, sheet, style)
     found = cut(whole, built, over)
-    assert check_pages(found.pages, built, sheet) == []
+    assert_pages(found.pages, built, sheet, known)
     assert undrawn(found.pages, built, sheet) == []
     assert drawn_twice(found.pages, built) == []
     assert shared_faults(found.pages, built, sheet) == []
@@ -897,7 +905,7 @@ def test_a_run_of_a_span_ends_where_a_part_would_appear_twice(
     built, sheet = _text(bank(children))
     whole = composed(built, sheet)
     assert [g.parts for g in whole.glyphs if g.parts] == spans
-    cut_clean(built, sheet)
+    cut_clean(built, sheet, known=REPEATED_INPUT if children.startswith("sense") else [])
     # A span taken apart, and a span that runs on over the repeated part, are both faults.
     index = next(i for i, g in enumerate(whole.glyphs) if g.parts)
     glyph = whole.glyphs[index]
@@ -1454,7 +1462,7 @@ def test_each_page_of_a_cut_places_with_room_for_its_arrows_and_prints_the_other
         _each(SHAPES.get(name, DEEP)), (directed(SHORT, UPRIGHT), SMALL)
     ):
         found = cut(composed(built, sheet), built, measure(built, style))
-        assert check_pages(found.pages, built, sheet) == []
+        assert_pages(found.pages, built, sheet)
         for page in found.pages:
             put = place(page, layers(page, built, style), style)
             # The rules of a placed page hold, and the page is the same in another
@@ -1554,7 +1562,7 @@ def test_the_pages_report_a_blanked_name_or_arrow_when_the_sheet_does(name: str,
             found = cut(whole, built, measured)
             if len(found.pages) < 2:
                 continue
-            assert check_pages(found.pages, built, sheet) == []
+            assert_pages(found.pages, built, sheet)
             for k, (page, top, left, over, _, before, _) in enumerate(placed(found, whole)):
                 for at, cell in sorted(page.cells.items()):
                     glyph = None if cell.glyph is None else page.glyphs[cell.glyph]
@@ -1615,7 +1623,7 @@ def test_the_cut_ends_and_its_cuts_rise_at_any_size_of_page(name: str, tumbler) 
             found = cut(whole, built, over)
             assert list(found.tracks) == sorted(set(found.tracks))
             assert list(found.columns) == sorted(set(found.columns))
-            assert check_pages(found.pages, built, sheet) == []
+            assert_pages(found.pages, built, sheet)
             full(found, whole, built, over)
 
 
@@ -1731,7 +1739,7 @@ def test_each_drawing_draws_as_pages_that_check_clean(tmp_path: Path, name: str)
     for sheet in ladders(built):
         grids = [page.placed.grid for page in whole.pages if page.number == sheet.number]
         assert grids
-        assert check_pages(grids, built, sheet) == []
+        assert_pages(grids, built, sheet)
     assert page_checks.package_faults(built, whole, Style()) == []
 
 
@@ -2095,7 +2103,7 @@ def test_no_page_ends_after_an_orphan_and_no_block_that_fits_is_split(
         whole = composed(built, sheet, style)
         found = cut(whole, built, over)
         rulings(found, whole, built, over, style)
-        assert check_pages(found.pages, built, sheet) == []
+        assert_pages(found.pages, built, sheet)
 
 
 @pytest.mark.parametrize("name", shapes.SHEETS)
@@ -2129,7 +2137,8 @@ def test_a_split_among_free_pins_warns_only_of_the_rows_that_the_author_wrote(
 ) -> None:
     """`rulings()` checks each warning. A block whose own rows fit on a page gets none."""
     built, sheet = _text(shapes.drawing(_RET + rows + _REST))
-    found = cut_clean(built, sheet, over=counted(tall, 999))
+    known = REPEATED_SWITCHES if rows == FREE_PINS[_THIRTY] else []
+    found = cut_clean(built, sheet, over=counted(tall, 999), known=known)
     warnings = [f for f in found.findings if f.code == SPLIT[0]]
     assert len(found.pages) > 1 or tall > 20
     assert bool(warnings) == (rows == FREE_PINS[_THIRTY])
@@ -2175,7 +2184,7 @@ def test_a_split_among_free_pins_names_the_next_row_that_the_author_wrote() -> N
     built, sheet = _text(shapes.drawing(_RET + FREE_PINS[_THIRTY] + _REST))
     whole = composed(built, sheet, STYLE)
     free = {at[0] for at, c in whole.cells.items() for p in c.ports if p.pin in tied_pins(built)}
-    found = cut_clean(built, sheet, over=counted(9, 999))
+    found = cut_clean(built, sheet, over=counted(9, 999), known=REPEATED_SWITCHES)
     assert len(set(found.tracks) & free) > 1
     (warning,) = [f for f in found.findings if f.code == SPLIT[0]]
     line = min(r.line for r in whole.ranges if r.track == max(free) + 1)
