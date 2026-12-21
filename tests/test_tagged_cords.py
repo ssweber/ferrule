@@ -17,6 +17,7 @@ import page_checks
 import pytest
 import test_shapes as shapes
 from once import plugged_in, premade_rules
+from terminal_faults import assert_pages
 from test_build import build_text
 from test_cable_drawing import PLUGS
 from test_grid import ladders
@@ -27,7 +28,7 @@ from ways import STYLES
 from ferrule.built import BuiltCords, BuiltProject, chained_cords
 from ferrule.grid import compose
 from ferrule.grid.cells import Port
-from ferrule.grid.nets import _Reasons, check_pages
+from ferrule.grid.nets import _Reasons
 from ferrule.grid.page import draw, package
 from ferrule.grid.screws import Screws
 from ferrule.ids import NodeId, PinId, RailId, WireId
@@ -200,7 +201,7 @@ def check_clean(built: BuiltProject, known: Sequence[str] = ()) -> None:
         pages = package(built, style)
         for sheet in ladders(built):
             grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
-            assert check_pages(grids, built, sheet) == []
+            assert_pages(grids, built, sheet)
         assert premade_rules([p.placed.grid for p in pages.pages], built) == []
 
 

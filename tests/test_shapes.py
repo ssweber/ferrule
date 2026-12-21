@@ -48,10 +48,10 @@ from pinned_shapes import PINNED
 from probes import bank_blocks
 from random_shapes import drawings
 from stamps import count_faults, leg_faults
+from terminal_faults import assert_pages
 from test_banks import loads
 
 import ferrule
-from ferrule.grid.nets import check_pages
 from ferrule.grid.page import draw, package
 from ferrule.grid.place import Placed, overlaps, wires
 from ferrule.grid.sheet import composed
@@ -1403,7 +1403,7 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         if sheet.blocks:
             grids = [page.placed.grid for page in pages]
             whole = composed(built, sheet, style)
-            assert check_pages(grids, built, sheet) == [], labels
+            assert_pages(grids, built, sheet)
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
             assert shared_faults(grids, built, sheet) == [], labels

@@ -48,6 +48,7 @@ from once import (
 )
 from random_shapes import drawings, nestings
 from stamps import count_faults, exact_way, leg_faults, link_faults, links_of, sheet_faults
+from terminal_faults import PROBE_FAULTS, REPEATED_CONTACT, assert_faults, sensor_faults
 from test_build import build_text
 from texts import printed, wire_id_of
 from ways import STYLES
@@ -501,6 +502,16 @@ def _sampled(sheets: list[tuple[BuiltSheet, Grid]], sample: int) -> set[tuple[in
     return {(number, index) for _, number, index in sorted(every)[:sample]}
 
 
+def fresh(after: Collection[Fault], before: Collection[Fault]) -> list[Fault]:
+    """Return the faults of *after* that *before* does not have.
+
+    A terminal that was drawn three times and is now drawn twice is no new
+    fault, although the text and the place of the fault differ.
+    """
+    repeated = {f.ends for f in before if f.kind == "twice"}
+    return [f for f in after if f not in before and not (f.kind == "twice" and f.ends in repeated)]
+
+
 def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], list[str]]:
     """Take each glyph of each ladder sheet of *built* away, and return what the check does not report.
 
@@ -524,6 +535,8 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
     chosen = None if sample is None else _sampled(sheets, sample)
     bars = Screws(built).bar_of
     for sheet, found in sheets:
+        # A fault already on the sheet cannot tell us that a glyph is missing.
+        before = set(check(found, built, sheet))
         for index, glyph in enumerate(found.glyphs):
             if chosen is not None and (sheet.number, index) not in chosen:
                 continue
@@ -532,7 +545,7 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
                 # `spares_once()` asks that each spare be drawn once.
                 continue
             fewer = without(found, index)
-            if check(fewer, built, sheet):
+            if fresh(check(fewer, built, sheet), before):
                 continue
             pins = {port.pin for at in cells_of(glyph) for port in found.cells[at].ports}
             left = {bars.get(p.pin) for c in fewer.cells.values() for p in c.ports if p.pin}
@@ -578,7 +591,7 @@ def erased(pages: Sequence[Grid], places: Collection[Place]) -> list[Grid]:
 def lost_lines(
     built: BuiltProject,
     pages_of: Callable[[BuiltSheet], Sequence[Grid]] | None = None,
-    report: Callable[[Sequence[Grid], BuiltProject, BuiltSheet], object] = check_pages,
+    report: Callable[[Sequence[Grid], BuiltProject, BuiltSheet], bool | list[Fault]] = check_pages,
 ) -> list[str]:
     """Erase each stretch of line of *built*, and return each one that *report* misses.
 
@@ -591,6 +604,9 @@ def lost_lines(
     drawing = drawing_sheets(built)
     for sheet in ladders(built):
         pages = pages_of(sheet) if pages_of is not None else (grid(built, sheet),)
+        before = report(pages, built, sheet)
+        assert before is not True
+        known = set(before or [])
         wires = {
             wire.id: wire.drawn or (wire.start, wire.end)
             for wire in built.wires
@@ -598,7 +614,8 @@ def lost_lines(
         }
         for line in stretches(pages):
             for places in {(place,) for place in line.ends} | {tuple(line.ends)}:
-                if report(erased(pages, places), built, sheet):
+                after = report(erased(pages, places), built, sheet)
+                if after is True or (after and any(f not in known for f in after)):
                     continue
                 left = {p.pin for at, p in line.ends.items() if at not in places} - {None}
                 if not all(
@@ -896,6 +913,42 @@ def test_a_terminal_symbol_that_the_build_did_not_place_on_the_sheet_is_unplaced
     assert check(wrong, tumbler, sheet) == [Fault("unplaced", "TB4:4", at, page.label)]
 
 
+def test_a_second_symbol_on_a_later_page_repeats_the_terminal_even_without_a_wire() -> None:
+    text = ORACLE["twenty-one loads from a bank, cut onto a second page"]
+    built = ferrule.build(shapes._record(text))
+    (sheet,) = ladders(built)
+    pages = [p.placed.grid for p in package(built).pages if p.number == sheet.number]
+    assert len(pages) > 1
+    assert check_pages(pages, built, sheet) == []
+
+    def terminal(page: Grid) -> TerminalId:
+        return next(
+            p.pin
+            for cell in page.cells.values()
+            for p in cell.ports
+            if isinstance(p.pin, TerminalId)
+        )
+
+    pin = terminal(pages[0])
+    pages[-1], at = beside(pages[-1], terminal(pages[-1]), pin)
+    assert check_pages(pages, built, sheet) == [
+        Fault("undrawn", f"what feeds {pin}", at, pages[-1].label),
+        Fault("twice", f"{pin} drawn 2 times", at, pages[-1].label),
+    ]
+
+
+def test_a_port_must_list_its_wire_even_when_the_line_is_whole() -> None:
+    built, found = _one("    with power(P, ret=N1): load(R1)\n")
+    (sheet,) = ladders(built)
+    ((at, cell),) = [
+        (at, c) for at, c in found.cells.items() if c.w and c.w.pin == PinId("R1", "A1")
+    ]
+    assert cell.w and cell.w.wire in cell.w.wires
+    bare = replace(cell, w=replace(cell.w, wires=()))
+    wrong = replace(found, cells={**found.cells, at: bare})
+    assert check(wrong, built, sheet) == [Fault("unlisted", "P>R1:A1 at R1:A1", at, found.label)]
+
+
 def test_no_net_of_a_sheet_holds_two_points(tumbler):
     for sheet in ladders(tumbler):
         assert all(len(net.points) <= 1 for net in nets(grid(tumbler, sheet)))
@@ -909,13 +962,24 @@ def test_each_motor_of_tumbler_has_a_stub_for_its_earth_pin(tumbler):
     assert stubs == {("MTR1", "earth", ("MTR1:E",)), ("MTR2", "earth", ("MTR2:E",))}
 
 
+def test_one_symbol_fewer_of_a_repeated_terminal_is_no_new_fault() -> None:
+    three = Fault("twice", "TB:1 drawn 3 times", (1, 2), "2", ends=(TerminalId("TB", "1"),))
+    two = Fault("twice", "TB:1 drawn 2 times", (3, 2), "2", ends=(TerminalId("TB", "1"),))
+    other = Fault("twice", "TB:2 drawn 2 times", (3, 2), "2", ends=(TerminalId("TB", "2"),))
+    assert fresh([two], [three]) == []
+    assert fresh([two, other], [three]) == [other]
+
+
 # ── The check is sound ────────────────────────────────────────────────
 
 
-def _mutations_are_reported(built: BuiltProject, style: Style = STYLE) -> None:
+def _mutations_are_reported(built: BuiltProject, style: Style = STYLE, *, probe: str = "") -> None:
     for sheet in ladders(built):
         found = composed(built, sheet, style)
-        assert check(found, built, sheet) == []
+        before = check(found, built, sheet)
+        assert_faults(before, PROBE_FAULTS.get(probe, []))
+        known = set(before)
+
         for at, cell in found.cells.items():
             # A line into a part from above or below, and a W port that loses its wire or
             # carries another one.
@@ -930,19 +994,19 @@ def _mutations_are_reported(built: BuiltProject, style: Style = STYLE) -> None:
                 changed += [replace(cell, w=replace(cell.w, wire=w)) for w in (None, other_wire)]
             for other in changed:
                 more = {**found.cells, at: other}
-                assert check(replace(found, cells=more), built, sheet), (at, other)
+                assert fresh(check(replace(found, cells=more), built, sheet), known), (at, other)
             if cell.token != "wire":
                 continue
             fewer = {k: v for k, v in found.cells.items() if k != at}
-            assert check(replace(found, cells=fewer), built, sheet), at
+            assert fresh(check(replace(found, cells=fewer), built, sheet), known), at
             for side in SIDES:
                 if side not in cell.sides:
                     sides = "".join(s for s in SIDES if s in cell.sides or s == side)
                     more = {**found.cells, at: replace(cell, sides=sides)}
-                    assert check(replace(found, cells=more), built, sheet), (at, side)
-        for i in range(len(found.stubs)):
+                    assert fresh(check(replace(found, cells=more), built, sheet), known), (at, side)
+        for i, stub in enumerate(found.stubs):
             fewer_stubs = found.stubs[:i] + found.stubs[i + 1 :]
-            assert check(replace(found, stubs=fewer_stubs), built, sheet), found.stubs[i]
+            assert fresh(check(replace(found, stubs=fewer_stubs), built, sheet), known), stub
 
 
 def test_the_check_reports_every_wire_cell_taken_away_and_every_side_opened(tumbler):
@@ -959,7 +1023,7 @@ MUTATED = (
 
 @pytest.mark.parametrize("name", MUTATED)
 def test_the_check_reports_every_mutation_of_a_probe(tmp_path: Path, name: str) -> None:
-    _mutations_are_reported(build_text(tmp_path, probes.SOURCES[name], "panel.py")[1])
+    _mutations_are_reported(build_text(tmp_path, probes.SOURCES[name], "panel.py")[1], probe=name)
 
 
 def test_the_check_reports_a_load_that_the_page_leaves_out() -> None:
@@ -998,6 +1062,7 @@ def test_the_check_reports_the_row_of_the_second_of_two_rails_with_one_name() ->
     (sheet,) = ladders(built)
     grids = [page.placed.grid for page in package(built).pages if page.number == sheet.number]
     assert check_pages(grids, built, sheet) == [
+        Fault("unlisted", "L1>R2:A1 at R2:A1", (3, 1), "2"),
         Fault("undrawn", "the line of L1>R2:A1 at R2:A1", (3, 1), "2"),
         Fault("undrawn", "L1>R2:A1", (3, 1), "2"),
     ]
@@ -1206,8 +1271,8 @@ def _same_in_both_orders(first: BuiltProject, second: BuiltProject) -> None:
     # The build does not depend on the order of the blocks here, so the grid must not either.
     assert _wires(first) == _wires(second)
     assert sorted(f.code for f in first.findings) == sorted(f.code for f in second.findings)
-    assert problems(second, removals=False) == []
     (one,), (other,) = ladders(first), ladders(second)
+    assert_faults(problems(second, removals=False), sensor_faults(second, other))
     assert shown(grid(first, one)) == shown(grid(second, other))
 
 
@@ -1367,7 +1432,8 @@ REMOVALS = {*SHORTS, *FOUND, *sorted(set(SHAPES) - {*SHORTS, *FOUND})[::12]}
 )
 def test_the_shape_composes_to_a_grid_that_checks_clean(name: str) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
-    assert problems(built, removals=name in REMOVALS) == []
+    expected = [f for sheet in ladders(built) for f in sensor_faults(built, sheet)]
+    assert_faults(problems(built, removals=name in REMOVALS), expected)
 
 
 @pytest.mark.parametrize("name", sorted(OVERLAPS))
@@ -1415,7 +1481,7 @@ PROBES = sorted(set(probes.TEXTS) - {"ODD"})
 def test_the_probe_composes_to_a_grid_that_checks_clean(tmp_path: Path, name: str) -> None:
     built = build_text(tmp_path, probes.SOURCES[name], "panel.py")[1]
     assert ladders(built)
-    assert problems(built) == []
+    assert_faults(problems(built), PROBE_FAULTS.get(name, []))
 
 
 @pytest.mark.parametrize("name", PROBES)
@@ -1499,7 +1565,8 @@ def test_a_contact_named_twice_draws_twice() -> None:
     built, found = _one("    with power(P, ret=N1):\n        with wire(Or(LS1, LS1)): load(R1)\n")
     assert [g.text for g in found.glyphs].count("LS1") == 2
     (sheet,) = ladders(built)
-    assert check(found, built, sheet) == []
+    # Both branches claim the same incoming wire (#304, step 7).
+    assert_faults(check(found, built, sheet), REPEATED_CONTACT)
     assert flaws(found, built, sheet) == []
 
 

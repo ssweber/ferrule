@@ -18,6 +18,9 @@ fits, and some of the wires that only a `.pin()` asks for.
 They go in a `wire-not-drawn` info. It is no warning, because `--strict`
 would then fail a drawing that the user can't change (issue #229).
 
+Two kinds of fault are left out (`_told`). Only the tests read them until
+issue #304 is done.
+
 A build with an error gets neither. Its wire list is not final until the
 error is fixed, so a finding could not say that it is right.
 """
@@ -56,7 +59,7 @@ def mismatches(built: BuiltProject, sheet: BuiltSheet, pages: Sequence[Grid]) ->
     """
     if any(f.level == "error" for f in built.findings):
         return []
-    faults = check_pages(pages, built, sheet)
+    faults = [fault for fault in check_pages(pages, built, sheet) if _told(fault)]
     if not faults:
         return []
     known = _not_drawn_yet(built, pages)
@@ -66,6 +69,19 @@ def mismatches(built: BuiltProject, sheet: BuiltSheet, pages: Sequence[Grid]) ->
     if left:
         found.append(_info([wire for wire in built.wires if wire.id in left], pages))
     return found
+
+
+def _told(fault: Fault) -> bool:
+    """Say whether the user is told of *fault*.
+
+    An "unlisted" fault is mostly on a page that is right, because several
+    ports share a lead and only one lists its wire. On some pages it marks a
+    symbol of a bank in place of a terminal (issues #245 and #298).
+
+    Two rows can bring different wires to one terminal and each draw it. How
+    such a page should look is an open question of issue #304.
+    """
+    return fault.kind != "unlisted" and (fault.kind != "twice" or fault.wire is not None)
 
 
 def _warning(

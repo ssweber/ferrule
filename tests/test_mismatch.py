@@ -10,6 +10,7 @@ import pytest
 from crossed import HYPOTHESIS
 from page_drawings import block, panel
 from test_build import SINGLE, build_text
+from test_field_box import FIELD_BOX
 from test_grid import lost_lines, without, without_line
 from ways import STYLES
 
@@ -119,6 +120,20 @@ def test_check_warns_of_a_page_without_a_wire(
     assert "panel.py:11" in out
     assert "The wire list and the Jumper column of the terminal list are right" in out
     assert main(["check", "--strict", str(path)]) == 1
+
+
+def test_a_shared_sensor_feed_passes_strict_until_a_line_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(FIELD_BOX, encoding="utf-8")
+    assert main(["check", "--strict", str(path)]) == 0
+    assert "page-mismatch" not in capsys.readouterr().out
+    _wrong(monkeypatch, lambda found: without_line(found, "PLC1:X2", "W"))
+    assert main(["check", "--strict", str(path)]) == 1
+    out = capsys.readouterr().out
+    assert out.count("page-mismatch") == 1
+    assert "PLC1:X2" in out and "PX2:BN" not in out
 
 
 def test_a_sheet_gets_one_warning_that_lists_four_faults_and_counts_the_others(

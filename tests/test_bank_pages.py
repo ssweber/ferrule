@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -9,7 +12,7 @@ import pytest
 import test_shapes as shapes
 from bank_shapes import BANKS, COMBS, _drawing, _sheets, random_banks
 from crossed import HYPOTHESIS
-from terminal_faults import BANK_FAULTS, faults
+from terminal_faults import BANK_COUNTS, BANK_FAULTS, faults
 from test_grid import lost_lines
 from ways import STYLES
 
@@ -20,7 +23,7 @@ from ferrule.grid.mismatch import mismatches
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import package
 from ferrule.grid.text import dump
-from ferrule.ids import BankId, NodeId, PinId, TerminalId
+from ferrule.ids import BankId, NodeId, PinId, TerminalId, WireId
 from ferrule.style import PRESETS
 
 # Drawings in which a row enters a bank past its feed in a way of its own.
@@ -45,6 +48,14 @@ PAST = {
     ),
 }
 DRAWINGS = {**BANKS, **COMBS, **PAST}
+# Three rows go through a bank of one terminal, so two of them find it full.
+FULL = _drawing(
+    "A=Bank(1)",
+    _sheets(
+        "P > N / with wire(LS1, TB.A, LS2): load(R1) / with wire(LS3, TB.A, LS4): load(R2)"
+        " / with wire(LS5, TB.A, LS6): load(R3)"
+    ),
+)
 
 
 def _built(text: str) -> BuiltProject:
@@ -77,9 +88,8 @@ def _to(page: Grid, pin: NodeId, other: NodeId) -> Grid:
 @pytest.mark.parametrize("style", sorted(STYLES))
 @pytest.mark.parametrize("name", sorted(DRAWINGS))
 def test_the_pages_of_a_bank_match_the_wiring(name: str, style: str) -> None:
-    """The pages have no fault, or only the known fault of `BANK_FAULTS`, which names its issue."""
-    issue, styles, fault = BANK_FAULTS.get(name, ("", frozenset(), ("", "")))
-    known = [fault] if style in styles else []
+    """The pages have only the faults of `BANK_FAULTS`, which names their issues."""
+    issue, known = BANK_FAULTS.get(name, ("", []))
     assert faults(_built(DRAWINGS[name]), STYLES[style]) == known, issue
 
 
@@ -87,22 +97,94 @@ def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:
     assert set(BANK_FAULTS) <= set(DRAWINGS)
 
 
+def test_a_terminal_drawn_for_two_different_wires_is_a_fault_that_the_user_is_not_told() -> None:
+    """How such a page should look is an open question of #304."""
+    built = _built(random_banks(5))
+    sheet, page = next(_pages(built))
+    ports = [c.w for c in page.cells.values() if c.w and c.w.pin == TerminalId("TB", "2")]
+    assert len(ports) == 2 and set(ports[0].wires).isdisjoint(ports[1].wires)
+    assert ("twice", "TB:2 drawn 2 times") in faults(built, STYLES["us"])
+    assert mismatches(built, sheet, [page]) == []
+
+
+def _repeat_wires(page: Grid, pin: NodeId) -> tuple[Grid, tuple[WireId, ...]]:
+    """Return *page* with the wires of the first symbol of *pin* on its second too, and those wires."""
+    first, second = [at for at, c in page.cells.items() if c.w and c.w.pin == pin]
+    one, two = page.cells[first].w, page.cells[second].w
+    assert one is not None and two is not None and one.wires
+    port = replace(two, wires=tuple(sorted({*one.wires, *two.wires}, key=str)))
+    return replace(
+        page, cells={**page.cells, second: replace(page.cells[second], w=port)}
+    ), one.wires
+
+
+@pytest.mark.parametrize(
+    ("text", "pin"),
+    [
+        pytest.param(random_banks(5), TerminalId("TB", "2"), id="a terminal"),
+        pytest.param(FULL, BankId("TB", "A"), id="a full bank"),
+    ],
+)
+def test_the_user_is_told_of_each_wire_whose_end_two_symbols_draw(text: str, pin: NodeId) -> None:
+    built = _built(text)
+    sheet, page = next(_pages(built))
+    wrong, wires = _repeat_wires(page, pin)
+    twice = [f for f in check_pages([wrong], built, sheet) if f.kind == "twice"]
+    assert [f.wire for f in twice] == sorted(wires, key=str)
+    (told,) = mismatches(built, sheet, [wrong])
+    assert told.code == "page-mismatch"
+    assert told.message.count(f"{pin} is drawn more than once for ") == len(wires)
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_each_row_through_a_full_bank_draws_a_terminal_of_its_own(style: str) -> None:
+    built = _built(FULL)
+    assert "strip-too-small" in {f.code for f in built.findings}
+    (sheet,) = built.sheets
+    page = package(built, STYLES[style]).page("2").placed.grid
+    symbols = [
+        c.w.pin for c in page.cells.values() if c.token == "screw" and c.w and c.w.pin is not None
+    ]
+    assert sorted(map(str, symbols)) == ["TB:1", "TB:A", "TB:A"]
+    assert check_pages([page], built, sheet) == []
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_a_return_stub_can_name_a_terminal_drawn_on_the_sheet(style: str) -> None:
+    rows = "N > P / feed(TB[1]) / P > N / with wire(PX1): load(R1) / PX1.pin(Return, TB[1])"
+    built = _built(_drawing("T=Terminals(1, wires=4)", _sheets(rows)))
+    (sheet,) = built.sheets
+    page = package(built, STYLES[style]).page("2").placed.grid
+    pin = TerminalId("TB", "1")
+    assert any(c.token == "screw" and c.w and c.w.pin == pin for c in page.cells.values())
+    assert any(pin in stub.to.names for stub in page.stubs)
+    assert check_pages([page], built, sheet) == []
+
+
 @pytest.mark.parametrize(
     "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(50, 1000, 50))]
 )
 def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
-    """The pages have no fault but one: a bank symbol where no wire ends.
-
-    Issue #245: some random banks have pages that draw a symbol of a bank
-    that no wire ends at. A named drawing of `BANK_FAULTS` shows the
-    fault. Until it is fixed, this test leaves out that kind of fault,
-    which the terminal check alone writes. It holds the random banks to
-    every other rule.
-    """
+    """The batch has the known faults of `BANK_COUNTS`, and no fault of another kind."""
+    counts: Counter[str] = Counter()
+    lines: list[str] = []
     for seed in range(first, first + 50):
         built = ferrule.build(shapes._record(random_banks(seed)))
-        found = [f for f in faults(built, STYLES["us"]) if f[0] != "unplaced"]
-        assert found == [], f"seed {seed}"
+        for kind, text in faults(built, STYLES["us"]):
+            if kind == "unlisted":
+                # A feed draws the bank in place of a terminal (#245). Only seed
+                # 113 loses a wire at a switch on the bar (#298).
+                assert text in {f"P>TB:{n} at TB:A" for n in (1, 2, 3)} or (
+                    seed == 113 and text == "TB:2>LS15:13 at LS15:13"
+                ), (seed, text)
+            else:
+                known = {"twice": r"TB:\d+ drawn \d+ times", "unplaced": r"TB:[A-Z]+"}
+                assert kind in known and re.fullmatch(known[kind], text), (seed, kind, text)
+            counts[kind] += 1
+            lines.append(f"{seed} {kind} {text}")
+    digest = hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()[:8]
+    found = (counts["twice"], counts["unlisted"], counts["unplaced"], digest)
+    assert found == BANK_COUNTS[first], "\n".join(lines)
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
   rules for the two follow the list of what a sheet asks for.
 - "unplaced": a terminal symbol for a terminal that the build did not
   place on the sheet.
-- "twice": a second terminal symbol for the end of one wire. The rules
+- "unlisted": a port claims a wire that its list of drawn ends omits.
+- "twice": a second symbol for one terminal on the sheet. The rules
   for terminal symbols follow the rules for a page cut.
 
 A sheet asks its pages for each of these:
@@ -106,8 +107,8 @@ A sheet asks its pages for each of these:
     each odd return that ends on it, right of the column where the rows
     end. A drawing can name the same contact a second time, which the
     build reports, and those other cells of the pin need no such net.
-- For each port that draws an end of a wire (`Port.wire` and
-  `Port.wires`), a net of the port that holds both ends of the wire.
+- A port whose `Port.wire` is set has that wire in `Port.wires` too. The
+  net of the port holds both ends of each wire in `Port.wires`.
   A port of a stub counts too.
 - The line of each wire that the build draws on the sheet
   (`drawing_sheets`). The rows of the sheet draw it (`BuiltWire.sheets`),
@@ -205,8 +206,13 @@ a sheet:
   between two terminals of the bar draws it. Neither does an end that
   the place of an `as` name puts on the sheet. The block draws an arrow
   there, and the rows of the other sheet draw the terminal.
-- No two symbols draw the end of one wire (`Port.wires`). Two rows can
-  each draw a terminal, each with a wire of its own.
+- At most one symbol for each terminal and each core across all the
+  pages. A ZIPLink module's terminal can stand both at the end of the
+  cable's core and where a row names it (`_pieces_out`). A symbol of a
+  full bank stands for a terminal that the bank does not have, so two of
+  them are a fault only when both draw the end of one wire. The rule
+  counts symbols and not names. Whether a name that gives a terminal
+  counts as a second drawing of it is open (issue #304).
 
 A port or a name stands for an end of a wire when it has that pin, or
 gives the pin or the rail. A wire can come from a pin that this sheet does
@@ -258,6 +264,7 @@ The check has these limits:
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -354,11 +361,13 @@ class Fault:
     `where` is None.
 
     `wire` is the id of the wire that an "undrawn" fault is about, or None
-    when it is about a pin or a name. `ends` holds the pins and the points
-    that the fault is about. `part` is the device and the part that a fault
-    says no page draws. `ferrule.grid.mismatch` reads the three to write
-    the fault for the user. Only `kind`, `text`, `where` and `page` take
-    part in a comparison.
+    when it is about a pin or a name. For a "twice" fault it is the wire
+    whose end two symbols draw, or None when their wires differ. `ends`
+    holds the pins and the points that the fault is about. `part` is the
+    device and the part that a fault says no page draws.
+    `ferrule.grid.mismatch` reads the three to write the fault for the
+    user. Only `kind`, `text`, `where` and `page` take part in a
+    comparison.
     """
 
     kind: str
@@ -1156,8 +1165,8 @@ def _ends(
 ) -> list[Fault]:
     """Return what is wrong with the wire ends that *port* draws, on its net *net*.
 
-    The port draws an end of each wire that it lists (`Port.wire` and
-    `Port.wires`). The wire must end at the port's pin, at a pin that a
+    The port draws an end of each wire that it lists or claims.
+    The wire must end at the port's pin, at a pin that a
     name gives, or, for a name of the wire's point, at a pin that the
     page does not draw. The net must hold both ends of the wire. A page
     need not draw each link of a jumper bar, so a bar that a port lists is
@@ -1166,7 +1175,13 @@ def _ends(
     found: list[Fault] = []
     # A name is told by what it lists, as its text prints it, or by its point.
     where = port.pin or " / ".join(str(name) for name in port.names) or port.point
-    for name in sorted({*port.wires, *([port.wire] if port.wire is not None else [])}):
+    listed = port.wires
+    if port.wire is not None and port.wire not in listed:
+        text = f"{port.wire} at {where}"
+        found.append(Fault("unlisted", text, at, page, ends=_first(port)))
+        # A wire that is missing from `Port.wires` is still checked for a wrong end or line.
+        listed = (*listed, port.wire)
+    for name in listed:
         wire = wires.get(name)
         if wire is not None and wire.kind == "bar":
             continue
@@ -1620,8 +1635,8 @@ def _terminals(
     """Return a fault for each terminal that *pages* draw and the build did not place on *sheet*.
 
     The list also holds a fault for each terminal that the build placed on
-    *sheet* and the pages draw nowhere, and for each end of a wire at a
-    terminal that two symbols draw. The module docstring states the rules.
+    *sheet* and the pages draw nowhere, and for each terminal that the
+    pages draw more than once. The module docstring states the rules.
     """
     # A row of the sheet names a terminal, or a block starts at it. A bank stands for a terminal
     # only where a wire ends at it, because the bank was full (`Screws.text`).
@@ -1668,25 +1683,38 @@ def _terminals(
             if cell.token == "screw" and isinstance(port.pin, _PLACED):
                 drawn.setdefault(port.pin, []).append((k, at))
     found: list[Fault] = []
+    landings = {cords.lands for cords in drawn_cords(built).values()}
     for pin, cells in sorted(drawn.items(), key=str):
         if pin not in placed:
             for k, at in cells:
                 found.append(Fault("unplaced", str(pin), at, pages[k].label, ends=(pin,)))
             continue
-        # Two rows can each name the terminal, with a wire of its own. Each wire's end is drawn
-        # once.
-        by_wire: dict[WireId, list[tuple[int, tuple[int, int]]]] = {}
+        if len(cells) < 2:
+            continue
+        ends: Counter[WireId] = Counter()
         for k, at in cells:
             port = pages[k].cells[at].w
             assert port is not None
-            for wire in {*port.wires, *([port.wire] if port.wire is not None else [])}:
-                if wire in asking.get(pin, ()):
-                    by_wire.setdefault(wire, []).append((k, at))
-        for wire, twice in sorted(by_wire.items(), key=str):
-            if len(twice) > 1:
-                k, at = twice[1]
-                text = f"{pin}, the end of {wire} drawn {len(twice)} times"
-                found.append(Fault("twice", text, at, pages[k].label, wire=wire, ends=(pin,)))
+            ends.update({*port.wires, *([port.wire] if port.wire is not None else [])})
+        again = sorted((w for w, n in ends.items() if n > 1 and w in asking.get(pin, ())), key=str)
+        # Each symbol of a full bank stands for another terminal that the bank does not have.
+        if not again and isinstance(pin, BankId):
+            continue
+        # A ZIPLink core draws its landing even when a row names the terminal too.
+        if not again and len(cells) == 2 and pin in landings:
+            kinds = {
+                pages[k].glyphs[g].kind
+                for k, at in cells
+                if (g := pages[k].cells[at].glyph) is not None
+            }
+            if "derived" in kinds and kinds.intersection({"terminal", "source", "end"}):
+                continue
+        k, at = cells[1]
+        text = f"{pin} drawn {len(cells)} times"
+        found += [
+            Fault("twice", text, at, pages[k].label, wire=wire, ends=(pin,))
+            for wire in again or [None]
+        ]
     # The text names one wire, so that it differs from the fault of a pin that a row names.
     undrawn = sorted(asking.keys() - drawn.keys() - given, key=str)
     found += [
