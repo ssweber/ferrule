@@ -253,6 +253,10 @@ class SymbolSizes:
     # end of an IEC breaker.
     contactor_radius: float = _units(2)
     cross_half: float = _units(2)
+    # An IEC disconnect: a bar as long as the cross at the fixed end, and a circle that touches
+    # it on the side of the blade. In Capital X IEC 228/44 and 228/32, the radius is three
+    # fifths of half the bar.
+    isolator_radius: float = _units(1.2)
     # An IEC overload: a box with a step in the line through it.
     thermal_half_width: float = _units(8)
     thermal_half_height: float = _units(5)
@@ -593,6 +597,7 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "blade_over": (1 / 4, "M"),
     "contactor_radius": (1 / 3, "M"),
     "cross_half": (1 / 3, "M"),
+    "isolator_radius": (1 / 5, "M"),
     "thermal_half_width": (1, "U"),
     "thermal_half_height": (1, "M"),
     "thermal_step": (1 / 2, "M"),
@@ -614,7 +619,8 @@ A size across the line is a count of modules, so that it keeps its place on
 the ladder of principle 1. A length along the line that a pin binds, such
 as the width or the fuse's body, is a count of grid units, because every
 pin stands on the grid. The radius of a small round mark is half the width
-of an open or a filled mark (principle 5).
+of an open or a filled mark (principle 5). The circle of an
+IEC disconnect is smaller, and is a count of modules.
 """
 
 

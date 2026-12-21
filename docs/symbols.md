@@ -68,7 +68,7 @@ A module is a quarter of the line gap. A pen is the line gap over 30.
 2. **A symbol leaves room in its line gap.** No symbol on one line is taller than 0.85 of the line gap. A motor is the one exception.
 3. **One stroke.** The pen is between 3 % and 4 % of the line gap. The stroke of a letter that is not bold is 0.75 to 1.1 pens.
 4. **A connected line keeps one pen.** Sam: "we never make step changes on Connected lines, that makes things look cheap". A mark around a line or across it, such as a capsule or a slash, draws in two thirds of that pen. Only the outer frame is heavier. Only the tag of a device is bold.
-5. **A small round mark is 4 or 5 pens across.** A filled mark is 4 and an open one is 5, because a filled mark reads heavier.
+5. **A small round mark is 4 or 5 pens across.** A filled mark is 4 and an open one is 5, because a filled mark reads heavier. The circle of an IEC switch-disconnector is the one exception. It is 3 pens across, because a larger one would crowd the fuse on the blade.
 6. **At most three text sizes.** The largest is at most 1.4 times the smallest. The title band doesn't count.
 7. **A text belongs to one symbol, and its place shows which.** It stands at most half its size from its symbol, and at least twice as far from every other one. A reference may stand up to its own size away.
 8. **A line breaks only at a device or a contact.** A text never stands on a wire.

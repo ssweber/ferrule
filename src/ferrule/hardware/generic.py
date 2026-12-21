@@ -18,7 +18,8 @@ The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
 The one of `FlowSwitch` is on Red, Yellow and Blue.
 
-The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2.
+The poles of `Breaker`, `Disconnect` and `FusedDisconnect` are 1-2, 3-4
+and 5-6, and `Fuse` is 1-2.
 The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
 
@@ -87,12 +88,14 @@ __all__ = [
     "Contactor",
     "ControlRelay",
     "Cordset",
+    "Disconnect",
     "EStop",
     "Extension",
     "FieldBox",
     "FloatSwitch",
     "FlowSwitch",
     "Fuse",
+    "FusedDisconnect",
     "GasValve",
     "Horn",
     "IgnitionControl",
@@ -163,8 +166,35 @@ class Breaker(Device):
     def define(self) -> dict[str, Decl]:
         parts = super().define()
         poles: int = self.option("poles")
-        parts["poles"] = Through(*_POLES[:poles], symbol="breaker", confirmed=False, protects=True)
+        parts["poles"] = Through(
+            *_POLES[:poles], symbol="breaker", confirmed=False, protects="breaker"
+        )
         return parts
+
+
+# ABB System proS, 1SXP133001C0201, p. 35, "Across the Line Starter".
+# Both switches mark the external terminals 1-2, 3-4, 5-6. A fuse rating
+# belongs to the cartridges installed in the switch, never to the handle.
+@dataclass(kw_only=True)
+class Disconnect(Device):
+    """A three-pole disconnect with one handle and no overcurrent protection.
+
+    Its IEC symbol is that of a switch-disconnector, which may open under load.
+    """
+
+    poles = Through(*_POLES, symbol="disconnect")
+
+
+@dataclass(kw_only=True)
+class FusedDisconnect(Device):
+    """A three-pole disconnect with one fuse per line. `amps=` rates each fuse.
+
+    Its IEC symbol is that of a switch-disconnector with fuses, which may open
+    under load.
+    """
+
+    takes = {"amps": ("rating", "poles")}
+    poles = Through(*_POLES, symbol="fused_disconnect", protects="fuse")
 
 
 @dataclass(kw_only=True)
@@ -176,7 +206,7 @@ class Fuse(Device):
     """
 
     takes = {"amps": ("rating", "path")}
-    path = Through(*_POLES[0], symbol="fuse", protects=True, confirmed=False)
+    path = Through(*_POLES[0], symbol="fuse", protects="fuse", confirmed=False)
 
 
 @dataclass(kw_only=True)

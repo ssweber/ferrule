@@ -29,12 +29,23 @@ from ways import directed
 import ferrule
 from ferrule import symbols
 from ferrule.drawing import Drawing, finish
-from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
+from ferrule.flow import FLOWS, LEVEL, UPRIGHT, WAY, Flow
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
-from ferrule.style import PRESETS, STYLE, LabelStyle, Pitch, Style, SymbolSet, SymbolSizes, module
+from ferrule.style import (
+    PRESETS,
+    STYLE,
+    LabelStyle,
+    Look,
+    Pitch,
+    Style,
+    SymbolSet,
+    SymbolSizes,
+    module,
+)
+from ferrule.style import looked as with_look
 from ferrule.symbols import NAMES, Entry, Pin, Slot, Stub, Symbol
 
 TUMBLER = Path(__file__).parent.parent / "examples" / "tumbler" / "tumbler.py"
@@ -482,11 +493,12 @@ def test_the_ink_reaches_the_first_and_the_last_line(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
-    assert sym.box.y <= 0 and sym.box.y + sym.box.h >= (lines - 1) * STYLE.line_gap
+    # The box adds up floats, so its bottom can miss the last line by a rounding error.
+    assert sym.box.y <= 0 and sym.box.y + sym.box.h + 1e-9 >= (lines - 1) * STYLE.line_gap
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), params(per_line))
-def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_one_link(
+def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_its_links(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     pole = symbols.symbol(name, 1, nc, styled(symbol_set))
@@ -498,6 +510,16 @@ def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_one_link(
     rest = shapes[len(copies) :]
     if lines == 1 or name in UNLINKED:
         assert rest == []
+        return
+    if name in ("disconnect", "fused_disconnect"):
+        # The link ends on each outer blade, or at the edge of the IEC fuse.
+        count = 1 if name == "disconnect" else 2 if symbol_set == "ansi" else lines - 1
+        assert len(rest) == count
+        for stroke in rest:
+            assert isinstance(stroke, Line) and stroke.role == "link"
+            assert stroke.x1 == stroke.x2 and stroke.y1 < stroke.y2
+            for y in (stroke.y1, stroke.y2):
+                assert any(touches(s, stroke.x1, y) for s in copies)
         return
     (link,) = rest
     width = symbols.symbol(name, lines, nc, styled(symbol_set)).width
@@ -1472,6 +1494,44 @@ REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry
     "shielded_cable",
 }
 """The symbols that the IEC set draws as the ANSI set does. A comment in `symbols.IEC` says why."""
+
+
+def nearest(x: float, y: float, a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Return the distance from (x, y) to the segment from *a* to *b*."""
+    (ax, ay), (bx, by) = a, b
+    dx, dy = bx - ax, by - ay
+    t = min(max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0), 1)
+    return math.hypot(ax + t * dx - x, ay + t * dy - y)
+
+
+# Principle 3 allows a pen from 3 % to 4 % of the line gap: 33 to 25 strokes.
+@pytest.mark.parametrize("strokes", [25, 30, 33])
+@pytest.mark.parametrize("flow", FLOWS.values(), ids=FLOWS)
+@pytest.mark.parametrize("lines", [1, 2, 3])
+@pytest.mark.parametrize("name", ["disconnect", "fused_disconnect"])
+def test_the_circle_of_an_iec_disconnect_touches_its_bar_and_stays_clear_of_every_blade(
+    name: str, lines: int, flow: Flow, strokes: int
+) -> None:
+    style = replace(with_look(PRESETS["iec"], Look(strokes=strokes)), direction=flow)
+    sym = symbols.symbol(name, lines, False, style)
+    circles = [s for s in sym.shapes if isinstance(s, Circle)]
+    assert len(circles) == lines
+    pen = style.pens.symbol.width
+    ink: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    for shape in sym.shapes:
+        if isinstance(shape, Polyline):
+            ink += pairwise(shape.points)
+        elif isinstance(shape, Polygon):
+            ink += pairwise((*shape.points, shape.points[0]))
+        elif isinstance(shape, Line) and shape.role == "link":
+            ink.append(((shape.x1, shape.y1), (shape.x2, shape.y2)))
+    solid = [s for s in sym.shapes if isinstance(s, Line) and s.role == "symbol"]
+    for c in circles:
+        # The bar and the fixed lead end at the circle.
+        ends = [nearest(c.cx, c.cy, (s.x1, s.y1), (s.x2, s.y2)) for s in solid]
+        assert sum(math.isclose(d, c.r) for d in ends) == 2
+        # At least one pen of white stands between the circle and everything else.
+        assert min(nearest(c.cx, c.cy, a, b) for a, b in ink) - c.r - pen >= pen
 
 
 def test_the_iec_set_draws_the_ansi_drawing_only_of_the_reused_symbols() -> None:

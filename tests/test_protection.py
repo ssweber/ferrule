@@ -325,7 +325,7 @@ def test_a_row_that_passes_a_pole_from_2_to_1_protects_the_1_side(tmp_path: Path
     # The fuse's path is symmetric, so its .pin() decides which side is fed.
     parts = (
         "class TwoWayFuse(Fuse):\n"
-        '    path = Through("1", "2", symbol="fuse", protects=True, symmetric=True)\n'
+        '    path = Through("1", "2", symbol="fuse", protects="fuse", symmetric=True)\n'
         + devices().replace('Fuse("FU1")', 'TwoWayFuse("FU1", amps=2).pin("2", DC_24V)')
     )
     sheet = (
@@ -382,7 +382,7 @@ def test_a_protection_rating_in_horsepower_is_a_rating_value_error(tmp_path: Pat
     parts = devices() + '\nFU3 = Fuse("FU3")'
     sheet = FUSED + "\nwith power(DC_24V, ret=DC_0V):\n    with wire(FU3):\n        load(SV1)"
     types_line = (
-        'class HPFuse(Fuse):\n    path = Through("1L1", "2T1", protects=True, rating=HP(1))\n'
+        'class HPFuse(Fuse):\n    path = Through("1L1", "2T1", protects="fuse", rating=HP(1))\n'
     )
     built = build(tmp_path, types_line + parts.replace('Fuse("FU3")', 'HPFuse("FU3")'), sheet)
     assert found(built, "rating-value") == [

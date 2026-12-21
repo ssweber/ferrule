@@ -125,7 +125,7 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
         return _note(rec, lead, left.values(), False, hint)
     worst = max(guard.poles, key=lambda p: p.amps)
     lead.append(f"It carries {amps_text(worst.amps)} to {joined([x.text for x in worst.counted])}.")
-    standard = standard_rating(guard.minimum, isinstance(part, Through) and part.symbol == "fuse")
+    standard = standard_rating(guard.minimum, isinstance(part, Through) and part.protects == "fuse")
     unit = "A" if keyword is None else UNITS[keyword]
     hint = f"pick one rated {_at_least(guard.minimum / scale)} {unit} or more{write}"
     if standard is not None:
