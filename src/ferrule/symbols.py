@@ -857,6 +857,115 @@ def _limit(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     return shapes + _hang(_wedge, mx, my, y + k.hang, k)
 
 
+# Square D Wiring Diagram Book 0140CT9201, table 1, p. 1. The three
+# switches share a blade and rod. The NO blade falls toward the actuator,
+# and the NC blade rests on top of the fixed post. Capital X JIC 132–139
+# shows the same motion.
+def _process_blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], float]:
+    c, post, r = w / 2, k.post, k.post_radius
+    # A tangent touches the post even when the pen or grid changes size.
+    run = 2 * post - r
+    drop = k.blade_tilt
+    if nc:
+        # A custom style may make the posts touch. In that case the blade
+        # lies across their tops like a pushbutton bridge.
+        if run <= r:
+            return _posts(y, w, k) + [Line(c - post, y - r, c + post, y - r)], y - r
+        drop = -2 * post * r / math.sqrt(run * run - r * r)
+    blade = Line(c - post + r, y, c + post + r, y + drop)
+    return _posts(y, w, k) + [blade], y + drop * (post - r) / (2 * post)
+
+
+def _ball(x: float, top: float, k: SymbolSizes) -> list[Shape]:
+    r = k.post / 2
+    return [Circle(x, top + r, r)]
+
+
+def _diaphragm(x: float, top: float, k: SymbolSizes) -> list[Shape]:
+    # The diaphragm spans 120 degrees, so its rise is half a module.
+    radius = k.blade_tilt
+    cy = top + radius
+    half = radius * math.sin(math.radians(60))
+    return [
+        Arc(x, cy, radius, 210, 330),
+        Line(x - half, top + radius / 2, x + half, top + radius / 2),
+    ]
+
+
+def _vane(x: float, top: float, k: SymbolSizes) -> list[Shape]:
+    return [
+        Polygon(
+            ((x, top), (x, top + k.sensor_half), (x + k.plate_half_height, top + k.sensor_half))
+        )
+    ]
+
+
+# Capital X IEC 196–199 and 202–203, and QElectroTech's niv_liquide_no,
+# pressostat_no and debit_fluide_no. The actuators stand to the left of
+# the upright blade. The dashed link meets the middle of that blade.
+def _actuator_half(k: SymbolSizes) -> float:
+    # The actuator is a module and a half across.
+    return 1.5 * k.sensor_half
+
+
+def _level(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    # Two arcs meet at the tips of the float. Its rod ends above the top arc.
+    half = _actuator_half(k)
+    r = 5 * half / 4
+    angle = math.degrees(math.asin(half / r))
+    cy = edge - half
+    return [
+        Arc(x + r - half / 2, cy, r, 180 - angle, 180 + angle),
+        Arc(x - r + half / 2, cy, r, -angle, angle),
+        Line(x - half / 2, cy, x - half / 2 - k.hang, cy),
+    ]
+
+
+def _pressure(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    half = _actuator_half(k)
+    return [
+        Rect(x - half, edge - 2 * half, 2 * half, 2 * half),
+        Text(x, edge - half + k.sensor_half, "P", "mark", "middle"),
+    ]
+
+
+def _paddle(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    half = _actuator_half(k)
+    return [
+        Rect(x - half, edge - 2 * half, 2 * half, 2 * half),
+        Line(x - half, edge, x - half, edge + k.hang),
+    ]
+
+
+def _process(mark: Callable[[float, float, SymbolSizes], list[Shape]], *, iec: bool) -> Entry:
+    """Return the entry of a process switch, with *mark* as its actuator."""
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        k = style.sizes
+        w = snap(k.width, style)
+        x = w / 2
+        if iec:
+            blade, (_, mid), _ = _lean(0, w, nc, k)
+        else:
+            blade, mid = _process_blade(0, w, nc, k)
+        ys = line_ys(lines, style)
+        shapes = [move(piece, 0, y) for y in ys for piece in blade]
+        last = ys[-1] + mid
+        if lines > 1:
+            shapes.append(Line(x, mid, x, last, "link"))
+        if iec:
+            # A link exactly two dashes long can round to one solid stroke
+            # after placement. Leave room for two dashes and a gap.
+            edge = mid - (2 * k.sensor_half + k.hang / 2)
+            shapes += [Line(x, mid, x, edge, "link"), *mark(x, edge, k)]
+        else:
+            shapes += _hang(mark, x, last, last + 2 * k.sensor_half, k)
+        return finish(shapes, w, line_pins(ys, w), style)
+
+    # One actuator works all the blades, so the symbol is no pole repeated on each line.
+    return Entry(draw, per_line=False, nc=True)
+
+
 def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     """Return a contact with a temperature switch's zigzag hung below it."""
     k = style.sizes
@@ -1468,6 +1577,9 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "power_contact": _CONTACT,
         "overload_contact": _CONTACT,
         "limit_switch": Entry(_poles_nc(_limit), per_line=True, nc=True),
+        "float_switch": _process(_ball, iec=False),
+        "pressure_switch": _process(_diaphragm, iec=False),
+        "flow_switch": _process(_vane, iec=False),
         "temp_switch": Entry(_poles_nc(_temp), per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
@@ -1541,6 +1653,9 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
         "overload_contact": _IEC_CONTACT,
         "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
+        "float_switch": _process(_level, iec=True),
+        "pressure_switch": _process(_pressure, iec=True),
+        "flow_switch": _process(_paddle, iec=True),
         "temp_switch": Entry(_iec_temp_switch, per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
