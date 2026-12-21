@@ -16,16 +16,10 @@ from ferrule.style import Style
 Known = tuple[str, str]
 """A fault as its kind and its text."""
 
-_TWICE = "issue #296: two rows bring the one wire into a terminal, and each draws its end"
 _BANK = "issue #245: a feed draws a symbol of the bank"
 _EVERY = frozenset({"us", "iec", "iec-level"})
 
 BANK_FAULTS: dict[str, tuple[str, frozenset[str], Known]] = {
-    "bank, two rows that name one terminal after the rail": (
-        _TWICE,
-        _EVERY,
-        ("twice", "TB:2, the end of P>TB:2 drawn 2 times"),
-    ),
     "bank, a terminal with a feed of its own on another sheet": (
         _BANK,
         _EVERY,

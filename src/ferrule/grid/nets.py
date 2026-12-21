@@ -56,7 +56,9 @@ A sheet asks its pages for each of these:
   `feed()` names: the first and the last pin of each line of a part, and
   the first terminal of a bank.
 - A glyph with a cell for each part that a header or an end names. A part
-  that the sheet names twice needs two glyphs.
+  that the sheet names twice needs two glyphs. A terminal or a core that
+  several headers and ends bring one wire into needs one glyph, because
+  the composer draws it once (`ferrule.grid.compose`).
 - For each wire that the build brings into the first pin of a line of
   such a part, a W port of that pin whose `Port.wire` is that wire. No
   W port of the pin names another wire. A W port of the pin can name no
@@ -1008,6 +1010,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
     switched = odd_returns(built)
     lands = {pin: cords.lands for pin, cords in drawn_cords(built).items()}
     found = _Asked()
+    # The first pin of each line of each terminal or core that a header or an end of the sheet
+    # names, with the wire into it.
+    brought: set[tuple[tuple[NodeId, WireId | None], ...]] = set()
 
     def returns(ref: BuiltRef) -> list[BuiltRef]:
         """Note where each Return pin of load *ref* ends, and return the contacts of its odd returns.
@@ -1088,7 +1093,14 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
                             banks |= {bank}
         for ref in (ref for head in heads for ref in _parts(head)):
             key = (ref.device, ref.part)
-            found.parts[key] = found.parts.get(key, 0) + 1
+            # The page draws a terminal or a core once for each wire into it, however many
+            # headers and ends bring that wire in (`ferrule.grid.compose`).
+            brings = tuple((line[0].pin, line[0].wire) for line in ref.pins if line)
+            screw = ref.device in strips and len(brings) == len(ref.pins) > 0
+            if not (screw and all(wire for _, wire in brings) and brings in brought):
+                found.parts[key] = found.parts.get(key, 0) + 1
+            if screw:
+                brought.add(brings)
             pins = found.pins.setdefault(key, set())
             pins.update(pin.pin for line in ref.pins if line for pin in (line[0], line[-1]))
             for line in filter(None, ref.pins):

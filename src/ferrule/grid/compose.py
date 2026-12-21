@@ -49,6 +49,19 @@ draws a pin:
   draws no pin there and no line into it. A lower row that brings in
   another wire draws its own. The pages
   that the cut makes play no part in this.
+- Several items can bring one wire into a terminal or a core, as
+  `wire(TB[2], LS1)` and `wire(TB[2], LS2)` under one `power(P)` do.
+  The first header that the walk reaches draws it, with the end of the
+  wire. A later header, or a later branch of an `Or`, leaves it out, and
+  its line taps off the line just after that cell (`_tapped`). This
+  holds for each terminal at the start of a series, such as TB[2] and
+  TB[3] of `wire(TB[2], TB[3], LS1)`, and for a group of terminals. A
+  load, a sense or a feed that names only such terminals draws nothing
+  and takes no track, wherever it stands (`_quiet`). When a header and
+  an end bring the same wire into a terminal, the header draws it. No
+  line can tap off the column where the rows end. When only ends bring
+  it, the first end draws it. A block whose body draws nothing takes no
+  track either.
 - A line that starts at a pin that a header draws runs from the pin's
   cell, in a lane of its own beside it (`Pen.tap`).
   The header may stand above the line or below it. What the line feeds
@@ -593,6 +606,8 @@ class _Composer:
                             if self._through(ref, line):
                                 takers.setdefault(line[0].pin, set()).add(ref.part)
         self.several = frozenset(pin for pin, parts in takers.items() if len(parts) > 1)
+        # The loads, senses, feeds and blocks that draw nothing, by `id()` (`_quiet`).
+        self.quiet = self._quiet()
         # The `as` names of the sheet's rows, and how many blocks of the sheet start from each.
         self.named = {
             name for block in self.sheet.blocks for row in _rows(block) for name in row.points
@@ -682,6 +697,9 @@ class _Composer:
         shared: dict[_Shared, _At] = {}
         names: tuple[str, ...] = ()
         for block in self.sheet.blocks:
+            if id(block) in self.quiet:
+                # The block draws nothing, so it takes no track (`_quiet`).
+                continue
             rails = _rail_names(block)
             if rails is None or set(rails) != set(names):
                 shared = {}
@@ -1594,7 +1612,15 @@ class _Composer:
             case BuiltPower():
                 return self._power(item, feeds, top, column, ret, depth + 1)
             case BuiltRow():
-                found = header(item.items, self.rails)
+                whole = header(item.items, self.rails)
+                found, _ = self._tapped(whole)
+                if found is None:
+                    # A header above draws each terminal of this one with the wire into it. The
+                    # body starts at a tap just after those cells.
+                    outs, right = self._tap_off(whole, top)
+                    column = max(column, right)
+                    below = self._under(item.body, outs, top, 0, column, ret, depth, item)
+                    return top, below
                 if not item.items:
                     # The build left nothing in the header, so each line goes on to the body. The
                     # body stands where a body of the header outside would, below its tracks.
@@ -1652,6 +1678,7 @@ class _Composer:
         device whose wire a row above draws (`_drawn_above`).
         """
         starts: list[_At | None] = []
+        _, taps = self._tapped(found)
         for i in range(found.lines):
             feed = feeds[i] if i < len(feeds) else None
             entry = _entry(found, i)
@@ -1661,6 +1688,11 @@ class _Composer:
                 or (entry is not None and self._drawn_above(*entry, top + i))
             ):
                 starts.append(None)
+                continue
+            if i in taps:
+                # Each branch of an `Or` here that takes the line in taps off a terminal above
+                # (`_parallel`), so the line does not come down to this track.
+                starts.append(feed)
                 continue
             screw = self._starts_at(found, feed)
             cell = self._drawn(screw) if screw is not None else None
@@ -1811,7 +1843,8 @@ class _Composer:
         stands on the row's line. Any other row has a track under it for
         each arrow.
         """
-        items: list[_Body | _Arrows] = list(body)
+        # A load, a sense, a feed or a block that draws nothing takes no track (`_quiet`).
+        items: list[_Body | _Arrows] = [each for each in body if id(each) not in self.quiet]
         if row is not None:
             named = tuple(name for name in row.points if self._goes_on(name, row))
             if named:
@@ -2032,12 +2065,19 @@ class _Composer:
         """Compose the branches of an `Or` under each other, between the lanes that split and join its lines."""
         n = found.lines
         base = self._lanes(column)
+        _, taps = self._tapped(found)
         # Line 1 splits in the rightmost lane, so that the lines nest.
         split: list[_At | None] = []
         for i in range(n):
             at = ats[i] if i < len(ats) else None
             # A line that no branch takes in ends where it is. It does not run to the split.
-            at = self._drop(at, top + i) if at and at.point in _enters(found, i) else None
+            at = at if at and at.point in _enters(found, i) else None
+            if at is not None and i in taps:
+                # Each branch that takes the line in taps off a terminal above instead. The line
+                # runs nowhere, and `_start` reads only where it comes from.
+                split.append(replace(at, lane=None, straight=False))
+                continue
+            at = self._drop(at, top + i)
             lane = base + n - 1 - i
             split.append(replace(at, lane=lane, straight=False) if at and at.point else None)
         column = self._symbol_column(base + n)
@@ -2045,13 +2085,21 @@ class _Composer:
         right = column
         track = top
         for k in found.stack:
-            branch = found.boxes[k]
+            # Asked here, a branch also leaves out a terminal that a branch above it draws.
+            branch, _ = self._tapped(found.boxes[k])
             self.kinds.setdefault(track, "row")
-            fed, start = self._start(tuple(split), branch, track, column)
-            outs, after = self._box(branch, fed, track, start, kind)
+            if branch is None:
+                # A cell above draws each terminal of the branch. Its lines tap off those cells
+                # and run on to the join.
+                taken, after = self._tap_off(found.boxes[k], track)
+                outs = [self._drop(at, track + i) for i, at in enumerate(taken)]
+                track += found.boxes[k].lines
+            else:
+                fed, start = self._start(tuple(split), branch, track, column)
+                outs, after = self._box(branch, fed, track, start, kind)
+                track += self._height(branch)
             ends.append(outs)
             right = max(right, after)
-            track += self._height(branch)
         base = self._lanes(right)
         left: list[_At | None] = []
         for i in range(n):
@@ -2277,6 +2325,11 @@ class _Composer:
         """
         symbol = self._symbol(ref)
         strip = self._terminal(ref)
+        if kind == "part":
+            # The first header to draw a terminal or a core draws the end of the wire into it.
+            # A later header taps off this cell (`_tapped`).
+            for i, key in enumerate(self._screws_in(ref)):
+                self.brought.setdefault(key, top + i)
         if kind == "part" and strip:
             kind = "core" if ref.device in self.cables else "terminal"
         n = max(len(ref.pins), 1)
@@ -2885,6 +2938,158 @@ class _Composer:
             return True
         return self.brought.setdefault((first.pin, first.wire), track) == track
 
+    def _screws_in(self, ref: BuiltRef) -> tuple[tuple[NodeId, WireId], ...]:
+        """Return the first pin of each line of *ref* with the wire that its row brings into it.
+
+        The value is empty when *ref* is no terminal or core of a strip or
+        a cable, or when one of its lines brings no wire.
+        """
+        if ref.device not in self.strips or not ref.pins:
+            return ()
+        found: list[tuple[NodeId, WireId]] = []
+        for line in ref.pins:
+            if not line or line[0].wire is None:
+                return ()
+            found.append((line[0].pin, line[0].wire))
+        return tuple(found)
+
+    def _drawn_off(self, ref: BuiltRef) -> bool:
+        """Say whether a header above draws *ref*, a terminal or a core, with the wire into each of its lines.
+
+        The cell that draws each pin must be on the page already, so that a
+        line can tap off it (`_start`).
+        """
+        keys = self._screws_in(ref)
+        return bool(keys) and all(
+            key in self.brought and self.pen.find(key[0]) is not None for key in keys
+        )
+
+    def _tapped(self, found: Box) -> tuple[Box | None, frozenset[int]]:
+        """Return what of header box *found* the page still draws, and the lines that tap.
+
+        Two items can bring one wire into a terminal, as `wire(TB[2], LS1)`
+        and `wire(TB[2], LS2)` under one `power(P)` do. The item that the
+        walk reaches first draws the terminal and the end of the wire
+        (`_part`). A later item leaves the terminal out, and its line taps
+        off the line just after that cell. A line that taps comes from the
+        left to no track (`_start`, `_parallel`).
+
+        A series leaves out each terminal at its start that the page draws
+        already, so the second of two rows `wire(TB[2], TB[3], LS1)` draws
+        neither. A group is left out when each of its terminals is. A line
+        of an `Or` taps when it taps in each branch that takes it in, and
+        a branch can also leave out a terminal that a branch above it
+        draws. The box is None when nothing of *found* is left. This is the
+        only method that decides which lines tap, so the lines that come
+        down and the terminals that are drawn always agree.
+        """
+        every = frozenset(range(found.lines))
+        match found.kind:
+            case "part":
+                ref = found.item
+                assert isinstance(ref, BuiltPartRef | BuiltBankRef)
+                return (None, every) if self._drawn_off(ref) else (found, frozenset())
+            case "group":
+                if found.boxes and all(self._tapped(each)[0] is None for each in found.boxes):
+                    return None, every
+                return found, frozenset()
+            case "series":
+                rest = found.boxes
+                taps: frozenset[int] = frozenset()
+                while rest:
+                    first, lines = self._tapped(rest[0])
+                    taps |= lines
+                    if first is rest[0]:
+                        break
+                    if first is not None:
+                        # The first box is an `Or` that some lines tap into. It still stands.
+                        rest = (first, *rest[1:])
+                        break
+                    rest = rest[1:]
+                if rest is found.boxes:
+                    return found, taps
+                if not rest:
+                    return None, taps
+                return replace(found, boxes=rest, lines=max(b.lines for b in rest)), taps
+            case "parallel":
+                each = [(branch, self._tapped(branch)[1]) for branch in found.boxes]
+                return found, frozenset(
+                    line
+                    for line in every
+                    if (takers := [taps for branch, taps in each if _enters(branch, line)])
+                    and all(line in taps for taps in takers)
+                )
+            case "name":
+                return found, frozenset()
+            case _:
+                assert_never(found.kind)
+
+    def _tap_off(self, found: Box, top: int) -> tuple[list[_At | None], int]:
+        """Return a line from the cell of each line of *found*, which the page draws already.
+
+        *found* is a header box that `_tapped` leaves nothing of. Line i
+        taps off the cell of the last pin on it, and feeds track *top* + i.
+        The second value is the first column right of those cells.
+        """
+        outs: list[_At | None] = []
+        column = 0
+        for i, pin in enumerate(_lasts(found)):
+            cell = self.pen.find(pin.pin) if pin is not None else None
+            if pin is None or cell is None:
+                outs.append(None)
+                continue
+            outs.append(self._tap(pin.pin, pin.point, cell, top + i))
+            column = max(column, self._symbol_column(cell[1] + 1))
+        return outs, column
+
+    def _quiet(self) -> frozenset[int]:
+        """Return the `id()` of each load, sense, feed and block of the sheet that draws nothing.
+
+        A load, a sense or a feed draws nothing when a header of the sheet
+        brings the same wire into each terminal and core that it names,
+        wherever that header stands. When a header and an end bring the
+        same wire into a terminal, the header draws it. No line can tap off
+        the column where the rows end. When only ends bring it, the first
+        end in the order of the sheet draws it. A block draws nothing when
+        each item of its body draws nothing, so it leaves no rail and no
+        `ret=` name alone on a track.
+        """
+        led = {
+            key
+            for block in self.sheet.blocks
+            for row in _rows(block)
+            for item in row.items
+            for ref in _parts(item)
+            for key in self._screws_in(ref)
+        }
+        fed: set[tuple[NodeId, WireId]] = set()
+        found: set[int] = set()
+
+        def walk(item: _Body) -> bool:
+            # The items go in the order of the sheet, so that the first of two ends draws.
+            match item:
+                case BuiltEnd():
+                    keys = [self._screws_in(ref) for ref in _parts(item.item)]
+                    brought = [key for each in keys for key in each]
+                    quiet = bool(keys) and all(keys) and all(k in led or k in fed for k in brought)
+                    fed.update(brought)
+                case BuiltRow():
+                    quiet = False
+                    for each in item.body:
+                        walk(each)
+                case BuiltPower():
+                    silent = [walk(each) for each in item.body]
+                    quiet = bool(silent) and all(silent)
+                case _:
+                    assert_never(item)
+            if quiet:
+                found.add(id(item))
+            return quiet
+
+        for block in self.sheet.blocks:
+            walk(block)
+        return frozenset(found)
+
     def _symbol(self, ref: BuiltRef) -> str:
         if ref.device in self.cables:
             return "core"
@@ -3266,6 +3471,27 @@ def _first(found: Box) -> BuiltRef | None:
     if found.kind == "part" and isinstance(found.item, BuiltPartRef | BuiltBankRef):
         return found.item
     return None
+
+
+def _lasts(found: Box) -> list[BuiltPinAt | None]:
+    """Return the last pin on each line of *found*, or None on a line with no pin.
+
+    *found* is a part, or a group or a series of parts.
+    """
+    match found.kind:
+        case "part" if isinstance(found.item, BuiltPartRef | BuiltBankRef):
+            lines = [line[-1] if line else None for line in found.item.pins]
+            return (lines + [None] * found.lines)[: found.lines]
+        case "group":
+            return [pin for each in found.boxes for pin in _lasts(each)]
+        case "series":
+            last: list[BuiltPinAt | None] = [None] * found.lines
+            for each in found.boxes:
+                for i, pin in enumerate(_lasts(each)):
+                    last[i] = pin or last[i]
+            return last
+        case _:
+            return [None] * found.lines
 
 
 def _entry(found: Box, line: int) -> tuple[BuiltRef, tuple[BuiltPinAt, ...]] | None:
