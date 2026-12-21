@@ -12,6 +12,7 @@ test-hypothesis` composes many more, and other ones on each run.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
@@ -36,7 +37,15 @@ from ways import directed
 
 import ferrule
 from ferrule import symbols
-from ferrule.built import BOX, BuiltProject, BuiltSheet
+from ferrule.built import (
+    BOX,
+    BuiltBankRef,
+    BuiltEnd,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+    BuiltSheet,
+)
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import Glyph, Grid
 from ferrule.grid.compose import grid
@@ -124,21 +133,47 @@ def _turned(text: str) -> str | None:
     return None if other is None else other + "".join(pinned)
 
 
+def _picked(text: str) -> bool:
+    """Say whether two blocks of drawing *text* have a `ret=` that names one bank of a strip."""
+    banks: list[tuple[str, str]] = []
+
+    def walk(body: Sequence[BuiltPower | BuiltRow | BuiltEnd]) -> None:
+        for item in body:
+            if isinstance(item, BuiltPower) and isinstance(item.ret, BuiltBankRef):
+                banks.append((item.ret.device, item.ret.part))
+            if not isinstance(item, BuiltEnd):
+                walk(item.body)
+
+    for sheet in build(text).sheets:
+        walk(sheet.blocks)
+    return len(banks) > len(set(banks))
+
+
 # The drawings with two blocks or more and no `as` name, with their blocks in reverse order.
 TURNED = {
     name: other
     for name, text in RETURNS.items()
     if " as " not in text and (other := _turned(text)) is not None
 }
+# The build picks the terminals of a bank in the order of the file (`ferrule.build`). So when
+# two blocks return to one bank, the drawing in reverse order has other wires.
+PICKED = {name for name in TURNED if _picked(RETURNS[name])}
 
 
 def test_some_drawings_have_their_blocks_in_reverse_order() -> None:
-    assert len(TURNED) >= 3
+    assert len(set(TURNED) - PICKED) >= 3
+    assert PICKED
 
 
-@pytest.mark.parametrize("name", sorted(TURNED))
+@pytest.mark.parametrize("name", sorted(set(TURNED) - PICKED))
 def test_the_drawing_draws_the_same_with_its_blocks_in_reverse_order(name: str) -> None:
     _same_in_both_orders(build(RETURNS[name]), build(TURNED[name]))
+
+
+@pytest.mark.parametrize("name", sorted(PICKED))
+def test_a_drawing_of_two_blocks_on_one_bank_checks_clean_in_reverse_order(name: str) -> None:
+    for built in (build(RETURNS[name]), build(TURNED[name])):
+        assert problems(built, removals=False) == []
 
 
 def test_most_of_the_named_drawings_build_with_no_error() -> None:

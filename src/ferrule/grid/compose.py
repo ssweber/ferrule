@@ -67,8 +67,21 @@ no end draws the pin, the topmost block that starts at it draws the part,
 as a glyph of kind "source". A Return pin lands the same way, on the far
 side of its load.
 
+The right rail of a block stands for the place that its `ret=` names.
+When `ret=` names a terminal or a bank of a strip, that place is the
+terminal, or the jumper bar that joins it to others. A line from a
+Return pin joins such a rail only when its wire lands at that place. The
+rail's name gives a screw only when a line joins the rail, or when a
+Return stub draws a wire of the rail's `ret=`: a wire that the build
+picked a terminal of the bank for, or a wire that ends at the terminal
+that `ret=` names and that the build picked for no other `ret=`.
+Otherwise the name gives its point alone.
+
 In a style with a foot rail, the loads of one block that return to one
-place share one rail with one name (`_Composer._share`).
+place share one rail with one name (`_Composer._share`). A rail that no
+load reaches draws no name there, and neither does the rail of a strip's
+terminal or bank that no line joins. A Return stub then gives the
+terminal of the strip that its wire lands on.
 In any other style, each load with no rail on its point ends at a name
 of its own.
 
@@ -86,7 +99,7 @@ or removes a line.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
@@ -330,12 +343,25 @@ class _Ret:
 
     `head` is the track of its name and `depth` picks its lane. `names`
     holds the screws that its name gives.
+
+    `bar` is None when `ret=` names a rail, a point or a pin of a device.
+    Then a line joins the rail when its wire ends at no screw, such as at
+    a rail or a supply. When `ret=` names a terminal or a bank of a strip,
+    `bar` holds the place of each of its terminals (`Screws.one`): the
+    terminal, or the jumper bar that joins it to others. Only a wire that
+    ends at one of those places ends at the rail. `asked` holds the wires
+    of `ret=` as the build gives them: each wire that the build picked a
+    terminal of the bank for (`BuiltBankRef.picks`), or each wire that
+    ends at a terminal that `ret=` names (`BuiltPartRef.pins`) and that
+    the build picked for no bank of a `ret=`.
     """
 
     point: NodeId | None
     head: int
     depth: int
     names: frozenset[NodeId] = frozenset()
+    bar: frozenset[NodeId] | None = None
+    asked: frozenset[WireId] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -419,7 +445,10 @@ class _Composer:
     shown: set[BuiltPointRef] = field(default_factory=set)
     pending: list[_Ending | _Going] = field(default_factory=list)
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
-    # The terminals that a `ret=` names alone.
+    # The right rails that a line from a Return pin runs into (`_land`).
+    onto: set[_Ret] = field(default_factory=set)
+    # The terminal that each `ret=` names alone, and each terminal that the build picks for the
+    # wires of a bank that a `ret=` names.
     named_returns: set[NodeId] = field(default_factory=set)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
@@ -1445,7 +1474,8 @@ class _Composer:
                 column = max(column, right)
         if block.ret is not None:
             text, given = self._ret_name(block.ret, block.body)
-            ret = _Ret(self._point_of(block.ret), head, depth, given)
+            bar = self._bar(block.ret)
+            ret = _Ret(self._point_of(block.ret), head, depth, given, bar, self._asked(block.ret))
             self.rets.append((ret, text))
         return head, self._under(block.body, ats, top, tall, column, ret, depth, None)
 
@@ -2383,7 +2413,10 @@ class _Composer:
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
         rails = {ret for ret, _ in self.rets}
         if not self.one_return:
-            self._rails(land, rails)
+            # The rail of a strip's terminal or bank is named once the lines are drawn, because
+            # its name gives a screw only when a line, or a stub with a wire of its `ret=`,
+            # reaches the rail.
+            self._rails(land, {ret for ret in rails if ret.bar is None})
         # The last track that a line reaches each right rail on, and the returns that reach none.
         reached: dict[_Ret, int] = {}
         apart: list[_Return] = []
@@ -2417,6 +2450,8 @@ class _Composer:
                 contacts = self._contacts(line)
                 if contacts and contacts[0].pins and contacts[0].pins[0]:
                     switches[pin.pin] = track
+                # The wire into the last contact, which its line draws already.
+                drawn: WireId | None = None
                 for j, contact in enumerate(contacts):
                     # Every contact gets a glyph. A contact that the build left off the
                     # line gets no line into it and none out of it.
@@ -2427,8 +2462,9 @@ class _Composer:
                         # the wire at this pin and skip the entering wire.
                         leaves = self.screws.wire_to(into[-1].pin, at.point, into[0].wire)
                         pin = replace(into[-1], wire=leaves)
+                        drawn = into[0].wire
                 if at is not None and at.point is not None:
-                    found = self._land(pin, at, waiting.ret, land, waiting.ret in rails)
+                    found = self._land(pin, at, waiting.ret, land, waiting.ret in rails, drawn)
                     if found is not None and self.one_return:
                         apart.append(found)
                     elif found is not None:
@@ -2436,8 +2472,19 @@ class _Composer:
                     elif waiting.ret is not None:
                         reached[waiting.ret] = at.track
         if self.one_return:
-            self._rails(land, reached.keys())
+            # A rail of a strip's terminal or bank that only taps reach draws no name. A Return
+            # stub names the terminal that its wire lands on (`named_returns`).
+            self._rails(land, {ret for ret in reached if ret.bar is None or ret in self.onto})
             self._share(apart, reached, land)
+            return land, deepest + 1
+        stubs = [stub for stub in self._stubs() if stub.name == "return"]
+        # A Return stub is one net with every name of its point. So it reaches the rail of a
+        # strip's terminal or bank when one of its wires is a wire of that rail's `ret=`
+        # (`_Ret.asked`). A stub of another block on the same bar does not.
+        stubbed = {wire for stub in stubs for wire in stub.to.wires}
+        barred = {ret for ret in rails if ret.bar is not None}
+        bare = {ret for ret in barred if ret not in self.onto and ret.asked.isdisjoint(stubbed)}
+        self._rails(land, barred, bare)
         return land, deepest + 1
 
     def _alone(self, each: _Return, column: int) -> None:
@@ -2445,11 +2492,16 @@ class _Composer:
         self._put_name(each.track, column, "return", each.text, each.point, each.screws)
         self.pen.along(each.track, each.column, column, each.point)
 
-    def _rails(self, land: int, rails: Collection[_Ret]) -> None:
-        """Put the name of each right rail of *rails* right of column *land*."""
+    def _rails(self, land: int, rails: Collection[_Ret], bare: Collection[_Ret] = ()) -> None:
+        """Put the name of each right rail of *rails* right of column *land*.
+
+        A rail of *bare* gets the name of its point alone, which gives no screw.
+        """
         for ret, text in self.rets:
             if ret in rails:
-                names = tuple(sorted(ret.names))
+                names = () if ret in bare else tuple(sorted(ret.names))
+                if ret in bare:
+                    text = self._number(ret.point) or text
                 self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
 
     def _share(self, apart: list[_Return], reached: dict[_Ret, int], land: int) -> None:
@@ -2493,20 +2545,34 @@ class _Composer:
         return () if switched is None else switched.contacts
 
     def _land(
-        self, pin: BuiltPinAt, at: _At, ret: _Ret | None, land: int, rail: bool
+        self,
+        pin: BuiltPinAt,
+        at: _At,
+        ret: _Ret | None,
+        land: int,
+        rail: bool,
+        drawn: WireId | None = None,
     ) -> _Return | None:
         """Draw the line from *pin* to its rail or screw. Return the line when it ends at a name instead.
 
         *pin* is the Return pin of a load, or the pin that the line leaves
         the last contact of an odd return at. *land* is the column that a
         line lands in, left of the right rails. *rail* says whether the
-        name of the right rail of *ret* stands on the sheet.
+        name of the right rail of *ret* stands on the sheet. *drawn* is the
+        wire into that last contact, or None. When the last contact is a
+        terminal, both wires end on its one screw. The name at the end of
+        the line leaves out the far end of *drawn*, because the line draws
+        that wire already.
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
         on. When the wire lands on another terminal or core, the line draws
         it before the rail. That terminal stands once on a page, so a second
-        line joins the line into it. The terminal where a wire lands past a
+        line joins the line into it. When `ret=` names a terminal or a bank
+        of a strip, the line reaches the rail only by a wire that lands on
+        the bar of that terminal or bank (`_Ret.bar`). Such a line whose
+        wire lands on a rail or a supply output of the same point ends at a
+        name of its own. The terminal where a wire lands past a
         pin's pre-made cables, such as a ZIPLink module's, is the exception.
         The pin's line draws it after the cable's core (`_pieces_out`), so it
         stands twice when a row starts from it too. The build reports
@@ -2519,9 +2585,13 @@ class _Composer:
         far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
         if ret is not None and rail and _same(point, ret.point):
             lane = land + 1 + ret.depth
-            if far is None or far in ret.names or self.screws.text(far) is None:
+            # The rail of a strip's terminal or bank stands for its bar. A rail or a supply output
+            # on the same point is not on that bar.
+            unscrewed = far is None or (ret.bar is None and self.screws.text(far) is None)
+            if unscrewed or far in ret.names:
                 self.pen.along(track, at.column, lane, point)
                 self.pen.across(lane, ret.head, track, point)
+                self.onto.add(ret)
                 return None
             cell = self.pen.find(far, land)
             if cell is not None:
@@ -2529,12 +2599,19 @@ class _Composer:
                 self.pen.along(track, at.column, beside, point)
                 self.pen.across(beside, cell[0], track, point)
                 return None
-            if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
+            barred = ret.bar is None or self.screws.one(far) in ret.bar
+            if (
+                barred
+                and self.screws.terminal(far)
+                and far not in self.ending
+                and not self.pen.find(far)
+            ):
                 self._screw(far, point, track, land, at)
                 self.pen.along(track, land, lane, point)
                 self.pen.across(lane, ret.head, track, point)
+                self.onto.add(ret)
                 return None
-        screws = self.screws.lands((pin.pin,), pin.wire)
+        screws = self.screws.lands((pin.pin,), pin.wire, skip=drawn)
         name = self._number(point) or (str(point) if point is not None else "?")
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
         said = f"{text} / {name}" if text else name
@@ -2628,8 +2705,9 @@ class _Composer:
             returns = self._ports(device, device.returns, drawn)
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
-                # On an `iec` page, the stub gives the terminal that `ret=` names, because a block
-                # without loads has no right rail.
+                # On an `iec` page, the stub gives the terminal that `ret=` names, or the terminal
+                # of its bank that the stub's wire lands on, because a block without loads has no
+                # right rail.
                 named = self.named_returns if self.one_return else frozenset()
                 screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None, named)
                 to = Port(None, point, tuple(screws))
@@ -2781,6 +2859,36 @@ class _Composer:
             case BuiltPartRef() | BuiltBankRef():
                 return ref.pins[0][0].point if ref.pins and ref.pins[0] else None
 
+    def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
+        """Return the jumper bars (`Screws.one`) of `ret=` *ref*, or None when it is on no strip."""
+        if isinstance(ref, BuiltPartRef | BuiltBankRef) and ref.device in self.strips:
+            return frozenset(self.screws.one(pin.pin) for line in ref.pins for pin in line)
+        return None
+
+    def _asked(self, ref: _Ref) -> frozenset[WireId]:
+        """Return the wires of `ret=` *ref*, as the build gives them (`_Ret.asked`)."""
+        match ref:
+            case BuiltBankRef():
+                return frozenset(pick.wire for pick in ref.picks)
+            case BuiltPartRef() if ref.device in self.strips:
+                # A wire that the build picked for the bank of another `ret=` is that block's.
+                picked = {
+                    pick.wire
+                    for each in _rets(self.built)
+                    if isinstance(each, BuiltBankRef)
+                    for pick in each.picks
+                }
+                pins = {pin.pin for line in ref.pins for pin in line}
+                return frozenset(
+                    wire.id
+                    for wire in self.built.wires
+                    if wire.kind == "wire"
+                    and {wire.start, wire.end} & pins
+                    and wire.id not in picked
+                )
+            case _:
+                return frozenset()
+
     def _ret_name(self, ref: _Ref, body: tuple[_Body, ...]) -> tuple[str, frozenset[NodeId]]:
         """Return the name of the right rail that `ret=` names as *ref*, and the screws that it gives."""
         match ref:
@@ -2801,6 +2909,9 @@ class _Composer:
                         # The drawing names the terminal, so the rail does too.
                         self.named_returns.add(pin)
                         return f"{self.screws.text(pin)} / {name}", frozenset(pins)
+                if isinstance(ref, BuiltBankRef):
+                    # A Return stub gives the terminal of the bank that its wire lands on.
+                    self.named_returns |= {pick.terminal for pick in ref.picks}
                 return self.screws.rail(ref, point, name, body, self._cell_of)
 
 
@@ -3162,6 +3273,17 @@ def _key(source: _Ref | _Pin, point: NodeId | None) -> _Shared:
     of key are never equal.
     """
     return source.name if isinstance(source, BuiltRailRef) else point
+
+
+def _rets(built: BuiltProject) -> Iterator[_Ref]:
+    """Yield the `ret=` of each block of each sheet of *built*, at any depth."""
+    stack: list[BuiltPower | BuiltRow | BuiltEnd] = [b for s in built.sheets for b in s.blocks]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, BuiltPower) and item.ret is not None:
+            yield item.ret
+        if not isinstance(item, BuiltEnd):
+            stack.extend(item.body)
 
 
 def _rail_names(block: BuiltPower) -> tuple[str, ...] | None:

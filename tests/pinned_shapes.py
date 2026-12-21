@@ -2,9 +2,38 @@
 
 A seeded generator found most of them. The strategy in `random_shapes.py`
 has taken its place, and `make test-hypothesis` found others. A review
-found one. Each name says why that layout failed, and which seed gave the
-drawing, or that Hypothesis or a review did. `test_shapes.py` draws each
-of them on the grid.
+found one, and an issue reported one. Each name says why that layout
+failed, and which seed gave the drawing, or that Hypothesis, a review or
+the issue did. `test_shapes.py` draws each of them on the grid.
+"""
+
+# The 0 V lead of the sensor is a Return pin that no row draws, so a stub draws it. The page
+# named the bank's rail "TB1 / 0vdc", which gives no terminal, and drew no wire to TB1-1.
+SENSOR_TO_A_BANK = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import PowerSupply, Sensor
+
+with Location("Panel"):
+    L, N = Rail.supply("L", neutral="N", volts="120vac")
+    PE = Rail.earth("PE")
+    PS = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+    V24, V0 = PS.pos("24vdc"), PS.neg("0vdc")
+    PLC = C0_10DD2E_D("PLC1").pin({("C1", "0V"): V0, "24vdc": V24, Earth: PE}).spare(
+        "C2", "C0", "V1", "V2", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
+        "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH",
+    )
+    TB = Strip("TB1", N=Bank(3))
+    PX = Sensor("PX1")
+with Sheet("Power"):
+    with power(L, ret=N):
+        load(PS)
+    with power(V0):
+        feed(TB.N)
+with Sheet("Inputs"):
+    with power(V24, ret=TB.N):
+        with wire(PX):
+            sense(PLC.x[1])
 """
 
 PINNED = {
@@ -2273,4 +2302,5 @@ with Sheet("S"):
                 with power(Z1):
                     load(MTR1)
 """,
+    "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": SENSOR_TO_A_BANK,
 }
