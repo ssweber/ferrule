@@ -45,6 +45,10 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "continued": an arrow where a line goes on to another page, or a name
   where a line comes from one, that the other page does not answer. The
   rules for the two follow the list of what a sheet asks for.
+- "unplaced": a terminal symbol for a terminal that the build did not
+  place on the sheet.
+- "twice": a second terminal symbol for the end of one wire. The rules
+  for terminal symbols follow the rules for a page cut.
 
 A sheet asks its pages for each of these:
 
@@ -139,7 +143,9 @@ place (`Screws.bar_of`). So a line to one terminal of a
 bar stands for a line to any other terminal of that bar. A line at a bar
 is "false" when no wire joins the bar to anything else on the line, and
 every other port of the line gives a pin. The terminal list says which
-terminal each wire lands on.
+terminal each wire lands on. The rules for terminal symbols still ask
+for a symbol or a name of each terminal where the sheet puts the end of
+a wire.
 
 The sheet also asks for this:
 
@@ -169,6 +175,36 @@ these:
 So a line that a cut goes through has an arrow on the page before the cut
 and a name on the page after. A side that a cut left open with no arrow
 or name is "loose", because each page is read by itself.
+
+A terminal symbol is the cell of a screw whose pin is a terminal of a
+strip, a bank that a wire ends at because the bank had no terminal
+left, or a core of a cable. The check reads the pins and the wires of
+the cells, and no line. It asks three things of the terminal symbols of
+a sheet:
+
+- The build placed each one on the sheet. A terminal is placed there in
+  any of these cases, and every other terminal symbol is "unplaced":
+  - A row, a `ret=` or a `power()` of the sheet puts an end of a wire on
+    the terminal (`BuiltWire.places`).
+  - A row of the sheet names the terminal, or a block of the sheet
+    starts at it.
+  - The sheet draws a wire that ends at the terminal (`drawing_sheets`).
+  - The terminal is tied to a free pin that the sheet draws.
+
+  A bank that a row names is placed only when a wire of the build ends
+  at the bank. So a symbol of a bank that no wire ends at is "unplaced".
+- Each terminal where a row, a `ret=` or a `power()` of the sheet puts
+  an end of a wire has a symbol on one of the pages, or a name that
+  gives the terminal, such as "TB-1 / P". Otherwise the terminal is
+  "undrawn", with the wire in the text, as "TB:2, the end of
+  TB:2>LS3:13". A terminal that a row names and no cell draws is
+  "undrawn" by the rule for named pins already, so this rule leaves it
+  out. The end of a jumper bar asks for neither, because the line
+  between two terminals of the bar draws it. Neither does an end that
+  the place of an `as` name puts on the sheet. The block draws an arrow
+  there, and the rows of the other sheet draw the terminal.
+- No two symbols draw the end of one wire (`Port.wires`). Two rows can
+  each draw a terminal, each with a wire of its own.
 
 A port or a name stands for an end of a wire when it has that pin, or
 gives the pin or the rail. A wire can come from a pin that this sheet does
@@ -201,12 +237,6 @@ The check has these limits:
   one of the two ends, because the page then joins the same pins.
 - "undrawn" misses a name that a load ends right at, with no line between,
   when the name is also elsewhere on the sheet.
-- "undrawn" does not ask for a terminal that the build picked from a bank
-  when the lines of that terminal run to another terminal of the bar. The
-  lines are true, and the terminal list gives the terminal.
-- A `feed()` of a bank whose rail lands on a terminal that another row
-  names can draw the bank itself, as `TB:A`. The strip has no such place,
-  and the check does not report it (issue #245).
 - "undrawn" asks for no line at a mounted device that a row starts at. The
   page does not say what carries the device.
 - The check asks for a stub by the rule of `ferrule.grid.compose`: each
@@ -263,7 +293,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.screws import Screws
-from ferrule.ids import PinId, RailId, tag_of
+from ferrule.ids import BankId, CoreId, PinId, RailId, TerminalId, tag_of
 
 if TYPE_CHECKING:
     from ferrule.ids import NodeId, WireId
@@ -273,6 +303,9 @@ _ROWS = ("part", "terminal", "core", "end")
 # The kinds of those glyphs that a row goes on from. A `load()`, a `sense()` or a `feed()` is the
 # end of its row, so no line need leave its last pin.
 _ON = ("part", "terminal", "core")
+# The ids of the places on a strip or a cable that the build puts the end of a wire on: a
+# terminal, a bank that had no terminal left, and a core.
+_PLACED = (TerminalId, BankId, CoreId)
 # One net of one cell: its track, its column and the sides that it joins. Stub i of the grid is
 # the node (-1, i, "stub").
 Node = tuple[int, int, str]
@@ -705,6 +738,14 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
     found += _in_air(pages, lines, built, sheet, screws)
+    # A pin that a row names is "undrawn" already when no cell draws it.
+    named = asked.named | asked.started
+    terminals = _terminals(pages, built, sheet, named)
+    found += [
+        f
+        for f in terminals
+        if f.kind != "undrawn" or Fault("undrawn", str(f.ends[0]), ends=f.ends) not in found
+    ]
     reasons = _Reasons(built, screws)
     for line in lines:
         if line.cells and not reasons.wired(line.ports):
@@ -1558,6 +1599,88 @@ def _in_air(
                     fault = Fault("loose", text, at, page.label, ends=(port.pin,))
                     in_air.setdefault(port.pin, fault)
     return [fault for pin, fault in in_air.items() if pin not in reached]
+
+
+def _terminals(
+    pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet, named: Collection[NodeId]
+) -> list[Fault]:
+    """Return a fault for each terminal that *pages* draw and the build did not place on *sheet*.
+
+    The list also holds a fault for each terminal that the build placed on
+    *sheet* and the pages draw nowhere, and for each end of a wire at a
+    terminal that two symbols draw. The module docstring states the rules.
+    """
+    # A row of the sheet names a terminal, or a block starts at it. A bank stands for a terminal
+    # only where a wire ends at it, because the bank was full (`Screws.text`).
+    landed = {end for wire in built.wires for end in wire.drawn or (wire.start, wire.end)}
+    placed: set[NodeId] = {
+        pin
+        for pin in named
+        if isinstance(pin, (TerminalId, CoreId)) or (isinstance(pin, BankId) and pin in landed)
+    }
+    # The wires of each terminal that the sheet asks a symbol or a name for.
+    asking: dict[NodeId, set[WireId]] = {}
+    drawing = drawing_sheets(built)
+    for wire in built.wires:
+        ends = wire.drawn or (wire.start, wire.end)
+        # A row of the sheet can draw a wire from a terminal that another sheet puts there, such
+        # as the terminal that feeds an output's common.
+        if sheet.number in drawing[wire.id]:
+            placed.update(end for end in ends if isinstance(end, _PLACED))
+        for end, places in zip(ends, wire.places, strict=True):
+            # The block whose `as` names the point of an end draws an arrow for it. The rows on
+            # the other sheet draw the end itself.
+            if isinstance(end, _PLACED) and any(
+                p.sheet == sheet.number and p.kind != "as" for p in places
+            ):
+                placed.add(end)
+                # A bar is drawn by the line between its terminals, or by a name of the terminal
+                # before it (`Screws.rail`). So the end of a bar asks for no symbol.
+                if wire.kind != "bar":
+                    asking.setdefault(end, set()).add(wire.id)
+    # The sheet that draws a free pin draws the module's terminal that the pin is tied to. Only
+    # a `.pin()` puts a wire on that terminal, and a `.pin()` is on no sheet.
+    for cable in built.free_pins:
+        if cable.sheet == sheet.number:
+            placed |= {each.terminal for each in cable.pins if each.terminal is not None}
+    drawn: dict[NodeId, list[tuple[int, tuple[int, int]]]] = {}
+    # A name can give a terminal, as "TB-1 / P" over a block whose first row leaves TB:1.
+    given = {name for page in pages for stub in page.stubs for name in stub.to.names}
+    for k, page in enumerate(pages):
+        for at, cell in sorted(page.cells.items()):
+            port = cell.w
+            if port is None or _cut(page, cell):
+                continue
+            given.update(port.names)
+            if cell.token == "screw" and isinstance(port.pin, _PLACED):
+                drawn.setdefault(port.pin, []).append((k, at))
+    found: list[Fault] = []
+    for pin, cells in sorted(drawn.items(), key=str):
+        if pin not in placed:
+            for k, at in cells:
+                found.append(Fault("unplaced", str(pin), at, pages[k].label, ends=(pin,)))
+            continue
+        # Two rows can each name the terminal, with a wire of its own. Each wire's end is drawn
+        # once.
+        by_wire: dict[WireId, list[tuple[int, tuple[int, int]]]] = {}
+        for k, at in cells:
+            port = pages[k].cells[at].w
+            assert port is not None
+            for wire in {*port.wires, *([port.wire] if port.wire is not None else [])}:
+                if wire in asking.get(pin, ()):
+                    by_wire.setdefault(wire, []).append((k, at))
+        for wire, twice in sorted(by_wire.items(), key=str):
+            if len(twice) > 1:
+                k, at = twice[1]
+                text = f"{pin}, the end of {wire} drawn {len(twice)} times"
+                found.append(Fault("twice", text, at, pages[k].label, wire=wire, ends=(pin,)))
+    # The text names one wire, so that it differs from the fault of a pin that a row names.
+    undrawn = sorted(asking.keys() - drawn.keys() - given, key=str)
+    found += [
+        Fault("undrawn", f"{pin}, the end of {min(asking[pin], key=str)}", ends=(pin,))
+        for pin in undrawn
+    ]
+    return found
 
 
 class _Reasons:
