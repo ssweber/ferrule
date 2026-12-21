@@ -588,11 +588,62 @@ def test_build_goes_on_when_it_cannot_remove_an_old_page(
     (tmp_path / "panel.page-9.svg").write_text("old", encoding="utf-8")
     (tmp_path / "panel.page-8.svg").mkdir()
     monkeypatch.setattr(Path, "unlink", locked)
-    assert main(["build", str(path)]) == 0
+    assert main(["build", str(path)]) == 1
     out = capsys.readouterr().out
-    assert "panel.page-9.svg (Permission denied). This drawing has no such page." in out
+    assert (
+        f"Could not remove {tmp_path / 'panel.page-9.svg'}. This drawing has no such page. "
+        "If a program such as Excel has it open, close it and build again.\n"
+    ) in out
     assert "page-8" not in out
     assert (tmp_path / "panel.wires.csv").exists()
+
+
+def _locks(monkeypatch: pytest.MonkeyPatch, method: str, *names: str) -> None:
+    """Make *method* of `Path` raise PermissionError for the files *names*, as Excel does."""
+    real = getattr(Path, method)
+
+    def locked(self: Path, *args: object, **kwargs: object) -> object:
+        if self.name in names:
+            raise PermissionError(13, "Permission denied")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, method, locked)
+
+
+def test_build_writes_the_other_files_when_a_program_holds_one_open(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1, 2, 3), encoding="utf-8")
+    page = f"panel.page-{package(ferrule.build(ferrule.record(path))).pages[0].label}.svg"
+    _locks(monkeypatch, "write_text", "panel.wires.csv", page, "ferrule.lock")
+    assert main(["build", str(path)]) == 1
+    out = capsys.readouterr().out
+    for name in ["panel.wires.csv", page, "ferrule.lock"]:
+        assert not (tmp_path / name).exists()
+        assert (
+            f"Could not write {tmp_path / name}. "
+            "If a program such as Excel has it open, close it and build again.\n"
+        ) in out
+    assert out.count("Could not write") == 3
+    for name in ["panel.terminals.csv", "panel.field.csv", "panel.io.csv", "panel.bom.csv"]:
+        assert (tmp_path / name).exists()
+    assert "Wrote" in out and "ferrule.lock:" not in out
+
+
+def test_build_goes_on_when_a_program_holds_a_file_open_for_reading(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1, 2, 3), encoding="utf-8")
+    assert main(["build", str(path)]) == 0
+    capsys.readouterr()
+    _locks(monkeypatch, "read_text", "panel.io.csv")
+    assert main(["build", "--json", str(path)]) == 1
+    captured = capsys.readouterr()
+    # The JSON on stdout stays whole, because the line goes to stderr.
+    assert all(finding["level"] == "info" for finding in json.loads(captured.out))
+    assert f"Could not write {tmp_path / 'panel.io.csv'}. " in captured.err
 
 
 def test_an_error_of_the_pages_marks_the_pages_and_not_the_lists(tmp_path: Path) -> None:
