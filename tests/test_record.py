@@ -680,7 +680,7 @@ def test_a_dropped_drawing_leaves_none_of_its_device_types_in_memory(
 
     project = ferrule.record(path)
     assert package(ferrule.build(project)).pages
-    assert project.devices[0].family_symbols == {"contact": "mushroom"}
+    assert project.devices[0].part_symbols == {"contact": "mushroom"}
     assert alive() == 1
     del project
     assert alive() == 0
@@ -714,3 +714,69 @@ def test_a_type_has_the_families_that_its_nearest_classes_declare() -> None:
     assert OnePart._families == {}
     assert Again._families == {"contact": "contact"}
     assert Mixed._families == {"contact": "mushroom", "input": None}
+
+
+TEXT_TYPES = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.device import Device, PartOption
+from ferrule.hardware.generic import Thermocouple
+from ferrule.parts import Source
+class Fixed(Thermocouple, type=5): pass
+@dataclass(kw_only=True)
+class Named(Device):
+    mode: str = "a"
+    end: "str | None" = None
+    out: PartOption[str | None] = PartOption(None)
+    def define(self): return {self.mode: Source("1")}
+@dataclass(kw_only=True)
+class Unread(Named):
+    other: "Missing | None" = None
+AUTO = object()
+@dataclass
+class Own(Device):
+    mode: str = None
+    kind: str = AUTO
+    out: PartOption[str] = PartOption(None)
+    def define(self): return {"out": Source("1")}
+with Location("Main"):
+"""
+
+
+@pytest.mark.parametrize(
+    ("device", "name", "line", "left"),
+    [
+        ('Thermocouple("D1", type=5)', "type", 24, None),
+        ('Fixed("D1")', "type", 6, None),
+        ('Named("D1", mode=5)', "mode", 24, "<5>"),
+        ('Named("D1", end=5)', "end", 24, None),
+        ('Named("D1", out=5)', "out", 24, None),
+        ('Unread("D1", mode=5)', "mode", 24, "<5>"),
+        ('Own("D1", mode=5)', "mode", 24, "<5>"),
+    ],
+)
+def test_a_text_option_that_is_not_text_is_a_finding_and_the_device_stays(
+    tmp_path: Path, device: str, name: str, line: int, left: str | None
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(f"{TEXT_TYPES}    D1 = {device}\n", encoding="utf-8")
+    project = ferrule.record(path)
+    (found,) = project.findings
+    assert (found.code, found.where.line, found.frames[0].label, found.hint) == (
+        "text-value",
+        line,
+        "5 is not text",
+        f'write the text in quotes, such as {name}="..."',
+    )
+    assert caret_text(found) == f"{name}=5"
+    (rec,) = project.devices
+    assert rec.options[name] == left
+
+
+@pytest.mark.parametrize(
+    "device", ['Thermocouple("D1", type="K")', 'Named("D1")', 'Unread("D1")', 'Own("D1")']
+)
+def test_a_text_option_with_text_or_its_default_has_no_finding(tmp_path: Path, device: str) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(f"{TEXT_TYPES}    D1 = {device}\n", encoding="utf-8")
+    assert ferrule.record(path).findings == []

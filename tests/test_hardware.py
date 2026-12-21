@@ -117,8 +117,9 @@ def test_the_star_import_brings_no_device_type() -> None:
     assert [n for n, v in names.items() if isinstance(v, type) and issubclass(v, Device)] == []
 
 
-# The base that Pushbutton and EStop share, which no drawing declares.
-PRIVATE_BASES = {"_Operator"}
+# The base of Pushbutton and EStop, and the base that they share with PilotLight. No drawing
+# declares either one.
+PRIVATE_BASES = {"_Colored", "_Operator"}
 
 
 def test_each_catalog_module_lists_the_types_it_defines() -> None:

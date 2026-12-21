@@ -211,7 +211,7 @@ def test_a_momentary_mushroom_is_a_pushbutton_that_draws_the_mushroom(tmp_path: 
     assert problems(built) == []
     assert parts(built, "PB1") == {
         "contact[1]": (("11", "12"), "mushroom"),
-        "lamp": (("X1", "X2"), "lamp"),
+        "lamp": (("X1", "X2"), "lamp_R"),
     }
     lines = [(part, kind) for part, kind, _, _, _, _ in bom(built)]
     assert ("GCX3221-24", "Pushbutton") in lines
@@ -248,7 +248,7 @@ def test_a_part_class_that_fixes_contacts_keeps_them_and_an_extra_block_numbers_
     assert problems(built) == []
     assert parts(built, "ES1") == {
         "contact[1]": (("11", "12"), "mushroom"),
-        "lamp": (("X1", "X2"), "lamp"),
+        "lamp": (("X1", "X2"), "lamp_R"),
         "contact[2]": (("23", "24"), "mushroom"),
     }
     lines = [(part, kind, tags) for part, kind, _, _, _, tags in bom(built)]
@@ -284,7 +284,7 @@ def test_an_illuminated_button_has_a_lamp_on_x1_x2_that_a_row_loads(tmp_path: Pa
     _, built = build_all(tmp_path, text)
     assert problems(built) == []
     assert wires(built) >= {("R1:14", "PB1:X1", "2"), ("N", "PB1:X2", "N")}
-    assert parts(built, "PB1")["lamp"] == (("X1", "X2"), "lamp")
+    assert parts(built, "PB1")["lamp"] == (("X1", "X2"), "lamp_G")
 
 
 def test_a_button_without_lamp_has_no_lamp_part(tmp_path: Path) -> None:

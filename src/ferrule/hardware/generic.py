@@ -13,7 +13,7 @@ contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
 `Pushbutton` and `EStop` mark their contacts the same way. A
 `ContactBlock` marks only the function digit. Once the block is mounted,
 the build prints its position on the operator in front of that digit.
-The lamp of an illuminated button is on X1-X2.
+The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
 The one of `FlowSwitch` is on Red, Yellow and Blue.
@@ -100,6 +100,7 @@ __all__ = [
     "MechInterlock",
     "Motor",
     "Overload",
+    "PilotLight",
     "PlcModule",
     "LoopTransmitter",
     "PowerSupply",
@@ -1165,8 +1166,52 @@ _PUSH_POLES = {"NO": ("3", "4"), "NC": ("1", "2")}
 _PushContacts = Literal["NO", "NC", "NO NC", "NC NO", "NO NO", "NC NC"]
 
 
+# The letter of each color on the US symbol of a lamp, from the electrical legend of the Region
+# of Peel's standard SPS-201.
+_LAMP_COLORS = {"red": "R", "green": "G", "amber": "A", "yellow": "Y", "white": "W", "blue": "B"}
+
+
+def _indicator() -> Load:
+    """Return the lamp of a pilot light or of an illuminated button, on X1-X2."""
+    # The "Typical Wiring" of tPIL-26 and tPIL-3 marks the indicator x1-x2 in small letters. Sam
+    # ruled on 2026-12-17 for "a lamp part X1-X2", as the generic transformer's secondary
+    # writes it.
+    return Load("X1", Return("X2"), symbol="lamp")
+
+
 @dataclass(kw_only=True)
-class _Operator(Device):
+class _Colored(Device):
+    """What a pilot light, a pushbutton and an e-stop share: a color, and a lamp that shows it."""
+
+    color: str | None = None
+
+    def _part_symbols(self) -> dict[str, str]:
+        color = (self.color or "").strip().lower()
+        for name, letter in _LAMP_COLORS.items():
+            if color in (name, letter.lower()):
+                return {"lamp": f"lamp_{letter}"}
+        return {"lamp": "lamp"}
+
+
+@dataclass(kw_only=True)
+class PilotLight(_Colored):
+    """A pilot light on X1 and X2 (PL1). A row lights it with `load(PL1)`.
+
+    `color` is the color of the light, as text. The US symbol shows the
+    first letter of red, green, amber, yellow, white or blue. You can also
+    write the letter alone. For any other color the ring is empty. The IEC
+    symbol is the same for every color.
+
+    A push-to-test light is a `Pushbutton` with `lamp=True`, because it has
+    contacts too.
+    """
+
+    takes = _load_keywords("lamp")
+    lamp = _indicator()
+
+
+@dataclass(kw_only=True)
+class _Operator(_Colored):
     """What a pushbutton and an e-stop share: the color, the lamp, the contacts and the blocks.
 
     Each subclass declares `contacts`, and the family `contact` with its own
@@ -1177,7 +1222,6 @@ class _Operator(Device):
 
     unmounted_contacts: ClassVar[str | None] = None
 
-    color: str | None = None
     lamp: PartOption[bool] = PartOption(False)
 
     contact = Each(symbol="pushbutton")
@@ -1212,10 +1256,7 @@ class _Operator(Device):
                 no=no, nc=nc, default=k == 1, until_mounted=written is None
             )
         if self.option("lamp"):
-            # The "Typical Wiring" of tPIL-26 marks the indicator x1-x2 in small letters. Sam
-            # ruled on 2026-12-17 for "a lamp part X1-X2", as the generic transformer's
-            # secondary writes it.
-            parts["lamp"] = Load("X1", Return("X2"), symbol="lamp")
+            parts["lamp"] = _indicator()
         return parts
 
 
@@ -1241,8 +1282,8 @@ class Pushbutton(_Operator):
 
     `color` is the color of the button, as text. `lamp=True` makes it an
     illuminated button: the part `lamp` is a lamp on X1-X2, which a row
-    loads with `load(PB1.lamp)`. The lamp draws the
-    symbol of a pilot light.
+    loads with `load(PB1.lamp)`. The lamp draws the symbol of a `PilotLight`
+    of the button's color.
     """
 
     contacts: _PushContacts | None = None
