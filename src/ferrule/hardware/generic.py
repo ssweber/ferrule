@@ -15,6 +15,9 @@ contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
 the build prints its position on the operator in front of that digit.
 The lamp of an illuminated button is on X1-X2.
 
+`FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
+The one of `FlowSwitch` is on Red, Yellow and Blue.
+
 The poles of `Breaker` are 1-2, 3-4 and 5-6, and `Fuse` is 1-2.
 The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
@@ -79,6 +82,8 @@ __all__ = [
     "EStop",
     "Extension",
     "FieldBox",
+    "FloatSwitch",
+    "FlowSwitch",
     "Fuse",
     "GasValve",
     "Horn",
@@ -90,6 +95,7 @@ __all__ = [
     "PlcModule",
     "LoopTransmitter",
     "PowerSupply",
+    "PressureSwitch",
     "PremadeCable",
     "Pushbutton",
     "RelayModule",
@@ -629,6 +635,45 @@ class Motor(Device):
         if self.speed_switch == "NO":
             parts["speed"] = Contact(no=("1", "2"), symbol="speed_switch")
         return parts
+
+
+@dataclass(kw_only=True)
+class FloatSwitch(Device):
+    """A float switch with one changeover contact. Pins 1 and 4 close when the level rises.
+
+    The pins follow the M12 example in WIKA FLS operating instructions
+    001888.05, p. 17. The FLS-SE changeover contact has different AC and DC
+    limits (WIKA LM 30.07, p. 4), so there is no single generic amp rating.
+    """
+
+    contact = Contact(no=("1", "4"), nc=("1", "2"), symbol="float_switch")
+
+
+@dataclass(kw_only=True)
+class PressureSwitch(Device):
+    """A pressure switch with one changeover contact. Pins 1 and 4 close when the pressure rises.
+
+    Danfoss KP and KPI data sheet AI000086439001en-001101, pp. 3–4,
+    gives the contact action. Table 1, p. 7, rates each duty separately.
+    """
+
+    contact = Contact(no=("1", "4"), nc=("1", "2"), symbol="pressure_switch")
+
+
+@dataclass(kw_only=True)
+class FlowSwitch(Device):
+    """A paddle switch with one changeover contact. Red and Yellow close when the flow rises.
+
+    The pins are the terminal colors of one maker. A switch of another make
+    is a subclass that maps them to its own labels, such as
+    `labels = {"Red": "C", "Yellow": "NO", "Blue": "NC"}`.
+
+    Johnson Controls F61 Series Flow Switches Product/Technical Bulletin,
+    p. 7, table 3 and figure 11, gives the F61KB terminals. The motor and
+    pilot duty ratings differ (p. 13, table 13).
+    """
+
+    contact = Contact(no=("Red", "Yellow"), nc=("Red", "Blue"), symbol="flow_switch")
 
 
 @dataclass(kw_only=True)
