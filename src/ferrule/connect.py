@@ -44,7 +44,6 @@ from ferrule.ids import (
     CoreId,
     NodeId,
     RailId,
-    StripId,
     SupplyId,
     TerminalId,
 )
@@ -130,9 +129,8 @@ class Node:
     by device tag and then in the order of the device type's pins. The rails
     follow by name, then the terminals of the strips and the cores of the
     cables by tag. The order of the declarations changes none of these
-    places. The collector makes a supply node, and the
-    terminal node of a bare strip that a row lands on, while it reads the
-    rows, so these come after all the others.
+    places. The collector makes a supply node while it reads the rows, so
+    the supply nodes come after all the others.
     """
 
     index: int
@@ -342,19 +340,14 @@ class Collected:
     mounting drops. `empty` holds the socket pins of a connector whose
     number the plug in it lacks, such as the WH lead of a cordset on a
     3-wire sensor. They are spare.
-    `tied` maps the node of each terminal that mounting ties to a plug's
-    pin, such as a terminal of a ZIPLink module, to the node of that pin.
-    Such a terminal is not free: the build never picks it for a bare strip.
     `terminals` holds the nodes of the terminals and banks of the strips, and
     of the cores of the cables. In the lists below, a terminal may also be a
     core, unless the text says otherwise.
     `lands` lists the terminals that a `feed()` or a `wire()` header names.
     `taps` lists those that a `power()`, a `ret=` or a `.pin()` starts from.
     `screws` lists the device screws that one of these starts from.
-    `bare` maps the node of each terminal that the build picks to the element
-    that names the strip, such as `TB4`. Those nodes are in `terminals` too.
-    `limits` maps the node of each separate terminal, and of each bare strip,
-    to the number of wires that it accepts. A core has no limit, which is
+    `limits` maps the node of each separate terminal to the number of wires
+    that it accepts. A core has no limit, which is
     written as infinity.
     `bars` maps the node of each terminal of a bank to the node of the bank's
     bar, such as TB2:P. A row that names the bank and no terminal lands on the
@@ -412,12 +405,10 @@ class Collected:
     fits: set[int] = field(default_factory=set)
     unmounted: set[int] = field(default_factory=set)
     empty: set[int] = field(default_factory=set)
-    tied: dict[int, int] = field(default_factory=dict)
     terminals: set[int] = field(default_factory=set)
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
     screws: list[tuple[Element, int]] = field(default_factory=list)
-    bare: dict[int, Element] = field(default_factory=dict)
     limits: dict[int, float] = field(default_factory=dict)
     bars: dict[int, int] = field(default_factory=dict)
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
@@ -891,8 +882,6 @@ class _Collector:
             for socket_pin, plug_pin in joined:
                 a, b = out.pin(found.socket, socket_pin), out.pin(plug, plug_pin)
                 self._connect("mount", a, b, plug.where)
-                if a in out.terminals:
-                    out.tied[a] = b
                 self.mounted.setdefault(a, []).append(b)
                 self.mounted.setdefault(b, []).append(a)
             socket = found.socket.attach[found.socket_face]
@@ -1272,7 +1261,7 @@ class _Collector:
                 return False
             rec = item.device
             part = rec.parts.get(item.part or "")
-            return isinstance(part, Terminal) or (item.part is None and bool(rec.separate))
+            return isinstance(part, Terminal)
 
         for found, run in groupby(items, key=single):
             places = list(run) if found else []
@@ -1582,7 +1571,7 @@ class _Collector:
         out = self.out
         out.used.add(id(rec))
         part = self._part(el)
-        if isinstance(part, Terminal) or (part is None and rec.separate and not ends_row):
+        if isinstance(part, Terminal):
             return self._terminal(el, part, lines, ends_row)
         if not isinstance(part, Through):
             return self._fail(el, part, lines, len(lines))
@@ -1619,24 +1608,11 @@ class _Collector:
         return ends
 
     def _terminal(
-        self, el: Element, part: Terminal | None, lines: list[_Line], ends_row: bool
+        self, el: Element, part: Terminal, lines: list[_Line], ends_row: bool
     ) -> list[_Line]:
-        """Land one line on a terminal, bank or core, and return the line that leaves it.
-
-        *part* is None for a bare strip. Each one is a terminal of its own.
-        """
+        """Land one line on a terminal, bank or core, and return the line that leaves it."""
         out = self.out
-        if part is not None:
-            node = self._place(el, part)
-        else:
-            node = self._node("terminal", StripId(el.device.tag))
-            out.terminals.add(node)
-            out.bare[node] = el
-            # The build may put a bare strip on any of its separate terminals.
-            parts = [out.pin(el.device, name) for name in el.device.separate]
-            # A `wires=` with a mistake gives its terminals no limit.
-            if known := [out.limits[n] for n in parts if n in out.limits]:
-                out.limits[node] = min(known)
+        node = self._place(el, part)
         out.lands.append((el, node, "feed" if ends_row else "wire"))
         self._path(el, [(node,)])
         if len(lines) != 1 and not _any_dead(lines):

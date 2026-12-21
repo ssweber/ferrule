@@ -736,7 +736,7 @@ MISTAKES = {
         "nc-point",
         14,
         "~CBL3",
-        "remove the ~",
+        "remove the ~ and name one core of CBL3",
     ),
     "number on a bare cable": (
         R1N,
@@ -744,7 +744,7 @@ MISTAKES = {
         "label-point",
         14,
         "CBL3('7')",
-        "write CBL3",
+        "name one core of CBL3, and number the wire",
     ),
     "load on a core": (
         R1N,
@@ -962,7 +962,7 @@ GROUPS = {
         "A",
         "start from it with power(A)",
     ),
-    "a bare strip": (WIRE, "(TB[1], TB, TB[2])", "bare-strip", "TB", "TB[1] to TB[10]"),
+    "a bare strip": (WIRE, "(TB[1], TB, TB[2])", "bare-strip", "TB", "TB.A, TB.B, TB[3], TB[4]"),
     "a bare cable": (WIRE, "(TB[1], CBL3, TB[2])", "bad-item", "CBL3", "CBL3.BN, CBL3.BU"),
     "a string": (
         WIRE,
@@ -1049,9 +1049,9 @@ GROUPS = {
     "a bare strip for the lines": (
         WIRE,
         "TB",
-        "line-count",
+        "bare-strip",
         "TB",
-        "names no place. Name 3 in parentheses",
+        "the row has 3 lines, so name a place for each: (TB[1], TB[2], TB[3])",
     ),
     "places in feed": (
         FEED,
@@ -1163,10 +1163,10 @@ def test_a_message_prints_the_marking_and_a_hint_the_dot_name(tmp_path: Path) ->
 
 def test_the_lock_prints_the_marking(tmp_path: Path) -> None:
     cable = 'C = Cable("C", cores=["BU/WH"], ends=(PANEL, FIELD))\n'
-    row = "with power(P):\n    with wire(LS1, TB, C.BU_WH): load(R1)"
-    devices = f'TB = Strip("TB", T=Terminals(4))\n{LS1}\n{R1N}'
+    row = "with power(P): feed(TB.P)\nwith power(TB.P):\n    with wire(C.BU_WH, LS1): load(R1)"
+    devices = f'TB = Strip("TB", P=Bank(2))\n{LS1}\n{R1N}'
     _, built = build_any(tmp_path, drawing(devices, row, cable))
-    assert list(new_terminals(built)) == ["TB LS1:14 C:BU/WH"]
+    assert list(new_terminals(built)) == ["TB:P P", "TB:P C:BU/WH"]
 
 
 @pytest.mark.parametrize(

@@ -32,10 +32,9 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     the pin is, and its far end is empty otherwise.
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
     as one terminal with all their wires, because the build does not say
-    which of them a wire is on. When a strip or a bank has no terminal
-    left for a wire, the wire's end is the strip or the bank, such as TB4
-    or TB2:P. Its rows come after the strip's terminals, with the bank's
-    name for the terminal, or "" for a bare strip. A strip whose
+    which of them a wire is on. When a bank has no terminal left for a
+    wire, the wire's end is the bank, such as TB2:P. Its rows come after
+    the strip's terminals, with the bank's name for the terminal. A strip whose
     declaration lists no terminals, and that no wire reaches, has one row
     with "" for the terminal.
     """
@@ -51,7 +50,7 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
     listed: list[NodeId] = list(
         dict.fromkeys(TerminalId(strip.tag, t.marking) for t in strip.terminals)
     )
-    # The ends on the strip that are not a terminal of its list: the strip or a bank.
+    # The ends on the strip that are not a terminal of its list: a full bank.
     whole = sorted(
         {
             node

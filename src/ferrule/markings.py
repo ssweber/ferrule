@@ -25,10 +25,11 @@ from ferrule.context import where
 from ferrule.device import (
     Ref,
     class_key,
+    run_of,
     spoiled,
     stands_in,
 )
-from ferrule.findings import UnknownName, Where
+from ferrule.findings import StandIn, UnknownName, Where
 from ferrule.project import (
     DeviceRec,
     RecordedProject,
@@ -83,6 +84,14 @@ class TerminalRef(Ref):
         misused_point(self.text, self.kind, None)
         return self
 
+    @stands_in
+    def __getitem__(self, index: object) -> StandIn:
+        """Report `unknown-part`, because a terminal, a bank or a core has no index: `TB4.P[3]`."""
+        places = self.device
+        assert isinstance(places, Places), places
+        hint = places._index_hint(self, index)
+        raise UnknownName("unknown-part", where(), f"{self.text} takes no index", hint)
+
 
 class GroupTerminalRef(TerminalRef):
     """The terminal of a group that holds one, as a row names it by its group: `TB5.V24`.
@@ -132,7 +141,9 @@ class Places:
         return ref
 
     @overload
-    def __getitem__(self, number: int | str) -> Ref: ...
+    def __getitem__(self, number: int) -> Ref: ...
+    @overload
+    def __getitem__(self, number: str) -> Ref | tuple[Ref, ...]: ...
     @overload
     def __getitem__(self, number: tuple[int, ...]) -> tuple[Ref, ...]: ...
     @stands_in
@@ -146,7 +157,23 @@ class Places:
             ref = self._find(key)
             if ref is not None and (key.startswith("[") or self._names_place(number)):
                 return ref
+            if ref is None and isinstance(number, str) and (run := run_of(number)) and not run[0]:
+                return self._span(number, run[1], run[2])
         self._wrong(number)
+
+    def _span(self, text: str, low: int, high: int) -> tuple[Ref, ...]:
+        """Return the places of the run *text*, such as "1..3", from *low* to *high*.
+
+        `X1["1..3"]` is short for `X1[1, 2, 3]`.
+        """
+        if low > high:
+            hint = f'write the low end first: {py_name(self.tag)}["{high}..{low}"]'
+            raise UnknownName("unknown-part", where(), f'"{text}" counts down', hint)
+        refs = {n: self._find(self._key_of(n)) for n in range(low, high + 1)}
+        if any(ref is None for ref in refs.values()):
+            # The run says what the tuple of its numbers says, such as which levels to write.
+            self._wrong(tuple(refs))
+        return tuple(ref for ref in refs.values() if ref is not None)
 
     def _key_of(self, marking: int | str) -> str:
         """Return the part of the place marked *marking*, or an empty string when there is none."""
@@ -155,6 +182,10 @@ class Places:
     def _names_place(self, number: object) -> bool:
         """Say whether *number* names a place by where it is, apart from its marking."""
         return False
+
+    def _index_hint(self, ref: TerminalRef, index: object) -> str:
+        """Return the hint for *ref* with an index after it, such as `TB4.P[3]`."""
+        return f"write {ref.code}"
 
     def _written(self, key: str) -> str:
         """Return how a row writes the part *key*, such as `TB[7]` or `TB.BN`."""
@@ -246,12 +277,19 @@ class Places:
         raise NotImplementedError
 
     def __call__(self, *labels: object) -> Self:
-        misused_point(py_name(self.tag), self._ref.kind, labels)
+        misused_point(py_name(self.tag), self._ref.kind, labels, self._write_one())
         return self
 
     def __invert__(self) -> Self:
-        misused_point(py_name(self.tag), self._ref.kind, None)
+        misused_point(py_name(self.tag), self._ref.kind, None, self._write_one())
         return self
+
+    def _write_one(self) -> str:
+        """Return what a hint says to write for the whole strip or cable: one of its places.
+
+        A row never names the whole, so the hint never says to write it.
+        """
+        return f"name one {self._ref.kind} of {py_name(self.tag)}"
 
 
 def _is_list(value: object) -> TypeGuard[Sequence[int | str]]:

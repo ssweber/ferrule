@@ -33,7 +33,6 @@ from ferrule.ids import (
     NodeId,
     PinId,
     RailId,
-    StripId,
     SupplyId,
     TerminalId,
     tag_of,
@@ -183,7 +182,7 @@ class Screws:
     def text(self, pin: NodeId) -> str | None:
         """Return how a sheet writes *pin*, such as "TB-8" or "PS1 -2", or None when it is no screw.
 
-        A rail, a supply name and a bare strip are not screws. A bank is a
+        A rail and a supply name are not screws. A bank is a
         screw only where a wire of the build ends at it, because the bank
         was full. The sheet writes it as the wire list does, "TB:P". A bank
         that no wire ends at is never a cell, and a line from it starts at
@@ -196,7 +195,7 @@ class Screws:
                 return f"{tag}-{name}"
             case PinId(tag, name):
                 return self.leads.get(pin, f"{tag} {name}")
-            case StripId() | RailId() | SupplyId():
+            case RailId() | SupplyId():
                 return None
             case _:
                 assert_never(pin)

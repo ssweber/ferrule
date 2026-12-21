@@ -691,41 +691,36 @@ def test_brackets_name_the_place_when_a_card_pin_is_a_number(tmp_path: Path) -> 
 
 
 H1 = '    LS2 = LimitSwitch("LS2")\n    H1 = Horn("H1")\n'
-NO_FREE = "ZL1 has no free terminal for 1 row, because mounting ties its terminals to pins."
+TIED_HINT = (
+    "mounting ties each terminal of ZL1 to a pin of the device plugged into it, so name the "
+    "terminal of the pin that the row goes to{}, or land the row on another strip"
+)
 
 
-def test_a_bare_module_picks_the_terminal_tied_to_no_pin_and_names_the_row_pins(
-    tmp_path: Path,
-) -> None:
-    # Each terminal of the module carries a pin of the CPU, so a pick would join that pin to the
-    # row. The build picks none, and the hint names the terminal on the row's own point.
-    text = zip_text(second="ZL1")
-    _, built = build_all(tmp_path, text)
-    found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
-    assert found == [
-        ("strip-too-small", NO_FREE, "name the terminal that the row lands on, ZL1.X2")
-    ]
-    tied = {f"ZL1:{mark}" for mark in LABELS}
-    assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
-
-
-def test_a_bare_module_on_a_row_to_a_load_suggests_no_tied_terminal(tmp_path: Path) -> None:
-    # No terminal of the module is on the horn's point, and each one carries another pin.
-    text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", "load(H1)")
+@pytest.mark.parametrize(
+    ("load", "hint"),
+    [("sense(PLC1.x[2])", TIED_HINT.format(", ZL1.X2")), ("load(H1)", TIED_HINT.format(""))],
+    ids=["to the card", "to a load"],
+)
+def test_a_row_that_names_a_whole_module_is_an_error(tmp_path: Path, load: str, hint: str) -> None:
+    # Each terminal of the module carries a pin of the CPU. The cable ties ZL1.X2 to the input
+    # X2, so a row to that input means ZL1.X2. No terminal of the module reaches the horn.
+    text = zip_text(second="ZL1").replace("sense(PLC1.x[2])", load)
     text = text.replace('    LS2 = LimitSwitch("LS2")\n', H1)
     _, built = build_all(tmp_path, text)
-    found = [(f.code, f.message, f.hint) for f in built.findings if f.code == "strip-too-small"]
-    assert found == [
-        (
-            "strip-too-small",
-            NO_FREE,
-            "each terminal of ZL1 carries a pin that mounting ties to it, such as a card's pin, "
-            "so land the row on a terminal strip of its own, or name the terminal of the pin "
-            "that the row means",
-        )
-    ]
-    tied = {f"ZL1:{mark}" for mark in LABELS}
-    assert not [pair for pair in ends(built) if "LS2:14" in pair and tied & set(pair)]
+    (error,) = [f for f in built.errors if f.code == "bare-strip"]
+    assert (error.code, error.where.line, caret_text(error)) == ("bare-strip", 19, "ZL1")
+    assert error.hint == hint
+
+
+def test_a_module_with_terminals_of_its_own_lists_those(tmp_path: Path) -> None:
+    # The group T2 adds two terminals that the cable does not reach.
+    module = 'ZL_RTB20("ZL1", T=Terminals(20), T2=Terminals(2))'
+    text = zip_text(module, "ZL1").replace("sense(PLC1.x[2])", "load(H1)")
+    text = text.replace('    LS2 = LimitSwitch("LS2")\n', H1)
+    _, built = build_all(tmp_path, text)
+    (error,) = [f for f in built.errors if f.code == "bare-strip"]
+    assert error.hint == "name a free terminal: ZL1[21], ZL1[22]"
 
 
 # Three orders of the mounts and of a row that names terminal 14 by its place. Each joins the

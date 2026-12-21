@@ -65,9 +65,8 @@ the wires back on their screws. The steps:
    one is a repeat.
 8. Names: a rail or supply name, else the first number written in the rows,
    else the lock's number, else the next free number in source order.
-9. Terminals: a terminal for each bare strip, and for each wire on a bank
-   that names no terminal of the bank. It is the lock's or a new one
-   (terminals.py).
+9. Terminals: a terminal for each wire on a bank that names no terminal of
+   the bank. It is the lock's or a new one (terminals.py).
 10. Chains: when a device screw has more wires than it accepts, the wires
     run from device to device instead, in the order that the lock holds,
     or else in source order (chain.py). This
@@ -441,9 +440,8 @@ class Model:
         return a in self.joined and self.joined.get(b) == self.joined[a]
 
     def id(self, node: int) -> NodeId:
-        """Return the id of *node*. A bare strip has the id of the terminal that the build picked."""
-        bare = self.picks.bare.get(node)
-        return bare.id if bare is not None else self.collected.nodes[node].id
+        """Return the id of *node*."""
+        return self.collected.nodes[node].id
 
     def pin_id(self, node: int) -> PinId:
         """Return the id of the pin *node*. The collector gives each node of the kind "pin" a `PinId`."""
@@ -454,7 +452,7 @@ class Model:
                 raise AssertionError(f"{other!r} is not a pin")
 
     def text(self, node: int) -> str:
-        """Return how findings write *node*. A bare strip has the terminal that the build picked."""
+        """Return how findings write *node*."""
         return str(self.id(node))
 
     def end_ids(self, wire: ModelWire) -> tuple[NodeId, NodeId]:

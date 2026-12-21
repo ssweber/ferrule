@@ -645,6 +645,8 @@ _STRIP_WORDS = ("part", "color", "maker", "catalog")
 _GROUP_WORDS = ("wires", "level", "stop_after")
 # The part class in a hint when the drawing names none. The core names no maker's part.
 _BLOCK = "MyBlock"
+# How many free terminals the hint for a row that names a whole strip lists.
+_LISTED = 8
 # The verbs of a device or a strip. A group with one of these names would read as the verb.
 _VERBS = ("pin", "spare", "mount")
 
@@ -661,8 +663,10 @@ class Strip(Places):
     own markings. Counted terminals are numbered by their place on the
     strip. `TB2.P` is a bank, `TB2[7]` is one terminal, and `TB2.GND` is the
     terminal marked GND. Each is one point. `TB2[7, 8]` is short for the
-    tuple `(TB2[7], TB2[8])`. In a row, the build picks the terminal for a
-    bare `TB2` and for a bank such as `TB2.P`. A row can also name one
+    tuple `(TB2[7], TB2[8])`. The run `TB2["7..9"]` is short for
+    `(TB2[7], TB2[8], TB2[9])`. A row never names the whole strip `TB2`,
+    because each line needs a terminal or a bank. In a row, the build picks
+    the terminal for a bank such as `TB2.P`. A row can also name one
     terminal of a bank, such as `TB2[3]` or `TB2["1.1"]`. The wire then
     lands on that terminal. The terminal is still on the bank's point. A
     strip with no groups has a name and a location only.
@@ -857,11 +861,6 @@ class Strip(Places):
     def _is_part(self) -> bool:
         """Say whether the strip is a part that you buy whole, such as a ZIPLink module."""
         return _is_bought(type(self))
-
-    @property
-    def _pickable(self) -> list[str]:
-        """The separate terminals that the build may pick for a bare strip: those on level 1."""
-        return [key for key in self._rec.separate if self._seats[key].level == 1]
 
     def _clear(self) -> None:
         """Set what `_lay_out` fills from the groups of the strip to empty."""
@@ -1831,8 +1830,13 @@ class Strip(Places):
         return super()._found() | singles | marks | dots
 
     def _row_name(self, key: str) -> str:
-        """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
+        """Return how a row names the part *key*.
+
+        It is `ZL1.X3` for a card's label, `TB5.V24` for the one terminal of
+        the group V24, and `ZL1[14]` for any other terminal.
+        """
         names = [name for name, part in self._dots.items() if part == key]
+        names += [name for name, part in self._single.items() if part == key]
         return part_name(self.tag, names[0]) if names else self._written(key)
 
     def _written(self, key: str) -> str:
@@ -1929,7 +1933,7 @@ class Strip(Places):
         """Mount devices on a face of this strip, as `Device.mount` does: `ZL1.mount(...)`.
 
         Only a strip whose class declares a face takes a device.
-        Mount the device before a row names the strip, because the
+        Mount the device before a row names a terminal of the strip, because the
         mount may mark the terminals with a card's labels.
         """
         mount_on(self, devices, faces)
@@ -2091,12 +2095,7 @@ class Strip(Places):
                 f'list its terminals: {name} = {type(self).__name__}("{self.tag}", T=Terminals(10))'
             )
         numbers = self._rec.separate
-        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
-        runs = [
-            f"{name}.{bank.name}"
-            for bank in self._banks
-            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
-        ]
+        runs = self._bank_names()
         # Brackets on a strip part name places, whatever the markings.
         if self._blocks:
             runs += [self._run(keys) for keys in self._loose.values() if keys]
@@ -2106,6 +2105,81 @@ class Strip(Places):
             # Several Terminals() groups can leave a gap that a bank fills.
             runs.append(self._run(numbers))
         return f"name one terminal or bank{each}: {', '.join(runs)}"
+
+    def _index_hint(self, ref: TerminalRef, index: object) -> str:
+        """Return the hint for a bank with an index after it, such as `TB4.P[3]`.
+
+        Brackets count the terminals across the strip, so when `TB4[3]` is a
+        terminal of the bank, the hint names it.
+        """
+        key = ""
+        if isinstance(index, int | str) and not isinstance(index, bool):
+            key = self._key_of(index)
+        part = self._rec.parts.get(key)
+        if isinstance(part, Terminal) and ref.part is not None and part.in_bank == ref.part:
+            return (
+                f"write {self._written(key)} for terminal {index}, or {ref.code} for any "
+                "terminal of the bank"
+            )
+        return super()._index_hint(ref, index)
+
+    def _bank_names(self) -> list[str]:
+        """Return each bank of the strip as a row names it: `TB.P`."""
+        name = py_name(self.tag)
+        # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
+        return [
+            f"{name}.{bank.name}"
+            for bank in self._banks
+            if _bank_name(bank.name) and not hasattr(type(self), bank.name)
+        ]
+
+    def _whole_hint(
+        self, named: set[str], tied: set[str], near: str | None = None, lines: int = 1
+    ) -> str:
+        """Return the hint for a row that names the whole strip: its banks and free terminals.
+
+        *named* holds the parts that rows name, and *tied* those that `.mount()`
+        ties to the pin of a plug, such as a card's pin. A free terminal is a
+        separate terminal that is in neither set and that `.spare()` does not
+        mark. *near* is the tied terminal on an end of the row, which the row
+        means. *lines* is how many lines the row has, so that the hint names a
+        place for each. The hint writes each place as a row names it, so that
+        you can paste it.
+        """
+        if not self._rec.parts:
+            return self._use()
+        name = py_name(self.tag)
+        tied_hint = (
+            f"mounting ties each terminal of {name} to a pin of the device plugged into it, so "
+            "name the terminal of the pin that the row goes to{}, or land the row on another strip"
+        )
+        if near is not None:
+            return tied_hint.format(f", {self._row_name(near)}")
+        banks = self._bank_names()
+        free = [
+            self._row_name(key)
+            for key in self._rec.separate
+            if key not in named and key not in tied and key not in self._spares
+        ]
+        if lines > 1:
+            places = [*free, *banks][:lines]
+            if len(places) < lines:
+                return (
+                    f"the row has {lines} lines, and {name} has {count(len(places), 'free place')}"
+                    f", so add a group of Terminals(...) to {name}"
+                )
+            return f"the row has {lines} lines, so name a place for each: ({', '.join(places)})"
+        # A long strip would make a long hint, so it lists the first few free terminals.
+        more = f". {name} has {count(len(free), 'free terminal')}" if len(free) > _LISTED else ""
+        names = [*banks, *free[:_LISTED]]
+        if not names and tied:
+            return tied_hint.format("")
+        if not names:
+            return f"add a group of Terminals(...) to {name}, because rows name all its terminals"
+        kinds = " or ".join(
+            kind for kind, some in (("a bank", banks), ("a free terminal", free)) if some
+        )
+        return f"name {kinds}: {', '.join(names)}{more}"
 
     def __repr__(self) -> str:
         return f"Strip({self.tag!r})"

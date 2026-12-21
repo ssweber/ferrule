@@ -3,8 +3,8 @@
 An end of a `BuiltWire` is one of four kinds:
 
 - a pin of a device, such as LS1:2;
-- a terminal of a strip, such as TB4:1, or a strip or a bank with no
-  terminal left for the wire, such as TB4 or TB2:P;
+- a terminal of a strip, such as TB4:1, or a bank with no terminal left
+  for the wire, such as TB2:P;
 - a core of a cable, such as CBL3:BN;
 - a name, such as 24vdc or PE.
 
@@ -25,7 +25,6 @@ from ferrule.ids import (
     NodeId,
     PinId,
     RailId,
-    StripId,
     SupplyId,
     TerminalId,
 )
@@ -100,8 +99,6 @@ class Ends:
                 return End(node, "pin", tag, pin)
             case TerminalId(tag, rest) | BankId(tag, rest):
                 return End(node, "terminal", tag, rest)
-            case StripId(tag):
-                return End(node, "terminal", tag, "")
             case CoreId(tag, core):
                 return End(node, "core", tag, core)
             case RailId() | SupplyId():
@@ -177,7 +174,7 @@ class Ends:
         match node:
             case PinId(tag):
                 return self.devices[tag].location
-            case TerminalId(tag) | BankId(tag) | StripId(tag):
+            case TerminalId(tag) | BankId(tag):
                 return self.strips[tag].location
             case CoreId():
                 return None
@@ -217,7 +214,7 @@ class Ends:
             match here:
                 case PinId():
                     found.add(here)
-                case TerminalId() | BankId() | StripId() | CoreId():
+                case TerminalId() | BankId() | CoreId():
                     todo += [
                         (other_end(w, here), w.id) for w in self.wires_at(here) if w.id != came
                     ]

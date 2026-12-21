@@ -62,13 +62,13 @@ OPERATORS = (
     + '    PB1 = Operator("PB1").mount(NOBlock("B1"))\n'
     '    PB2 = Operator("PB2").mount(NOBlock("B2"))\n'
 )
-# The terminal keys "TB PB1:14 R1:A1" and "TB PB2:14 R2:A1" end at a block's pin.
+# The wires from the blocks PB1 and PB2 go through the terminals 1 and 2 of a strip.
 THROUGH_A_STRIP = (
     OPERATORS + '    TB = Strip("TB", T=Terminals(4))\n'
     'with Sheet("S"):\n'
     "    with power(DC_24V):\n"
-    "        with wire(PB1, TB): load(R1)\n"
-    "        with wire(PB2, TB): load(R2)\n"
+    "        with wire(PB1, TB[1]): load(R1)\n"
+    "        with wire(PB2, TB[2]): load(R2)\n"
 )
 # The terminal keys "TB:P PB1:13" and "TB:P PB2:13" end at a block's pin.
 FROM_A_BANK = (
@@ -86,7 +86,7 @@ DRAWINGS = {
     "a block shown under its host's tag": ONE_BLOCK,
     "a block shown under its own tag": OWN_TAG,
     "a block in two hosts": NAMED_THROUGH["a block in two hosts"][0],
-    "blocks through a bare strip": THROUGH_A_STRIP,
+    "blocks through a strip": THROUGH_A_STRIP,
     "blocks fed from a bank": FROM_A_BANK,
     "a stack of three blocks": STACK,
     "a block fitted inside a block": CHAIN,
@@ -153,19 +153,10 @@ def test_the_lock_keys_a_blocks_pin_as_the_wire_list_prints_it(
     assert (edited.point("7").origin, edited.point("7").gauge) == ("lock", "16")
 
 
-@pytest.mark.parametrize(
-    ("text", "keys"),
-    [
-        (THROUGH_A_STRIP, {"TB PB1:14 R1:A1": "1", "TB PB2:14 R2:A1": "2"}),
-        (FROM_A_BANK, {"TB:P DC_24V": "1", "TB:P PB1:13": "1", "TB:P PB2:13": "2"}),
-    ],
-    ids=["a bare strip", "a bank"],
-)
-def test_a_terminal_key_names_a_blocks_pin_as_the_wire_list_prints_it(
-    tmp_path: Path, text: str, keys: dict[str, str]
-) -> None:
-    first = build(tmp_path / "panel.py", text)
+def test_a_terminal_key_names_a_blocks_pin_as_the_wire_list_prints_it(tmp_path: Path) -> None:
+    first = build(tmp_path / "panel.py", FROM_A_BANK)
     assert first.findings == []
+    keys = {"TB:P DC_24V": "1", "TB:P PB1:13": "1", "TB:P PB2:13": "2"}
     assert {t.key: str(t.number) for t in first.terminals} == keys
 
 

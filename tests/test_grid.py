@@ -101,7 +101,6 @@ from ferrule.ids import (
     NodeId,
     PinId,
     RailId,
-    StripId,
     SupplyId,
     TerminalId,
     WireId,
@@ -161,7 +160,7 @@ def _pin_of(node: NodeId | None) -> str | None:
             return None
         case PinId(_, name) | TerminalId(_, name) | BankId(_, name) | CoreId(_, name):
             return name
-        case StripId() | RailId() | SupplyId():
+        case RailId() | SupplyId():
             return ""
         case _:
             assert_never(node)

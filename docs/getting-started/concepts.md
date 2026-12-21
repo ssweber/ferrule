@@ -64,7 +64,7 @@ with panel:
     TB1 = Strip("TB1", P=Bank(4), T=Terminals(4))
 ```
 
-`P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`.
+`P` is a bank: four terminals jumpered together, so they are one point. `T` is four separate terminals. A row names a bank, `TB1.P`, and the build picks the terminal. Or a row names the terminal itself, `TB1[5]`. A row never names the whole strip `TB1`. For a row of three lines, the run `TB1["5..7"]` names terminals 5 to 7, as `TB1[5, 6, 7]` does.
 
 ## Your own devices
 

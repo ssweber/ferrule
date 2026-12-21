@@ -580,21 +580,25 @@ class Point:
         return self
 
 
-def misused_point(name: str, kind: str, used: object | None) -> None:
-    """Report `~` (*used* is None) or a wire number *used* on a rail or a named point."""
+def misused_point(name: str, kind: str, used: object | None, write: str = "") -> None:
+    """Report `~` (*used* is None) or a wire number *used* on a rail or a named point.
+
+    *write* is what the hint says to write in its place, *name* when it is empty.
+    """
     from ferrule.context import current, where
 
+    write = write or f"write {name}"
     if used is None:
         current().report(
             "nc-point",
             site(where(), f"{name} is a {kind}, not a contact"),
-            hint=f"remove the ~ and write {name}",
+            hint=f"remove the ~ and {write}",
         )
     else:
         current().report(
             "label-point",
             site(where(), f"wire number on a {kind}"),
-            hint=f'write {name}, and number the wire where it leaves a part, such as LS1("1")',
+            hint=f'{write}, and number the wire where it leaves a part, such as LS1("1")',
         )
 
 

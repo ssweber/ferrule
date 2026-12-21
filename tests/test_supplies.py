@@ -211,11 +211,6 @@ WARNED = {
         BOTH,
         "P",
     ),
-    "bare strip": (
-        panel(f"{TB}\n{LS1}\n{R1}", "with power(P, ret=P):\n    with wire(LS1, TB): load(R1)"),
-        BOTH,
-        "P",
-    ),
     # R1 stands for a lamp that lights when FU1 blows. TB[1] feeds a load off the drawing.
     "blown-fuse lamp": (
         panel(

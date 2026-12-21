@@ -144,7 +144,6 @@ from ferrule.ids import (
     NodeId,
     PinId,
     RailId,
-    StripId,
     SupplyId,
     TerminalId,
 )
@@ -3301,7 +3300,7 @@ def _pin_name(pin: NodeId) -> str:
     match pin:
         case PinId(_, name) | TerminalId(_, name) | BankId(_, name) | CoreId(_, name):
             return name or str(pin)
-        case StripId() | RailId() | SupplyId():
+        case RailId() | SupplyId():
             return str(pin)
         case _:
             assert_never(pin)
