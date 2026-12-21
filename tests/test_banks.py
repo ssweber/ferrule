@@ -6,6 +6,7 @@ test_resolve.py builds the texts in GOOD with their rows in other orders.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -200,6 +201,19 @@ def test_two_combs_on_one_place(tmp_path: Path) -> None:
     assert codes(built) == [("strip-too-small", 6)]
 
 
+def test_a_comb_takes_the_place_of_a_wire_on_each_terminal_beside_it(tmp_path: Path) -> None:
+    # A KN-T12 terminal accepts two wires. A comb lands in the clamp of the terminal on each side
+    # of it, so TB:2 and TB:3 have room for one wire each. test_pin_wires.py checks that the
+    # supplied links of an RS4N-DE take no place from the wires on its screws.
+    items = "A=Bank(KN_T12(2)), J=Comb(), B=Bank(KN_T12(2))"
+    part = "from ferrule.hardware.automationdirect import KN_T12\n"
+    _, built = build_any(tmp_path, part + loads(items, 5))
+    assert built.findings == []
+    assert Counter(on_a(built, 5)) == {1: 2, 2: 1, 3: 1, 4: 2}
+    _, built = build_any(tmp_path, part + loads(items, 6))
+    assert [f.code for f in built.findings] == ["strip-too-small"]
+
+
 def test_the_wires_of_a_bank_are_not_those_of_a_bare_strip(tmp_path: Path) -> None:
     text = panel(
         f'TB = Strip("TB", A=Bank(2, wires=1), T=Terminals(2, wires=3))\n{relays(2)}',
@@ -366,6 +380,19 @@ def test_mistake_in_a_bank(tmp_path: Path, items: str, label: str, hint: str) ->
     finding = found(built.findings, "strip-item", path, 6)
     assert label in finding.frames[0].label
     assert hint in finding.hint
+
+
+def test_a_row_lands_on_one_bank_when_two_banks_repeat_its_marking(tmp_path: Path) -> None:
+    # TB[3] names a terminal of the bank A, the first bank with that marking. The bank B gets
+    # no wire from P, so it is not fed.
+    text = panel(
+        f'TB = Strip("TB", A=Bank([3, 3]), B=Bank([3]))\n{relays(2)}',
+        "with power(P): feed(TB[3])\nwith power(TB.A): load(R1)\nwith power(TB.B): load(R2)",
+    )
+    _, built = build_any(tmp_path, text)
+    assert [f.code for f in built.findings] == ["strip-item", "not-fed"]
+    (point,) = [p for p in built.points if p.name == "P"]
+    assert sorted(map(str, point.pins)) == ["R1:A1", "TB:A"]
 
 
 @pytest.mark.parametrize(
