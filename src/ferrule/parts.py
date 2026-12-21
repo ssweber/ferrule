@@ -677,17 +677,20 @@ class Reference(_Ends):
 
 
 class Terminal(Part):
-    """One terminal of a strip, or a bank of terminals that are jumpered together: one point.
+    """One terminal of a strip, or the bar of a bank of terminals that are jumpered together.
 
-    A `Strip` makes these. No device type declares one. `bank` is True for a bank.
+    A `Strip` makes these. No device type declares one. `bank` is True for
+    the bar of a bank. `bar` is the name of the bank for a terminal in one,
+    and None for a separate terminal.
     """
 
     role = "Terminal"
 
-    def __init__(self, name: PinLike, *, bank: bool = False) -> None:
+    def __init__(self, name: PinLike, *, bank: bool = False, bar: str | None = None) -> None:
         pin = name if isinstance(name, Pin) else Pin(name)
         super().__init__([pin], symbol="terminal", default=False)
         self.bank = bank
+        self.bar = bar
 
 
 class Core(Terminal):

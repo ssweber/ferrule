@@ -1523,8 +1523,8 @@ class _Resolver:
         declared |= {
             col.pin(strip._rec, part)
             for strip in self.project.strips
-            for part, terminal in strip._spares
-            if terminal is None and (id(strip._rec), part) in col.pins
+            for part in strip._spares
+            if part in strip._rec.separate
         }
         touched = {n for c in standing for n in (c.a, c.b)} | col.ports
         open_pins = {

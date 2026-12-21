@@ -358,10 +358,7 @@ class Collected:
     written as infinity.
     `bars` maps the node of each terminal of a bank to the node of the bank's
     bar, such as TB2:P. A row that names the bank and no terminal lands on the
-    bar, and the build picks the terminal. `spots` maps the node of a bank's
-    bar and the id of a terminal of the bank to the terminal's node. Two banks
-    of a strip may repeat a marking after a `strip-item` error, so the id alone
-    does not name the terminal.
+    bar, and the build picks the terminal.
     `paths` maps the id of each Element that a row, a `power()`, a `ret=`
     or a `.pin()` names to the nodes of the part that each of its lines
     uses, in the order that current flows. A line through a pole is the
@@ -423,7 +420,6 @@ class Collected:
     bare: dict[int, Element] = field(default_factory=dict)
     limits: dict[int, float] = field(default_factory=dict)
     bars: dict[int, int] = field(default_factory=dict)
-    spots: dict[tuple[int, TerminalId], int] = field(default_factory=dict)
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
     drawn: dict[int, set[Place]] = field(default_factory=dict)
     branch_ends: dict[tuple[int, int], list[list[int | None]]] = field(default_factory=dict)
@@ -641,20 +637,19 @@ class _Collector:
                 out.earth.add(self.rails[id(rail)])
         for strip in self.strips:
             rec = strip._rec
-            marks = {bank.name: bank.marks for bank in strip._banks}
-            banks = {name for name, p in rec.parts.items() if isinstance(p, Terminal) and p.bank}
-            for name, pin in rec.pins.items():
-                # Two terminals of a bank with one marking are one node, because no row can
-                # tell them apart. The terminal nodes are made before the bar's node, so a
-                # terminal sorts before its bar.
-                spots = [TerminalId(rec.tag, str(m)) for m in dict.fromkeys(marks.get(name, ()))]
-                nodes = [self._node("terminal", spot) for spot in spots]
-                made = BankId if name in banks else TerminalId
-                node = self._node("terminal", made(rec.tag, pin.text))
+            # The strip lists the terminals of a bank before its bar, so a terminal's node
+            # sorts before the bar's node.
+            terminals = {n: part for n, part in rec.parts.items() if isinstance(part, Terminal)}
+            for name, part in terminals.items():
+                made = BankId if part.bank else TerminalId
+                node = self._node("terminal", made(rec.tag, part.pins[0].text))
                 out.pins[(id(rec), name)] = node
-                out.spots |= {(node, spot): n for spot, n in zip(spots, nodes, strict=True)}
-                out.bars |= dict.fromkeys(nodes, node)
-                out.terminals.update(nodes, [node])
+                out.terminals.add(node)
+            out.bars |= {
+                out.pin(rec, name): out.pin(rec, part.bar)
+                for name, part in terminals.items()
+                if part.bar is not None
+            }
             out.limits |= {out.pin(rec, name): wires for name, wires in strip._wires.items()}
         for rec in (cable._rec for cable in self.cables):
             for name, core in rec.pins.items():
@@ -700,9 +695,9 @@ class _Collector:
             rec = strip._rec
             for a, b in strip._combs:
                 self._connect("bar", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
-            banks = {self.out.pin(rec, name) for name in rec.pins}
-            for node, bar in self.out.bars.items():
-                if bar in banks:
+            for name, part in rec.parts.items():
+                if isinstance(part, Terminal) and part.bar is not None:
+                    bar, node = self.out.pin(rec, part.bar), self.out.pin(rec, name)
                     self._connect("bar", bar, node, rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
@@ -1518,11 +1513,11 @@ class _Collector:
 
     def _twice(self, group: Lines) -> str:
         """Return what is wrong when *group* names one place twice, or an empty string."""
-        counts = Counter((id(el.device), el.part, el.screw) for el in group.places)
+        counts = Counter((id(el.device), el.bar, el.screw) for el in group.places)
         for el in group.places:
-            key = (id(el.device), el.part, el.screw)
+            key = (id(el.device), el.bar, el.screw)
             if counts[key] > 1:
-                same = [o.text for o in group.places if (id(o.device), o.part, o.screw) == key]
+                same = [o.text for o in group.places if (id(o.device), o.bar, o.screw) == key]
                 texts = list(dict.fromkeys(same))
                 if len(texts) > 1:
                     # Terminals of one bank are one point.
@@ -1551,8 +1546,7 @@ class _Collector:
         first: dict[tuple[int, str], str] = {}
         for el in places:
             if el.part is not None:
-                text = el.text if el.terminal else part_name(el.device.tag, el.part)
-                first.setdefault((id(el.device), el.part), text)
+                first.setdefault((id(el.device), el.bar or el.part), part_name(el.device.tag, el.part))
         names = list(first.values())
         more = count - len(names)
         if names and not more:
@@ -1655,10 +1649,8 @@ class _Collector:
         return [node]
 
     def _place(self, el: Element, part: Terminal) -> int:
-        """Return the node of *part*: the terminal of a bank that *el* names, or the bank's bar."""
+        """Return the node of *part*: a terminal, or the bar of a bank that *el* names whole."""
         node = self.out.pin(el.device, part.pin_names[0])
-        if el.terminal is not None:
-            return self.out.spots[node, el.terminal]
         return _Bank(node, el) if part.bank else node
 
     def _routes(

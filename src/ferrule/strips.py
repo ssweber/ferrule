@@ -36,10 +36,8 @@ from ferrule.device import (
     spoiled,
 )
 from ferrule.findings import UnknownName, Where, count, site
-from ferrule.ids import TerminalId
 from ferrule.markings import (
     NOTE_HINT,
-    BankTerminalRef,
     GroupTerminalRef,
     PartLine,
     Places,
@@ -431,17 +429,13 @@ class Comb(_Group):
 class Spare:
     """A terminal that `.spare()` marks, because one of its sides is empty on purpose.
 
-    `part` is the part of a separate terminal, such as "[6]". For a terminal
-    of a bank, it is the bank's name. `terminal` is the id of a terminal of a
-    bank, such as TB:6.3. It is None for a separate terminal.
-    A row element names the terminal when its part and its terminal are these
-    two. `text` is how a row names the terminal, such as `TB[6]`. `where` is
-    the place of the marking in the `.spare()` call. `token` is how the call
-    writes it.
+    `part` is the part of the terminal, such as "[6]", whether a bank holds it
+    or not. `text` is how a row names the terminal, such as `TB[6]`. `where`
+    is the place of the marking in the `.spare()` call. `token` is how the
+    call writes it.
     """
 
     part: str
-    terminal: TerminalId | None
     text: str
     where: Where
     token: str
@@ -701,8 +695,10 @@ class Strip(Places):
     because they only say how you divide up the part's terminals. They must
     hold as many terminals as the class. A class attribute
     `Attach(kind=...)` is a socket face that holds every terminal, numbered
-    by its place on the strip from 1. A bank on such a strip is `strip-item`,
-    because the plug meets each terminal on its own. `.mount()` puts a device's plug into the face, as
+    by its place on the strip from 1. A face may list the markings of the
+    terminals that it holds instead, and a terminal of a bank that the class
+    states may be one of them. A bank that a declaration or a subclass writes
+    on such a strip is `strip-item`. `.mount()` puts a device's plug into the face, as
     `Device.mount` does, and a wire to a pin of that plug lands on the
     terminal under it. When a pre-made cable joins the face to a card, a
     declaration with no groups marks each terminal with the name of the card
@@ -799,8 +795,8 @@ class Strip(Places):
                 )
                 break
         self._clear()
-        # The terminals that `.spare()` marks, by their part and terminal (see `Spare`).
-        self._spares: dict[tuple[str, TerminalId | None], Spare] = {}
+        # The terminals that `.spare()` marks, by their part.
+        self._spares: dict[str, Spare] = {}
         # Whether the call or a subclass groups the terminals of a part bought whole. A card's
         # labels never replace those groups.
         self._own_groups = bool(groups) or cls._regrouped
@@ -891,8 +887,6 @@ class Strip(Places):
         self._keys = {}
         # How a row names each terminal of a bank, such as "N1" or '["1.1"]', by its marking.
         self._marks: dict[int | str, str] = {}
-        # The bank and the marking of each such name.
-        self._spots: dict[str, tuple[str, str]] = {}
         # The names in brackets of the bank markings that would share a name after a dot.
         self._alike: dict[str, list[str]] = {}
         # The part of each separate terminal, and the bank and the marking of each terminal in a
@@ -991,13 +985,20 @@ class Strip(Places):
     def _fill_faces(self, project: RecordedProject) -> None:
         """Give the strip each face that its class declares, with a pin at each place.
 
-        A face numbers every terminal of the strip by its place on the
-        strip, counting banks too, because the part fixes which pin of a
-        plug meets which terminal. A terminal of a bank is not a point of
-        its own, so no pin of the face meets it, and the build reports
-        `strip-item`. A face with `plug=True` is a
-        `strip-item` too, and the build reads it as a socket: wires land on
-        the socket side of a connection, which is the strip.
+        A face that lists no terminals numbers every terminal of the strip
+        by its place on the strip, because the part fixes which pin of a plug
+        meets which terminal. A face that lists terminals by their markings,
+        such as `Attach("1.1", "1.3", "1.4", numbers=["1", "3", "4"])`, meets
+        only those. An entry may be the name of a bank, which meets the
+        bank's bar.
+
+        A bank that the part class states is part of the part, so a pin of a
+        face may meet a terminal of it. A bank that the call or a subclass
+        writes on a part bought whole is `strip-item`, and its fix is a jumper
+        wire between separate terminals. No pin of a face meets the terminals
+        of such a bank. A face with `plug=True` is a `strip-item` too, and the
+        build reads it as a socket: wires land on the socket side of a
+        connection, which is the strip.
         """
         faces = _faces(type(self))
         if not faces:
@@ -1010,8 +1011,20 @@ class Strip(Places):
                 "one level",
             )
             return
-        places = sorted(self._places)
+        at = dict(self._places)
+        if not self._own_groups:
+            # A marking with a mistake has its finding already, and no terminal.
+            at |= {p: key for p, mark in self._bank_marks.items() if (key := self._marks.get(mark))}
+        found = self._found()
         for name, face in faces.items():
+            pins = [found.get(pin, "") for pin in face.pins] or [at[p] for p in sorted(at)]
+            if not all(pins):
+                project.report(
+                    "strip-item",
+                    site(self.where, f"the face {name} names a terminal that {self.tag} lacks"),
+                    hint="name each terminal in Attach(...) by its marking",
+                )
+                continue
             if face.plug:
                 project.report(
                     "strip-item",
@@ -1022,13 +1035,12 @@ class Strip(Places):
                     hint=f"leave out plug=True on {name}. The face of the cable that goes into it "
                     "has plug=True",
                 )
-            made = Attach(
-                *(self._places[p] for p in places),
-                kind=face.kind,
-                numbers=[str(p) for p in places],
-            )
+            numbers = face.numbers if face.pins else [str(p) for p in sorted(at)]
+            made = Attach(*pins, kind=face.kind, numbers=numbers)
             made.attr = name
             self._rec.attach[name] = made
+        if not self._own_groups:
+            return
         for bank, spots in _by_bank(self._banked).items():
             numbers = ", ".join(map(str, spots))
             project.report(
@@ -1588,12 +1600,12 @@ class Strip(Places):
         _check_levels(project, read)
         banked = {name for name, part in parts.items() if part.bank}
         wrongs = {g.name: g.wrong for g in read}
-        self._check_banks(banked, wrongs, lists, clash)
+        inside = self._check_banks(banked, wrongs, lists, clash)
         for name, key in self._single.items():
             # The name after a dot would mean the group's terminal and another one.
             others = [g for g, parts_ in self._loose.items() if name in parts_]
             others += [
-                self._spots[k][0] for k in (name, *self._alike.get(name, ())) if k in self._spots
+                str(inside[k].bar) for k in (name, *self._alike.get(name, ())) if k in inside
             ]
             # A marking with a mistake has its own finding, and fixing it may free the name.
             if others and name != key and not any(wrongs[group].used for group in (name, *others)):
@@ -1608,7 +1620,12 @@ class Strip(Places):
         blocks = max((spots.stop - 1 for _, spots in placed), default=0)
         if blocks and not self._is_part:
             self._stops = tuple(sorted({*stops, blocks}))
-        return parts
+        # The terminals of a bank come just before its bar.
+        laid: dict[str, Terminal] = {}
+        for name, part in parts.items():
+            laid |= {key: one for key, one in inside.items() if one.bar == name}
+            laid[name] = part
+        return laid
 
     def _join(self, read: Sequence[_Read], comb: _Read) -> None:
         """Record the two banks that *comb* joins, which are the ones beside it on its level.
@@ -1724,12 +1741,14 @@ class Strip(Places):
         wrongs: Mapping[str, _Reporter],
         lists: Mapping[str, _Read],
         clash: str,
-    ) -> None:
-        """Report each marking of a bank that something else on the strip uses too.
+    ) -> dict[str, Terminal]:
+        """Return a part for each terminal of a bank, and report each marking used elsewhere.
 
         *named* holds the names of the banks. *wrongs* reports a mistake in
         the group of each name, and *lists* holds the group whose list writes
         each marking. *clash* is the hint when two terminals have the marking.
+        Terminals of a bank with one marking get one part, because no row can
+        tell them apart. A marking that something else uses gets none.
         """
         # `_keys` holds the names of the banks too.
         parts = {key: marking for marking, key in self._keys.items() if marking not in named}
@@ -1738,6 +1757,7 @@ class Strip(Places):
         banks = [(bank, {str(mark): mark for mark in bank.marks}) for bank in self._banks]
         dots = Counter(self._key(mark) for _, marks in banks for mark in marks.values())
         used: set[str] = set()
+        made: dict[str, Terminal] = {}
         for bank, marks in banks:
             wrong = wrongs[bank.name]
             for text, mark in marks.items():
@@ -1761,8 +1781,9 @@ class Strip(Places):
                             self._alike.setdefault(key, []).append(bracket)
                         key = bracket
                     self._marks[mark] = key
-                    self._spots[key] = (bank.name, text)
+                    made[key] = Terminal(Pin(key, label=text), bar=bank.name)
             used |= marks.keys()
+        return made
 
     def _key_of(self, marking: int | str) -> str:
         if isinstance(marking, int) and self._names_place(marking):
@@ -1775,9 +1796,6 @@ class Strip(Places):
         return self._marks.get(marking) or super()._key_of(marking)
 
     def _find(self, key: str) -> Ref | None:
-        if key in self._spots and key not in self._rec.parts:
-            bank, text = self._spots[key]
-            return BankTerminalRef(self, bank, key, text)
         key = self._dots.get(key, key)
         single = self._single.get(key)
         if single in self._rec.parts and (single == key or key not in self._rec.parts):
@@ -1785,11 +1803,10 @@ class Strip(Places):
         return super()._find(key)
 
     def _found(self) -> dict[str, str]:
-        spots = {key: key for key in self._spots}
         dots = {name: name for name in self._dots}
         marks = {str(m): key for m, key in self._marks.items()}
         singles = {name: name for name in self._single}
-        return super()._found() | singles | spots | marks | dots
+        return super()._found() | singles | marks | dots
 
     def _row_name(self, key: str) -> str:
         """Return how a row names the part *key*: `ZL1.X3` for a card's label, else `ZL1[14]`."""
@@ -1819,7 +1836,7 @@ class Strip(Places):
     def _wrong_name(self, name: str) -> NoReturn:
         if name in self._alike:
             keys = self._alike[name]
-            marks = [self._spots[key][1] for key in keys]
+            marks = [self._rec.parts[key].pins[0].text for key in keys]
             listed = " and ".join([", ".join(marks[:-1]), marks[-1]])
             every = "both" if len(keys) == 2 else "all"
             raise UnknownName(
@@ -1930,7 +1947,7 @@ class Strip(Places):
         for marking, place in zip(markings, places, strict=True):
             spare = self._spare(project, marking, place or at)
             if spare is not None:
-                self._spares.setdefault((spare.part, spare.terminal), spare)
+                self._spares.setdefault(spare.part, spare)
         return self
 
     def _spare(self, project: RecordedProject, marking: object, at: Where) -> Spare | None:
@@ -1942,14 +1959,11 @@ class Strip(Places):
 
         if isinstance(marking, GroupTerminalRef) and marking.device is self and marking.part:
             # `TB.spare(TB.V24)`: the name of a group is no marking, so the call takes the terminal.
-            return Spare(marking.part, None, self._written(marking.part), at, token)
+            return Spare(marking.part, self._written(marking.part), at, token)
         # `TB.spare(TB[2])` names the terminal itself, and the fix is its marking.
         if isinstance(marking, TerminalRef) and marking.device is self:
-            if isinstance(marking, BankTerminalRef):
-                listed = [m for m in self._spare_marks() if str(m) == marking.mark]
-            else:
-                listed = [m for m, key in self._keys.items() if key == marking.part]
-                listed = listed if marking.part in self._rec.separate else []
+            named = self._keys | self._marks
+            listed = [m for m in self._spare_marks() if named.get(m) == marking.part]
             if listed:
                 written = _token(self._as_written(listed[0]))
                 wrong("pin-what", "a terminal, not its marking", f"write {written}")
@@ -1970,16 +1984,18 @@ class Strip(Places):
         key = self._places.get(marking) if place else self._keys.get(marking)
         mark = self._bank_marks.get(marking) if place else marking
         if key is not None and key in self._rec.separate:
-            return Spare(key, None, self._written(key), at, token)
+            return Spare(key, self._written(key), at, token)
         if mark is not None and mark in self._marks:
             key = self._marks[mark]
-            name, text = self._spots[key]
-            bank = next(b for b in self._banks if b.name == name)
+            part = self._rec.parts[key]
+            assert isinstance(part, Terminal) and part.bar is not None
+            bank = next(b for b in self._banks if b.name == part.bar)
             if bank.marks.count(mark) == 1:
-                return Spare(name, TerminalId(self.tag, text), self._written(key), at, token)
+                return Spare(key, self._written(key), at, token)
             wrong(
                 "pin-what",
-                f"{bank.marks.count(mark)} terminals of {part_name(self.tag, name)} are marked {text}",
+                f"{bank.marks.count(mark)} terminals of {part_name(self.tag, bank.name)} are "
+                f"marked {part.pins[0].text}",
                 "give the terminal that has one side empty a marking of its own",
             )
             return None

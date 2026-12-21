@@ -6,12 +6,11 @@ from ferrule.bars import bars
 from ferrule.checks._common import connection_at
 from ferrule.connect import groups, side_name
 from ferrule.findings import Finding, Where, count, finding, site
-from ferrule.ids import TerminalId
 from ferrule.parts import Through
 from ferrule.project import Element, part_name
 from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
-from ferrule.strips import Spare, TerminalPart
+from ferrule.strips import TerminalPart
 from ferrule.terminals import Full
 
 
@@ -63,7 +62,7 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
     fed |= {place(n) for n in col.unresolved & col.terminals}
     marked = _marked(model)
-    fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
+    fed |= {place(node) for el, node in col.taps if _names(el) in marked}
     landed = {tied(node) for _, node, _ in col.lands}
     found: dict[int, Finding] = {}
     taps = sorted(col.taps, key=lambda tap: (tied(tap[1]) in landed, _spot(tap[0].where)))
@@ -138,7 +137,7 @@ def terminal_not_started(model: Model) -> list[Finding]:
     started |= {tied(node) for node in col.unresolved & col.terminals}
     started |= {tied(node) for _, node, verb in col.lands if verb == "wire"}
     marked = _marked(model)
-    started |= {tied(node) for el, node, _ in col.lands if _is_marked(marked, el)}
+    started |= {tied(node) for el, node, _ in col.lands if _names(el) in marked}
     found: dict[int, Finding] = {}
     for el, node, _ in sorted(col.lands, key=lambda land: _spot(land[0].where)):
         if tied(node) in started or tied(node) in found:
@@ -164,8 +163,8 @@ def spare_wired(model: Model) -> list[Finding]:
     col = model.collected
     found = []
     for strip in model.project.strips:
-        for (part, terminal), spare in strip._spares.items():
-            key = (id(strip._rec), part, terminal)
+        for part, spare in strip._spares.items():
+            key = (id(strip._rec), part)
             lands = [(el, verb) for el, _, verb in col.lands if _names(el) == key]
             taps = [el for el, _ in col.taps if _names(el) == key]
             passes = any(verb == "wire" for _, verb in lands)
@@ -184,19 +183,14 @@ def spare_wired(model: Model) -> list[Finding]:
     return found
 
 
-def _names(el: Element) -> tuple[int, str | None, TerminalId | None]:
+def _names(el: Element) -> tuple[int, str | None]:
     """Return the strip and the terminal that the row element *el* names."""
-    return (id(el.device), el.part, el.terminal)
+    return (id(el.device), el.part)
 
 
-def _marked(model: Model) -> dict[int, dict[tuple[str, TerminalId | None], Spare]]:
-    """Return the terminals that `.spare()` marks, for each strip by the id of its record."""
-    return {id(strip._rec): strip._spares for strip in model.project.strips}
-
-
-def _is_marked(marked: dict[int, dict[tuple[str, TerminalId | None], Spare]], el: Element) -> bool:
-    """Say whether the row element *el* names a terminal that `.spare()` marks."""
-    return el.part is not None and (el.part, el.terminal) in marked.get(id(el.device), {})
+def _marked(model: Model) -> set[tuple[int, str | None]]:
+    """Return the terminals that `.spare()` marks, as `_names` returns them."""
+    return {(id(strip._rec), part) for strip in model.project.strips for part in strip._spares}
 
 
 # One wire per clamp is shop practice, so each hint of `terminal-full` says so.

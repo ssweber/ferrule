@@ -316,8 +316,11 @@ class Drawing:
         paths = self.model.collected.paths.get(id(el), [])
         rec, part = el.device, el.part
         named = rec.parts.get(part) if part is not None else None
-        if isinstance(named, Terminal) and named.bank and el.terminal is None:
+        if isinstance(named, Terminal) and named.bank:
             return self.bank(el, paths)
+        # A terminal of a bank is drawn as a part of the bank.
+        bar = named.bar if isinstance(named, Terminal) else None
+        terminal = None if bar is None else str(TerminalId(rec.tag, named.pins[0].text))
         if rec.named_on is not None and rec.shown_on is rec.named_on and part in rec.named_as:
             # The part of a block is drawn as the part of its host,
             # unless its labels clash and it stays under its own tag.
@@ -330,13 +333,13 @@ class Drawing:
             text = text.replace(el.device.tag, rec.tag, 1)
         return BuiltPartRef(
             device=rec.tag,
-            part=part,
+            part=bar or part,
             text=text,
             written=el.written,
             nc=el.nc,
             labels=el.labels,
             screw=el.screw,
-            terminal=None if el.terminal is None else str(el.terminal),
+            terminal=terminal,
             pins=tuple(
                 tuple(
                     BuiltPinAt(
@@ -490,6 +493,9 @@ class Drawing:
         terminals: list[BuiltStripTerminal] = []
         bars: list[BuiltBar] = []
         for name, part in rec.parts.items():
+            if isinstance(part, Terminal) and part.bar is not None:
+                # The bank lists each of its terminals.
+                continue
             point = self.point_id(col.pin(rec, name))
             if not (isinstance(part, Terminal) and part.bank):
                 marking = part.pins[0].label or name

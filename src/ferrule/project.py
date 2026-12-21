@@ -24,7 +24,7 @@ from ferrule.findings import (
     finding,
     site,
 )
-from ferrule.ids import PinId, TerminalId
+from ferrule.ids import PinId
 from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
 
@@ -341,11 +341,14 @@ class DeviceRec:
 
     @property
     def separate(self) -> list[str]:
-        """The parts that are separate terminals of a strip, in order. A bank is not one."""
+        """The parts that are separate terminals of a strip, in order.
+
+        A bank is not one, and neither is a terminal in a bank.
+        """
         return [
             name
             for name, part in self.parts.items()
-            if isinstance(part, Terminal) and not part.bank
+            if isinstance(part, Terminal) and not part.bank and part.bar is None
         ]
 
     def plugged(self, name: str) -> bool:
@@ -489,10 +492,7 @@ class Element:
     one part that a block adds to PB1. `via_device` is the device whose name
     the row used, such as M1. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`. `part` is then None, and
-    `via` is the name with its brackets. `terminal` is the one terminal of a
-    bank that the row names, such as `TerminalId("X1", "1.1")`.
-    `part` is then the bank, and `via` is the name the row wrote, such as
-    `X1["1.1"]`. `labels_at` is where the call that wrote `labels` is, such
+    `via` is the name with its brackets. `labels_at` is where the call that wrote `labels` is, such
     as `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is
     None when the element has no labels.
     """
@@ -507,8 +507,13 @@ class Element:
     via: str | None = None
     via_device: DeviceRec | None = None
     screw: str | None = None
-    terminal: TerminalId | None = None
     labels_at: Where | None = None
+
+    @property
+    def bar(self) -> str | None:
+        """The part of the bank that holds the terminal that the element names, or else its part."""
+        part = self.device.parts.get(self.part or "")
+        return (part.bar if isinstance(part, Terminal) else None) or self.part
 
     @property
     def text(self) -> str:

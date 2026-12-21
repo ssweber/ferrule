@@ -29,7 +29,6 @@ from ferrule.device import (
     stands_in,
 )
 from ferrule.findings import UnknownName, Where
-from ferrule.ids import TerminalId
 from ferrule.project import (
     DeviceRec,
     RecordedProject,
@@ -83,30 +82,6 @@ class TerminalRef(Ref):
     def __invert__(self) -> Ref:
         misused_point(self.text, self.kind, None)
         return self
-
-
-class BankTerminalRef(TerminalRef):
-    """One terminal of a bank, as a row names it: `X1["1.1"]`, `X4[3]` or `TB2.N1`.
-
-    `part` is the bank. `key` is how the row names the terminal, and `mark`
-    is its marking. The wire lands on that terminal. The terminal is on the
-    bank's point.
-    """
-
-    __slots__ = ("key", "mark")
-
-    def __init__(self, strip: Places, bank: str, key: str, mark: str) -> None:
-        super().__init__(strip, bank)
-        self.key = key
-        self.mark = mark
-
-    @property
-    def text(self) -> str:
-        return part_name(self.device._rec.tag, self.key)
-
-    @property
-    def terminal(self) -> TerminalId | None:
-        return TerminalId(self.device._rec.tag, self.mark)
 
 
 class GroupTerminalRef(TerminalRef):
