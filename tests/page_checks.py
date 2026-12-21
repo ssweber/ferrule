@@ -946,15 +946,18 @@ def free_runs(built: BuiltProject, page: Page) -> list[FreeRun]:
     for cable in built.free_pins:
         on: dict[int, tuple[TerminalId, int] | None] = {}
         for pin in cable.pins:
-            screw = terminals.get(pin.terminal) if pin.terminal is not None else None
+            # A module that is no strip has a pin of its own there, which marks no terminal.
+            terminal = pin.terminal if isinstance(pin.terminal, TerminalId) else None
+            screw = terminals.get(terminal) if terminal is not None else None
             track = cores.get(pin.core)
             if track is None and screw is not None:
                 track = grid.glyphs[screw].track
             if track is None and pin.card is not None:
                 track = others.get(pin.card)
             if track is not None:
-                drawn = pin.terminal is not None and screw is not None
-                on[track] = (pin.terminal, screw) if drawn else None
+                on[track] = (
+                    (terminal, screw) if terminal is not None and screw is not None else None
+                )
         # A pin of the cable that the page draws on no track, such as the empty place in a
         # card's connector, does not end the run.
         last: int | None = None
@@ -1169,23 +1172,30 @@ def core_faults(built: BuiltProject, pages: Package) -> list[str]:
     """Return each fault in the cores of the pre-made cables that *pages* draw, as a sentence.
 
     A page draws cores and a capsule only for a cable that plugs into a
-    strip or another device, such as a ZIPLink cable in its module. The
-    flying leads of a cordset draw none. A row that draws a pin with such a
+    strip or another device by a plug that is not molded, such as a
+    ZIPLink cable in its module. The flying leads of a cordset draw none.
+    Nor does an extension whose molded plug goes into a field box: the page
+    draws chevrons at the sensor's pin. A row that draws a pin with such a
     cable needs each core of the pin on a page, and the pin of the strip or
     the device where the cables end.
 
     The check reads the device that the cables end in, and not
     `drawn_cords`, which the pages are drawn from. The cables end in flying
-    leads when that device is the pin's own or is a pre-made cable.
+    leads when that device is the pin's own or is a pre-made cable. The
+    last cable's plug is molded when `BuiltCord.plug` says so.
     """
     cables = {d.tag for d in built.devices if d.premade}
     rows = frozenset().union(*(row_pins(built, sheet) for sheet in built.sheets))
     plugged: set[tuple[str, str]] = set()
+    molded: set[tuple[str, str]] = set()
     needed: list[tuple[PinId, NodeId, BuiltCords]] = []
     for d in built.devices:
         for name, cords in () if d.premade else d.cords.items():
             lands = cords.lands
             if isinstance(lands, PinId) and lands.tag in {d.tag, *cables}:
+                continue
+            if cords.cords[-1].plug:
+                molded |= {(cord.tag, cord.type) for cord in cords.cords}
                 continue
             plugged |= {(cord.tag, cord.type) for cord in cords.cords}
             if (pin := PinId(d.tag, name)) in rows:
@@ -1201,9 +1211,10 @@ def core_faults(built: BuiltProject, pages: Package) -> list[str]:
             if glyph is not None and glyph.cable is not None and cell.w is not None:
                 cores.add((glyph.device, glyph.cable, cell.w.pin))
         out += [
-            f"page {page.label} draws cores of {glyph.device}'s {glyph.cable}, which plugs into nothing"
+            f"page {page.label} draws cores of {glyph.device}'s {glyph.cable},"
+            f" which plugs {'in by a molded plug' if key in molded else 'into nothing'}"
             for glyph in grid.glyphs
-            if glyph.cable is not None and (glyph.device, glyph.cable) not in plugged
+            if glyph.cable is not None and (key := (glyph.device, glyph.cable)) not in plugged
         ]
     for pin, lands, cords in needed:
         out += [

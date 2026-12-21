@@ -919,7 +919,7 @@ def test_the_sheets_of_a_wire_are_the_ones_whose_rows_draw_it() -> None:
     built = ferrule.build(_record(drawing(text)))
     (cable,) = built.free_pins
     assert (cable.tag, cable.type, cable.sheet, len(cable.pins)) == ("ZL1", "ZL_C0_CBL20", 2, 19)
-    pins = {pin.terminal.marking: pin for pin in cable.pins if pin.terminal is not None}
+    pins = {pin.terminal.marking: pin for pin in cable.pins if isinstance(pin.terminal, TerminalId)}
     sheets = {wire.id: wire.sheets for wire in built.wires}
     # A row of sheet 3 draws the wires at X2, and only the free pin draws the one at C1.
     assert {sheets[wire] for wire in pins["X2"].wires} == {(3,)}

@@ -297,7 +297,7 @@ def _unsure(model: Model) -> set[int]:
 
     The pins of a device with a face that a finding left out are such
     places, and so are the pins of a device that a mistake left unmounted.
-    So is each place where two flying leads plug in (`Model.crowded`).
+    So is each place where the flying leads of two cables plug in (`Model.crowded`).
     """
     col = model.collected
     unsure = {place for place, _ in model.crowded}

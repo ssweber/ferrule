@@ -146,6 +146,7 @@ from ferrule.built import (
     BuiltRef,
     BuiltRow,
     BuiltSheet,
+    chained_cords,
     drawn_cords,
     first_sheets,
     odd_returns,
@@ -201,7 +202,7 @@ answers this for the symbol set of a style.
 _ANY = frozenset({"earth", "return"})
 # What stands between a pin and where its wire lands: a core of a pre-made cable, or the
 # terminal that the wire lands on.
-_Piece: TypeAlias = "BuiltCord | StripEnd"
+_Piece: TypeAlias = "BuiltCord | StripEnd | PinId"
 # A cable on a page: its tag, and the class of a pre-made cable or None for a field cable.
 _Cable = tuple[str, str | None]
 
@@ -508,6 +509,9 @@ class _Composer:
         # The pre-made cables that the page draws as cores, between each pin and the terminal
         # where a wire to it lands, as of a ZIPLink.
         self.cords = drawn_cords(built)
+        # The cables of each pin that stand on its line, with the place where the wire lands
+        # (`_chain`). They hold the cables of `self.cords`, so the cores drawn follow that alone.
+        self.chains = chained_cords(built) | self.cords
         # Each pin that a line of this sheet draws a wire into. Only that line has the pin's
         # cores, and not another line into the pin (`_pieces_in`).
         self.entered = {
@@ -519,10 +523,9 @@ class _Composer:
         # the most that the pieces in front of a pin of it take. So its parts on rows that
         # follow each other stand in one column, and join one span.
         self.depth: dict[str, int] = {}
-        for pin, cords in self.cords.items():
+        for pin in self.chains:
             assert isinstance(pin, PinId)
-            n = len(cords.cords) + (1 if self.screws.terminal(cords.lands) else 0)
-            self.depth[pin.tag] = max(self.depth.get(pin.tag, 0), n)
+            self.depth[pin.tag] = max(self.depth.get(pin.tag, 0), len(self._chain(pin)))
         self.blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
         # The `Group` of each part and each common pin of a device, by the tag and the name.
         # A common pin that several Groups name belongs to each of them.
@@ -1024,7 +1027,9 @@ class _Composer:
         module terminal right of it. A terminal that a wire of the build
         ends at, such as the one that `PLC1.pin("C1", N1)` asks for, has a
         short line on the side away from the cable, to the name that
-        `_pinned` gives.
+        `_pinned` gives. A core with no terminal is the module's own pin
+        (`BuiltFreePin.terminal`), so the name stands where the terminal
+        would.
         """
         cells = dict(found.cells)
         glyphs = list(found.glyphs)
@@ -1044,58 +1049,44 @@ class _Composer:
         for k, (track, p) in enumerate(zip(rows, positions, strict=True)):
             ends = [column]
             port = None
-            cells[track, column] = Cell("screw", "", index, base + k, Port(p.core, p.point))
+            # When the core is the module's own pin, the wires end at the core, so its cell lists them.
+            alone = p.alone if p.terminal is None else ()
+            cells[track, column] = Cell(
+                "screw", "", index, base + k, Port(p.core, p.point, wires=alone)
+            )
+            name_at = terminal_at
             if p.terminal is not None:
-                text, port = self._pinned(p) if p.wires else ("", None)
-                cells[track, terminal_at] = Cell(
-                    "screw", "", len(glyphs), 0, Port(p.terminal, p.point, wires=p.alone)
-                )
-                glyphs.append(
-                    Glyph(
-                        "derived",
-                        "terminal",
-                        track,
-                        terminal_at,
-                        1,
-                        self.screws.text(p.terminal) or str(p.terminal),
-                        pins=((_pin_name(p.terminal), None),),
-                        device=p.terminal.tag,
-                        part=self.screws.part(p.terminal),
+                at_terminal = Port(p.terminal, p.point, wires=p.alone)
+                cells[track, terminal_at] = Cell("screw", "", len(glyphs), 0, at_terminal)
+                if isinstance(p.terminal, PinId):
+                    glyphs.append(self._pin_box(p.terminal, track, terminal_at, not left))
+                else:
+                    glyphs.append(
+                        Glyph(
+                            "derived",
+                            "terminal",
+                            track,
+                            terminal_at,
+                            1,
+                            self.screws.text(p.terminal) or str(p.terminal),
+                            pins=((_pin_name(p.terminal), None),),
+                            device=p.terminal.tag,
+                            part=self.screws.part(p.terminal),
+                        )
                     )
-                )
                 ends.append(terminal_at)
-                if port is not None:
-                    at = terminal_at + way
-                    cells[track, at] = Cell("name", "", len(glyphs), 0, port)
-                    glyphs.append(Glyph("return" if left else "rail", None, track, at, 1, text))
-                    ends.append(at)
+                name_at = terminal_at + way
+            if p.wires:
+                text, port = self._pinned(p)
+                cells[track, name_at] = Cell("name", "", len(glyphs), 0, port)
+                glyphs.append(Glyph("return" if left else "rail", None, track, name_at, 1, text))
+                ends.append(name_at)
             if p.card is not None:
                 pin = Port(p.card, p.point)
                 cell = Cell("part", "", len(glyphs), 0, None, pin) if left else None
                 cells[track, card_at] = cell or Cell("screw", "", len(glyphs), 0, pin)
-                part = next(
-                    (
-                        q.name
-                        for q in self.parts.get(p.card.tag, ())
-                        if q.pins[-1:] == (p.card.pin,)
-                    ),
-                    None,
-                )
-                name = p.card.pin
                 cards.append(len(glyphs))
-                glyphs.append(
-                    Glyph(
-                        "derived",
-                        BOX if part is None else self.symbols.get((p.card.tag, part), BOX),
-                        track,
-                        card_at,
-                        1,
-                        p.card.tag,
-                        pins=((None, name),) if left else ((name, None),),
-                        device=p.card.tag,
-                        part=part,
-                    )
-                )
+                glyphs.append(self._pin_box(p.card, track, card_at, left))
                 ends.append(card_at)
             elif card is not None:
                 # A pin of the cable that the card leaves free keeps a line of the card's box,
@@ -1119,10 +1110,10 @@ class _Composer:
                 cell = cells.get((track, c)) or Cell("wire", "")
                 sides = ("E" if c < hi else "") + ("W" if c > lo else "")
                 cells[track, c] = replace(cell, sides=sides, east=Link(p.point) if c < hi else None)
-            if p.terminal is not None and port is not None:
+            if port is not None:
                 # The line between the terminal and the name draws each wire that no row draws.
                 # It draws none of the others, and only names their point.
-                at = min(terminal_at, terminal_at + way)
+                at = min(name_at, name_at - way)
                 cells[track, at] = replace(cells[track, at], east=Link(p.point, p.alone))
                 for wire in p.alone:
                     runs[wire] = runs.get(wire, 0) + 1
@@ -1130,16 +1121,39 @@ class _Composer:
         found = replace(found, cells=cells, glyphs=tuple(glyphs), columns=columns, runs=runs)
         return self._carded(found, rows[0] - 1, card_at, cards, left)
 
-    def _pinned(self, p: BuiltFreePin) -> tuple[str, Port]:
-        """Return the name of what the wires at the terminal of *p* come from, and its port.
+    def _pin_box(self, pin: PinId, track: int, column: int, left: bool) -> Glyph:
+        """Return the glyph of a device's pin *pin* that a pre-made cable plugs into, at *track* and *column*.
 
-        The name is the rail or the number of the point, as `_land` writes
+        It draws the symbol of the device's part whose last pin is *pin*,
+        or a box. The pin's name stands on the E side when *left* is True,
+        toward a cable on its right, and on the W side otherwise.
+        """
+        part = next(
+            (q.name for q in self.parts.get(pin.tag, ()) if q.pins[-1:] == (pin.pin,)),
+            None,
+        )
+        return Glyph(
+            "derived",
+            BOX if part is None else self.symbols.get((pin.tag, part), BOX),
+            track,
+            column,
+            1,
+            pin.tag,
+            pins=((None, pin.pin),) if left else ((pin.pin, None),),
+            device=pin.tag,
+            part=part,
+        )
+
+    def _pinned(self, p: BuiltFreePin) -> tuple[str, Port]:
+        """Return the name that the wires at *p* come from, and its port.
+
+        The wires are those at the terminal, or at the core when *p* has no
+        terminal. The name is the rail or the number of the point, as `_land` writes
         the name that a line ends at: "N1", or "TB-8 / N1" when a wire
         that no row draws comes from a screw (`Screws.lands`). The port
         lists only the wires that no row draws (`BuiltFreePin.alone`).
         """
-        assert p.terminal is not None
-        screws = self.screws.lands((p.terminal,), None)
+        screws = self.screws.lands((p.core if p.terminal is None else p.terminal,), None)
         rails = self.rail_ids.get(p.point, ()) if p.point is not None else ()
         name = self._number(p.point) or (str(p.point) if p.point is not None else "?")
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
@@ -1255,7 +1269,7 @@ class _Composer:
         first glyph of the device, on the first sheet whose rows draw the
         device.
         """
-        drawn = self.cords
+        drawn = self.chains
         open_pins = set(self.built.spares)
         spares: dict[str, list[str]] = {}
         marked = {(note.tag, core) for note in self.built.notes for core in note.cores}
@@ -2154,18 +2168,18 @@ class _Composer:
         is wired or not. A row that names the terminal and then the pin is
         such a line, because its wire ends at the terminal.
         """
-        cords = self.cords.get(line[0].pin) if line else None
+        cords = self.chains.get(line[0].pin) if line else None
         if cords is None or (line[0].wire is None and line[0].pin in self.entered):
             return []
         key = (line[0].pin, line[0].wire)
         if self.brought.setdefault(key, track) != track:
             return []
-        pieces: list[_Piece] = list(reversed(cords.cords))
-        lands = cords.lands
+        pieces = self._chain(line[0].pin)
+        lands = self._landing(line[0].pin)
         fed = at is not None and _same(at.point, line[0].point)
-        if fed and at is not None and self.screws.terminal(lands) and lands not in at.pins:
-            pieces.insert(0, lands)
-        return pieces
+        if lands is not None and not (fed and at is not None and lands not in at.pins):
+            pieces.pop()
+        return list(reversed(pieces))
 
     def _pieces_out(self, line: tuple[BuiltPinAt, ...]) -> list[_Piece]:
         """Return what stands after the pin that *line* leaves, from the left.
@@ -2177,13 +2191,41 @@ class _Composer:
         They stand where no wire lands on the terminal too, because the
         cable joins the pin to it either way.
         """
-        cords = self.cords.get(line[-1].pin) if len(line) > 1 else None
-        if cords is None:
+        if len(line) < 2 or line[-1].pin not in self.chains:
             return []
-        pieces: list[_Piece] = list(cords.cords)
-        if self.screws.terminal(cords.lands):
-            pieces.append(cords.lands)
+        return self._chain(line[-1].pin)
+
+    def _chain(self, pin: NodeId) -> list[_Piece]:
+        """Return what stands on the line of *pin*, a pin with pre-made cables, from the pin out.
+
+        That is the core of each cable that the page draws as cores
+        (`drawn_cords`), then the place where the wire lands when it stands
+        as a piece of its own (`_landing`). An extension with a molded plug
+        draws no core, so only the place stands, such as the pin BX:24V of
+        the field box.
+        """
+        cords = self.chains[pin]
+        pieces: list[_Piece] = list(cords.cords) if pin in self.cords else []
+        if (lands := self._landing(pin)) is not None:
+            pieces.append(lands)
         return pieces
+
+    def _landing(self, pin: NodeId) -> StripEnd | PinId | None:
+        """Return the place where the wire to *pin* lands, when it stands as a piece of its own.
+
+        That is a terminal of a strip, such as a ZIPLink module's terminal,
+        or the pin of a device that the last cable plugs into, such as
+        ZL1:T12 of a module that is no strip. A cable with no tag takes the
+        tag of the device it plugs into, so its core is that pin already
+        and stands for it, unless the page draws no core of the cable.
+        """
+        cords = self.chains[pin]
+        lands = cords.lands
+        if self.screws.terminal(lands):
+            return lands
+        if isinstance(lands, PinId) and (lands != cords.cords[-1].pin or pin not in self.cords):
+            return lands
+        return None
 
     @staticmethod
     def _lines(waiting: _Ending) -> list[tuple[int, tuple[BuiltPinAt, ...]]]:
@@ -2260,7 +2302,7 @@ class _Composer:
             self.after |= {piece.pin for piece in chain if isinstance(piece, BuiltCord)}
             for k, piece in enumerate(chain):
                 g = column + (k + 1) * self.group
-                at = self._piece(piece, line[-1].point, track, g, at)
+                at = self._piece(piece, line[-1].point, track, g, at, east=False)
             if chain and i < len(outs):
                 outs[i] = at
         return outs, column + deep * self.group + 1
@@ -2274,13 +2316,21 @@ class _Composer:
         at: _At | None,
         wire: WireId | None = None,
         number: str | None = None,
+        east: bool = True,
     ) -> _At:
-        """Put *piece*, a core of a pre-made cable or a terminal, and join the line at *at* to it.
+        """Put *piece*, a core of a pre-made cable, a terminal or a device's pin, and join the line at *at* to it.
 
         The port of the piece draws the end of *wire*, and its cell prints
-        *number*. Return the line that leaves it.
+        *number*. A device's pin prints its name on the E side when *east*
+        is True, toward the cable on its right. Return the line that leaves
+        it.
         """
-        if isinstance(piece, BuiltCord):
+        if isinstance(piece, PinId):
+            port = Port(piece, point, wire=wire)
+            self.pen.put(track, column, Cell("screw", "", len(self.glyphs), 0, port, number=number))
+            self.glyphs.append(self._pin_box(piece, track, column, east))
+            pin: NodeId = piece
+        elif isinstance(piece, BuiltCord):
             index = len(self.glyphs)
             port = Port(piece.pin, point, wire=wire)
             self.pen.put(track, column, Cell("screw", "", index, 0, port, number=number))
@@ -2772,6 +2822,9 @@ class _Composer:
                 on.setdefault(wire.point, []).append(
                     (wire.id, wire.drawn or (wire.start, wire.end))
                 )
+        # The pin of a field box that the extension of each sensor's pin plugs into, such as
+        # BX:0V for PX1:BU (`chained_cords`).
+        lands = {pin: cords.lands for pin, cords in self.chains.items() if pin not in self.cords}
 
         def stub(
             glyph: int, name: Literal["earth", "return"], pins: tuple[Port, ...], to: Port
@@ -2779,14 +2832,23 @@ class _Composer:
             """Return the stub from *pins* to *to*, whose ports list the wires between them.
 
             Each wire on the point of *to* with an end at a pin of *pins*
-            is drawn by the stub. `Stub.wire` is the smallest of them.
+            is drawn by the stub, and so is one with an end at the pin of
+            the field box that the pin's extension plugs into (*lands*).
+            Only *to* names that pin, so only its port lists such a wire.
+            `Stub.wire` is the smallest of them.
             """
             wires = {
                 port.pin: tuple(w for w, ends in on.get(to.point, ()) if port.pin in ends)
                 for port in pins
             }
+            boxed = {at for port in pins if (at := lands.get(port.pin)) is not None}
             pins = tuple(replace(port, wires=tuple(sorted(wires[port.pin]))) for port in pins)
-            every = tuple(sorted({w for each in wires.values() for w in each}))
+            every = tuple(
+                sorted(
+                    {w for each in wires.values() for w in each}
+                    | {w for w, ends in on.get(to.point, ()) if not boxed.isdisjoint(ends)}
+                )
+            )
             return Stub(glyph, name, pins, replace(to, wires=every), every[0] if every else None)
 
         found: list[Stub] = []
@@ -2809,7 +2871,13 @@ class _Composer:
             for point in sorted({p.point for p in returns if p.point is not None}):
                 ports = tuple(p for p in returns if p.point == point)
                 screws = self.screws.lands([p.pin for p in ports if p.pin is not None], None, named)
-                to = Port(None, point, tuple(screws))
+                # The stub runs through the box's pin, so the name at its end gives the pin
+                # before the rail, such as "BX 0V / N", as it gives a terminal.
+                boxed = sorted(
+                    {at for p in ports if (at := lands.get(p.pin)) is not None} - set(screws),
+                    key=str,
+                )
+                to = Port(None, point, (*boxed, *screws))
                 found.append(stub(returned, "return", ports, to))
         return tuple(found)
 

@@ -420,6 +420,13 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
     if not cords:
         return []
     every = {(cord.tag, cord.type): cord for each in cords.values() for cord in each.cords}
+    # The strip or the device that each cable's wires land in. Its end of a core is the
+    # terminal, and the other end is the card's pin.
+    hosts: dict[tuple[str, str], set[str]] = {}
+    for each in cords.values():
+        assert isinstance(each.lands, (PinId, TerminalId))
+        for cord in each.cords:
+            hosts.setdefault((cord.tag, cord.type), set()).add(each.lands.tag)
     first: dict[tuple[str, str], int] = {}
     drawn: set[NodeId] = set()
     for sheet in sorted(built.sheets, key=lambda s: s.number):
@@ -439,11 +446,18 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
             rowed = any(place.sheet is not None for place in places)
             ending.setdefault(end, {})[wire.id] = rowed
 
-    def free(core: PinId) -> BuiltFreePin:
-        ends = tied.get(core, [])
-        terminal = next((end for end in ends if isinstance(end, TerminalId)), None)
-        card = next((end for end in ends if isinstance(end, PinId) and end.tag != core.tag), None)
-        wires = ending.get(terminal, {}) if terminal is not None else {}
+    def free(core: PinId, host: set[str]) -> BuiltFreePin:
+        ends = [
+            end
+            for end in tied.get(core, [])
+            if isinstance(end, (PinId, TerminalId)) and end != core
+        ]
+        terminal = next((end for end in ends if end.tag in host), None)
+        card = next(
+            (end for end in ends if isinstance(end, PinId) and end.tag not in {core.tag, *host}),
+            None,
+        )
+        wires = ending.get(core if terminal is None else terminal, {})
         return BuiltFreePin(
             core=core,
             terminal=terminal,
@@ -456,7 +470,7 @@ def _free_pins(built: BuiltProject) -> list[BuiltFreePins]:
     found: list[BuiltFreePins] = []
     for (tag, kind), number in sorted(first.items()):
         cores = [PinId(tag, marking) for marking in every[tag, kind].cores]
-        pins = tuple(free(core) for core in cores if core not in drawn)
+        pins = tuple(free(core, hosts[tag, kind]) for core in cores if core not in drawn)
         if pins:
             found.append(BuiltFreePins(tag, kind, number, pins))
     return found
@@ -671,17 +685,21 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
     The cables are the sockets under the pin that are pre-made cables, from
     the pin outward, as `DeviceRec.seats` chains them. The wire lands where
     the chain ends: on the first socket that is no pre-made cable, such as
-    a ZIPLink module's terminal, or on the last cable's pin. *landed* holds
-    every end of a wire of the build, so a cable's pin is spare when the
-    place where its chain ends is not in it. A pin with no such cable is
-    left out.
+    a ZIPLink module's terminal, or on the last cable's pin. When the
+    flying lead of a home run plugs in at that socket, the wire lands on
+    the lead instead (`Model.lead_of`). *landed* holds every end of a wire
+    of the build, so a cable's pin is spare when the place where its chain
+    ends is not in it. A pin with no such cable is left out.
     """
     found: dict[str, BuiltCords] = {}
+    col = model.collected
     for name in rec.pins:
         cords: list[tuple[DeviceRec, str]] = []
         end, at = chain(rec, name, cords)
         if not cords:
             continue
+        lead = model.lead_of.get(col.pin(*cords[-1]))
+        lands = land(model, end, at) if lead is None else model.id(lead)
         built: list[BuiltCord] = []
         for k, (cord, pin) in enumerate(cords):
             outer = cords[k + 1][0] if k + 1 < len(cords) else cord.seats.get(pin, (None, ""))[0]
@@ -699,7 +717,7 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
                     plug=outer is not None and _molded(cord, outer),
                 )
             )
-        found[rec.pin_id(name).pin] = BuiltCords(tuple(built), land(model, end, at), end.premade)
+        found[rec.pin_id(name).pin] = BuiltCords(tuple(built), lands, end.premade)
     return found
 
 

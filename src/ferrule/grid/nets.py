@@ -278,6 +278,7 @@ from ferrule.built import (
     BuiltRow,
     BuiltSheet,
     BuiltWire,
+    chained_cords,
     drawing_sheets,
     drawn_cords,
     odd_returns,
@@ -1008,7 +1009,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
     }
     # The odd return of each Return pin that has one, by the pin.
     switched = odd_returns(built)
-    lands = {pin: cords.lands for pin, cords in drawn_cords(built).items()}
+    lands = {pin: cords.lands for pin, cords in chained_cords(built).items()}
     found = _Asked()
     # The first pin of each line of each terminal or core that a header or an end of the sheet
     # names, with the wire into it.
@@ -1442,7 +1443,7 @@ def _unjoined(
 
     # The page draws the place where a cable's wire lands after the cable's core, on the pin's
     # line. The wire leaves the place there, so its W port names no wire.
-    cords = drawn_cords(built).values()
+    cords = chained_cords(built).values()
     landings = {each.lands for each in cords}
     found: list[Fault] = []
     unfed: set[WireId] = set()
@@ -1702,6 +1703,29 @@ class _Reasons:
         self.screws = screws
         self.links = built.links
         self.ties = built.ties
+        # The ends that each tie of mounting joins, and the pins of the pre-made cables that the
+        # page draws no core of, such as an extension into a field box. A walk from a pin passes
+        # through those pins (`tied`). A ZIPLink cable draws its cores, so a line past them needs
+        # a reason of its own.
+        self.joined: dict[NodeId, list[NodeId]] = {}
+        for a, b in built.ties:
+            self.joined.setdefault(a, []).append(b)
+            self.joined.setdefault(b, []).append(a)
+        cored = drawn_cords(built)
+        coreless = {
+            (cord.tag, cord.type)
+            for pin, cords in chained_cords(built).items()
+            if pin not in cored
+            for cord in cords.cords
+        }
+        self.cabled: set[NodeId] = set()
+        todo = list(built.devices)
+        while todo:
+            d = todo.pop()
+            todo += d.fitted
+            if d.premade and (d.tag, d.type) in coreless:
+                self.cabled |= {PinId(d.tag, d.seated.get(name, name)) for name in d.points}
+        self.through: dict[NodeId, set[NodeId]] = {}
         self.unwired = {p.id for p in built.points if not p.wired}
         # The point of each wire, and the other ends of the wires at each end (`Screws.one`).
         self.points = {wire.point for wire in built.wires if wire.point is not None}
@@ -1746,4 +1770,32 @@ class _Reasons:
                 return True
         # A plug pin in its socket needs no wire, such as a ZIPLink cable's pin in the card
         # (`BuiltProject.ties`).
-        return any(drawn.issuperset(tie) for tie in self.ties)
+        if any(drawn.issuperset(tie) for tie in self.ties):
+            return True
+        # Nor does a line through a pre-made cable that the page draws no core of, such as
+        # the extension from PX1:BN to the field box's pin BX:24V.
+        return any(not drawn.isdisjoint(self.tied(pin)) for pin in drawn)
+
+    def tied(self, pin: NodeId) -> set[NodeId]:
+        """Return the ends that mounting ties to *pin* through the pins of pre-made cables.
+
+        The walk crosses each tie from *pin*, and passes on through each pin
+        of a pre-made cable, as `ferrule.ends.Ends.tied` does. It leaves out
+        *pin* and the cable's pins.
+        """
+        if pin in self.through:
+            return self.through[pin]
+        found: set[NodeId] = set()
+        seen = {pin}
+        todo = list(self.joined.get(pin, ()))
+        while todo:
+            here = todo.pop()
+            if here in seen:
+                continue
+            seen.add(here)
+            if here in self.cabled:
+                todo += self.joined.get(here, ())
+            else:
+                found.add(here)
+        self.through[pin] = found
+        return found
