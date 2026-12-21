@@ -177,23 +177,31 @@ def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
     )
 
 
-def rail_faults(found: Grid, built: BuiltProject) -> list[str]:
-    """Return a sentence for each name of a rail that gives a screw of a strip, where nothing reaches the rail.
+def rail_faults(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
+    """Return a sentence for each right rail whose name gives a screw of a strip that nothing of its block reaches.
 
     A line reaches the rail when the cell of its name has an open side. A
-    Return stub reaches it when one of the stub's wires ends on the jumper
-    bar of the screw (`Screws.one`), because a stub is one net with every
-    name of its point. A name that gives the screw with nothing on the
-    rail tells the reader that a wire lands there, and none does.
+    Return stub of the rail's block reaches it when one of the stub's wires
+    ends at the place of the screw (`Screws.one`), because a stub is one
+    net with every name of its point. The stub is of the block when its
+    glyph stands among the block's tracks, or when the build picked a
+    terminal of the bank of `ret=` for that wire. The block of the rail is
+    a block with `ret=` that starts on the rail's track. A name that gives
+    the screw with nothing of the block on the rail tells the reader that
+    a wire of the block lands there, and none does.
     """
     screws = Screws(built)
-    stubbed = {
-        screws.one(end)
-        for stub in found.stubs
-        if stub.name == "return"
-        for wire in stub.to.wires
-        for end in screws.ends_of(wire)
-    }
+    rets: dict[tuple[str, int], BuiltPower] = {}
+
+    def walk(body: Sequence[BuiltPower | BuiltRow | BuiltEnd]) -> None:
+        for item in body:
+            if isinstance(item, BuiltPower) and item.ret is not None:
+                rets[item.file, item.line] = item
+            if not isinstance(item, BuiltEnd):
+                walk(item.body)
+
+    walk(sheet.blocks)
+    stubs = [stub for stub in found.stubs if stub.name == "return"]
     out: list[str] = []
     for glyph in found.glyphs:
         # A rail that a block starts at stands left of its lines. Only a right rail counts here.
@@ -205,7 +213,29 @@ def rail_faults(found: Grid, built: BuiltProject) -> list[str]:
             if cell.w
             else set()
         )
-        if given and not cell.sides and not given & stubbed:
+        if not given or cell.sides:
+            continue
+        blocks = [
+            (r, rets[r.file, r.line])
+            for r in found.ranges
+            if r.kind == "block" and r.track == glyph.track and (r.file, r.line) in rets
+        ]
+        asked = {
+            pick.wire
+            for _, block in blocks
+            if isinstance(block.ret, BuiltBankRef)
+            for pick in block.ret.picks
+        }
+        reached = any(
+            (
+                wire in asked
+                or any(r.track <= found.glyphs[stub.glyph].track < r.stop for r, _ in blocks)
+            )
+            and any(screws.one(end) in given for end in screws.ends_of(wire))
+            for stub in stubs
+            for wire in stub.to.wires
+        )
+        if not reached:
             out.append(
                 f"the rail {glyph.text!r} at {(glyph.track, glyph.column)} has nothing on it"
             )
@@ -238,8 +268,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       line (`premade_faults`).
     - The legs of the cells carry each wire along a run between its ends
       (`leg_faults`).
-    - The name of a rail gives a terminal or a bank only when a line or a
-      Return stub reaches the rail (`rail_faults`).
+    - The name of a right rail gives a terminal or a bank only when a line
+      or a Return stub of the rail's block reaches the rail (`rail_faults`).
     """
     out: list[str] = []
     for index, glyph in enumerate(found.glyphs):
@@ -301,7 +331,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     out += spare_faults(found)
     out += leg_faults(found, built)
     out += link_faults(found)
-    out += rail_faults(found, built)
+    out += rail_faults(found, built, sheet)
     # The cores of pre-made cables are left out of this count. `premade_faults` above
     # counts them: the cores of a pin stand on no more tracks than the sheet's wires that
     # land past them, so each core stands once for each wire.

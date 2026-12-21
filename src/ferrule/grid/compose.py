@@ -69,10 +69,11 @@ side of its load.
 
 The right rail of a block stands for the place that its `ret=` names.
 When `ret=` names a terminal or a bank of a strip, that place is the
-jumper bar of the terminal or the bank. A line from a Return pin joins
-such a rail only when its wire lands on the bar. The rail's name gives a
-screw only when a line joins the rail, or when a Return stub has a wire
-to the bar. Otherwise the name gives its point alone.
+terminal, or the jumper bar that joins it to others. A line from a
+Return pin joins such a rail only when its wire lands at that place. The
+rail's name gives a screw only when a line joins the rail, or when a
+Return stub of the rail's block has a wire to that place. Otherwise the
+name gives its point alone.
 
 In a style with a foot rail, the loads of one block that return to one
 place share one rail with one name (`_Composer._share`). A rail that no
@@ -342,10 +343,12 @@ class _Ret:
     holds the screws that its name gives.
 
     `bar` is None when `ret=` names a rail, a point or a pin of a device.
-    A wire that ends at no screw then ends at the rail's place. When
-    `ret=` names a terminal or a bank of a strip, `bar` holds the ids
-    (`Screws.one`) of the jumper bars of its terminals. Only a wire that
-    ends on one of them ends at the rail's place.
+    Then a line joins the rail when its wire ends at no screw, such as at
+    a rail or a supply. When `ret=` names a terminal or a bank of a strip,
+    `bar` holds the place of each of its terminals (`Screws.one`): the
+    terminal, or the jumper bar that joins it to others. Only a wire that
+    ends at one of those places ends at the rail. `asked` holds the wires
+    that the build picked a terminal of the bank for (`BuiltBankRef.picks`).
     """
 
     point: NodeId | None
@@ -353,6 +356,7 @@ class _Ret:
     depth: int
     names: frozenset[NodeId] = frozenset()
     bar: frozenset[NodeId] | None = None
+    asked: frozenset[WireId] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -438,8 +442,10 @@ class _Composer:
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
     # The right rails that a line from a Return pin runs into (`_land`).
     onto: set[_Ret] = field(default_factory=set)
-    # The terminals that a `ret=` names alone, and the terminals of a bank that `ret=` names,
-    # which the build picks for its wires.
+    # The first track of the block of each right rail, and the track past its last.
+    spans: dict[_Ret, tuple[int, int]] = field(default_factory=dict)
+    # The terminal that each `ret=` names alone, and each terminal that the build picks for the
+    # wires of a bank that a `ret=` names.
     named_returns: set[NodeId] = field(default_factory=set)
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
@@ -1465,9 +1471,18 @@ class _Composer:
                 column = max(column, right)
         if block.ret is not None:
             text, given = self._ret_name(block.ret, block.body)
-            ret = _Ret(self._point_of(block.ret), head, depth, given, self._bar(block.ret))
+            asked = (
+                frozenset(pick.wire for pick in block.ret.picks)
+                if isinstance(block.ret, BuiltBankRef)
+                else frozenset()
+            )
+            bar = self._bar(block.ret)
+            ret = _Ret(self._point_of(block.ret), head, depth, given, bar, asked)
             self.rets.append((ret, text))
-        return head, self._under(block.body, ats, top, tall, column, ret, depth, None)
+        below = self._under(block.body, ats, top, tall, column, ret, depth, None)
+        if ret is not None:
+            self.spans[ret] = (top, below)
+        return head, below
 
     def _clear(self, top: int, columns: Sequence[Column]) -> int:
         """Return the first track from *top* down where a line from each of *columns* runs through no header.
@@ -2403,8 +2418,9 @@ class _Composer:
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
         rails = {ret for ret, _ in self.rets}
         if not self.one_return:
-            # The rail of a strip's terminal or bank is named once the lines are drawn, since
-            # its name gives a screw only when a line or a stub reaches the rail.
+            # The rail of a strip's terminal or bank is named once the lines are drawn, because
+            # its name gives a screw only when a line or a stub of its block reaches the rail
+            # (`_stubbed`).
             self._rails(land, {ret for ret in rails if ret.bar is None})
         # The last track that a line reaches each right rail on, and the returns that reach none.
         reached: dict[_Ret, int] = {}
@@ -2466,19 +2482,33 @@ class _Composer:
             self._rails(land, {ret for ret in reached if ret.bar is None or ret in self.onto})
             self._share(apart, reached, land)
             return land, deepest + 1
-        # A line that joins the rail of a strip's terminal or bank reaches it. So does a Return
-        # stub with a wire to the bar, because a stub is one net with every name of its point.
-        stubbed = {
-            self.screws.one(end)
-            for stub in self._stubs()
-            if stub.name == "return"
-            for wire in stub.to.wires
-            for end in self.screws.ends_of(wire)
-        }
+        stubs = [stub for stub in self._stubs() if stub.name == "return"]
         barred = {ret for ret in rails if ret.bar is not None}
-        bare = {ret for ret in barred if ret not in self.onto and stubbed.isdisjoint(ret.bar or ())}
+        bare = {
+            ret
+            for ret in barred
+            if ret not in self.onto and not any(self._stubbed(ret, stub) for stub in stubs)
+        }
         self._rails(land, barred, bare)
         return land, deepest + 1
+
+    def _stubbed(self, ret: _Ret, stub: Stub) -> bool:
+        """Say whether the Return *stub* reaches the right rail *ret* of a strip's terminal or bank.
+
+        A stub is one net with every name of its point, so it reaches the
+        rail by a wire that ends at the rail's place (`_Ret.bar`). The wire
+        counts only when it belongs to the rail's block. Either the build
+        picked a terminal of the bank for it (`_Ret.asked`), or the stub's
+        glyph stands among the block's tracks. A stub of another block on
+        the same bar does not name this rail's terminal.
+        """
+        top, below = self.spans.get(ret, (ret.head, ret.head))
+        inside = top <= self.glyphs[stub.glyph].track < below
+        return any(
+            (wire in ret.asked or inside)
+            and any(self.screws.one(end) in (ret.bar or ()) for end in self.screws.ends_of(wire))
+            for wire in stub.to.wires
+        )
 
     def _alone(self, each: _Return, column: int) -> None:
         """Draw the line of *each* to a name of its own in *column*."""
@@ -2552,9 +2582,10 @@ class _Composer:
         the last contact of an odd return at. *land* is the column that a
         line lands in, left of the right rails. *rail* says whether the
         name of the right rail of *ret* stands on the sheet. *drawn* is the
-        wire into that last contact, or None. A terminal has one screw for
-        both wires, and the name at the end of the line does not give the
-        far end of *drawn*.
+        wire into that last contact, or None. When the last contact is a
+        terminal, both wires end on its one screw. The name at the end of
+        the line leaves out the far end of *drawn*, because the line draws
+        that wire already.
 
         The line runs to the right rail of the block when the rail is on
         the pin's point and its name gives the screw that the wire lands
@@ -2562,9 +2593,9 @@ class _Composer:
         it before the rail. That terminal stands once on a page, so a second
         line joins the line into it. When `ret=` names a terminal or a bank
         of a strip, the line reaches the rail only by a wire that lands on
-        the bar of that terminal or bank (`_Ret.bar`). A line whose wire
-        lands on a rail or a supply output of the same point ends at a name
-        of its own. The terminal where a wire lands past a
+        the bar of that terminal or bank (`_Ret.bar`). Such a line whose
+        wire lands on a rail or a supply output of the same point ends at a
+        name of its own. The terminal where a wire lands past a
         pin's pre-made cables, such as a ZIPLink module's, is the exception.
         The pin's line draws it after the cable's core (`_pieces_out`), so it
         stands twice when a row starts from it too. The build reports

@@ -78,9 +78,9 @@ def along(style: Style, size: tuple[float, float]) -> float:
     return style.direction.along(*size)
 
 
-# Two drawings of issue 283 whose page 2.1 places its return rail one grid step or more short
-# of the foot on a level page. The fault is not in the rail's name: the code drew these pages
-# with the rail short of the foot before it named such rails rightly.
+# Two drawings of issue 283 place the return rail of page 2.1 one grid step or more short of
+# the foot on a level page. Main draws them the same way, so the fault is older than this fix.
+# Issue #293 tracks it.
 SHORT_OF_THE_FOOT = {
     RETURNS[name]
     for name in (
@@ -104,7 +104,7 @@ def test_the_return_rail_of_each_page_stands_at_the_foot(
     """
     if text in SHORT_OF_THE_FOOT and style is FEET["level"]:
         request.applymarker(
-            pytest.mark.xfail(strict=True, reason="the rail stands short of the foot")
+            pytest.mark.xfail(strict=True, reason="issue #293: the rail stands short of the foot")
         )
     used: dict[str, tuple[tuple[Entry, ...], Box]] = {}
 

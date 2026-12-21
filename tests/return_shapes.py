@@ -37,6 +37,7 @@ DECLARATIONS = {
     "CB": 'Breaker("{tag}", poles=3)',
     "LR": 'Latch("{tag}")',
     "MTR": 'Motor("{tag}").pin(Earth, PE)',
+    "PX": 'Sensor("{tag}")',
 }
 STRIP = 'TB = Strip("TB", T=Terminals(40, wires=4), N=Bank(8))'
 
@@ -146,10 +147,10 @@ RETURNS = {
             "        with wire(LS3): load(R2)\n"
             "    R3.pin(Return, And(LS3, TB[2], TB.N))\n"
         ),
-        # Hypothesis found the next five. Each odd return ends at N1, and the bank of ret= is on
-        # the point of N1. The line from the last contact ran into the bank's rail, whose name
-        # gives a terminal of the bank, so the page drew a wire from that terminal to the
-        # contact. The rail of a bank that only taps reach gave a terminal too.
+        # Hypothesis found the next five. Each has an odd return that ends at N1, and the bank of
+        # ret= is on the point of N1. The line from the last contact ran into the bank's rail,
+        # whose name gives a terminal of the bank, so the page drew a wire from that terminal
+        # to the contact. The rail of a bank that only taps reach gave a terminal too.
         "odd returns to the rail that feeds the bank of ret=": (
             "    with power(N1): feed(TB.N)\n"
             "    with power(P, ret=TB.N):\n"
@@ -267,6 +268,19 @@ RETURNS = {
             "    R11.pin(Return, And(LS6, R8['A2']))\n"
             "    R13.pin(Return, And(LS12, TB[3], TB[4], N1))\n"
             "    R14.pin(Return, And(TB[6], TB[5]))\n"
+        ),
+        # A review found this one. The 0 V lead of PX1 is a stub of the third block, with a wire
+        # to the bank. Its wire kept the rail of the second block named "TB-41 / N1", though no
+        # line of that block reaches the rail.
+        "a sensor's stub in another block on the bank of ret=": (
+            "    with power(N1): feed(TB.N)\n"
+            "    with power(P, ret=TB.N):\n"
+            "        load(R1)\n        load(R2)\n        load(R3)\n        load(R4)\n"
+            "    with power(P, ret=TB.N):\n        load(R5)\n        load(R6)\n"
+            "    with power(P, ret=TB.N):\n"
+            "        with wire(PX1): load(R7)\n"
+            "    R3.pin(Return, And(LS1, N1))\n    R4.pin(Return, And(LS2, N1))\n"
+            "    R6.pin(Return, And(LS3, N1))\n"
         ),
         # Enough loads for three pages of the style. A cut between two tracks leaves each
         # contact beside its load.
