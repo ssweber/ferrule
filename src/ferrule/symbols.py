@@ -737,7 +737,8 @@ def _poles(
 ) -> Draw:
     """Return a symbol that repeats *pole* on each line, with a dashed link between the poles.
 
-    *link* is False for no link, or a function that draws the links.
+    *link* is False for no link, or a function that draws the links, on one
+    line too.
     *width* returns the least width of a pole, which the grid rounds up.
     *names* says where the symbol prints its pins' names.
     """
@@ -749,7 +750,7 @@ def _poles(
         shapes: list[Shape] = []
         for y in ys:
             shapes += pole(y, w, style)
-        if lines > 1 and callable(link):
+        if callable(link):
             shapes += link(ys, w, k)
         elif link and lines > 1:
             c = w / 2
@@ -1094,18 +1095,33 @@ def _fused_knife(y: float, w: float, style: Style) -> list[Shape]:
     ]
 
 
-def _blade_links(way: int, at: Callable[[float], tuple[float, ...]] = lambda w: (w / 2,)) -> Links:
+def _blade_links(way: int) -> Links:
     """Return a function that links the middles of the blades of a disconnect.
 
     *way* is the side of the line that the blades open to, as in `_knife`.
-    *at* returns the x of each link from the width of the symbol.
     """
 
     def links(ys: list[float], w: float, k: SymbolSizes) -> list[Shape]:
+        if len(ys) == 1:
+            return []
         middle = way * k.blade_tilt / 2
-        return [Line(x, ys[0] + middle, x, ys[-1] + middle, "link") for x in at(w)]
+        return [Line(w / 2, ys[0] + middle, w / 2, ys[-1] + middle, "link")]
 
     return links
+
+
+def _handle_link(ys: list[float], w: float, k: SymbolSizes) -> list[Shape]:
+    """Return the link of a US fused disconnect, whose one handle moves both blades of every line.
+
+    It is one path from the first blade of the last line, around the fuse of
+    the first line, to the second blade of the last line. It passes
+    `link_reach` outside that fuse. P. 35 of ABB System proS 1SXP133001C0201
+    draws it so.
+    """
+    left, right = w / 6, 5 * w / 6
+    top = ys[0] - k.fuse_half_height - k.link_reach
+    foot = ys[-1] + k.blade_tilt / 2
+    return [Polyline(((left, foot), (left, top), (right, top), (right, foot)), "link")]
 
 
 def _breaker(y: float, w: float, style: Style) -> list[Shape]:
@@ -1715,7 +1731,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "fused_disconnect": Entry(
             _poles(
                 _fused_knife,
-                link=_blade_links(1, lambda w: (w / 6, 5 * w / 6)),
+                link=_handle_link,
                 width=lambda k: 6 * (k.post + k.post_radius),
             ),
             per_line=True,

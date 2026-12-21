@@ -127,6 +127,7 @@ class SymbolSizes:
     # Every symbol along the row, except a terminal and a round symbol that grows.
     width: float = _units(24)
     # The dashed link between the poles of one device reaches this far past the first and last line.
+    # The link of a US fused disconnect passes this far outside its first fuse.
     link_reach: float = _units(3)
     # A box: a module's part, or a symbol with no drawing of its own.
     box_half_height: float = _units(6)

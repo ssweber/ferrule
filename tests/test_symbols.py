@@ -28,7 +28,7 @@ from ways import directed
 
 import ferrule
 from ferrule import symbols
-from ferrule.drawing import Drawing, finish
+from ferrule.drawing import FONTS, Drawing, finish
 from ferrule.flow import FLOWS, LEVEL, UPRIGHT, WAY, Flow
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
@@ -439,12 +439,30 @@ def test_the_scaled_style_scales_every_size_that_a_symbol_reads() -> None:
     assert isinstance(big.pitch, Pitch) and isinstance(big.symbols, SymbolSizes)
 
 
+def handle_link(sym: Symbol) -> Polyline:
+    """Return the link that *sym*, a level US fused disconnect, draws around the fuse of its first line."""
+    fuse = next(s for s in sym.shapes if isinstance(s, Rect))
+    blades = [s for s in sym.shapes if isinstance(s, Polyline) and s.role == "symbol"]
+    middles = []
+    for blade in blades[-2:]:
+        (x1, y1), (x2, y2) = blade.points[1:]
+        middles.append(((x1 + x2) / 2, (y1 + y2) / 2))
+    # The top of the box is the link, which stands outside the fuse.
+    top = sym.box.y
+    assert top < fuse.y
+    (left, foot), (right, _) = middles
+    return Polyline(((left, foot), (left, top), (right, top), (right, foot)), "link")
+
+
 def dashed(shape: Shape, sym: Symbol) -> bool:
     """Say whether *shape* is a dashed line that *sym* may draw: the link between its poles.
 
-    The link stands upright. The capsule of a shielded cable is dashed too,
-    with an arc at each end.
+    The link stands upright, or it is the path that joins the two blades of
+    each pole of a US fused disconnect. The capsule of a shielded cable is
+    dashed too, with an arc at each end.
     """
+    if isinstance(shape, Polyline):
+        return same(shape, handle_link(sym))
     upright = isinstance(shape, Line) and shape.x1 == shape.x2
     return upright or (sym.names == "cable" and isinstance(shape, Arc))
 
@@ -502,18 +520,23 @@ def test_a_symbol_of_poles_repeats_its_pole_on_each_line_with_its_links(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     pole = symbols.symbol(name, 1, nc, styled(symbol_set))
-    shapes = list(symbols.symbol(name, lines, nc, styled(symbol_set)).shapes)
+    sym = symbols.symbol(name, lines, nc, styled(symbol_set))
+    shapes = list(sym.shapes)
+    if (symbol_set, name) == ("ansi", "fused_disconnect"):
+        # One handle moves both blades of a pole, so one line has the link too.
+        assert same(shapes.pop(), handle_link(sym))
+        pole = replace(pole, shapes=pole.shapes[:-1])
     copies = [
         shape for i in range(lines) for shape in symbols.place(pole, 0, i * STYLE.line_gap).shapes
     ]
     assert same(shapes[: len(copies)], copies)
     rest = shapes[len(copies) :]
-    if lines == 1 or name in UNLINKED:
+    if lines == 1 or name in UNLINKED or (symbol_set, name) == ("ansi", "fused_disconnect"):
         assert rest == []
         return
     if name in ("disconnect", "fused_disconnect"):
         # The link ends on each outer blade, or at the edge of the IEC fuse.
-        count = 1 if name == "disconnect" else 2 if symbol_set == "ansi" else lines - 1
+        count = 1 if name == "disconnect" else lines - 1
         assert len(rest) == count
         for stroke in rest:
             assert isinstance(stroke, Line) and stroke.role == "link"
@@ -1532,6 +1555,57 @@ def test_the_circle_of_an_iec_disconnect_touches_its_bar_and_stays_clear_of_ever
         assert sum(math.isclose(d, c.r) for d in ends) == 2
         # At least one pen of white stands between the circle and everything else.
         assert min(nearest(c.cx, c.cy, a, b) for a, b in ink) - c.r - pen >= pen
+
+
+def apart(
+    a: tuple[tuple[float, float], tuple[float, float]],
+    b: tuple[tuple[float, float], tuple[float, float]],
+) -> float:
+    """Return the distance between two segments that do not cross."""
+    return min(*(nearest(x, y, *b) for x, y in a), *(nearest(x, y, *a) for x, y in b))
+
+
+@pytest.mark.parametrize("strokes", [25, 30, 33, None])
+@pytest.mark.parametrize("flow", FLOWS.values(), ids=FLOWS)
+@pytest.mark.parametrize("lines", [1, 2, 3])
+def test_the_link_of_a_us_fused_disconnect_stays_clear_of_all_that_it_does_not_move(
+    lines: int, flow: Flow, strokes: int | None
+) -> None:
+    """None is the style with no look."""
+    style = Style() if strokes is None else with_look(PRESETS["us"], Look(strokes=strokes))
+    style = directed(style, flow)
+    sym = symbols.symbol("fused_disconnect", lines, False, style)
+    (link,) = [s for s in sym.shapes if s.role == "link"]
+    assert isinstance(link, Polyline)
+    sides = list(pairwise(link.points))
+    pen, dash = style.pens.symbol.width, style.pens.link.width
+    white = (pen + dash) / 2 + pen
+    seen = 0
+    for shape in sym.shapes:
+        if shape is link:
+            continue
+        # The link meets each blade, which it moves.
+        if isinstance(shape, Polyline):
+            lead, _ = pairwise(shape.points)
+            ink = [lead]
+        elif isinstance(shape, Rect):
+            x0, y0, x1, y1 = shape.x, shape.y, shape.x + shape.w, shape.y + shape.h
+            ink = list(pairwise([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]))
+        else:
+            assert isinstance(shape, Line)
+            ink = [((shape.x1, shape.y1), (shape.x2, shape.y2))]
+        for part in ink:
+            assert min(apart(part, side) for side in sides) >= white, shape
+            seen += 1
+    assert seen
+    # Each text is wider than the symbol, so it reaches over the link where its slot allows it.
+    for slot in sym.slots:
+        text = "DS100 100 A" if slot.name != "pin" else "6"
+        box = text_box(slot.x, slot.y, text, FONTS[slot.name], slot.anchor, style, slot.angle)
+        x0, y0, x1, y1 = box.x, box.y, box.x + box.w, box.y + box.h
+        edges = list(pairwise([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]))
+        gap = min(apart(edge, side) for edge in edges for side in sides)
+        assert gap >= dash / 2 + pen, (slot, gap)
 
 
 def test_the_iec_set_draws_the_ansi_drawing_only_of_the_reused_symbols() -> None:

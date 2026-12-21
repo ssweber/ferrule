@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import fields, replace
 from functools import cache
-from itertools import combinations
+from itertools import accumulate, combinations
 from typing import Any, cast
 
 import page_checks
@@ -34,7 +34,7 @@ from ferrule.grid.layers import AtPort, AtSlot
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import Placed, overlaps
-from ferrule.scene import Box, Circle, Font, Group, Item, Line, Rect, Scene, Shape, Text
+from ferrule.scene import Box, Circle, Font, Group, Item, Line, Polyline, Rect, Scene, Shape, Text
 from ferrule.style import (
     LOOK_SIZES,
     PRESETS,
@@ -883,6 +883,26 @@ def test_only_a_scene_that_asks_for_fitted_dashes_gets_them() -> None:
         scene = Scene(20, 20, (line,), fit_dashes=fit)
         (drawn,) = ET.fromstring(svg(scene, PRESETS["us"])).iter(f"{SVG}line")
         assert drawn.get("style") == expected
+
+
+@pytest.mark.parametrize("side", [13, 1])
+def test_the_dashes_of_a_path_fit_each_side_and_a_dash_goes_around_each_corner(side: int) -> None:
+    """The path goes up a side, 20 pt across and down a side. The pen of a link has a dash of 2.7 pt.
+
+    A side of 1 pt is shorter than a dash, so the dash at the corner covers all of it.
+    """
+    points = ((0, side), (0, 0), (20, 0), (20, side))
+    scene = Scene(20, 20, (Polyline(points, "link"),), fit_dashes=True)
+    (drawn,) = ET.fromstring(svg(scene, PRESETS["us"])).iter(f"{SVG}polyline")
+    rule = [float(v) for v in drawn.attrib["style"].removeprefix("stroke-dasharray:").split()]
+    assert len(rule) % 2 == 1
+    ends = list(accumulate(rule))
+    spans = list(zip([0.0, *ends[1::2]], ends[::2], strict=True))
+    reach, whole = min(side, 2), 20 + 2 * side
+    for corner in (side, side + 20):
+        (dash,) = [(a, b) for a, b in spans if a < corner < b]
+        assert corner - dash[0] >= reach and dash[1] - corner >= reach
+    assert ends[-1] == pytest.approx(whole, abs=0.1) and ends[-1] >= whole
 
 
 # ── The warnings ──────────────────────────────────────────────────────
