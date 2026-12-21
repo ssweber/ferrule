@@ -157,11 +157,10 @@ def test_a_pin_name_inside_a_box_stands_in_from_its_pin(flow: Flow) -> None:
             assert start == pytest.approx(STYLE.text_gap)
         else:
             assert 60 - end == pytest.approx(STYLE.text_gap)
-        if flow == LEVEL:
-            # On the line itself. No ink runs inside the box.
-            assert first < line < last
-        else:
-            assert first - line == pytest.approx(STYLE.pin_gap)
+        # No ink runs through the box in either direction.
+        assert first < line < last
+        if flow == UPRIGHT:
+            assert (first + last) / 2 == pytest.approx(line)
 
 
 @FLOWS
