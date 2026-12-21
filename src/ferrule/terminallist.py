@@ -29,7 +29,7 @@ def terminal_list(built: BuiltProject) -> list[Row]:
     A terminal with no wire has one row, with "spare" for its far end.
     A terminal that mounting ties to a pin, such as a terminal of a
     ZIPLink module or a port of a field box, carries that pin. With no
-    wire, it is spare only when the pin is, and its far end is empty
+    wire, it is spare only when each such pin is, and its far end is empty
     otherwise.
     Terminals of a bank that share a marking, such as `[3] * 4`, are listed
     as one terminal with all their wires, because the build does not say
@@ -84,7 +84,9 @@ def _strip_rows(strip: BuiltStrip, ends: Ends, spares: set[NodeId]) -> list[Row]
         if not landed:
             # A plug straight on the terminal, such as a sensor's in a field box, ties it too.
             tied = ends.tied(node) or ends.ties.get(node, [])
-            spare = not tied or node in spares or any(pin in spares for pin in tied)
+            # It is spare when each pin on it is. The second of two parallel leads can be spare
+            # on the terminal that a sensor's BU sits on, and that terminal is no spare.
+            spare = node in spares or all(pin in spares for pin in tied)
             far = "spare" if spare else ""
             rows.append((strip.tag, strip.location, terminal, "", far, jumper))
     if not rows:

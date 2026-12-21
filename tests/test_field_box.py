@@ -12,10 +12,11 @@ from pathlib import Path
 import pytest
 from test_build import build_all, caret_text
 from test_strips import wires
-from test_tagged_cords import check_clean
+from test_tagged_cords import check_clean, texts
 
 from ferrule.built import BuiltProject
 from ferrule.strips import Strip
+from ferrule.style import PRESETS
 from ferrule.terminallist import terminal_list
 
 FIELD_BOX = """\
@@ -227,8 +228,9 @@ def test_two_home_runs_on_one_bank_are_one_finding(tmp_path: Path) -> None:
     assert found.hint.startswith("plug one cable into each terminal or bank of BOX1")
 
 
-def test_one_cable_with_two_leads_at_one_place_has_its_own_message(tmp_path: Path) -> None:
-    text = FIELD_BOX.replace(
+def parallel(text: str) -> str:
+    """Return *text* with a 7th lead BU2 on the home run, which goes into 4.3 of the bank N."""
+    text = text.replace(
         '"BN", "BU", "WH", "GN", "YE", "GY", kind="box4-home", plug=True,',
         '"BN", "BU", "WH", "GN", "YE", "GY", "BU2", kind="box4-home", plug=True,',
     )
@@ -238,17 +240,24 @@ def test_one_cable_with_two_leads_at_one_place_has_its_own_message(tmp_path: Pat
         "\nclass Box4",
     )
     # The 7th lead goes into 4.3, a terminal of the bank N, so BU and BU2 are both at N.
-    text = text.replace(
+    return text.replace(
         '    home = Attach("P", "N", "1.4", "2.4", "3.4", "4.4", kind="box4-home",\n'
         '                  numbers=["P", "N", "1.4", "2.4", "3.4", "4.4"])',
         '    home = Attach("P", "N", "1.4", "2.4", "3.4", "4.4", "4.3", kind="box4-home",\n'
         '                  numbers=["P", "N", "1.4", "2.4", "3.4", "4.4", "4.3"])',
     )
-    _, built = build_all(tmp_path, text)
-    (found,) = [f for f in built.findings if f.level != "info"]
-    assert found.code == "cable-crowded"
-    assert found.message == "BOX1's HomeRun has two leads at BOX1:N: BU and BU2"
-    assert found.hint.startswith("give each lead of HomeRun a terminal or bank of its own")
+
+
+def test_two_leads_of_one_cable_at_one_place_are_parallel(tmp_path: Path) -> None:
+    # The wire to N lands on BU, the first of the two in the cable's pins, and BU2 is spare.
+    _, built = build_all(tmp_path, parallel(FIELD_BOX))
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN
+    assert "BOX1:BU2" in {str(pin) for pin in built.spares}
+    # PX4's BU sits on 4.3 beside BU2, so the terminal is no spare.
+    far = {row[2]: row[4] for row in terminal_list(built) if row[0] == "BOX1"}
+    assert far["4.3"] == ""
+    check_clean(built)
 
 
 def test_a_spare_under_a_plug_whose_lead_is_wired_is_spare_connected(tmp_path: Path) -> None:
@@ -457,9 +466,34 @@ def test_the_cores_under_an_empty_port_of_a_field_box_are_spare(tmp_path: Path) 
     check_clean(built)
 
 
-def test_an_unwired_sensor_output_over_a_lead_is_one_finding(tmp_path: Path) -> None:
+@pytest.mark.parametrize("box", ["a strip box", "a FieldBox"])
+def test_an_unwired_sensor_output_over_a_lead_is_one_finding(tmp_path: Path, box: str) -> None:
     # The lead GY under PX4's output is no spare, and the sensor's pin reports the missing wire.
     text = FIELD_BOX.replace("        with wire(PX4, TB1[6]): sense(PLC1.x[4])\n", "")
-    _, built = build_all(tmp_path, text.replace('"0V", "X5"', '"0V", "X4", "X5"'))
+    text = text.replace('"0V", "X5"', '"0V", "X4", "X5"')
+    _, built = build_all(tmp_path, text if box == "a strip box" else molded(text))
     assert findings(built) == [("unconnected-pin", "PX4:BK is unconnected")]
     assert "BOX1:GY" not in {str(pin) for pin in built.spares}
+
+
+# Sensor PX1 plugs into port 1 by an extension, whose molded plugs say which pin is which.
+EXTENDED = FIELD_BOX.replace(
+    "class HomeRun",
+    'class M12Ext(Extension, connector=M12_4):\n    part = "EXT12"\n\nclass HomeRun',
+    1,
+).replace("port1=PX1", "port1=[M12Ext(), PX1]")
+
+
+# The texts at PX1's pins. In a strip box PX1 prints its own colors. A FieldBox is a cable whose
+# leads are loose at the panel, so PX1 prints the color of the lead that its output lands on.
+EXTENDED_TEXTS = {"a strip box": {"1 BN", "3 BU", "4 BK"}, "a FieldBox": {"1 BN", "3 BU", "4 WH"}}
+
+
+@pytest.mark.parametrize("box", EXTENDED_TEXTS)
+def test_a_sensor_on_an_extension_draws_as_one_in_the_port(tmp_path: Path, box: str) -> None:
+    _, built = build_all(tmp_path, EXTENDED if box == "a strip box" else molded(EXTENDED))
+    assert findings(built) == []
+    assert box_ends(built) == HOME_RUN
+    check_clean(built)
+    printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
+    assert EXTENDED_TEXTS[box] <= printed

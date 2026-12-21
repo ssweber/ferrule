@@ -820,18 +820,23 @@ class BuiltFreePin:
 
     `core` is the cable's pin, such as ZL1:P1-5. `terminal` is the module
     terminal and `card` the card's pin that `BuiltProject.ties` ties it
-    to, or None where it is tied to none. `point` is the id of the built
-    point that the core is on, or None when the build left it on no point.
+    to, or None where it is tied to none. The module is the strip or the
+    device that the cable's wires land in (`BuiltCords.lands`), so its
+    terminal can be the pin of a device, such as ZL1:T15. An untagged
+    cable in a device takes the device's tag, so its core is the module's
+    pin and `terminal` is None. `point` is the id of the built point that
+    the core is on, or None when the build left it on no point.
 
-    `wires` holds the wires that a page draws to the terminal. A page names their
-    point beside the terminal. `alone` holds those of them whose end there
+    `wires` holds the wires that a page draws to the terminal, or to the
+    core when `terminal` is None. A page names their
+    point beside it. `alone` holds those of them whose end there
     no row draws, such as the one that `PLC1.pin("C1", N1)` asks for. Only
     the free pin draws these. A row draws each of the others on a sheet of
     `BuiltWire.sheets`.
     """
 
     core: PinId
-    terminal: TerminalId | None
+    terminal: TerminalId | PinId | None
     card: PinId | None
     point: NodeId | None = None
     wires: tuple[WireId, ...] = ()
@@ -876,19 +881,25 @@ class BuiltCords:
     def cored(self) -> bool:
         """Whether a page draws the cables as cores.
 
-        It does when they plug into a strip or another device, as a ZIPLink
-        cable plugs into its module. The flying leads of a cordset plug into
-        nothing, so the page draws no core for them.
+        It does when the last cable plugs into a strip or another device by
+        a plug that is not molded, as a ZIPLink cable plugs into its module.
+        The flying leads of a cordset plug into nothing, so the page draws
+        no core for them. Nor does it for an extension whose molded plug
+        goes into a field box (`BuiltCord.plug`). The molded connector
+        leaves no doubt which pin is which, so the page draws chevrons at
+        the device's pin and the box's pin on its line instead (`chained_cords`).
         """
-        return not self.flying
+        return not self.flying and not self.cords[-1].plug
 
     @property
     def lead(self) -> str | None:
         """The name that a page prints at the device's pin, such as "BK", or None for a pin that prints its own.
 
-        A pin whose cables draw no core prints the lead of the last cable.
+        A pin whose cables end in flying leads prints the lead of the last
+        cable. A pin whose cables plug into a device or a strip prints its
+        own name.
         """
-        return None if self.cored else self.cords[-1].core
+        return self.cords[-1].core if self.flying else None
 
 
 @dataclass(frozen=True)
@@ -1420,10 +1431,11 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     """Return the pre-made cables that a page draws as cores, by the pin of the device, such as PLC1:X1.
 
     A page draws the cables of a pin as cores only when they plug into a
-    strip or another device, as a ZIPLink cable plugs into its module
-    (`BuiltCords.cored`). A cordset ends in leads, whether it has a tag of
-    its own or not. Its molded connector leaves no doubt which lead is
-    which, so the page draws it as chevrons at the device's pin
+    strip or another device by a plug that is not molded, as a ZIPLink
+    cable plugs into its module (`BuiltCords.cored`). A cordset ends in
+    leads, whether it has a tag of its own or not, and an extension into a
+    field box ends in a molded plug. The molded connector leaves no doubt
+    which pin is which, so the page draws chevrons at the device's pin
     (`BuiltDevice.plugs`), with no core. Sam ruled this on 2026-12-18:
     "on cordsets, they are connected via a molded connector, so there's
     no ambiguity".
@@ -1433,6 +1445,27 @@ def drawn_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
         for d in built.devices
         for name, cords in d.cords.items()
         if cords.cored
+    }
+
+
+def chained_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
+    """Return the pre-made cables that stand on the line of a device's pin, by the pin, such as PX1:BN.
+
+    These are the cables of `drawn_cords`, and each extension whose molded
+    plug goes into a field box. The page draws no core of the extension,
+    but it draws the pin of the box that the plug goes into, such as
+    BX:24V, on the pin's line, and the wire ends there
+    (`BuiltCords.lands`). A cordset ends in leads, so nothing of it
+    stands on the line. Nor does anything stand on the line of a pin whose
+    wire lands on the flying lead of a home run (`BuiltDevice.lands`): the
+    page draws that wire at the pin, as it does for a sensor with no
+    extension.
+    """
+    return {
+        PinId(d.tag, name): cords
+        for d in built.devices
+        for name, cords in d.cords.items()
+        if not cords.flying and name not in d.lands
     }
 
 

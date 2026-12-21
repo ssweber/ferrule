@@ -23,6 +23,7 @@ row can't name them. An extension whose far end waits for a cordset is
 
 `cable-crowded` reports a place of a host where the flying leads of two
 pre-made cables plug in, such as two home runs on one bank of a field box.
+Two leads of one cable at one place are parallel conductors, and no fault.
 """
 
 from __future__ import annotations
@@ -96,22 +97,19 @@ def cable_open(model: Model) -> list[Finding]:
 
 
 def cable_crowded(model: Model) -> list[Finding]:
-    """Report each place where two flying leads plug in (`Model.crowded`).
+    """Report each place where flying leads of two cables plug in (`Model.crowded`).
 
-    The build can't pick which lead a wire there takes, so it lands the
+    The build can't pick which cable a wire there takes, so it lands the
     wire on neither and leaves it on the place. One finding covers every
-    place that the same two or more cables crowd. A cable with two leads
-    at one place has a finding for each such place.
+    place that the same two or more cables crowd. Two leads of one cable
+    at one place are parallel conductors, and no fault (`_Resolver._leads`).
     """
     col = model.collected
     places: dict[tuple[int, ...], list[str]] = {}
     cables: dict[tuple[int, ...], list[DeviceRec]] = {}
     found: list[Finding] = []
-    for place, leads in model.crowded:
+    for _, leads in model.crowded:
         recs = list({id(r): r for lead in leads if (r := col.nodes[lead].device)}.values())
-        if len(recs) == 1:
-            found += _two_leads(model, recs[0], place, leads)
-            continue
         key = tuple(sorted(id(rec) for rec in recs))
         cables.setdefault(key, recs)
         places.setdefault(key, []).append(" and ".join(model.text(lead) for lead in leads))
@@ -135,23 +133,6 @@ def cable_crowded(model: Model) -> list[Finding]:
             )
         )
     return found
-
-
-def _two_leads(model: Model, rec: DeviceRec, place: int, leads: tuple[int, ...]) -> list[Finding]:
-    """Return the error for the leads *leads* of the one cable *rec* at *place*."""
-    pairs = [pair for pair in rec.faces.values() if pair.plug is rec]
-    if not pairs:
-        return []
-    names = " and ".join(str(model.collected.nodes[lead].pin) for lead in leads)
-    label = f"{rec.called} has two leads at {model.text(place)}: {names}"
-    return [
-        finding(
-            "cable-crowded",
-            pairs[0].request.site(label),
-            hint=f"give each lead of {rec.type} a terminal or bank of its own in the face's "
-            f"numbers. The build can't pick which of {names} a wire there takes",
-        )
-    ]
 
 
 def _spot(at: Where) -> tuple[str, int, int]:

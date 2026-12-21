@@ -388,9 +388,9 @@ class Model:
     maps each mounted plug pin whose wire lands on the flying lead of a
     pre-made cable to that lead (`_Resolver._leads`), such as a sensor's BN
     in a field box to the BN lead of the box's home run. In a box whose
-    cable is molded on, the plug pins of two sensors can sit on one pin of
-    the cable. `lead_of` maps each of them to that pin. `crowded` lists
-    each place where two flying leads plug in, with its leads. `places`
+    cable is molded on, each plug pin maps to the pin of the cable that it
+    sits on, which is a lead too. `crowded` lists
+    each place where flying leads of two cables plug in, with its leads. `places`
     holds the places in the file that put the two ends of each wire on a
     sheet, in the order of `wires` (places.py).
     `voltages` holds the voltages that `volts.voltages()` works out the first
@@ -668,6 +668,7 @@ class _Resolver:
         self.landed: dict[int, int] = {}
         self.crowded: list[tuple[int, tuple[int, ...]]] = []
         self.idle_leads: set[int] = set()
+        self.leads: set[int] = set()
         self.lead_at: dict[int, int] = {}
         self.seat: dict[int, int] = {}
         # The connections that `_meet` keeps. The steps after it read no other.
@@ -724,7 +725,9 @@ class _Resolver:
         idle = self._idle_contacts(standing)
         hosts, spare = self._mounted_alone(standing, spared, idle)
         connected -= hosts
-        wired -= hosts | spare
+        # A lead that no wire lands on is wired only by its mount, such as the second of two
+        # parallel leads on a bank that a sensor's plug also sits on.
+        wired -= hosts | spare | self.idle_leads
         # Without the jumpers that types add, mounting can leave more pins alone, such as
         # the pins under an overload whose single-phase jumper is its only wire.
         _, spare_alone = self._mounted_alone(
@@ -1562,19 +1565,29 @@ class _Resolver:
         plugged = {(uf.find(c.b), id(self.nodes[c.b].device)) for c in mounts}
         need = {n for n in alone - spare if (uf.find(n), id(self.nodes[n].device)) not in plugged}
         # A group whose only socket is a strip's terminal, as under a ZIPLink cable, has no host
-        # pin. The pin at the top of its stack, such as the CPU's C1, needs the wire then.
-        hosted = {uf.find(n) for n in need if self.nodes[n].kind == "pin"}
+        # pin. The pin at the top of its stack, such as the CPU's C1, needs the wire then. A
+        # lead that a sensor's plug sits on is no host either. The sensor's pin reports the
+        # missing wire, as it does in a strip box (`_leads`).
+        devices = {
+            uf.find(c.b)
+            for c in mounts
+            if (d := self.nodes[c.b].device) is not None and not d.premade
+        }
+        hosted = {
+            uf.find(n)
+            for n in need
+            if self.nodes[n].kind == "pin" and not (n in self.leads and uf.find(n) in devices)
+        }
         sockets = {c.a for c in mounts}
         need |= {
             n
             for n in alone - spare
             if uf.find(n) not in hosted and self.nodes[n].kind == "pin" and n not in sockets
         }
-        # A flying lead under a sensor's unwired pin is the same missing wire, so only the
-        # sensor's pin reports it.
-        leads_at = set(self.lead_at.values())
-        others = {uf.find(n) for n in need if n not in leads_at}
-        need -= {n for n in leads_at if uf.find(n) in others}
+        # A lead under a sensor's unwired pin is the same missing wire, so only the sensor's
+        # pin reports it.
+        others = {uf.find(n) for n in need if n not in self.leads}
+        need -= {n for n in self.leads if uf.find(n) in others}
         reporting = {uf.find(n) for n in need}
         onward = [
             (uf.find(a), b)
@@ -2065,18 +2078,25 @@ class _Resolver:
         mounts doesn't. Its place is the socket pin that it plugs into,
         or the bar of that pin's bank (`Collected.bar`).
 
-        `self.lead_at` maps each place with one lead to that lead. Every end
-        of a wire at that place lands on the lead, because the lead is the
-        only conductor there (`_land_on`). That holds for a sensor's BN on a
-        port of a field box, and for a row that names the bank `BOX1.P` or
-        the terminal `BOX1["3.4"]`. A place with two leads gets none,
-        because the build would have to guess which core a wire takes. It
-        goes in `self.crowded`, for the check `cable-crowded`.
+        `self.lead_at` maps each place with leads of one cable to a lead.
+        Every end of a wire at that place lands on the lead (`_land_on`).
+        That holds for a sensor's BN on a port of a field box, and for a row
+        that names the bank `BOX1.P` or the terminal `BOX1["3.4"]`. Two
+        leads of one cable at one place, such as BU and BU2 of a home run
+        on the 0 V bank, are parallel conductors. The wire lands on the
+        first in the cable's pin order, and the other is spare until a wire
+        names it. A place with leads of two cables gets none, because the
+        build would have to guess which cable a wire takes. It goes in
+        `self.crowded`, for the check `cable-crowded`. `self.leads` holds
+        every lead.
+
+        A pin of a pre-made cable with no plug face, such as a `FieldBox`,
+        is a lead too, whose place is the pin itself. In such a box the plug
+        pins of two sensors can sit on one pin of the cable, and they land
+        on it as they would on a flying lead.
 
         `self.landed` maps each plug pin to the lead, when the place under
-        the plug pin has one lead and the plug pin is not that lead. In a box
-        whose cable is molded on, the plug pins of two sensors can sit on
-        one pin of the cable. `self.landed` maps each of them to that pin.
+        the plug pin has a lead and the plug pin is no lead.
         `Model.lead_of` is `self.landed`. A lead that no wire lands on goes
         in `self.idle_leads` (`_wires`).
         """
@@ -2095,58 +2115,69 @@ class _Resolver:
                 continue
             found.setdefault(self.col.bar(c.a), []).append(c.b)
         self.seat = seat
-        self.lead_at = {place: there[0] for place, there in found.items() if len(set(there)) == 1}
-        self.crowded = sorted(
-            (place, tuple(sorted(set(there))))
-            for place, there in found.items()
-            if len(set(there)) > 1
-        )
+        self.leads = {lead for there in found.values() for lead in there}
+        self.lead_at = {}
+        self.crowded = []
+        for place, there in found.items():
+            cables = {id(self.nodes[lead].device) for lead in there}
+            if len(cables) > 1:
+                self.crowded.append((place, tuple(sorted(set(there)))))
+                continue
+            # The leads of one cable at one place are parallel conductors. A wire there lands on
+            # the first of them in the cable's pin order, which the file's order can't change.
+            self.lead_at[place] = min(there, key=self._pin_order)
+        self.crowded.sort()
+        # A pre-made cable with no plug face, such as a box whose cable is molded on, is loose
+        # at its far end. Each of its pins is a lead, whose place is the pin itself.
+        for rec in self.project.devices:
+            if rec.premade and rec.attach and not any(f.plug for f in rec.attach.values()):
+                for name in rec.pins:
+                    core = self.col.pin(rec, name)
+                    self.leads.add(core)
+                    self.lead_at.setdefault(self.col.bar(core), core)
         self.landed = {
             plug: lead
             for plug in seat
             if (lead := self.lead_at.get(self.col.bar(_down(plug, seat)))) is not None
-            and lead != plug
+            and plug not in self.leads
         }
-        # A box whose cable is molded on has no flying lead to land on: its ports seat each
-        # sensor straight on the cable's pins. Two sensors on one pin share its wire, as they
-        # share a lead above.
-        heads = [plug for plug in seat if plug not in seat.values()]
-        shared = Counter(_down(plug, seat) for plug in heads)
-        for plug in heads:
-            under = _down(plug, seat)
-            rec = self.nodes[under].device
-            if shared[under] > 1 and rec is not None and rec.premade:
-                self.landed.setdefault(plug, under)
 
     def _idle_leads(self, seat: Mapping[int, int]) -> set[int]:
         """Return the cores that no plug sits on, which are spare when no wire reaches them either.
 
-        A core is a flying lead (`_leads`), or a pin of a pre-made cable with
-        no plug face, such as a `FieldBox`, whose cores are loose at the far
-        end. A core with a plug on it is left out, so an unwired pin of the
-        plug, such as a sensor's output, is still `unconnected-pin`.
+        A core is a lead (`_leads`): a flying lead, or a pin of a pre-made
+        cable with no plug face, such as a `FieldBox`, whose cores are loose
+        at the far end. A core with a plug on it is left out, so an unwired
+        pin of the plug, such as a sensor's output, is still `unconnected-pin`.
+        The second of two parallel leads is in, because no wire lands on it
+        unless a wire names it.
         """
         bar = self.col.bar
-        leads = set(self.lead_at.values())
-        cores = leads | {
-            self.col.pin(rec, name)
-            for rec in self.project.devices
-            if rec.premade and rec.attach and not any(f.plug for f in rec.attach.values())
-            for name in rec.pins
-        }
         # The places that a plug other than a lead sits on.
-        taken = {bar(_down(plug, seat)) for plug in seat if plug not in leads}
-        return {n for n in cores if bar(_down(n, seat)) not in taken}
+        taken = {bar(_down(plug, seat)) for plug in seat if plug not in self.leads}
+        # A wire to the place of parallel leads lands on the first of them, so the others are
+        # spare until a wire names them, whatever plug sits there.
+        crowded = {lead for _, there in self.crowded for lead in there}
+        parallel = self.leads - set(self.lead_at.values()) - crowded
+        return parallel | {n for n in self.leads if bar(_down(n, seat)) not in taken}
+
+    def _pin_order(self, n: int) -> int:
+        """Return where pin node *n* stands in the pins of its device, as the class declares them."""
+        node = self.nodes[n]
+        assert node.device is not None and node.pin is not None
+        return list(node.device.pins).index(node.pin)
 
     def _land_on(self, node: int) -> int:
         """Return the node that a wire to *node* lands on.
 
         A mounted plug pin lands on the socket pin at the bottom of its
-        stack (`_down`). An end whose place has one flying lead lands on that
-        lead (`_leads`), whether it is a plug pin, a terminal or a bank.
+        stack (`_down`). An end whose place has a lead lands on that lead
+        (`_leads`), whether it is a plug pin, a terminal or a bank. An end
+        that is a lead itself, such as the second of two parallel leads,
+        stays on it.
         """
-        if node in self.landed:
-            return self.landed[node]
+        if node in self.leads:
+            return node
         under = _down(node, self.seat)
         lead = self.lead_at.get(self.col.bar(under))
         return under if lead is None else lead

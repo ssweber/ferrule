@@ -27,6 +27,7 @@ from ferrule.boxes import Box, header
 from ferrule.built import (
     BuiltBankRef,
     BuiltBranches,
+    BuiltCords,
     BuiltEnd,
     BuiltItem,
     BuiltLines,
@@ -724,6 +725,21 @@ def _plug_rules(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
     return out
 
 
+def plugged_in(built: BuiltProject) -> dict[NodeId, BuiltCords]:
+    """Return the pre-made cables of each device's pin whose last cable plugs into something, by the pin.
+
+    The build says it without the code of the page: the chain is not
+    flying, and the pin's wire lands on no flying lead of a home run
+    (`BuiltDevice.lands`). `chained_cords` must give the same.
+    """
+    return {
+        PinId(d.tag, name): cords
+        for d in built.devices
+        for name, cords in d.cords.items()
+        if not cords.flying and name not in d.lands
+    }
+
+
 def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -> list[str]:
     """Return each device on *pages* whose lines do not list its spare leads, as a sentence.
 
@@ -735,7 +751,9 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -
     whichever sheet.
     """
     open_pins = set(built.spares)
-    cored = drawn_cords(built)
+    # A pin whose cables stand on its line, such as an extension into a field box, notes no
+    # lead: each spare core plugs into a pin of the box, and hangs loose nowhere.
+    cored = plugged_in(built)
     ends = {end for wire in built.wires for end in (wire.start, wire.end)}
     shown = {
         g.device for page in pages for g in page.glyphs if not g.cable and g.kind not in NAME_KINDS

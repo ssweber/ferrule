@@ -16,7 +16,7 @@ from pathlib import Path
 import page_checks
 import pytest
 import test_shapes as shapes
-from once import premade_rules
+from once import plugged_in, premade_rules
 from test_build import build_text
 from test_cable_drawing import PLUGS
 from test_grid import ladders
@@ -24,11 +24,13 @@ from test_spares import SENSORS, ZIPLINK
 from test_strips import build_any, wires
 from ways import STYLES
 
-from ferrule.built import BuiltCords, BuiltProject
+from ferrule.built import BuiltCords, BuiltProject, chained_cords
 from ferrule.grid import compose
-from ferrule.grid.nets import check_pages
+from ferrule.grid.cells import Port
+from ferrule.grid.nets import _Reasons, check_pages
 from ferrule.grid.page import draw, package
-from ferrule.ids import NodeId, PinId
+from ferrule.grid.screws import Screws
+from ferrule.ids import NodeId, PinId, RailId, WireId
 from ferrule.scene import Group, Text
 from ferrule.style import PRESETS, Style
 
@@ -259,10 +261,11 @@ IN_DEVICES = {
     "a ZIPLink cable in a device": MODULE,
     "a ZIPLink cable with a tag in a device": TAGGED_MODULE,
 }
-# The cable's tag, its class and the pin of it at each pin of a row.
+# The cable's tag, its class and the pin of it at each pin of a row. An extension draws no core:
+# only a field cable gets an oval (docs/decisions.md), and the molded plug says which pin is which.
 CORES = {
-    "an extension in a field box": {("BX", "M12Ext", "24V"), ("BX", "M12Ext", "S1")},
-    "an extension with a tag in a field box": {("CB1", "M12Ext", "1"), ("CB1", "M12Ext", "4")},
+    "an extension in a field box": set(),
+    "an extension with a tag in a field box": set(),
     "a ZIPLink cable in a device": {("ZL1", "ZL_C0_CBL20", f"T{n}") for n in (12, 13, 14)},
     "a ZIPLink cable with a tag in a device": {
         ("CB9", "ZL_C0_CBL20", f"P1-{n}") for n in (2, 3, 4)
@@ -272,7 +275,7 @@ CORES = {
 
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: str) -> None:
-    """The cable has its cores on the page, and the sensor prints its own colors."""
+    """A ZIPLink cable has its cores on the page, an extension none, and the sensor prints its own colors."""
     built = build_any(tmp_path, IN_DEVICES[name])[1]
     assert [f for f in built.findings if f.level == "error"] == []
     style = PRESETS["us"]
@@ -287,112 +290,87 @@ def test_a_cable_that_plugs_into_a_device_draws_its_cores(tmp_path: Path, name: 
         and isinstance(cell.w.pin, PinId)
     }
     assert CORES[name] <= cores
+    assert bool(CORES[name]) == bool(cores)
     missing = [f for f in page_checks.core_faults(built, pages) if "core" in f.split(",")[0]]
     assert missing == []
     printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
     assert {"1 BN", "4 BK"} <= printed
 
 
-@pytest.mark.xfail(
-    strict=True, reason="issue #206: nobody has ruled how a page draws a cable in a device"
-)
 @pytest.mark.parametrize("name", IN_DEVICES)
 def test_a_cable_that_plugs_into_a_device_checks_clean(tmp_path: Path, name: str) -> None:
-    """The pages have the faults of `FAULTS`, because no ruling says how they should look."""
     check_clean(build_any(tmp_path, IN_DEVICES[name])[1])
 
 
-_RETURN = [
-    "undrawn: the line of N>PX1:BU at N",
-    "undrawn: N>PX1:BU",
-    "PX1 at track 1 of page 2 has the plugs [('in', 0, 2), ('out', 0, 2), ('return', 0, 2)],"
-    " and its cables have []",
-]
-# The wire of each input, the pin of the card, the cable's pin and the module's terminal.
-_INPUTS = [
-    ("LS1:14>PLC1:X1", "X1", 2, 12),
-    ("PX1:BK>PLC1:X2", "X2", 3, 13),
-    ("PX2:BK>PLC1:X3", "X3", 4, 14),
-]
-# The free pins of the cable: its pin, which is its track but for pin 1, the card's pin and the
-# module's terminal.
-_FREE = [
-    (1, "C1", 11),
-    (5, "X4", 15),
-    (6, "C2", 1),
-    (7, "X5", 2),
-    (8, "X6", 3),
-    (9, "X7", 4),
-    (10, "X8", 5),
-    (12, "V1", 17),
-    (13, "Y1", 18),
-    (14, "Y2", 19),
-    (15, "Y3", 20),
-    (16, "Y4", 6),
-    (17, "V2", 7),
-    (18, "Y5", 8),
-    (19, "Y6", 9),
-    (20, "C0", 10),
-]
-# The faults of the pages of `IN_DEVICES` that each preset has. `RAIL_FAULTS` lists the other one.
-# With no tag on the cable, the line of a row draws the device's pin. With a tag, no page draws that
-# pin.
-FAULTS = {
-    "an extension in a field box": [
-        "PX1 on page 2 does not print ['3 BU']: it prints ['PX1:3 BU']",
-        *_RETURN,
-    ],
-    "an extension with a tag in a field box": [
-        "no page draws BX:24V, where the cables of PX1:BN end",
-        "no page draws BX:S1, where the cables of PX1:BK end",
-        "undrawn: P>PX1:BN into BX:24V",
-        "misnamed: P>PX1:BN at CB1:1",
-        "undrawn: the line of PX1:BK>R1:A1 at R1:A1",
-        "undrawn: PX1:BK>R1:A1",
-        "false: a line of no wire, of 1 cells",
-        "the free pin CB1:3 at track 3 of page 2 reaches ['BX:0V'],"
-        " and the build ties it to ['BX:0V', 'PX1:BU']",
-        *_RETURN,
-    ],
-    "a ZIPLink cable in a device": [],
-    "a ZIPLink cable with a tag in a device": [
-        fault
-        for wire, pin, core, terminal in _INPUTS
-        for fault in (
-            f"no page draws ZL1:T{terminal}, where the cables of PLC1:{pin} end",
-            f"undrawn: {wire} into ZL1:T{terminal}",
-            f"misnamed: {wire} at CB9:P1-{core}",
-            f"undrawn: {wire}",
-            "false: a line of no wire, of 1 cells",
-        )
-    ]
-    + [
-        f"the free pin CB9:P1-{core} at track {4 if core == 1 else core} of page 2 reaches"
-        f" ['PLC1:{pin}'], and the build ties it to ['PLC1:{pin}', 'ZL1:T{terminal}']"
-        for core, pin, terminal in _FREE
-    ],
+@pytest.mark.parametrize("text", [FIELD_BOX, tagged(FIELD_BOX)], ids=["no tag", "a tag"])
+def test_an_extension_in_a_field_box_draws_the_box_pins(tmp_path: Path, text: str) -> None:
+    """The box's 24V and S1 stand on the row, and the sensor's BU is a stub through BX:0V to N.
+
+    This is option A of issue #206 (docs/decisions.md).
+    """
+    built = build_any(tmp_path, text)[1]
+    (page,) = package(built, PRESETS["us"]).pages
+    grid = page.placed.grid
+    boxed = {
+        (glyph.track, pin)
+        for glyph in grid.glyphs
+        if glyph.device == "BX"
+        for pair in glyph.pins
+        for pin in pair
+        if pin is not None
+    }
+    track = next(g.track for g in grid.glyphs if g.device == "PX1")
+    assert boxed == {(track, "24V"), (track, "S1")}
+    (stub,) = grid.stubs
+    assert grid.glyphs[stub.glyph].device == "PX1"
+    assert [port.pin for port in stub.pins] == [PinId("PX1", "BU")]
+    assert stub.to.point == RailId("N")
+    assert stub.to.names == (PinId("BX", "0V"),)
+    assert stub.wire == WireId(RailId("N"), PinId("PX1", "BU"))
+    printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
+    assert "BX 0V / N" in printed
+    assert not any(text.endswith("spare") for text in printed)
+
+
+PLUGGED = {
+    **IN_DEVICES,
+    "a ZIPLink in a strip": PLUGS,
+    "a cordset": tagged(SENSORS.format(more="")),
 }
-# No load reaches the `ret=` rail N. Only a style with no foot rail prints its name, with no line.
-# That name lists the wire to PLC1:C1. No row draws this wire, and the figure of
-# PLC1 gives N at C1 in each preset.
-RAIL_FAULTS = {"a ZIPLink cable in a device": ["undrawn: the line of N>PLC1:C1 at N"]}
 
 
-@pytest.mark.parametrize("preset", STYLES)
-@pytest.mark.parametrize("name", IN_DEVICES)
-def test_a_cable_that_plugs_into_a_device_has_only_the_known_faults(
-    tmp_path: Path, name: str, preset: str
+@pytest.mark.parametrize("name", PLUGGED)
+def test_the_cables_on_a_pins_line_are_the_ones_that_plug_in(tmp_path: Path, name: str) -> None:
+    built = build_any(tmp_path, PLUGGED[name])[1]
+    assert chained_cords(built) == plugged_in(built)
+
+
+# A line from the card's pin straight to the ZIPLink's terminal skips the cable's core, so the
+# build has no reason for it. A line through an extension that the page draws no core of has.
+SKIPS = {
+    "a ZIPLink in a strip": (PLUGS, PinId("PLC1", "X1"), PinId("ZL1", "X1"), False),
+    "a ZIPLink cable with a tag in a device": (
+        TAGGED_MODULE,
+        PinId("PLC1", "X1"),
+        PinId("ZL1", "T12"),
+        False,
+    ),
+    "an extension with a tag in a field box": (
+        tagged(FIELD_BOX),
+        PinId("PX1", "BN"),
+        PinId("BX", "24V"),
+        True,
+    ),
+}
+
+
+@pytest.mark.parametrize("name", SKIPS)
+def test_a_line_past_a_cable_needs_its_core_unless_the_page_draws_none(
+    tmp_path: Path, name: str
 ) -> None:
-    """A fault that is new on these pages fails here, and not under the xfail above."""
-    built, style = build_any(tmp_path, IN_DEVICES[name])[1], STYLES[preset]
-    pages = package(built, style)
-    found = page_checks.package_faults(built, pages, style)
-    for sheet in ladders(built):
-        grids = [p.placed.grid for p in pages.pages if p.number == sheet.number]
-        found += [f"{fault.kind}: {fault.text}" for fault in check_pages(grids, built, sheet)]
-    found += premade_rules([p.placed.grid for p in pages.pages], built)
-    lone = RAIL_FAULTS.get(name, []) if style.foot is None else []
-    assert sorted(found) == sorted([*FAULTS[name], *lone])
+    text, a, b, wired = SKIPS[name]
+    built = build_any(tmp_path, text)[1]
+    assert _Reasons(built, Screws(built)).wired([Port(a, None), Port(b, None)]) is wired
 
 
 def _old_rule(built: BuiltProject) -> dict[NodeId, BuiltCords]:
@@ -405,22 +383,36 @@ def _old_rule(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     }
 
 
-def test_the_page_checks_report_a_cordset_drawn_as_cores(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+DRAWN_AS_CORES = {
+    "a cordset": (
+        tagged(SENSORS.format(more="")),
+        "page 2 draws cores of CB1's M12Cord, which plugs into nothing",
+    ),
+    "an extension in a field box": (
+        FIELD_BOX,
+        "page 2 draws cores of BX's M12Ext, which plugs in by a molded plug",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", DRAWN_AS_CORES)
+def test_the_page_checks_report_a_cable_drawn_as_cores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    built = build_text(tmp_path, tagged(SENSORS.format(more="")), "panel.py")[1]
+    text, fault = DRAWN_AS_CORES[name]
+    built = build_any(tmp_path, text)[1]
     style = PRESETS["us"]
     assert page_checks.core_faults(built, package(built, style)) == []
     monkeypatch.setattr(compose, "drawn_cords", _old_rule)
     faults = page_checks.core_faults(built, package(built, style))
-    assert set(faults) == {"page 2 draws cores of CB1's M12Cord, which plugs into nothing"}
+    assert set(faults) == {fault}
 
 
-@pytest.mark.parametrize("name", ["a ZIPLink in a strip", "an extension in a field box"])
+@pytest.mark.parametrize("name", ["a ZIPLink in a strip", "a ZIPLink cable with a tag in a device"])
 def test_the_page_checks_report_cores_that_are_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    text = PLUGS if name == "a ZIPLink in a strip" else FIELD_BOX
+    text = PLUGS if name == "a ZIPLink in a strip" else TAGGED_MODULE
     built = build_any(tmp_path, text)[1]
     monkeypatch.setattr(compose, "drawn_cords", lambda built: {})
     faults = page_checks.core_faults(built, package(replace(built, free_pins=[]), PRESETS["us"]))
