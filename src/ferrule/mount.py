@@ -261,7 +261,9 @@ def _call(
     for r in requests:
         x = r.device
         if r.face is not None and r.face not in r.on.attach and r.face not in x.attach:
-            out.findings.append(_no_face(r))
+            # A face that a finding left out has that finding, and the mount adds none.
+            if r.face not in r.on.lost | x.lost:
+                out.findings.append(_no_face(r))
             out.drop(x)
             continue
         homes = [r.on] if r.alone else placed

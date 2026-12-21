@@ -151,8 +151,13 @@ def pick(model: Model) -> None:
         used |= _separate(model, strip, entries[StripId(strip._rec.tag)])
     # A wire between a bank and a bare strip is keyed by the number that the strip got.
     for strip in strips:
-        spares = {terminal for _, terminal in strip._spares if terminal is not None}
-        used |= _banks(model, strip._rec, strip._banks, strip._combs, entries, spares)
+        rec = strip._rec
+        spares = {
+            TerminalId(rec.tag, rec.parts[p].pins[0].text)
+            for p in strip._spares
+            if p not in rec.separate
+        }
+        used |= _banks(model, rec, strip._banks, strip._combs, entries, spares)
     model.picks.stale = [key for key in model.lock.terminals if key not in used]
 
 
@@ -209,13 +214,13 @@ def _separate(model: Model, strip: Strip, entries: dict[str, Locked]) -> set[str
     }
     match = _match(model, entries, ends, keys)
     named = {n for _, n, *_ in col.lands} | {n for _, n in col.taps}
-    named |= {col.pin(rec, part) for part, terminal in strip._spares if terminal is None}
+    named |= {col.pin(rec, part) for part in strip._spares if part in rec.separate}
     # A terminal that mounting ties to a plug's pin carries that pin, so it is never free.
     named |= col.tied.keys()
     marks = {key: marking for marking, key in strip._keys.items()}
     # The lock holds the text of each marking.
     unnamed = {str(marks[k]): marks[k] for k in strip._pickable if col.pin(rec, k) not in named}
-    spares = {str(marks[part]) for part, terminal in strip._spares if terminal is None}
+    spares = {str(marks[part]) for part in strip._spares if part in rec.separate}
     taken: set[str] = set()
     for node, key in match.items():
         number = entries[key].number

@@ -19,7 +19,9 @@ import ferrule
 from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.fieldlist import field_list
+from ferrule.grid.page import package
 from ferrule.iolist import io_list
+from ferrule.style import STYLE
 from ferrule.terminallist import terminal_list
 
 # A card whose input X1 plugs into a feed-through, directly or through a cable with two
@@ -961,3 +963,85 @@ def test_a_cable_with_no_plug_on_that_strip_is_told_to_have_one(tmp_path: Path) 
     errors = [f for f in built.findings if f.level == "error"]
     assert [f.code for f in errors] == ["strip-item", "mount-misfit"]
     assert "with plug=True" in errors[1].hint
+
+
+# ── A strip part with a bank of its own, such as an M12 field box ───────
+
+FIELD_BOX = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
+
+class Prox(Sensor):
+    part = "PROX"
+    cord = Attach("BN", "BU", "BK", kind="m12", plug=True, numbers=["1", "3", "4"])
+
+class Box2(Strip):
+    part, maker = "BOX-2", "Generic"
+    P = Bank(["1.1", "2.1"])
+    N = Bank(["1.3", "2.3"])
+    S = Terminals(["1.4", "2.4"])
+    port1 = Attach("1.1", "1.3", "1.4", kind="m12", numbers=["1", "3", "4"])
+    port2 = Attach("2.1", "2.3", "2.4", kind="m12", numbers=["1", "3", "4"])
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    TB1 = Strip("TB1", T=Terminals(4, wires=6))
+    CR1 = ControlRelay("CR1").spare("13", "14")
+    CR2 = ControlRelay("CR2").spare("13", "14")
+with Location("Machine"):
+    PX1, PX2 = Prox("PX1"), Prox("PX2")
+    BOX1 = Box2("BOX1").mount(port1=PX1, port2=PX2)
+with Sheet("S"):
+    with power(P, N): feed((TB1[1], TB1[2]))
+    with power(TB1[1], ret=TB1[2]):
+        with wire(PX1, TB1[3]): load(CR1)
+        with wire(PX2, TB1[4]): load(CR2)
+"""
+
+
+def test_a_plug_lands_on_a_terminal_of_a_bank_that_the_part_class_states(tmp_path: Path) -> None:
+    # The sensors' supply leads land on the terminals of the box's banks. Each lead is one
+    # wire from the panel. Neither the build nor the pages have a finding.
+    _, built = build_all(tmp_path, FIELD_BOX)
+    assert [(f.code, f.message) for f in built.findings] == []
+    assert [(f.code, f.message) for f in package(built, STYLE).findings] == []
+    assert {
+        ("TB1:1", "BOX1:1.1"),
+        ("TB1:1", "BOX1:2.1"),
+        ("TB1:2", "BOX1:1.3"),
+        ("TB1:2", "BOX1:2.3"),
+        ("BOX1:1.4", "TB1:3"),
+        ("BOX1:2.4", "TB1:4"),
+    } <= ends(built)
+
+
+def test_a_face_that_names_a_terminal_the_strip_lacks_is_one_finding_at_the_face(
+    tmp_path: Path,
+) -> None:
+    text = FIELD_BOX.replace('Attach("2.1", "2.3"', 'Attach("2.1", "2.9"')
+    _, built = build_all(tmp_path, text)
+    message = "the face port2 of Box2 names 2.9, and BOX1 has no terminal marked 2.9"
+    assert [(f.code, f.message) for f in built.findings] == [("strip-item", message)]
+    assert caret_text(built.findings[0]) == "port2"
+
+
+def test_a_wrong_bank_marking_under_a_face_is_one_finding(tmp_path: Path) -> None:
+    # The face lists 2.3, which no terminal has now. The marking's own finding says why.
+    text = FIELD_BOX.replace('Bank(["1.3", "2.3"])', 'Bank(["1.3", "1.1"])')
+    _, built = build_all(tmp_path, text)
+    found = [(f.code, f.message) for f in built.findings]
+    assert found == [("strip-item", "two terminals are marked 1.1")]
+
+
+def test_a_bank_that_the_drawing_writes_on_a_box_is_its_finding_only(tmp_path: Path) -> None:
+    # The faces still meet the terminals, so the plugs land and nothing else is reported.
+    groups = 'P=Bank(["1.1", "2.1"]), N=Bank(["1.3", "2.3"]), S=Terminals(["1.4", "2.4"])'
+    text = FIELD_BOX.replace('Box2("BOX1")', f'Box2("BOX1", {groups})')
+    _, built = build_all(tmp_path, text)
+    lead = "Box2 takes a plug on each terminal, and the groups put terminals"
+    assert [(f.code, f.message) for f in built.findings] == [
+        ("strip-item", f"{lead} 1, 2 in bank P"),
+        ("strip-item", f"{lead} 3, 4 in bank N"),
+    ]
+    assert ("TB1:1", "BOX1:1.1") in ends(built)

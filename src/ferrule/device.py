@@ -118,7 +118,6 @@ from ferrule.quantities import (
 from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
-    from ferrule.ids import TerminalId
     from ferrule.markings import Places
     from ferrule.view import DeviceView
 
@@ -385,11 +384,6 @@ class Ref:
     def code(self) -> str:
         """The reference as a drawing file writes it, with its `~` and wire numbers: `~LS3("24")`."""
         return self.text + _labels_code(self.labels)
-
-    @property
-    def terminal(self) -> TerminalId | None:
-        """The one terminal of a bank that the row names, or None."""
-        return None
 
     def __repr__(self) -> str:
         return f"<{self.code}>"
@@ -3706,20 +3700,6 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
             via=ref.text,
             via_device=rec if ref.rec is not rec else None,
             screw=ref.pin,
-        )
-    if ref.terminal is not None:
-        # The part is the bank, and the row names one of its terminals.
-        return Element(
-            device=rec,
-            part=ref.part,
-            bare=False,
-            nc=ref.nc,
-            labels=ref.labels,
-            where=at or ref.where,
-            written=written,
-            via=ref.text,
-            terminal=ref.terminal,
-            labels_at=ref.where if ref.labels else None,
         )
     part = ref.part if ref.part is not None else default_part(rec, verb)
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
