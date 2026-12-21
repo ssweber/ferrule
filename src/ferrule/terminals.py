@@ -150,10 +150,13 @@ def pick(model: Model) -> None:
     for strip in strips:
         used |= _separate(model, strip, entries[StripId(strip._rec.tag)])
     # A wire between a bank and a bare strip is keyed by the number that the strip got.
-    col = model.collected
     for strip in strips:
         rec = strip._rec
-        spares = {col.nodes[col.pin(rec, p)].id for p in strip._spares if p not in rec.separate}
+        spares = {
+            TerminalId(rec.tag, rec.parts[p].pins[0].text)
+            for p in strip._spares
+            if p not in rec.separate
+        }
         used |= _banks(model, rec, strip._banks, strip._combs, entries, spares)
     model.picks.stale = [key for key in model.lock.terminals if key not in used]
 

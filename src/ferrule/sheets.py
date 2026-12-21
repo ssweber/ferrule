@@ -319,8 +319,10 @@ class Drawing:
         if isinstance(named, Terminal) and named.bank:
             return self.bank(el, paths)
         # A terminal of a bank is drawn as a part of the bank.
-        bar = named.bar if isinstance(named, Terminal) else None
-        terminal = None if bar is None else str(TerminalId(rec.tag, named.pins[0].text))
+        bar: str | None = None
+        terminal: str | None = None
+        if isinstance(named, Terminal) and named.bar is not None:
+            bar, terminal = named.bar, str(TerminalId(rec.tag, named.pins[0].text))
         if rec.named_on is not None and rec.shown_on is rec.named_on and part in rec.named_as:
             # The part of a block is drawn as the part of its host,
             # unless its labels clash and it stays under its own tag.

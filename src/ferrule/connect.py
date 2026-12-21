@@ -1546,7 +1546,9 @@ class _Collector:
         first: dict[tuple[int, str], str] = {}
         for el in places:
             if el.part is not None:
-                first.setdefault((id(el.device), el.bar or el.part), part_name(el.device.tag, el.part))
+                first.setdefault(
+                    (id(el.device), el.bar or el.part), part_name(el.device.tag, el.part)
+                )
         names = list(first.values())
         more = count - len(names)
         if names and not more:
