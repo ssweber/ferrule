@@ -8,6 +8,7 @@ change a copy of it.
 from __future__ import annotations
 
 import codecs
+import json
 from pathlib import Path
 
 import pytest
@@ -212,6 +213,48 @@ def test_two_cpus_that_state_one_address_join_neither_and_warn_once(tmp_path: Pa
         "PLC1": "Door one",
         "PLC2": "Door two",
     }
+
+
+SAME_SPELLING = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.parts import Input
+
+class First(Device):
+    ch = Input("X1", address="X001")
+
+class Second(Device):
+    ch = Input("X1", address="X002")
+
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    a = First("IO-1")
+    b = Second("IO_1")
+with Sheet("S"):
+    with power(P):
+        sense(a.ch)
+        comment("Second input")
+        sense(b.ch)
+"""
+
+
+@pytest.mark.parametrize("both", [True, False])
+def test_a_channel_keeps_its_nickname_when_tags_have_one_python_spelling(
+    tmp_path: Path, both: bool
+) -> None:
+    path = build_text(tmp_path, SAME_SPELLING, "inputs.py")[0]
+    names = NICKNAMES if both else changed(tmp_path, drop="X002")
+    built = ferrule.build(ferrule.record(path), lock=NO_LOCK, nicknames=names)
+    assert [f.code for f in built.findings] == ([] if both else ["io-unnamed"])
+    assert {row[0]: row[3] for row in io_list(built)} == {
+        "IO-1": "DoorClosed",
+        "IO_1": "LintScreenIn" if both else "Second input",
+    }
+    # IO_1.ch could mean either channel, even if only one has a nickname.
+    assert "IO_1.ch" not in built.nicknames
+    data = json.loads(json.dumps(built.as_dict()))
+    assert data["channel_names"]["IO-1"]["ch"] == "DoorClosed"
+    assert data["channel_names"].get("IO_1", {}).get("ch") == ("LintScreenIn" if both else None)
 
 
 CARD = """\

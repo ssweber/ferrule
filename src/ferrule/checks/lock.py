@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ferrule.checks._common import connection_at
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.ids import keyable
 from ferrule.lock import Entry, Key, add_entries, lock_entry
@@ -17,7 +18,9 @@ def lock_layout(model: Model) -> list[Finding]:
         "numbers": {
             p.anchor: p.name for p in model.points if p.origin == "derived" and p.anchor and p.name
         },
-        "terminals": {pick.key: str(pick.number) for pick in model.picks.all if pick.new},
+        "terminals": {
+            pick.key: str(pick.number) for pick in model.picks.all if pick.origin == "derived"
+        },
         "chains": {
             model.pin_id(c.hub): tuple(model.pin_id(n) for n in c.path)
             for c in model.chains
@@ -137,6 +140,27 @@ def lock_terminals(model: Model) -> list[Finding]:
         )
         for key, hint in hints.items()
     ]
+    for key, wires in sorted(model.picks.ambiguous.items()):
+        locked = key in lock.terminals
+        places = dict.fromkeys(connection_at(w.connection) for w in wires)
+        frames = [site(place, "this wire uses the key") for place in places]
+        if locked:
+            frames.insert(0, site(lock.where(key), "this entry matches several wires", key))
+        found.append(
+            finding(
+                "lock-terminal",
+                *frames,
+                problem=f'Several wires have the lock key "{key}", so the build '
+                + (
+                    "cannot tell which one the entry is for."
+                    if locked
+                    else "does not save their terminals."
+                ),
+                hint="rename one end to give each wire a different key, or name the terminals in the rows"
+                + (", and delete the entry" if locked else ""),
+                level="error" if locked else "warning",
+            )
+        )
     mistakes = [*model.project.findings, *model.collected.findings]
     if model.meets or any(f.level == "error" for f in mistakes):
         return found
