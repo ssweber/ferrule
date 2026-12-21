@@ -148,6 +148,11 @@ class Screws:
         """Return the jumper bar from the terminal before *pin* in its bank, or None."""
         return self.bars.get(pin)
 
+    def ends_of(self, wire: WireId) -> tuple[NodeId, ...]:
+        """Return both ends of *wire*, as the rows draw the wire, or none when the build has no such wire."""
+        found = self.wires.get(wire)
+        return () if found is None else (found.drawn or (found.start, found.end))
+
     def far(self, wire: WireId | None, pin: NodeId) -> NodeId | None:
         """Return the end of *wire* that is not *pin*, as the rows draw the wire, or None."""
         found = self.wires.get(wire) if wire is not None else None
@@ -310,6 +315,9 @@ class Screws:
         if tag in self.strips and body:
             screws = self.joined(tag, point, body)
             if isinstance(ref, BuiltBankRef):
+                # A wire that `ret=` asks for can end at a Return pin that no row draws, such
+                # as the 0 V lead of a sensor. Its stub joins the rail.
+                screws |= {pick.terminal for pick in ref.picks}
                 # Only a screw on the bank's bar names its rail. A line can also pass through a
                 # terminal outside the bank.
                 places = {self.one(pin.pin) for line in ref.pins for pin in line}

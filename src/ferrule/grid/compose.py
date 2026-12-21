@@ -330,12 +330,19 @@ class _Ret:
 
     `head` is the track of its name and `depth` picks its lane. `names`
     holds the screws that its name gives.
+
+    `bar` is None when `ret=` names a rail, a point or a pin of a device.
+    A wire that ends at no screw then ends at the rail's place. When
+    `ret=` names a terminal or a bank of a strip, `bar` holds the ids
+    (`Screws.one`) of the jumper bars of its terminals. Only a wire that
+    ends on one of them ends at the rail's place.
     """
 
     point: NodeId | None
     head: int
     depth: int
     names: frozenset[NodeId] = frozenset()
+    bar: frozenset[NodeId] | None = None
 
 
 @dataclass(frozen=True)
@@ -419,6 +426,8 @@ class _Composer:
     shown: set[BuiltPointRef] = field(default_factory=set)
     pending: list[_Ending | _Going] = field(default_factory=list)
     rets: list[tuple[_Ret, str]] = field(default_factory=list)
+    # The right rails that a line from a Return pin runs into (`_land`).
+    onto: set[_Ret] = field(default_factory=set)
     # The terminals that a `ret=` names alone.
     named_returns: set[NodeId] = field(default_factory=set)
     cursor: int = 0
@@ -1445,7 +1454,7 @@ class _Composer:
                 column = max(column, right)
         if block.ret is not None:
             text, given = self._ret_name(block.ret, block.body)
-            ret = _Ret(self._point_of(block.ret), head, depth, given)
+            ret = _Ret(self._point_of(block.ret), head, depth, given, self._bar(block.ret))
             self.rets.append((ret, text))
         return head, self._under(block.body, ats, top, tall, column, ret, depth, None)
 
@@ -2383,7 +2392,9 @@ class _Composer:
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
         rails = {ret for ret, _ in self.rets}
         if not self.one_return:
-            self._rails(land, rails)
+            # The rail of a strip's terminal or bank is named once the lines are drawn, since
+            # its name gives a screw only when a line or a stub reaches the rail.
+            self._rails(land, {ret for ret in rails if ret.bar is None})
         # The last track that a line reaches each right rail on, and the returns that reach none.
         reached: dict[_Ret, int] = {}
         apart: list[_Return] = []
@@ -2435,9 +2446,28 @@ class _Composer:
                         self._alone(found, land)
                     elif waiting.ret is not None:
                         reached[waiting.ret] = at.track
+        # The rail of a strip's terminal or bank is reached by a line that joins it, or by a
+        # Return stub with a wire to its bar. A stub is one net with every name of its point.
+        stubbed = {
+            self.screws.one(end)
+            for stub in self._stubs()
+            if stub.name == "return"
+            for wire in stub.to.wires
+            for end in self.screws.ends_of(wire)
+        }
+        bare = {
+            ret
+            for ret in rails
+            if ret.bar is not None and ret not in self.onto and not ret.bar & stubbed
+        }
         if self.one_return:
-            self._rails(land, reached.keys())
+            for ret in rails - bare:
+                if ret.bar is not None:
+                    reached.setdefault(ret, ret.head)
+            self._rails(land, reached.keys() - bare)
             self._share(apart, reached, land)
+        else:
+            self._rails(land, {ret for ret in rails if ret.bar is not None}, bare)
         return land, deepest + 1
 
     def _alone(self, each: _Return, column: int) -> None:
@@ -2445,11 +2475,16 @@ class _Composer:
         self._put_name(each.track, column, "return", each.text, each.point, each.screws)
         self.pen.along(each.track, each.column, column, each.point)
 
-    def _rails(self, land: int, rails: Collection[_Ret]) -> None:
-        """Put the name of each right rail of *rails* right of column *land*."""
+    def _rails(self, land: int, rails: Collection[_Ret], bare: Collection[_Ret] = ()) -> None:
+        """Put the name of each right rail of *rails* right of column *land*.
+
+        A rail of *bare* gets the name of its point alone, which gives no screw.
+        """
         for ret, text in self.rets:
             if ret in rails:
-                names = tuple(sorted(ret.names))
+                names = () if ret in bare else tuple(sorted(ret.names))
+                if ret in bare:
+                    text = self._number(ret.point) or text
                 self._put_name(ret.head, land + 1 + ret.depth, "rail", text, ret.point, names)
 
     def _share(self, apart: list[_Return], reached: dict[_Ret, int], land: int) -> None:
@@ -2506,7 +2541,11 @@ class _Composer:
         the pin's point and its name gives the screw that the wire lands
         on. When the wire lands on another terminal or core, the line draws
         it before the rail. That terminal stands once on a page, so a second
-        line joins the line into it. The terminal where a wire lands past a
+        line joins the line into it. When `ret=` names a terminal or a bank
+        of a strip, the line reaches the rail only by a wire that lands on
+        the bar of that terminal or bank (`_Ret.bar`). A line whose wire
+        lands on a rail or a supply output of the same point ends at a name
+        of its own. The terminal where a wire lands past a
         pin's pre-made cables, such as a ZIPLink module's, is the exception.
         The pin's line draws it after the cable's core (`_pieces_out`), so it
         stands twice when a row starts from it too. The build reports
@@ -2519,9 +2558,13 @@ class _Composer:
         far = self.screws.far(pin.wire or self.screws.wire_to(pin.pin, point), pin.pin)
         if ret is not None and rail and _same(point, ret.point):
             lane = land + 1 + ret.depth
-            if far is None or far in ret.names or self.screws.text(far) is None:
+            # The rail of a strip's terminal or bank stands for its bar. A rail or a supply output
+            # on the same point is not on that bar.
+            unscrewed = far is None or (ret.bar is None and self.screws.text(far) is None)
+            if unscrewed or far in ret.names:
                 self.pen.along(track, at.column, lane, point)
                 self.pen.across(lane, ret.head, track, point)
+                self.onto.add(ret)
                 return None
             cell = self.pen.find(far, land)
             if cell is not None:
@@ -2529,10 +2572,17 @@ class _Composer:
                 self.pen.along(track, at.column, beside, point)
                 self.pen.across(beside, cell[0], track, point)
                 return None
-            if self.screws.terminal(far) and far not in self.ending and not self.pen.find(far):
+            barred = ret.bar is None or self.screws.one(far) in ret.bar
+            if (
+                barred
+                and self.screws.terminal(far)
+                and far not in self.ending
+                and not self.pen.find(far)
+            ):
                 self._screw(far, point, track, land, at)
                 self.pen.along(track, land, lane, point)
                 self.pen.across(lane, ret.head, track, point)
+                self.onto.add(ret)
                 return None
         screws = self.screws.lands((pin.pin,), pin.wire)
         name = self._number(point) or (str(point) if point is not None else "?")
@@ -2780,6 +2830,12 @@ class _Composer:
                 return ref.points[0] if ref.points else None
             case BuiltPartRef() | BuiltBankRef():
                 return ref.pins[0][0].point if ref.pins and ref.pins[0] else None
+
+    def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
+        """Return the jumper bars (`Screws.one`) of `ret=` *ref*, or None when it is on no strip."""
+        if isinstance(ref, BuiltPartRef | BuiltBankRef) and ref.device in self.strips:
+            return frozenset(self.screws.one(pin.pin) for line in ref.pins for pin in line)
+        return None
 
     def _ret_name(self, ref: _Ref, body: tuple[_Body, ...]) -> tuple[str, frozenset[NodeId]]:
         """Return the name of the right rail that `ret=` names as *ref*, and the screws that it gives."""
