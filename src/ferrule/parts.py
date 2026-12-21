@@ -371,9 +371,11 @@ class Through(Part):
     a contactor's poles. `draw=` is what the part draws for its own power,
     such as a 3-wire sensor's `Amps(0.015)`.
 
-    `protects=True` marks a part that protects the wires after it, such as
-    a fuse or the poles of a breaker. Its `rating=`, or the keyword that the
-    device type maps to it, is what it trips at.
+    `protects="fuse"` or `protects="breaker"` marks a part that protects the
+    wires after it, and says which of the two it is. Its `rating=`, or the
+    keyword that the device type maps to it, is what it opens at. NEC Table
+    240.6(A) lists some ratings for fuses only, and the `rating-missing` note
+    offers them to a fuse. The build never works this out from the symbol.
 
     `address=` is the PLC address of an output channel, such as "Y001".
 
@@ -385,7 +387,7 @@ class Through(Part):
 
     role = "Through"
     contact: ClassVar[bool] = False
-    protects: bool = False
+    protects: Literal["fuse", "breaker"] | None = None
 
     def __init__(
         self,
@@ -397,12 +399,17 @@ class Through(Part):
         guards: str | None = None,
         rating: Amps | HP | None = None,
         draw: Watts | VA | Amps | None = None,
-        protects: bool = False,
+        protects: Literal["fuse", "breaker"] | None = None,
         address: str | None = None,
         signal: str | None = None,
     ) -> None:
         if not _check_pins(self, poles, poles=True):
             poles = ()
+        if protects not in (None, "fuse", "breaker"):
+            raise TypeError(
+                f"{type(self).__name__}(protects={protects!r}): "
+                'write protects="fuse" or protects="breaker".'
+            )
         self.poles = _make_poles(_poles(poles, "Through"), confirmed)
         self.nc: tuple[tuple[Pin, Pin], ...] = ()
         self.symmetric = symmetric

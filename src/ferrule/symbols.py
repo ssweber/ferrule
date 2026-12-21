@@ -61,6 +61,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
+from itertools import pairwise
 from types import MappingProxyType
 from typing import Literal
 
@@ -724,15 +725,19 @@ Pole = Callable[[float, float, Style], list[Shape]]
 PoleNC = Callable[[float, float, bool, Style], list[Shape]]
 """A pole with a normally closed form, drawn closed when its third argument is True."""
 
+Links = Callable[[list[float], float, SymbolSizes], list[Shape]]
+"""A function that draws the links between the poles on the lines at the given ys, for the width w."""
+
 
 def _poles(
     pole: Pole,
-    link: bool = True,
+    link: bool | Links = True,
     width: Callable[[SymbolSizes], float] = lambda k: k.width,
     names: Names = "outside",
 ) -> Draw:
     """Return a symbol that repeats *pole* on each line, with a dashed link between the poles.
 
+    *link* is False for no link, or a function that draws the links.
     *width* returns the least width of a pole, which the grid rounds up.
     *names* says where the symbol prints its pins' names.
     """
@@ -744,7 +749,9 @@ def _poles(
         shapes: list[Shape] = []
         for y in ys:
             shapes += pole(y, w, style)
-        if link and lines > 1:
+        if lines > 1 and callable(link):
+            shapes += link(ys, w, k)
+        elif link and lines > 1:
             c = w / 2
             shapes.append(Line(c, ys[0] - k.link_reach, c, ys[-1] + k.link_reach, "link"))
         return finish(shapes, w, line_pins(ys, w), style, names)
@@ -1056,6 +1063,49 @@ def _fuse(y: float, w: float, style: Style) -> list[Shape]:
         Line(c - hw + bar, y - hh, c - hw + bar, y + hh),
         Line(c + hw - bar, y - hh, c + hw - bar, y + hh),
     ]
+
+
+def _knife(y: float, w: float, style: Style, way: int = 1) -> list[Shape]:
+    """Return the open blade of a disconnect: an open IEC contact, with its blade below the line.
+
+    *way* is 1 for a blade below the line, and -1 for one above it. The US
+    blade opens to the other side of the line from the IEC blade. The source
+    is Table 1, p. 1, of Square D's Wiring Diagram Book.
+    """
+    fixed, lead, blade = _iec_contact(y, w, False, style)
+    assert isinstance(lead, Line) and isinstance(blade, Line)
+    tip = (blade.x2, y + way * style.sizes.blade_tilt)
+    # One stroke draws the lead and the blade, because two would leave a notch at their corner.
+    return [fixed, Polyline(((lead.x2, y), (lead.x1, y), tip), "symbol")]
+
+
+def _fused_knife(y: float, w: float, style: Style) -> list[Shape]:
+    """Return a US fused disconnect: a fuse with a blade on each side of it.
+
+    The two blades open the line on both sides of the fuse, as p. 35 of
+    ABB System proS 1SXP133001C0201 shows.
+    """
+    third = w / 3
+    blade = _knife(y, third, style)
+    return [
+        *blade,
+        *(move(s, third, 0) for s in _fuse(y, third, style)),
+        *(move(s, 2 * third, 0) for s in blade),
+    ]
+
+
+def _blade_links(way: int, at: Callable[[float], tuple[float, ...]] = lambda w: (w / 2,)) -> Links:
+    """Return a function that links the middles of the blades of a disconnect.
+
+    *way* is the side of the line that the blades open to, as in `_knife`.
+    *at* returns the x of each link from the width of the symbol.
+    """
+
+    def links(ys: list[float], w: float, k: SymbolSizes) -> list[Shape]:
+        middle = way * k.blade_tilt / 2
+        return [Line(x, ys[0] + middle, x, ys[-1] + middle, "link") for x in at(w)]
+
+    return links
 
 
 def _breaker(y: float, w: float, style: Style) -> list[Shape]:
@@ -1420,6 +1470,51 @@ def _iec_breaker(y: float, w: float, style: Style) -> list[Shape]:
     ]
 
 
+def _iec_disconnect(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC switch-disconnector: a contact with a bar across its fixed end, and a circle.
+
+    The bar means that the open switch isolates, and the circle that it may
+    open under load. The circle stands on the line and touches the bar, as
+    in the symbols IEC 228/44 and 228/49 of Capital X.
+    """
+    k = style.sizes
+    a, r = k.cross_half, k.isolator_radius
+    fixed = w / 2 - k.post
+    return _knife(y, w, style, way=-1) + [
+        Line(fixed, y - a, fixed, y + a),
+        Circle(fixed + r, y, r),
+    ]
+
+
+# The fuse stands on the middle of the blade and is half as long as the blade, as in the symbols
+# IEC 228/32 and 228/34 of Capital X. It is two fifths as wide as it is long, and theirs is
+# one half.
+_FUSE_ASPECT = 2 / 5
+
+
+def _iec_fused_disconnect(y: float, w: float, style: Style) -> list[Shape]:
+    """Return an IEC switch-disconnector with a fuse on its blade."""
+    k = style.sizes
+    x, mid = w / 2, y - k.blade_tilt / 2
+    # From the middle of the fuse to the middle of its short edge, along the blade.
+    dx, dy = k.post / 2, k.blade_tilt / 4
+    b = _FUSE_ASPECT
+    corners = tuple(
+        (x + i * dx - j * dy, mid + i * dy + j * dx)
+        for i, j in ((-1, -b), (1, -b), (1, b), (-1, b))
+    )
+    return _iec_disconnect(y, w, style) + [Polygon(corners)]
+
+
+def _fuse_links(ys: list[float], w: float, k: SymbolSizes) -> list[Shape]:
+    """Return the links between the fuses of an IEC fused disconnect, from the edge of each to the next."""
+    dx, dy = k.post / 2, k.blade_tilt / 4
+    # How far above and below its middle a link meets the long edge of the leaning fuse.
+    reach = _FUSE_ASPECT * (dx + dy * dy / dx)
+    centers = [y - k.blade_tilt / 2 for y in ys]
+    return [Line(w / 2, a + reach, w / 2, b - reach, "link") for a, b in pairwise(centers)]
+
+
 def _iec_limit(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     """Return an IEC contact with a flag on its blade, between the middle of the blade and its free end.
 
@@ -1616,6 +1711,16 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         ),
         "fuse": Entry(_poles(_fuse, link=False), per_line=True, rated=True),
         "breaker": Entry(_poles(_breaker), per_line=True, rated=True),
+        "disconnect": Entry(_poles(_knife, link=_blade_links(1)), per_line=True),
+        "fused_disconnect": Entry(
+            _poles(
+                _fused_knife,
+                link=_blade_links(1, lambda w: (w / 6, 5 * w / 6)),
+                width=lambda k: 6 * (k.post + k.post_radius),
+            ),
+            per_line=True,
+            rated=True,
+        ),
         "overload": Entry(_poles(_overload), per_line=True, rated=True),
         "terminal": Entry(
             _poles(_terminal, link=False, width=lambda k: 2 * k.terminal_radius, names="marking"),
@@ -1655,7 +1760,6 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
                 "plc_power",
                 "hmi",
                 "power_supply",
-                "disconnect",
             ),
             _BOX,
         ),
@@ -1693,6 +1797,10 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         ),
         "fuse": Entry(_poles(_iec_fuse, link=False), per_line=True, rated=True),
         "breaker": Entry(_poles(_iec_breaker), per_line=True, rated=True),
+        "disconnect": Entry(_poles(_iec_disconnect, link=_blade_links(-1)), per_line=True),
+        "fused_disconnect": Entry(
+            _poles(_iec_fused_disconnect, link=_fuse_links), per_line=True, rated=True
+        ),
         "overload": Entry(_poles(_iec_overload), per_line=True, rated=True),
         "terminal": Entry(
             _poles(

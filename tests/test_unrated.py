@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from test_resolve import reverse, shuffle
@@ -17,6 +18,7 @@ from test_resolve import reverse, shuffle
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.cli import main
+from ferrule.parts import Through
 
 HEAD = """
 from ferrule import *
@@ -31,8 +33,8 @@ class AmpTransformer(Transformer):
     takes = {"amps": ("rating", "x1", "x2"), "secondary": ("volts", "x1", "x2")}
 
 class TwoFuses(Device):
-    a = Through("1", "2", symbol="fuse", protects=True, confirmed=False)
-    b = Through("3", "4", symbol="fuse", protects=True, confirmed=False)
+    a = Through("1", "2", symbol="fuse", protects="fuse", confirmed=False)
+    b = Through("3", "4", symbol="fuse", protects="fuse", confirmed=False)
     takes = {"amps": ("rating", "a", "b")}
 
 class OwnFuse(TwoFuses):
@@ -97,7 +99,7 @@ class Heater(Device):
     takes = {"amps": ("draw", "element")}
 
 class BareFuse(Device):
-    path = Through("1", "2", symbol="fuse", protects=True, confirmed=False)
+    path = Through("1", "2", symbol="fuse", protects="fuse", confirmed=False)
 
 PE = Rail.earth("PE")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
@@ -258,6 +260,28 @@ def test_a_protective_part_gets_its_load_and_a_standard_rating(
             f"The next standard rating is {standard} (NEC Table 240.6(A))",
         )
     ]
+
+
+def test_a_fused_disconnect_gets_the_standard_rating_of_a_fuse(tmp_path: Path) -> None:
+    devices = 'DS1 = FusedDisconnect("DS1")\nA = Heater("A", amps=2)\nB = Heater("B", amps=2)\n'
+    devices += "".join(f'F{n} = Fuse("F{n}")\n' for n in (1, 2, 3))
+    rows = "with power(L1, L2, L3):\n    with wire(DS1): load(A)\n"
+    rows += "".join(f"with power(L{n}):\n    with wire(F{n}) as X{n}: ...\n" for n in (1, 2, 3))
+    rows += "with power(X1, X2, X3): load(B)"
+    hint = (
+        "pick one rated 2.5 A or more, and write its rating with amps=. "
+        "The next standard rating is 3 A (NEC Table 240.6(A))"
+    )
+    assert notes(build(tmp_path, drawing(devices, rows))) == [
+        ("DS1 states no rating. It carries 2 A to A.", hint),
+        *((f"{f} states no rating. It carries 2 A to B.", hint) for f in ("F1", "F2", "F3")),
+    ]
+
+
+@pytest.mark.parametrize("given", [True, False, "fuze"])
+def test_a_part_says_whether_it_protects_as_a_fuse_or_a_breaker(given: Any) -> None:
+    with pytest.raises(TypeError, match='write protects="fuse" or protects="breaker"'):
+        Through("1", "2", symbol="fuse", protects=given)
 
 
 def test_a_type_with_no_rating_keyword_says_so(tmp_path: Path) -> None:

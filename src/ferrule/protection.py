@@ -1,6 +1,6 @@
 """Work out what protects each point, what each protective part carries, and the wire it allows.
 
-A protective part is a Through part that its type marks `protects=True`,
+A protective part is a Through part that its type marks with `protects=`,
 such as the poles of a `Breaker` or the path of a `Fuse`:
 
 - A pole's load side is the side where a row leaves the pole, as the
