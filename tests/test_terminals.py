@@ -15,6 +15,8 @@ from test_strips import LS2, R1N, R2N, build_any, wires
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.cli import main
+from ferrule.ids import BankId, PinId, RailId, TerminalId
+from ferrule.lock import new_terminals
 
 R3N = R3.replace(".spare", ".pin(Return, N1).spare")
 DEVICES = f"{LS1}\n{LS2}\n{R1N}\n{R2N}\n{R3N}"
@@ -117,7 +119,117 @@ def test_names_with_a_space(tmp_path: Path) -> None:
     assert not ferrule.write_lock(built)
 
 
+def test_a_lock_key_matches_a_whole_wire_across_all_strips(tmp_path: Path) -> None:
+    # The key can be split after TB:P or after TB:P X:Q. The longer prefix
+    # belongs to a different strip, which at first has no wire.
+    text = """from ferrule import *
+P, N = Rail.supply("X:Q N", "N", volts="24vdc")
+with Location("Main"):
+    A = Strip("TB", P=Bank(2))
+    B = Strip("TB:P X", Q=Bank(2))
+with Sheet("S"):
+    with power(P): feed(A.P)
+"""
+    (tmp_path / "ferrule.lock").write_text('[terminals]\n"TB:P X:Q N" = "2"\n', encoding="utf-8")
+    _, first = build_any(tmp_path, text)
+    assert not first.errors
+    assert [(t.strip, t.number, t.origin) for t in first.terminals] == [("TB", 2, "lock")]
+    _, both = build_any(tmp_path, text + "    with power(N): feed(B.Q)\n")
+    assert [f.code for f in both.errors] == ["lock-terminal"]
+    assert {t.strip for t in both.terminals if t.origin == "unkeyed"} == {"TB", "TB:P X"}
+
+
 # ── a bank ──────────────────────────────────────────────────────────────
+
+
+def colliding(size: int, reverse: bool = False) -> str:
+    # A rail and a relay pin print alike. Their wires each need a place on the bank.
+    rows = ["    with power(P): feed(TB.P)", "    with power(TB.P, ret=N): load(R1)"]
+    if reverse:
+        rows.reverse()
+    return (
+        f"""from ferrule import *
+from ferrule.hardware.generic import ControlRelay
+P, N = Rail.supply("R1:A1", "N", volts="24vdc")
+with Location("Main"):
+    TB = Strip("TB", P=Bank({size}, wires=1))
+    R1 = ControlRelay("R1").spare("contact")
+with Sheet("S"):
+"""
+        + "\n".join(rows)
+        + "\n"
+    )
+
+
+@pytest.mark.parametrize("size", [1, 2])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_two_wires_with_one_lock_spelling_each_use_a_place(
+    tmp_path: Path, size: int, reverse: bool
+) -> None:
+    _, built = build_any(tmp_path, colliding(size, reverse))
+    assert not built.errors
+    assert len(built.terminals) == size
+    assert [f.code for f in built.warnings].count("strip-too-small") == 2 - size
+    (warning,) = [f for f in built.warnings if f.code == "lock-terminal"]
+    assert "TB:P R1:A1" in warning.problem
+    assert {frame.where.line for frame in warning.frames} == {8, 9}
+    # The lock has no way to name just one, even when the other found no room.
+    assert new_terminals(built) == {}
+    ferrule.write_lock(built)
+    assert "TB:P R1:A1" not in (tmp_path / "ferrule.lock").read_text(encoding="utf-8")
+    if size == 2:
+        ends = {end for w in built.wires if w.kind == "wire" for end in (w.start, w.end)}
+        assert {
+            RailId("R1:A1"),
+            PinId("R1", "A1"),
+            TerminalId("TB", "1"),
+            TerminalId("TB", "2"),
+        } <= ends
+        assert BankId("TB", "P") not in ends
+
+
+MIXED_KEYS = (
+    colliding(3).replace(
+        'with Sheet("S"):', '    R2 = ControlRelay("R2").spare("contact")\nwith Sheet("S"):'
+    )
+    + "    with power(TB.P, ret=N): load(R2)\n"
+)
+
+
+def test_a_unique_pick_on_the_same_bank_still_round_trips(tmp_path: Path) -> None:
+    path, built = build_any(tmp_path, MIXED_KEYS)
+    assert not built.errors
+    assert new_terminals(built) == {"TB:P R2:A1": "3"}
+    assert ferrule.write_lock(built)
+    again = ferrule.build(ferrule.record(path))
+    assert not again.errors
+    assert [(t.key, t.number) for t in again.terminals if t.origin == "lock"] == [("TB:P R2:A1", 3)]
+    assert again.wires == built.wires
+    assert not ferrule.write_lock(again)
+
+
+def test_a_lock_entry_for_two_bank_wires_cannot_choose_between_them(tmp_path: Path) -> None:
+    lock = tmp_path / "ferrule.lock"
+    original = '[terminals]\n"TB:P R1:A1" = "2"\n'
+    lock.write_text(original, encoding="utf-8")
+    _, built = build_any(tmp_path, MIXED_KEYS)
+    (error,) = built.errors
+    assert error.code == "lock-terminal" and caret_text(error) == "TB:P R1:A1"
+    assert "lock-stale" not in {f.code for f in built.findings}
+    assert len(built.terminals) == 3 and all(t.origin != "lock" for t in built.terminals)
+    assert new_terminals(built) == {"TB:P R2:A1": "3"}
+    assert not ferrule.write_lock(built)
+    assert lock.read_text(encoding="utf-8") == original
+
+
+def test_a_wrong_entry_for_one_wire_does_not_stop_the_other_picks(tmp_path: Path) -> None:
+    lock = tmp_path / "ferrule.lock"
+    lock.write_text('[terminals]\n"TB:P R2:A1" = "9"\n', encoding="utf-8")
+    text = MIXED_KEYS.replace('Rail.supply("R1:A1"', 'Rail.supply("P"')
+    _, built = build_any(tmp_path, text)
+    assert [f.code for f in built.errors] == ["lock-terminal"]
+    assert ferrule.write_lock(built)
+    assert '"TB:P R1:A1"' in lock.read_text(encoding="utf-8")
 
 
 def test_two_wires_on_each_terminal_of_a_bank(tmp_path: Path) -> None:

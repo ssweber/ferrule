@@ -194,7 +194,7 @@ def io_list(built: BuiltProject) -> list[Row]:
         comment = next(
             (u.comment for u in places.get((device.tag, part.name), []) if u.comment), None
         )
-        name = built.nicknames.get(channel.text) or comment or texts
+        name = built.channel_names.get(device.tag, {}).get(part.name) or comment or texts
         rows.append(
             (
                 device.tag,

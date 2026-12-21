@@ -243,7 +243,8 @@ class BuiltTerminal:
 
     `strip` is the strip's tag. `number` is the terminal's number, or the marking
     that the strip gives it. `key` is the pick's key in the lock. `origin`
-    is `"lock"` when the lock has the pick, and `"derived"` when it is new. A
+    is `"lock"` when the lock has the pick, `"derived"` when it is new, and
+    `"unkeyed"` when the key names more than one end and cannot be saved. A
     bank terminal with two wires is listed twice, and terminals of one bank may
     have the same `number`.
     """
@@ -251,7 +252,7 @@ class BuiltTerminal:
     strip: str
     number: int | str
     key: str
-    origin: Literal["lock", "derived"]
+    origin: Literal["lock", "derived", "unkeyed"]
 
 
 @dataclass(frozen=True)
@@ -1310,9 +1311,10 @@ class BuiltMotor:
 class BuiltProject:
     """Everything the build derived from a recorded project and the lock.
 
-    `nicknames` maps each I/O channel that the nickname file names, written
-    as a row names it, such as "PLC1.x[1]", to its nickname
-    (`ferrule.nicknames`). It is empty when the build read no nickname file.
+    `channel_names` gives each I/O nickname by device tag and then part name
+    (`ferrule.nicknames`). `nicknames` gives it by the spelling a row uses,
+    such as "PLC1.x[1]", where that spelling names only one channel.
+    Both are empty when the build read no nickname file.
 
     `ties` lists the pairs of ends that mounting joins with no wire: a
     socket's pin or terminal, then the pin of the plug in it. A pair whose
@@ -1354,6 +1356,7 @@ class BuiltProject:
     ties: list[tuple[NodeId, NodeId]] = field(default_factory=list)
     free_pins: list[BuiltFreePins] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+    channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
 
     @property
     def errors(self) -> list[Finding]:

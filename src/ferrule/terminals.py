@@ -10,10 +10,13 @@ gets no pick. The code counts it on its terminal before it reads the lock
 and makes new picks.
 
 New picks go left to right, in source order. The lock keeps each pick, keyed
-by the bank and the other end of the wire: `TB2:P LS1:13`.
+by the bank and the other end of the wire: `TB2:P LS1:13`. If several
+ends print the same key, each takes a place, and the lock saves none of
+those picks.
 
 The build never picks a terminal that an entry names, even when the entry
-matches nothing in the drawing. A finding reports such an entry.
+matches nothing in the drawing. A finding reports such an entry. An entry
+whose key names several ends keeps no terminal free.
 
 The build never picks a terminal that `.spare()` marks, and a lock entry
 that names one is wrong. Its empty side is for a wire that the drawing
@@ -24,7 +27,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from ferrule.connect import groups
 from ferrule.ids import BankId, TerminalId
@@ -42,7 +45,7 @@ class Pick:
     strip: DeviceRec
     number: int | str
     key: str
-    new: bool
+    origin: Literal["derived", "lock", "unkeyed"]
 
     @property
     def id(self) -> TerminalId:
@@ -79,7 +82,8 @@ class Picks:
     pick. `no_room` lists, for each bank node, the wires that found no room.
     `no_comb` lists the banks that have no room for the combs beside them.
     `wrong_banks` lists the lock entries of wires on a bank that the build
-    cannot use. `marked` maps each lock entry to the marked terminal that it
+    cannot use. `ambiguous` holds the wires whose ends print one lock key.
+    `marked` maps each lock entry to the marked terminal that it
     names, such as "TB:1". `stale` lists the lock entries that match
     nothing in the drawing. `named` lists the lock keys of wires whose
     terminal a row names. Their entries fill no terminal. `full` lists the
@@ -90,6 +94,7 @@ class Picks:
     no_room: dict[int, list[ModelWire]] = field(default_factory=dict)
     no_comb: list[tuple[DeviceRec, BankRec]] = field(default_factory=list)
     wrong_banks: list[str] = field(default_factory=list)
+    ambiguous: dict[str, list[ModelWire]] = field(default_factory=dict)
     marked: dict[str, str] = field(default_factory=dict)
     stale: list[str] = field(default_factory=list)
     named: list[str] = field(default_factory=list)
@@ -102,18 +107,33 @@ class Picks:
 
 @dataclass(frozen=True)
 class Locked:
-    """A `[terminals]` entry of the lock: its key as the lock writes it, and the terminal that it names."""
+    """A `[terminals]` entry and the wire it names, if still in the drawing."""
 
     key: str
     number: str
+    wire: ModelWire | None
 
 
 def pick(model: Model) -> None:
     """Pick the terminals of *model*, and store them in `model.picks`."""
     strips = [strip for strip in model.project.strips if strip._rec.parts]
-    ons = [BankId(s._rec.tag, bank.name) for s in strips for bank in s._banks]
-    entries = _read(model, ons)
-    used: set[str] = set()
+    banks = {
+        model.collected.pin(s._rec, bank.name): BankId(s._rec.tag, bank.name)
+        for s in strips
+        for bank in s._banks
+    }
+    if not banks:
+        model.picks.stale = list(model.lock.terminals)
+        return
+    # A rail named "R1:A1" and the pin A1 of R1 have different nodes. Use
+    # their text only to match the lock, never to count places on a bank.
+    keys = {}
+    for wire in model.wires:
+        c = wire.connection
+        for bank, far in ((c.a, c.b), (c.b, c.a)):
+            if bank in banks:
+                keys[wire, bank] = f"{model.text(bank)} {model.text(far)}"
+    entries = _read(model, banks, keys)
     for strip in strips:
         rec = strip._rec
         spares = {
@@ -121,24 +141,36 @@ def pick(model: Model) -> None:
             for p in strip._spares
             if p not in rec.separate
         }
-        used |= _banks(model, rec, strip._banks, strip._combs, entries, spares)
-    model.picks.stale = [key for key in model.lock.terminals if key not in used]
+        _banks(model, rec, strip._banks, strip._combs, keys, entries, spares)
 
 
-def _read(model: Model, ons: list[BankId]) -> dict[BankId, dict[str, Locked]]:
-    """Read each `[terminals]` entry of the lock, by the bank in *ons* that it starts with.
+def _read(
+    model: Model, banks: dict[int, BankId], keys: dict[tuple[ModelWire, int], str]
+) -> dict[int, list[Locked]]:
+    """Match a lock entry to a wire only when the key names one end.
 
-    This is the one place that parses the text of a `[terminals]` key. A key
-    starts with a bank, such as TB2:P, and a space. When several banks fit,
-    the entry goes to the longest. An entry that starts with no bank in *ons*
-    is left out, and the build reports it as stale.
+    A stale entry still takes a place. Its bank is the longest bank name
+    followed by a space at the start of the key.
     """
-    starts = {f"{on} ": on for on in ons}
-    entries: dict[BankId, dict[str, Locked]] = {on: {} for on in ons}
+    ends: dict[str, list[tuple[ModelWire, int]]] = {}
+    for end, key in keys.items():
+        ends.setdefault(key, []).append(end)
+    model.picks.ambiguous = {
+        key: [wire for wire, _ in matches] for key, matches in ends.items() if len(matches) > 1
+    }
+    starts = {f"{name} ": node for node, name in banks.items()}
+    entries: dict[int, list[Locked]] = {node: [] for node in banks}
     for key, number in model.lock.terminals.items():
+        if key in model.picks.ambiguous:
+            continue
+        if key in ends:
+            ((wire, bank),) = ends[key]
+            entries[bank].append(Locked(key, number, wire))
+            continue
+        model.picks.stale.append(key)
         fits = [start for start in starts if key.startswith(start)]
         if fits:
-            entries[starts[max(fits, key=len)]][key] = Locked(key, number)
+            entries[starts[max(fits, key=len)]].append(Locked(key, number, None))
     return entries
 
 
@@ -147,10 +179,11 @@ def _banks(
     rec: DeviceRec,
     listed: list[BankRec],
     combs: list[tuple[str, str]],
-    entries: dict[BankId, dict[str, Locked]],
+    keys: dict[tuple[ModelWire, int], str],
+    entries: dict[int, list[Locked]],
     spares: set[TerminalId],
-) -> set[str]:
-    """Pick a terminal for each wire on a bank of *rec*, and return the lock entries they match.
+) -> None:
+    """Pick a terminal for each wire on a bank of *rec*.
 
     A comb takes a place on the two terminals beside it. A wire that joins two
     banks takes a place on each of them. When a bank is full, a wire may go to
@@ -188,9 +221,9 @@ def _banks(
     for bank, places in zip(listed, places_of.values(), strict=True):
         if any(room[place] < 0 for place in places):
             picks.no_comb.append((rec, bank))
-    # Each wire on a bank, by its key, with the terminals that it may land on.
-    lands: dict[str, tuple[ModelWire, int, tuple[int, ...]]] = {}
-    joins: list[str] = []
+    # Each wire end on a bank, with the terminals that it may land on.
+    lands: dict[tuple[ModelWire, int], tuple[int, ...]] = {}
+    joins: list[tuple[ModelWire, int]] = []
     # The wires on each terminal that a row names, by its node.
     named: dict[int, list[ModelWire]] = {}
     # The keys that the lock may still hold from before a row named the terminal.
@@ -205,15 +238,14 @@ def _banks(
                 named.setdefault(at, []).append(wire)
                 old += [f"{model.text(bank)} {model.text(n)}" for n in (far, beside)]
                 continue
-            key = f"{model.text(bank)} {model.text(far)}"
             others = [b for b in places_of if b != bank and joined(b) == joined(bank)]
             if beside in others:
                 # A wire that joins two banks stays on both of them.
-                joins.append(key)
+                joins.append((wire, bank))
                 others = []
-            lands[key] = (wire, bank, sum((places_of[b] for b in others), places_of[bank]))
+            lands[wire, bank] = sum((places_of[b] for b in others), places_of[bank])
     # If a wire that the build picks a terminal for has the same key, the entry is that wire's.
-    picks.named += [key for key in dict.fromkeys(old) if key not in lands]
+    picks.named += [key for key in dict.fromkeys(old) if key in picks.stale]
     for node, wires in named.items():
         bank, at = col.bars[node], model.id(node)
         assert isinstance(at, TerminalId), at
@@ -230,34 +262,33 @@ def _banks(
     for place, mark in enumerate(marks):
         if TerminalId(rec.tag, str(mark)) in spares:
             room[place] = min(room[place], 0)
-    locked = [
-        entry
-        for bank in places_of
-        for entry in entries[BankId(rec.tag, of_node[bank].name)].values()
-    ]
-    for entry in locked:
-        key, text = entry.key, entry.number
+    locked = [(node, entry) for node in places_of for entry in entries[node]]
+    for bank, entry in locked:
+        key, text, wire = entry.key, entry.number, entry.wire
         if key in picks.named:
             continue
-        wire, bank, allowed = lands.get(key, (None, 0, tuple(room)))
+        allowed = lands[wire, bank] if wire is not None else tuple(room)
         place = next((n for n in allowed if str(marks[n]) == text and room[n] > 0), None)
         if place is not None:
             room[place] -= 1
             if wire is not None:
-                picks.banks[wire, bank] = Pick(rec, marks[place], key, new=False)
+                picks.banks[wire, bank] = Pick(rec, marks[place], key, "lock")
         elif wire is not None and TerminalId(rec.tag, text) in spares:
             picks.marked[key] = f"{rec.tag}:{text}"
         elif wire is not None:
             picks.wrong_banks.append(key)
     # `joins` goes first, because those wires have only one bank to land on.
-    for key in dict.fromkeys([*joins, *lands]):
-        wire, bank, allowed = lands[key]
-        if key in lock.terminals:
+    for wire, bank in dict.fromkeys([*joins, *lands]):
+        key = keys[wire, bank]
+        ambiguous = key in picks.ambiguous
+        if not ambiguous and key in lock.terminals:
             continue
+        allowed = lands[wire, bank]
         place = next((n for n in allowed if room[n] > 0), None)
         if place is None:
             picks.no_room.setdefault(bank, []).append(wire)
         else:
             room[place] -= 1
-            picks.banks[wire, bank] = Pick(rec, marks[place], key, new=True)
-    return lands.keys() & lock.terminals.keys()
+            picks.banks[wire, bank] = Pick(
+                rec, marks[place], key, "unkeyed" if ambiguous else "derived"
+            )

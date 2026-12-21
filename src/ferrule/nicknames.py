@@ -18,7 +18,7 @@ cp1252. The reader also accepts UTF-8, with or without a byte order mark.
 `build(project, nicknames=...)` reads the file and calls
 `join_nicknames()`. That joins each nickname to the channel whose type
 states the same address with `address=`, keeps the nickname of each
-channel in `BuiltProject.nicknames`, and returns the findings. The I/O
+channel in `BuiltProject.channel_names`, and returns the findings. The I/O
 list prints each channel's nickname (`ferrule.iolist`).
 
 A part keeps its address as its type writes it. This module reads both
@@ -39,6 +39,7 @@ import codecs
 import csv
 import io
 import re
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -150,11 +151,13 @@ class Nicknames:
 class Joined:
     """What `join_nicknames()` found: the nickname of each channel, and the findings.
 
-    `names` maps each channel that the file names, written as a row names
-    it, such as "PLC1.x[1]", to its nickname.
+    `channel_names` keeps the device tag and part name separate. `names`
+    also gives the nickname by the spelling of a row, such as "PLC1.x[1]",
+    when only one channel has that spelling.
     """
 
     names: dict[str, str] = field(default_factory=dict)
+    channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
 
 
@@ -334,7 +337,12 @@ def join_nicknames(built: BuiltProject, read: Nicknames, declared: Mapping[str, 
     ends = Ends(built)
     places = uses(built)
     stating: dict[ClickAddress, list[Channel]] = {}
-    for channel in channels(built):
+    # IO-1 and IO_1 have the same Python spelling. Count every channel, also one with no
+    # nickname. Otherwise `names["IO_1.ch"]` would give the nickname of one channel when the
+    # text could mean either.
+    all_channels = channels(built)
+    spellings = Counter(channel.text for channel in all_channels)
+    for channel in all_channels:
         address = read_click_address(channel.part.address or "")
         if address is not None:
             stating.setdefault(address, []).append(channel)
@@ -350,7 +358,9 @@ def join_nicknames(built: BuiltProject, read: Nicknames, declared: Mapping[str, 
             (w for pin in channel.ids for _, w in ends.at(pin)), key=lambda w: (w.file, w.line)
         )
         if row is not None:
-            joined.names[channel.text] = row.name
+            joined.channel_names.setdefault(channel.device.tag, {})[channel.part.name] = row.name
+            if spellings[channel.text] == 1:
+                joined.names[channel.text] = row.name
             if not on:
                 joined.findings.append(_unwired(read, row, channel))
         elif on:

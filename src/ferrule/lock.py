@@ -321,7 +321,10 @@ def new_numbers(built: BuiltProject) -> dict[str, str]:
 
 
 def new_terminals(built: BuiltProject) -> dict[str, str]:
-    """Return the terminals that *built* picked and its lock did not have, by their lock keys."""
+    """Return the terminals that *built* picked and its lock did not have, by their lock keys.
+
+    A pick whose key names several ends is left out.
+    """
     return {t.key: str(t.number) for t in built.terminals if t.origin == "derived"}
 
 
@@ -342,13 +345,16 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock
     that the build read, if it read another one. A missing lock is created.
     The file is left alone when it can't be read, when the build has nothing
-    to add, and when the entries can't be added without changing its meaning.
+    to add, when it has an entry for a key that several wires share, and
+    when the entries can't be added without changing the file's meaning.
     """
     if path is None and built.file is None:
         return False
     target = Path(path) if path is not None else lock_path(built.file or "")
     # A missing file reads as an empty lock.
     lock = read_lock(target)
+    if any(t.origin == "unkeyed" and t.key in lock.terminals for t in built.terminals):
+        return False
     new: dict[str, dict[Key, Entry]] = {
         "numbers": {k: v for k, v in _numbers(built).items() if k not in lock.numbers},
         "terminals": {k: v for k, v in new_terminals(built).items() if k not in lock.terminals},

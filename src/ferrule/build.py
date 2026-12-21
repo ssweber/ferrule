@@ -141,6 +141,7 @@ def build(
         if file.text is not None:
             texts[file.file] = file.text
     built.nicknames = named.names
+    built.channel_names = named.channel_names
     findings = place(
         [*recorded, *checked, *named.findings],
         reader(texts),
@@ -316,7 +317,7 @@ def built_project(model: Model) -> BuiltProject:
         for r in project.rails
     ]
     terminals = [
-        BuiltTerminal(p.strip.tag, p.number, p.key, "derived" if p.new else "lock")
+        BuiltTerminal(p.strip.tag, p.number, p.key, p.origin)
         for p in sorted(model.picks.all, key=lambda p: (p.strip.tag, name_order(str(p.number))))
     ]
     stale = {s.hub for s in model.stale_chains.values()}
