@@ -350,33 +350,35 @@ def _banks(
     # Each wire on a bank, by its key, with the terminals that it may land on.
     lands: dict[str, tuple[ModelWire, int, tuple[int, ...]]] = {}
     joins: list[str] = []
-    # The wires on each terminal that a row names, by its bank and its id.
-    named: dict[tuple[int, TerminalId], list[ModelWire]] = {}
+    # The wires on each terminal that a row names, by its node.
+    named: dict[int, list[ModelWire]] = {}
     # The keys that the lock may still hold from before a row named the terminal.
     old: list[str] = []
     for wire in model.wires:
         c = wire.connection
-        for bank, at, far, far_at in ((c.a, c.a_at, c.b, c.b_at), (c.b, c.b_at, c.a, c.a_at)):
+        for at, far in ((c.a, c.b), (c.b, c.a)):
+            bank, beside = col.bar(at), col.bar(far)
             if bank not in spots:
                 continue
-            if at is not None:
-                named.setdefault((bank, at), []).append(wire)
-                old += [f"{model.text(bank)} {far_at or model.text(far)}"]
-                old += [f"{model.text(bank)} {model.text(far)}"]
+            if at != bank:
+                named.setdefault(at, []).append(wire)
+                old += [f"{model.text(bank)} {model.text(n)}" for n in (far, beside)]
                 continue
             if far in col.bare and far not in picks.bare:
                 continue
-            key = f"{model.text(bank)} {far_at or model.text(far)}"
+            key = f"{model.text(bank)} {model.text(far)}"
             others = [b for b in spots if b != bank and joined(b) == joined(bank)]
-            if far in others:
+            if beside in others:
                 # A wire that joins two banks stays on both of them.
                 joins.append(key)
                 others = []
             lands[key] = (wire, bank, sum((spots[b] for b in others), spots[bank]))
     # If a wire that the build picks a terminal for has the same key, the entry is that wire's.
     picks.named += [key for key in dict.fromkeys(old) if key not in lands]
-    for (bank, at), wires in named.items():
-        places = [n for n in spots[bank] if TerminalId(rec.tag, str(marks[n])) == at]
+    for node, wires in named.items():
+        bank, at = col.bars[node], model.id(node)
+        assert isinstance(at, TerminalId), at
+        places = [n for n in spots[bank] if str(marks[n]) == at.marking]
         have = sum(max(room[n], 0) for n in places)
         left = len(wires)
         for n in places:

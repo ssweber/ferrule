@@ -59,7 +59,7 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     col = model.collected
     links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
     place = groups([(c.a, c.b) for c in links])
-    comb = groups([(c.a, c.b) for c in links if c.kind == "comb"])
+    comb = groups([(c.a, c.b) for c in links if c.kind == "bar"])
     fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
     fed |= {place(n) for n in col.unresolved & col.terminals}
     marked = _marked(model)
@@ -132,7 +132,7 @@ def terminal_not_started(model: Model) -> list[Finding]:
     leaves that terminal.
     """
     col = model.collected
-    comb = groups([(c.a, c.b) for c in col.connections if c.kind == "comb"])
+    comb = groups([(c.a, c.b) for c in col.connections if c.kind == "bar"])
     started = {comb(node) for _, node in col.taps}
     # A statement that a finding left out may start from the terminal.
     started |= {comb(node) for node in col.unresolved & col.terminals}

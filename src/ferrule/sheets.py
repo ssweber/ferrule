@@ -45,7 +45,6 @@ from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or
 from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
-from ferrule.places import fits
 from ferrule.project import (
     Element,
     Endpoint,
@@ -341,9 +340,7 @@ class Drawing:
             pins=tuple(
                 tuple(
                     BuiltPinAt(
-                        leads.get(at := self.model.id(node), at)
-                        if el.terminal is None
-                        else el.terminal,
+                        leads.get(at := self.model.id(node), at),
                         self.point_id(node),
                         self.wire_to(el, node, el.labels[i] if i < len(el.labels) else None),
                     )
@@ -604,13 +601,14 @@ def wire_ids(model: Model) -> list[WireId]:
     """
     # The directions in which the connections that ask for each wire draw it, and the
     # places in the file that ask for it.
+    col = model.collected
     directions: dict[int, set[bool]] = defaultdict(set)
     places: dict[int, list[tuple[str, int]]] = defaultdict(list)
     for c, index in model.wire_of:
         wire = model.wires[index]
         drawn = wire.drawn or wire.connection
-        forward = fits(c.a, c.a_at, drawn.a, drawn.a_at) and fits(c.b, c.b_at, drawn.b, drawn.b_at)
-        backward = fits(c.a, c.a_at, drawn.b, drawn.b_at) and fits(c.b, c.b_at, drawn.a, drawn.a_at)
+        forward = col.same_place(c.a, drawn.a) and col.same_place(c.b, drawn.b)
+        backward = col.same_place(c.a, drawn.b) and col.same_place(c.b, drawn.a)
         if forward != backward:
             directions[index].add(forward)
         places[index].append((c.where.file, c.where.line))

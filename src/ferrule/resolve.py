@@ -99,7 +99,7 @@ from ferrule.connect import (
     side_name,
 )
 from ferrule.findings import Where
-from ferrule.ids import NodeId, PinId, TerminalId, keyable
+from ferrule.ids import NodeId, PinId, keyable
 from ferrule.lock import Lock
 from ferrule.parts import Contact, Through, is_contact_set
 from ferrule.places import Ends, wire_places
@@ -463,10 +463,7 @@ class Model:
         An end on a bank is a terminal of the bank: the one that the drawing
         names, or the one that the build picked.
         """
-        c = wire.connection
-        start = c.a_at if c.a_at is not None else self.end_id(wire, c.a)
-        end = c.b_at if c.b_at is not None else self.end_id(wire, c.b)
-        return start, end
+        return self.end_id(wire, wire.connection.a), self.end_id(wire, wire.connection.b)
 
     def ends(self, wire: ModelWire) -> tuple[str, str]:
         """Return how the wire list writes the start and the end of *wire*."""
@@ -1187,12 +1184,12 @@ class _Resolver:
     def _ties(self, c: Connection) -> bool:
         """Say whether *c* ties two pins into one point and places that point nowhere.
 
-        Mounting and a comb do, and so does a device's jumper. A jumper to a Source pin
+        Mounting and a bar do, and so does a device's jumper. A jumper to a Source pin
         places the point on that source. A jumper that a row's line runs
         through places it on that row.
         """
         if c.kind != "jumper":
-            return c.kind in ("mount", "comb")
+            return c.kind in ("mount", "bar")
         return not (
             self.nodes[c.a].source
             or self.nodes[c.b].source
@@ -1887,9 +1884,7 @@ class _Resolver:
         """Return a sort key that does not depend on the order of the rows."""
         c = ret.connection
         row = c.element.where if c.element is not None else c.where
-        # A `ret=` that names a terminal of a bank comes before one that names only the bank.
-        at = (c.a_at is None, "" if c.a_at is None else str(c.a_at))
-        return self.nodes[c.b].key, self.nodes[c.a].key, at, _spot(row)
+        return self.nodes[c.b].key, self.nodes[c.a].key, _spot(row)
 
     def _ret_name(self, rets: list[Ret], uf: _UnionFind) -> str:
         """Return the name of the one point that *rets* name."""
@@ -1952,23 +1947,16 @@ class _Resolver:
         keyed: list[tuple[Connection, tuple[bool, _Ends]]] = []
         landed: dict[int, Connection] = {}
         for c in standing:
-            if c.kind in ("link", "mount", "join", "comb") or id(c) in self.names:
+            if c.kind in ("link", "mount", "join", "bar") or id(c) in self.names:
                 continue
             if id(c) in repeats:
                 continue
             wire = _seated(c, seat)
-            # Two terminals of one bank are one node, and a wire may run between them. Only a
-            # connection that landing moved onto one pin is made by mounting already.
-            if wire is not c and wire.a == wire.b:
-                continue
             landed[id(c)] = wire
             # Two outputs on one point may have one supply name. It is one end of a wire.
-            # An end is also the terminal of a bank that the drawing names there.
-            ends = frozenset(
-                (names.setdefault(self._end(n, uf), n), at)
-                for n, at in ((wire.a, wire.a_at), (wire.b, wire.b_at))
-            )
+            ends = frozenset(names.setdefault(self._end(n, uf), n) for n in (wire.a, wire.b))
             key = (c.kind == "jumper", ends)
+            # Mounting makes a connection that landing moved onto one pin already.
             if len(ends) == 1:
                 continue
             keyed.append((c, key))
@@ -1976,18 +1964,19 @@ class _Resolver:
                 continue
             seen.add(key)
             found.append((c, ends))
-        # The wires between each two nodes, by the ends that they name.
-        between: dict[tuple[bool, frozenset[int]], list[_Ends]] = {}
+        # The wires between each two places, by the ends that they name.
+        bar = self.col.bar
+        between: dict[tuple[bool, _Ends], list[_Ends]] = {}
         for c, ends in found:
-            nodes = frozenset(n for n, _ in ends)
+            nodes = frozenset(map(bar, ends))
             between.setdefault((c.kind == "jumper", nodes), []).append(ends)
         wires: list[tuple[Connection, Connection | None]] = []
         first: dict[int, int] = {}
         by_key: dict[tuple[bool, _Ends], int] = {}
-        by_nodes: dict[tuple[bool, frozenset[int]], int] = {}
+        by_nodes: dict[tuple[bool, _Ends], int] = {}
         for c, ends in found:
-            nodes = frozenset(n for n, _ in ends)
-            if _names_less(ends, between[c.kind == "jumper", nodes]):
+            nodes = frozenset(map(bar, ends))
+            if _names_less(self.col, ends, between[c.kind == "jumper", nodes]):
                 continue
             wire = landed[id(c)]
             first.setdefault(uf.find(self._wire_node(wire)), len(wires))
@@ -2000,7 +1989,7 @@ class _Resolver:
         for c, key in keyed:
             index = by_key.get(key)
             if index is None:
-                index = by_nodes.get((key[0], frozenset(n for n, _ in key[1])))
+                index = by_nodes.get((key[0], frozenset(map(bar, key[1]))))
             if index is not None:
                 wire_of.append((c, index))
         return first, wires, wire_of
@@ -2030,16 +2019,8 @@ class _Resolver:
             if id(c) not in found and not is_bond(self.col, c):
                 piece.union(c.a, c.b)
 
-        def key(c: Connection) -> tuple[Any, ...]:
-            # A wire from a terminal of a bank comes before a wire from the bank.
-            return (
-                self.nodes[c.b].key,
-                self.nodes[c.a].key,
-                c.a_at is None,
-                "" if c.a_at is None else str(c.a_at),
-            )
-
-        for c in sorted(found.values(), key=key):
+        # The key of a terminal of a bank comes before the key of the bank's bar.
+        for c in sorted(found.values(), key=lambda c: (self.nodes[c.b].key, self.nodes[c.a].key)):
             if piece.find(c.a) != piece.find(c.b) and not is_bond(self.col, c):
                 piece.union(c.a, c.b)
                 del found[id(c)]
@@ -2084,7 +2065,9 @@ class _Resolver:
         col = self.col
         members: dict[int, list[int]] = {}
         for node in self.nodes:
-            members.setdefault(uf.find(node.index), []).append(node.index)
+            # A bar stands for the terminals of its bank.
+            if node.index not in col.bars:
+                members.setdefault(uf.find(node.index), []).append(node.index)
         labeled = {uf.find(label.node) for label in col.labels}
         alone = labeled | bonded | first_wire.keys()
 
@@ -2115,6 +2098,7 @@ class _Resolver:
             nodes = tuple(sorted(members[root], key=lambda n: self.nodes[n].key))
             for n in nodes:
                 point_of[n] = index
+            point_of |= {n: index for n, bar in col.bars.items() if bar in nodes}
             wired = root in first_wire
             hits = [
                 (key, self.lock.numbers[key])
@@ -2211,7 +2195,7 @@ class _Resolver:
         return links
 
 
-_Ends = frozenset[tuple[int, TerminalId | None]]
+_Ends = frozenset[int]
 
 
 def _seated(c: Connection, seat: Mapping[int, int]) -> Connection:
@@ -2236,22 +2220,13 @@ def _down(node: int, seat: Mapping[int, int]) -> int:
     return node
 
 
-def _names_less(ends: _Ends, others: list[_Ends]) -> bool:
+def _names_less(col: Collected, ends: _Ends, others: list[_Ends]) -> bool:
     """Return True if one of *others* names a terminal of a bank where *ends* names only the bank.
 
-    *ends* holds each end of a wire with the terminal it names, or None. All
-    of *others* join the same two nodes. A wire that names less than another
-    is a repeat of it.
+    All of *others* join the same two places. A wire that names less than
+    another is a repeat of it.
     """
-    mine = dict(ends)
-    if len(mine) != 2:
-        # A wire between two terminals of one bank repeats no other wire.
-        return False
-    for other in others:
-        theirs = dict(other)
-        if other != ends and all(at is None or theirs.get(n) == at for n, at in mine.items()):
-            return True
-    return False
+    return any(ends != other and ends <= other | set(map(col.bar, other)) for other in others)
 
 
 def _reach(start: set[int], links: list[Connection]) -> set[int]:
@@ -2305,8 +2280,8 @@ def _closed(col: Collected, ties: _UnionFind) -> list[_Group]:
 
 
 def _inside(c: Connection) -> bool:
-    """Say whether a device or a strip makes *c* itself: mounting, a jumper, a `Joins` or a comb."""
-    return c.kind in ("mount", "jumper", "join", "comb")
+    """Say whether a device or a strip makes *c* itself: mounting, a jumper, a `Joins` or a bar."""
+    return c.kind in ("mount", "jumper", "join", "bar")
 
 
 def _place(where: Where) -> tuple[str, int]:
