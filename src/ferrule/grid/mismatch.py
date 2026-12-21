@@ -143,14 +143,14 @@ def _rank(fault: Fault) -> int:
 
     1. A symbol, a pin or a name that is not drawn.
     2. A wire or another line that is not drawn.
-    3. A line that joins what the build does not.
+    3. A line that joins what the build does not, or a terminal that no wire of the sheet ends at.
     4. The other faults, except the next ones.
     5. A line that ends in the air. It mostly stands beside a missing line.
     """
     if fault.kind == "undrawn":
         line = fault.wire is not None or (fault.part is None and len(fault.ends) == 2)
         return 2 if line else 1
-    return {"short": 3, "false": 3, "loose": 5}.get(fault.kind, 4)
+    return {"short": 3, "false": 3, "unplaced": 3, "loose": 5}.get(fault.kind, 4)
 
 
 class _Words:
@@ -179,6 +179,8 @@ class _Words:
                 return f"{_wire(self.wires[fault.wire])} is not drawn from end to end"
             case "undrawn" if fault.part is not None and ", drawn " in fault.text:
                 return f"{self._undrawn(fault)} is not drawn in every place where a row names it"
+            case "undrawn" if ends and fault.text.startswith(f"{ends[0]}, the end of "):
+                return f"{ends[0]} is not drawn"
             case "undrawn":
                 return f"{self._undrawn(fault)} is not drawn"
             case "short":
@@ -191,6 +193,10 @@ class _Words:
                 return "a line runs to no pin"
             case "misnamed":
                 return f"the line{at} is drawn for the wrong wire, or for none"
+            case "unplaced":
+                return f"{ends[0]} is drawn as a terminal, but no wire of this sheet ends at it"
+            case "twice" if fault.wire is not None:
+                return f"{ends[0]} is drawn more than once for {_wire(self.wires[fault.wire])}"
             case "join":
                 return "four lines meet in one place"
             case "continued":

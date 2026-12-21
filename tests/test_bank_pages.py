@@ -9,16 +9,18 @@ import pytest
 import test_shapes as shapes
 from bank_shapes import BANKS, COMBS, _drawing, _sheets, random_banks
 from crossed import HYPOTHESIS
+from terminal_faults import BANK_FAULTS, Known, faults
 from test_grid import lost_lines
 from ways import STYLES
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.grid.cells import Grid, Port
+from ferrule.grid.mismatch import mismatches
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import package
 from ferrule.grid.text import dump
-from ferrule.ids import NodeId, PinId, TerminalId
+from ferrule.ids import BankId, NodeId, PinId, TerminalId
 from ferrule.style import PRESETS
 
 # Drawings in which a row enters a bank past its feed in a way of its own.
@@ -52,12 +54,6 @@ def _built(text: str) -> BuiltProject:
     return built
 
 
-def _unmatched(built: BuiltProject, style: str = "us") -> list[str]:
-    """Return the messages of the findings that say that a page does not draw the wiring."""
-    codes = ("page-mismatch", "wire-not-drawn")
-    return [f.message for f in package(built, STYLES[style]).findings if f.code in codes]
-
-
 def _pages(built: BuiltProject) -> Iterator[tuple[BuiltSheet, Grid]]:
     """Yield each page of a drawing whose sheets take one page each, with its sheet."""
     sheets = {str(sheet.number): sheet for sheet in built.sheets}
@@ -81,16 +77,40 @@ def _to(page: Grid, pin: NodeId, other: NodeId) -> Grid:
 @pytest.mark.parametrize("style", sorted(STYLES))
 @pytest.mark.parametrize("name", sorted(DRAWINGS))
 def test_the_pages_of_a_bank_match_the_wiring(name: str, style: str) -> None:
-    assert _unmatched(_built(DRAWINGS[name]), style) == []
+    """The pages have no fault, or only the known fault of `BANK_FAULTS`, which names its issue."""
+    issue, styles, fault = BANK_FAULTS.get(name, ("", frozenset(), ("", "")))
+    known = [fault] if style in styles else []
+    assert faults(_built(DRAWINGS[name]), STYLES[style]) == known, issue
+
+
+def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:
+    assert set(BANK_FAULTS) <= set(DRAWINGS)
 
 
 @pytest.mark.parametrize(
     "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(50, 1000, 50))]
 )
 def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
+    """The pages have no fault but those of the terminal check.
+
+    Issues #245, #295 and #296: the pages of about half of the random banks
+    draw a terminal symbol where no wire ends (#245), draw no symbol for the
+    terminal where a row's wire ends (#295), or draw the end of a wire twice
+    (#296). The named drawings of `BANK_FAULTS` show each fault. Until the
+    three are fixed, this test leaves out the three kinds of fault that the
+    terminal check alone writes. It holds the random banks to every other
+    rule.
+    """
     for seed in range(first, first + 50):
         built = ferrule.build(shapes._record(random_banks(seed)))
-        assert _unmatched(built) == [], f"seed {seed}"
+        found = [f for f in faults(built, STYLES["us"]) if not _terminal(f)]
+        assert found == [], f"seed {seed}"
+
+
+def _terminal(fault: Known) -> bool:
+    """Say whether only the terminal check writes *fault*: a symbol that no wire ends at, a wire's end drawn twice, or a wire's end at a terminal drawn nowhere."""
+    kind, text = fault
+    return kind in ("unplaced", "twice") or (kind == "undrawn" and ", the end of " in text)
 
 
 @pytest.mark.parametrize("name", sorted({**BANKS, **PAST}))
@@ -110,12 +130,16 @@ _TWO_BANKS = _drawing(
 def test_a_line_to_another_terminal_of_the_bar_is_true() -> None:
     """Sheet B draws the line from P to LS3 through TB:2, and TB:4 is on the same bar.
 
-    The row names TB:2, so the sheet still asks for its cell.
+    The row names TB:2, so the sheet still asks for its cell. No wire of the
+    sheet ends at TB:4, so its symbol is "unplaced".
     """
     built = _built(_TWO_BANKS)
     (_, (sheet, page)) = _pages(built)
     moved = _to(page, TerminalId("TB", "2"), TerminalId("TB", "4"))
-    assert [fault.text for fault in check_pages([moved], built, sheet)] == ["TB:2"]
+    assert [(f.kind, f.text) for f in check_pages([moved], built, sheet)] == [
+        ("undrawn", "TB:2"),
+        ("unplaced", "TB:4"),
+    ]
 
 
 def test_a_line_to_a_terminal_of_another_bank_is_false() -> None:
@@ -127,15 +151,40 @@ def test_a_line_to_a_terminal_of_another_bank_is_false() -> None:
 
 
 def test_a_comb_makes_two_banks_one_bar() -> None:
-    """The same two banks with a comb between them let TB:5 stand for TB:2."""
+    """The same two banks with a comb between them let the line to TB:5 stand for TB:2.
+
+    The sheet still asks for the cell of TB:2. The bar into TB:2 starts at
+    TB:1, so the sheet places TB:1 too. No wire of the sheet ends at TB:5,
+    so its symbol is "unplaced".
+    """
     text = _TWO_BANKS.replace("A=Bank(4), B", "A=Bank(4), J=Comb(), B")
     built = _built(text)
     (_, (sheet, page)) = _pages(built)
     drawn = {c.w.pin for c in page.cells.values() if c.w and isinstance(c.w.pin, TerminalId)}
     (pin,) = drawn
-    for number in ("1", "5"):
+    for number, more in (("1", []), ("5", [("unplaced", "TB:5")])):
         moved = _to(page, pin, TerminalId("TB", number))
-        assert [fault.text for fault in check_pages([moved], built, sheet)] == [str(pin)]
+        faults = check_pages([moved], built, sheet)
+        assert [(f.kind, f.text) for f in faults] == [("undrawn", str(pin)), *more]
+
+
+def test_a_symbol_of_a_bank_that_no_wire_ends_at_is_unplaced() -> None:
+    """The line through a symbol of the bank TB:A stands for the line through TB:2.
+
+    So the lines of the page are true. Before #285, a drawing with a bank on
+    a ZIPLink module drew such a symbol, `ZL1:N`, beside `ZL1-13`.
+    """
+    built = _built(_TWO_BANKS)
+    (_, (sheet, page)) = _pages(built)
+    wrong = _to(page, TerminalId("TB", "2"), BankId("TB", "A"))
+    assert [(f.kind, f.text) for f in check_pages([wrong], built, sheet)] == [
+        ("undrawn", "TB:2"),
+        ("unplaced", "TB:A"),
+    ]
+    (warning,) = mismatches(built, sheet, [wrong])
+    assert warning.message.endswith(
+        "TB:2 is not drawn; TB:A is drawn as a terminal, but no wire of this sheet ends at it"
+    )
 
 
 def test_a_line_between_two_pins_of_a_joins_is_false() -> None:

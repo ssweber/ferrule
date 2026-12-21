@@ -20,6 +20,7 @@ import test_shapes as shapes
 from crossed import cross
 from hypothesis import given, settings
 from return_shapes import RETURNS, drawing, return_sides
+from terminal_faults import RETURN_FAULTS, allowing_return, faults
 from test_cut import COUNTED, SMALL, cut_clean
 from test_grid import (
     PUMP,
@@ -33,7 +34,7 @@ from test_grid import (
     without,
 )
 from test_place import pages, same_in_any_order, sound
-from ways import directed
+from ways import STYLES, directed
 
 import ferrule
 from ferrule import symbols
@@ -103,14 +104,33 @@ def at(found: Grid, text: str) -> tuple[int, int]:
 
 # ── The named drawings ────────────────────────────────────────────────
 
+# The styles that the drawings of `RETURN_FAULTS` are drawn in, with the iec preset with no foot
+# rail, which `tests/test_foot.py` compares.
+_KNOWN_STYLES = {**STYLES, "iec, no foot rail": replace(PRESETS["iec"], foot=None)}
+
+
+@pytest.mark.parametrize("style", sorted(_KNOWN_STYLES))
+@pytest.mark.parametrize("name", sorted(RETURN_FAULTS))
+def test_a_drawing_with_a_known_fault_has_it_in_each_style_but_iec(name: str, style: str) -> None:
+    """The pages have the fault of `RETURN_FAULTS`, which names its issue, and no other."""
+    issue, fault = RETURN_FAULTS[name]
+    known = [] if style == "iec" else [fault]
+    assert faults(build(RETURNS[name]), _KNOWN_STYLES[style]) == known, issue
+
 
 @pytest.mark.parametrize("name", sorted(RETURNS))
-def test_the_drawing_composes_cuts_and_places_with_no_problem(name: str) -> None:
+def test_the_drawing_composes_cuts_and_places_with_no_problem(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowing_return(monkeypatch, RETURNS[name])
     holds(build(RETURNS[name]))
 
 
 @pytest.mark.parametrize(("text", "style"), cross(RETURNS, PRESETS))
-def test_the_check_reports_every_mutation_of_the_drawing(text: str, style: Style) -> None:
+def test_the_check_reports_every_mutation_of_the_drawing(
+    text: str, style: Style, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowing_return(monkeypatch, text)
     _mutations_are_reported(build(text), style)
 
 
@@ -171,7 +191,10 @@ def test_the_drawing_draws_the_same_with_its_blocks_in_reverse_order(name: str) 
 
 
 @pytest.mark.parametrize("name", sorted(PICKED))
-def test_a_drawing_of_two_blocks_on_one_bank_checks_clean_in_reverse_order(name: str) -> None:
+def test_a_drawing_of_two_blocks_on_one_bank_checks_clean_in_reverse_order(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowing_return(monkeypatch, RETURNS[name])
     for built in (build(RETURNS[name]), build(TURNED[name])):
         assert problems(built, removals=False) == []
 

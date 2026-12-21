@@ -538,8 +538,9 @@ def holes(built: BuiltProject, sample: int | None = None) -> tuple[list[Hole], l
             left = {bars.get(p.pin) for c in fewer.cells.values() for p in c.ports if p.pin}
             held = all(pin is not None and pin in bars and bars[pin] in left for pin in pins)
             if glyph.kind == "derived" and held:
-                # Another terminal of the bar on the page holds each line of this one, and the
-                # terminal list says which terminal a wire lands on.
+                # Another terminal of the bar on the page holds each line of this one. The end of
+                # a jumper bar asks for no symbol (`ferrule.grid.nets`), so the check can miss
+                # this terminal when only a bar ends at it.
                 continue
             # A name with no line joins nothing that a reader follows, such as the name that a
             # block starts at when its only row goes into a pin that a row above draws.
@@ -859,6 +860,40 @@ def test_a_page_whose_wire_runs_to_a_cut_toward_a_shared_pin_checks_clean() -> N
     pages = [page for page in package(built).pages if page.number == 2]
     assert "2.1" in [page.label for page in pages]
     assert [leg_faults(page.placed.grid, built, whole) for page in pages] == [[]] * len(pages)
+
+
+def beside(page: Grid, pin: NodeId, other: NodeId) -> tuple[Grid, tuple[int, int]]:
+    """Return *page* with a terminal symbol for *other* in the first free cell, and that cell.
+
+    The symbol copies the glyph and the cell of *pin*, with no line, no
+    point and no wire.
+    """
+    (cell,) = [c for c in page.cells.values() if c.w is not None and c.w.pin == pin]
+    assert cell.glyph is not None
+    free = next(
+        (track, column)
+        for track in range(len(page.tracks))
+        for column in range(page.columns)
+        if (track, column) not in page.cells
+    )
+    glyph = replace(page.glyphs[cell.glyph], track=free[0], column=free[1])
+    copy = replace(cell, sides="", glyph=len(page.glyphs), w=Port(other, None))
+    return replace(page, glyphs=(*page.glyphs, glyph), cells={**page.cells, free: copy}), free
+
+
+def test_a_terminal_symbol_that_the_build_did_not_place_on_the_sheet_is_unplaced(tumbler):
+    """A symbol for TB4-4 on sheet 7 is a terminal that only the wires of sheet 8 end at.
+
+    No line runs to it, so the lines of the page are still true.
+    """
+    sheet = next(s for s in tumbler.sheets if s.number == 7)
+    page = grid(tumbler, sheet)
+    other = TerminalId("TB4", "4")
+    drawing = drawing_sheets(tumbler)
+    wires = [wire for wire in tumbler.wires if other in (wire.start, wire.end)]
+    assert {sheets for wire in wires for sheets in drawing[wire.id]} == {8}
+    wrong, at = beside(page, TerminalId("TB5", "1"), other)
+    assert check(wrong, tumbler, sheet) == [Fault("unplaced", "TB4:4", at, page.label)]
 
 
 def test_no_net_of_a_sheet_holds_two_points(tumbler):

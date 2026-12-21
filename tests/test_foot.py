@@ -16,6 +16,7 @@ import pytest
 import test_shapes as shapes
 from crossed import cross
 from return_shapes import RETURNS, drawing
+from terminal_faults import allowing_return
 from test_cut import cut_clean
 from test_grid import without
 from test_label_room import COMPOSED
@@ -145,7 +146,15 @@ def test_a_page_that_just_fits_with_no_foot_rail_fits_with_one(text: str, style:
 
 
 @pytest.mark.parametrize("text", CASES)
-def test_a_drawing_has_the_pages_and_the_findings_that_it_has_with_no_foot_rail(text: str) -> None:
+def test_a_drawing_has_the_pages_and_the_findings_that_it_has_with_no_foot_rail(
+    text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pages are the same with no foot rail, but for the known faults of `RETURN_FAULTS`.
+
+    `tests/test_grid_return.py` asserts each of those faults in the iec
+    preset with no foot rail, with its issue.
+    """
+    allowing_return(monkeypatch, text)
     built = build(text)
     with_foot, without = package(built, STYLE), package(built, replace(STYLE, foot=None))
     assert [p.label for p in with_foot.pages] == [p.label for p in without.pages]
