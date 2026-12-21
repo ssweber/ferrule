@@ -2019,7 +2019,8 @@ class _Resolver:
             if id(c) not in found and not is_bond(self.col, c):
                 piece.union(c.a, c.b)
 
-        # The key of a terminal of a bank comes before the key of the bank's bar.
+        # A wire from a terminal of a bank sorts before a wire from the bank's bar, because the
+        # collector makes a bank's terminal nodes before its bar.
         for c in sorted(found.values(), key=lambda c: (self.nodes[c.b].key, self.nodes[c.a].key)):
             if piece.find(c.a) != piece.find(c.b) and not is_bond(self.col, c):
                 piece.union(c.a, c.b)
@@ -2057,15 +2058,16 @@ class _Resolver:
         """Return the points, and the point of each node on one.
 
         A point is a group of two or more nodes, or one node that carries a
-        number, a bond or a wire. A bank whose only wire runs between two of
-        its terminals is such a node. Points come in the order of their first
-        wire. The joined screws of one supply output are not a point when
-        nothing else is on them, because nothing uses them.
+        number, a bond or a wire. When a bank's only wire runs between two of
+        its terminals, the bank's bar is then such a node. Points come in
+        the order of their first wire. The joined screws of one supply
+        output are not a point when nothing else is on them, because nothing
+        uses them.
         """
         col = self.col
         members: dict[int, list[int]] = {}
         for node in self.nodes:
-            # A bar stands for the terminals of its bank.
+            # A point lists a bank by its bar and leaves the bank's terminals out.
             if node.index not in col.bars:
                 members.setdefault(uf.find(node.index), []).append(node.index)
         labeled = {uf.find(label.node) for label in col.labels}

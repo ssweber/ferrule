@@ -451,6 +451,10 @@ class Collected:
 
     def bar(self, node: int) -> int:
         """Return the bar of the bank that *node* is a terminal of, or *node* itself."""
+        # The bar ties the terminals of a bank into one place. A step that asks what a wire
+        # joins, or whether two wires repeat each other, reads each end through the bar.
+        # A row may name the bank or one of its terminals. Without the bar, these steps would
+        # count one bank as several places.
         return self.bars.get(node, node)
 
     def same_place(self, a: int, b: int) -> bool:
@@ -641,7 +645,8 @@ class _Collector:
             banks = {name for name, p in rec.parts.items() if isinstance(p, Terminal) and p.bank}
             for name, pin in rec.pins.items():
                 # Two terminals of a bank with one marking are one node, because no row can
-                # tell them apart. The terminals come before their bar.
+                # tell them apart. The terminal nodes are made before the bar's node, so a
+                # terminal sorts before its bar.
                 spots = [TerminalId(rec.tag, str(m)) for m in dict.fromkeys(marks.get(name, ()))]
                 nodes = [self._node("terminal", spot) for spot in spots]
                 made = BankId if name in banks else TerminalId

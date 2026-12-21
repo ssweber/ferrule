@@ -190,6 +190,80 @@ def test_a_wire_to_a_joined_bank_uses_the_wires_of_that_bank(tmp_path: Path) -> 
     assert on_a(built, 3) == [3, 4, 4, 5]
 
 
+TWO_BANKS = "A=Bank(2, wires=2), B=Bank(2, wires=2)"
+LOADS = [f"TB:A R{i}:A1" for i in range(1, 6)]
+
+
+@pytest.mark.parametrize(
+    ("joins", "expected"),
+    [
+        # The wire from TB:1 to TB:3 joins the two banks, so R3 to R5 go on to the bank B.
+        (
+            "with power(TB[1]): feed(TB[3])\n",
+            [("TB:A P", "1"), *zip(LOADS, ["2", "2", "3", "4", "4"], strict=True)],
+        ),
+        (
+            "with power(TB[1]): feed(TB.B)\n",
+            [
+                ("TB:A P", "1"),
+                *zip(LOADS[:2], ["2", "2"], strict=True),
+                ("TB:B TB:1", "3"),
+                *zip(LOADS[2:], ["3", "4", "4"], strict=True),
+            ],
+        ),
+        # The build picks the terminal of the wire that joins the two banks first.
+        (
+            "with power(TB.A): feed(TB[4])\n",
+            [
+                ("TB:A TB:4", "1"),
+                ("TB:A P", "1"),
+                *zip(LOADS, ["2", "2", "3", "3", "4"], strict=True),
+            ],
+        ),
+    ],
+    ids=["terminal to terminal", "terminal to bank", "bank to terminal"],
+)
+def test_a_wire_that_names_a_terminal_joins_two_banks(
+    tmp_path: Path, joins: str, expected: list[tuple[str, str]]
+) -> None:
+    _, built = build_any(tmp_path, loads(TWO_BANKS, 5, joins))
+    # The row that names the other bank starts nothing there.
+    assert [f.code for f in built.findings] == ["not-started"]
+    assert [(key, str(number)) for key, number in picks(built).items()] == expected
+
+
+@pytest.mark.parametrize("first", ["2", "10"])
+def test_two_rets_to_one_bank_wire_the_terminal_that_comes_first_on_the_strip(
+    tmp_path: Path, first: str
+) -> None:
+    # Both ret= put R1:A2 on the bank N, so one wire lands. It comes from TB:2, which stands
+    # before TB:10 on the strip, though "10" sorts before "2" as text.
+    other = "10" if first == "2" else "2"
+    text = panel(
+        f'TB = Strip("TB", N=Bank(10))\n{R1}',
+        "with power(N1): feed(TB.N)\n"
+        f"with power(P, ret=TB[{first}]): load(R1)\nwith power(P, ret=TB[{other}]): load(R1)",
+    )
+    _, built = build_any(tmp_path, text)
+    assert built.findings == []
+    assert [str(w.id) for w in built.wires if "R1:A2" in str(w.id)] == ["TB:2>R1:A2"]
+
+
+def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(tmp_path: Path) -> None:
+    # P comes to TB[1], and N1 to the whole bank. The message names the bank once, and not
+    # TB:1 beside it.
+    text = panel(
+        f'TB = Strip("TB", A=Bank(4))\n{relays(2)}',
+        "with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n"
+        "with power(P, ret=TB[3]): load(R1)\nwith power(P, ret=TB[2]): load(R2)",
+    )
+    _, built = build_any(tmp_path, text)
+    (finding,) = [f for f in built.findings if f.code == "rows-joined"]
+    assert finding.message == (
+        "These lines come from different points, and TB:A would connect them."
+    )
+
+
 def test_two_combs_on_one_place(tmp_path: Path) -> None:
     items = "A=Bank(2), J=Comb(), M=Bank(1, wires={}), J2=Comb(), B=Bank(2)"
     _, built = build_any(tmp_path, loads(items.format(2), 2))
@@ -203,7 +277,7 @@ def test_two_combs_on_one_place(tmp_path: Path) -> None:
 
 def test_a_comb_takes_the_place_of_a_wire_on_each_terminal_beside_it(tmp_path: Path) -> None:
     # A KN-T12 terminal accepts two wires. A comb lands in the clamp of the terminal on each side
-    # of it, so TB:2 and TB:3 have room for one wire each. test_pin_wires.py checks that the
+    # of it. TB:2 and TB:3 then have room for one wire each. test_pin_wires.py checks that the
     # supplied links of an RS4N-DE take no place from the wires on its screws.
     items = "A=Bank(KN_T12(2)), J=Comb(), B=Bank(KN_T12(2))"
     part = "from ferrule.hardware.automationdirect import KN_T12\n"

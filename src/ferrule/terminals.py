@@ -331,20 +331,22 @@ def _banks(
     col, picks, lock = model.collected, model.picks, model.lock
     marks = [mark for bank in listed for mark in bank.marks]
     room: dict[int, float] = {}
-    spots: dict[int, tuple[int, ...]] = {}
+    places_of: dict[int, tuple[int, ...]] = {}
     for bank in listed:
         places = range(len(room), len(room) + len(bank.marks))
-        spots[col.pin(rec, bank.name)] = tuple(places)
+        places_of[col.pin(rec, bank.name)] = tuple(places)
         room |= dict.fromkeys(places, bank.wires)
-    of_node = dict(zip(spots, listed, strict=True))
-    joined = groups([(c.a, c.b) for c in model.galvanic() if c.a in spots and c.b in spots])
+    of_node = dict(zip(places_of, listed, strict=True))
+    # A wire that names a terminal of a bank joins that bank, so each end counts as its bar.
+    ends = [(col.bar(c.a), col.bar(c.b)) for c in model.galvanic()]
+    joined = groups([(a, b) for a, b in ends if a in places_of and b in places_of])
     combed = Counter[int]()
     for a, b in combs:
-        combed[spots[col.pin(rec, a)][-1]] += 1
-        combed[spots[col.pin(rec, b)][0]] += 1
+        combed[places_of[col.pin(rec, a)][-1]] += 1
+        combed[places_of[col.pin(rec, b)][0]] += 1
     for place, count in combed.items():
         room[place] -= count
-    for bank, places in zip(listed, spots.values(), strict=True):
+    for bank, places in zip(listed, places_of.values(), strict=True):
         if any(room[place] < 0 for place in places):
             picks.no_comb.append((rec, bank))
     # Each wire on a bank, by its key, with the terminals that it may land on.
@@ -358,7 +360,7 @@ def _banks(
         c = wire.connection
         for at, far in ((c.a, c.b), (c.b, c.a)):
             bank, beside = col.bar(at), col.bar(far)
-            if bank not in spots:
+            if bank not in places_of:
                 continue
             if at != bank:
                 named.setdefault(at, []).append(wire)
@@ -367,18 +369,18 @@ def _banks(
             if far in col.bare and far not in picks.bare:
                 continue
             key = f"{model.text(bank)} {model.text(far)}"
-            others = [b for b in spots if b != bank and joined(b) == joined(bank)]
+            others = [b for b in places_of if b != bank and joined(b) == joined(bank)]
             if beside in others:
                 # A wire that joins two banks stays on both of them.
                 joins.append(key)
                 others = []
-            lands[key] = (wire, bank, sum((spots[b] for b in others), spots[bank]))
+            lands[key] = (wire, bank, sum((places_of[b] for b in others), places_of[bank]))
     # If a wire that the build picks a terminal for has the same key, the entry is that wire's.
     picks.named += [key for key in dict.fromkeys(old) if key not in lands]
     for node, wires in named.items():
         bank, at = col.bars[node], model.id(node)
         assert isinstance(at, TerminalId), at
-        places = [n for n in spots[bank] if str(marks[n]) == at.marking]
+        places = [n for n in places_of[bank] if str(marks[n]) == at.marking]
         have = sum(max(room[n], 0) for n in places)
         left = len(wires)
         for n in places:
@@ -392,7 +394,9 @@ def _banks(
         if TerminalId(rec.tag, str(mark)) in spares:
             room[place] = min(room[place], 0)
     locked = [
-        entry for bank in spots for entry in entries[BankId(rec.tag, of_node[bank].name)].values()
+        entry
+        for bank in places_of
+        for entry in entries[BankId(rec.tag, of_node[bank].name)].values()
     ]
     for entry in locked:
         key, text = entry.key, entry.number

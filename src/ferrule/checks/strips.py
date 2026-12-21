@@ -59,14 +59,14 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     col = model.collected
     links = [c for c in col.connections if c.a in col.terminals and c.b in col.terminals]
     place = groups([(c.a, c.b) for c in links])
-    comb = groups([(c.a, c.b) for c in links if c.kind == "bar"])
+    tied = groups([(c.a, c.b) for c in links if c.kind == "bar"])
     fed = {place(c.b) for c in col.connections if c.line and c.b in col.terminals}
     fed |= {place(n) for n in col.unresolved & col.terminals}
     marked = _marked(model)
     fed |= {place(node) for el, node in col.taps if _is_marked(marked, el)}
-    landed = {comb(node) for _, node, _ in col.lands}
+    landed = {tied(node) for _, node, _ in col.lands}
     found: dict[int, Finding] = {}
-    taps = sorted(col.taps, key=lambda tap: (comb(tap[1]) in landed, _spot(tap[0].where)))
+    taps = sorted(col.taps, key=lambda tap: (tied(tap[1]) in landed, _spot(tap[0].where)))
     for el, node in taps:
         if place(node) in found or place(node) in fed:
             continue
@@ -132,18 +132,18 @@ def terminal_not_started(model: Model) -> list[Finding]:
     leaves that terminal.
     """
     col = model.collected
-    comb = groups([(c.a, c.b) for c in col.connections if c.kind == "bar"])
-    started = {comb(node) for _, node in col.taps}
+    tied = groups([(c.a, c.b) for c in col.connections if c.kind == "bar"])
+    started = {tied(node) for _, node in col.taps}
     # A statement that a finding left out may start from the terminal.
-    started |= {comb(node) for node in col.unresolved & col.terminals}
-    started |= {comb(node) for _, node, verb in col.lands if verb == "wire"}
+    started |= {tied(node) for node in col.unresolved & col.terminals}
+    started |= {tied(node) for _, node, verb in col.lands if verb == "wire"}
     marked = _marked(model)
-    started |= {comb(node) for el, node, _ in col.lands if _is_marked(marked, el)}
+    started |= {tied(node) for el, node, _ in col.lands if _is_marked(marked, el)}
     found: dict[int, Finding] = {}
     for el, node, _ in sorted(col.lands, key=lambda land: _spot(land[0].where)):
-        if comb(node) in started or comb(node) in found:
+        if tied(node) in started or tied(node) in found:
             continue
-        found[comb(node)] = finding(
+        found[tied(node)] = finding(
             "not-started",
             site(el.where, f"nothing starts from {el.text}"),
             hint=f"start a row from it with power({el.text}), or remove the feed()",
