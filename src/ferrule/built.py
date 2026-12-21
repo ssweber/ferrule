@@ -45,8 +45,7 @@ class BuiltPoint:
     - `"derived"`: a number that this build gave the point.
 
     `pins` lists the device pins on the point, and then its terminals, banks
-    and cores, such as TB4:9, TB2:P and CBL3:BN. A bare strip that got no
-    terminal is TB4.
+    and cores, such as TB4:9, TB2:P and CBL3:BN.
     `rails` lists the ids of the rails and supplies on the point. A bond to earth
     leaves the two points apart, so it adds no name. `anchor` is the device
     pin that keys the point's entry in the lock, for a derived or locked
@@ -240,7 +239,7 @@ class BuiltLink:
 
 @dataclass(frozen=True)
 class BuiltTerminal:
-    """A terminal that the build picked for a bare strip, or for one wire on a bank.
+    """A terminal that the build picked for one wire on a bank.
 
     `strip` is the strip's tag. `number` is the terminal's number, or the marking
     that the strip gives it. `key` is the pick's key in the lock. `origin`
@@ -339,9 +338,7 @@ class BuiltPinAt:
     """A pin that a row uses, and the id of the point that it is on.
 
     `pin` is the id of the end, such as `PinId("OL1", "95")`, which prints
-    as the wire list writes it. A bare strip has the terminal that the
-    build picked, such as TB4:3, or the strip's `StripId` when it got none.
-    A bank that a row
+    as the wire list writes it. A bank that a row
     names whole is a `BuiltBankRef`, whose pin is the terminal that its
     cell draws (see there).
     `point` is None when the pin is on no point.
@@ -719,9 +716,8 @@ class BuiltStripTerminal:
     how a row's `BuiltPartRef` names the terminal: "[9]" or "GND" for a
     separate terminal, or the bank's name for a terminal of a bank. `bank`
     is that bank's name, or None for a separate terminal. `point` is the id
-    of the point that the terminal is on. For a separate terminal that the
-    build picked for a bare strip, it is the point of that wire. It is None
-    when nothing connects the terminal. `terminal_part` is what the part
+    of the point that the terminal is on. It is None when nothing connects
+    the terminal. `terminal_part` is what the part
     class of its group states, or None when the group has no part.
     `position` is the number of its block on the strip, from 1 at the left.
     `level` is its level on the block, from 1 at the bottom.

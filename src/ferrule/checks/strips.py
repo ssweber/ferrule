@@ -209,18 +209,11 @@ def terminal_full(model: Model) -> list[Finding]:
     """
     col = model.collected
     found = []
-    strips = model.project.strips
     for node, limit in col.limits.items():
         wires = [w.connection for w in model.wires if node in (w.connection.a, w.connection.b)]
         if len(wires) > limit:
-            bare = col.bare.get(node)
-            who = f"a bare {bare.text}" if bare else "the terminal"
             rated = _rated(model, node)
-            if bare and any(
-                n >= len(wires) for s in strips if s._rec is bare.device for n in s._wires.values()
-            ):
-                fix = "name a terminal that accepts more"
-            elif rated is not None:
+            if rated is not None:
                 fix = f"use a part whose terminals accept {len(wires)}"
             else:
                 fix = (
@@ -231,7 +224,7 @@ def terminal_full(model: Model) -> list[Finding]:
                     "terminal-full",
                     # Two wires of one row, or of one ret=, show one frame.
                     *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
-                    problem=f"{model.text(node)} has {len(wires)} wires, and {who} "
+                    problem=f"{model.text(node)} has {len(wires)} wires, and the terminal "
                     f"accepts {limit}.",
                     hint=f"{_ONE_PER_CLAMP}. Or land a wire on another terminal, use a Bank "
                     f"for this point, or {fix}",
@@ -315,33 +308,8 @@ def bar_cut(model: Model) -> list[Finding]:
 
 
 def strip_too_small(model: Model) -> list[Finding]:
-    """Warn about each strip with too few separate terminals, and each bank with too little room."""
+    """Warn about each bank with too little room for its wires or for the combs beside it."""
     found = []
-    for rec, short, tied, near in model.picks.no_free:
-        problem = f"{rec.tag} has no free terminal for {count(len(short), 'row')}."
-        hint = "add a group of Terminals(...) to the strip, or make one larger"
-        if tied:
-            # Mounting ties a terminal to a pin, so a pick would join that pin to the row.
-            problem = (
-                f"{rec.tag} has no free terminal for {count(len(short), 'row')}, because "
-                "mounting ties its terminals to pins."
-            )
-            hint = (
-                f"name the terminal that the row lands on, {near}"
-                if near is not None
-                else f"each terminal of {rec.tag} carries a pin that mounting ties to it, such as "
-                "a card's pin, so land the row on a terminal strip of its own, or name the "
-                "terminal of the pin that the row means"
-            )
-        found.append(
-            finding(
-                "strip-too-small",
-                *(el.where for el in short),
-                problem=problem,
-                hint=hint,
-                level="warning",
-            )
-        )
     for rec, bank in model.picks.no_comb:
         found.append(
             finding(
@@ -376,21 +344,6 @@ def _larger(wires: float) -> str:
         "make the bank larger, or write a larger wires= if the part accepts more; "
         f"each of its terminals accepts {count(int(wires), 'wire')}"
     )
-
-
-def strips_alike(model: Model) -> list[Finding]:
-    """Report bare strips that are wired to the same places, so the lock cannot tell them apart."""
-    strips = {id(strip._rec): strip for strip in model.project.strips}
-    return [
-        finding(
-            "bare-strip",
-            *(el.where for el in alike),
-            problem=f"These uses of {alike[0].text} are wired to the same places, so the lock cannot "
-            "tell their terminals apart.",
-            hint=strips[id(alike[0].device)]._use(" in each one"),
-        )
-        for alike in model.picks.alike
-    ]
 
 
 def _spot(where: Where) -> tuple[str, int, int]:

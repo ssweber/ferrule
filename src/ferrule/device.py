@@ -142,6 +142,22 @@ _MARKS: dict[Verb, tuple[tuple[str, ...], ...]] = {
 }
 _BASE_FIELDS = ("tag", "description", "leads", *KEYWORDS, "tolerance")
 _RANGE = re.compile(r"^(\D*)(\d+)\.\.(\D*)(\d+)$")
+
+
+def run_of(text: str) -> tuple[str, int, int] | None:
+    """Return the prefix and the two ends of a run such as "1..4" or "A1..A4", or None.
+
+    The dots read "from here to there". The second end may repeat the
+    prefix or leave it out: "A1..4" is the run "A1..A4". Return None when
+    *text* is no run. A run that counts down, such as "4..1", is still a
+    run, and the caller says what to do with it.
+    """
+    m = _RANGE.match(text)
+    if m is None or m[3] not in ("", m[1]):
+        return None
+    return m[1], int(m[2]), int(m[4])
+
+
 # A range of indexed parts, such as "ch[1..4]".
 _PART_RANGE = re.compile(r"^(\w+)\[(\d+)\.\.(\d+)\]$")
 
@@ -1417,10 +1433,10 @@ class Device:
         parts = self._part_range(key, at)
         if parts is not None:
             return [name for part in parts for name in pins_named(self._parts, self._pins, part)]
-        m = _RANGE.match(key)
+        run = run_of(key)
         members = (
-            [f"{m[1]}{i}" for i in range(int(m[2]), int(m[4]) + 1)]
-            if m and m[3] in ("", m[1]) and int(m[2]) <= int(m[4])
+            [f"{run[0]}{i}" for i in range(run[1], run[2] + 1)]
+            if run is not None and run[1] <= run[2]
             else None
         )
         self._check_renamed(members or [key], at, f'"{key}"')

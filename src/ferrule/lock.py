@@ -1,15 +1,14 @@
 """Read and write `ferrule.lock`, the TOML file next to the drawing file.
 
 The lock holds the wire numbers and the terminals that a build picked or that
-a person set by hand. Each number is keyed by one pin on its point. A separate
-terminal is keyed by its strip and what it is wired to. The terminal of a wire
-on a bank is keyed by the bank and the other end of the wire:
+a person set by hand. Each number is keyed by one pin on its point. The
+terminal of a wire on a bank is keyed by the bank and the other end of the
+wire:
 
     [numbers]
     "TS2:12" = "27"
 
     [terminals]
-    "TB4 LS1:14 PLC1:X1" = "1"
     "TB2:P LS1:13" = "3"
 
 The lock also holds each chain that the build made from a full screw.
@@ -186,7 +185,7 @@ def read_lock(path: str | Path | None) -> Lock:
             _keep_line(lock.lines, pin, lines["numbers"], key)
     for key, value in _table(lock, data, "terminals", _TERMINALS_FIX).items():
         if " " not in key:
-            hint = 'key each terminal by its strip and a wire end, such as "TB4 LS1:14" = "1"'
+            hint = 'key each terminal by its bank and a wire end, such as "TB2:P LS1:13" = "1"'
             not_a("terminals", key, "no wire end", hint)
         elif isinstance(value, bool) or not isinstance(value, str | int) or not str(value).strip():
             label = f"{value!r} is not a terminal number"
@@ -244,7 +243,7 @@ def read_lock(path: str | Path | None) -> Lock:
 
 
 _NUMBERS_FIX = 'write the wire numbers as a table: [numbers], then "LS1:14" = "1"'
-_TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB4 LS1:14" = "1"'
+_TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB2:P LS1:13" = "1"'
 _GAUGES_FIX = 'write the gauges as a table: [gauges], then "LS1:14" = "16 AWG"'
 _CHAINS_FIX = 'write the chains as a table: [chains], then "SS1:2" = ["R1:A1", "R2:A1"]'
 _AWG = re.compile(r"(\d+|\d/0) AWG")

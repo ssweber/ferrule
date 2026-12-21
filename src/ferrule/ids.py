@@ -174,17 +174,6 @@ class CoreId(_Id):
 
 
 @dataclass(frozen=True, slots=True, eq=False)
-class StripId(_Id):
-    """A bare strip in a row, such as TB4, before the build picks one of its terminals."""
-
-    tag: str
-    _rank: ClassVar[int] = 4
-
-    def _printed(self) -> str:
-        return self.tag
-
-
-@dataclass(frozen=True, slots=True, eq=False)
 class RailId(_Id):
     """A rail, such as L1 or PE."""
 
@@ -206,7 +195,7 @@ class SupplyId(_Id):
         return self.name
 
 
-NodeId: TypeAlias = PinId | TerminalId | BankId | CoreId | StripId | RailId | SupplyId
+NodeId: TypeAlias = PinId | TerminalId | BankId | CoreId | RailId | SupplyId
 """A place where a wire can end. A point's id is the id of one of its nodes."""
 
 
@@ -237,7 +226,7 @@ class WireId(_Id):
 def tag_of(node: NodeId) -> str | None:
     """Return the tag of the device, the strip or the cable that *node* is on, or None for a rail or a supply."""
     match node:
-        case PinId(tag) | TerminalId(tag) | BankId(tag) | CoreId(tag) | StripId(tag):
+        case PinId(tag) | TerminalId(tag) | BankId(tag) | CoreId(tag):
             return tag
         case RailId() | SupplyId():
             return None

@@ -16,9 +16,9 @@ from __future__ import annotations
 import ast
 import copy
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, assert_never
 
 from ferrule.context import _active, current, user_frame, where
 from ferrule.declare import Cable, Rail
@@ -38,7 +38,7 @@ from ferrule.device import (
     spoiled,
     to_element,
 )
-from ferrule.findings import STAND_IN, RecordError, Where, site
+from ferrule.findings import STAND_IN, Frame, RecordError, Where, site
 from ferrule.markings import TerminalRef
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through
@@ -741,7 +741,18 @@ _BARE = {
     "power": "names a strip, and a circuit starts from one terminal",
     "feed": "names a strip, and a row ends on one terminal",
 }
-"""What `bare-strip` says about a verb that accepts no bare strip."""
+"""What `bare-strip` says about the verb of a row that names a whole strip."""
+
+
+def _report_strip(project: RecordedProject, strip: Strip, label: Frame) -> None:
+    """Report a row that names the whole *strip*, with the banks and free terminals to write.
+
+    The hint is written again once the file has run, so that it leaves out
+    each terminal that a later row names.
+    """
+    project.report_named(
+        "bare-strip", label, hint=lambda: strip._whole_hint(_named_parts(project, strip._rec))
+    )
 
 
 def _element(
@@ -749,13 +760,8 @@ def _element(
 ) -> Element:
     place = arg.at or at
     if isinstance(item, Strip):
-        if verb != "wire" or not item._pickable:
-            level = " on level 1" if item._blocks else ""
-            project.report(
-                "bare-strip",
-                site(place, _BARE.get(verb, f"names a strip with no separate terminal{level}")),
-                hint=item._use(),
-            )
+        label = _BARE.get(verb, "names a strip, and a row names one terminal or a bank")
+        _report_strip(project, item, site(place, label))
         return to_element(Ref(item, None), verb, at=place, written=arg.text)
     element = to_element(item, verb, at=place, written=arg.text)
     check_element(project, element, verb)
@@ -841,7 +847,7 @@ def _lines(
             )
         elif isinstance(item, Strip):
             label = "names a strip, and each line needs a place of its own"
-            project.report("bare-strip", site(place, label), hint=item._use())
+            _report_strip(project, item, site(place, label))
         elif isinstance(item, Ref | Device):
             hint = f"name the lines with `as (A, B, C)`, and give {text} a row of its own: "
             hint += "with power(A): "
@@ -988,7 +994,9 @@ def _ret(
     if isinstance(item, Rail | Point):
         return item
     if not isinstance(item, Ref | Device):
-        if isinstance(item, RefList):
+        if isinstance(item, Strip):
+            _report_strip(project, item, site(place, "names a strip, and ret= names one point"))
+        elif isinstance(item, RefList):
             _bare_family(project, item, place)
         elif isinstance(item, tuple | list) and _leaves(item, arg):
             fix = " or ".join(f"ret={text}" for text in point_texts(item, arg))
@@ -1499,6 +1507,57 @@ def _used_points(project: RecordedProject) -> set[Point]:
         elif isinstance(decl.target, Point):
             used.add(decl.target)
     return used
+
+
+def elements(item: PowerBlock | WireBlock | Endpoint) -> Iterator[Element]:
+    """Yield every part that *item* and the blocks inside it name, in source order."""
+    match item:
+        case PowerBlock():
+            for source in item.sources:
+                yield from _named(source)
+            if item.ret is not None:
+                yield from _named(item.ret)
+            for inner in item.body:
+                yield from elements(inner)
+        case WireBlock():
+            for each in item.header:
+                yield from _named(each)
+            for inner in item.body:
+                yield from elements(inner)
+        case Endpoint():
+            yield from _named(item.element)
+        case other:
+            assert_never(other)
+
+
+def _named(item: Rail | Point | Element | Lines | Or | And) -> Iterator[Element]:
+    """Yield the parts that one item of a header, a `power()` or an end names."""
+    match item:
+        case Element():
+            yield item
+        case Lines():
+            yield from item.places
+        case Or():
+            for branch in item.branches:
+                yield from _named(branch)
+        case And():
+            for each in item.items:
+                yield from _named(each)
+        case Rail() | Point():
+            return
+        case other:
+            assert_never(other)
+
+
+def _named_parts(project: RecordedProject, rec: DeviceRec) -> set[str]:
+    """Return the parts of *rec* that a row, a `power()`, a `ret=` or a `.pin()` names."""
+    found = [el for block in project._blocks for el in elements(block)]
+    for decl in project.pin_decls:
+        if isinstance(decl.target, Element):
+            found.append(decl.target)
+        elif isinstance(decl.target, Switched):
+            found += [el for item in [*decl.target.items, decl.target.end] for el in _named(item)]
+    return {el.part for el in found if el.device is rec and el.part is not None}
 
 
 def _wires(project: RecordedProject) -> list[WireBlock]:

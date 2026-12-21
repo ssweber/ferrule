@@ -49,7 +49,7 @@ def lock_layout(model: Model) -> list[Finding]:
 
 _EXAMPLE = {
     "numbers": '"LS1:14" = "27"',
-    "terminals": '"TB4 LS1:14" = "1"',
+    "terminals": '"TB2:P LS1:13" = "1"',
     "chains": '"SS1:2" = ["R1:A1", "R2:A1"]',
 }
 
@@ -114,21 +114,16 @@ def lock_chains(model: Model) -> list[Finding]:
 
 
 def lock_terminals(model: Model) -> list[Finding]:
-    """Report the terminals in the lock that the build cannot use, and those whose wires changed.
+    """Report the terminals in the lock that the build cannot use, and the entries that match nothing.
 
-    When a row has a mistake, its wires are missing, so the wires of a terminal
-    seem to have changed. The check then reports only the first kind.
+    When a row has a mistake, its wires are missing, so an entry can seem to
+    match nothing. The check then reports only the first kind.
     """
     lock = model.lock
-    strip_fix = (
-        "write the number or name of a terminal that the strip has, with room for the wire and "
-        "named in no row or other entry, or delete the entry to let the build pick"
-    )
     bank_fix = (
         "write a marking of the bank that still has room, or delete the entry to let the build pick"
     )
-    hints = {key: strip_fix for key in model.picks.wrong}
-    hints |= {key: bank_fix for key in model.picks.wrong_banks}
+    hints = {key: bank_fix for key in model.picks.wrong_banks}
     hints |= {
         key: f".spare() marks {terminal}, so delete the entry to let the build pick"
         for key, terminal in model.picks.marked.items()
@@ -142,18 +137,8 @@ def lock_terminals(model: Model) -> list[Finding]:
         for key, hint in hints.items()
     ]
     mistakes = [*model.project.findings, *model.collected.findings]
-    if model.meets or model.picks.alike or any(f.level == "error" for f in mistakes):
+    if model.meets or any(f.level == "error" for f in mistakes):
         return found
-    for key, wired in model.picks.rewired:
-        number = lock.terminals[key]
-        found.append(
-            finding(
-                "lock-rewired",
-                site(lock.where(key), f"the wires on terminal {number} changed", key),
-                hint=f"if it is the same terminal, write its entry as {lock_entry(wired, number)}",
-                level="warning",
-            )
-        )
     for key in model.picks.stale:
         number = lock.terminals[key]
         if key in model.picks.named:

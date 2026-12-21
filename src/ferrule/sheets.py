@@ -11,7 +11,6 @@ from the built project and never needs the recorder.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
@@ -42,7 +41,7 @@ from ferrule.built import (
 )
 from ferrule.cords import Mounted
 from ferrule.declare import Location, Rail
-from ferrule.grammar import And, Or
+from ferrule.grammar import And, Or, elements
 from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
 from ferrule.project import (
@@ -131,7 +130,7 @@ class Drawing:
         self.first: dict[int, int] = {}
         for sheet in project.sheets:
             for block in sheet.body:
-                for el in _elements(block):
+                for el in elements(block):
                     self.first.setdefault(id(el.device), self.numbers[id(sheet)])
                     # A row that names a block's part on its host names a part of the host.
                     if el.device.named_on is not None:
@@ -479,15 +478,9 @@ class Drawing:
 
     def strips(self) -> list[BuiltStrip]:
         """Return each strip, in the order of their declarations, with its terminals."""
-        model = self.model
-        # The point of each separate terminal that the build picked for a bare strip.
-        picked: dict[tuple[int, str], NodeId | None] = {
-            (id(pick.strip), str(pick.number)): self.point_id(node)
-            for node, pick in model.picks.bare.items()
-        }
-        return [self.strip(strip, picked) for strip in model.project.strips]
+        return [self.strip(strip) for strip in self.model.project.strips]
 
-    def strip(self, strip: Strip, picked: dict[tuple[int, str], NodeId | None]) -> BuiltStrip:
+    def strip(self, strip: Strip) -> BuiltStrip:
         """Return *strip* with each of its terminals, left to right."""
         rec = strip._rec
         col = self.model.collected
@@ -501,8 +494,6 @@ class Drawing:
             point = self.point_id(col.pin(rec, name))
             if not (isinstance(part, Terminal) and part.bank):
                 marking = part.pins[0].label or name
-                if point is None:
-                    point = picked.get((id(rec), marking))
                 rated, seat = strip._terminal_parts.get(name), strip._seats[name]
                 terminals.append(_built_terminal(marking, name, None, point, rated, seat))
             elif name in banks:
@@ -645,46 +636,6 @@ def wire_ids(model: Model) -> list[WireId]:
         for n, index in enumerate(sorted(indexes, key=order)[1:], start=2):
             ids[index] = replace(ids[index], nth=n)
     return ids
-
-
-def _elements(item: PowerBlock | WireBlock | Endpoint) -> Iterator[Element]:
-    """Yield every part that *item* and the blocks inside it name, in source order."""
-    match item:
-        case PowerBlock():
-            for source in item.sources:
-                yield from _named(source)
-            if item.ret is not None:
-                yield from _named(item.ret)
-            for inner in item.body:
-                yield from _elements(inner)
-        case WireBlock():
-            for each in item.header:
-                yield from _named(each)
-            for inner in item.body:
-                yield from _elements(inner)
-        case Endpoint():
-            yield from _named(item.element)
-        case other:
-            assert_never(other)
-
-
-def _named(item: Rail | Point | Element | Lines | Or | And) -> Iterator[Element]:
-    """Yield the parts that one item of a header, a `power()` or an end names."""
-    match item:
-        case Element():
-            yield item
-        case Lines():
-            yield from item.places
-        case Or():
-            for branch in item.branches:
-                yield from _named(branch)
-        case And():
-            for each in item.items:
-                yield from _named(each)
-        case Rail() | Point():
-            return
-        case other:
-            assert_never(other)
 
 
 def built_cables(cables: list[Cable]) -> list[BuiltCable]:
