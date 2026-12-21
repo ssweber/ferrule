@@ -1214,8 +1214,8 @@ def test_the_shape_draws_as_a_package_that_checks_clean(text: str) -> None:
 
 
 def test_a_stub_to_the_bank_of_ret_draws_in_the_iec_preset_too() -> None:
-    # A block of the iec preset names its right rail only when a line or a stub reaches it. The
-    # stub of the sensor's 0 V lead reaches the rail of the bank.
+    # No line reaches the rail of the bank, so the iec preset draws no name for it. The stub of
+    # the sensor's 0 V lead names the terminal of the bank that its wire lands on.
     check_grid(
         PINNED["a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275"],
         PRESETS["iec"],

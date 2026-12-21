@@ -936,6 +936,10 @@
    "11280de9b8500681",
    "f68e5fe322b90802"
   ],
+  "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
+   "72030e3359b68c62",
+   "d88689ffd01f068b"
+  ],
   "a supply and terminals, rows of three lines": [
    "2e1e53ebe6481478"
   ],
@@ -3485,6 +3489,10 @@
   "a row that only names its point, for the return of a block": [
    "5234bfb40baed3cc"
   ],
+  "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
+   "0d54dcf7e3cdd321",
+   "902589c9ef2b88c0"
+  ],
   "a supply and terminals, rows of three lines": [
    "8c5bcb1be0bbbe2b"
   ],
@@ -5955,6 +5963,10 @@
   ],
   "a row that only names its point, for the return of a block": [
    "c55772f96ffae18a"
+  ],
+  "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
+   "dd03d26086edd6c0",
+   "7c7b7803716b473f"
   ],
   "a supply and terminals, rows of three lines": [
    "4d01bcd5117c47d3"

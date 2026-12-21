@@ -79,7 +79,8 @@ def along(style: Style, size: tuple[float, float]) -> float:
 
 
 # Two drawings of issue 283 whose page 2.1 places its return rail one grid step or more short
-# of the foot on a level page. Main drew them so before they were pinned.
+# of the foot on a level page. The fault is not in the rail's name: the code drew these pages
+# with the rail short of the foot before it named such rails rightly.
 SHORT_OF_THE_FOOT = {
     RETURNS[name]
     for name in (
