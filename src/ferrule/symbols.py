@@ -1226,7 +1226,28 @@ def _nothing(c: float, cy: float, r: float, style: Style) -> list[Shape]:
     return []
 
 
-def _lamp_rays(c: float, cy: float, r: float, style: Style) -> list[Shape]:
+def _pilot(letter: str) -> Entry:
+    """Return a pilot light: a ring with four rays, and *letter* inside it.
+
+    The drawing follows Square D's Wiring Diagram Book, table 1, page 1.
+    """
+
+    def body(c: float, cy: float, r: float, style: Style) -> list[Shape]:
+        start = r / math.sqrt(2) + style.sizes.lamp_gap
+        end = start + style.sizes.lamp_ray
+        shapes: list[Shape] = [
+            Line(c + dx * start, cy + dy * start, c + dx * end, cy + dy * end)
+            for dx in (-1, 1)
+            for dy in (-1, 1)
+        ]
+        if letter:
+            shapes.append(Text(c, cy + style.types.mark.size / 3, letter, "mark", "middle"))
+        return shapes
+
+    return Entry(_round(lambda k: k.lamp_radius, body), per_line=False)
+
+
+def _lamp_cross(c: float, cy: float, r: float, style: Style) -> list[Shape]:
     d = r / math.sqrt(2)
     return [Line(c - d, cy - d, c + d, cy + d), Line(c - d, cy + d, c + d, cy - d)]
 
@@ -1336,8 +1357,9 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
 # terminal: borne_2, and OpenECraft's terminals of strip X2
 # coil: bobine3, and OpenECraft's coil K1
 # transformer: transfo_mono
+# lamp: lampe2
 #
-# These match the ANSI drawing: lampe2, moteur_tri, electrovanne (a solenoid valve),
+# These match the ANSI drawing: moteur_tri, electrovanne (a solenoid valve),
 # avertisseur (a horn) and thermocouple.
 
 
@@ -1571,6 +1593,9 @@ _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
 _CABLE = _cable(dashed=False)
 _SHIELDED_CABLE = _cable(dashed=True)
 
+_PILOTS = {"lamp": _pilot(""), **{"lamp_" + name: _pilot(name) for name in "RGAYWB"}}
+_IEC_LAMP = Entry(_round(lambda k: k.coil_radius, _lamp_cross), per_line=False)
+
 ANSI: Mapping[str, Entry] = MappingProxyType(
     {
         "contact": _CONTACT,
@@ -1606,7 +1631,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),
         "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         "coil": _COIL,
-        "lamp": Entry(_round(lambda k: k.coil_radius, _lamp_rays), per_line=False),
+        **_PILOTS,
         "motor": Entry(_round(lambda k: k.motor_radius, _motor_mark, right=False), per_line=False),
         "valve": Entry(_spans(_valve), per_line=False),
         "horn": Entry(_spans(_horn), per_line=False),
@@ -1644,11 +1669,12 @@ _IEC_COIL = Entry(_iec_coil, per_line=False)
 IEC: Mapping[str, Entry] = MappingProxyType(
     {
         # The IEC set draws the ANSI drawing of each symbol that it does not list below,
-        # because the drawing is the same in IEC 60617: a lamp, a motor, a solenoid valve,
+        # because the drawing is the same in IEC 60617: a motor, a solenoid valve,
         # a horn, a thermocouple and a box. IEC has a mark of its own for a speed switch
         # and for an overload's contact. The set draws both as a plain contact, as the
         # ANSI set does (issue #266).
         **ANSI,
+        **dict.fromkeys(_PILOTS, _IEC_LAMP),
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
         "overload_contact": _IEC_CONTACT,

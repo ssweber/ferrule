@@ -601,10 +601,11 @@ def _part_symbol(rec: DeviceRec, name: str, part: Part) -> str:
     """Return the symbol that part *name* of *rec* draws.
 
     A family whose `Each(symbol=)` names a symbol draws it for each of its
-    parts, the device's own and those of its blocks. Any
-    other part draws its own symbol.
+    parts, the device's own and those of its blocks. An option can pick the
+    symbol of a part too, as the color of a pilot light does. Any other part
+    draws its own symbol.
     """
-    return _listed(rec.family_symbols.get(name.split("[")[0], part.symbol))
+    return _listed(rec.part_symbols.get(name.split("[")[0], part.symbol))
 
 
 def _numbers(rec: DeviceRec) -> dict[str, str]:

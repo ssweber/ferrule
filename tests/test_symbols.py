@@ -1463,7 +1463,6 @@ def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_
 IEC = styled("iec")
 
 REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry("box")} | {
-    "lamp",
     "motor",
     "valve",
     "horn",

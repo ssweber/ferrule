@@ -211,11 +211,17 @@ class SymbolSizes:
     chevron_half: float = _units(2.7)
     chevron_pitch: float = _units(5.4)
 
-    # A round symbol: a coil, a lamp or a motor. It grows to reach every line.
+    # A round symbol: a coil, an IEC lamp or a motor. It grows to reach every line.
     coil_radius: float = _units(10.5)
     motor_radius: float = _units(13)
     round_margin: float = _units(4)
     round_pad: float = _units(1.5)
+    # An ANSI lamp: a ring smaller than a coil's, with four rays at 45°. Each ray starts
+    # `lamp_gap` outside the ring and is `lamp_ray` long, both measured along the line. So
+    # the rays of the smallest ring end at about the height of a coil.
+    lamp_radius: float = _units(49 / 6)
+    lamp_gap: float = _units(1.05)
+    lamp_ray: float = _units(3.5)
 
     # A solenoid valve: a box with a diagonal.
     valve_half_width: float = _units(8)
@@ -567,6 +573,9 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "motor_radius": (3, "M"),
     "round_margin": (1 / 2, "M"),
     "round_pad": (1 / 4, "M"),
+    "lamp_radius": (7 / 6, "M"),
+    "lamp_gap": (3 / 20, "M"),
+    "lamp_ray": (1 / 2, "M"),
     "valve_half_width": (1, "U"),
     "valve_pad": (1, "M"),
     "horn_half_width": (1, "U"),

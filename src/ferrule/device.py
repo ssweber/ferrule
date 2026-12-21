@@ -914,6 +914,7 @@ class Device:
         }
         _check_literals(self, options, at)
         _check_connectors(self, options, at)
+        _check_texts(self, options, at)
         defs = self.define()
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
@@ -976,7 +977,8 @@ class Device:
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
-            family_symbols={k: v for k, v in cls._families.items() if v is not None},
+            part_symbols={k: v for k, v in cls._families.items() if v is not None}
+            | self._part_symbols(),
             contactor=cls.contactor,
             premade=cls.premade,
             pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
@@ -1068,6 +1070,15 @@ class Device:
         it with a static method. The default has no rules.
         """
         return []
+
+    def _part_symbols(self) -> dict[str, str]:
+        """Return the symbol of each part whose symbol an option picks, by the name of the part.
+
+        A lamp is one, because the color of the device picks its letter. The
+        part draws this symbol whatever `symbol=` it states. The default
+        returns none.
+        """
+        return {}
 
     def option(self, name: str) -> Any:
         """Return the value the declaration gave option *name*.
@@ -2263,6 +2274,56 @@ def _connector_options(cls: type[Device]) -> dict[str, bool]:
     return found
 
 
+def _check_texts(device: Device, options: dict[str, Any], at: Where) -> None:
+    """Report each option annotated `str` or `str | None` whose value is not text, as `text-value`.
+
+    The finding is where the value is written: in the declaration at *at*,
+    or on the class line that fixes the option. The device stays on the
+    drawing. The option becomes None in *options* and on the device, or a
+    stand-in such as `<5>` when its annotation allows no None. *options*
+    leaves out the options in `takes`, which are parsed already. The default
+    of the type, such as `mode: str = None`, is the choice of its author, so
+    it is no finding.
+    """
+    cls = type(device)
+    defaults = {f.name: f.default for f in fields(cls)}
+    for name, takes_none in _kept(cls, "_texts", _text_options).items():
+        value = options.get(name)
+        if name not in options or isinstance(value, str) or (value is None and takes_none):
+            continue
+        fixed = name in cls._narrowed and name not in device.__dict__["_given"]
+        if not fixed and value is defaults[name]:
+            continue
+        written = _option_owner(cls, name)._class_at if fixed else at
+        current().report(
+            "text-value",
+            site(written or at, f"{shown(value)} is not text", f"{name}="),
+            hint=f'write the text in quotes, such as {name}="..."',
+        )
+        options[name] = None if takes_none else f"<{shown(value)}>"
+        setattr(device, name, options[name])
+
+
+def _text_options(cls: type[Device]) -> dict[str, bool]:
+    """Return each option of *cls* that is annotated `str` or `str | None`, and whether it allows None.
+
+    A type whose annotations do not evaluate is read from the text of each
+    annotation.
+    """
+    try:
+        hints: dict[str, Any] = typing.get_type_hints(cls)
+    except Exception:  # the annotation's text says enough
+        hints = {f.name: f.type for f in fields(cls)}
+    found: dict[str, bool] = {}
+    for f in fields(cls):
+        hint = hints[f.name]
+        if typing.get_origin(hint) is PartOption:
+            hint = typing.get_args(hint)[0]
+        if hint in _TEXT:
+            found[f.name] = hint not in (str, "str")
+    return found
+
+
 def _host_options(cls: type[Device]) -> tuple[str, ...]:
     """Return the options of *cls* that it declares with `Host()`, in field order.
 
@@ -2323,7 +2384,7 @@ def _bus_power(
     return found
 
 
-# How a type may annotate an option that `takes` reads as a voltage.
+# How a type annotates a text option. `takes` can read such an option as a voltage or a signal.
 _TEXT = (str, str | None, "str", "str | None")
 
 

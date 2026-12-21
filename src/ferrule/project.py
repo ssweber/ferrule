@@ -206,9 +206,10 @@ class DeviceRec:
     fits, `printed` maps each of its pins to the name that it prints, with
     its position in the host's family in front, such as 23 for pin 3 of
     the second contact. `printed` is empty for any other
-    device. `family_symbols` maps each family of the type that names a
+    device. `part_symbols` maps each family of the type that names a
     symbol with `Each(symbol=)` to that symbol. A block's part that joins
-    the family draws it.
+    the family draws it. It also maps each part whose symbol an option
+    picks, such as the lamp of a colored pilot light.
 
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it. `ratings`
@@ -290,7 +291,7 @@ class DeviceRec:
     parts_on_host: bool = False
     positioned: bool = False
     printed: dict[str, str] = field(default_factory=dict)
-    family_symbols: dict[str, str] = field(default_factory=dict)
+    part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     premade: bool = False
     pigtail: bool = False

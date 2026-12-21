@@ -643,6 +643,7 @@ class ECX1040(ContactBlock, contacts="NO"):
 # Wiring" on page tPIL-3 of the selection guide. The GCX3221 is a "momentary pushbutton", so it
 # is a Pushbutton that draws the mushroom head. The GCX3226 is "twist-to-release", so it
 # latches and is an EStop. The check of each is `_gcx_stack`.
+# The Color cell of each part is "Red", so each class fixes color="red" (read 2026-12-21).
 # https://cdn.automationdirect.com/static/specs/plastic22mmmush.pdf
 #
 # "Features" on PDF page 2 of the same sheet: "Any combination of contact blocks is allowed, up
@@ -678,7 +679,7 @@ def _gcx_stack(view: DeviceView) -> list[Finding]:
     ]
 
 
-class GCX3221_24(Pushbutton, contacts="NC", lamp=True):
+class GCX3221_24(Pushbutton, contacts="NC", color="red", lamp=True):
     """An AutomationDirect GCX3221-24: a momentary illuminated 40 mm red mushroom, 24 V."""
 
     part = "GCX3221-24"
@@ -691,7 +692,7 @@ class GCX3221_24(Pushbutton, contacts="NC", lamp=True):
     )
 
 
-class GCX3221_120(Pushbutton, contacts="NC", lamp=True):
+class GCX3221_120(Pushbutton, contacts="NC", color="red", lamp=True):
     """An AutomationDirect GCX3221-120: a momentary illuminated 40 mm red mushroom, 120 V."""
 
     part = "GCX3221-120"
@@ -704,7 +705,7 @@ class GCX3221_120(Pushbutton, contacts="NC", lamp=True):
     )
 
 
-class GCX3226_24(EStop, contacts="NC", lamp=True):
+class GCX3226_24(EStop, contacts="NC", color="red", lamp=True):
     """An AutomationDirect GCX3226-24: an illuminated 40 mm red twist-to-release mushroom, 24 V."""
 
     part = "GCX3226-24"
@@ -716,7 +717,7 @@ class GCX3226_24(EStop, contacts="NC", lamp=True):
     )
 
 
-class GCX3226_120(EStop, contacts="NC", lamp=True):
+class GCX3226_120(EStop, contacts="NC", color="red", lamp=True):
     """An AutomationDirect GCX3226-120: an illuminated 40 mm red twist-to-release mushroom, 120 V."""
 
     part = "GCX3226-120"
