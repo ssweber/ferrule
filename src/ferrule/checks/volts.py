@@ -1,4 +1,4 @@
-"""The checks of voltage: a load across a voltage not its own, and a supply with no voltage."""
+"""The checks of voltage: a load across a voltage not its own, and a supply whose loads go unchecked."""
 
 from __future__ import annotations
 
@@ -15,11 +15,19 @@ from ferrule.volts import voltages
 
 
 def volts_mismatch(model: Model) -> list[Finding]:
-    """Report each part whose own voltage does not hold the voltage across it.
+    """Report each part whose own voltage does not hold every voltage that it can get.
 
     A range holds any voltage inside it, and "vac/dc" holds AC and DC. A
     part with a tolerance must hold the whole swing of its supply (`holds()`).
     A part whose voltage the build can't tell is not reported.
+
+    Two supplies can feed one part through different contacts. When the part
+    holds none of the voltages, it gets one error that names them all. When
+    it holds at least one, the result depends on which contacts are closed,
+    so the others are only a warning. A brake that puts 24 VDC on a 480 VAC
+    motor is right, for example. A part with three or more points can get
+    several voltages from one supply at once, and `LoadVolts.misfits()` says
+    when that is right.
 
     The check counts the swing of the supply as well as the tolerance of the
     part. A 230 V motor on 208 V is a real fault in the field, but 208 V is
@@ -52,9 +60,8 @@ def volts_mismatch(model: Model) -> list[Finding]:
     found = []
     names = class_names(model)
     for load in voltages(model).loads:
-        if load.across is None:
+        if not load.each:
             continue
-        volts = load.across.voltage
         rec = load.rec
         stated = [v for v in rec.values if describes(v, load.part)]
         mine = list(with_tolerances(stated))
@@ -76,26 +83,52 @@ def volts_mismatch(model: Model) -> list[Finding]:
                 # module ships is made by the module's declaration, which names the module.
                 declared = rec.included_with or rec
                 written_as, where = declared.type, declared.where
-            if holds(own, volts, widest):
+            fits = {x.voltage for x in load.each if holds(own, x.voltage, widest)}
+            wrong = load.misfits(fits)
+            if not wrong:
                 continue
             text = load.text
-            sources = joined(list(load.across.sources))
-            built, across = f"{own}", f"{volts}"
+            built = f"{own}"
             if band is not None:
                 built += f" {band} ({volts_range(*widened(own, band))})"
-                if volts.ac:
-                    across += f" {Tolerance(*supply)} ({volts_range(*swing(volts))})"
-            if part_class is None:
-                label = f"{text} is built for {built} but is wired across {across} from {sources}"
-                hint = ", or ".join(fixes(text, written_as, own, volts, band))
-            else:
-                label = (
-                    f"{names[part_class]} says that {text} is built for "
-                    f"{built}, but {text} is wired across {across} from {sources}"
+            gets = []
+            for each in wrong:
+                across = f"{each.voltage}"
+                if band is not None and each.voltage.ac:
+                    across += f" {Tolerance(*supply)} ({volts_range(*swing(each.voltage))})"
+                gets.append(f"{across} from {joined(list(each.sources))}")
+            got = ", and ".join(gets)
+            says = "" if part_class is None else f"{names[part_class]} says that "
+            if fits:
+                label = f"{says}{text} is built for {built}, but it can also get {got}"
+                both = (
+                    f"write its range in {written_as}"
+                    if part_class is None
+                    else "use a part that is built for both"
                 )
-                hint = ", or ".join(class_fixes(text, own, band, volts))
-            rail = rail_hint(load.across.short_line, own, volts, band)
-            if rail is not None:
+                hint = (
+                    "if contacts switch it to that voltage on purpose, such as for a brake or a low "
+                    f"heat, leave it as it is; if {text} must take both, {both}; otherwise change "
+                    f"the wiring so that {text} gets only {own}"
+                )
+                at = site(where, label, written_as)
+                found.append(finding("volts-mismatch", at, hint=hint, level="warning"))
+                continue
+            # A part with two points gets one of several voltages at a time.
+            wired = f"is wired across {got}" if len(wrong) == 1 else f"can get {got}"
+            if part_class is None:
+                label = f"{text} is built for {built} but {wired}"
+                ways = [w for x in wrong for w in fixes(text, written_as, own, x.voltage, band)]
+            else:
+                label = f"{says}{text} is built for {built}, but {text} {wired}"
+                ways = [w for x in wrong for w in class_fixes(text, own, band, x.voltage)]
+            # Two voltages can give the same clause. The clauses that change volts= come first.
+            hint = ", or ".join(
+                sorted(dict.fromkeys(ways), key=lambda way: not way.startswith("change "))
+            )
+            # With two wrong voltages, the advice about one rail doesn't cover the other one.
+            rail = rail_hint(wrong[0].short_line, own, wrong[0].voltage, band)
+            if rail is not None and len(wrong) == 1:
                 hint = f"{rail}; otherwise {hint}"
             at = site(where, label, written_as)
             found.append(finding("volts-mismatch", at, hint=hint))
@@ -108,7 +141,9 @@ def volts_missing(model: Model) -> list[Finding]:
     The build measures a voltage only between two rails of one supply. So a
     supply of one line and no neutral gets a `supply-one-line` info, also
     when it states a voltage. A supply with no `volts=` gets a
-    `volts-missing` info, and `volts_mismatch` skips the loads on it.
+    `volts-missing` info, and `volts_mismatch` skips the loads on it. So does
+    a DC supply of three or more rails, because the build can't tell the
+    voltage between two of them (`tells()`).
 
     The check runs only on a build with no error (`ADVICE`), because an
     error can make it wrong. A `volts=` that the build can't read is an
@@ -138,7 +173,23 @@ def volts_missing(model: Model) -> list[Finding]:
                 )
             )
             continue
-        if lines[0].voltage is not None:
+        volts = lines[0].voltage
+        if volts is not None:
+            if volts.dc and len(names) > 2:
+                found.append(
+                    finding(
+                        "volts-missing",
+                        lines[0].where,
+                        problem=f"{joined(list(names))} are {len(names)} rails of one DC supply, "
+                        "and the build can't tell the voltage between two of them, so nothing "
+                        "checks the loads on them.",
+                        hint="if the loads use only two of these rails, declare those two alone "
+                        "and write the voltage between them, such as "
+                        f'P, N = Rail.supply("P", neutral="N", volts="{written(volts)}"); '
+                        "if they use more, nothing clears this note",
+                        level="info",
+                    )
+                )
             continue
         state, them = ("states", "it") if len(lines) == 1 else ("state", "them")
         example = _example(len(lines), neutral)

@@ -142,6 +142,36 @@ def test_a_load_between_two_of_three_dc_lines_has_no_known_voltage(tmp_path: Pat
 
 @pytest.mark.parametrize(
     "rails",
+    [
+        'P, M, N = Rail.supply("P", "M", "N", volts="24vdc")',
+        'P, M, N = Rail.supply("P", "M", neutral="N", volts="24vdc")',
+    ],
+    ids=["three", "neutral"],
+)
+def test_a_dc_supply_of_three_rails_is_one_info_that_its_loads_go_unchecked(
+    tmp_path: Path, rails: str
+) -> None:
+    text = panel('H1 = Horn("H1", volts="120vac")', "with power(P, ret=N): load(H1)", "\n" + rails)
+    built = build(tmp_path, text)
+    assert [(f.code, f.level, f.where.line, f.message) for f in built.findings] == [
+        (
+            "volts-missing",
+            "info",
+            5,
+            "P, M and N are 3 rails of one DC supply, and the build can't tell the voltage "
+            "between two of them, so nothing checks the loads on them.",
+        )
+    ]
+    # With the declaration in the hint, the build checks the horn.
+    example = built.findings[0].hint.partition("such as ")[2].partition("; if they ")[0]
+    again = build(tmp_path, text.replace(rails, example))
+    assert [m for _, m, _ in mismatches(again)] == [
+        "H1 is built for 120 VAC but is wired across 24 VDC from N and P"
+    ]
+
+
+@pytest.mark.parametrize(
+    "rails",
     [DC_RAILS, 'P, N = Rail.supply("P", neutral="N", volts="24vdc")'],
     ids=["two", "neutral"],
 )
@@ -1192,6 +1222,236 @@ def test_a_supply_input_is_checked_like_a_load(tmp_path: Path) -> None:
             "PWS1 is built for 100..240 VAC but is wired across 480 VAC from L1, L2 and L3",
             'change volts_in= to "480vac", or wire PWS1 across 100..240 VAC',
         )
+    ]
+
+
+# ── A load that can get several voltages ────────────────────────────────
+
+SOURCES = (
+    'P, N = Rail.supply("P", neutral="N", volts="120vac")\n'
+    'Q, Z = Rail.supply("Q", neutral="Z", volts="{second}")'
+)
+CONTACTS = "\n".join(f'S{n} = LimitSwitch("S{n}")' for n in range(1, 5))
+# Either supply can feed the load between A and B.
+EITHER = (
+    "with power(P):\n    with wire(S1) as A: ...\n"
+    "with power(N):\n    with wire(S2) as B: ...\n"
+    "with power(A, ret=B): load(H1)\n"
+    'S3.pin("13", Q).pin("14", A)\n'
+    'S4.pin("13", Z).pin("14", B)'
+)
+
+
+def either(tmp_path: Path, horn: str, second: str = "24vac", sheet: str = EITHER) -> BuiltProject:
+    """Build a drawing where 120 VAC or *second* can feed H1, declared with *horn*."""
+    rails = SOURCES.format(second=second)
+    return build(tmp_path, panel(f"{CONTACTS}\nH1 = Horn({horn})", sheet, rails))
+
+
+def levels(built: BuiltProject) -> list[str]:
+    """Return the level of each `volts-mismatch`."""
+    return [f.level for f in built.findings if f.code == "volts-mismatch"]
+
+
+def test_a_load_that_holds_none_of_the_voltages_it_can_get_is_one_error(tmp_path: Path) -> None:
+    built = either(tmp_path, '"H1", volts="48vdc"')
+    assert levels(built) == ["error"]
+    assert [(m, h) for _, m, h in mismatches(built)] == [
+        (
+            "H1 is built for 48 VDC but can get 24 VAC from Q and Z, and 120 VAC from N and P",
+            'change volts= to "24vac", or change volts= to "120vac", or wire H1 across 48 VDC',
+        )
+    ]
+    # Each voltage in the hint clears the error. The other one is left as a warning.
+    for volts in ("24vac", "120vac"):
+        assert levels(either(tmp_path, f'"H1", volts="{volts}"')) == ["warning"]
+
+
+CHOICE = (
+    "if contacts switch it to that voltage on purpose, such as for a brake or a low heat, leave "
+    "it as it is; if H1 must take both, {both}; otherwise change the wiring so that H1 gets only "
+    "120 VAC"
+)
+
+
+@pytest.mark.parametrize(
+    ("horn", "second", "message"),
+    [
+        (
+            '"H1", volts="120vac"',
+            "24vac",
+            "H1 is built for 120 VAC, but it can also get 24 VAC from Q and Z",
+        ),
+        (
+            '"H1", volts="120vac", tolerance=0.1',
+            "24vac",
+            "H1 is built for 120 VAC ±10% (108..132 V), but it can also get "
+            "24 VAC ±5% (22.8..25.2 V) from Q and Z",
+        ),
+        (
+            '"H1", volts="120vac"',
+            "24vdc",
+            "H1 is built for 120 VAC, but it can also get 24 VDC from Q and Z",
+        ),
+    ],
+    ids=["ac", "tolerance", "dc"],
+)
+def test_a_load_that_holds_one_of_the_voltages_it_can_get_is_a_warning(
+    tmp_path: Path, horn: str, second: str, message: str
+) -> None:
+    built = either(tmp_path, horn, second)
+    assert levels(built) == ["warning"]
+    assert built.errors == []
+    assert [(m, h) for _, m, h in mismatches(built)] == [
+        (message, CHOICE.format(both="write its range in volts="))
+    ]
+
+
+@pytest.mark.parametrize(
+    ("volts", "level", "message", "hint"),
+    [
+        (
+            "120vac",
+            "warning",
+            "Loud says that H1 is built for 120 VAC, but it can also get 24 VAC from Q and Z",
+            CHOICE.format(both="use a part that is built for both"),
+        ),
+        (
+            "48vdc",
+            "error",
+            "Loud says that H1 is built for 48 VDC, but H1 can get 24 VAC from Q and Z, "
+            "and 120 VAC from N and P",
+            "wire H1 across 48 VDC, or use a part that is built for 24 VAC, "
+            "or use a part that is built for 120 VAC",
+        ),
+    ],
+)
+def test_the_voltage_of_a_part_class_is_checked_against_each_voltage(
+    tmp_path: Path, volts: str, level: str, message: str, hint: str
+) -> None:
+    klass = f'class Loud(Horn):\n    part = "LOUD"\n    volts = "{volts}"\n\n\n'
+    devices = f'{CONTACTS}\nH1 = Loud("H1")'
+    built = build(tmp_path, panel(devices, EITHER, klass + SOURCES.format(second="24vac")))
+    assert levels(built) == [level]
+    assert [(m, h) for _, m, h in mismatches(built)] == [(message, hint)]
+
+
+def test_the_order_of_the_rows_does_not_change_the_voltages_a_load_can_get(tmp_path: Path) -> None:
+    either(tmp_path, '"H1", volts="48vdc"')
+    path = tmp_path / "panel.py"
+    forward = ferrule.build(ferrule.record(path))
+    backward = ferrule.build(reverse(ferrule.record(path)))
+    assert mismatches(forward) == mismatches(backward) != []
+
+
+def test_a_load_that_can_get_two_voltages_has_no_one_voltage_and_no_current(tmp_path: Path) -> None:
+    built = either(tmp_path, '"H1", volts="24..120vac", va=12')
+    assert seen(built, "H1") == (None, (), NO_VOLTS)
+    assert mismatches(built) == []
+
+
+HEATER = (
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Load, Return\n\n\n"
+    "class Heater(Device):\n"
+    '    takes = {"volts": ("volts", "element")}\n'
+    '    element = Load("1", "2", Return("3"))\n\n\n'
+)
+
+
+S1_S2 = 'S1, S2 = LimitSwitch("S1"), LimitSwitch("S2")'
+# Drawings that are right, where contacts put a load across a voltage that it isn't built for.
+# Each has its devices, its sheet, and the message of the warning.
+RIGHT = {
+    "DC injection brake": (
+        'PWS1 = PowerSupply("PWS1", volts_out="24vdc", phases=3)\n'
+        'PWS1.pin(Earth, PE).spare("L1", "L2", "L3")\n'
+        'DC_24V, DC_0V = PWS1.pos("24vdc"), PWS1.neg("0vdc")\n'
+        'C1 = Contactor("C1").spare("coil")\n'
+        f'MTR1 = Motor("MTR1", volts="480vac").pin(Earth, PE)\n{S1_S2}',
+        "with power(L1, L2, L3):\n    with wire(C1): load(MTR1)\n"
+        'S1.pin("13", DC_24V).pin("14", MTR1["T1"])\nS2.pin("13", DC_0V).pin("14", MTR1["T2"])',
+        "MTR1 is built for 480 VAC ±10% (432..528 V), but it can also get 24 VDC from PWS1",
+    ),
+    # T1 stands for one phase of the autotransformer, on its 65 % tap. M1 is that phase's load.
+    "autotransformer start": (
+        'T1 = Transformer("T1", primary="480vac", secondary="312vac")\n'
+        f'{CONTACTS}\nM1 = Horn("M1", volts="480vac")',
+        "with power(L1, L2): load(T1)\n"
+        "with power(L1):\n    with wire(S1) as A: ...\n"
+        "with power(L2):\n    with wire(S2) as B: ...\n"
+        "with power(A, ret=B): load(M1)\n"
+        'S3.pin("13", T1.x1("x1")).pin("14", A)\nS4.pin("13", T1.x2("x2")).pin("14", B)',
+        "M1 is built for 480 VAC, but it can also get 312 VAC from T1",
+    ),
+    "high and low heat": (
+        f'{S1_S2}\nH1 = Horn("H1", volts="480vac")',
+        "with power(L2):\n    with wire(S1) as B: ...\n"
+        "with power(L1, ret=B): load(H1)\n"
+        'S2.pin("13", N).pin("14", B)',
+        "H1 is built for 480 VAC, but it can also get 277 VAC from L1 and N",
+    ),
+}
+
+
+@pytest.mark.parametrize(("devices", "sheet", "message"), RIGHT.values(), ids=RIGHT)
+def test_a_right_drawing_that_switches_the_voltage_of_a_load_gets_only_a_warning(
+    tmp_path: Path, devices: str, sheet: str, message: str
+) -> None:
+    rails = f'{RAILS}\nPE = Rail.earth("PE")\nY1, Y2 = Rail.supply("Y1", "Y2")'
+    built = build(tmp_path, panel(devices, sheet, rails))
+    assert built.errors == []
+    assert levels(built) == ["warning"]
+    assert [m for _, m, _ in mismatches(built)] == [message]
+    # The checks that advise still run. Y1 and Y2 state no voltage.
+    assert "volts-missing" in {f.code for f in built.findings}
+
+
+def test_the_warning_names_only_the_supply_that_is_wrong(tmp_path: Path) -> None:
+    # L1, L2 and N also put 120 VAC across two of the pins, and the heater is right there.
+    rails = (
+        'L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")\n'
+        'Q, Z = Rail.supply("Q", neutral="Z", volts="120vac")'
+    )
+    devices = f'{CONTACTS}\nS5 = LimitSwitch("S5")\nH1 = Heater("H1", volts="240vac")'
+    sheet = "\n".join(
+        f'S{n}.pin("13", {rail}).pin("14", H1["{pin}"])'
+        for n, (rail, pin) in enumerate(
+            [("L1", "1"), ("L2", "2"), ("N", "3"), ("Q", "1"), ("Z", "2")], 1
+        )
+    )
+    built = build(tmp_path, panel(devices, sheet, HEATER + rails))
+    assert levels(built) == ["warning"]
+    assert [m for _, m, _ in mismatches(built)] == [
+        "H1 is built for 240 VAC, but it can also get 120 VAC from Q and Z"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("volts", "messages"),
+    [
+        ("240vac", []),
+        ("120vac", []),
+        (
+            "480vac",
+            [
+                "H1 is built for 480 VAC but can get 120 VAC from L1, L2 and N, "
+                "and 240 VAC from L1 and L2"
+            ],
+        ),
+    ],
+)
+def test_a_load_on_two_lines_and_the_neutral_must_hold_one_of_their_voltages(
+    tmp_path: Path, volts: str, messages: list[str]
+) -> None:
+    # The heater has both voltages at the same time, each between two of its three pins.
+    rails = 'L1, L2, N = Rail.supply("L1", "L2", neutral="N", volts="120/240vac")'
+    devices = f'H1 = Heater("H1", volts="{volts}").pin("1", L1).pin("2", L2).pin("3", N)'
+    built = build(tmp_path, panel(devices, "pass", HEATER + rails))
+    assert [m for _, m, _ in mismatches(built)] == messages
+    assert [h for _, _, h in mismatches(built)] == [
+        'change volts= to "120vac", or change volts= to "240vac", or wire H1 across 480 VAC'
+        for _ in messages
     ]
 
 

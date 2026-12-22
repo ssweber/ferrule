@@ -2199,7 +2199,9 @@ def _bank_checked(text: str, sample: int | None = None) -> tuple[BuiltProject, l
     """
     built = ferrule.build(shapes._record(text))
     errors = {f.code for f in built.findings if f.level == "error"}
-    assert errors <= {"not-fed", "unconnected-pin", "spare-connected"}, errors
+    # The sheets mark every pin of the PLC as spare, its 0 V pin too (`reference-supply`).
+    allowed = {"not-fed", "unconnected-pin", "spare-connected", "reference-supply"}
+    assert errors <= allowed, errors
     assert problems(built, removals=False) == []
     whole = package(built)
     for sheet in ladders(built):

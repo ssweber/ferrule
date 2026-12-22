@@ -16,6 +16,9 @@ A point gets its voltage from the rails and supply outputs that feed it:
   carries the voltage of its source whether it is open or closed, so
   nothing here guesses a contact's state.
 
+So two supplies with different voltages can feed one load, each through its
+own contacts. `across()` returns each voltage that the load can get.
+
 A rail or a supply output with no stated voltage feeds nothing. Neither
 does the output of a device that is not a supply with a stated voltage,
 such as an ignition control's valve output. Nothing here reports a
@@ -26,7 +29,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Set
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, TypeVar, assert_never
 
 from ferrule.parts import Load, lone_returns
@@ -79,6 +82,10 @@ class Feed:
     supply: tuple[str, ...] = ()
 
 
+Spot = tuple[tuple[int, int] | tuple[str, ...], tuple[int, int], tuple[str, str]]
+"""A supply, as `Feed.pair` or `Feed.supply` writes it, two points that it feeds, and the feeds' names."""
+
+
 @dataclass(frozen=True)
 class Across:
     """The voltage across a part, and the rails or supplies that it comes from, by name.
@@ -90,7 +97,8 @@ class Across:
 
     `pairs` holds the key of each supply output pair that gives the voltage,
     as `Feed.pair` writes it. `rails` holds each `Rail.supply()` that gives
-    it, written as the names of its rails.
+    it, written as the names of its rails. `spots` holds each two points that
+    have the voltage between them, with the supply that gives it.
     """
 
     voltage: Voltage
@@ -99,6 +107,7 @@ class Across:
     short_line: str | None = None
     pairs: frozenset[tuple[int, int]] = frozenset()
     rails: frozenset[tuple[str, ...]] = frozenset()
+    spots: frozenset[Spot] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -118,25 +127,50 @@ class Pair:
 class LoadVolts:
     """A part of a device, the voltage across it, and the current it draws in amps.
 
-    `pins` are the pins that the voltage is measured on. `across` is None
-    when the build can't tell the voltage. `draw` is the part's first stated
-    draw: the drawing's, or else the type's or the part class's. `amps` is
-    None only when the part states no draw. When the build can't turn the
-    draw into amps, such as watts on AC, `amps` is an `Unusable` with the
-    reason.
+    `pins` are the pins that the voltage is measured on. `each` holds every
+    voltage that the part can get, and is empty when the build can't tell
+    one. `draw` is the part's first stated draw: the drawing's, or else the
+    type's or the part class's. `amps` is None only when the part states no
+    draw. When the build can't turn the draw into amps, such as watts on AC,
+    `amps` is an `Unusable` with the reason.
 
     `bus` is set when *part* names a `Bus`, the power that the device takes
-    through its host's bus. `pins` is then empty, and `across` is the
-    voltage across the host's part.
+    through its host's bus. `pins` is then empty, and `each` holds the
+    voltages across the host's part.
     """
 
     rec: DeviceRec
     part: str
     pins: tuple[str, ...]
-    across: Across | None
+    each: tuple[Across, ...]
     draw: Quantity | None
     amps: float | Unusable | None
     bus: BusPower | None = None
+
+    @property
+    def across(self) -> Across | None:
+        """The voltage across the part, or None when the build can't tell one or it can get several."""
+        return lone(self.each)
+
+    def misfits(self, fits: Set[Voltage]) -> list[Across]:
+        """Return each voltage in `each` that is not in *fits*, with only the supplies that are wrong.
+
+        A part with three or more points gets several voltages from one
+        supply at the same time. A 240 VAC heater on L1, L2 and N has
+        240 VAC between two of its points and 120 VAC between others. So a
+        supply is right when every voltage that it gives between some two
+        points is in *fits*. A voltage that only right supplies give is
+        left out.
+        """
+        bad = [x for x in self.each if x.voltage not in fits]
+        spoiled = {(supply, at) for x in bad for supply, at, _ in x.spots}
+        right = {s for x in self.each for s, at, _ in x.spots if (s, at) not in spoiled}
+        found = []
+        for x in bad:
+            names = {n for supply, _, two in x.spots if supply not in right for n in two}
+            if names:
+                found.append(replace(x, sources=tuple(sorted(names))))
+        return found
 
     @property
     def carrier(self) -> tuple[DeviceRec, str] | None:
@@ -163,6 +197,11 @@ class LoadVolts:
         if len(rec.parts) == 1 or rec.parts[self.part].default:
             return py_name(rec.tag)
         return rec.part_text(self.part)
+
+
+def lone(each: tuple[Across, ...]) -> Across | None:
+    """Return the only voltage in *each*, or None when there is none or more than one."""
+    return each[0] if len(each) == 1 else None
 
 
 def hosted(bus: BusPower) -> tuple[DeviceRec, str] | None:
@@ -338,49 +377,48 @@ def pins_of(rec: DeviceRec, name: str) -> tuple[str, ...]:
 
 def across(
     model: Model, fed: dict[int, frozenset[Feed]], rec: DeviceRec, pins: tuple[str, ...]
-) -> Across | None:
-    """Return the voltage between the points of *pins* of *rec*, or None when the build can't tell it.
+) -> tuple[Across, ...]:
+    """Return each voltage between the points of *pins* of *rec*, from the lowest to the highest.
 
-    Every pair of points that gives a voltage must give the same one. The
-    part is three-phase when three or more of its points are fed by an AC line.
+    The result is empty when the build can't tell a voltage. The part is
+    three-phase when three or more of its points are fed by an AC line.
     Counting points, not line names, keeps a coil across two reversing motor
     leads single-phase, although one lead carries L1 or L3.
     """
     nodes = [model.collected.pin(rec, pin) for pin in pins]
     points = sorted({model.point_of[n] for n in nodes if n in model.point_of})
-    found: dict[Voltage, set[str]] = {}
-    short: set[str] = set()
-    pairs: set[tuple[int, int]] = set()
-    rails: set[tuple[str, ...]] = set()
+    lined = [p for p in points if any(f.pair is None and not f.neutral for f in fed.get(p, ()))]
+    found: dict[Voltage, list[tuple[Feed, Feed, tuple[int, int]]]] = {}
     for i, a in enumerate(points):
         for b in points[i + 1 :]:
             for fa in fed.get(a, ()):
                 for fb in fed.get(b, ()):
                     volts = between(fa, fb)
-                    if volts is None:
-                        continue
-                    found.setdefault(volts, set()).update((fa.name, fb.name))
-                    # between() gives a voltage only within one pair or one Rail.supply().
-                    if fa.pair is not None:
-                        pairs.add(fa.pair)
-                    else:
-                        rails.add(fa.supply)
-                    # A short-form line to a neutral: the written voltage stands in for it.
-                    for x, y in ((fa, fb), (fb, fa)):
-                        if y.neutral and x.to_neutral is None:
-                            short.add(x.name)
-    if len(found) != 1:
-        return None
-    ((volts, names),) = found.items()
-    lined = [p for p in points if any(f.pair is None and not f.neutral for f in fed.get(p, ()))]
-    return Across(
-        volts,
-        tuple(sorted(names)),
-        volts.ac and len(lined) >= 3,
-        min(short) if short else None,
-        frozenset(pairs),
-        frozenset(rails),
-    )
+                    if volts is not None:
+                        found.setdefault(volts, []).append((fa, fb, (a, b)))
+    each = []
+    for volts in sorted(found, key=lambda v: (v.low, v.high, v.ac, v.dc)):
+        met = found[volts]
+        # A short-form line to a neutral: the written voltage stands in for it.
+        short = {
+            x.name
+            for fa, fb, _ in met
+            for x, y in ((fa, fb), (fb, fa))
+            if y.neutral and x.to_neutral is None
+        }
+        # between() gives a voltage only within one pair or one Rail.supply(), so fa names it.
+        each.append(
+            Across(
+                volts,
+                tuple(sorted({feed.name for fa, fb, _ in met for feed in (fa, fb)})),
+                volts.ac and len(lined) >= 3,
+                min(short) if short else None,
+                frozenset(fa.pair for fa, _, _ in met if fa.pair is not None),
+                frozenset(fa.supply for fa, _, _ in met if fa.pair is None),
+                frozenset((fa.pair or fa.supply, at, (fa.name, fb.name)) for fa, fb, at in met),
+            )
+        )
+    return tuple(each)
 
 
 def current(draw: Quantity, volts: Across | None) -> float | Unusable:
@@ -470,8 +508,8 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
 
     They come in declaration order. A device's Bus draws come after its
     parts. A part's draw is the first one that the drawing, the device type
-    or the part class states for it. The voltage across a Bus draw is the
-    voltage across its host's part.
+    or the part class states for it. The voltages across a Bus draw are the
+    voltages across its host's part.
     """
 
     def stated(rec: DeviceRec, name: str) -> tuple[list[Value], Quantity | None]:
@@ -485,13 +523,13 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
             if not isinstance(part, Load) and not own and draw is None:
                 continue
             pins = pins_of(rec, name)
-            volts = across(model, fed, rec, pins)
-            amps = None if draw is None else current(draw, volts)
-            found.append(LoadVolts(rec, name, pins, volts, draw, amps))
+            each = across(model, fed, rec, pins)
+            amps = None if draw is None else current(draw, lone(each))
+            found.append(LoadVolts(rec, name, pins, each, draw, amps))
         for name, bus in rec.bus.items():
             _, draw = stated(rec, name)
             carrier = hosted(bus)
-            volts = None if carrier is None else across(model, fed, carrier[0], pins_of(*carrier))
-            amps = None if draw is None else current(draw, volts)
-            found.append(LoadVolts(rec, name, (), volts, draw, amps, bus))
+            each = () if carrier is None else across(model, fed, carrier[0], pins_of(*carrier))
+            amps = None if draw is None else current(draw, lone(each))
+            found.append(LoadVolts(rec, name, (), each, draw, amps, bus))
     return found

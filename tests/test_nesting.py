@@ -17,10 +17,7 @@ from ferrule.findings import Finding
 STRIPS = (
     'TB = Strip("TB", P=Bank(4), J=Comb(), Q=Bank(4))\nTC = Strip("TC", P=Bank(4), T=Terminals(2))'
 )
-PWS1 = (
-    'PE = Rail.earth("PE")\n'
-    'PWS1 = PowerSupply("PWS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)'
-)
+PWS1 = 'PE = Rail.earth("PE")\nPWS1 = PowerSupply("PWS1", volts_out="24vdc").pin(Earth, PE)'
 T1 = 'T1 = Transformer("T1", primary="480vac", secondary="115vac").spare("X1", "X2")'
 DEVICES = {
     "R1": R1,
