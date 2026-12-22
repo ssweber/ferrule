@@ -12,7 +12,7 @@ from ferrule.checks._common import amps_text, joined
 from ferrule.findings import Finding, finding
 from ferrule.motors import TABLES, MotorLoad, main_poles, motors, setting
 from ferrule.opened import Carried, by_name, carried_by, poles_of
-from ferrule.parts import Through
+from ferrule.parts import Through, replaces
 from ferrule.project import DeviceRec, py_name
 from ferrule.protection import FACTOR, Protection, protections, standard_rating
 from ferrule.quantities import Amps, Unusable, Voltage
@@ -45,9 +45,9 @@ def rating_missing(model: Model) -> list[Finding]:
 
 
 def _rated(rec: DeviceRec, parts: tuple[str, ...]) -> bool:
-    """Say whether a rating that *rec* states covers the first of *parts*, or only parts of them."""
+    """Say whether *rec* states a rating for *parts*, or for one of them."""
     ratings = [v.parts for v in rec.values if v.kind == "rating"]
-    return any(parts[0] in on or set(on) <= set(parts) for on in ratings)
+    return any(replaces(rec.parts, "rating", on, parts) for on in ratings)
 
 
 def _supply(model: Model, total: SupplyTotal) -> Finding | None:

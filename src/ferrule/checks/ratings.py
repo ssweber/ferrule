@@ -12,6 +12,7 @@ from ferrule.checks._common import amps_text, joined
 from ferrule.data import with_tolerances
 from ferrule.declare import Cable
 from ferrule.findings import Finding, Frame, Where, finding, site
+from ferrule.parts import replaces
 from ferrule.project import DeviceRec, name_order
 from ferrule.quantities import HP, VA, Amps, Quantity, TableTolerance, Value, Watts
 from ferrule.resolve import Model
@@ -43,8 +44,8 @@ def rating_differs(model: Model) -> list[Finding]:
     A part class states facts about its part, such as `volts = "24vdc"` or
     `draw=Watts(0.2)` on a coil. A keyword of the
     declaration may state the same kind of value for one of the same
-    parts. The build then reads the declaration's value. When the two
-    values differ, one of them is wrong, so the check warns.
+    parts. When it replaces the value of the class (`replaces()`) and the
+    two differ, one of them is wrong, so the check warns.
 
     Two values of one type differ when a number or a flag differs. A draw
     in another unit is compared in amps, at the voltage across the part,
@@ -61,12 +62,14 @@ def rating_differs(model: Model) -> list[Finding]:
             if value.keyword is None or value.part_class is not None:
                 continue
             for rating in with_tolerances(rec.ratings):
-                shared = [p for p in rating.parts if p in value.parts]
-                if rating.kind != value.kind or not shared:
+                if rating.kind != value.kind:
+                    continue
+                if not replaces(rec.parts, value.kind, value.parts, rating.parts):
                     continue
                 if rating.keyword in ("per_point", "per_common"):
                     continue
-                load = across.get((id(rec), shared[0]))
+                shared = next(p for p in rating.parts if p in value.parts)
+                load = across.get((id(rec), shared))
                 compared = _compared(value.quantity, rating.quantity, load)
                 if compared is not None:
                     found.append(_differs(rec, value, rating, compared, load, names))

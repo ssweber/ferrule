@@ -79,11 +79,12 @@ from ferrule.parts import (
     Pin,
     PinFunction,
     PinLike,
-    Source,
     Through,
     counted,
+    is_output_pair,
     pins_named,
     renamed,
+    replaces,
     split_face,
 )
 from ferrule.project import (
@@ -3419,16 +3420,17 @@ def _values(
     declaration leaves out. A keyword of the declaration that states a
     value of the same kind for one of its parts replaces it, whether or not
     that keyword parses. For example, a declaration's `va=` replaces the
-    class's `watts` on the coil. A value that a part class of another part
-    number writes on a part is left out (`_other_part`). The `owner` of each
-    part, `Group` and `Bus` is the class that writes it.
+    class's `watts` on the coil. A voltage or a rating of two supply outputs
+    describes the pair, so only a value for the same two outputs, or for one
+    of them alone, replaces it (`replaces()`). A value that a part class
+    of another part number writes on a part is left out (`_other_part`). The
+    `owner` of each part, `Group` and `Bus` is the class that writes it.
 
     An option of `takes` that the declaration leaves out may still have a
     value: the type's default, such as `LoopTransmitter`'s signal, or the
     value that a class line fixes. That value has no keyword and cites the
-    class that gave it (`_option_owner`). It stands in only for a part
-    that states no value of its kind, so a part class that writes
-    `signal=` on its part replaces it.
+    class that gave it (`_option_owner`). A stated value replaces it by the
+    same rule, so a part class that writes `signal=` on its part does.
 
     The second list holds what the part class states: each keyword value
     of the class, whether or not the declaration replaces it, each value
@@ -3449,14 +3451,23 @@ def _values(
                 site(at, f"{cls.__name__} takes no {name}=", f"{name}="),
                 hint=f"write {_or(fits)}" if fits else f"remove {name}=",
             )
-    declared: set[tuple[str, str]] = set()
+
+    def left(values: list[Value], stated: Collection[tuple[str, Collection[str]]]) -> list[Value]:
+        """Return each of *values* that no value in *stated*, a kind and its parts, replaces."""
+        return [
+            v
+            for v in values
+            if not any(k == v.kind and replaces(parts, k, on, v.parts) for k, on in stated)
+        ]
+
+    declared: list[tuple[str, list[str]]] = []
     from_class: list[Value] = []
     unwritten: list[Value] = []
     given_names = device.__dict__.get("_given", frozenset())
     for name, (kind, *on) in cls.takes.items():
         stated = device._from_class.get(name)
         if stated is None and name in device._read and name in given_names:
-            declared |= {(kind, p) for p in on}
+            declared.append((kind, on))
         given = device._read.get(name)
         read = accepted(given, at) if given is not None else None
         if kind == "signal" and isinstance(given, Wrong):
@@ -3492,14 +3503,13 @@ def _values(
                 Value(tuple(on), kind, read, line.file, line.line, name, stated.part_class)
             )
     found = _one_per_slot(tag, found, at)
-    found += [v for v in from_class if not any((v.kind, p) in declared for p in v.parts)]
+    found += left(from_class, declared)
     for name, (kind, *on) in cls.takes.items():
         # Only a rating of two Source parts is a supply output pair's rating. A rating
         # that didn't parse has its own finding already.
         if (
             kind != "rating"
-            or len(on) != 2
-            or not all(isinstance(parts.get(p), Source) for p in on)
+            or not is_output_pair(parts, on)
             or not any(v.keyword == name for v in found)
         ):
             continue
@@ -3570,10 +3580,9 @@ def _values(
                 ratings.append(
                     Value(group.parts, "rating", limit, where.file, where.line, keyword, owner)
                 )
-    # A value that the declaration leaves out stands in only for the parts that state none
-    # of their own, such as the loop of a part class that writes its signal on the part.
-    own = {(v.kind, p) for v in found for p in v.parts}
-    found += [v for v in unwritten if not any((v.kind, p) in own for p in v.parts)]
+    # A value that the declaration leaves out gives way to one that a part states itself, such
+    # as the loop of a part class that writes its signal on the part.
+    found += left(unwritten, [(v.kind, v.parts) for v in found])
     return found, ratings
 
 
