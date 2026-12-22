@@ -231,10 +231,11 @@ def rail_hint(
     or None. The advice uses the load's own number. A 347 V lamp on a
     600 V line fits a wye: 347 × √3 is about 600. A 120 V lamp on a 240 V
     line fits split phase: 120 × 2 is 240. Anything else gets no advice.
-    There is no advice either when the load's *band* can't take the swing
+    A DC rail gets none, because a wye and split phase are AC. There is no
+    advice either when the load's *band* can't take the swing
     of its own number, because the advice would not clear the error.
     """
-    if line is None or own.low != own.high or not own.ac:
+    if line is None or own.low != own.high or not own.ac or not volts.ac:
         return None
     if not holds(own, Voltage(own.low, own.low, ac=True, dc=False), band):
         return None

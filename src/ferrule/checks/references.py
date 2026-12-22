@@ -9,7 +9,7 @@ from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Reference
 from ferrule.project import DeviceRec
 from ferrule.resolve import Model
-from ferrule.volts import Feed, across, point_voltage, voltages
+from ferrule.volts import Feed, across, point_voltage, tells, voltages
 
 
 @dataclass
@@ -28,13 +28,12 @@ def reference_supply(model: Model) -> list[Finding]:
     """Report each reference pin that is not across a supply from the first pin of its part.
 
     The check starts when the first pin is on a point that has one stated
-    voltage, and every feed of that point is a supply output or an AC line
-    of a `Rail.supply()`. The build can tell a voltage from those feeds
-    only. The check reports the reference pin when the build can't tell a
-    voltage between the two pins. That covers a reference pin on the same
-    supply point, on a point that the same supply reaches through a fuse or
-    a contact, on another supply, or on an AC line next to a DC supply. It
-    also covers a reference pin that `.spare()` marks. The check says
+    voltage, and the build can tell a voltage from every feed of that point
+    (`_measured()`). The check reports the reference pin when the build
+    can't tell a voltage between the two pins. That covers a reference pin
+    on the same supply point, on a point that the same supply reaches
+    through a fuse or a contact, on another supply, or on an AC line next to
+    a DC supply. It also covers a reference pin that `.spare()` marks. The check says
     nothing about which pin is +, because a sinking module and a sourcing
     module differ there. It skips an unconnected reference pin, which the
     `unconnected-pin` check reports, and a pin that another finding covers.
@@ -74,14 +73,10 @@ def reference_supply(model: Model) -> list[Finding]:
 def _measured(feed: Feed) -> bool:
     """Return whether the build can tell a voltage from *feed* to another point.
 
-    It can for a supply output and for an AC line of a `Rail.supply()`. It
-    can't for an earth rail, for a supply that states no voltage, or for a
-    line of a DC `Rail.supply()`.
+    It can for a supply output, and for a line of a `Rail.supply()` that
+    `tells()` accepts.
     """
-    if feed.pair is not None:
-        return True
-    voltage = feed.voltage
-    return bool(feed.supply) and voltage is not None and voltage.ac and not voltage.dc
+    return feed.pair is not None or (bool(feed.supply) and tells(feed))
 
 
 def feeds_text(feeds: frozenset[Feed]) -> str:

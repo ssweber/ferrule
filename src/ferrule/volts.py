@@ -2,8 +2,10 @@
 
 A point gets its voltage from the rails and supply outputs that feed it:
 
-- The `volts=` of a `Rail.supply()` is the voltage between any two of its
-  lines.
+- The `volts=` of an AC `Rail.supply()` is the voltage between any two of
+  its lines. On DC, it is the voltage between the two rails of a supply that
+  has two. Three DC rails can be +24 V, 0 V and -24 V, so nothing here tells
+  the voltage between two of them.
 - The rail that `neutral=` names is the neutral of that supply's lines.
 - Rails of two supplies have no voltage between them, even when the
   supplies state the same voltage.
@@ -81,7 +83,7 @@ class Feed:
 class Across:
     """The voltage across a part, and the rails or supplies that it comes from, by name.
 
-    `three_phase` is True when three or more of the part's points are fed by a line.
+    `three_phase` is True when three or more of the part's points are fed by an AC line.
     `short_line` names the line when the voltage runs from a short-form line,
     such as "480vac", to a neutral. The build then takes the written voltage
     as the voltage to neutral.
@@ -288,11 +290,24 @@ def to_neutral(line: Feed) -> Voltage | None:
     return line.to_neutral or line.voltage
 
 
+def tells(line: Feed) -> bool:
+    """Return whether the build can tell the voltage from rail *line* to the other rails of its supply.
+
+    It can for an AC line, and for a line of a DC supply that has two rails.
+    It can't for a neutral or an earth rail, which state no voltage.
+    """
+    if line.voltage is None or line.voltage.ac == line.voltage.dc:
+        return False
+    return line.voltage.ac or len(line.supply) == 2
+
+
 def between(a: Feed, b: Feed) -> Voltage | None:
     """Return the voltage between *a* and *b*, or None when the build can't tell it.
 
     - The two outputs of one supply have the supply's voltage between them.
     - Two AC lines of one `Rail.supply()` have its voltage between them.
+    - The two rails of a DC `Rail.supply()` have its voltage between them,
+      whichever is positive. Three or more DC rails give none.
     - An AC line and the neutral of its own supply have the line's voltage
       to neutral between them.
     """
@@ -303,7 +318,7 @@ def between(a: Feed, b: Feed) -> Voltage | None:
     if not a.supply or a.supply != b.supply:
         return None
     line, other = (b, a) if a.neutral else (a, b)
-    if line.voltage is None or not line.voltage.ac or line.voltage.dc:
+    if not tells(line):
         return None
     return to_neutral(line) if other.neutral else line.voltage
 
@@ -327,7 +342,7 @@ def across(
     """Return the voltage between the points of *pins* of *rec*, or None when the build can't tell it.
 
     Every pair of points that gives a voltage must give the same one. The
-    part is three-phase when three or more of its points are fed by a line.
+    part is three-phase when three or more of its points are fed by an AC line.
     Counting points, not line names, keeps a coil across two reversing motor
     leads single-phase, although one lead carries L1 or L3.
     """
@@ -361,7 +376,7 @@ def across(
     return Across(
         volts,
         tuple(sorted(names)),
-        len(lined) >= 3,
+        volts.ac and len(lined) >= 3,
         min(short) if short else None,
         frozenset(pairs),
         frozenset(rails),

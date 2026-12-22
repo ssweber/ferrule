@@ -211,8 +211,11 @@ def column(phases: Literal[1, 3], volts: Voltage) -> tuple[int, Source] | None:
     """Return the voltage column of the full-load current table that *volts* falls in, and its source.
 
     The whole of *volts* must fall in one column, so "208..230vac" falls in
-    none. Return None when no column holds it.
+    none. Return None when no column holds it. The tables are for AC motors,
+    so "230vdc" and "230vac/dc" fall in none.
     """
+    if volts.dc:
+        return None
     for heading, low, high, source in motor_columns(phases):
         if low <= volts.low and volts.high <= high:
             return heading, source

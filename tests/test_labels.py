@@ -235,7 +235,8 @@ def test_a_host_jumper_lands_on_the_pin_that_the_host_renamed(tmp_path: Path) ->
     )
     sheet = 'with power(P, N):\n    with wire(C1, OL1("1,2")): load(T1)'
     path = tmp_path / "panel.py"
-    path.write_text(drawing(devices, sheet), encoding="utf-8")
+    text = drawing(devices, sheet).replace('volts="24vdc"', 'volts="240vac"')
+    path.write_text(text, encoding="utf-8")
     built = ferrule.build(ferrule.record(path))
     assert built.findings == []
     (jumper,) = [w for w in built.wires if w.kind == "jumper"]
