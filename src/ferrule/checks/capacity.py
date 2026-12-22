@@ -6,7 +6,14 @@ from typing import assert_never
 
 from ferrule.built import BuiltLimit
 from ferrule.capacity import Current, GroupCurrents, group_currents
-from ferrule.checks._common import amps_text, joined, load_level, rating_at, share_text
+from ferrule.checks._common import (
+    amps_text,
+    carried_text,
+    joined,
+    load_level,
+    rating_at,
+    share_text,
+)
 from ferrule.findings import Finding, Level, finding, site
 from ferrule.project import Element, part_name, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Unusable, Value, Watts
@@ -89,7 +96,7 @@ def _point(
     text = part_name(rec.tag, part)
     used = next((el for el in rows if el.device is rec and el.part == part), None)
     loads = joined([load.text for load in current.counted])
-    carries = f"{text} carries {amps_text(current.amps)} to {loads}"
+    carries = f"{text} {carried_text(current)}"
     per = f"{amps_text(rating.amps)} per point"
     if level == "error":
         label = f"{carries}, over its rating of {per}"
@@ -107,7 +114,10 @@ def _point(
 def _common(group: GroupCurrents, current: Current, rating: BuiltLimit, level: Level) -> Finding:
     """Return the finding for the common of *group*, at the device's declaration."""
     rec = group.rec
-    carries = f"{py_name(rec.tag)}'s {group.name} carry {amps_text(current.amps)} together"
+    carry = f"carry {amps_text(current.amps)} together"
+    carries = (
+        f"{py_name(rec.tag)}'s {group.name} {carried_text(current) if current.doubtful else carry}"
+    )
     per = f"{amps_text(rating.amps)} per common"
     if level == "error":
         label = f"{carries}, over their rating of {per}"

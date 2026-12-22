@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from ferrule.capacity import Current
 from ferrule.connect import Connection
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
@@ -73,6 +74,17 @@ def bond_text(model: Model, node: int) -> str:
     if item.kind != "pin":
         return item.text
     return next((n.text for n in nodes if n.supply_of == node), item.text)
+
+
+def carried_text(current: Current) -> str:
+    """Return what an output or a pole carries, such as "carries 0.4 A to SV1".
+
+    It is "may carry" when the sum is `doubtful`.
+    """
+    amps, loads = amps_text(current.amps), joined([load.text for load in current.counted])
+    if not current.returns:
+        return f"carries {amps} to {loads}"
+    return f"{'may carry' if current.doubtful else 'carries'} {amps} for {loads}"
 
 
 def joined(texts: list[str]) -> str:

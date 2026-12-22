@@ -475,8 +475,9 @@ def test_an_output_that_feeds_another_common_of_its_group_carries_its_loads(
     assert [(code, level) for code, level, *_ in capacity(built)] == [("point-current", "error")]
 
 
-def test_a_fuse_that_only_pins_connect_is_listed_as_not_counted(tmp_path: Path) -> None:
-    # No row passes FU3, so the walk stops at it, and SV2 behind it is missing from the sum.
+def test_a_load_behind_a_fuse_that_only_pins_connect_has_a_sum_of_its_own(tmp_path: Path) -> None:
+    # No row passes FU3, so the walk stops at it. SV2 behind it goes off with y[1], so y[1]
+    # carries it. The build adds no load that the walk misses to SV1.
     devices = f'{FED_ELSEWHERE}\nFU3 = Fuse("FU3")\nTB = Strip("TB", T=Terminals(1))'
     sheet = (
         "with power(DC_24V, ret=DC_0V):\n"
@@ -487,10 +488,19 @@ def test_a_fuse_that_only_pins_connect_is_listed_as_not_counted(tmp_path: Path) 
     )
     built = build(tmp_path, devices, sheet)
     outputs = group(built, "PLC1", "outputs")
-    unpassed = ("FU3.path: no row passes it",)
-    assert rounded(outputs.currents[0]) == BuiltCurrent("y[1]", 0.05, ("SV1.coil",), unpassed)
-    assert rounded(outputs.common) == BuiltCurrent(None, 0.05, ("SV1.coil",), unpassed)
-    assert capacity(built) == []
+    left = (
+        "SV1.coil: the build can't tell how much of its current adds to this sum",
+        "FU3.path: no row passes it",
+    )
+    assert rounded(outputs.currents[0]) == BuiltCurrent("y[1]", 0.5, ("SV2.coil",), left)
+    assert rounded(outputs.common) == BuiltCurrent(None, 0.5, ("SV2.coil",), left)
+    assert [(level, message) for _, level, message, _ in capacity(built)] == [
+        (
+            "warning",
+            "PLC1's outputs may carry 0.5 A for SV2, 83% of their rating of 0.6 A per common",
+        ),
+        ("error", "PLC1.y[1] may carry 0.5 A for SV2, over its rating of 0.1 A per point"),
+    ]
 
 
 def test_fla_gives_a_current_on_an_output_whose_voltage_is_unknown(tmp_path: Path) -> None:

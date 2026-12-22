@@ -1153,6 +1153,12 @@ class BuiltCurrent:
     reaches and does not count, with the reason: "SW1.path: no pin to
     count its draw through" or "SV2.coil: only its Return is on this
     point".
+
+    `counted` holds the loads that the walk reaches, or else loads whose
+    current returns through the output or the pole, whichever sum is larger.
+    The text of a load that only another sum counts ends with "the build
+    can't tell how much of its current adds to this sum". `counted` leaves
+    out a load that the output or the pole never carries.
     """
 
     part: str | None
@@ -1241,11 +1247,12 @@ class BuiltProtection:
     reports a `rating-value` finding.
 
     `poles` has the current through each pole, in the order that the type
-    lists them. Every load counts as on at once. A load counts on the pole
-    that feeds it. A pole that carries only the load's Return pin lists the
-    load and counts no current for it. `points` lists the id of
-    each point that the part protects, in the order of
-    `BuiltProject.points`.
+    lists them. A load counts on the pole that feeds it, or on a pole that
+    its current surely returns through. All loads that a pole feeds count as
+    on at once. Of the loads that return through it by two lines, only those
+    of the line with the larger sum count.
+    `points` lists the id of each point that the part protects, in the order
+    of `BuiltProject.points`.
 
     `minimum` is 1.25 times the current of the pole that carries the most.
     It is None when no pole counts a load. `fuse_rating` and
@@ -1293,9 +1300,9 @@ class BuiltMotor:
 
     `fla` is the nameplate full-load current in amps, from the motor's draw
     in amps, such as `fla=`, or None. `contactors` lists the tag of each
-    contactor whose main poles feed the motor, and `overloads` the tag of
-    each device whose `amps=` range protects it, both sorted with the
-    numbers in order: C2 before C10.
+    contactor whose main poles carry the motor's current, and `overloads`
+    the tag of each device whose `amps=` range protects it, both sorted with
+    the numbers in order: C2 before C10.
     """
 
     device: str
