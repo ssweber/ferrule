@@ -1165,6 +1165,7 @@ class Device:
         _check_connectors(self, options, at)
         _check_texts(self, options, at)
         defs = self.define()
+        _check_used_options(self, defs, at)
         _check_contact_numbers(self, defs, at)
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
@@ -1302,7 +1303,8 @@ class Device:
 
         Parts and pins come in drawing order. The default returns the class
         attributes. Override it when the parts depend on the declaration's
-        options, and start from `super().define()`.
+        options, and start from `super().define()`. The build may call it
+        more than once for one device, with other values of an option.
         """
         return dict(self._class_defs)
 
@@ -2568,6 +2570,97 @@ def _listed_contacts(device: Device) -> Contacts | None:
     return value if isinstance(value, Contacts) else None
 
 
+def _check_used_options(device: Device, defs: Mapping[str, Decl], at: Where) -> None:
+    """Warn about each option of the declaration that builds a part, but not on this class.
+
+    A class can return a part of its own from `define()`, under the name of
+    the part that an option builds. When `define()` returns *defs* for every
+    other value of the option too, the value in the declaration changes
+    nothing.
+    """
+    cls = type(device)
+    listed = set() if cls.contact_list is None else {cls.contact_list.option}
+    for option in sorted(_part_options(cls) | listed):
+        given = device.option(option)
+        # `lamp=True` is right on a class that has a lamp of its own.
+        agrees = isinstance(given, bool) and given == (option in defs)
+        if option not in device.__dict__["_given"] or agrees:
+            continue
+        if _option_matters(device, option, defs):
+            continue
+        keyword = f"{option}={shown(given)}"
+        fixed = cls._narrowed.get(option, ())
+        needed = len(fixed) > 1 or not fixed and getattr(cls, option, REQUIRED) is REQUIRED
+        reads = f"read it in define() with self.option({option!r})"
+        current().report(
+            "option-value",
+            site(
+                at,
+                f"{keyword} changes nothing, because {cls.__name__} has the same parts with any {option}=",
+                f"{option}=",
+            ),
+            hint=f"{reads}, or fix {option} on the line of class {cls.__name__} and remove it here"
+            if needed
+            else f"remove {option}=, or {reads}",
+            level="warning",
+        )
+
+
+def _part_options(cls: type) -> set[str]:
+    """Return the name of each `PartOption` of *cls*."""
+    return {
+        name
+        for klass in cls.__mro__
+        for name, value in vars(klass).items()
+        if isinstance(value, PartOption)
+    }
+
+
+def _option_matters(device: Device, option: str, defs: Mapping[str, Decl]) -> bool:
+    """Say whether another value of *option* gives *device* other parts than *defs*, or other faces."""
+    cls = type(device)
+    states = next(k for k in cls.__mro__ if option in inspect.get_annotations(k))
+    defines = next(k for k in cls.__mro__ if "define" in vars(k))
+    if issubclass(states, defines):
+        # The type that states the option builds the part itself.
+        return True
+    listing, given = cls.contact_list, device.option(option)
+    if listing is not None and listing.option == option:
+        # A list of two contacts can add one beside the class's own, which this check leaves alone.
+        single = [read(option, x, listing.first, hosted=cls.positioned) for x in ("NO", "NC")]
+        others = [None, *single]
+    else:
+        others = _option_literals(cls).get(option, (True, False) if isinstance(given, bool) else ())
+    project = current()
+    known = len(project.findings)
+    # define() may keep what it reads on the device, so each value is tried on a copy.
+    trial = object.__new__(cls)
+    try:
+        for value in others:
+            trial.__dict__.clear()
+            trial.__dict__.update(
+                device.__dict__, _options=dict(device.__dict__.get("_options", {}))
+            )
+            setattr(trial, option, value)
+            if (_drawn(trial.define()), trial.sides()) != (_drawn(defs), device.sides()):
+                return True
+    except Exception:  # define() reads the option when only another value makes it fail
+        return True
+    finally:
+        del project.findings[known:]
+    # With no other value to try, nothing says that the option is ignored.
+    return not others
+
+
+def _drawn(defs: Mapping[str, Decl]) -> dict[str, tuple[type, dict[str, object]]]:
+    """Return what each of *defs* holds, without the line and the class that made it."""
+    made = ("declared", "at", "owner")
+    return {
+        name: (type(part), {k: v for k, v in vars(part).items() if k not in made})
+        for name, part in defs.items()
+    }
+
+
 def _check_contact_numbers(device: Device, defs: Mapping[str, Decl], at: Where) -> None:
     """Raise `option-value` when a contact that *device* lists has the number of another part's pin.
 
@@ -3339,12 +3432,7 @@ def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
     `PartOption` of the type, or the type must build parts in its own
     `define()`, as `Motor` builds its speed switch.
     """
-    options = {
-        name
-        for klass in cls.__mro__
-        for name, value in vars(klass).items()
-        if isinstance(value, PartOption)
-    }
+    options = _part_options(cls)
     builds = cls.define is not Device.define
     for mover, moved in cls.moves.items():
         if mover not in parts:
