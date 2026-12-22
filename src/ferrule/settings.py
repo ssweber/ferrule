@@ -9,13 +9,18 @@ columns = "letters"
 
 [text.pin]
 size = "large"
+
+[wire_colors]
+power = "BLK"
 ```
 
 `applied()` walks the fields of `Style`, and of each dataclass that it holds.
 A key has the name of its field, and a table has the name of the field that
 holds its dataclass. No field is named here, so a field that is added to a
-style works from the file too. `style` is the one other key. It names the
-preset that the rest of the file changes. The fields in
+style works from the file too. There are two other keys. `style` names the
+preset that the rest of the file changes. `wire_colors` is the table of the
+shop colors, with the fields of `ShopColors`, and it changes no style. A kind of
+circuit that it leaves out has its NFPA 79 color. The fields in
 `ferrule.style.WORKED_OUT` are no keys, because `line` and `text` set them.
 
 The type of a field says which values it can have:
@@ -27,6 +32,7 @@ The type of a field says which values it can have:
   such as `pitch.unit = 1e-9` could fill the memory.
 - TOML has no null, so `"none"` stands for `None`.
 - A tuple is a list.
+- A color is text that `ferrule.colors` reads, such as "ORG" or "WHT/BLU".
 - A type in `ferrule.style.NAMED`, such as the direction of a page, has names.
 
 The style is built in three steps. The preset comes first, and then the
@@ -47,11 +53,16 @@ from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import cache
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
+from ferrule.colors import Color, NoColor, ShopColors, read_color
+from ferrule.data import nfpa_colors
 from ferrule.style import NAMED, WORKED_OUT, Look, Style, looked
 from ferrule.tomlkeys import KeyPath
 
 STYLE_KEY = "style"
 """The key that names the preset."""
+
+COLORS_KEY = "wire_colors"
+"""The key of the table of the shop colors."""
 
 NONE = "none"
 """The text that stands for `None` in the file."""
@@ -84,9 +95,10 @@ class Fault:
 
 @dataclass(frozen=True)
 class Applied:
-    """The style that a table gives, the preset that it names, or None, and the faults."""
+    """The style and the shop colors that a table gives, the preset that it names, or None, and the faults."""
 
     style: Style
+    colors: ShopColors
     preset: str | None
     faults: tuple[Fault, ...]
 
@@ -100,7 +112,10 @@ class _Wrong(Exception):
 
 
 def applied(table: Mapping[str, object], default: str) -> Applied:
-    """Return the style that *table* sets, from the preset that it names or else from *default*."""
+    """Return the style and the shop colors that *table* sets.
+
+    The style comes from the preset that the table names, or else from *default*.
+    """
     leaves: list[_Leaf] = []
     faults: list[Fault] = []
     _read(table, _keys(), (), leaves, faults)
@@ -108,17 +123,25 @@ def applied(table: Mapping[str, object], default: str) -> Applied:
     preset = next((value for path, value, _ in leaves if path == (STYLE_KEY,)), None)
     base = preset if isinstance(preset, Style) else NAMED[Style][default]
     assert isinstance(base, Style)
-    style, refused = _styled(base, [leaf for leaf in leaves if leaf[0] != (STYLE_KEY,)])
+    style, refused = _styled(
+        base, [leaf for leaf in leaves if leaf[0][0] not in (STYLE_KEY, COLORS_KEY)]
+    )
+    colors = [(path[1:], value, text) for path, value, text in leaves if path[0] == COLORS_KEY]
     return Applied(
         style,
+        _changed(nfpa_colors(), colors),
         name if isinstance(name, str) and preset is not None else None,
         (*faults, *refused),
     )
 
 
 def _keys() -> dict[str, Any]:
-    """Return the type of each key at the top of the file: `style`, and the fields of `Style` that a file sets."""
-    return {STYLE_KEY: Style} | {k: v for k, v in _fields(Style).items() if k not in WORKED_OUT}
+    """Return the type of each key at the top of the file.
+
+    The keys are `style`, the fields of `Style` that a file sets, and `wire_colors`.
+    """
+    looks = {k: v for k, v in _fields(Style).items() if k not in WORKED_OUT}
+    return {STYLE_KEY: Style, **looks, COLORS_KEY: ShopColors}
 
 
 @cache
@@ -165,6 +188,10 @@ def _read(
                 allowed_here = f"`{key}` can be {wanted}"
                 if cls is not None:
                     allowed_here += f". Its keys are {_listed(_fields(cls))}"
+                if Color in _options(kind) and isinstance(value, str):
+                    read = read_color(value)
+                    assert isinstance(read, NoColor)
+                    problem, allowed_here = read.problem, read.hint()
                 faults.append(Fault("value", path, problem, allowed_here))
 
 
@@ -176,7 +203,7 @@ def _options(kind: Any) -> tuple[Any, ...]:
 def _table_of(kind: Any) -> type | None:
     """Return the dataclass that the file sets as a table for *kind*, or None."""
     for each in _options(kind):
-        if isinstance(each, type) and is_dataclass(each) and each not in NAMED:
+        if isinstance(each, type) and is_dataclass(each) and each not in (*NAMED, Color):
             return each
     return None
 
@@ -206,6 +233,9 @@ def _value(kind: Any, value: object) -> object:
     elif kind in NAMED:
         if isinstance(value, str) and value in NAMED[kind]:
             return NAMED[kind][value]
+    elif kind is Color:
+        if isinstance(value, str) and isinstance(read := read_color(value), Color):
+            return read
     elif kind is float:
         least, most = SIZES
         if isinstance(value, int | float) and not isinstance(value, bool):
@@ -239,6 +269,8 @@ def _wanted(kind: Any) -> str:
             words.append(f"a list of {len(get_args(each))} values, each {' or '.join(inner)}")
         elif each in NAMED:
             words += [f'"{name}"' for name in NAMED[each]]
+        elif each is Color:
+            words.append('a color, such as "ORG" or "WHT/BLU"')
         elif is_dataclass(each):
             words.append("a table")
         else:

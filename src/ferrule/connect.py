@@ -36,9 +36,10 @@ from functools import cached_property
 from itertools import groupby, zip_longest
 from typing import Any, Literal
 
+from ferrule.colors import Color
 from ferrule.declare import Rail
 from ferrule.device import contact_names
-from ferrule.findings import Finding, Frame, Level, Where, finding, site
+from ferrule.findings import Finding, Frame, Level, Where, count, finding, site
 from ferrule.grammar import And, Or
 from ferrule.hints import Code, Hint, Words, spread
 from ferrule.ids import (
@@ -66,6 +67,7 @@ from ferrule.project import (
     DeviceRec,
     Element,
     Endpoint,
+    LineColors,
     Lines,
     PinDecl,
     Point,
@@ -77,6 +79,7 @@ from ferrule.project import (
     colon_finding,
     is_supply,
     lines_code,
+    misplaced_color,
     name_order,
     py_name,
 )
@@ -254,6 +257,21 @@ class Label:
     order: int
 
 
+@dataclass(frozen=True)
+class Painted:
+    """A color that a row states for the point of a node.
+
+    `source` is True on a supply output, where the color goes on past
+    contacts and fuses. It is False on a contact or another part that a line
+    leaves. `wire_colors.py` decides which wires the color then covers.
+    """
+
+    node: int
+    color: Color
+    where: Where
+    source: bool
+
+
 @dataclass(frozen=True, eq=False)
 class Run:
     """The pins of a `jumpered=True` declaration that its supplied links join.
@@ -361,6 +379,9 @@ class Collected:
     on a load runs on to all the load's Return pins, so when two lines of
     one load share a Return pin, each line lists it. A part that
     the pass could not resolve has no entry.
+    `painted` lists the colors that a `color=` in a row states, on a part
+    that a line leaves or on a supply output. The color of a rail is on the rail
+    (`Rail.color`), and that of a `.pin()` on its `PinDecl`.
     `drawn` maps each node of those paths to the places on a sheet that
     name it: a `power()`, a `wire()` header or an end. A `ret=` draws a
     name of its point, and no pin, so it is not one of them.
@@ -384,6 +405,7 @@ class Collected:
     pins: dict[tuple[int, str], int] = field(default_factory=dict)
     connections: list[Connection] = field(default_factory=list)
     labels: list[Label] = field(default_factory=list)
+    painted: list[Painted] = field(default_factory=list)
     runs: list[Run] = field(default_factory=list)
     bound: list[tuple[Point, int]] = field(default_factory=list)
     begins: dict[int, list[list[int | None]]] = field(default_factory=dict)
@@ -1115,6 +1137,7 @@ class _Collector:
             if label:
                 self._label(node, label, el.where)
             lines.append(node)
+        self._paint(el.color, lines, source=supply)
         return lines
 
     def _start(self, el: Element, part: Through) -> list[_Line]:
@@ -1238,11 +1261,39 @@ class _Collector:
             self._report("not-fed", site(el.where, f"no feed() ends on {text}"), hint=hint)
 
     def _label_ends(self, el: Element, ends: Sequence[_Line]) -> None:
-        """Record the numbers written on *el*, one for each line that leaves it."""
+        """Record the numbers and the colors written on *el*, one for each line that leaves it."""
+        self._paint(el.color, ends)
         if el.labels and self._label_count(el, len(ends)):
             for node, label in zip(ends, el.labels, strict=True):
                 if node is not None:
                     self._label(node, label, el.where)
+
+    def _paint(
+        self, stated: LineColors | None, lines: Sequence[_Line], *, source: bool = False
+    ) -> None:
+        """Record what a `color=` states for *lines*. It has one color, or one for each line."""
+        if stated is None:
+            return
+        for node, color in zip(lines, self._counted(stated, len(lines)), strict=False):
+            if node is not None and color is not None:
+                self.out.painted.append(Painted(int(node), color, stated.where, source))
+
+    def _counted(self, stated: LineColors, lines: int, hint: str = "") -> tuple[Color | None, ...]:
+        """Return the color of each of *lines* lines, or no colors after a finding with *hint*."""
+        colors = stated.of(lines)
+        if colors is None:
+            self._report(
+                "color-count",
+                site(
+                    stated.where,
+                    f"{count(len(stated.colors), 'color')} for {count(lines, 'line')}",
+                    "color=",
+                ),
+                hint=hint
+                or "state one color for every line, or one for each line, separated by commas",
+                level="warning",
+            )
+        return colors or ()
 
     def _label(self, node: int, text: str, where: Where) -> None:
         self.order += 1
@@ -1749,12 +1800,11 @@ class _Collector:
             return
         rec = el.device
         if ep.verb == "feed":
-            if el.labels:
-                self._label_endpoint(
-                    el,
-                    "write the number on the last part of the wire header; for the wire that "
-                    "leaves the part, write it in power()",
-                )
+            self._label_endpoint(
+                el,
+                "write the number on the last part of the wire header; for the wire that "
+                "leaves the part, write it in power()",
+            )
             self._through(el, lines, ends_row=True)
             return
         self.out.used.add(id(rec))
@@ -1764,11 +1814,9 @@ class _Collector:
             self._fail(el, part, lines, 0)
             return
         ins = part.ins if isinstance(part, Load) else part.pin_names
-        if el.labels:
-            self._label_endpoint(
-                el,
-                "move the number to the last part of the wire header, or to the source in power()",
-            )
+        self._label_endpoint(
+            el, "move the number to the last part of the wire header, or to the source in power()"
+        )
         if len(lines) != len(ins) and not _any_dead(lines):
             self._line_count(el, part, len(ins), len(lines))
             self._fail(el, part, lines, 0)
@@ -1790,11 +1838,12 @@ class _Collector:
             self.loads.append((ep, el, part, self.sheet))
 
     def _label_endpoint(self, el: Element, hint: str) -> None:
-        self._report(
-            "label-endpoint",
-            site(el.where, "wire number on the part that ends the row"),
-            hint=hint,
-        )
+        """Report a wire number or a color on *el*, which ends its row."""
+        if el.labels:
+            label = "wire number on the part that ends the row"
+            self._report("label-endpoint", site(el.where, label), hint=hint)
+        elif el.color is not None:
+            self.out.findings.append(misplaced_color("the part that ends the row", el.color.where))
 
     def _find_powers(self, items: Sequence[_Item], above: tuple[PowerBlock, ...]) -> None:
         """Note the power blocks around each endpoint in *items*, and the nodes that rows feed.
@@ -2003,6 +2052,9 @@ class _Collector:
         names = out.effective[id(decl)]
         if not names:
             return
+        if decl.color is not None:
+            fix = "state one color. For two colors, write two .pin() calls"
+            self._counted(decl.color, 1, fix)
         if isinstance(decl.target, Switched):
             self._switched(decl, decl.target, names)
             return

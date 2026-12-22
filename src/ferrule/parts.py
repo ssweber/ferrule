@@ -65,6 +65,9 @@ __all__ = [
 
 Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
 
+LoadCircuit = Literal["power", "control"]
+"""The kind of circuit that a load is on. It decides the color of the wires that feed the load."""
+
 DEFINING: ContextVar[type | None] = ContextVar("ferrule.defining", default=None)
 """The device type whose own `define()` is running, or None.
 
@@ -197,6 +200,34 @@ def _not_a_wire_count(kind: str, wires: object) -> None:
         site(where(), problem, "wires="),
         hint="write how many wires the screw accepts, such as wires=4",
     )
+
+
+def _load_circuit(kind: str, given: object) -> LoadCircuit | None:
+    """Return the `circuit=` of a load of the class *kind*, or None when *given* names no circuit.
+
+    A value that names none is a `circuit-unknown` warning at the call while
+    a file records. Outside a recording it raises TypeError.
+    """
+    match given:
+        case None:
+            return None
+        case "power":
+            return "power"
+        case "control":
+            return "control"
+    # These modules import this one, so the import waits until a mistake needs it.
+    from ferrule.context import _active, where
+    from ferrule.findings import site
+
+    project = _active.get()
+    problem = f"{shown(given)} is not a kind of circuit that a load can be on"
+    hint = 'write circuit="power" or "control"'
+    if project is None:
+        raise TypeError(f"{kind}(circuit=...): {problem}. Hint: {hint}.")
+    project.report(
+        "circuit-unknown", site(where(), problem, "circuit="), hint=hint, level="warning"
+    )
+    return None
 
 
 def _not_a_pin_name(
@@ -576,10 +607,18 @@ class Load(_Ends):
     function and - on its Return pins, as the maker's sheet marks them. A
     diode module and a DC coil with an LED are polarized. The `polarity`
     check reports a part that the rows wire the other way round.
+
+    `circuit=` is the kind of circuit that the load is on: "power" for a
+    heater, "control" for a coil. The wire list reads it for the color of
+    the wires that feed the load. Without it, the load is on a power circuit
+    when the build knows that it is a motor, or when its voltage is too high
+    for a control circuit. Otherwise it is on a control circuit
+    (wire_colors.py).
     """
 
     role = "Load"
     default_symbol = "coil"
+    default_circuit: ClassVar[LoadCircuit | None] = None
 
     def __init__(
         self,
@@ -590,6 +629,7 @@ class Load(_Ends):
         draw: Watts | VA | Amps | HP | None = None,
         tolerance: float | tuple[float, float] | TableTolerance | None = None,
         polarized: bool = False,
+        circuit: str | None = None,
     ) -> None:
         if not isinstance(polarized, bool):
             raise TypeError(
@@ -597,6 +637,7 @@ class Load(_Ends):
                 "or leave it out."
             )
         self.polarized = polarized
+        self.circuit = _load_circuit(type(self).__name__, circuit) or self.default_circuit
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self._state("draw", draw, (Watts, VA, Amps, HP))
         read = None if tolerance is None else accepted(read_tolerance("tolerance", tolerance))
@@ -616,10 +657,15 @@ class Load(_Ends):
 
 
 class Transform(Load):
-    """A load whose outputs are Sources: a power supply's input, a transformer's primary."""
+    """A load whose outputs are Sources: a power supply's input, a transformer's primary.
+
+    It is on a power circuit. A small part whose input is on a control
+    circuit, such as a signal converter, states `circuit="control"`.
+    """
 
     role = "Transform"
     default_symbol = "transform"
+    default_circuit = "power"
 
 
 class Input(_Ends):

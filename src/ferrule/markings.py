@@ -82,8 +82,8 @@ class TerminalRef(Ref):
         assert isinstance(self.device, Places) and self.part is not None
         return self.device._part_code(self.part)
 
-    def __call__(self, *labels: object) -> Ref:
-        misused_point(self.text, self.kind, labels, self.code)
+    def __call__(self, *labels: object, color: object = None) -> Ref:
+        misused_point(self.text, self.kind, labels, self.code, color)
         return self
 
     def __invert__(self) -> Ref:
@@ -311,8 +311,8 @@ class Places:
         """Return what to write in place of a name that there is none of. *each* goes after "one"."""
         raise NotImplementedError
 
-    def __call__(self, *labels: object) -> Self:
-        misused_point(py_name(self.tag), self._ref.kind, labels, self._write_one())
+    def __call__(self, *labels: object, color: object = None) -> Self:
+        misused_point(py_name(self.tag), self._ref.kind, labels, self._write_one(), color)
         return self
 
     def __invert__(self) -> Self:

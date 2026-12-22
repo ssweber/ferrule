@@ -118,6 +118,48 @@ with Sheet("S"):
 """,
     ),
     (
+        "color-unknown",
+        "wire",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with FIELD: LS1 = LimitSwitch("LS1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(LS1("7", color="ORNGE")): load(CR1)
+""",
+    ),
+    (
+        "color-unknown",
+        "lead",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with FIELD: LS1 = LimitSwitch("LS1", leads={"14": "ORNGE"})
+with Sheet("S"):
+    with power(L1, ret=N), wire(LS1("7")): load(CR1)
+""",
+    ),
+    (
+        "circuit-unknown",
+        "heater",
+        """\
+class Heater(Device):
+    element = Load("1", Return("2"), symbol="box", default=True, circuit="heating")
+with FIELD: HTR1 = Heater("HTR1")
+with Sheet("S"):
+    with power(L1, ret=N): load(HTR1)
+""",
+    ),
+    (
+        "color-unknown",
+        "one line of three",
+        """\
+P1, P2, P3 = Rail.supply("P1", "P2", "P3", volts="480vac", color="BRN,ORNGE,YEL")
+PE = Rail.earth("PE")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(P1, P2, P3): load(MTR1)
+""",
+    ),
+    (
         "bare-strip",
         "row of three lines",
         """\

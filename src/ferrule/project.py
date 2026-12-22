@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Literal
 
+from ferrule.colors import Color, NoColor, read_colors
 from ferrule.findings import (
     Finding,
     Frame,
@@ -144,21 +145,50 @@ def lines_code(places: Sequence[tuple[DeviceRec, str, Code]], words: Sequence[st
     return codes[0] if len(codes) == 1 else Code("(", code_list(codes), ")")
 
 
-def labels_code(labels: Sequence[str]) -> str:
-    """Return the call that writes *labels*, as a drawing file writes it: `("9,10")`."""
-    return f"({json.dumps(','.join(labels), ensure_ascii=False)})" if labels else ""
+@dataclass(frozen=True)
+class LineColors:
+    """The colors that one `color=` states: one for every line, or one for each line in order.
 
-
-def labeled_code(rec: DeviceRec, part: str | None, plain: Code, labels: tuple[str, ...]) -> Code:
-    """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* on it.
-
-    A name that the file binds to the part with these labels, as in
-    `DC_24V = PWS1.pos("24vdc")`, stands for the whole.
+    A color is None where the text is no color, and a finding says so.
+    `text` is the value as the file writes it, and `where` is the call.
     """
-    if not labels:
+
+    colors: tuple[Color | None, ...]
+    text: str
+    where: Where
+
+    def of(self, count: int) -> tuple[Color | None, ...] | None:
+        """Return the color of each of *count* lines, or None when the number of colors is wrong."""
+        if len(self.colors) == 1:
+            return self.colors * count
+        return self.colors if len(self.colors) == count else None
+
+
+def labels_code(labels: Sequence[str], color: LineColors | None = None) -> str:
+    """Return the call that writes *labels* and *color*, as a drawing file writes it: `("9,10")`."""
+    words = [json.dumps(",".join(labels), ensure_ascii=False)] if labels else []
+    if color is not None:
+        words.append(f"color={json.dumps(color.text, ensure_ascii=False)}")
+    return f"({', '.join(words)})" if words else ""
+
+
+def labeled_code(
+    rec: DeviceRec,
+    part: str | None,
+    plain: Code,
+    labels: tuple[str, ...],
+    color: LineColors | None = None,
+) -> Code:
+    """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* and *color*.
+
+    A name that the file binds to the part with the same labels and color, as
+    in `DC_24V = PWS1.pos("24vdc")`, stands for the whole.
+    """
+    call = labels_code(labels, color)
+    if not call:
         return plain
-    code = Code(plain, labels_code(labels))
-    return code if part is None else Code(Named((*rec.named_part(part), labels), code))
+    code = Code(plain, call)
+    return code if part is None else Code(Named((*rec.named_part(part), call), code))
 
 
 def declare_inside(project: RecordedProject, declared: object, tag: str, call: str | None) -> Hint:
@@ -347,7 +377,9 @@ class DeviceRec:
     as a sensor's `switching`, to the chosen value as text.
     An option that the part class fixes to one value is not a setting.
     `leads` maps pin names
-    to factory lead colors. `attach` and `jumpers` are the type's faces
+    to the texts of `leads=`. `conductors` maps each pin that is a conductor
+    of a maker to its color, or to None when its marking is no color. Such a
+    pin is a lead of `leads=`, a flying lead or a core of a cable. `attach` and `jumpers` are the type's faces
     (attachment points) and jumpers. The pins of each face are the pins that
     its entries name. `lost` maps each face that a finding left out of
     `attach` to its kind. A `.mount()` that names one reports nothing more.
@@ -541,9 +573,19 @@ class DeviceRec:
     labels_missing: tuple[tuple[str, Finding], ...] = ()
     call: str | None = None
     places: Strip | Cable | None = None
+    conductors: dict[str, Color | None] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
+
+    @property
+    def flying(self) -> bool:
+        """Whether the pins are flying leads: a cordset's, or a sensor's with a pigtail.
+
+        A cordset has one face. The far end of a cable with two faces, such as an
+        extension or a ZIPLink cable, plugs into a device.
+        """
+        return self.pigtail or (self.premade and len(self.attach) == 1)
 
     @property
     def host(self) -> DeviceRec | None:
@@ -810,6 +852,7 @@ class Element:
     as `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is
     None when the element has no labels. `doubt` says which contacts the row
     names when its words fit no single one of them. `part` is then None.
+    `color` is what `color=` states in the same call as the labels, or None.
     """
 
     device: DeviceRec
@@ -824,6 +867,7 @@ class Element:
     screw: str | None = None
     labels_at: Where | None = None
     doubt: Doubt | None = None
+    color: LineColors | None = None
 
     @property
     def bank_or_part(self) -> str | None:
@@ -847,7 +891,7 @@ class Element:
     @property
     def code(self) -> Code:
         """The element in the code of a hint: `~starter_overload.trip("17")`."""
-        code = labeled_code(self.device, self.part, self.plain_code, self.labels)
+        code = labeled_code(self.device, self.part, self.plain_code, self.labels, self.color)
         return Code("~" if self.nc else "", code)
 
     @property
@@ -922,13 +966,19 @@ class Point:
         misused_point(self.name or "this point", "named point", None, self.code)
         return self
 
-    def __call__(self, *labels: object) -> Point:
-        misused_point(self.name or "this point", "named point", labels, self.code)
+    def __call__(self, *labels: object, color: object = None) -> Point:
+        misused_point(self.name or "this point", "named point", labels, self.code, color)
         return self
 
 
-def misused_point(name: str, kind: str, used: object | None, write: Code | Hint) -> None:
-    """Report `~` (*used* is None) or a wire number *used* on a rail or a named point.
+def misused_point(
+    name: str,
+    kind: str,
+    used: tuple[object, ...] | None,
+    write: Code | Hint,
+    color: object = None,
+) -> None:
+    """Report `~` (*used* is None), or a wire number *used* or a *color*, on a rail or a named point.
 
     *write* is what the hint says to write in its place: its code, when the
     file has no words that can be read, or a hint of its own.
@@ -943,12 +993,28 @@ def misused_point(name: str, kind: str, used: object | None, write: Code | Hint)
             site(where(), f"{name} is a {kind}, not a contact"),
             hint=Hint("remove the ~ and ", write),
         )
+    elif not used and color is not None:
+        current().findings.append(misplaced_color(f"a {kind}", where()))
     else:
         current().report(
             "label-point",
             site(where(), f"wire number on a {kind}"),
             hint=Hint(write, ', and number the wire where it leaves a part, such as LS1("1")'),
         )
+
+
+def misplaced_color(on: str, at: Where) -> Finding:
+    """Return the finding for a `color=` in the call at *at*, on something that takes no color.
+
+    It is a warning, because the row connects the same without the color.
+    """
+    return finding(
+        "color-place",
+        site(at, f"color on {on}", "color="),
+        hint='state the color where the wire leaves a contact, such as LS1("14", color="VIO"), '
+        "or on the supply for its whole circuit",
+        level="warning",
+    )
 
 
 @dataclass(eq=False)
@@ -1056,7 +1122,7 @@ class PinDecl:
     when the point given was not a point (a finding says so). It is a
     `Switched` when the point is reached through contacts. `what_at` and
     `target_at` are where the call writes the pins and the point, or None
-    when the source can't be read.
+    when the source can't be read. `color` is what `color=` states.
     """
 
     device: DeviceRec
@@ -1068,6 +1134,7 @@ class PinDecl:
     where: Where
     what_at: Where | None = None
     target_at: Where | None = None
+    color: LineColors | None = None
 
 
 @dataclass(eq=False)
@@ -1342,6 +1409,40 @@ class RecordedProject:
             hint=f"write the text in quotes, such as {example}",
         )
         return None
+
+    def colors(self, value: object, at: Where) -> LineColors | None:
+        """Return the colors that the `color=` of the call at *at* states, or None when it states none.
+
+        The text has one color, or one for each line, separated by commas.
+        Text that is no color is a `color-unknown` warning with the nearest
+        colors.
+        """
+        if value is None or isinstance(value, StandIn):
+            return None
+        if not isinstance(value, str):
+            self.report(
+                "text-value",
+                site(at, f"{shown(value)} is not a color", "color="),
+                hint='write the color in quotes, such as color="VIO"',
+                level="warning",
+            )
+            return None
+        read = read_colors(value)
+        texts = value.split(",")
+        for i, color in enumerate(read):
+            if isinstance(color, NoColor):
+                # The hint repeats the colors of the other lines, so that it can be pasted.
+                each = [",".join([*texts[:i], near, *texts[i + 1 :]]) for near in color.near]
+                hint = color.hint("color=", each)
+                if color.text.lower() == "none":
+                    hint = 'remove color=, because "none" works only in ferrule.toml'
+                self.report(
+                    "color-unknown",
+                    site(at, color.problem, "color="),
+                    hint=hint,
+                    level="warning",
+                )
+        return LineColors(tuple(c if isinstance(c, Color) else None for c in read), value, at)
 
     def note(self, value: object, at: Where) -> str | None:
         """Return the `note=` of a `.spare()` call at *at* on one line, or None when it states none.

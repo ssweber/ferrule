@@ -26,6 +26,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "ferrule"
 # helpers `check_interlock` and `DeviceView`, and the catalog is not a recording module.
 RECORDER = {
     "carets",
+    "colors",
     "contacts",
     "context",
     "declare",
@@ -50,17 +51,18 @@ RECORDER = {
 # read the built project, and the ends module says what each end of a wire is. They write CSV
 # through the tables module, and sort names with `name_order` from the project module. The
 # wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
-# data files' reader imports only quantities, for the types that it parses each row into.
+# data files' reader imports only quantities and colors, for the types that it parses each row into.
+# The colors module reads the text of a color and imports nothing.
 # Quantities imports only recording modules, and they may not import data, so every
 # layer can read ratings. The boxes module reads a wire header of the built project as
 # series-parallel boxes. The board holds the lines of the figures of one page and imports
 # nothing. The figures module places the figure of each device drawn as a block. It
 # reads the built project. It measures text with the fonts module, it takes the types of a box
-# and of a text role from the scene, its sizes from the style and the form of a reference from
-# the xref module. It puts the stubs and the jumpers of a page's figures on a board. The under
-# module reads the rating and the positions of a selector switch that a part prints with its
-# symbol. It imports quantities for the rating, and positions for the type of the positions.
-# The ladder sheet returns a page that the grid draws. The scene
+# and of a text role from the scene, its sizes from the style, the place of a wire's mark from
+# the labels and the form of a reference from the xref module. It puts the stubs and the jumpers
+# of a page's figures on a board. The under module reads the rating and the positions of a
+# selector switch that a part prints with its symbol. It imports quantities for the rating, and
+# positions for the type of the positions. The ladder sheet returns a page that the grid draws. The scene
 # imports nothing. The style reads the scene's role names and the two directions of a page, and
 # the SVG writer reads only the scene and the style. The fonts module measures text from a data
 # file, for the grid and the figures, and the symbols module measures the text inside a symbol
@@ -68,9 +70,9 @@ RECORDER = {
 # title-block fields. The principles module measures a style against the principles of its look.
 # It draws symbols to measure them and reads the stems of the font. The nicknames module
 # reads the nickname file of the PLC program and joins it to the channels that the I/O list finds.
-# The config module reads the style of a project from a TOML file and reads no drawing. The
-# settings module applies the table of that file to a preset, and knows nothing of files or
-# findings. The tomlkeys module finds the place of each key in the text.
+# The config module reads the style and the shop colors of a project from a TOML file and reads no
+# drawing. The settings module applies the table of that file to a preset and to the colors of
+# NFPA 79 in the data files, and knows nothing of the TOML file or of findings. The tomlkeys module finds the place of each key in the text.
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
@@ -89,6 +91,7 @@ RECORDER = {
 # row that is taller or wider than a page. It asks its caller whether a page fits, and the sheet
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
+    "colors": set(),
     "tables": {"built"},
     "ends": {"built", "project"},
     "wirelist": {"built", "tables"},
@@ -97,7 +100,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "iolist": {"built", "ends", "project", "tables"},
     "nicknames": {"built", "ends", "findings", "iolist", "project"},
     "bom": {"built", "project", "tables"},
-    "data": {"quantities"},
+    "data": {"colors", "quantities"},
     "scene": set(),
     "flow": {"scene"},
     "drawing": {"flow", "fonts", "scene", "style"},
@@ -111,9 +114,9 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "board": set(),
     "frame": {"fonts", "scene", "style", "xref"},
     "tomlkeys": set(),
-    "settings": {"style", "tomlkeys"},
-    "config": {"carets", "findings", "settings", "style", "tomlkeys"},
-    "figures": {"board", "built", "fonts", "scene", "style", "symbols", "xref"},
+    "settings": {"colors", "data", "style", "tomlkeys"},
+    "config": {"carets", "colors", "data", "findings", "settings", "style", "tomlkeys"},
+    "figures": {"board", "built", "fonts", "labels", "scene", "style", "symbols", "xref"},
     "under": {"built", "positions", "quantities", "style", "symbols"},
     "xref": {"built", "fonts", "scene", "style"},
     "ladder": {"built", "grid", "scene", "style"},

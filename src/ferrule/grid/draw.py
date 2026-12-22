@@ -68,7 +68,7 @@ from ferrule.grid.cells import (
     groups,
     lead_sides,
 )
-from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, Entry
+from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtRoom, AtWire, Entry
 from ferrule.grid.owners import Owners, owners
 from ferrule.grid.place import Placed
 from ferrule.ids import NodeId, WireId
@@ -161,9 +161,10 @@ def _entry(
         # The name at the end of a stub belongs where the stub belongs.
         under = [i for i, stub in enumerate(grid.stubs) if stub.glyph == index]
         return data, stubs.get(under[0]) if len(under) == 1 else ("glyph", str(index))
-    if entry.layer == "numbers" and isinstance(at, AtLead):
+    if isinstance(at, AtLead | AtWire):
         track, column = cells_of(glyph)[at.line]
-        wire = owned.leads.get((track, column, "W"))
+        side = "E" if isinstance(at, AtWire) and at.pin == "out" else "W"
+        wire = owned.leads.get((track, column, side))
         if wire is not None:
             return data, ("wire", wire)
     if glyph.kind in NAME_KINDS or entry.layer == "numbers":

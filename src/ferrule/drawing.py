@@ -356,6 +356,11 @@ def core_slash(width: float, style: Style) -> float:
     return width / 2 + style.sizes.slash_offset
 
 
+def slash(x: float, y: float, dx: float, dy: float) -> Line:
+    """Return the slash across a wire, with its middle at (x, y), that reaches *dx* to each side and *dy* up and down."""
+    return Line(x - dx, y + dy, x + dx, y - dy, "detail")
+
+
 def move(shape: Shape, dx: float, dy: float) -> Shape:
     """Return *shape* moved by (dx, dy)."""
     match shape:

@@ -23,6 +23,7 @@ looks up by key. A number is finite. `nec.toml` and `nfpa79.toml` hold the
 standards tables that size a wire and its protection. `listed_size()`,
 `protection_max()` and `standard_ratings()` read them. `motor_current()`,
 `motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
+`nfpa_colors()` reads the color of each kind of circuit from `nfpa79.toml`.
 
 `problems(data, file)` lists what breaks these rules in one file.
 `tolerance(kind)` returns the minus and plus of one kind. A type names a
@@ -47,7 +48,7 @@ import math
 import re
 import tomllib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
@@ -55,6 +56,7 @@ from importlib.resources.abc import Traversable
 from types import MappingProxyType
 from typing import Any, Literal, assert_never
 
+from ferrule.colors import Color, ShopColors, read_color
 from ferrule.quantities import TableTolerance, Tolerance, UnreadTolerance, Value
 
 FOLDER: Traversable = files(__name__)
@@ -63,7 +65,7 @@ FOLDER: Traversable = files(__name__)
 SOURCE_FIELDS = ("publisher", "title", "page")
 
 # The kinds of a cell. A number is finite. A share is a number from 0 to 1.
-Kind = Literal["text", "number", "above 0", "share", "bool", "awg", "hp"]
+Kind = Literal["text", "number", "above 0", "share", "bool", "awg", "hp", "color"]
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,11 @@ RULES: dict[str, Rule] = {
         ("nfpa79",),
         {"circuit": "text", "run": "text", "awg": "awg", "section": "text"},
         ({"circuit": "control", "run": "enclosure"}, {"circuit": "electronic", "run": "enclosure"}),
+    ),
+    "conductor_colors": Rule(
+        ("nfpa79",),
+        {"circuit": "text", "color": "color", "section": "text"},
+        tuple({"circuit": each.name} for each in fields(ShopColors)),
     ),
     "tolerances": Rule(
         ("tolerances",),
@@ -289,6 +296,7 @@ _WRITE: dict[Kind, str] = {
     "bool": "write {column} as true or false",
     "awg": 'write {column} as text, such as "18" or "1/0"',
     "hp": 'write {column} as text, such as "1/2" or "7-1/2"',
+    "color": 'write {column} as a color, such as "BLK" or "WHT/BLU"',
 }
 
 
@@ -311,6 +319,8 @@ def _fits(kind: Kind, value: Any) -> bool:
             return _is_awg(value)
         case "hp":
             return hp_value(value) is not None
+        case "color":
+            return isinstance(value, str) and isinstance(read_color(value), Color)
         case _:
             assert_never(kind)
 
@@ -654,6 +664,18 @@ def minimum_size(circuit: str, run: str) -> tuple[str, str, Source] | None:
         if row["circuit"] == circuit and row["run"] == run:
             return row["awg"], row["section"], row["source"]
     return None
+
+
+@cache
+def nfpa_colors() -> ShopColors:
+    """Return the color of each kind of circuit, from NFPA 79 §13.2.
+
+    Where a section gives a choice, the table has its first color. A kind
+    that the table lacks has no color.
+    """
+    read = {row["circuit"]: read_color(row["color"]) for row in rows("nfpa79", "conductor_colors")}
+    named = {each.name: read.get(each.name) for each in fields(ShopColors)}
+    return ShopColors(**{name: c for name, c in named.items() if isinstance(c, Color)})
 
 
 def hp_value(text: object) -> Fraction | None:

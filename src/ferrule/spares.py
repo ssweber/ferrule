@@ -35,19 +35,10 @@ def lead_notes(project: RecordedProject) -> dict[Lead, tuple[str, SpareDecl]]:
 def lead_of(rec: DeviceRec, pin: str) -> tuple[DeviceRec, str] | None:
     """Return the flying lead that pin *pin* of *rec* is or goes to, or None when there is none."""
     seen = {id(rec)}
-    while not _flying(rec):
+    while not rec.flying:
         seat = rec.seats.get(pin)
         if seat is None or id(seat[0]) in seen:
             return None
         rec, pin = seat
         seen.add(id(rec))
     return rec, pin
-
-
-def _flying(rec: DeviceRec) -> bool:
-    """Say whether the pins of *rec* are flying leads: a cordset's, or a sensor's with a pigtail.
-
-    A cordset has one face. The far end of a cable with two faces, such as an
-    extension or a ZIPLink cable, plugs into a device.
-    """
-    return rec.pigtail or (rec.premade and len(rec.attach) == 1)

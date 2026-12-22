@@ -42,11 +42,12 @@ from ferrule.drawing import (
     Stub,
     StubName,
     core_slash,
+    slash,
     stub_end,
     stub_pin,
 )
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow, Way
-from ferrule.scene import Anchor, Side, Text
+from ferrule.scene import Anchor, Line, Side, Text
 from ferrule.style import LabelStyle, Style
 
 STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = MappingProxyType(
@@ -102,8 +103,9 @@ class Labels:
     - `stack_before` is True when all the texts of `STACK` stand before the
       first line of the symbol. On a level page it is False, and they
       stand over the symbol and under it.
-    - `core(drawing, across, line, style)` returns the slot of the marking
-      of a cable's core. *across* is where the core runs.
+    - `marking(along, across, style)` returns the x, the baseline and the
+      anchor of the text of a slash whose middle is at (*along*, *across*).
+      It is the marking of a cable's core, or the mark of a wire (`mark`).
     - `lever(style)` returns where the word of a position stands beside the
       lever of a selector switch: on which side across the lines, and how
       far from its place along them.
@@ -119,7 +121,7 @@ class Labels:
     flow: Flow
     sides: Callable[[LabelStyle], Sides]
     stack_before: bool
-    core: Callable[[Drawing, float, int, Style], Slot]
+    marking: Callable[[float, float, Style], tuple[float, float, Anchor]]
     lever: Callable[[Style], tuple[Way, float]]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
     box_gap: Callable[[Style], float]
@@ -160,6 +162,26 @@ class Labels:
         base = gap - first if sides.number > 0 else -gap - last
         x, y = self.flow.xy(middle, across + base)
         return Text(x, y, text, "number", "middle", sides.number_angle)
+
+    def mark(
+        self, along: float, across: float, text: str, style: Style, stub: bool = False
+    ) -> tuple[Line, Text]:
+        """Return the slash across a wire at (*along*, *across*), and *text* beside it.
+
+        They stand as the slash and the marking of a cable's core do. With
+        *stub*, the wire is a stub, which runs across the lines of the page.
+        The text then stands on the side of the stub that the names of the
+        stub's pins are not on.
+        """
+        half, rise = style.sizes.core_slash_half, style.sizes.core_slash_rise
+        if stub:
+            half, rise = rise, half
+            size = style.types["pin"].size
+            x, y, anchor = _off(self.flow, (along, across), (1, 0), (half + style.pin_gap, 0), size)
+        else:
+            x, y, anchor = self.marking(along, across, style)
+        drawn = slash(*self.flow.xy(along, across), *self.flow.xy(half, rise))
+        return drawn, Text(x, y, text, "pin", anchor)
 
     def slots(self, drawing: Drawing, style: Style) -> tuple[Slot, ...]:
         """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
@@ -242,8 +264,15 @@ class Labels:
                 cores = [p for p in drawing.pins if p.name in ("in", "spare")]
                 spares = [p for p in cores if p.name == "spare"]
                 gap = (style.pin_gap, 0)
+                at = core_slash(drawing.width, style)
                 return [
-                    self.core(drawing, self.flow.across(p.x, p.y), p.line, style) for p in cores
+                    Slot(
+                        "pin",
+                        *self.marking(at, self.flow.across(p.x, p.y), style),
+                        None,
+                        p.line,
+                    )
+                    for p in cores
                 ] + [
                     self._slot("pin", self._at(p.x, p.y), (1, 0), gap, style, p.name, p.line)
                     for p in spares
@@ -424,18 +453,13 @@ def _past_the_stub(
     return _column(moved, box.x + box.w + style.label_gap, top, "start", style)
 
 
-def past_slash(width: float, style: Style) -> float:
-    """Return where the marking of a core starts along a level cable of *width*: just past the core's slash."""
-    return core_slash(width, style) + style.sizes.core_slash_half + style.pin_gap
-
-
-def _core_over(drawing: Drawing, across: float, line: int, style: Style) -> Slot:
-    """Return the marking of a core over its line, past its slash.
+def over_line(along: float, across: float, style: Style) -> tuple[float, float, Anchor]:
+    """Return the place of the text of a slash on a level line: over the line, just past the slash.
 
     It stands `pin_gap` over the line from the lowest point of its text.
     """
-    y = across - style.pin_gap - _descent("pin", style)
-    return Slot("pin", past_slash(drawing.width, style), y, "start", None, line)
+    x = along + style.sizes.core_slash_half + style.pin_gap
+    return x, across - style.pin_gap - _descent("pin", style), "start"
 
 
 # ── Upright ────────────────────────────────────────────────────────────
@@ -476,13 +500,11 @@ def _stack_before(
     return _column((*above, *below), left, top, "end", style, clear)
 
 
-def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Slot:
-    """Return the marking of a core beside its slash, on the side of the pin names."""
+def _beside_line(along: float, across: float, style: Style) -> tuple[float, float, Anchor]:
+    """Return the place of the text of a slash on an upright line: beside the slash, on the side of the pin names."""
     side = _upright_sides(style.labels).pin
     gap = (0, style.sizes.core_slash_rise + style.pin_gap)
-    at = (core_slash(drawing.width, style), across)
-    x, y, anchor = _off(UPRIGHT, at, (0, side), gap, style.types["pin"].size)
-    return Slot("pin", x, y, anchor, None, line)
+    return _off(UPRIGHT, (along, across), (0, side), gap, style.types["pin"].size)
 
 
 # ── Names ──────────────────────────────────────────────────────────────
@@ -535,7 +557,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             LEVEL,
             sides=_level_sides,
             stack_before=False,
-            core=_core_over,
+            marking=over_line,
             lever=lambda style: (0, style.pin_gap),
             # The stub runs down, and the names stand left of it. They move down past the plugs.
             stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
@@ -545,7 +567,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             UPRIGHT,
             sides=_upright_sides,
             stack_before=True,
-            core=_core_beside,
+            marking=_beside_line,
             # The words of the first and the last position stand over and under the word past
             # the tip, so each needs the room of a descender. They end where the lever does,
             # so that a long word stays off the contact.
@@ -560,6 +582,9 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
     }
 )
 """What differs between the two flows, side by side."""
+
+ON_FIGURES: Labels = LABELS[LEVEL]
+"""The places of the texts on the figure of a block. A figure reads level on both pages."""
 
 
 def labels_of(style: Style) -> Labels:

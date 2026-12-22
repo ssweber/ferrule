@@ -80,7 +80,7 @@ from ferrule.frame import Frame, border, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
-from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.layers import AtSlot, Entry, marked
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
@@ -213,6 +213,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     findings += _crowded(built, pages)
     findings += _earths(built, list(grids.values()), style)
     findings += _notes_left(built, pages)
+    findings += _marks_left(built, pages)
     findings += _principles(built, style)
     findings += _borders(built, style)
     findings += _titles(built, pages, style)
@@ -565,6 +566,42 @@ def _notes_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
             )
         )
     return found
+
+
+def _marks_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
+    """Return an info for each wire whose mark (`BuiltWire.mark`) no page prints.
+
+    A line that the wire shares with other wires prints no mark
+    (`ferrule.grid.layers.marked`). A page can also leave the wire out, as
+    the wire to a coil that no row draws.
+    """
+    wanted = [wire for wire in built.wires if wire.mark]
+    if not wanted:
+        return []
+    printed = {
+        wire
+        for page in pages
+        for wires in marked(page.placed.grid, built).values()
+        for wire in wires
+    }
+    on_figure = figures.pin_marks(built)
+    for page in pages:
+        for figure in page.figures:
+            for terminal in figure.terminals:
+                if terminal.mark:
+                    printed.update(on_figure[PinId(figure.device, terminal.pin)][1])
+    return [
+        finding(
+            "mark-not-drawn",
+            Where(wire.file, wire.line),
+            problem=f"no page prints {' '.join(wire.mark)} beside the wire from {wire.start} to {wire.end}",
+            hint="read the color of this wire in the wire list. To print it on a page, draw the wire "
+            "on a line of its own",
+            level="info",
+        )
+        for wire in wanted
+        if wire.id not in printed
+    ]
 
 
 def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Finding]:

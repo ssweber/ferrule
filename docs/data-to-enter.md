@@ -26,17 +26,15 @@ Notes:
 
 Source: NFPA 79 2024, section 13.2, read on 2026-12-04 (NFPA free access, viewer page 50, printed page 79-47).
 
+The table `conductor_colors` in `nfpa79.toml` has the first color of each kind of circuit that the build can tell. The rows here are the kinds that it can't tell, and the other colors that a clause accepts.
+
 | Conductor role | Color (and any stripe) | Clause | Must or may |
 |---|---|---|---|
-| Equipment grounding (PE) | Green, with or without yellow stripes; or green-and-yellow | 13.2.2.1 | must; reserved for PE |
-| Grounded AC (neutral) | White, gray, or three white stripes on another color (not green, blue or orange) | 13.2.3.1 | must |
-| Grounded DC | White with a blue stripe | 13.2.3.2(1) | must |
+| Equipment grounding (PE) | Green with yellow stripes, or green-and-yellow | 13.2.2.1 | must; reserved for PE |
+| Grounded AC (neutral) | Gray, or three white stripes on another color (not green, blue or orange) | 13.2.3.1 | must |
 | Grounded, left live with the disconnect off | White with an orange stripe | 13.2.3.2(2) | must |
 | Ungrounded AC, left live with the disconnect off | Orange | 13.2.4.1(1) | must; reserved for this |
 | Ungrounded DC, left live with the disconnect off | Orange with a blue stripe | 13.2.4.1(2) | must; reserved for this |
-| Ungrounded AC and DC, power | Black | 13.2.4.3(1) | may |
-| Ungrounded AC, control | Red | 13.2.4.3(2) | may |
-| Ungrounded DC, control | Blue | 13.2.4.3(3) | may |
 
 Notes:
 - 13.2.1.1: every conductor is identified at each termination by a number, letter, color or a mix, matching the drawings. Wiring inside a bought, fully wired device needs no more.
@@ -46,7 +44,6 @@ Notes:
 - 13.2.4.2: a color runs the whole length of the wire, by insulation or by color markers. Multiconductor cable may be reidentified at installation.
 - 13.2.3 Exception 2: where the required colors are too restrictive for a machine, other identification at selected places is allowed, such as color coding, marking tape or tagging, posted inside the main panel.
 - 13.2.4.4: any scheme other than 13.2.4.3 must be posted inside the main panel.
-- Sam decided on 2026-12-04 that the shop uses the allowed NFPA 79 colors as well as the required ones: black for power, red for AC control and blue for DC control. The color check, when it is built, will only warn.
 - Black, red and blue are allowed, not required. Tumbler keeps factory lead colors in places (see `examples/tumbler/README.md`).
 
 ## Contactor sizes from a maker's catalog (NEMA)

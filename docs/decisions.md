@@ -39,6 +39,11 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **Motor leads land on the overload**, with no terminal between.
 - **Signal wires land on the ZIPLink module.** Only the power leads of a sensor land on the common banks.
 - **The panels are for internal use and not UL 508A listed.** So ferrule enters and checks no UL table. Control wire is 18 or 16 AWG. The checks assume copper.
+- **The color of a wire is stated once, at the source.** A wire keeps it through contacts, fuses and terminals. It changes where the circuit does, such as after a power supply. An exception beside the wire number, as in `LS2("14", color="VIO")`, covers every wire with that number. An exception on a `.pin()` covers only the wires that this `.pin()` makes. A factory lead keeps its own color.
+- **A line that feeds power loads and control loads has the power color.** The control color starts at the first point that feeds only control loads.
+- **The page prints only the exceptions, and the wire list prints every color.** The page draws an exception with the slash of a cable core and the color beside it. The wire number stands alone in its usual place.
+- **Orange is for AC power from outside the panel**, as NFPA 79 13.2.4.1 says. An outside neutral is white with an orange stripe, and outside DC is orange with a blue stripe.
+- **The shop uses the colors that NFPA 79 allows as well as the ones it requires**: black for power, red for AC control and blue for DC control. Checks about colors only warn.
 - **Transistor outputs, of a sensor or a PLC, are never wired in parallel.** Combine the sensors in the PLC program. Contacts may meet at a terminal.
 
 ## Checks
@@ -61,7 +66,7 @@ Some of these look like a missing check. They are not one.
 
 ## Drawings
 
-- **The docs list only two keys of `ferrule.toml`**, `style` and `draw_spares`. Every other key of the style works too, but it can change in any release.
+- **The docs list only three keys of `ferrule.toml`**: `style`, `draw_spares` and the table `wire_colors`. Every other key of the style works too, but it can change in any release.
 - **The layout comes from the rows.** No place on a page is in a drawing file or in the lock. No setting is for one sheet or one wire.
 - **Use the conventions that readers know.** ferrule invents no mark of its own. Its readers are small shops, integrators and maintenance engineers, and they trust a complete and plain package.
 - **A page draws only what the build states.** It adds no earth to a shield.

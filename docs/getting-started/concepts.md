@@ -119,6 +119,28 @@ with Sheet("Inputs"):
 
 `photoeye` is a three-wire sensor. The row names its output, and its 0 V lead lands on `ret=`.
 
+## Wire colors
+
+```toml
+[wire_colors]
+earth       = "GRN"
+neutral     = "WHT"
+grounded_dc = "WHT/BLU"
+power       = "BLK"
+ac_control  = "RED"
+dc_control  = "BLU"
+```
+
+This table in `ferrule.toml` holds the wire colors of your shop. The ones here are the NFPA 79 colors, and ferrule uses them for each line that you leave out. The build works out which circuit a wire belongs to, and the wire list prints the color. A wire that feeds a motor, a power supply, a transformer or a drive has the power color, even when it also feeds control loads. The control color starts where only control loads follow. The build leaves the color empty when it can't tell the circuit, as on a thermocouple.
+
+The device type of a load says which circuit it is on, and the contact or contactor that switches it doesn't matter. In a type of your own, write `circuit="power"` on a power load, such as `element = Load("1", "2", circuit="power")` for a heater. Without it, a load is a power load when you state its `hp=`, or when its voltage is above 120 VAC or 250 VDC. Any other load is a control load.
+
+A shop that uses black everywhere writes `"BLK"` for `power`, `ac_control` and `dc_control`. NFPA 79 13.2.4.4 asks you to post colors other than its own inside the main panel.
+
+For a supply with other colors, state them where you declare it. Orange is for power that stays live when the main disconnect is off, such as a supply from another panel: `Rail.supply("F1", neutral="FN", volts="120vac", color="ORG,WHT/ORG")`. The list has one color for each line, in order, and the neutral comes last. With one color, the neutral keeps the color of your shop. The wires keep the color of their supply through contacts, fuses and terminals.
+
+For one wire that is different, state the color beside its number: `guard("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device.
+
 ## Parts of a device
 
 ```python
@@ -246,7 +268,7 @@ M1  Contactor
 | File | What is in it |
 |------|---------------|
 | `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-7` |
-| `conveyor.wires.csv` | every wire, from pin to pin |
+| `conveyor.wires.csv` | every wire, from pin to pin, with its color and gauge |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |
 | `conveyor.io.csv` | each PLC point, with its device and wire |
@@ -263,7 +285,7 @@ ferrule unlock conveyor.py CR1:A1
 
 Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a terminal such as `TB1:2`. The next build then chooses a number or a terminal for it. ferrule never reuses a wire number that you freed, because a wire in the panel may still have that marker.
 
-`ferrule.toml` sets how the pages look. `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages.
+`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages.
 
 ## Next steps
 

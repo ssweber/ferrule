@@ -1,4 +1,4 @@
-"""Read the style of a project from ferrule.toml or pyproject.toml.
+"""Read the style and the shop colors of a project from ferrule.toml or pyproject.toml.
 
 ```toml
 # ferrule.toml, beside the drawing file
@@ -7,6 +7,9 @@ draw_spares = false
 
 [text.pin]
 size = "large"
+
+[wire_colors]
+neutral = "GRY"
 
 # or pyproject.toml
 [tool.ferrule]
@@ -28,8 +31,9 @@ project's repository is never read.
 
 The file's `style` names a preset of `ferrule.style.PRESETS`. `us` draws
 ANSI symbols on level pages, and `iec` draws IEC symbols on upright pages,
-with the circuits down the page. Every other key sets a
-field of the style, such as `draw_spares`.
+with the circuits down the page. The table `wire_colors` states the colors of
+the shop's wires, which the wire list prints. Every other key sets a field of
+the style, such as `draw_spares`.
 `ferrule.settings` applies the keys.
 
 Each mistake is a finding at the line of its key. The other keys still
@@ -50,11 +54,13 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, assert_never
 
 from ferrule.carets import place, reader
+from ferrule.colors import ShopColors
+from ferrule.data import nfpa_colors
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.settings import Fault, applied
 from ferrule.style import STYLE, WORKED_OUT, Style
@@ -71,13 +77,15 @@ class Preset:
     `name` is the name of the preset in `PRESETS`. `style` is that preset
     with the settings of the file. `file` is the file that ferrule read, or
     None when it found none. `findings` lists the mistakes, and the note
-    that the pages draw in `us`.
+    that the pages draw in `us`. `colors` are the shop colors, with the
+    NFPA 79 color for each circuit that the file states none for.
     """
 
     name: str
     style: Style
     file: Path | None
     findings: tuple[Finding, ...] = ()
+    colors: ShopColors = field(default_factory=nfpa_colors)
 
 
 def preset(drawing: Path) -> Preset:
@@ -163,7 +171,7 @@ def _read(file: Path, table: str | None) -> Preset | None:
     if "style" not in data:
         found.append(_unset(file, file))
     placed = tuple(place(found, reader({str(file): text})))
-    return Preset(settings.preset or DEFAULT, settings.style, file, placed)
+    return Preset(settings.preset or DEFAULT, settings.style, file, placed, settings.colors)
 
 
 def _at(file: Path, places: dict[KeyPath, Key], path: KeyPath) -> Where:
@@ -181,7 +189,7 @@ def _fault(fault: Fault, where: Where) -> Finding:
                 hint += ". The title-block data goes in `Project(...)` in the drawing file"
             return finding("config-key", site(where, fault.problem), hint=hint, level="warning")
         case "value":
-            hint = f"{fault.allowed}. The pages draw without this key until you change it"
+            hint = f"{fault.allowed}. ferrule ignores this key until you change it"
             return finding("config-value", site(where, fault.problem), hint=hint)
         case "preset":
             hint = (

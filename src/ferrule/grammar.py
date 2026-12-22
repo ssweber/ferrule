@@ -65,6 +65,7 @@ from ferrule.project import (
     _Comment,
     lines_code,
     lines_text,
+    misplaced_color,
     py_name,
     quoted_index,
 )
@@ -75,7 +76,7 @@ _Item = Element | Lines | Rail | Point
 
 
 class _Group:
-    """What `And` and `Or` share: `~` and a wire number belong on a contact, not on a group."""
+    """What `And` and `Or` share: `~`, a wire number and a color belong on a contact, not on a group."""
 
     def __invert__(self) -> Self:
         current().report(
@@ -85,7 +86,10 @@ class _Group:
         )
         return self
 
-    def __call__(self, *labels: object) -> Self:
+    def __call__(self, *labels: object, color: object = None) -> Self:
+        if not labels and color is not None:
+            current().findings.append(misplaced_color("a group of contacts", where()))
+            return self
         current().report(
             "label-point",
             site(where(), "wire number on a group of contacts"),
