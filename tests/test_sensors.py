@@ -273,12 +273,12 @@ with Sheet("S"):
             ', contacts="NO")',
             "with wire(X1): load(X1.lamp); load(H1)",
         ),
-        # The declaration still writes an option that has no default.
+        # An option that has no default is fixed on the class line.
         (
-            "Breaker",
+            "Breaker, poles=1",
             "poles",
             'Through("1", "2")',
-            ", poles=1)",
+            ")",
             "with wire(X1): load(H1)",
         ),
     ],
