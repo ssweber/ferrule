@@ -49,20 +49,29 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 
 ## Gate
 
-- The local gate is `make lint` and `make test`, run in the branch's worktree. `make lint`
-  rewrites files, so commit them. Afterwards the worktree must be clean.
-- A builder runs its targeted tests and `make lint` before it hands back. The skill says when
-  the full gate runs.
-- CI runs `devtools/lint.py --check` and `pytest` on Linux for Python 3.11 and 3.14, summed up
-  by the `ci` check, which `main` requires.
-- The local gate runs on Python 3.13, which `.python-version` names. Only CI covers 3.11 and
-  3.14, and only on Linux.
+- **CI runs the full test suite, on the pull request** (Sam, 2026-12-22).
+- The local gate is `devtools/lint.py --check` and the tests of the code that the branch changes.
+  Where the skill says to run the local gate or the full gate, run these two. A branch is READY
+  for its pull request once both of these hold on its last commit:
+  - the review has no open BLOCKING finding;
+  - the local gate passes, run after the last rebase.
+- CI runs `devtools/lint.py --check` and `make test` on Linux for Python 3.11 and 3.14, summed up
+  by the `ci` check, which `main` requires. A pull request merges only when CI is green on the
+  reviewed commit.
+- Run `make test` on this machine only in two cases. CI fails, and the failing test passes when
+  you run it by itself here. Or the change can behave differently on Windows, for example in
+  paths, line endings or the shell.
+- A builder runs its targeted tests and `make lint` before it hands back. `make lint` rewrites
+  files, so commit them. Afterwards the worktree must be clean.
+- Tests on this machine run on Python 3.13, which `.python-version` names. Only CI covers 3.11
+  and 3.14, and only on Linux.
 - `make test-hypothesis` runs every test marked `hypothesis`. Never pass it a fixed
   `--hypothesis-seed`. With a fixed seed, every shard of a sharded test draws the same examples.
   - A branch that touches the drawing pipeline (`src/ferrule/grid/`, compose, cut, place or the
-    page checks) runs it once in its gate, on the grid files: `make test-hypothesis
-    PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py tests/test_cut.py
-    tests/test_shapes.py tests/test_stamp.py"`, about 10 minutes at `-n 6`. Other branches run `make test` alone.
+    page checks) runs it once on this machine before its pull request, on the grid files:
+    `make test-hypothesis PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py
+    tests/test_cut.py tests/test_shapes.py tests/test_stamp.py"`, about 10 minutes at `-n 6`.
+    Other branches don't need it.
   - The nightly workflow (`.github/workflows/nightly.yml`) runs all of it each night, on new
     examples. For each failing test function it opens one issue labeled `nightly` that
     lists the failing cases. If that issue is open already, it comments on it.
