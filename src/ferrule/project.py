@@ -363,14 +363,16 @@ class DeviceRec:
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor. `premade` is True when the type is a pre-made
-    cable, such as a cordset. `pigtail` is True when the
-    pins are the leads of a cable that comes out of the device, such as a
-    sensor with no connector. `moves` is the type's `moves`, with only the
-    moved parts that the device has. Once a block fits, its parts that join
-    a family that `moves` lists are moved parts of the device too, under
-    their names on the device. `shipped` is True when the type
-    comes from `ferrule.hardware`. The record of a strip or a cable is a
+    type is a contactor, and `estop` when it is an emergency stop. `premade`
+    is True when the type is a pre-made cable, such as a cordset. `pigtail`
+    is True when the pins are the leads of a cable that comes out of the
+    device, such as a sensor with no connector. `moves` is the type's
+    `moves`, with only the moved parts that the device has. Once a block
+    fits, its parts that join a family that `moves` lists are moved parts of
+    the device too, under their names on the device. `channels` has a dict
+    for each channel of a safety relay, which maps the part of each input to
+    the part of the test output that feeds it. `shipped` is True when the
+    type comes from `ferrule.hardware`. The record of a strip or a cable is a
     DeviceRec too. Its parts are terminals or cores, and the `location` of
     a cable is None.
 
@@ -504,9 +506,11 @@ class DeviceRec:
     printed: dict[str, str] = field(default_factory=dict)
     part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
+    estop: bool = False
     premade: bool = False
     pigtail: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    channels: tuple[dict[str, str], ...] = ()
     shipped: bool = False
     maker: str | None = None
     catalog: str | None = None

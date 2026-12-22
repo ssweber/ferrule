@@ -1,0 +1,263 @@
+"""The check on the channels of a safety relay.
+
+A safety relay reads an e-stop twice, through two channels. The type of the
+relay states the inputs that each channel needs, and the test output that feeds
+each input (`Device.channels`). The check warns about two mistakes:
+
+- `one-channel`: a device breaks one channel, and no contact of it is on the way
+  to an input of the other channel. A device breaks a channel when one of the
+  channel's inputs has no source once the contacts of the device are open.
+- `wrong-test-output`: a test output feeds an input that has another test output
+  of its own.
+
+The way to an input runs back from the input through every pole, also through
+fuses and terminals, and ends at the first rail or source pin that it meets.
+A branch that leads to no source, such as the reset circuit after an input, is
+not on the way. An input with no source, such as a spare one, is left out.
+
+These circuits get no warning:
+
+- An input that a plain 24 V rail feeds. A light curtain is wired that way.
+- One contact that feeds S12 and S52 of an MSR127TP, with S21 joined to S22. It
+  breaks both channels. Rockwell prints this circuit on page 5-27 of its catalog
+  S117-CA001A-EN-P.
+- Two devices that each break one channel, because they can be the two switches
+  of one gate. Page 20 of Dold's LG 5925 manual wires a gate that way:
+  https://cdn.automationdirect.com/static/manuals/safetyrelays/lg5925_lh5925.pdf
+  The build doesn't know where a switch is mounted. So two switches in one
+  channel and one in the other get no warning either. Two e-stops are never one
+  e-stop, so a device whose type sets `estop` gets the warning in any case.
+
+When one contact of an e-stop is in a channel, and another drives a relay whose
+contact is in the other channel, the e-stop and the relay each get a warning.
+
+No message says that a circuit without a warning is right.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence, Set
+from dataclasses import dataclass
+from itertools import permutations
+
+from ferrule.checks._common import joined, what_at
+from ferrule.findings import Finding, Where, finding
+from ferrule.grammar import elements
+from ferrule.hints import Code, Hint
+from ferrule.parts import Contact
+from ferrule.positions import Turn
+from ferrule.project import DeviceRec
+from ferrule.resolve import Model
+from ferrule.view import Circuit, Side
+
+
+@dataclass(frozen=True, eq=False)
+class _Input:
+    """An input of a channel that something feeds.
+
+    `name` and `output` are the names of two parts of the relay: the input, and
+    the test output that the type states for it. `point` is the point of the
+    input, and `sources` are the points that feed it. `contacts` maps each
+    device to the sides of its contacts on the way from them.
+    """
+
+    name: str
+    output: str
+    point: int
+    sources: Set[int]
+    contacts: dict[DeviceRec, set[Side]]
+
+
+def channels(model: Model) -> list[Finding]:
+    """Compare the channels of each device whose type states them."""
+    relays = [rec for rec in model.project.devices if rec.channels]
+    if not relays:
+        return []
+    circuit = Circuit.of(model)
+    found: list[Finding] = []
+    for rec in relays:
+        fed = [_fed(model, circuit, rec, channel) for channel in rec.channels]
+        for one, other in permutations(filter(None, fed), 2):
+            found += _one_channel(model, circuit, rec, one, other)
+        for channel in fed:
+            for each in channel:
+                found += _wrong_output(model, rec, each)
+    return found
+
+
+def _one_channel(
+    model: Model, circuit: Circuit, rec: DeviceRec, one: Sequence[_Input], other: Sequence[_Input]
+) -> list[Finding]:
+    """Warn about each device that breaks the channel *one* and has no contact in *other*."""
+    here = dict.fromkeys(device for each in one for device in each.contacts)
+    there = dict.fromkeys(device for each in other for device in each.contacts)
+    # A device that breaks only *other* can be the second switch of a gate.
+    second = any(
+        device not in here and not device.estop and _broken(circuit, other, device)
+        for device in there
+    )
+    found = []
+    for device in here:
+        broken = _broken(circuit, one, device)
+        if device in there or broken is None or (second and not device.estop):
+            continue
+        # The second contact goes to an input with another test output than the broken one, or
+        # on plain 24 V to an input on the same rail.
+        tested = _point(model, rec, broken.output) in broken.sources
+        to = max(other, key=lambda each: (each.sources != broken.sources) == tested)
+        rest = joined([_pin(rec, each.name) for each in other])
+        owners, sides = model.project.devices, broken.contacts[device]
+        found.append(
+            finding(
+                "one-channel",
+                _at(model, {(owners[index], part, nc) for index, part, nc in sides}),
+                _at(model, {(rec, to.name, False)}),
+                problem=f"{_pin(rec, broken.name)} is fed through a contact of {device.tag}, "
+                f"and {rest} {'is' if len(other) == 1 else 'are'} not.",
+                hint=_second_contact(model, circuit, one, device, rec.part_code(to.name)),
+                level="warning",
+            )
+        )
+    return found
+
+
+def _broken(circuit: Circuit, channel: Sequence[_Input], device: DeviceRec) -> _Input | None:
+    """Return the first input of *channel* that nothing feeds once *device* opens its contacts."""
+    for each in channel:
+        sides = each.contacts.get(device)
+        if sides and not circuit.powered({each.point}, sides):
+            return each
+    return None
+
+
+def _second_contact(
+    model: Model, circuit: Circuit, one: Sequence[_Input], device: DeviceRec, end: Code
+) -> Hint:
+    """Return the hint that puts a contact of *device*, which breaks *one*, in series with *end*."""
+    pin, indexes = model.collected.pin, {id(r): i for i, r in enumerate(model.project.devices)}
+    ways = [(each, sides) for each in one if (sides := each.contacts.get(device))]
+    devices = model.project.devices
+    kinds = {(_turn(devices[i], part), nc) for _, sides in ways for i, part, nc in sides}
+    move = None
+    for side in device.contacts_in(None):
+        # A contact of a selector switch helps only when it closes in the same positions.
+        if (_turn(side.owner, side.part), side.nc) not in kinds or side.delay is not None:
+            continue
+        ends = [each.name for pole in side.poles for each in pole]
+        nodes = {pin(side.owner, name) for name in ends}
+        nodes |= {pin(*side.owner.screw(name)) for name in ends}
+        if not nodes & model.connected:
+            if nodes & model.spared.keys():
+                return Hint("take ", side.code, " out of .spare(), and put it in series with ", end)
+            return Hint("put ", side.code, " in series with ", end)
+        # The device has to break its first channel also without the contact that moves.
+        this = {(indexes[id(side.owner)], side.part, side.nc)}
+        if any(this <= sides for _, sides in ways) and any(
+            not circuit.powered({each.point}, sides - this) for each, sides in ways
+        ):
+            move = side.code
+    if move is not None:
+        return Hint("move ", move, ", so that it is in series with ", end)
+    kind = "an NC" if any(nc for _, nc in kinds) else "a NO"
+    return Hint(f"add {kind} contact to ", device.code, ", and put it in series with ", end)
+
+
+def _turn(device: DeviceRec, part: str) -> Turn | None:
+    """Return the positions of the selector switch that work contact *part*, or None for any other part."""
+    found = device.parts[part]
+    return found.turn if isinstance(found, Contact) else None
+
+
+def _wrong_output(model: Model, rec: DeviceRec, each: _Input) -> list[Finding]:
+    """Warn about each test output that feeds the input *each* and is not its own."""
+    own, name = _point(model, rec, each.output), _pin(rec, each.name)
+    end, start = rec.part_code(each.name), rec.part_code(each.output)
+    if _node(model, rec, each.output) in model.spared:
+        hint = Hint("take ", start, " out of .spare(), and feed ", end, " from it only")
+    else:
+        hint = Hint("feed ", end, " from ", start, " only")
+    outputs = dict.fromkeys(output for channel in rec.channels for output in channel.values())
+    return [
+        finding(
+            "wrong-test-output",
+            _at(model, {(rec, each.name, False)}),
+            _at(model, {(rec, output, False)}),
+            problem=f"{_pin(rec, output)} feeds {name}, and {name} has a test output "
+            f"of its own, {_pin(rec, each.output)}.",
+            hint=hint,
+            level="warning",
+        )
+        for output in outputs
+        if (point := _point(model, rec, output)) in each.sources and point != own
+    ]
+
+
+def _fed(
+    model: Model, circuit: Circuit, rec: DeviceRec, channel: Mapping[str, str]
+) -> list[_Input]:
+    """Return each input of *channel* that has a source, with the contacts on the way to it."""
+    found = []
+    for name, output in channel.items():
+        end = _point(model, rec, name)
+        if end is None:
+            continue
+        points = _reached(circuit.edges, {end}, circuit.sources)
+        sources = points & circuit.sources
+        way = [each for each in circuit.edges if points.issuperset(each[:2])]
+        for cut in points:
+            # A pole that the sources and the input reach only through one point is on a branch.
+            kept = _reached(way, (sources | {end}) - {cut}, {cut})
+            way = [each for each in way if kept.issuperset(each[:2])]
+        contacts: dict[DeviceRec, set[Side]] = {}
+        for a, b, side in way:
+            owner = model.project.devices[side[0]]
+            # A fuse or a breaker is no contact, and a pole between two sources is on no way.
+            if isinstance(owner.parts[side[1]], Contact) and not {a, b} <= sources:
+                contacts.setdefault(owner.named_part(side[1])[0], set()).add(side)
+        if sources:
+            found.append(_Input(name, output, end, sources, contacts))
+    return found
+
+
+def _reached(
+    edges: Collection[tuple[int, int, Side]], starts: Set[int], ends: Set[int]
+) -> set[int]:
+    """Return the points that *edges* join to *starts*, and stop at each point in *ends*."""
+    reached, last = set(starts), set(starts)
+    while last := last - ends:
+        ways = [(a, b) for a, b, _ in edges] + [(b, a) for a, b, _ in edges]
+        last = {far for near, far in ways if near in last} - reached
+        reached |= last
+    return reached
+
+
+def _node(model: Model, rec: DeviceRec, part: str) -> int:
+    """Return the node of the pin of *part*, a test output or an input of *rec*."""
+    return model.collected.pin(rec, rec.parts[part].pin_names[0])
+
+
+def _point(model: Model, rec: DeviceRec, part: str) -> int | None:
+    return model.point_of.get(_node(model, rec, part))
+
+
+def _pin(rec: DeviceRec, part: str) -> str:
+    """Return how a message names the pin of *part*: `SR1:S12`."""
+    return rec.pin_text(rec.parts[part].pin_names[0])
+
+
+def _at(model: Model, sides: Set[tuple[DeviceRec, str, bool]]) -> Where:
+    """Return where a row first names one of *sides*, or where a `.pin()` call wires it."""
+    blocks = [block for sheet in model.project.sheets for block in sheet.body]
+    named = [el for block in blocks for el in elements(block)]
+    rows = [el.where for el in named if (el.device, el.part, el.nc) in sides]
+    pins = {(rec, pin) for rec, part, _ in sides for pin in rec.parts[part].pin_names}
+    calls = [
+        what_at(decl)
+        for decl in model.project.pin_decls
+        if any((decl.device, pin) in pins for pin in decl.pins)
+    ]
+    return min(rows or calls, key=_spot, default=min((rec.where for rec, _, _ in sides), key=_spot))
+
+
+def _spot(where: Where) -> tuple[str, int, int]:
+    return (where.file, where.line, where.col)

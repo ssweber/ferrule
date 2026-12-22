@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 from ferrule.checks.capacity import capacity
+from ferrule.checks.channels import channels
 from ferrule.checks.connectors import cable_crowded, cable_open, connectors
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
@@ -93,6 +94,7 @@ CHECKS: tuple[Check, ...] = (
     cable_open,
     cable_crowded,
     device_rules,
+    channels,
     contact_twice,
     branch_twice,
     or_always_closed,

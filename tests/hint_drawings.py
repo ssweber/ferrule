@@ -802,5 +802,79 @@ with Sheet("S"):
         with wire(SS1.hand): load(CR1)
 """,
     ),
+    (
+        "one-channel",
+        "an unused contact",
+        """\
+with MAIN: SR1 = SafetyRelay("SR1").spare("supply", "S34", "S52", "out1", "out2", "out3", "aux")
+with FIELD:
+    ES1 = EStop("ES1", contacts="NC NC")
+with Sheet("S"):
+    with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
+    with power(SR1.s21): sense(SR1.s22)
+""",
+    ),
+    (
+        "one-channel",
+        "a spare contact",
+        """\
+with MAIN: SR1 = SafetyRelay("SR1").spare("supply", "S34", "S52", "out1", "out2", "out3", "aux")
+with FIELD:
+    ES1 = EStop("ES1", contacts="NC NC").spare("contact[2]")
+with Sheet("S"):
+    with power(SR1.s11), wire(~ES1.contact[1]): sense(SR1.s12)
+    with power(SR1.s21): sense(SR1.s22)
+""",
+    ),
+    (
+        "one-channel",
+        "both contacts in one channel",
+        """\
+with MAIN: SR1 = SafetyRelay("SR1").spare("supply", "S34", "S52", "out1", "out2", "out3", "aux")
+with FIELD:
+    ES1 = EStop("ES1", contacts="NC NC")
+with Sheet("S"):
+    with power(SR1.s11), wire(~ES1.contact[1], ~ES1.contact[2]): sense(SR1.s12)
+    with power(SR1.s21): sense(SR1.s22)
+""",
+    ),
+    (
+        "one-channel",
+        "the only contact",
+        """\
+with MAIN: SR1 = SafetyRelay("SR1").spare("supply", "S34", "S52", "out1", "out2", "out3", "aux")
+with FIELD:
+    ES1 = EStop("ES1")
+with Sheet("S"):
+    with power(SR1.s11), wire(~ES1): sense(SR1.s12)
+    with power(SR1.s21): sense(SR1.s22)
+""",
+    ),
+    (
+        "wrong-test-output",
+        "an unused output",
+        """\
+with MAIN: SR1 = SafetyRelay("SR1").spare("supply", "S34", "S52", "out1", "out2", "out3", "aux")
+with FIELD:
+    ES1 = EStop("ES1", contacts="NC NC")
+with Sheet("S"):
+    with power(SR1.s11):
+        with wire(~ES1.contact[1]): sense(SR1.s12)
+        with wire(~ES1.contact[2]): sense(SR1.s22)
+""",
+    ),
+    (
+        "wrong-test-output",
+        "a spare output",
+        """\
+with MAIN: SR1 = SafetyRelay("SR1").spare("supply", "S34", "S52", "out1", "out2", "out3", "aux", "S21")
+with FIELD:
+    ES1 = EStop("ES1", contacts="NC NC")
+with Sheet("S"):
+    with power(SR1.s11):
+        with wire(~ES1.contact[1]): sense(SR1.s12)
+        with wire(~ES1.contact[2]): sense(SR1.s22)
+""",
+    ),
 ]
 """The code of each drawing's finding, which case it is, and the lines after `HEAD`."""
