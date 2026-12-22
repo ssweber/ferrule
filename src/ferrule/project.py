@@ -25,7 +25,7 @@ from ferrule.findings import (
     site,
 )
 from ferrule.ids import PinId
-from ferrule.parts import Attach, Group, Jumper, Part, Pin, Terminal
+from ferrule.parts import Attach, Contact, Group, Jumper, Part, Pin, Terminal
 from ferrule.quantities import shown
 
 if TYPE_CHECKING:
@@ -71,6 +71,18 @@ def py_name(tag: str) -> str:
 def part_name(tag: str, part: str) -> str:
     """Return how a row names *part* of the device *tag*: `M1.aux`, or `TB4[9]` for a terminal."""
     return py_name(tag) + (part if part.startswith("[") else f".{part}")
+
+
+def quoted_index(part: str) -> str:
+    """Return how a row writes the name of *part* after the device's name.
+
+    A whole-number index stays as it is: `coil[2]`. Any other index is in
+    quotes, as in `o["1, 1"]`, because only then does the row name that part.
+    """
+    family, bracket, index = part.partition("[")
+    if not family or not bracket or index[:-1].isdecimal():
+        return part
+    return f"{family}[{json.dumps(index[:-1], ensure_ascii=False)}]"
 
 
 def name_order(text: str) -> tuple[list[int | str], str]:
@@ -142,6 +154,72 @@ class BusPower:
     part: str
 
 
+@dataclass(frozen=True, eq=False)
+class ContactSide:
+    """One side of a contact of a device, NO or NC, as a row can name it.
+
+    `name` is the part on the device that a row names, such as "aux[2]".
+    `position` is the index of the contact in its family. A contact that is
+    alone in its family has the plain name "aux" and a position too. Two
+    contacts can have one position, and their names then have their numbers,
+    as in "aux[53..54]". `nc` is True for the NC side. `owner` is the device
+    that has the part, a block included, and `part` is the part's name
+    there. `poles` holds the two pins of each pole of the side.
+    """
+
+    name: str
+    position: int | None
+    nc: bool
+    owner: DeviceRec
+    part: str
+    poles: tuple[tuple[Pin, Pin], ...]
+
+    @property
+    def text(self) -> str:
+        """How a row writes the contact, with no `~`: `C1.aux[2]`.
+
+        A later `.mount()` call can change it, so a hint reads it once the file has run.
+        """
+        text = self.owner.part_text(self.part)
+        return f'{text.split("[")[0]}["{self.spans}"]' if ".." in text else text
+
+    @property
+    def ends(self) -> tuple[tuple[str, str], ...]:
+        """The two printed numbers of each pole of the side."""
+        return tuple((self.owner.number(a), self.owner.number(b)) for a, b in self.poles)
+
+    @property
+    def spans(self) -> str:
+        """The printed numbers as a row writes them in brackets: `23..24`."""
+        return ", ".join("..".join(pole) for pole in self.ends)
+
+
+@dataclass(frozen=True, eq=False)
+class Doubt:
+    """The contacts that a row names, when its words do not fit exactly one of them.
+
+    `family` is the family of parts, such as "aux". `sides` holds each side
+    that the row could mean. It is empty when no contact fits. `index` is
+    what the row writes in brackets, such as "5" when two contacts have
+    position 5. It is None when the row names the whole family. `named` is
+    the side whose printed numbers the row writes, when the row's `~` does
+    not agree with them.
+    """
+
+    family: str
+    sides: tuple[ContactSide, ...] = ()
+    index: str | None = None
+    named: ContactSide | None = None
+
+    def contacts(self, nc: bool) -> list[ContactSide]:
+        """Return one side of each contact in `sides`: the NC side when *nc*, if it has one."""
+        found: dict[str, ContactSide] = {}
+        for side in self.sides:
+            if side.name not in found or side.nc == nc:
+                found[side.name] = side
+        return list(found.values())
+
+
 @dataclass(eq=False)
 class DeviceRec:
     """One declared device: its type's pins and parts, and what the declaration said.
@@ -201,15 +279,23 @@ class DeviceRec:
     such as `M1:53`. It is None when a pin of the block shares a name or a
     printed label with a pin already shown under that tag.
 
-    `positioned` is True for a block whose type sets `positioned`: its pins
-    carry only the function digit of EN 50005, such as 3 and 4. Once it
-    fits, `printed` maps each of its pins to the name that it prints, with
-    its position in the host's family in front, such as 23 for pin 3 of
-    the second contact. `printed` is empty for any other
-    device. `part_symbols` maps each family of the type that names a
-    symbol with `Each(symbol=)` to that symbol. A block's part that joins
-    the family draws it. It also maps each part whose symbol an option
-    picks, such as the lamp of a colored pilot light.
+    `contacts` is the family of parts that the device's list of contacts
+    becomes, such as "aux" on a contactor. It is empty for a type that
+    lists none. Once a block fits, `positions` maps each name in `names` to
+    the position of the part in its family. Two contacts can have one
+    position, such as the fifth contact of a contactor and the first of its
+    front aux block.
+
+    `positioned` is True for a block whose host prints the position of each
+    contact in front of its function digit of EN 50005. Once such a block
+    fits, `printed` maps each pin to the name that it prints there, such as
+    23 for pin 3 of the second contact. A pin that prints its own label is
+    not in `printed`.
+
+    `part_symbols` maps each family of the type that names a symbol with
+    `Each(symbol=)` to that symbol. A block's part that joins the family
+    draws it. It also maps each part whose symbol an option picks, such as
+    the lamp of a colored pilot light.
 
     `values` lists each draw, rating and voltage that the declaration
     or the device type states, with the line that states it. `ratings`
@@ -290,6 +376,7 @@ class DeviceRec:
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
     positioned: bool = False
+    contacts: str = ""
     printed: dict[str, str] = field(default_factory=dict)
     part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
@@ -302,6 +389,7 @@ class DeviceRec:
     generic: str = ""
     part_class: str | None = None
     names: dict[str, tuple[DeviceRec, str]] = field(default_factory=dict)
+    positions: dict[str, int] = field(default_factory=dict)
     named_on: DeviceRec | None = None
     named_as: dict[str, str] = field(default_factory=dict)
     shown_on: DeviceRec | None = None
@@ -476,10 +564,52 @@ class DeviceRec:
     def part_text(self, name: str) -> str:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
         if self.named_on is not None and name in self.named_as:
-            return f"{py_name(self.named_on.tag)}.{self.named_as[name]}"
-        # A block can grow the family of one of this device's own parts: aux becomes aux[1].
-        new = next((new for new, at in self.names.items() if at == (self, name)), name)
-        return f"{py_name(self.tag)}.{new}"
+            return f"{py_name(self.named_on.tag)}.{quoted_index(self.named_as[name])}"
+        return f"{py_name(self.tag)}.{quoted_index(self.own_name(name))}"
+
+    def own_name(self, name: str) -> str:
+        """Return the name that rows use on this device for its own part *name*.
+
+        A block can grow the family of the part: `aux` becomes `aux[1]`. It
+        can also have a contact at the same position, and then `aux[5]`
+        becomes `aux[83..84]`.
+        """
+        return next((new for new, at in self.names.items() if at == (self, name)), name)
+
+    def built_name(self, name: str) -> str:
+        """Return the name of this device's own part *name* in the built project.
+
+        It is the name in the type. When a block has a contact at the same
+        position, `aux[5]` would mean two contacts, so each has the name
+        with its numbers that rows use, such as `aux[83..84]`.
+        """
+        own = self.own_name(name)
+        return own if ".." in own else name
+
+    def contacts_in(self, family: str) -> list[ContactSide]:
+        """Return each side of each contact in *family* on this device, in physical order.
+
+        The contacts of a block that is mounted on the device count too.
+        """
+        found: list[ContactSide] = []
+        for name, (owner, key) in (self.names or {n: (self, n) for n in self.parts}).items():
+            part = owner.parts[key]
+            if name.split("[")[0] != family or not isinstance(part, Contact):
+                continue
+            # A contact that no list numbers and that is alone in its family is the first one.
+            alone = 1 if name == family else None
+            position = self.positions.get(name) or part.position or alone
+            found += [
+                ContactSide(name, position, nc, owner, key, poles)
+                for nc, poles in ((False, part.poles), (True, part.nc))
+                if poles
+            ]
+        return found
+
+    def number(self, pin: Pin) -> str:
+        """Return the number that *pin* prints: its label, or the socket's screw under it."""
+        shown = self.pin_id(pin.name).pin
+        return pin.text if shown == pin.name else shown
 
 
 @dataclass(eq=False)
@@ -493,13 +623,15 @@ class Element:
     line where the row names it. `written` is the text the row wrote, such as
     `DC_24V` for `PWS1.pos("24vdc")`, or None when the source can't be read.
     `via` is the name the row gave the part when it differs from the part's
-    own: `M1.aux[2]` for the part of a block mounted on M1, or `PB1` for the
-    one part that a block adds to PB1. `via_device` is the device whose name
-    the row used, such as M1. `screw` is the pin that
+    own: `M1.aux[2]` for the part of a block mounted on M1, `M1.aux` for the
+    only NO contact of several, or `PB1` for the one part that a block adds
+    to PB1. `via_device` is the device whose name the row used, such as M1,
+    when the part is a block's. `screw` is the pin that
     the file names in brackets, as in `L1["X1"]`. `part` is then None, and
     `via` is the name with its brackets. `labels_at` is where the call that wrote `labels` is, such
     as `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is
-    None when the element has no labels.
+    None when the element has no labels. `doubt` says which contacts the row
+    names when its words fit no single one of them. `part` is then None.
     """
 
     device: DeviceRec
@@ -513,6 +645,7 @@ class Element:
     via_device: DeviceRec | None = None
     screw: str | None = None
     labels_at: Where | None = None
+    doubt: Doubt | None = None
 
     @property
     def bank_or_part(self) -> str | None:

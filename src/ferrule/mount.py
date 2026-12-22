@@ -51,12 +51,13 @@ Devices mounted on each other in a cycle are a `mount-cycle`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from itertools import groupby
 
 from ferrule.findings import Finding, Frame, Where, finding, site
-from ferrule.parts import Attach
+from ferrule.parts import Attach, Contact
 from ferrule.project import DeviceRec, name_order
 
 # A face: the device, and the name of the face in its type.
@@ -141,13 +142,54 @@ class Pair:
         The list is empty when either face has no pins. Such faces fit
         mechanically. When both faces number their pins, as a connector's
         faces do, a pin takes the pin of the same number. A number that
-        only one face lists pairs nothing.
+        only one face lists pairs nothing. When the numbers of the socket
+        are the labels of the plug's pins (`by_label`), a pin of the socket
+        takes the pin with that label. Otherwise, when the two faces have the
+        same marks (`_marks`), a pin takes the pin with its mark, whatever
+        the order of each face. Any other two faces pair in order.
         """
         socket = self.socket.attach[self.socket_face]
         plug = self.plug.attach[self.plug_face]
         if socket.numbers is not None and plug.numbers is not None:
             return socket.by_number(plug)
-        return list(zip(socket.pins, plug.pins, strict=True)) if socket.pins and plug.pins else []
+        if not socket.pins or not plug.pins:
+            return []
+        marks, screws = _marks(self.plug, plug), _marks(self.socket, socket)
+        plugged = dict(zip(marks, plug.pins, strict=True))
+        same = len(plugged) == len(marks) and sorted(marks) == sorted(screws)
+        if same or self.by_label:
+            by_mark = zip(socket.pins, screws, strict=True)
+            return [(pin, plugged[mark]) for pin, mark in by_mark if mark in plugged]
+        return list(zip(socket.pins, plug.pins, strict=True))
+
+    @property
+    def by_label(self) -> bool:
+        """Whether the `numbers=` of the socket are the labels of the plug's pins."""
+        return _states_labels(self.socket, self.socket.attach[self.socket_face])
+
+
+def _states_labels(rec: DeviceRec, socket: Attach) -> bool:
+    """Say whether the `numbers=` of face *socket* on *rec* are the labels of the plug's pins.
+
+    When the plug has numbers of its own, they count as its labels. On a
+    connector or a strip, numbers count the pins of a connector, and they
+    name no label.
+    """
+    return socket.numbers is not None and socket.kind != "connector" and rec.type != "Strip"
+
+
+def _marks(rec: DeviceRec, face: Attach) -> tuple[str, ...]:
+    """Return the mark of each pin of *face* on *rec*: its `numbers=`, or else its printed label.
+
+    A socket whose screws have numbers of their own, such as the base of
+    four card relays, states the marks of the plug in `numbers=`.
+    """
+    return _labels_of(rec, face) if face.numbers is None else face.numbers
+
+
+def _labels_of(rec: DeviceRec, face: Attach) -> tuple[str, ...]:
+    """Return the printed label of each pin of *face* on *rec*."""
+    return tuple(rec.pins[pin].text if pin in rec.pins else pin for pin in face.pins)
 
 
 @dataclass
@@ -210,7 +252,101 @@ def pair(requests: Sequence[Request]) -> Mounting:
     found = [p for p in found if not out.is_dropped(p.plug)]
     found = _free_plugs(found, out)
     out.pairs = sorted(found, key=_socket_order)
+    out.findings += [found for p in out.pairs if (found := _labels(p)) is not None]
     return out
+
+
+def _labels(p: Pair) -> Finding | None:
+    """Return the warning for a pair whose labels leave it open which pin is on which screw.
+
+    Two faces with different labels pair in order. The order can be wrong
+    for a changeover contact, because sockets list its common, NC and NO
+    screws in different orders. Plain contacts pair in order with no warning.
+    """
+    socket, plug = p.socket.attach[p.socket_face], p.plug.attach[p.plug_face]
+    if not socket.pins or not plug.pins:
+        return None
+    marks, screws = _marks(p.plug, plug), _marks(p.socket, socket)
+    if p.by_label:
+        # Numbers that are not the labels of the plug's own pins are the positions of a connector.
+        # Two connectors that share a position fit, and either one can have more positions.
+        if set(marks) != set(_labels_of(p.plug, plug)) and set(marks) & set(screws):
+            return None
+        return _unnamed(p, marks, screws)
+    if socket.numbers is not None or sorted(marks) == sorted(screws) or not _changeover(p):
+        return None
+    lands = _and([f"{mark} lands on {screw}" for mark, screw in zip(marks, screws, strict=True)])
+    # The class can rename its screws in `labels`, and its face lists them by their first names.
+    first = {new: old for old, new in p.socket.relabeled.items()}
+    face = _face_text(p, [first.get(pin, pin) for pin in socket.pins], marks)
+    kind = p.socket.type
+    return finding(
+        "mount-misfit",
+        p.request.site(f"on {p.plug.called}, {lands}, by their order alone"),
+        hint=f"write this line in {kind}, or in a subclass of your own if ferrule ships {kind}: "
+        f"{face}. It states what lands where now. When the socket's datasheet says otherwise, "
+        "change the order in numbers=",
+        level="warning",
+    )
+
+
+def _unnamed(p: Pair, marks: Sequence[str], screws: Sequence[str]) -> Finding | None:
+    """Return the warning for a socket whose `numbers=` are not the labels of the plug's pins.
+
+    *marks* are the labels of the plug's pins, and *screws* the numbers.
+    """
+    missing = [mark for mark in marks if mark not in screws]
+    stray = [number for number in screws if number not in marks]
+    face = p.socket.attach[p.socket_face]
+    if not missing and not stray:
+        return None
+    socket, plug = p.socket.called, p.plug.called
+    lacks = [f"{socket} has no screw for {_and(missing)} of {plug}"] if missing else []
+    lacks += [f"{plug} has no pin {_or(stray)} for the screws of {socket}"] if stray else []
+    site = p.request.site(", and ".join(lacks))
+    if face.pins != face.numbers and len(missing) == len(stray):
+        # The face names its own screws, so only the entries in numbers= are wrong.
+        hint = (
+            f"in the numbers= of {p.socket_face} in {p.socket.type}, write {_and(missing)} in "
+            f"place of {_and(stray)}"
+        )
+        return finding("mount-misfit", site, hint=hint, level="warning")
+    hint = (
+        f"write a class for the socket whose {p.socket_face} face has each pin of {plug}, "
+        f"such as {_face_text(p, marks)}. If its screws print other labels, list those in "
+        f"Attach(), and the pins of {plug} in the same order in numbers="
+    )
+    # Another face of the class, such as `module`, can list a screw that the new class lacks.
+    others = [
+        name
+        for name, other in p.socket.attach.items()
+        if other is not face and face.pins == face.numbers and not set(other.pins) <= set(marks)
+    ]
+    if others:
+        hint += f". Declare {_and(others)} again too, with the pins of that class"
+    return finding("mount-misfit", site, hint=hint, level="warning")
+
+
+def _changeover(p: Pair) -> bool:
+    """Say whether the plug has a pin that the NO and the NC side of a contact share."""
+    pins = set(p.plug.attach[p.plug_face].pins)
+    for part in p.plug.parts.values():
+        if isinstance(part, Contact):
+            no, nc = ({pin.name for pole in side for pin in pole} for side in (part.poles, part.nc))
+            if no & nc & pins:
+                return True
+    return False
+
+
+def _face_text(p: Pair, pins: Sequence[str], numbers: Sequence[str] | None = None) -> str:
+    """Return the code that declares the socket's face with *pins* and *numbers*."""
+    kind = _quoted([p.socket.attach[p.socket_face].kind])
+    stated = "" if numbers is None else f", numbers=({_quoted(numbers)})"
+    return f"{p.socket_face} = Attach({_quoted(pins)}, kind={kind}{stated})"
+
+
+def _quoted(items: Sequence[str]) -> str:
+    return ", ".join(json.dumps(item, ensure_ascii=False) for item in items)
 
 
 def _socket_order(p: Pair) -> tuple[tuple[list[int | str], str], int]:
@@ -394,7 +530,9 @@ def _mistake(
     if not filled and not _interchangeable(x, fits):
         return _ways(r, fits)
     home, other = fits[0].points(x)
-    numbered = home.numbers is not None and other.numbers is not None
+    socket, rec = (other, x) if home.plug else (home, fits[0].home)
+    # Numbers say which pin takes which, so the counts can differ.
+    numbered = None not in (home.numbers, other.numbers) or _states_labels(rec, socket)
     if home.pins and other.pins and len(home.pins) != len(other.pins) and not numbered:
         return finding(
             "mount-misfit",

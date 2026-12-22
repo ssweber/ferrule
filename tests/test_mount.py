@@ -155,7 +155,7 @@ def test_a_mount_pairs_the_same_faces_in_either_direction(tmp_path: Path, device
     assert (ol1.host, ol1.hosts) == ("C1", ("C1",))
 
 
-AUX = '    AUX1 = AuxBlock("AUX1").spare()\n'
+AUX = '    AUX1 = AuxBlock("AUX1", aux="NO NC").spare()\n'
 CALLS = {
     "one call": OL1 + AUX + mounting(".mount(OL1, AUX1)"),
     "two calls in a chain": OL1 + AUX + mounting(".mount(OL1).mount(AUX1)"),
@@ -170,7 +170,7 @@ def test_calls_add_up(tmp_path: Path, devices: str) -> None:
     _, first = build_text(tmp_path, starter(CALLS["one call"]))
     assert without_ratings(built.findings) == []
     assert outcome(built) == outcome(first)
-    assert names_on(tmp_path, text, "C1")["aux"] == ("AUX1", "aux")
+    assert names_on(tmp_path, text, "C1")["aux[5]"] == ("AUX1", "aux[5]")
 
 
 # The interlock's two plugs have no pins, so either one can take either contactor.

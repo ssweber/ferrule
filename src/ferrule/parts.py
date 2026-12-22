@@ -438,6 +438,15 @@ class Contact(Through):
     block is mounted whose parts join the contact's family. An e-stop's
     default NC contact is one: `EStop("ES1")` has 11-12, and
     `EStop("ES1").mount(ECX1030())` has only the block's contact.
+
+    `position=` is the position of the contact in its family, such as 5 for
+    the first contact of a front aux block. A row names the contact by it,
+    as `C1.aux[5]`. `digits=` maps each pin to its function digit, on a
+    contact of a block whose host prints the position in front of that
+    digit. A pin that `digits` leaves out prints its own label. When
+    `digits` is None, the pins have their function digits as names.
+    `ferrule.contacts.parts_of` states both for the contacts that a device
+    lists in `aux=` or `contacts=`.
     """
 
     contact = True
@@ -455,9 +464,13 @@ class Contact(Through):
         rating: Amps | HP | None = None,
         solid_state: bool = False,
         until_mounted: bool = False,
+        position: int | None = None,
+        digits: Mapping[str, str] | None = None,
     ) -> None:
         self.solid_state = solid_state
         self.until_mounted = until_mounted
+        self.position = position
+        self.digits = digits
         if not no and not nc:
             raise TypeError("Contact: give its NO side, its NC side, or both.")
         for side in (_side(no), _side(nc)):
@@ -717,11 +730,13 @@ class Attach:
     plugs, so you mount it on both of its contactors.
 
     Each entry names pins the way `.pin()` reads a name: a pin, a label or
-    a part. Mounting joins the plug's pins to the socket's pins, in the
-    order each lists them. The point that they make has no wire and no
-    number, and a wire that reaches it lands on the socket's pin. A face
-    with no pins fits mechanically, as a contact block does. The kind
-    decides what fits, so `Attach("1L1", "3L2", "5L3", kind="iec-3p-load",
+    a part. Mounting joins each pin of the plug to the pin of the socket
+    with the same label. When the labels of the two faces differ, it joins
+    the pins in the order that each face lists them. It then warns if the
+    plug has a changeover contact. The point that two joined pins make has
+    no wire and no number, and a wire that reaches it lands on the socket's
+    pin. A face with no pins fits mechanically, as a contact block does. The
+    kind decides what fits, so `Attach("1L1", "3L2", "5L3", kind="iec-3p-load",
     plug=True)` on an overload fits a contactor's `Attach("2T1", "4T2",
     "6T3", kind="iec-3p-load")` and nothing else.
 
@@ -729,8 +744,17 @@ class Attach:
     as `Attach("BN", "BU", "BK", kind="connector", plug=True, numbers=("1",
     "3", "4"))` on a sensor with an M8 3-pin connector. When both faces of
     a pair have numbers, mounting joins the pins that have the same number,
-    and the two faces may list different numbers. Each
-    entry of such a face names one pin. A `Sensor` with `connector=`, a
+    and the two faces may list different numbers. Each entry of a face with
+    numbers names one pin.
+
+    A socket whose screws have other labels than the plug, such as a relay's,
+    states in `numbers=` the label of the pin that goes on each screw. A
+    connector or a strip never does, because its numbers are the
+    connector's. Mounting warns about a pin that has no screw, and about a
+    number that is no pin of the plug. It doesn't when the plug's own
+    numbers are positions, not labels, and one or more match.
+
+    A `Sensor` with `connector=`, a
     `Cordset` and an `Extension` build these faces from their connector.
     """
 

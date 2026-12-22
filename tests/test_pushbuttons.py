@@ -58,7 +58,7 @@ SEAL_IN = drawing(
     '    PB1 = Pushbutton("PB1", "Start", contacts="NO")\n'
     '    PB2 = Pushbutton("PB2", "Stop", contacts="NC", color="red")\n'
     '    ES1 = EStop("ES1", "E-stop", contacts="NC NC").spare("contact[2]")\n',
-    "        with wire(~ES1, ~PB2, Or(PB1, C1.aux)): load(C1)\n",
+    "        with wire(~ES1.contact[1], ~PB2, Or(PB1, C1.aux)): load(C1)\n",
 )
 
 
@@ -188,16 +188,13 @@ def test_a_row_names_the_first_contact_alike_whether_a_block_brings_it_or_not(
 
 @pytest.mark.parametrize("declared", ['EStop("ES1")', 'EStop("ES1").mount(ECX1030())'])
 def test_a_bare_family_of_one_contact_names_the_one_part(tmp_path: Path, declared: str) -> None:
-    # The family is always indexed. So the bare name is a finding even with
-    # one member, and its hint writes the one name.
     text = drawing(
         f'    R1 = ControlRelay("R1").spare("contact")\n    ES1 = {declared}\n',
         "        with wire(~ES1.contact): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
-    (finding,) = built.findings
-    assert (finding.code, finding.message) == ("bare-family", "ES1.contact names 1 part")
-    assert finding.hint == "write ES1.contact[1]"
+    assert problems(built) == []
+    assert ("L1", "ES1:11", "L1") in wires(built)
 
 
 def test_a_momentary_mushroom_is_a_pushbutton_that_draws_the_mushroom(tmp_path: Path) -> None:
@@ -364,26 +361,26 @@ def record_error(tmp_path: Path, text: str) -> Finding:
     return caught
 
 
-def test_a_contacts_word_that_the_type_does_not_list_is_an_option_value(tmp_path: Path) -> None:
-    found = record_error(tmp_path, drawing('    PB1 = Pushbutton("PB1", contacts="NO NO NO")\n'))
+def test_a_contacts_word_that_is_no_contact_is_an_option_value(tmp_path: Path) -> None:
+    found = record_error(tmp_path, drawing('    PB1 = Pushbutton("PB1", contacts="NO XX")\n'))
     assert found.code == "option-value"
-    assert caret_text(found) == 'contacts="NO NO NO"'
+    assert caret_text(found) == 'contacts="NO XX"'
 
 
-def test_a_contact_block_must_state_no_or_nc(tmp_path: Path) -> None:
+def test_a_contact_block_must_state_its_contacts(tmp_path: Path) -> None:
     found = record_error(tmp_path, drawing('    PB1 = Pushbutton("PB1").mount(ContactBlock())\n'))
     assert (found.code, found.frames[0].label, found.hint) == (
         "option-value",
         "ContactBlock needs contacts=, and the declaration leaves it out",
-        "give contacts one of 'NO' or 'NC'",
+        'write its contacts in physical order, such as contacts="NO NC"',
     )
 
 
 def test_the_ecx_blocks_follow_the_automationdirect_sheets() -> None:
     # plastic22mmmush.pdf, tPIL-10: ECX1030 is N.C. and ECX1040 is N.O. adcpilotselection.pdf,
     # tPIL-3: "Typical Wiring" marks N.C. 1-2 and N.O. 3-4.
-    assert ECX1030._narrowed["contacts"] == ("NC",)
-    assert ECX1040._narrowed["contacts"] == ("NO",)
+    assert [str(one) for one in ECX1030._narrowed["contacts"]] == ["NC"]
+    assert [str(one) for one in ECX1040._narrowed["contacts"]] == ["NO"]
 
 
 # ── Pages ─────────────────────────────────────────────────────────────

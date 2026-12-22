@@ -69,15 +69,15 @@ def _moves(rec: DeviceRec, parts: dict[str, _At]) -> list[tuple[tuple[str, ...],
     """Return the parts of *rec* that move others, each with the parts that it moves, by the names that rows use.
 
     *parts* maps each of those names to its part. `DeviceRec.moves` names a
-    part of *rec* itself by its name in the type, and a part of a mounted
-    block by the name that rows use.
+    part of *rec* itself by its name in the built project, and a part of a
+    mounted block by the name that rows use.
     """
 
     def called(listed: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(
             name
             for name, (owner, key) in parts.items()
-            if (key if owner is rec else name) in listed
+            if (rec.built_name(key) if owner is rec else name) in listed
         )
 
     if rec.moves:

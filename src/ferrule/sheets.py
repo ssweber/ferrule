@@ -326,6 +326,8 @@ class Drawing:
             # The part of a block is drawn as the part of its host,
             # unless its labels clash and it stays under its own tag.
             rec, part = rec.named_on, rec.named_as[part]
+        elif part is not None:
+            part = rec.built_name(part)
         text = el.text
         # A lead of a cordset is drawn at the sensor, so `CB["BK"]` is read as `PX1["BK"]`.
         leads: dict[NodeId, PinId] = {}

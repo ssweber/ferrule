@@ -628,7 +628,7 @@ HOOKED_UP: dict[str, tuple[str, str, str, list[str]]] = {
         [],
     ),
     "a contactor with an idle block": (
-        CONTACTOR + '.mount(AuxBlock("AB1"))',
+        CONTACTOR + '.mount(AuxBlock("AB1", aux="NO NC"))',
         "Q1, C1",
         "load(C1)",
         [],
@@ -668,7 +668,7 @@ HOOKED_UP: dict[str, tuple[str, str, str, list[str]]] = {
         ["unconnected-pin"] * 4,
     ),
     "a contactor and its block with nothing hooked up": (
-        CONTACTOR + '.mount(AuxBlock("AB1"))',
+        CONTACTOR + '.mount(AuxBlock("AB1", aux="NO NC"))',
         "Q1",
         "pass",
         ["device-unused", "device-unused"],

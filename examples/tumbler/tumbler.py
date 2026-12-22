@@ -27,8 +27,8 @@ class TumblerLimitSwitch(LimitSwitch):      # LS1 to LS3, sheets 4 and 8
     labels = {"13": "1", "14": "2"}
 class TumblerTempSwitch(TempSwitch):        # TS1 and TS2, sheet 8
     labels = {"11": "1", "12": "2"}
-class TumblerRelay(ControlRelay):           # R4: coil A1-A2 on sheet 8, contact 1-2 on sheet 4
-    labels = {"13": "1", "14": "2"}
+class TumblerRelay(ControlRelay, contacts={"1..2": "NO"}):   # R4: coil A1-A2 on sheet 8, contact 1-2 on sheet 4
+    pass
 class TumblerHMI(HMI):                      # HMI1, sheet 7. The PDF draws no Ethernet port, so ETH stays.
     labels = {"+": "1", "-": "2", "FG": "3"}
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
@@ -55,8 +55,8 @@ with MAIN:
 
     OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
-    C1   = Contactor("C1", "Rotate", va=7.5).mount(OL1, AuxBlock("AUX1"))   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
-    C2   = Contactor("C2", "Blower", va=7.5).mount(OL2, AuxBlock("AUX2"))   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
+    C1   = Contactor("C1", "Rotate", va=7.5).mount(OL1, AuxBlock("AUX1", aux={"54..53": "NO", "61..62": "NC"}))   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part, and draws 54 before 53. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
+    C2   = Contactor("C2", "Blower", va=7.5).mount(OL2, AuxBlock("AUX2", aux={"54..53": "NO", "61..62": "NC"}))   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
 
     PLC1 = (C0_10DD2E_D("PLC1", "PLC")
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.

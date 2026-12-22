@@ -280,6 +280,9 @@ class BuiltChain:
 class BuiltPart:
     """One part of a device: its name in the type, its role, its pins and its symbol.
 
+    A contact that has the position of a contact of a mounted block has its
+    numbers in its name, such as "aux[83..84]", as rows name it.
+
     `symbol` is the `symbol=` that the device type writes on the part, such
     as "coil" or "plc_input". A part whose type writes none has the default
     of its role, such as "path" for a Through part. It is always a name

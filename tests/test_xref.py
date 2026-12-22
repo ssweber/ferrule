@@ -123,8 +123,8 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         # The blower motor's windings move its speed switch on sheet 8.
         (2, "MTR2.windings"): [("no", "(8-C-4)")],
         (4, "R4.contact"): [(None, "(8-B-7)")],
-        (4, "C1.aux"): [(None, "(6-B-6)")],
-        (4, "C2.aux"): [(None, "(6-C-6)")],
+        (4, "C1.aux[5]"): [(None, "(6-B-6)")],
+        (4, "C2.aux[5]"): [(None, "(6-C-6)")],
         # R5-8: coil n moves channel n (the RS4N-DE internal wiring).
         (4, "R5-8.coil[1]"): [("no", "(6-B-2)")],
         (4, "R5-8.coil[2]"): [("no", "(6-C-2)")],
@@ -249,11 +249,11 @@ MAIN = Location("Main")
 DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 with MAIN:
     R1 = ControlRelay("R1").pin(Return, DC_0V).spare("13", "14")
-    M1 = (Contactor("M1", "Pump", aux="NO").mount(AuxBlock("AUX1"))
+    M1 = (Contactor("M1", "Pump", aux="NO").mount(AuxBlock("AUX1", aux="NO NC"))
           .pin(Return, DC_0V).spare("1L1", "3L2", "5L3", "2T1", "4T2", "6T3", "aux[1]"))
 with Sheet("S"):
     with power(DC_24V):
-        with wire(M1.aux[2]("7")): load(R1)
+        with wire(M1.aux[5]("7")): load(R1)
         load(M1)
 """
 
@@ -262,9 +262,12 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
     built = build_text(tmp_path, BLOCK, "panel.py")[1]
     assert built.findings == []
     m1 = next(d for d in built.devices if d.tag == "M1")
-    assert ("aux[2]", ("54", "53", "61", "62")) in [(p.name, p.pins) for p in m1.parts]
+    assert [(p.name, p.pins) for p in m1.parts if p.name.startswith("aux[")] == [
+        ("aux[5]", ("53", "54")),
+        ("aux[6]", ("61", "62")),
+    ]
     # The coil moves the aux family, so it moves the block's contact too.
-    assert m1.moves == {"coil": ("poles", "aux", "aux[2]")}
+    assert m1.moves == {"coil": ("poles", "aux", "aux[5]", "aux[6]")}
     found = package(built)
     names = [
         f"{g.device}.{g.part}"
@@ -272,7 +275,7 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
         for g in page.placed.grid.glyphs
         if g.kind in PART_KINDS and g.device
     ]
-    assert "M1.aux[2]" in names
+    assert "M1.aux[5]" in names
     assert not any(name.startswith("AUX1") for name in names)
     # The poles and the built-in aux are spare, so they have no line. The block's contact is drawn.
     (sheet,) = {page.number for page in found.pages if page.placed.grid.glyphs}
@@ -280,7 +283,7 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
     assert [contact for contact, _ in coil] == ["no"]
     assert coil[0][1].startswith(f"({sheet}-")
     # The block's contact cites the zone of its host's coil.
-    ((contact, text),) = refs(found)[sheet, "M1.aux[2]"]
+    ((contact, text),) = refs(found)[sheet, "M1.aux[5]"]
     assert contact is None
     assert text.startswith(f"({sheet}-")
     named(built, found)
@@ -452,7 +455,15 @@ def test_each_part_that_a_shipped_type_moves_exists_with_its_options_on(tmp_path
                 assert kind.__name__ in recorded, f"declare {kind.__name__} in SHIPPED"
     for rec in project.devices:
         kind = getattr(generic, rec.type, None) or getattr(automationdirect, rec.type)
-        assert rec.moves == {mover: tuple(moved) for mover, moved in kind.moves.items()}
+        # `moves` can name a family, and then the coil moves each contact of the family.
+        listed = {
+            mover: tuple(
+                part for name in moved for part in rec.parts if part.partition("[")[0] == name
+            )
+            for mover, moved in kind.moves.items()
+        }
+        assert rec.moves == listed
+        assert all(listed.values())
 
 
 PINNED = """\

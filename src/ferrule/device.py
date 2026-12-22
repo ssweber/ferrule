@@ -47,6 +47,7 @@ from typing import (
 )
 
 from ferrule.carets import assigned_value, keys_of, line_of
+from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, recording, user_frame, where
 from ferrule.findings import (
     STAND_IN,
@@ -67,6 +68,7 @@ from ferrule.parts import (
     Attach,
     Bus,
     Connector,
+    Contact,
     Decl,
     Faces,
     Group,
@@ -86,7 +88,9 @@ from ferrule.parts import (
 )
 from ferrule.project import (
     BusPower,
+    ContactSide,
     DeviceRec,
+    Doubt,
     Element,
     PinDecl,
     RecordedProject,
@@ -96,6 +100,7 @@ from ferrule.project import (
     misused_point,
     part_name,
     py_name,
+    quoted_index,
 )
 from ferrule.quantities import (
     KEYWORDS,
@@ -121,7 +126,15 @@ if TYPE_CHECKING:
     from ferrule.view import DeviceView
 
 # What a file that writes its own device type imports from this module.
-__all__ = ["REQUIRED", "Device", "Each", "PartOption"]
+__all__ = [
+    "REQUIRED",
+    "ContactList",
+    "ContactOption",
+    "ContactsText",
+    "Device",
+    "Each",
+    "PartOption",
+]
 
 ROLES: dict[Verb, tuple[str, ...]] = {
     "wire": ("Through", "Terminal"),
@@ -232,6 +245,8 @@ def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None 
             devices.append(rec)
             if item.screw is not None:
                 pins.append((rec, item.screw))
+            elif item.doubt is not None:
+                pins.extend(contact_pins(rec, item.doubt.family))
             elif item.part is not None and item.part in rec.parts:
                 pins.extend((rec, name) for name in rec.parts[item.part].pin_names)
             else:
@@ -374,7 +389,7 @@ class Ref:
         return Ref(self.device, self.part, self.labels, not self.nc, where())
 
     @stands_in
-    def __getitem__(self, index: object) -> StandIn:
+    def __getitem__(self, index: object) -> Ref | StandIn:
         """Report `unknown-part`, because a part has no index: `C1.poles[1]`."""
         raise UnknownName(
             "unknown-part", where(), f"{self.text} takes no index", f"write {self.code}"
@@ -390,7 +405,7 @@ class Ref:
             name = py_name(tag)
         elif "[" in self.part and not self.part.startswith("["):
             # A part of a family, such as `aux[2]` or `o["1, 1"]`.
-            name = f"{py_name(tag)}.{_member(_family(self.part), self.part)}"
+            name = f"{py_name(tag)}.{quoted_index(self.part)}"
         else:
             name = part_name(tag, self.part)
         return ("~" if self.nc else "") + name
@@ -402,6 +417,128 @@ class Ref:
 
     def __repr__(self) -> str:
         return f"<{self.code}>"
+
+
+class ContactRef(Ref):
+    """The contacts of one family of a device, or one of them: `C1.aux`, `C1.aux[2]`.
+
+    `C1.aux` means the only NO contact of the family, and `~C1.aux` the only
+    NC one. The row decides which one that is, because the `~` comes after
+    the dot. `part` is None until then, unless the family has one contact.
+    An index names one contact by its position, `C1.aux[2]`, or by its two
+    printed numbers, `C1.aux["23..24"]`. `index` is then its text, and
+    `named` is the side of the contact that has the numbers. When several
+    contacts have the position or the numbers, `doubt` holds them and `part`
+    is None.
+    """
+
+    __slots__ = ("doubt", "family", "index", "named")
+
+    def __init__(
+        self,
+        device: Device | Places,
+        family: str,
+        part: str | None = None,
+        labels: tuple[str, ...] = (),
+        nc: bool = False,
+        *,
+        index: str | None = None,
+        named: ContactSide | None = None,
+        doubt: Doubt | None = None,
+    ) -> None:
+        super().__init__(device, part, labels, nc)
+        self.family = family
+        self.index = index
+        self.named = named
+        self.doubt = doubt
+
+    def _marked(self, labels: tuple[str, ...], nc: bool) -> ContactRef:
+        return ContactRef(
+            self.device,
+            self.family,
+            self.part,
+            labels,
+            nc,
+            index=self.index,
+            named=self.named,
+            doubt=self.doubt,
+        )
+
+    def __call__(self, *labels: str | int) -> ContactRef:
+        """Label the wire that leaves the contact: `C1.aux("5")`."""
+        return self._marked(_called(labels), self.nc)
+
+    def __invert__(self) -> ContactRef:
+        """Use the normally closed side of the contact, or the only NC contact of the family."""
+        return self._marked(self.labels, not self.nc)
+
+    @stands_in
+    def __getitem__(self, index: object) -> ContactRef:
+        """Name one contact by its position, or by its two printed numbers.
+
+        An index that several contacts have leaves the row in doubt (`Doubt`).
+        """
+        if self.index is not None:
+            raise UnknownName(
+                "unknown-part", where(), f"{self.text} takes no index", f"write {self.code}"
+            )
+        rec = self.device._rec
+        sides = rec.contacts_in(self.family)
+        if isinstance(index, tuple | list | range | slice):
+            whole = f"{py_name(rec.tag)}.{self.family}"
+            raise UnknownName(
+                "unknown-part", where(), f"{whole} takes one index", contacts_hint(sides)
+            )
+        numbered = _with_numbers(sides, index)
+        found = numbered or _with_position(sides, self.family, index)
+        if not found:
+            raise self._unknown_contact(index, sides)
+        one = found[0] if len({side.name for side in found}) == 1 else None
+        part = ContactRef(
+            self.device,
+            self.family,
+            None if one is None else one.name,
+            self.labels,
+            self.nc,
+            index=str(index),
+            named=one if numbered else None,
+            doubt=Doubt(self.family, tuple(found), str(index)) if one is None else None,
+        )
+        _check_marks(self, part)
+        return part
+
+    def _unknown_contact(self, index: object, sides: Sequence[ContactSide]) -> UnknownName:
+        """Return the finding for *index*, which names none of *sides*."""
+        rec = self.device._rec
+        whole = f"{py_name(rec.tag)}.{self.family}"
+        if not isinstance(index, str) or index.isdecimal():
+            problem = f"{rec.tag} has no part {self.family}[{index}]"
+            return UnknownName("unknown-part", where(), problem, contacts_hint(sides))
+        ends = ends_of(index)
+        problem = f"{index} is not one contact of {rec.tag}. "
+        turned = [side for side in sides if ends is not None and side.ends == (ends[::-1],)]
+        if len(turned) == 1:
+            (side,) = turned
+            return UnknownName(
+                "unknown-part",
+                where(),
+                problem + f"Its contact runs from {side.ends[0][0]} to {side.ends[0][1]}",
+                f'write {"~" if side.nc else ""}{whole}["{side.spans}"]',
+            )
+        spans = _and(list(dict.fromkeys(side.spans for side in sides)))
+        is_are = "Its contact is" if len(sides) == 1 else "Its contacts are"
+        return UnknownName(
+            "unknown-part", where(), f"{problem}{is_are} {spans}", contacts_hint(sides)
+        )
+
+    @property
+    def text(self) -> str:
+        whole = f"{'~' if self.nc else ''}{py_name(self.device._rec.tag)}.{self.family}"
+        if self.named is not None:
+            return f'{whole}["{self.named.spans}"]'
+        if self.doubt is not None:
+            return quoted_index(f"{whole}[{self.index}]")
+        return whole if self.part is None else super().text
 
 
 class ScrewRef(Ref):
@@ -452,7 +589,7 @@ class RefList:
     __iter__ = None
 
     @stands_in
-    def __getitem__(self, index: int) -> Ref:
+    def __getitem__(self, index: int | str) -> Ref:
         if isinstance(index, tuple | list | range | slice):
             raise UnknownName(
                 "unknown-part",
@@ -469,14 +606,7 @@ class RefList:
                 f"use {_family_range(self.device, self.name)}",
             )
         part = Ref(self.device, key, self.labels, self.nc)
-        if self.labels or self.nc:
-            marks = (["~"] if self.nc else []) + (["wire number"] if self.labels else [])
-            raise UnknownName(
-                "unknown-part",
-                where(),
-                f"{' and '.join(marks)} on {self.text}, which is a family and not one part",
-                f"write {part.code}",
-            )
+        _check_marks(self, part)
         return part
 
     def __call__(self, *labels: str | int) -> RefList:
@@ -494,6 +624,96 @@ class RefList:
 
     def __repr__(self) -> str:
         return f"<{'~' if self.nc else ''}{self.text}{_labels_code(self.labels)}>"
+
+
+def _check_marks(family: RefList | ContactRef, part: Ref) -> None:
+    """Raise UnknownName when the row wrote `~` or a wire number on *family*, before the index.
+
+    They belong on *part*, the one part that the index names.
+    """
+    if not family.labels and not family.nc:
+        return
+    marks = (["~"] if family.nc else []) + (["wire number"] if family.labels else [])
+    whole = part.text.removeprefix("~").split("[")[0]
+    raise UnknownName(
+        "unknown-part",
+        where(),
+        f"{' and '.join(marks)} on {whole}, which is a family and not one part",
+        f"write {part.code}",
+    )
+
+
+def contacts_hint(sides: Sequence[ContactSide]) -> str:
+    """Return the hint that names each contact in *sides* by its position and by its numbers."""
+    named = [f"{'~' if side.nc else ''}{side.text}" for side in sides]
+    if len(sides) == 1:
+        return f"write {named[0]}"
+    texts = [
+        name if ".." in name else f"{name} is {side.spans}"
+        for name, side in zip(named, sides, strict=True)
+    ]
+    return f"name one by its position or its numbers: {_and(texts)}"
+
+
+def _with_numbers(sides: Sequence[ContactSide], index: object) -> list[ContactSide]:
+    """Return those of *sides* whose two printed numbers *index* gives, as "23..24" does."""
+    ends = ends_of(index) if isinstance(index, str) else None
+    return [] if ends is None else [side for side in sides if side.ends == (ends,)]
+
+
+def _with_position(sides: Sequence[ContactSide], family: str, index: object) -> list[ContactSide]:
+    """Return those of *sides* that *index* names by position, or by a name such as "ch[1, 1]"."""
+    key = f"{family}[{index}]"
+    return [
+        side
+        for side in sides
+        if side.name == key or (side.position is not None and str(side.position) == str(index))
+    ]
+
+
+def several_at(rec: DeviceRec, doubt: Doubt, nc: bool, *, as_key: bool = False) -> tuple[str, str]:
+    """Return the problem and the hint for an index on *rec* that several contacts have.
+
+    With *nc*, the row has a `~`. With *as_key*, `.pin()` or `.spare()`
+    writes the index, so the hint names the pins of each contact.
+    """
+    sides = doubt.contacts(nc)
+    spans = list(dict.fromkeys(side.spans for side in sides))
+    if len(spans) < len(sides):
+        problem = f"{len(sides)} contacts of {rec.tag} print {_and(spans)}"
+        return problem, "give each contact numbers of its own"
+    whole = f"{doubt.family}[{doubt.index}]"
+    problem = f"{part_name(rec.tag, whole)} names {len(sides)} contacts, {_and(spans)}"
+    if as_key:
+        each = [[side.owner.number(p) for p in side.owner.parts[side.part].pins] for side in sides]
+        return problem, f"name the pins of one: {_or([json.dumps(pins)[1:-1] for pins in each])}"
+    texts = [f"{'~' if side.nc else ''}{side.text}" for side in sides]
+    return problem, f"name one by its numbers: {_or(texts)}"
+
+
+def contact_pins(rec: DeviceRec, family: str) -> list[tuple[DeviceRec, str]]:
+    """Return each pin of the contacts in *family* on *rec*, with the device that owns it."""
+    return [
+        (side.owner, pin)
+        for side in rec.contacts_in(family)
+        for pin in side.owner.parts[side.part].pin_names
+    ]
+
+
+def one_contact(rec: DeviceRec, family: str, nc: bool) -> str | Doubt:
+    """Return the one contact of *family* on *rec* that a row means when it names no index.
+
+    That is the only NO contact, or with *nc* the only NC one. When the
+    family has one contact, it is that one, and a finding then says that it
+    has no such side. Return a Doubt with the contacts that fit when there
+    are several of them, or none.
+    """
+    sides = rec.contacts_in(family)
+    fitting = tuple(side for side in sides if side.nc == nc)
+    if len(fitting) == 1:
+        return fitting[0].name
+    names = {side.name for side in sides}
+    return names.pop() if len(names) == 1 else Doubt(family, fitting)
 
 
 class GroupRef:
@@ -530,10 +750,13 @@ class Each:
 
     A family that a type declares with `Each` is always indexed on a device
     of the type, even when one block brings its only part: `PB1.contact[1]`.
+    With `indexed=False`, a part that is alone in its family has the plain
+    name, such as `CR1.contact`.
     """
 
-    def __init__(self, symbol: str | None = None) -> None:
+    def __init__(self, symbol: str | None = None, *, indexed: bool = True) -> None:
         self.symbol = symbol
+        self.indexed = indexed
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
@@ -599,6 +822,20 @@ class PartOption(Generic[V]):
         obj.__dict__.setdefault("_options", {})[self.name] = value
 
 
+class ContactOption(PartOption[ContactsText | None]):
+    """The option that lists the contacts of a type, when the family has its name: `aux`.
+
+    `C1.aux` is then the contacts, and `C1.aux[2]` one of them.
+    """
+
+    @overload
+    def __get__(self, obj: None, owner: type | None = None) -> ContactsText | None: ...
+    @overload
+    def __get__(self, obj: object, owner: type | None = None) -> ContactRef: ...
+    def __get__(self, obj: object | None, owner: type | None = None) -> Any:
+        return super().__get__(obj, owner)
+
+
 @dataclass(eq=False, repr=False)
 class Device:
     """Base for device types. Declaring an instance records it in the current project.
@@ -650,6 +887,12 @@ class Device:
     function digit of EN 50005, such as 3-4 on a NO contact block. The host
     then prints the block's position in the family that its contact joins
     as the first digit: the second contact of a pushbutton prints 23-24.
+    A type sets `contact_list` when an option lists its contacts, such as
+    `contacts="NO NC"` on a pushbutton (`ferrule.contacts`). Its `define()`
+    gets the parts from `contact_parts()`. A subclass whose maker prints
+    other numbers writes them on its class line, such as `class
+    OddContactor(Contactor, aux={"25..26": "NO"})`. `labels` renames none of
+    these numbers. A key that is one is `labels-contact`.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
     A type sets `premade = True` when it is a pre-made cable, whose
@@ -751,15 +994,15 @@ class Device:
     west: ClassVar[str] = ""
     parts_on_host: ClassVar[bool] = False
     positioned: ClassVar[bool] = False
+    contact_list: ClassVar[ContactList | None] = None
     contactor: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     _class_defs: ClassVar[dict[str, Decl]] = {}
-    # Each family that the class declares with `Each`, and the symbol that it names. The map is
-    # an attribute of the class. A cache keyed by class would keep the classes of every drawing
-    # file in memory.
-    _families: ClassVar[dict[str, str | None]] = {}
+    # Each family that the class declares with `Each`. The map is an attribute of the class. A
+    # cache keyed by class would keep the classes of every drawing file in memory.
+    _families: ClassVar[dict[str, Each]] = {}
     _stated: ClassVar[Mapping[str, _Stated]] = {}
     # The values that the class and the classes above it narrow each option to.
     _narrowed: ClassVar[Mapping[str, tuple[Any, ...]]] = {}
@@ -898,6 +1141,8 @@ class Device:
         for name, stated in self._from_class.items():
             setattr(self, name, stated.raw)
         # A value that the class does not allow leaves the device out before the value is parsed.
+        # The list of contacts is parsed first, because the class states its values parsed too.
+        _read_contacts(self, at)
         _pick_options(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
@@ -919,13 +1164,16 @@ class Device:
         _check_connectors(self, options, at)
         _check_texts(self, options, at)
         defs = self.define()
+        _check_contact_numbers(self, defs, at)
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
         )
         sides = _sides(cls, self.sides(), pins)
         links = cls.links
         typed = tuple(pins)
-        names, twice, missing = _relabels(cls, {n: p.label for n, p in pins.items()}, at)
+        names, twice, missing = _relabels(
+            cls, {n: p.label for n, p in pins.items()}, _listed_contacts(self), at
+        )
         # The labels that the type prints on the pins that `labels` renames, which no pin prints now.
         unprinted = tuple(p.label for n, p in pins.items() if names.get(n, n) != n and p.label)
         if names:
@@ -980,15 +1228,13 @@ class Device:
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
-            part_symbols={k: v for k, v in cls._families.items() if v is not None}
+            contacts="" if cls.contact_list is None else cls.contact_list.family,
+            part_symbols={k: e.symbol for k, e in cls._families.items() if e.symbol is not None}
             | self._part_symbols(),
             contactor=cls.contactor,
             premade=cls.premade,
             pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
-            moves={
-                mover: tuple(part for part in moved if part in parts)
-                for mover, moved in cls.moves.items()
-            },
+            moves=_moved_parts(cls.moves, parts),
             shipped=cls.__module__.startswith("ferrule.hardware"),
             values=values,
             ratings=ratings,
@@ -1058,6 +1304,32 @@ class Device:
         options, and start from `super().define()`.
         """
         return dict(self._class_defs)
+
+    def contact_parts(self, unmounted: str | None = None) -> dict[str, Decl]:
+        """Return the parts of the contacts that the device lists, for its `define()`.
+
+        *unmounted* lists the contacts that the device has when neither its
+        declaration nor its class line lists any. They stand only until a
+        block that brings a contact is mounted.
+        """
+        listing = type(self).contact_list
+        contacts = _listed_contacts(self)
+        until_mounted = False
+        if listing is not None and contacts is None and unmounted is not None:
+            contacts, until_mounted = read(listing.option, unmounted, listing.first), True
+        if listing is None or not isinstance(contacts, Contacts):
+            return {}
+        each = type(self)._families.get(listing.family)
+        indexed = each is not None and each.indexed
+        return dict(
+            parts_of(
+                contacts,
+                listing.family,
+                indexed=indexed,
+                until_mounted=until_mounted,
+                hosted=self.positioned,
+            )
+        )
 
     def sides(self) -> Faces:
         """Return the terminals on each face of the device, for the figure of a block.
@@ -1158,8 +1430,12 @@ class Device:
     def _lookup(self, name: str) -> Ref | RefList | GroupRef:
         rec = self._rec
         if name in self._parts:
+            if isinstance(self._parts[name], Contact):
+                return ContactRef(self, name, name)
             return Ref(self, name)
-        if any(key.startswith(name + "[") for key in self._parts):
+        if members := family_members(self, name):
+            if all(isinstance(self._parts[key], Contact) for key in members):
+                return ContactRef(self, name)
             return RefList(self, name)
         if name in rec.groups:
             return GroupRef(self, name)
@@ -1178,6 +1454,9 @@ class Device:
         is no part: the hint names its owner and the ways to name a screw. A
         device with no parts lists its screws.
         """
+        listing = type(self).contact_list
+        if listing is not None and name == listing.family and not self._rec.contacts_in(name):
+            return f'add {listing.option}="NO" to the declaration of {self._rec.tag}'
         parts = _part_list(self, as_key=False)
         device = py_name(self._rec.tag)
         screws = [name] if name in self._pins else []
@@ -1456,6 +1735,16 @@ class Device:
         named = pins_named(self._parts, self._pins, key)
         if named:
             return named
+        family = _family(key)
+        sides = self._rec.contacts_in(family)
+        index = key[len(family) + 1 : -1]
+        # A contact alone in its family answers to both names, as it does in a row.
+        alone = key == family and len({side.name for side in sides}) == 1
+        found = sides if alone else _with_position(sides, family, index)
+        if len({side.name for side in found}) == 1:
+            return pins_named(self._parts, self._pins, found[0].name)
+        if found:
+            raise self._several(key, family, index, found, at)
         parts = self._part_range(key, at)
         if parts is not None:
             return [name for part in parts for name in pins_named(self._parts, self._pins, part)]
@@ -1476,12 +1765,21 @@ class Device:
             [key],
         )
 
+    def _several(
+        self, key: str, family: str, index: str, sides: Sequence[ContactSide], at: Where
+    ) -> UnknownName:
+        """Return the stop on *key*, which names the position *index* that several contacts have."""
+        doubt = Doubt(family, tuple(sides), index)
+        problem, hint = several_at(self._rec, doubt, nc=False, as_key=True)
+        return self._unknown(at, problem, hint, f'"{key}"', [key])
+
     def _part_range(self, key: str, at: Where) -> list[str] | None:
         """Return the parts that a range of parts such as "ch[1..4]" names, lowest first.
 
         Return None when *key* is not a range of a family of the device's
         parts. Raise `unknown-pin` when a part in the range is not one of the
-        device's parts, or when the range counts down.
+        device's parts, when several contacts have a position in the range, or
+        when the range counts down.
         """
         m = _PART_RANGE.match(key)
         if m is None or not family_members(self, m[1]):
@@ -1490,6 +1788,11 @@ class Device:
         parts = f"use a part ({_part_list(self, as_key=True)})"
         members = [f"{family}[{i}]" for i in range(min(low, high), max(low, high) + 1)]
         missing = [part for part in members if part not in self._parts]
+        sides = self._rec.contacts_in(family)
+        for index in range(low, high + 1):
+            found = _with_position(sides, family, index)
+            if len({side.name for side in found}) > 1:
+                raise self._several(key, family, str(index), found, at)
         if low > high:
             problem, hint = f'"{key}" counts down', parts
             # Suggest the range the other way round only when the device has all its parts.
@@ -2000,7 +2303,8 @@ def _listed(values: Sequence[object]) -> str:
 
 # The types of a value that a class attribute narrows an option to.
 # A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's.
-_PLAIN = (str, int, float, bool, type(None), Connector)
+# So is a list of contacts, which `_class_contacts` parses.
+_PLAIN = (str, int, float, bool, type(None), Connector, Contacts)
 
 
 def _mixin_keywords(cls: type[Device]) -> set[str]:
@@ -2073,6 +2377,8 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     narrows it. Raise TypeError, with the fix, for a
     keyword that is no option, an empty tuple, a value written twice, a list
     or a set, and a value that the option's annotation does not allow. Raise
+    it for a list of contacts on a class that states its own contacts as
+    parts, and for a contact in the body under the name of that list. Raise
     it too for a plain attribute or an annotation in the body that restates
     an inherited option, because the class line is where a part class
     narrows it. For a part that the body writes under the name of an
@@ -2081,6 +2387,32 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     """
     name_of = cls.__name__
     options = _narrowable(cls)
+    narrowed = dict(cls._narrowed)
+    if (listing := cls.contact_list) is not None:
+        option = listing.option
+        parts = {name for name, value in vars(cls).items() if isinstance(value, Part)}
+        if any(_family(name) == listing.family for name in parts - {option}):
+            # The contacts of the body take the place of those that a class above lists.
+            narrowed.pop(option, None)
+        if option in given and any(
+            _family(name) == listing.family for name in {*parts, *cls._class_defs} - {option}
+        ):
+            raise TypeError(
+                f"{name_of}({option}=...): {name_of} states its own contacts, so it takes no "
+                f"{option}=. Leave {option}= out, or remove the {listing.family} parts from the "
+                "body."
+            )
+        body = vars(cls).get(option)
+        if isinstance(body, Contact):
+            sides = [("NO", body.poles), ("NC", body.nc)]
+            listed = {f"{a.name}..{b.name}": kind for kind, poles in sides for a, b in poles}
+            bases = ", ".join(base.__name__ for base in cls.__bases__)
+            raise TypeError(
+                f"{name_of}.{option}: {option}= lists the contacts of {name_of}. Write them on "
+                f"the class line, class {name_of}({bases}, "
+                f"{option}={json.dumps(listed, ensure_ascii=False)}), and remove {option} = ... "
+                "from the body."
+            )
     for name, value in vars(cls).items():
         # The class line refuses a part, so the error for a part gives another way.
         if name in options and isinstance(value, Decl):
@@ -2115,7 +2447,6 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
                 f"line, such as class {name_of}(..., {name}={shown(value)}). Remove "
                 f"{name} = {shown(value)} from the body."
             )
-    narrowed = dict(cls._narrowed)
     allowed: dict[str, tuple[Any, ...]] | None = None
     for name, value in given.items():
         if name not in options:
@@ -2130,6 +2461,7 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
                     f"{', '.join(options) or 'none'}."
                 )
             )
+        value = _class_contacts(cls, name, value)
         if isinstance(value, (list, set, frozenset)) or (
             isinstance(value, tuple) and not all(isinstance(v, _PLAIN) for v in value)
         ):
@@ -2168,6 +2500,114 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
                     raise TypeError(f"{name_of}({name}=...): {read.message}. Hint: {read.hint}.")
         narrowed[name] = values
     return narrowed
+
+
+def _class_contacts(cls: type[Device], name: str, value: Any) -> Any:
+    """Return *value*, the class line's keyword *name*, with each list of contacts in it parsed.
+
+    A keyword that lists no contacts comes back as it is. Raise TypeError
+    for a list of contacts that can't be read.
+    """
+    listing = cls.contact_list
+    if listing is None or name != listing.option or isinstance(value, list | set | frozenset):
+        return value
+
+    def one(given: object) -> object:
+        if given is None:
+            return None
+        found = read(name, given, listing.first, hosted=cls.positioned)
+        if isinstance(found, Wrong):
+            raise TypeError(f"{cls.__name__}: {found.message}. Hint: {found.hint}.")
+        return found
+
+    return tuple(one(v) for v in value) if isinstance(value, tuple) else one(value)
+
+
+def _read_contacts(device: Device, at: Where) -> None:
+    """Parse the option of *device* that lists its contacts, and keep the `Contacts` in its place.
+
+    Raise `option-value` for a list that can't be read. A class whose body
+    states the parts of the family itself takes no list, so a declaration
+    that writes one is `option-value` too.
+    """
+    cls = type(device)
+    listing = cls.contact_list
+    if listing is None:
+        return
+    name, family = listing.option, listing.family
+    written = name in device.__dict__.get("_given", frozenset())
+    value = device.option(name)
+    token = f"{name}="
+    if any(_family(key) == family for key in cls._class_defs):
+        if written and value is not None:
+            problem = f"{cls.__name__} states its own contacts, so it takes no {name}="
+            raise OptionError("option-value", at, problem, f"leave {name}= out", token=token)
+        setattr(device, name, None)
+        return
+    if value is REQUIRED:
+        return
+    if value is None:
+        default = next(f.default for f in fields(cls) if f.name == name)
+        if written and default is not None:
+            hint = f'write the contacts in physical order, such as {name}="NO NC"'
+            raise OptionError(
+                "option-value", at, f"{name}=None lists no contact", hint, token=token
+            )
+        return
+    found = read(name, value, listing.first, hosted=cls.positioned)
+    if isinstance(found, Wrong):
+        raise OptionError("option-value", at, found.message, found.hint, token=found.token)
+    setattr(device, name, found)
+
+
+def _listed_contacts(device: Device) -> Contacts | None:
+    """Return the contacts that *device* lists, or None when it lists none."""
+    listing = type(device).contact_list
+    value = None if listing is None else device.option(listing.option)
+    return value if isinstance(value, Contacts) else None
+
+
+def _check_contact_numbers(device: Device, defs: Mapping[str, Decl], at: Where) -> None:
+    """Raise `option-value` when a contact that *device* lists has the number of another part's pin.
+
+    The two would be one screw. A number such as A1 on a contact is a
+    mistake, because the coil has it.
+    """
+    listing = type(device).contact_list
+    if listing is None or _listed_contacts(device) is None:
+        return
+    parts = {name: part for name, part in defs.items() if isinstance(part, Part)}
+    listed = [part for name, part in parts.items() if _family(name) == listing.family]
+    for name, part in parts.items():
+        shared = [n for one in listed for n in one.pin_names if n in part.pin_names]
+        if part not in listed and shared:
+            raise OptionError(
+                "option-value",
+                at,
+                f"{_and(shared)} in {listing.option}= {'is a pin' if len(shared) == 1 else 'are pins'}"
+                f" of {name} on {device.tag}",
+                "write the numbers that the maker prints on the contact",
+                token=f"{listing.option}=",
+            )
+
+
+def _moved_parts(
+    moves: Mapping[str, tuple[str, ...]], parts: Mapping[str, Part]
+) -> dict[str, tuple[str, ...]]:
+    """Return *moves* with the parts in *parts* that each moved name means.
+
+    A moved name is a part, or a family such as `aux`, which means each part
+    of it. A name that the device does not have is left out.
+    """
+    return {
+        mover: tuple(
+            part
+            for name in moved
+            for part in parts
+            if part == name or (name not in parts and part.startswith(f"{name}["))
+        )
+        for mover, moved in moves.items()
+    }
 
 
 def _pick_options(device: Device, at: Where) -> None:
@@ -2209,13 +2649,16 @@ def _pick_options(device: Device, at: Where) -> None:
     for f in fields(cls):
         if f.name not in _BASE_FIELDS and device.option(f.name) is REQUIRED:
             allowed = _option_literals(cls).get(f.name)
+            hint = f"give {f.name}="
+            if allowed is not None:
+                hint = f"give {f.name} one of {_listed(allowed)}"
+            elif cls.contact_list is not None and f.name == cls.contact_list.option:
+                hint = f'write its contacts in physical order, such as {f.name}="NO NC"'
             raise OptionError(
                 "option-value",
                 at,
                 f"{name_of} needs {f.name}=, and the declaration leaves it out",
-                f"give {f.name}="
-                if allowed is None
-                else f"give {f.name} one of {_listed(allowed)}",
+                hint,
                 token=f"{name_of}(",
             )
 
@@ -2226,18 +2669,20 @@ def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> 
     The options are those in *options*, and each option that `takes` maps
     to a signal. The choice is the values that *cls* narrows the option to,
     else the values of its `Literal` annotation. A signal option that *cls*
-    does not narrow allows any signal, so it is a choice too. An option
+    does not narrow allows any signal, so it is a choice too. So is the
+    option that lists the contacts, whose text is the words. An option
     with one value, or with the value None, is left out.
     """
     allowed = _kept(cls, "_literals", _option_literals)
     signals = [name for name, (kind, *_) in cls.takes.items() if kind == "signal"]
+    contacts = "" if cls.contact_list is None else cls.contact_list.option
     found: dict[str, str] = {}
     for name in [*options, *signals]:
         value = options[name] if name in options else device.option(name)
         if name in cls._narrowed:
             choice = len(cls._narrowed[name]) > 1
         else:
-            choice = name in signals or len(allowed.get(name, ())) > 1
+            choice = name in (*signals, contacts) or len(allowed.get(name, ())) > 1
         if choice and value is not None:
             found[name] = str(value)
     return found
@@ -2757,18 +3202,18 @@ def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
                 )
 
 
-def _each_families(cls: type[Device]) -> dict[str, str | None]:
-    """Return each family that *cls* declares with `Each`, and the symbol that its `Each` names.
+def _each_families(cls: type[Device]) -> dict[str, Each]:
+    """Return each family that *cls* declares with `Each`.
 
     A class that declares the name again with no symbol drops the symbol of
     a class above it. A class that declares the name again as a part drops
     the family.
     """
-    found: dict[str, str | None] = {}
+    found: dict[str, Each] = {}
     for k in reversed(cls.__mro__):
         for name, value in vars(k).items():
             if isinstance(value, Each):
-                found[name] = value.symbol
+                found[name] = value
             else:
                 found.pop(name, None)
     return found
@@ -3265,7 +3710,7 @@ def _labels_key(owner: type, key: str, label: str, at: Where) -> Frame:
 
 
 def _relabels(
-    cls: type[Device], pins: Mapping[str, str | None], at: Where
+    cls: type[Device], pins: Mapping[str, str | None], contacts: Contacts | None, at: Where
 ) -> tuple[dict[str, str], list[Finding], tuple[str, ...]]:
     """Return the label that `labels` gives each pin of a device of *cls*.
 
@@ -3276,7 +3721,9 @@ def _relabels(
     earlier key gives its label, or when its label is the name or the
     printed label of a pin that keeps its name. Its pin then keeps its name.
     A key that the class body writes twice is `labels-twice` too, because
-    Python keeps only its last label. Each finding points at the key in the
+    Python keeps only its last label. *contacts* are the contacts that the
+    device lists. A key that is one of their numbers is `labels-contact`,
+    and its pin keeps its name. Each finding points at the key in the
     class that writes `labels`.
     """
     given = cls.labels
@@ -3300,8 +3747,26 @@ def _relabels(
             )
         written.add(key)
     first: dict[str, str] = {}
+    held = {end for one in contacts.listed for end in one.ends} if contacts is not None else set()
+    renamed_contacts = [key for key in given if key in held and key in pins]
+    if renamed_contacts and contacts is not None and cls.contact_list is not None:
+        option = cls.contact_list.option
+        printed = {
+            "..".join(str(given.get(end, end)) for end in one.ends): one.closed
+            for one in contacts.listed
+        }
+        found.append(
+            finding(
+                "labels-contact",
+                _labels_key(owner, renamed_contacts[0], "the number of a contact", at),
+                problem=f"{by}.labels renames {_and(renamed_contacts)}. Write the numbers of a "
+                f"contact in {option}=, not in labels.",
+                hint=f"write class {by}(..., {option}={json.dumps(printed, ensure_ascii=False)}), "
+                f"and remove {_and(renamed_contacts)} from labels",
+            )
+        )
     for key, new in given.items():
-        if key not in pins:
+        if key not in pins or key in renamed_contacts:
             continue
         if new in first:
             found.append(
@@ -3328,12 +3793,19 @@ def _relabels(
         key, other = clash
         new = names.pop(key)
         keeps = "keeps that name" if other == new else "prints that label"
+        hint = f"rename {other} too, or give {key} another label"
+        if other in held and cls.contact_list is not None:
+            # `labels` renames no number of a contact, so the list has to give the other one.
+            hint = (
+                f"give {key} another label, or give the contact with {other} other numbers in "
+                f'{cls.contact_list.option}=, such as {{"25..26": "NO"}}'
+            )
         found.append(
             finding(
                 "labels-twice",
                 _labels_key(owner, key, f"{new} is another pin", at),
                 problem=f"{by}.labels gives {key} the label {new}, and the pin {other} {keeps}.",
-                hint=f"rename {other} too, or give {key} another label",
+                hint=hint,
             )
         )
     return names, found, tuple(key for key in given if key not in pins)
@@ -3357,16 +3829,17 @@ def _no_pin(owner: type, key: str, tags: Sequence[str], pins: Sequence[str], at:
 def report_labels(project: RecordedProject) -> None:
     """Add the findings about `labels`, once the file has run.
 
-    A `labels-twice` finding is added once, however many devices have it. A
-    key that no device of the class has is `labels-pin`. A key that only
-    some devices have is no mistake, such as a breaker's 5 on a breaker of
-    one pole, because the class may have devices of more poles.
+    A `labels-twice` or a `labels-contact` finding is added once, however
+    many devices have it. A key that no device of the class has is
+    `labels-pin`. A key that only some devices have is no mistake, such as a
+    breaker's 5 on a breaker of one pole, because the class may have devices
+    of more poles.
     """
     seen: set[tuple[str, str, tuple[Frame, ...]]] = set()
     for _, rec, _, _ in project._labels:
         for found in rec.labels_findings:
             key = (found.code, found.problem, found.frames)
-            if found.code == "labels-twice" and key not in seen:
+            if key not in seen:
                 seen.add(key)
                 project.findings.append(found)
     owners: dict[type, list[tuple[DeviceRec, tuple[str, ...], tuple[str, ...]]]] = {}
@@ -3727,13 +4200,16 @@ def _named(
     return tuple(dict.fromkeys(found))
 
 
-def default_part(rec: DeviceRec, verb: Verb) -> str | None:
+def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | None:
     """Return the part a bare device name means for *verb*, or None if there is none.
 
     The name is the one that rows use on *rec*. A bare name means the
     device's own part marked `default=True` for the verb, or its only part
     of its own. No mark counts in feed(). In power(), a mark on a Source
     counts before one on a Through part. A mounted block's mark never counts.
+    In wire() and power(), the name of a device that lists its contacts means
+    its only NO contact, or with *nc* its only NC one (`one_contact`). The
+    contacts of its blocks count. When no one contact fits, return the Doubt.
     A host with no part of its own means a block's part only when it is the one
     part that rows can name on the host, as on a pushbutton operator with one
     block.
@@ -3747,6 +4223,8 @@ def default_part(rec: DeviceRec, verb: Verb) -> str | None:
             part = rec.parts[key]
             if part.default and part.role in roles:
                 return name
+    if verb in ("wire", "power") and rec.contacts and rec.contacts_in(rec.contacts):
+        return one_contact(rec, rec.contacts, nc)
     if len(own) == 1:
         return next(iter(own))
     if not own and len(names) == 1:
@@ -3795,18 +4273,39 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
             via_device=rec if ref.rec is not rec else None,
             screw=ref.pin,
         )
-    part = ref.part if ref.part is not None else default_part(rec, verb)
+    part: str | Doubt | None = ref.part
+    if isinstance(ref, ContactRef):
+        part = _contact_of(ref)
+    elif part is None:
+        part = default_part(rec, verb, ref.nc)
+    if isinstance(part, Doubt):
+        return Element(
+            device=rec,
+            part=None,
+            bare=False,
+            nc=ref.nc,
+            labels=ref.labels,
+            where=at or ref.where,
+            written=written,
+            via=ref.text.removeprefix("~"),
+            labels_at=ref.where if ref.labels else None,
+            doubt=part,
+        )
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
     via = None
-    if (owner, key) != (rec, part):
+    on_host = (owner, key) != (rec, part)
+    if isinstance(ref, ContactRef) and (ref.part is None or on_host):
+        # The row can name the only contact of its kind, such as `~C1.aux` for `aux[3]`.
+        via = ref.text.removeprefix("~")
+    elif on_host:
         # A row on a device whose stack has blocks names the part by its name there.
         via = py_name(rec.tag) if ref.part is None else f"{py_name(rec.tag)}.{part}"
     # The build reports the row if a later declaration fits *rec* as a block.
-    via_device = rec if via is not None else None
+    via_device = rec if on_host else None
     return Element(
         device=owner,
         part=key,
-        bare=ref.part is None,
+        bare=ref.part is None and not isinstance(ref, ContactRef),
         nc=ref.nc,
         labels=ref.labels,
         where=at or ref.where,
@@ -3815,6 +4314,23 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
         via_device=via_device,
         labels_at=ref.where if ref.labels else None,
     )
+
+
+def _contact_of(ref: ContactRef) -> str | Doubt:
+    """Return the part that *ref* names, or the reason why no one contact fits.
+
+    A row that names a changeover contact by the numbers of its NC side
+    writes `~` too. Without it, the row would mean the NO side, which has
+    other numbers.
+    """
+    if ref.doubt is not None:
+        return ref.doubt
+    rec = ref.device._rec
+    if ref.named is not None and ref.named.nc != ref.nc:
+        sides = tuple(side for side in rec.contacts_in(ref.family) if side.name == ref.part)
+        if len(sides) > 1:
+            return Doubt(ref.family, sides, named=ref.named)
+    return ref.part if ref.part is not None else one_contact(rec, ref.family, ref.nc)
 
 
 # ── names that blocks add to the device at the bottom of their stack ────
@@ -3847,6 +4363,7 @@ def _name_mounted(project: RecordedProject) -> Mounting:
         rec = device._rec
         rec.faces, rec.hosts, rec.mounted = {}, [], []
         rec.names, rec.named_on, rec.named_as, rec.shown_on = {}, None, {}, None
+        rec.positions = {}
         rec.seats, rec.mates, rec.lender, rec.printed = {}, [], None, {}
     # A strip, such as a ZIPLink module, takes a plug, and it has no parts to name.
     devices: list[Device] = [d for d in every if isinstance(d, Device)]
@@ -3857,10 +4374,7 @@ def _name_mounted(project: RecordedProject) -> Mounting:
         defined_parts, defined_pins = device._defined
         if any(part.until_mounted for part in defined_parts.values()):
             rec.parts, rec.pins = dict(defined_parts), dict(defined_pins)
-        rec.moves = {
-            mover: tuple(part for part in moved if part in rec.parts)
-            for mover, moved in type(device).moves.items()
-        }
+        rec.moves = _moved_parts(type(device).moves, rec.parts)
         device._parts, device._pins, device._owners = rec.parts, rec.pins, {}
     mounting = pair(project.mounts)
     for found in mounting.pairs:
@@ -4183,9 +4697,11 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     `ES1.contact[1]` names the first contact whether a block brings it or
     not. A family with more is indexed: the host's
     own parts come first, then each block's parts, in the order of
-    `_blocks`. A pin is shown under the host's tag with the name that the
-    block's type gives it. A pin of a positioned block is shown with its
-    position in front, such as 23 (`_positioned`). If a pin of the block
+    `_blocks`. `_places` decides the position of each part, `_family_keys`
+    names the part by it, and `_positioned` prints it in front of the
+    numbers of a positioned block, such as 23. A pin is shown under the
+    host's tag with the name that the block's type gives it, or with the
+    name that it prints there. If a pin of the block
     prints the same label as a pin already shown there, a `label-clash`
     finding reports it, and the block's pins are shown under its own tag.
     The block is added to *clashed*, and `_pin_clashes` then gives it no
@@ -4213,16 +4729,16 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     entries: list[tuple[str, Part, DeviceRec]] = [
         (key, part, rec) for key, part in rec.parts.items()
     ]
+    # Renaming a part keeps its key and its place, so the loop below keeps these places.
+    listed = entries + [(key, part, brec) for _, brec in blocks for key, part in brec.parts.items()]
+    places = _places(listed, rec)
     # The pins that each block shows on the host, and the name and label that each prints.
-    # A block's position counts the parts before it in its family. Renaming a part keeps
-    # its key. So this pass gives each block the position that the loop below would give it.
-    counted = list(entries)
     shows: dict[int, tuple[dict[str, Pin], dict[str, str]]] = {}
     for _, brec in blocks:
         shown = {name: pin for name, pin in brec.pins.items() if name not in brec.seats}
-        brec.printed = _positioned(brec, shown, counted)
+        placed = zip(listed, places, strict=True)
+        brec.printed = _positioned(brec, {k: at for (k, _, owner), at in placed if owner is brec})
         shows[id(brec)] = shown, {n: brec.printed.get(n, pin.text) for n, pin in shown.items()}
-        counted += [(key, part, brec) for key, part in brec.parts.items()]
     borrowed = dict(printed)
     named: list[DeviceRec] = []
     for mounted, brec in blocks:
@@ -4244,19 +4760,13 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         clashes = {text: seen[text] for text in texts.values() if text in seen}
         if clashes:
             others = list(dict.fromkeys(clashes.values()))
-            owners_text = _and([other + "'s" for other in others])
             each = "both" if len(others) == 1 else "all"
-            hint = (
-                f"choose a part for {brec.tag} whose labels differ from {owners_text}, "
-                "or mount it on another host"
-            )
-            if brec.lender is not None:
-                # The block prints its pins under the host's tag, so its wire ends would read
-                # like the host's. A tag of its own tells them apart.
-                hint = (
-                    f'give the {brec.type} a tag of its own, such as {brec.type}("K1"), or '
-                    f"choose a part whose labels differ from {owners_text}"
-                )
+            own_numbers = [
+                block
+                for block in [rec, *named]
+                if _states_numbers(block)
+                and clashes.keys() & {pin.text for pin in block.pins.values()}
+            ]
             clashed.add(id(brec))
             found.append(
                 finding(
@@ -4264,7 +4774,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
                     mounted.request.site(
                         f"{_and([*others, brec.called])} {each} print {_and(list(clashes))}"
                     ),
-                    hint=hint,
+                    hint=_clash_hint(brec, others, own_numbers),
                 )
             )
         taken = pins.keys() | lent_names
@@ -4297,7 +4807,9 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         brec.shown_on = None if apart else rec
     parts: dict[str, Part] = {}
     rec.names = {}
-    keys = _family_keys(entries, rec, type(host)._families)
+    indexed = {name for name, each in type(host)._families.items() if each.indexed}
+    keys = _family_keys(entries, places, rec, indexed)
+    rec.positions = dict(zip(keys, places, strict=True))
     for (key, part, owner), new in zip(entries, keys, strict=True):
         parts[new] = part
         rec.names[new] = (owner, key)
@@ -4305,9 +4817,10 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
             owner.named_as[key] = new
     # A block's part that joins a family of the host is moved by the part that
     # moves that family: a contactor's coil moves the aux contact of its aux block.
+    own_moves = _moved_parts(type(host).moves, rec.parts)
     rec.moves = {
         mover: (
-            *(part for part in moved if part in rec.parts),
+            *(rec.built_name(part) for part in own_moves[mover]),
             *(
                 new
                 for new, (owner, _) in rec.names.items()
@@ -4329,6 +4842,39 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     return found
 
 
+def _states_numbers(block: DeviceRec) -> bool:
+    """Return whether *block* is a contact block whose dict gives the numbers that it prints."""
+    contacts = [part for part in block.parts.values() if isinstance(part, Contact)]
+    return block.positioned and any(part.digits == {} for part in contacts)
+
+
+def _clash_hint(brec: DeviceRec, others: Sequence[str], own_numbers: Sequence[DeviceRec]) -> str:
+    """Return the hint for a block *brec* that prints a label of each of *others*.
+
+    *own_numbers* lists the contact blocks of the clash whose dict gives the
+    numbers that the block itself prints. A text leaves the first digit to
+    the host, and then no two of them print one number. The hint names no
+    tag, because the devices print the same labels under any tag.
+    """
+    block = own_numbers[-1] if own_numbers else brec
+    option, contacts = next(
+        ((name, value) for name, value in block.options.items() if isinstance(value, Contacts)),
+        ("", None),
+    )
+    if own_numbers:
+        return (
+            f'write {option}="{contacts}" for the {block.type}, so that its place on the host '
+            "gives the first digit of each number"
+        )
+    labels = _and([other + "'s" for other in others])
+    ways = [f"choose a part for {brec.called} whose labels differ from {labels}"]
+    ways.append("mount it on another host")
+    if contacts is not None:
+        example = '{"83..84": "NO"}'
+        ways.append(f"write the numbers that its maker prints in {option}=, such as {example}")
+    return f"{', '.join(ways[:-1])}, or {ways[-1]}"
+
+
 def _borrows(rec: DeviceRec, lender: DeviceRec) -> bool:
     """Return whether *rec* takes its tag from *lender*, directly or through other borrowers."""
     seen: set[int] = set()
@@ -4341,23 +4887,23 @@ def _borrows(rec: DeviceRec, lender: DeviceRec) -> bool:
     return False
 
 
-def _positioned(
-    brec: DeviceRec, shown: Mapping[str, Pin], entries: Sequence[tuple[str, Part, DeviceRec]]
-) -> dict[str, str]:
-    """Return the name that each pin in *shown* prints on its host, for a positioned block.
+def _positioned(brec: DeviceRec, places: Mapping[str, int]) -> dict[str, str]:
+    """Return the name that each contact pin of a positioned block prints on its host.
 
-    The block's contact joins a family of the host. Its position is the
-    number of parts already in that family, the host's own and those of the
-    blocks before it, plus one. Each pin prints the position, then its own
-    name: pin 3 of the second contact prints 23, as EN 50005 marks it.
-    Return an empty map for a block that is not
-    positioned.
+    *places* maps each part of the block to its position there. Each pin
+    prints the position of its contact, then its function digit: pin 3 of
+    the second contact prints 23, as EN 50005 marks it. A pin whose contact
+    states no digit for it prints its own label, so the map leaves it out.
+    The map is empty for a block that is not positioned.
     """
-    if not brec.positioned or not brec.parts:
+    if not brec.positioned:
         return {}
-    family = _family(next(iter(brec.parts)))
-    position = 1 + sum(_family(key) == family for key, _, _ in entries)
-    return {name: f"{position}{name}" for name in shown}
+    out: dict[str, str] = {}
+    for key, part in brec.parts.items():
+        if isinstance(part, Contact):
+            digits = part.digits if part.digits is not None else {n: n for n in part.pin_names}
+            out |= {n: f"{places[key]}{d}" for n, d in digits.items() if n not in brec.seats}
+    return out
 
 
 def _on_screws(part: Part, screws: Mapping[str, Pin]) -> Part:
@@ -4383,33 +4929,82 @@ def _index(key: str) -> int:
     return int(inside) if inside.isdigit() else 0
 
 
+def _places(entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec) -> list[int]:
+    """Return the position of each part in *entries* in its family on *host*, in the same order.
+
+    A contact that states its position has it on the host too
+    (`Contact.position`). So a contact that you add to a contactor never
+    moves the contacts of its front block, and the two can have one
+    position. An indexed part of the host has its index. Every other part,
+    such as the contact of a contact block, has the next position after the
+    host's own parts and the parts before it.
+    """
+    last: dict[str, int] = {}
+    for key, _, owner in entries:
+        if owner is host:
+            last[_family(key)] = max(last.get(_family(key), 0), _index(key))
+    out: list[int] = []
+    for key, part, owner in entries:
+        family = _family(key)
+        place = part.position if isinstance(part, Contact) else None
+        if place is None:
+            indexed = owner is host and "[" in key
+            place = _index(key) if indexed else last.get(family, 0) + 1
+        last[family] = max(last.get(family, 0), place)
+        out.append(place)
+    return out
+
+
 def _family_keys(
-    entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec, indexed: Collection[str]
+    entries: Sequence[tuple[str, Part, DeviceRec]],
+    places: Sequence[int],
+    host: DeviceRec,
+    indexed: Collection[str],
 ) -> list[str]:
     """Return the name that each part in *entries* has on *host*, in the same order.
 
-    A family that no block adds to keeps its names. In a family that one
-    does, a lone part has the plain name, unless the family is in *indexed*.
-    Otherwise the host's indexed parts keep their index, and every other
-    part takes the next one.
+    *places* are the positions of the parts (`_places`). A family that no
+    block adds to keeps its names. In a family that one does, a lone part
+    has the plain name, unless the family is in *indexed*. Otherwise the
+    index of a part is its position. When several contacts have the same
+    position, the index of each is its printed numbers, such as
+    `aux[53..54]`. When they print the same numbers too, which is a
+    `label-clash`, the index of each is the position and a count, such as
+    `aux[5, 2]`.
     """
-    grown = {_family(key) for key, _, owner in entries if owner is not host}
-    count = Counter(_family(key) for key, _, _ in entries)
-    last: dict[str, int] = {}
-    for key, _, owner in entries:
-        if owner is host and "[" in key and _family(key) in grown:
-            last[_family(key)] = max(last.get(_family(key), 0), _index(key))
+    families = [_family(key) for key, _, _ in entries]
+    grown = {
+        family for family, entry in zip(families, entries, strict=True) if entry[2] is not host
+    }
+    count = Counter(families)
+    sharing = Counter(zip(families, places, strict=True))
+    spans = [_span(part) for _, part, _ in entries]
+    printing = Counter(zip(families, spans, strict=True))
+    nth: Counter[tuple[str, int]] = Counter()
     out: list[str] = []
-    for key, _, owner in entries:
-        family = _family(key)
-        if family not in grown or (owner is host and "[" in key):
+    for (key, _, owner), family, place, span in zip(entries, families, places, spans, strict=True):
+        if family not in grown or (owner is host and "[" in key and not place):
             out.append(key)
         elif count[family] == 1 and family not in indexed:
             out.append(family)
+        elif sharing[family, place] == 1:
+            out.append(f"{family}[{place}]")
+        elif span and printing[family, span] == 1:
+            out.append(f"{family}[{span}]")
         else:
-            last[family] = last.get(family, 0) + 1
-            out.append(f"{family}[{last[family]}]")
+            nth[family, place] += 1
+            out.append(f"{family}[{place}, {nth[family, place]}]")
     return out
+
+
+def _span(part: Part) -> str:
+    """Return the printed numbers of a contact, such as "53..54", or "" for any other part.
+
+    They are the numbers of its NO side, or of its NC side when it has no other.
+    """
+    if not isinstance(part, Contact):
+        return ""
+    return ", ".join(f"{a.text}..{b.text}" for a, b in part.poles or part.nc)
 
 
 def family_members(device: Device, family: str) -> list[str]:
@@ -4431,17 +5026,7 @@ def _written_members(device: Device, family: str) -> tuple[list[str], bool]:
     if all(index.isdecimal() for index in inside):
         numbers = [int(index) for index in inside]
         return keys, numbers == list(range(numbers[0], numbers[0] + len(numbers)))
-    return [_member(family, key) for key in keys], False
-
-
-def _member(family: str, key: str) -> str:
-    """Return how a row writes the part *key* of *family* after the device's name.
-
-    A whole-number index stays as it is: `coil[2]`. Any other index is in
-    quotes, as in `o["1, 1"]`, because only then does the row name that part.
-    """
-    index = key[len(family) + 1 : -1]
-    return key if index.isdecimal() else f"{family}[{json.dumps(index, ensure_ascii=False)}]"
+    return [quoted_index(key) for key in keys], False
 
 
 def family_text(device: Device, family: str) -> str:

@@ -478,21 +478,23 @@ def test_a_block_with_no_free_socket_adds_nothing_to_its_host(tmp_path: Path) ->
     assert list(names_on(tmp_path, text, "PB1")) == ["block[1]", "block[2]", "block[3]"]
 
 
-def test_a_bare_family_name_lists_its_parts(tmp_path: Path) -> None:
+def test_a_bare_name_of_two_no_contacts_lists_them(tmp_path: Path) -> None:
     text = AUX.replace("wire(M1.aux[2]", "wire(M1.aux")
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     project = ferrule.record(path)
     assert [f.code for f in project.findings] == ["bare-family"]
     finding = found(project.findings, "bare-family", path, line_of(text, "wire(M1.aux"))
-    assert finding.message == "M1.aux names 3 parts"
+    assert finding.message == "M1.aux names 2 NO contacts"
     assert caret_text(finding) == 'M1.aux("7")'
-    assert finding.hint == "name one of them: M1.aux[1] to M1.aux[3]"
+    assert finding.hint == (
+        "name one by its position or its numbers: M1.aux[1] is 13..14 and M1.aux[2] is 53..54"
+    )
     # The family's pins are left to the finding.
     assert [f.code for f in ferrule.build(project).findings] == ["bare-family"]
 
 
-def test_a_bare_family_through_a_stack_names_three_parts_as_a_run(tmp_path: Path) -> None:
+def test_a_bare_name_through_a_stack_lists_the_contacts_on_its_host(tmp_path: Path) -> None:
     text = STACK.replace(".mount(B1, B2, B3)", ".mount([B1, B2, B3])").replace(
         "wire(PB1.block[1])", "wire(B1.block)"
     )
@@ -500,9 +502,11 @@ def test_a_bare_family_through_a_stack_names_three_parts_as_a_run(tmp_path: Path
     path.write_text(text, encoding="utf-8")
     project = ferrule.record(path)
     (finding,) = [f for f in project.findings if f.code == "bare-family"]
-    assert finding.message == "B1.block names 3 parts"
-    # The parts are named on PB1, at the bottom of the stack, by the rule of family_text().
-    assert finding.hint == "name one of them: PB1.block[1] to PB1.block[3]"
+    assert finding.message == "B1.block names 2 NO contacts"
+    # The contacts are named on PB1, at the bottom of the stack.
+    assert finding.hint == (
+        "name one by its position or its numbers: PB1.block[1] is 13..14 and PB1.block[3] is 33..34"
+    )
 
 
 @pytest.mark.parametrize(
@@ -931,15 +935,12 @@ NAMED_THROUGH = {
             ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
         ],
     ),
+    # B2.block means its only NO contact, the second one.
     "a family through a block": (
         THROUGH_B2.replace("wire(B2.block[2])", "wire(B2.block)"),
         (PB1,),
         [
-            (
-                "bare-family",
-                "B2.block names 2 parts",
-                "name one of them: PB1.block[1] or PB1.block[2]",
-            ),
+            ("unknown-part", "B2 adds its parts to PB1", "write PB1.block[2]"),
             ("unknown-part", "B2 adds its parts to PB1", "write ~PB1.block[1]"),
         ],
     ),
