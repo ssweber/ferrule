@@ -137,6 +137,35 @@ A relay is a coil and a contact, drawn apart. The bare name is the part that fit
 
 Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`.
 
+## Several contacts
+
+```python
+from ferrule.hardware.generic import Contactor, PilotLight
+
+with panel:
+    fan     = Contactor("M1", "Fan", aux="NO NO NC").spare("poles")
+    running = PilotLight("PL1", "Fan running", color="green")
+    cooling = PilotLight("PL2", "Belt cooling", color="blue")
+    stopped = PilotLight("PL3", "Fan stopped", color="red")
+
+with Sheet("Fan"):
+    with power(GUARD_CLOSED, ret=DC_0V):          load(fan)
+    with power(DC_24V, ret=DC_0V):
+        with wire(fan.aux[1]):                    load(running)
+        with wire(fan.aux["23..24"]):             load(cooling)
+        with wire(~fan.aux):                      load(stopped)
+```
+
+![The Fan sheet, with the contactor's coil in the first row and one of its three contacts in each of the others](../images/concepts-fan.svg)
+
+`aux=` lists the contacts of a contactor in physical order. ferrule numbers them by position, so these are 13-14, 23-24 and 31-32. A relay and a button list theirs in `contacts=`. `NO` and `NC` are single contacts, `SPDT` is one changeover contact, and `DPDT` is two.
+
+A row names a contact by its position, `fan.aux[1]`, or by its printed numbers, `fan.aux["23..24"]`. Leave the brackets out for the only contact of its kind, as `~fan.aux` does. On a changeover contact, `~` picks the normally closed side.
+
+An `AuxBlock` on the front of a contactor lists its contacts the same way: `.mount(AuxBlock(aux="NO NC"))`. Its positions start at 5, so `aux[5]` is 53-54 and `aux[6]` is 61-62.
+
+When the maker prints other numbers, write them in a dict, in physical order: `aux={"25..26": "NO", "31..32": "NC"}`. The first contact in the dict is `aux[1]`.
+
 ## Findings
 
 `ferrule check` prints what it finds and writes nothing. An error is a mistake. The build still draws the pages so that you can look at them, but prints NOT CLEAN on each and leaves the lock alone. A warning is something to look at. An info is something that you haven't stated yet.
@@ -145,7 +174,7 @@ Contacts in series are separated by commas. Contacts in parallel go in `Or(...)`
 
 | File | What is in it |
 |------|---------------|
-| `conveyor.page-2.svg` | one page for each sheet: `page-2`, `page-3` and `page-4` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-5` |
 | `conveyor.wires.csv` | every wire, from pin to pin |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

@@ -33,6 +33,7 @@ Use American spelling: color, gray, center, labeled.
 - Name devices and locations in snake_case, as PEP 8 does: `pump_starter`, `panel`, `plc`. Rails and points keep the names that the drawing prints: `L1`, `N`, `PE`, `DC_24V`.
 - Put the return on the block: `with power(DC_24V, ret=DC_0V):`. Write `.pin(Return, ...)` only for a return that goes somewhere else.
 - Write the bare device name in a row. Add the part's name only when the row needs another part: `pump_starter.aux`.
+- List the contacts of a device as words: `aux="NO NC"`. Write two changeover contacts as `DPDT`, not as `SPDT SPDT`.
 - Connect several pins with one dict: `.pin({...})`.
 - Declare incoming power with `Rail.supply(...)` and its `volts=`, with all the lines of one supply in one call. Declare earth with `Rail.earth(...)`.
 - Name a terminal `TB1[5]`, a bank `TB1.P`, or a run `TB1["5..7"]`.
