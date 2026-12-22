@@ -13,15 +13,19 @@ Every load counts as on at once, so nothing here
 guesses a contact's state. The common carries the sum of the loads that
 any output of the group feeds, each load once.
 
+`current_of()` in opened.py then corrects the sum. It leaves out a load
+that the output never carries, and it counts the loads whose current surely
+returns through the output, such as a sinking one.
+
 A load that states no current the build can use is listed as not counted.
 So is each pole that no row passes on a point that the walk reaches,
 because the loads behind it may be missing from the sum. Each listing
 gives the reason, such as "SV1.coil: states no draw". A load with a
 known current or draw that the walk reaches is either counted or
-listed. So a part with no pin to count its draw through, such as a two-wire
-switch, is listed, and so is a load whose only reached pin is its
-Return pin. Nothing here reports a finding. The capacity check
-(checks/capacity.py) reads the result.
+listed, unless the output never carries it. So a part with no pin to
+count its draw through, such as a two-wire switch, is listed, and so is a
+load whose only reached pin is its Return pin, when `current_of()` does not
+count it. Nothing here reports a finding. The capacity check (checks/capacity.py) reads the result.
 """
 
 from __future__ import annotations
@@ -37,7 +41,15 @@ from ferrule.quantities import Unusable
 from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, normalize, pins_of, voltages
 
-Why = Literal["no draw", "unusable draw", "return only", "not passed", "other source", "not told"]
+Why = Literal[
+    "no draw",
+    "unusable draw",
+    "return only",
+    "not passed",
+    "other source",
+    "not told",
+    "not added",
+]
 """Why a total leaves a load out.
 
 - "no draw": the load states none.
@@ -47,6 +59,8 @@ Why = Literal["no draw", "unusable draw", "return only", "not passed", "other so
 - "other source": the load's voltage comes from another source. The load only
   shares a point with the supply.
 - "not told": the build can't tell that the load draws from here.
+- "not added": the load's current passes here, but the build can't tell how
+  much of it adds to the sum.
 """
 
 
@@ -83,13 +97,23 @@ class Current:
     """The current through one output of a group, its common, or a pole, with the loads as data.
 
     `part` is as in `BuiltCurrent`. `counted` holds the loads whose current
-    is in `amps`, and `left` what `amps` leaves out.
+    is in `amps`, and `left` what `amps` leaves out. `returns` is True when
+    the counted loads are returning loads (opened.py).
     """
 
     part: str | None
     amps: float
     counted: tuple[LoadVolts, ...]
     left: tuple[LeftOut, ...]
+    returns: bool = False
+
+    @property
+    def doubtful(self) -> bool:
+        """Whether the counted loads return here and another load's current passes here too.
+
+        The two currents may add up or cancel.
+        """
+        return self.returns and any(x.why == "not added" for x in self.left)
 
     @property
     def built(self) -> BuiltCurrent:
@@ -349,6 +373,9 @@ def reach(model: Model) -> Reach:
 
 
 def _group_currents(model: Model) -> list[GroupCurrents]:
+    # opened.py imports the walk from this module.
+    from ferrule.opened import Pole, current_of, poles_of
+
     col = model.collected
     downstream = reach(model)
     found = []
@@ -358,15 +385,15 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
                 found.append(GroupCurrents(rec, name, group, None, None, (), None))
                 continue
             currents = []
-            every: list[LoadVolts] = []
-            missed: set[LeftOut] = set()
+            every: list[Pole] = []
+            reached: set[int] = set()
             for part in group.parts:
                 nodes = [col.pin(rec, p) for p in current_pins(rec, part)]
-                starts = {model.point_of[n] for n in nodes if n in model.point_of}
-                fed, unseen = downstream.fed(downstream.walk(starts))
-                currents.append(carried(part, fed, unseen))
-                every += [x for x in fed if all(x is not y for y in every)]
-                missed.update(unseen)
+                seen = downstream.walk({model.point_of[n] for n in nodes if n in model.point_of})
+                poles = poles_of(rec, [part], nc=True)
+                currents.append(current_of(model, part, poles, seen))
+                every += poles
+                reached |= seen
             found.append(
                 GroupCurrents(
                     rec,
@@ -375,7 +402,7 @@ def _group_currents(model: Model) -> list[GroupCurrents]:
                     limit(group, "point"),
                     limit(group, "common"),
                     tuple(currents),
-                    carried(None, every, in_order(missed)),
+                    current_of(model, None, every, reached),
                 )
             )
     return found

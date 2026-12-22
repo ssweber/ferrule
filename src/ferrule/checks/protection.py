@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import assert_never
 
-from ferrule.checks._common import amps_text, joined, load_level, rating_at, share_text
+from ferrule.checks._common import (
+    amps_text,
+    carried_text,
+    joined,
+    load_level,
+    rating_at,
+    share_text,
+)
 from ferrule.data import Source, awg_order, protection_max
 from ferrule.findings import Finding, Level, finding, site
 from ferrule.ids import PinId
@@ -56,8 +63,7 @@ def protection_current(model: Model) -> list[Finding]:
 def _over(guard: Protection, rating: Value, amps: float, level: Level) -> Finding:
     """Return the finding for a protective part whose load is over 80 % of its rating, at the rating."""
     pole = max(guard.poles, key=lambda p: p.amps)
-    loads = joined([load.text for load in pole.counted])
-    carries = f"{guard.text} carries {amps_text(pole.amps)} to {loads}"
+    carries = f"{guard.text} {carried_text(pole)}"
     if level == "error":
         label = f"{carries}, over its rating of {amps_text(amps)}"
     else:

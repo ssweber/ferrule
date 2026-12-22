@@ -14,10 +14,11 @@ the windings of `Motor`:
   When the build can't tell the voltage across the motor, it can't tell the
   phases either.
 - Its nameplate current (FLA) is its draw in amps, such as `fla=`.
-- A contactor switches the motor when a walk downstream from the load side
-  of its main poles reaches the motor. An overload protects it when the walk
-  from the load side of the poles that its `amps=` describes reaches it. The
-  walk is the one that protection.py reads.
+- A contactor switches the motor when its main poles carry the motor's
+  current: a walk downstream from their load side reaches the motor, or the
+  current returns through them (opened.py). An overload protects the motor
+  when the poles that its `amps=` describes carry the current in the same
+  way.
 
 A motor that the tables don't cover gets the reason in place of a current.
 Nothing here reports a finding. The checks in checks/motors.py read the
@@ -26,11 +27,12 @@ result.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule.capacity import Reach, reach
 from ferrule.data import Source, motor_columns, motor_current, unread
+from ferrule.opened import Pole, carried_by, poles_of
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, NUMBERS, AmpRange, Amps, Unusable, Value, Voltage
@@ -70,6 +72,11 @@ class MotorLoad:
     fla: float | None
     contactors: tuple[DeviceRec, ...]
     overloads: tuple[DeviceRec, ...]
+
+    @property
+    def key(self) -> tuple[int, str]:
+        """What tells the motor from every other: its device's id and its part."""
+        return id(self.rec), self.part
 
     @property
     def text(self) -> str:
@@ -113,19 +120,16 @@ def setting(rec: DeviceRec) -> Value | None:
 
 
 def _motors(model: Model) -> list[MotorLoad]:
-    downstream = reach(model)
     loads = {(id(load.rec), load.part): load for load in voltages(model).loads}
     switched: dict[tuple[int, str], list[DeviceRec]] = {}
     guarded: dict[tuple[int, str], list[DeviceRec]] = {}
     for rec in model.project.devices:
-        host = rec.named_on or rec
-        if host.contactor:
-            for key in _reached(model, downstream, rec, main_poles(rec)):
-                if all(host is not other for other in switched.get(key, [])):
-                    switched.setdefault(key, []).append(host)
+        if rec.contactor:
+            for key in set().union(*motors_on(model, contactor_poles(model, rec))):
+                switched.setdefault(key, []).append(rec)
         stated = setting(rec)
         if stated is not None:
-            for key in _reached(model, downstream, rec, list(stated.parts)):
+            for key in set().union(*motors_on(model, poles_of(rec, stated.parts))):
                 guarded.setdefault(key, []).append(rec)
     found: list[MotorLoad] = []
     for rec in model.project.devices:
@@ -172,34 +176,22 @@ def _stated_volts(rec: DeviceRec, part: str) -> Voltage | None:
     )
 
 
-def _reached(
-    model: Model, downstream: Reach, rec: DeviceRec, names: list[str]
-) -> set[tuple[int, str]]:
-    """Return the motors that a walk reaches from the load side of the poles of *names*.
+def motors_on(model: Model, poles: Collection[Pole]) -> list[set[tuple[int, str]]]:
+    """Return the motors in each of the sums of loads that *poles* carry (`Carried.sums`).
 
-    Each motor is keyed by its device's id and its part. A pole's load side
-    is the side where a row leaves it. A pole that no row passes has none.
+    Each motor is written as its `MotorLoad.key`. The motors that the walk
+    reaches are in the first set.
     """
-    col = model.collected
-    after = downstream.flow.after
-    starts: set[int] = set()
-    for name in names:
-        part = rec.parts.get(name)
-        if not isinstance(part, Through):
-            continue
-        for x, y in part.poles:
-            a = model.point_of.get(col.pin(rec, x.name))
-            b = model.point_of.get(col.pin(rec, y.name))
-            if a is None or b is None:
-                continue
-            if b in after.get(a, ()):
-                starts.add(b)
-            elif a in after.get(b, ()):
-                starts.add(a)
-    if not starts:
-        return set()
-    fed, _ = downstream.fed(downstream.walk(starts))
-    return {(id(load.rec), load.part) for load in fed if load.part in load.rec.motors}
+    return [
+        {(id(load.rec), load.part) for load in loads if load.part in load.rec.motors}
+        for loads in carried_by(model, poles).sums
+    ]
+
+
+def contactor_poles(model: Model, rec: DeviceRec) -> list[Pole]:
+    """Return the main poles of the contactor *rec*, and of each device that is named on it."""
+    hosted = [r for r in model.project.devices if (r.named_on or r) is rec]
+    return [pole for r in hosted for pole in poles_of(r, main_poles(r))]
 
 
 def main_poles(rec: DeviceRec) -> list[str]:

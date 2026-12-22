@@ -17,20 +17,44 @@ path ends at the first source that it meets, and visits no point twice. It
 may need two contacts closed that never close together, such as those of a
 reversing starter, because the build does not know which ones do.
 
-The totals come from the walk in capacity.py, which goes one way, from the
-load side of a pole. They hold for a part only when the walk reaches
-exactly the loads that the part carries.
+The walk in capacity.py goes one way, from the load side of a pole. For the
+checks of a stated rating, `current_of()` and `Carried.sums` change its
+result in two ways:
 
-Only the notes on parts with no rating read this module
-(checks/unrated.py). The checks of a stated rating do not.
+- They leave out a load that the walk reaches and the part never carries.
+- They add the returning loads. A returning load goes off when the part
+  opens, and the walk does not reach it. In most drawings, its current
+  returns through the part.
+
+A load that the walk reaches stays, also when it has a second path. A load
+that the walk does not reach, and that only may return through the part, is
+not counted.
+
+The build adds up returning loads only when it is sure that their currents
+add up. Otherwise it takes the largest sum:
+
+- Loads that one hot line feeds add up. Loads of two lines do not, because
+  their currents partly cancel in a neutral.
+- DC loads whose supplies share one minus add up in the minus.
+- A load with an end that may be on two sources, by different contacts,
+  adds only to the loads on the same points. Another load may never be on
+  together with it. The load
+  counts nothing when the build can't tell that it is ever on.
+- A load on two or more lines and the neutral counts nothing in the
+  neutral. An output of a device, such as a center tap, may be a neutral.
+- Returning loads never add to the loads that the walk reaches.
+
+The build takes two loads on the two throws of one changeover contact as on
+together, as the walk does.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Hashable, Iterable
 from dataclasses import dataclass
+from typing import Literal
 
-from ferrule.capacity import Reach, current_pins, reach
+from ferrule.capacity import Current, Reach, carried, current_pins, left_out, reach
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order
 from ferrule.resolve import Model
@@ -38,7 +62,10 @@ from ferrule.view import Circuit
 from ferrule.volts import LoadVolts, pins_of, spread, voltages
 
 Pole = tuple[DeviceRec, str, int]
-"""One pole of a Through part: the device, the part's name, and the pole's place in `poles`."""
+"""One pole of a Through part: the device, the part's name, and the pole's place.
+
+The place counts through the part's `poles`, and then through its `nc`.
+"""
 
 
 @dataclass(frozen=True)
@@ -49,10 +76,15 @@ class Source:
     to: the rails of a `Rail.supply()`, or the index of the device whose
     outputs have a stated voltage. It is None when one of them belongs to no
     supply that the build knows, such as an earth rail.
+
+    `kind` is "line" when each of them is an AC line of a `Rail.supply()`,
+    and "minus" when each is the minus output of a DC supply. It is None for
+    any other source, such as a neutral or the output of a transformer.
     """
 
     number: int
     supplies: frozenset[tuple[str, ...] | int] | None
+    kind: Literal["line", "minus"] | None = None
 
     def across(self, other: Source) -> bool:
         """Say whether there may be a voltage between this source and *other*.
@@ -78,6 +110,11 @@ class Carried:
     the walk reaches and the poles never carry. `returns` is True when
     current can return through the poles: a load that goes off loses its
     return, or the walk from the poles does not feed it.
+
+    `fed` holds the loads that the walk feeds, without those in `passed`.
+    `back` holds the returning loads of `off`, in tuples of loads whose
+    currents surely add up. It leaves out a load when the build can't tell
+    how much of its current returns.
     """
 
     off: tuple[LoadVolts, ...]
@@ -85,6 +122,13 @@ class Carried:
     dead: tuple[LoadVolts, ...]
     passed: tuple[LoadVolts, ...]
     returns: bool
+    fed: tuple[LoadVolts, ...] = ()
+    back: tuple[tuple[LoadVolts, ...], ...] = ()
+
+    @property
+    def sums(self) -> tuple[tuple[LoadVolts, ...], ...]:
+        """The loads to add up: `fed`, and each tuple of `back`. Two of these sums never add up."""
+        return (self.fed, *self.back)
 
     @property
     def plain(self) -> bool:
@@ -98,12 +142,16 @@ class Paths:
 
     `sources` holds the source on each point that has one. `closed` holds
     the sources that reach each point with every pole closed. `behind` is
-    what `_behind` returns.
+    what `_behind` returns. `loads` holds each load that draws through a pin
+    of its own, with what `_ends` returns for it. `downstream` is what the
+    walk reads.
     """
 
     sources: dict[int, frozenset[Source]]
     closed: dict[int, frozenset[Source]]
     behind: dict[frozenset[int], set[int]]
+    loads: list[tuple[LoadVolts, set[int], set[int]]]
+    downstream: Reach
 
 
 def by_name(loads: Iterable[LoadVolts]) -> tuple[LoadVolts, ...]:
@@ -112,50 +160,121 @@ def by_name(loads: Iterable[LoadVolts]) -> tuple[LoadVolts, ...]:
     return tuple(sorted(once, key=lambda x: name_order(x.text)))
 
 
-def poles_of(rec: DeviceRec, names: Iterable[str]) -> list[Pole]:
-    """Return every pole of the parts *names* of *rec*."""
-    parts = [(name, rec.parts.get(name)) for name in names]
-    return [(rec, n, i) for n, p in parts if isinstance(p, Through) for i in range(len(p.poles))]
+def poles_of(rec: DeviceRec, names: Iterable[str], nc: bool = False) -> list[Pole]:
+    """Return every pole of the parts *names* of *rec*, and with *nc* the poles of their NC side."""
+    parts = [(name, part) for name in names if isinstance(part := rec.parts.get(name), Through)]
+    return [(rec, n, i) for n, p in parts for i in range(len(p.poles) + nc * len(p.nc))]
 
 
-def carried_by(model: Model, poles: Collection[Pole]) -> Carried:
-    """Return the loads that *poles* carry and may carry, when all of them open together."""
+def current_of(model: Model, name: str | None, poles: Collection[Pole], seen: set[int]) -> Current:
+    """Return the current through *poles*, for the entry *name*, when the walk reaches *seen*.
+
+    It is the largest of `Carried.sums`. The loads of the other sums are
+    listed as not counted, and so is each returning load that is in none.
+    """
+    _, unseen = _paths(model).downstream.fed(seen)
+    found = carried_by(model, poles, seen)
+    fed = {id(x) for x in found.fed}
+    returning = {id(x): x for x in found.off if id(x) not in fed}
+    each = [carried(name, list(loads), []) for loads in found.sums]
+    most = max(each, key=lambda x: x.amps)
+    counted = {id(x) for x in most.counted}
+    whole = carried(name, [*found.fed, *returning.values()], [])
+    why = "the build can't tell how much of its current adds to this sum"
+    left = [left_out(x, "not added", why) for x in whole.counted if id(x) not in counted]
+    unseen = [x for x in unseen if id(x.load) not in returning]
+    left = (*whole.left, *left, *unseen)
+    return Current(name, most.amps, most.counted, left, returns=most is not each[0])
+
+
+def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = None) -> Carried:
+    """Return the loads that *poles* carry and may carry, when all of them open together.
+
+    *seen* holds the points that the walk reaches. Without it, the walk
+    starts from the load side of each pole.
+    """
     col = model.collected
-    downstream = reach(model)
+    paths = _paths(model)
+    downstream = paths.downstream
     crossed: set[frozenset[int]] = set()
     starts: set[int] = set()
-    paths = _paths(model)
     may: set[int] = set()
     for rec, name, number in poles:
         part = rec.parts[name]
         assert isinstance(part, Through)
-        x, y = (col.pin(rec, pin.name) for pin in part.poles[number])
+        x, y = (col.pin(rec, pin.name) for pin in (*part.poles, *part.nc)[number])
         crossed.add(frozenset((x, y)))
         a, b = model.point_of.get(x), model.point_of.get(y)
         starts |= _load_side(downstream, a, b)
         if a is not None and b is not None:
             may |= paths.behind.get(frozenset((a, b)), set())
-    seen = downstream.walk(starts)
-    worked = voltages(model)
+    seen = downstream.walk(starts) if seen is None else seen
+    reached = {id(x) for p in seen for x in downstream.on.get(p, ())}
     closed, opened = paths.closed, spread(model, paths.sources, crossed)
     off: list[LoadVolts] = []
     unsure: list[LoadVolts] = []
     dead: list[LoadVolts] = []
     passed: list[LoadVolts] = []
+    adding: dict[Hashable, list[LoadVolts]] = {}
     returns = False
-    for load in worked.loads:
-        # A part with no current pin, such as a two-wire switch, draws through no pin of its own.
-        if load.carrier is None or not current_pins(*load.carrier):
+    near = may | seen
+    for load, ends, back in paths.loads:
+        # A load that goes off is on a path through one of the poles, so an end of it is in `may`.
+        if not ends & near:
             continue
-        ends, back = _ends(model, *load.carrier)
         before = _supplied(ends, closed)
         if before - _supplied(ends, opened):
             off.append(load)
-            fed = any(load is x for p in seen for x in downstream.on.get(p, ()))
+            fed = id(load) in reached
             returns = returns or not fed or any(closed.get(p) != opened.get(p) for p in back)
-        elif ends & (may | seen):
+            key = None if fed else _adds_to(load, ends, closed, opened)
+            if key is not None:
+                adding.setdefault(key, []).append(load)
+        else:
             (dead if not before else unsure if ends & may else passed).append(load)
-    return Carried(by_name(off), by_name(unsure), by_name(dead), by_name(passed), returns)
+    never = {id(x) for x in passed}
+    # The order of the declarations must not decide which of two equal sums counts.
+    sums = sorted(map(by_name, adding.values()), key=lambda loads: name_order(loads[0].text))
+    return Carried(
+        by_name(off),
+        by_name(unsure),
+        by_name(dead),
+        by_name(passed),
+        returns,
+        by_name(x for x, *_ in paths.loads if id(x) in reached and id(x) not in never),
+        tuple(sums),
+    )
+
+
+def _adds_to(
+    load: LoadVolts,
+    ends: set[int],
+    closed: dict[int, frozenset[Source]],
+    opened: dict[int, frozenset[Source]],
+) -> Hashable | None:
+    """Return a key that is equal for the returning loads whose currents surely add up.
+
+    Return None when the build can't tell how much of the current of *load*
+    returns. *ends* holds the points of the load. *closed* and *opened* hold
+    the sources of each point before and after the poles open.
+    """
+    lost = frozenset(
+        s for e in ends for s in closed.get(e, frozenset()) - opened.get(e, frozenset())
+    )
+    left = frozenset(s for e in ends for s in opened.get(e, ()))
+    if lost & left or len(ends) > 2 and len(left) > 1 and not all(s.kind for s in lost):
+        return None
+    # Each of these loads has one source on each end, so the build takes them as on together.
+    if all(len(closed.get(e, ())) < 2 for e in ends):
+        if all(s.kind == "minus" for s in lost):
+            return lost
+        if len(left) < 2:
+            return lost, left
+        return frozenset(ends)
+    # The load is surely on in some state when one end has a source only through the poles,
+    # and another end has one past them. Loads on the same points are on together.
+    sure = left and any(e in closed and e not in opened for e in ends)
+    return frozenset(ends) if sure else None
 
 
 def _paths(model: Model) -> Paths:
@@ -165,7 +284,13 @@ def _paths(model: Model) -> Paths:
     """
     if model.paths is None:
         at = _sources(model)
-        model.paths = Paths(at, spread(model, at), _behind(model))
+        # A part with no current pin, such as a two-wire switch, draws through no pin of its own.
+        loads = [
+            (load, *_ends(model, *load.carrier))
+            for load in voltages(model).loads
+            if load.carrier is not None and current_pins(*load.carrier)
+        ]
+        model.paths = Paths(at, spread(model, at), _behind(model), loads, reach(model))
     return model.paths
 
 
@@ -254,7 +379,13 @@ def _sources(model: Model) -> dict[int, frozenset[Source]]:
             rail = col.nodes[node].rail
             supplies.add(outputs.get(node) if rail is None else rail.supply_names or None)
         known = frozenset(x for x in supplies if x is not None)
-        source = Source(min(points), known if None not in supplies else None)
+        rails = [col.nodes[node].rail for node in nodes]
+        kind: Literal["line", "minus"] | None = None
+        if all(col.nodes[node].minus for node in nodes):
+            kind = "minus"
+        elif all(r and not r.neutral and r.voltage and not r.voltage.dc for r in rails):
+            kind = "line"
+        source = Source(min(points), known if None not in supplies else None, kind)
         found |= dict.fromkeys(points, frozenset({source}))
     return found
 

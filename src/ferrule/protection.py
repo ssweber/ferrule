@@ -5,7 +5,7 @@ such as the poles of a `Breaker` or the path of a `Fuse`:
 
 - A pole's load side is the side where a row leaves the pole, as the
   capacity walk reads it (capacity.py). A pole that no row passes has no
-  load side, so it protects nothing and carries nothing.
+  load side, so it protects nothing.
 - The part protects the point on the load side of each pole, and each point
   that the walk reaches from there before it crosses another protective
   part. The walk follows wires, terminals, jumpers and the poles of Through
@@ -14,7 +14,9 @@ such as the poles of a `Breaker` or the path of a `Fuse`:
   transformer's primary does not protect the wires of its secondary.
 - Each pole carries the loads that the walk reaches from its load side,
   past any protective part further down, as an output of a group does.
-  Every load counts as on at once.
+  All of them count as on at once. `current_of()` in opened.py leaves out
+  the loads that the pole never carries. It counts the loads whose current
+  returns through the pole instead when their sum is larger.
 - The rating is the part's stated rating in amps, from the keyword that the
   type maps to the part, such as `amps=`, or from the part's `rating=`.
 
@@ -28,10 +30,10 @@ the result.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import assert_never
 
-from ferrule.capacity import Current, LeftOut, carried, reach
+from ferrule.capacity import Current, LeftOut, reach
 from ferrule.data import (
     Source,
     awg_order,
@@ -41,6 +43,7 @@ from ferrule.data import (
     standard_ratings,
 )
 from ferrule.ids import PinId
+from ferrule.opened import current_of
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
@@ -145,14 +148,15 @@ def _protections(model: Model) -> list[Protection]:
                 continue
             currents: list[Current] = []
             points: set[int] = set()
-            for _, _, pin, pair in (p for p in poles if p[0] is rec and p[1] == name):
+            own = [p for p in poles if p[0] is rec and p[1] == name]
+            for number, (_, _, pin, pair) in enumerate(own):
+                start = set() if pair is None else {pair[1]}
+                current = current_of(model, pin, [(rec, name, number)], downstream.walk(start))
                 if pair is None:
-                    own = LeftOut(rec, name, "not passed", "no row passes it")
-                    currents.append(Current(pin, 0.0, (), (own,)))
-                    continue
-                fed, unseen = downstream.fed(downstream.walk({pair[1]}))
-                currents.append(carried(pin, fed, unseen))
-                points |= downstream.walk({pair[1]}, crossings)
+                    unpassed = LeftOut(rec, name, "not passed", "no row passes it")
+                    current = replace(current, left=(*current.left, unpassed))
+                currents.append(current)
+                points |= downstream.walk(start, crossings)
             ratings = [v for v in rec.values if v.kind == "rating" and name in v.parts]
             # The part's own rating wins over one that it shares with other parts.
             rating = next((v for v in ratings if v.parts == (name,)), next(iter(ratings), None))

@@ -7,7 +7,16 @@ import math
 from ferrule.checks._common import amps_text, joined, rating_at, share_text
 from ferrule.data import overload_max
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.motors import TABLES, MotorLoad, column, motors, setting
+from ferrule.motors import (
+    TABLES,
+    MotorLoad,
+    column,
+    contactor_poles,
+    motors,
+    motors_on,
+    setting,
+)
+from ferrule.opened import poles_of
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, name_order, py_name
 from ferrule.quantities import HP, AmpRange, Value, Voltage
@@ -30,7 +39,9 @@ def contactor_hp(model: Model) -> list[Finding]:
     the column of NEC Table 430.250 or 430.248 that each motor's voltage
     falls in. For a DC motor, it counts only when it states the motor's own
     voltage. The contactor carries every motor that it switches, so their
-    horsepowers add up.
+    horsepowers add up. Motors whose current returns through the contactor
+    add up only as `Carried.sums` says, and the check judges each sum alone.
+    It reports the first error, or else the first note.
 
     When the build can't check a contactor that states a rating, the
     contactor gets the note `contactor-unchecked`. That happens when a motor
@@ -41,32 +52,36 @@ def contactor_hp(model: Model) -> list[Finding]:
     driven = motors(model)
     for rec in model.project.devices:
         ratings = _hp_ratings(rec)
-        if not ratings:
+        if not (ratings and rec.contactor):
             continue
-        mine = sorted(
-            (m for m in driven if any(rec is c for c in m.contactors)),
-            key=lambda m: name_order(m.text),
-        )
-        if not mine:
-            continue
-        tag = py_name(rec.tag)
-        unsized = [m for m in mine if m.horsepower is None]
-        if unsized:
-            first = unsized[0].text
-            label = f"{first} states no hp=, so the build did not check the rating of {tag}"
-            hint = f"write the horsepower on {first}'s nameplate with hp="
-            found.append(_unchecked(ratings[0], label, hint))
-            continue
-        rating = next((r for r in ratings if all(_at_voltage(r, m) for m in mine)), None)
-        if rating is None:
-            found.append(_off_column(tag, ratings[0], mine))
-            continue
-        assert isinstance(rating.quantity, HP)
-        total = sum(m.horsepower or 0 for m in mine)
-        rated = rating.quantity.hp
-        if total > rated and not math.isclose(total, rated):
-            found.append(_under(rec, rating, rated, mine, total))
+        each = [
+            _judged(rec, ratings, sorted(mine, key=lambda m: name_order(m.text)))
+            for keys in motors_on(model, contactor_poles(model, rec))
+            if (mine := [m for m in driven if m.key in keys])
+        ]
+        said = [x for x in each if x is not None]
+        found += sorted(said, key=lambda x: x.level != "error")[:1]
     return found
+
+
+def _judged(rec: DeviceRec, ratings: list[Value], mine: list[MotorLoad]) -> Finding | None:
+    """Return what `contactor_hp` reports when the contactor *rec* switches the motors *mine*."""
+    tag = py_name(rec.tag)
+    unsized = [m for m in mine if m.horsepower is None]
+    if unsized:
+        first = unsized[0].text
+        label = f"{first} states no hp=, so the build did not check the rating of {tag}"
+        hint = f"write the horsepower on {first}'s nameplate with hp="
+        return _unchecked(ratings[0], label, hint)
+    rating = next((r for r in ratings if all(_at_voltage(r, m) for m in mine)), None)
+    if rating is None:
+        return _off_column(tag, ratings[0], mine)
+    assert isinstance(rating.quantity, HP)
+    total = sum(m.horsepower or 0 for m in mine)
+    rated = rating.quantity.hp
+    if total > rated and not math.isclose(total, rated):
+        return _under(rec, rating, rated, mine, total)
+    return None
 
 
 def _hp_ratings(rec: DeviceRec) -> list[Value]:
@@ -164,9 +179,10 @@ def overload_range(model: Model) -> list[Finding]:
 
     When the motor states no FLA, the overload gets the note
     `overload-unchecked`. An overload that protects more than one motor is
-    not checked. When the build can't read the 430.32(A)(1) table from
-    `nec.toml`, it makes only the first check. The table must have the
-    rows of `OTHERS` and `RAISED` (`ferrule.data.RULES`).
+    not checked. A motor whose current returns through the overload counts
+    only when the overload feeds no motor. When the build can't read the
+    430.32(A)(1) table from `nec.toml`, it makes only the first check. The
+    table must have the rows of `OTHERS` and `RAISED` (`ferrule.data.RULES`).
     """
     found: list[Finding] = []
     driven = motors(model)
@@ -177,7 +193,9 @@ def overload_range(model: Model) -> list[Finding]:
         stated = setting(rec)
         if stated is None or not isinstance(stated.quantity, AmpRange):
             continue
-        mine = [m for m in driven if any(rec is o for o in m.overloads)]
+        fed, *back = motors_on(model, poles_of(rec, stated.parts))
+        keys = fed or set().union(*back)
+        mine = [m for m in driven if m.key in keys]
         if len(mine) != 1:
             continue
         (motor,) = mine

@@ -10,7 +10,7 @@ from typing import Literal
 from ferrule.capacity import LeftOut
 from ferrule.checks._common import amps_text, joined
 from ferrule.findings import Finding, finding
-from ferrule.motors import TABLES, MotorLoad, main_poles, motors, setting
+from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting
 from ferrule.opened import Carried, by_name, carried_by, poles_of
 from ferrule.parts import Through, replaces
 from ferrule.project import DeviceRec, py_name
@@ -116,7 +116,7 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
         if found.off:
             lead.append(f"It is in the circuit of {joined([x.text for x in found.off])}.")
         if found.returns:
-            lead.append("Current can return through it, and the build does not add that up.")
+            lead.append("Current can return through it, so this note gives no rating.")
         lead += doubts
         told = [x for x in left.values() if x.why == "not told"]
         return _note(rec, lead, told, False, f"pick {subject} by hand{write}")
@@ -153,9 +153,7 @@ def _driven(model: Model, found: Carried) -> tuple[list[MotorLoad], Carried]:
 
 def _contactor(model: Model, rec: DeviceRec) -> Finding | None:
     """Return the note for a contactor, or None when it carries no motor."""
-    hosted = [r for r in model.project.devices if (r.named_on or r) is rec]
-    poles = [pole for r in hosted for pole in poles_of(r, main_poles(r))]
-    mine, found = _driven(model, carried_by(model, poles))
+    mine, found = _driven(model, carried_by(model, contactor_poles(model, rec)))
     doubtful = [*found.unsure, *found.dead]
     unknown = any(_motor(x) for x in doubtful)
     if not (mine or unknown):

@@ -319,7 +319,7 @@ def test_the_rating_of_one_part_wins_over_a_shared_one(tmp_path: Path) -> None:
 
 # ── Current that returns through a part ─────────────────────────────────
 
-RETURNS = "Current can return through it, and the build does not add that up."
+RETURNS = "Current can return through it, so this note gives no rating."
 SPLIT = 'X1, X2, X3, X0 = Rail.supply("X1", "X2", "X3", neutral="X0", volts="208y/120vac")\n'
 TWO = 'A = GasValve("A", ma=A_MA)\nB = GasValve("B", ma=B_MA)'
 
@@ -339,9 +339,9 @@ ON_A3 = "with power(A1, ret=A3): load(A)\nwith power(A2, ret=A3): load(B)"
 class Returning:
     """A drawing in which current returns through *tag*, and the findings when it states *rating*.
 
-    `codes` are the findings that the checks of a stated rating gave before
-    the note was built. `loads` are the loads that go off when a pole of
-    *tag* opens, and `doubt` is the rest of the note.
+    `codes` are the findings of the check of a stated rating. `loads` are the
+    loads that go off when a pole of *tag* opens, and `doubt` is the rest of
+    the note.
     """
 
     devices: str
@@ -366,7 +366,7 @@ CASES = {
         through("H, H, N", ON_A3),
         "CB1",
         "amps=1.25",
-        (),
+        ("protection-current",),
         "A and B",
     ),
     "a split supply": Returning(
@@ -424,7 +424,7 @@ CASES = {
         ),
         "CB1",
         "amps=1.25",
-        (),
+        ("protection-current",),
         "A and B",
     ),
     "a fuse in a return that feeds another load (R3-1)": Returning(
@@ -451,7 +451,7 @@ CASES = {
         "with power(P): load(B)\nwith power(P, ret=X): load(A)",
         "F1",
         "amps=0.5",
-        (),
+        ("protection-current",),
         "B",
     ),
     "a fuse in a return to a neutral pole (R3-1)": Returning(
@@ -460,7 +460,7 @@ CASES = {
         + "B.pin(Return, And(F1, a3))\nwith power(a1): load(B)\nwith power(a2, ret=a3): load(A)",
         "F1",
         "amps=0.5",
-        (),
+        ("protection-current",),
         "B",
     ),
     "a fuse in a return to a line (R3-1)": Returning(
@@ -468,7 +468,7 @@ CASES = {
         "B.pin(Return, And(F1, L2))\nwith power(L1): load(B)\nwith power(L2, ret=L3): load(A)",
         "F1",
         "amps=0.5",
-        (),
+        ("protection-current",),
         "B",
     ),
     "a second path to a load": Returning(
@@ -522,7 +522,7 @@ CASES = {
         "B.pin(Return, And(F1, M))\nwith power(P): load(B)\nwith power(P, ret=M): load(A)",
         "F1",
         "amps=0.1",
-        (),
+        ("protection-current",),
         "B",
     ),
     "a fuse in the return of the supply": Returning(
@@ -531,7 +531,7 @@ CASES = {
         "with power(P, ret=BACK):\n    load(A)\n    load(B)",
         "F1",
         "amps=0.1",
-        (),
+        ("protection-current",),
         "A and B",
     ),
 }
@@ -560,7 +560,7 @@ def test_a_part_that_current_returns_through_gets_no_number(
 
 
 @pytest.mark.parametrize("case", list(CASES.values()), ids=list(CASES))
-def test_returning_current_changes_no_check_of_a_stated_rating(
+def test_a_stated_rating_is_checked_against_the_current_that_returns(
     tmp_path: Path, case: Returning
 ) -> None:
     built = build(tmp_path, follow(returning(case), case.tag, case.rating))
