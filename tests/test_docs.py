@@ -29,12 +29,12 @@ CONCEPTS = DOCS / "getting-started" / "concepts.md"
 # part of the page that the picture shows, in points from the top left corner.
 PICTURES = {
     "index-horn.svg": (INDEX, "horn.page-2.svg", "0 0 654 125"),
-    "quickstart-control.svg": (QUICKSTART, "pump.page-3.svg", "0 0 654 205"),
-    "concepts-outputs.svg": (CONCEPTS, "conveyor.page-4.svg", "0 0 654 225"),
-    "concepts-fan.svg": (CONCEPTS, "conveyor.page-5.svg", "0 0 654 355"),
-    "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-6.svg", "0 0 654 310"),
-    "concepts-blower.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 654 295"),
-    "concepts-alarms.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 654 355"),
+    "quickstart-control.svg": (QUICKSTART, "pump.page-3.svg", "0 0 766 205"),
+    "concepts-outputs.svg": (CONCEPTS, "conveyor.page-4.svg", "0 0 766 225"),
+    "concepts-fan.svg": (CONCEPTS, "conveyor.page-5.svg", "0 0 766 355"),
+    "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-6.svg", "0 0 766 310"),
+    "concepts-blower.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 295"),
+    "concepts-alarms.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 355"),
 }
 
 pytestmark = pytest.mark.skipif(not INDEX.exists(), reason="docs/ is not in the sdist")

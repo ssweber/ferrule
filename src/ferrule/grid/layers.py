@@ -16,6 +16,7 @@ The anchors:
 - `AtCell`: the middle of a cell.
 - `AtRoom`: the band between a track and the next track.
 - `AtEnd`: the band past the last column, beside a track.
+- `AtList`: the contact list of a coil, past the last column.
 
 The layers:
 
@@ -28,7 +29,8 @@ The layers:
 - "marks": a slash across a wire with the words of `BuiltWire.mark` beside
   it, such as the color "ORG". Only a wire whose drawing states an
   exception has them (`marked`).
-- "references": the cross-references under a part and after a name.
+- "references": the cross-references under a part and after a name, and
+  each line of a contact list.
   `layers()` returns only the page that an arrow of a page cut goes on
   to. `ferrule.grid.refs` lists every reference of a page, because a
   reference names a place on a page of the whole package.
@@ -49,6 +51,7 @@ from typing import Literal
 
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
+from ferrule.coils import Moved
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, close_tracks, fixed_tracks
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
@@ -134,8 +137,16 @@ class AtEnd:
     track: int
 
 
+@dataclass(frozen=True)
+class AtList:
+    """The contact list of the coil on line *line* of glyph *glyph*, past the last column of the grid."""
+
+    glyph: int
+    line: int = 0
+
+
 OnGlyph = AtSlot | AtPort | AtLead | AtWire
-Anchor = OnGlyph | AtCell | AtRoom | AtEnd
+Anchor = OnGlyph | AtCell | AtRoom | AtEnd | AtList
 
 
 @dataclass(frozen=True)
@@ -154,6 +165,11 @@ class Entry:
 
     `apart` is True for the strip of a terminal that prints on a line of
     its own over the screw, in a style that prints the two as one text.
+
+    `contact` is the contact of a line of a contact list, on an entry at
+    `AtList`. The line prints the pins and the picture of the contact, and
+    `text` is its references. The entries at one list are its lines, in
+    order.
     """
 
     layer: Layer
@@ -164,6 +180,7 @@ class Entry:
     stub: int | None = None
     to: Anchor | None = None
     apart: bool = False
+    contact: Moved | None = None
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:

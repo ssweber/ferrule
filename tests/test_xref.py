@@ -17,7 +17,7 @@ from test_build import TUMBLER, build_text
 import ferrule
 from ferrule import fonts, xref
 from ferrule.built import BuiltProject
-from ferrule.grid.layers import AtSlot
+from ferrule.grid.layers import AtList, AtSlot
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.ids import PinId
@@ -31,9 +31,9 @@ ZONES = Style(border=IEC)
 
 
 def refs(found: Package) -> dict[tuple[int, str], list[tuple[str | None, str]]]:
-    """Return the lines under each part, by its sheet and name, as (contact, text).
+    """Return the references of each part, by its sheet and name, as (contact, text).
 
-    A span, the box of several parts of a block device, is left out.
+    A coil has one for each contact of its list that a page draws. A span, the box of several parts of a block device, is left out.
     tests/test_figures.py and tests/test_ladder.py read the spans.
     """
     out: dict[tuple[int, str], list[tuple[str | None, str]]] = {}
@@ -41,12 +41,15 @@ def refs(found: Package) -> dict[tuple[int, str], list[tuple[str | None, str]]]:
         put = page.placed
         for each in put.puts:
             entry = put.entries[each.entry]
-            if entry.layer != "references" or not entry.text or not isinstance(entry.at, AtSlot):
+            if entry.layer != "references" or not entry.text:
                 continue
+            assert isinstance(entry.at, AtSlot | AtList)
             glyph = put.grid.glyphs[entry.at.glyph]
             if glyph.kind not in PART_KINDS or glyph.device is None or glyph.parts:
                 continue
             contact = entry.mark if entry.mark in ("no", "nc") else None
+            if entry.contact is not None:
+                contact = "nc" if entry.contact.nc else "no"
             out.setdefault((page.number, f"{glyph.device}.{glyph.part}"), []).append(
                 (contact, entry.text)
             )
@@ -128,7 +131,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         # R5-8: coil n moves channel n (the RS4N-DE internal wiring).
         (4, "R5-8.coil[1]"): [("no", "(6-B-2)")],
         (4, "R5-8.coil[2]"): [("no", "(6-C-2)")],
-        (4, "R5-8.coil[3]"): [("no", "(6-D-2)")],
+        (4, "R5-8.coil[3]"): [("no", "(6-C-2)")],
         (4, "R5-8.coil[4]"): [("no", "(6-E-2)")],
         (6, "R5-8.ch[1]"): [(None, "(4-G-7)")],
         (6, "R5-8.ch[2]"): [(None, "(4-G-7)")],
@@ -136,9 +139,10 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (6, "R5-8.ch[4]"): [(None, "(4-I-7)")],
         (6, "OL1.trip"): [(None, "(2-B-3)")],
         (6, "OL2.trip"): [(None, "(2-C-3)")],
-        # A contactor's coil names its poles on sheet 2 and its aux contact on sheet 4.
-        (6, "C1.coil"): [("no", "(2-B-2)"), ("no", "(4-E-2)")],
-        (6, "C2.coil"): [("no", "(2-C-2)"), ("no", "(4-F-2)")],
+        # A contactor's coil names each of its three poles on sheet 2 and its aux contact on
+        # sheet 4.
+        (6, "C1.coil"): [("no", "(2-B-2)")] * 3 + [("no", "(4-E-2)")],
+        (6, "C2.coil"): [("no", "(2-C-2)")] * 3 + [("no", "(4-F-2)")],
         (8, "R4.coil"): [("no", "(4-C-2)")],
         (8, "MTR2.speed"): [(None, "(2-C-7)")],
         # A box of a device drawn as a block names the first of its terminals on the device's
@@ -152,7 +156,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (6, "LS3:1"): "(8-A-1)",
         (6, "AS1:A1"): "(7-B-1)",
         (7, "AS1:A1"): "(6-E-6)",
-        (8, "LS3:1"): "(6-D-6)",
+        (8, "LS3:1"): "(6-C-6)",
     }
 
 
@@ -160,7 +164,7 @@ def text_of(group: Group) -> list[str]:
     return [t.text for t in group.items if isinstance(t, Text)]
 
 
-def test_the_sheet_draws_each_line_under_its_part(
+def test_the_list_of_a_coil_names_the_place_of_each_contact(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
@@ -170,10 +174,10 @@ def test_the_sheet_draws_each_line_under_its_part(
     lines = [
         entry.text
         for entry in (put.entries[each.entry] for each in put.puts)
-        if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.at.glyph == coil
+        if entry.layer == "references" and isinstance(entry.at, AtList) and entry.at.glyph == coil
     ]
     # Each line names the zone of the middle of a part that the coil moves, where a page
-    # draws it: the poles on sheet 2 and the auxiliary contact on sheet 4.
+    # draws it: the poles on sheet 2 and the auxiliary contact on sheet 4. No row uses 61-62.
     (c1,) = [d for d in built.devices if d.tag == "C1"]
     zones = []
     for part in c1.moves["coil"]:
@@ -184,12 +188,17 @@ def test_the_sheet_draws_each_line_under_its_part(
                     box = held.glyphs[index].box
                     spot = xref.Spot(other.label, box.x + box.w / 2, box.y + box.h / 2)
                     zones.append(xref.cite(spot, ZONES))
-    assert len(zones) == 2
-    assert lines == zones
+    poles, aux = zones
+    assert lines == [poles, poles, poles, aux, ""]
     # The group of the coil holds its texts in groups of their own, its references last.
     (coil,) = [g for g in nested(draw(built, page).items) if ("part", "C1.coil") in g.data]
     texts = [t.text for g in nested(coil.items) for t in g.items if isinstance(t, Text)]
-    assert texts[-2:] == lines
+    listed = [("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3")]
+    assert texts[-14:] == [
+        *(text for pins in listed for text in (*pins, poles)),
+        *("54", "53", aux),
+        *("61", "62"),
+    ]
 
 
 def nested(items: tuple[object, ...]) -> list[Group]:
@@ -277,7 +286,8 @@ def test_the_contact_of_an_aux_block_is_drawn_and_cited_as_its_hosts(tmp_path: P
     ]
     assert "M1.aux[5]" in names
     assert not any(name.startswith("AUX1") for name in names)
-    # The poles and the built-in aux are spare, so they have no line. The block's contact is drawn.
+    # The poles and the built-in aux are spare, so they have no reference. The block's contact is
+    # drawn.
     (sheet,) = {page.number for page in found.pages if page.placed.grid.glyphs}
     coil = refs(found)[sheet, "M1.coil"]
     assert [contact for contact, _ in coil] == ["no"]
@@ -490,8 +500,8 @@ def test_a_contact_that_pin_wires_and_no_row_draws_reads_not_drawn(tmp_path: Pat
     assert not [f for f in built.findings if f.level == "error"]
     found = package(built)
     texts = refs(found)
-    # The contact joins P to Q, so it is not spare. R2's contact is, and it has no line.
-    assert texts[2, "R1.coil"] == [(None, NOT_DRAWN)]
+    # The contact joins P to Q, so it is not spare. R2's contact is, and it has no reference.
+    assert texts[2, "R1.coil"] == [("no", NOT_DRAWN)]
     assert (2, "R2.coil") not in texts
     named(built, found)
 

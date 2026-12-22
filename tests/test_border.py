@@ -26,7 +26,7 @@ from ferrule import xref
 from ferrule.built import BuiltProject
 from ferrule.flow import LEVEL, UPRIGHT
 from ferrule.frame import Frame
-from ferrule.grid.layers import AtSlot
+from ferrule.grid.layers import AtList
 from ferrule.grid.page import Package, draw, package
 from ferrule.scene import Group, Line, Scene, Text
 from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style
@@ -192,11 +192,11 @@ def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProjec
     refs: dict[str, list[str]] = {}
     for put in page.puts:
         entry = page.entries[put.entry]
-        if entry.layer == "references" and isinstance(entry.at, AtSlot):
+        if isinstance(entry.at, AtList) and entry.text:
             glyph = page.grid.glyphs[entry.at.glyph]
             refs.setdefault(f"{glyph.text}.{glyph.part}", []).append(entry.text)
-    # C1's coil names its contacts on the overload sheet and the PLC sheet, by the first line
-    # of each, where the pages draw them.
+    # The list of C1's coil names its contacts on the overload sheet and the PLC sheet, by the
+    # first line of each, where the pages draw them.
     assert all(re.fullmatch(r"\(\d-\d\d\)", text) for texts in refs.values() for text in texts)
     (c1,) = [d for d in built["tumbler"].devices if d.tag == "C1"]
     lines = []
@@ -207,7 +207,8 @@ def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProjec
                     _, y = other.placed.middle(glyph.track, glyph.column)
                     lines.append(xref.cite(xref.Spot(other.label, 0.0, 0.0, line=y), style))
     assert [line.split("-")[0] for line in lines] == ["(2", "(4"]
-    assert refs["C1.coil"] == lines
+    # Each of the three main poles has a line, and the poles stand on one line of sheet 2.
+    assert refs["C1.coil"] == [lines[0]] * 3 + lines[1:]
     # The grid draws the contacts on line 8 of sheet 2 and line 41 of sheet 4. A change that
     # moves them fails here first. The PDF cites zones, not lines, so it gives no literal here.
     assert lines == ["(2-08)", "(4-41)"]

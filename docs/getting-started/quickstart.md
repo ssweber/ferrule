@@ -100,7 +100,7 @@ ferrule build pump.py
 
 ![The Control sheet, with the seal-in contact under the start button](../images/quickstart-control.svg)
 
-You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The list under a coil says where each of its contacts is drawn, and the reference under a contact points back to its coil. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is kept for a cover, which ferrule doesn't draw.
+You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The list to the right of a coil has a line for each contact that the coil moves, with its pins and the place where it is drawn. A contact with no reference is free. The reference under a contact points back to its coil. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is kept for a cover, which ferrule doesn't draw.
 
 The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, with its color, and `pump.bom.csv` has the parts.
 

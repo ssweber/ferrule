@@ -10,9 +10,15 @@ such as "(8-06)". An extra page of a sheet prints its own number, such as
 zone" for the place that a reference names. When `cites` is "line", the
 reference names the line instead. These are the references:
 
-- Under a part that moves other parts, such as a coil (`BuiltDevice.moves`),
-  one line for each place where a part that it moves is drawn. The line is
-  a small contact, NO or NC as the row draws the contact, and the zone.
+- By a coil, a list with a line for each contact that it moves
+  (`ferrule.coils`): the pins, a picture of the contact, and the zone of
+  each place where the contact is drawn. A contact with a spare pin is
+  free, and its line has no zone. `ferrule.grid.lists` lays the list out.
+- Under any other part that moves parts, such as the poles of an overload
+  (`BuiltDevice.moves`), one line for each place where a part that it moves
+  is drawn. The line is a small contact, NO or NC as the row draws the
+  contact, and the zone. With `Style.contact_images` "off", a coil has
+  these lines too, and no list.
 - Under a part that another part moves, such as a contact, one line for
   each place where the part that moves it is drawn.
 - After the name at an arrow to or from another sheet, on the same line,
@@ -23,8 +29,9 @@ reference names the line instead. These are the references:
 - Under a box of a device drawn as a block, one line with a small box and
   the zone of the part's first pin on each figure of the device that
   draws one of the part's pins, in the order of the pages (`XRef.figure`).
-  A part that prints one of the lines above prints
-  no such line.
+  A part that prints one of the lines above prints no such line. A list
+  counts only when one of its contacts is in use, so a coil whose contacts
+  are all free prints this line.
 - At each terminal of a figure, the zone of the first row on the
   figure's own page that draws the pin, or else of the first row in the
   package that draws it. After the name of a rail on a
@@ -35,7 +42,8 @@ Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
 part that is wired but that no row draws, such as a contact that `.pin()`
 wires, reads "(not drawn)". A part whose every pin is spare, such as a
-contact that no row uses, has no line under the part that moves it.
+contact that no row uses, has no line under the part that moves it. Only
+the list of a coil has a line for it.
 
 This module places nothing. `ferrule.grid.page` tells it where each part
 and each arrow is drawn. Before `ferrule.grid.page` places a page, it asks
@@ -53,7 +61,6 @@ from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule import fonts
 from ferrule.built import BuiltProject
-from ferrule.ids import PinId
 from ferrule.style import STYLE, Style, Type
 
 if TYPE_CHECKING:
@@ -197,7 +204,8 @@ class Moves:
         self.operator: dict[Key, str] = {}
         # Each moved part whose every pin is spare (`BuiltProject.spares`).
         self.spare: set[Key] = set()
-        spares = set(built.spares)
+        # A part prints a pin of its own tag without the tag, and a pin of another tag in full.
+        spares = {str(pin) for pin in built.spares}
         for device in built.devices:
             for mover, moved in device.moves.items():
                 self.moved[device.tag, mover] = moved
@@ -205,7 +213,7 @@ class Moves:
                     self.operator[device.tag, part] = mover
             for part in device.parts:
                 if (device.tag, part.name) in self.operator and all(
-                    PinId(device.tag, pin) in spares for pin in part.pins
+                    pin in spares or f"{device.tag}:{pin}" in spares for pin in part.pins
                 ):
                     self.spare.add((device.tag, part.name))
 

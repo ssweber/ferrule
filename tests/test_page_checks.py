@@ -31,7 +31,7 @@ import ferrule
 from ferrule.built import BuiltProject
 from ferrule.figures import FigurePlace, JumperPlace, TerminalPlace, TextPlace
 from ferrule.grid.cells import CUT_KINDS
-from ferrule.grid.layers import AtSlot, Entry
+from ferrule.grid.layers import AtList, AtSlot, Entry
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.place import _Placer
 from ferrule.grid.refs import PART_KINDS, end
@@ -107,7 +107,7 @@ def blanked(found: Package, label: str, glyph: int, figure: bool = False) -> Pac
         entries = tuple(
             replace(entry, text="")
             if entry.layer == "references"
-            and isinstance(entry.at, AtSlot)
+            and isinstance(entry.at, AtSlot | AtList)
             and entry.at.glyph == glyph
             and (figure or entry.mark != "figure")
             else entry
@@ -134,7 +134,7 @@ def printing(page: Page, kinds: Callable[[int], bool]) -> list[int]:
             entry.at.glyph
             for entry in page.placed.entries
             if entry.layer == "references"
-            and isinstance(entry.at, AtSlot)
+            and isinstance(entry.at, AtSlot | AtList)
             and entry.text
             and entry.mark != "figure"
             and kinds(entry.at.glyph)
@@ -149,7 +149,7 @@ def references_of_kind(page: Page, kinds: frozenset[str] | set[str]) -> Callable
     def pick(entry: Entry) -> bool:
         return (
             entry.layer == "references"
-            and isinstance(entry.at, AtSlot)
+            and isinstance(entry.at, AtSlot | AtList)
             and bool(entry.text)
             and glyphs[entry.at.glyph].kind in kinds
         )
@@ -215,14 +215,14 @@ def test_an_arrow_whose_reference_names_another_place_is_reported(
     assert any("names no arrow" in fault for fault in faults)
 
 
-def test_a_reference_under_a_coil_that_names_another_line_is_reported(
+def test_a_reference_of_a_coil_that_names_another_line_is_reported(
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
 
     def change(page: Page) -> Page:
         pick = references_of_kind(page, PART_KINDS)
-        return patched_entry(page, lambda e: pick(e) and e.mark in ("no", "nc"), "(8-99)")
+        return patched_entry(page, lambda e: pick(e) and e.contact is not None, "(8-99)")
 
     assert page_checks.unnamed_references(built, patched_page(found, "4", change))
 

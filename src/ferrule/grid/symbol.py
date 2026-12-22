@@ -5,7 +5,7 @@ says, and it takes the default style's text settings when a caller passes
 none. `symbol()` here always passes `style.labels`, so each page of the grid
 puts the texts where its own style says. `tests/test_layers.py` checks that
 no other module of the grid calls `symbols.symbol()`, `symbols.spread()`,
-`symbols.stubs()` or `symbols.name_mark()`.
+`symbols.stubs()`, `symbols.picture()` or `symbols.name_mark()`.
 
 A name has no symbol in a set. `NAME_MARKS` says what each kind of name
 draws and where its references stand, and `name_mark()` draws it.
@@ -20,6 +20,7 @@ from types import MappingProxyType
 
 from ferrule import symbols
 from ferrule.grid.cells import Glyph, GlyphKind
+from ferrule.labels import as_read
 from ferrule.style import Style
 
 
@@ -45,6 +46,18 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     """
     assert glyph.symbol is not None
     return symbols.spread(glyph.symbol, ys, style, style.labels, glyph.spares, glyph.plugs)
+
+
+@cache
+def picture(name: str, nc: bool, style: Style) -> symbols.Picture:
+    """Return contact *name* as a contact list draws it: small, with its line running to the right.
+
+    It is `symbols.picture()` on a grid unit that is `Style.contact_scale`
+    of the page's. So every length of the symbol shrinks alike, and the pens
+    stay. A list reads from left to right on an upright page too.
+    """
+    small = replace(style.pitch, unit=style.pitch.unit * style.contact_scale)
+    return symbols.picture(name, nc, as_read(replace(style, pitch=small)))
 
 
 @cache

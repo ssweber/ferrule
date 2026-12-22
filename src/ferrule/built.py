@@ -313,6 +313,18 @@ class BuiltPart:
     `relay` is the name that `relays=` gives the relay with this part, such
     as "R5" on the module R5-8. The page prints it as the tag of the part.
     It is None for any other part.
+
+    `poles` holds the two pins of each pole of a Through part, in the order
+    that current flows, such as M1:1L1 and M1:2T1. On a contact, they are the
+    poles of its normally open side, and `nc` holds those of its normally
+    closed side. Both hold the ids that the wires, the rows and
+    `BuiltProject.spares` use, and both are empty for a part of any other
+    role.
+
+    `shown_as` is the tag and the part of the symbol that draws the part, when
+    the tag is not the device's. A mounted block keeps its own tag when one of
+    its labels or pin names is already in use on its host. The sheets then
+    draw part "aux[6]" of M1 as ("AUX1", "aux[6]"). It is None for any other part.
     """
 
     name: str
@@ -324,6 +336,9 @@ class BuiltPart:
     delay: Delay | None = None
     turn: Turn | None = None
     relay: str | None = None
+    poles: tuple[tuple[PinId, PinId], ...] = ()
+    nc: tuple[tuple[PinId, PinId], ...] = ()
+    shown_as: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

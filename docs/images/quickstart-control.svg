@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="654pt" height="205pt" viewBox="0 0 654 205" fill="none" stroke="black" stroke-linecap="butt" stroke-linejoin="miter" font-family="Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="766pt" height="205pt" viewBox="0 0 766 205" fill="none" stroke="black" stroke-linecap="butt" stroke-linejoin="miter" font-family="Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif">
  <style>
 text{fill:black;stroke:none}
 .fill{fill:black}
@@ -144,9 +144,10 @@ text.xref{font-size:7px}
   <line class="grid" x1="46" y1="144" x2="44" y2="144" />
   <line class="grid" x1="46" y1="151.2" x2="44" y2="151.2" />
   <line class="grid" x1="46" y1="158.4" x2="44" y2="158.4" />
+  <text class="zone" x="39" y="160.4" text-anchor="middle">18</text>
   <line class="grid" x1="46" y1="165.6" x2="44" y2="165.6" />
-  <text class="zone" x="39" y="167.6" text-anchor="middle">19</text>
   <line class="grid" x1="46" y1="172.8" x2="44" y2="172.8" />
+  <text class="zone" x="39" y="174.8" text-anchor="middle">20</text>
   <line class="grid" x1="46" y1="180" x2="44" y2="180" />
   <line class="grid" x1="46" y1="187.2" x2="44" y2="187.2" />
   <line class="grid" x1="46" y1="194.4" x2="44" y2="194.4" />
@@ -298,7 +299,7 @@ text.xref{font-size:7px}
    </g>
    <g class="cell wire" data-cell="1,2">
     <line class="line" x1="172.8" y1="100.8" x2="165.6" y2="100.8" />
-    <line class="line" x1="165.6" y1="144" x2="165.6" y2="100.8" />
+    <line class="line" x1="165.6" y1="136.8" x2="165.6" y2="100.8" />
     <line class="line" x1="158.4" y1="100.8" x2="165.6" y2="100.8" />
     <circle class="line fill" cx="165.6" cy="100.8" r="1.44" />
    </g>
@@ -311,14 +312,14 @@ text.xref{font-size:7px}
   </g>
   <g class="wire" data-wire="PB1:12&gt;M1:13">
    <g class="cell wire" data-cell="2,2">
-    <line class="line" x1="165.6" y1="144" x2="165.6" y2="165.6" />
-    <line class="line" x1="172.8" y1="165.6" x2="165.6" y2="165.6" />
+    <line class="line" x1="165.6" y1="136.8" x2="165.6" y2="158.4" />
+    <line class="line" x1="172.8" y1="158.4" x2="165.6" y2="158.4" />
    </g>
    <g class="cell part" data-cell="2,3" data-device="M1">
-    <line class="line" x1="172.8" y1="165.6" x2="187.2" y2="165.6" />
+    <line class="line" x1="172.8" y1="158.4" x2="187.2" y2="158.4" />
    </g>
    <g class="layer numbers" data-glyph="3" data-device="M1">
-    <text class="number" x="176.4" y="162.6" text-anchor="middle">10</text>
+    <text class="number" x="176.4" y="155.4" text-anchor="middle">10</text>
    </g>
   </g>
  </g>
@@ -329,7 +330,7 @@ text.xref{font-size:7px}
    </g>
    <g class="cell wire" data-cell="1,4">
     <line class="line" x1="244.8" y1="100.8" x2="237.6" y2="100.8" />
-    <line class="line" x1="237.6" y1="144" x2="237.6" y2="100.8" />
+    <line class="line" x1="237.6" y1="136.8" x2="237.6" y2="100.8" />
     <line class="line" x1="230.4" y1="100.8" x2="237.6" y2="100.8" />
     <circle class="line fill" cx="237.6" cy="100.8" r="1.44" />
    </g>
@@ -342,11 +343,11 @@ text.xref{font-size:7px}
   </g>
   <g class="wire" data-wire="M1:14&gt;PB2:14">
    <g class="cell part" data-cell="2,3" data-device="M1">
-    <line class="line" x1="230.4" y1="165.6" x2="216" y2="165.6" />
+    <line class="line" x1="230.4" y1="158.4" x2="216" y2="158.4" />
    </g>
    <g class="cell wire" data-cell="2,4">
-    <line class="line" x1="237.6" y1="144" x2="237.6" y2="165.6" />
-    <line class="line" x1="230.4" y1="165.6" x2="237.6" y2="165.6" />
+    <line class="line" x1="237.6" y1="136.8" x2="237.6" y2="158.4" />
+    <line class="line" x1="230.4" y1="158.4" x2="237.6" y2="158.4" />
    </g>
   </g>
  </g>
@@ -450,41 +451,63 @@ text.xref{font-size:7px}
    <text class="description" x="583.2" y="118.9" text-anchor="middle">Pump starter</text>
   </g>
   <g class="layer references" data-glyph="6" data-device="M1">
-   <line class="symbol" x1="569.72" y1="125.57" x2="571.52" y2="125.57" />
-   <line class="symbol" x1="574.22" y1="125.57" x2="576.02" y2="125.57" />
-   <line class="symbol" x1="571.52" y1="122.87" x2="571.52" y2="128.27" />
-   <line class="symbol" x1="574.22" y1="122.87" x2="574.22" y2="128.27" />
-   <text class="xref" x="578.02" y="127.9">(2-08)</text>
+   <line class="symbol" x1="670.21" y1="100.8" x2="677.23" y2="100.8" />
+   <line class="symbol" x1="680.47" y1="100.8" x2="687.49" y2="100.8" />
+   <line class="symbol" x1="677.23" y1="97.56" x2="677.23" y2="104.04" />
+   <line class="symbol" x1="680.47" y1="97.56" x2="680.47" y2="104.04" />
+   <text class="pin" x="668.21" y="102.8" text-anchor="end">1L1</text>
+   <text class="pin" x="689.49" y="102.8">2T1</text>
+   <text class="xref" x="702.83" y="103.13">(2-08)</text>
   </g>
   <g class="layer references" data-glyph="6" data-device="M1">
-   <line class="symbol" x1="569.72" y1="134.57" x2="571.52" y2="134.57" />
-   <line class="symbol" x1="574.22" y1="134.57" x2="576.02" y2="134.57" />
-   <line class="symbol" x1="571.52" y1="131.87" x2="571.52" y2="137.27" />
-   <line class="symbol" x1="574.22" y1="131.87" x2="574.22" y2="137.27" />
-   <text class="xref" x="578.02" y="136.9">(3-19)</text>
+   <line class="symbol" x1="670.21" y1="111.8" x2="677.23" y2="111.8" />
+   <line class="symbol" x1="680.47" y1="111.8" x2="687.49" y2="111.8" />
+   <line class="symbol" x1="677.23" y1="108.56" x2="677.23" y2="115.04" />
+   <line class="symbol" x1="680.47" y1="108.56" x2="680.47" y2="115.04" />
+   <text class="pin" x="668.21" y="113.8" text-anchor="end">3L2</text>
+   <text class="pin" x="689.49" y="113.8">4T2</text>
+   <text class="xref" x="702.83" y="114.13">(2-08)</text>
+  </g>
+  <g class="layer references" data-glyph="6" data-device="M1">
+   <line class="symbol" x1="670.21" y1="122.8" x2="677.23" y2="122.8" />
+   <line class="symbol" x1="680.47" y1="122.8" x2="687.49" y2="122.8" />
+   <line class="symbol" x1="677.23" y1="119.56" x2="677.23" y2="126.04" />
+   <line class="symbol" x1="680.47" y1="119.56" x2="680.47" y2="126.04" />
+   <text class="pin" x="668.21" y="124.8" text-anchor="end">5L3</text>
+   <text class="pin" x="689.49" y="124.8">6T3</text>
+   <text class="xref" x="702.83" y="125.13">(2-08)</text>
+  </g>
+  <g class="layer references" data-glyph="6" data-device="M1">
+   <line class="symbol" x1="670.21" y1="133.8" x2="677.23" y2="133.8" />
+   <line class="symbol" x1="680.47" y1="133.8" x2="687.49" y2="133.8" />
+   <line class="symbol" x1="677.23" y1="130.56" x2="677.23" y2="137.04" />
+   <line class="symbol" x1="680.47" y1="130.56" x2="680.47" y2="137.04" />
+   <text class="pin" x="668.21" y="135.8" text-anchor="end">13</text>
+   <text class="pin" x="689.49" y="135.8">14</text>
+   <text class="xref" x="702.83" y="136.13">(3-18)</text>
   </g>
  </g>
  <g class="part" data-device="M1" data-part="M1.aux">
   <g class="cell part" data-cell="2,3" data-device="M1">
-   <line class="symbol" x1="187.2" y1="165.6" x2="198.9" y2="165.6" />
-   <line class="symbol" x1="204.3" y1="165.6" x2="216" y2="165.6" />
-   <line class="symbol" x1="198.9" y1="160.2" x2="198.9" y2="171" />
-   <line class="symbol" x1="204.3" y1="160.2" x2="204.3" y2="171" />
+   <line class="symbol" x1="187.2" y1="158.4" x2="198.9" y2="158.4" />
+   <line class="symbol" x1="204.3" y1="158.4" x2="216" y2="158.4" />
+   <line class="symbol" x1="198.9" y1="153" x2="198.9" y2="163.8" />
+   <line class="symbol" x1="204.3" y1="153" x2="204.3" y2="163.8" />
   </g>
   <g class="layer labels" data-glyph="3" data-device="M1">
-   <text class="tag" x="201.6" y="157.2" text-anchor="middle">M1</text>
+   <text class="tag" x="201.6" y="150" text-anchor="middle">M1</text>
   </g>
   <g class="layer pins" data-glyph="3" data-device="M1">
-   <text class="pin" x="186.2" y="172.6" text-anchor="end">13</text>
+   <text class="pin" x="186.2" y="165.4" text-anchor="end">13</text>
   </g>
   <g class="layer pins" data-glyph="3" data-device="M1">
-   <text class="pin" x="217" y="172.6">14</text>
+   <text class="pin" x="217" y="165.4">14</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="M1">
-   <text class="description" x="201.6" y="182.6" text-anchor="middle">Pump starter</text>
+   <text class="description" x="201.6" y="175.4" text-anchor="middle">Pump starter</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="M1">
-   <text class="xref" x="201.6" y="191.6" text-anchor="middle">(3-10)</text>
+   <text class="xref" x="201.6" y="184.4" text-anchor="middle">(3-10)</text>
   </g>
  </g>
 </svg>

@@ -669,6 +669,7 @@ class Style:
             "zone_columns": self.zone_columns,
             "pitch.unit": self.pitch.unit,
             "pitch.figure_pitch": self.pitch.figure_pitch,
+            "contact_scale": self.contact_scale,
             "symbols.post": self.symbols.post,
             "symbols.winding_loops": self.symbols.winding_loops,
         }
@@ -723,7 +724,8 @@ class Style:
     # The foot of the page: the depth of the band between the return rail and the end of the
     # room for the rows, in grid units. The return rail of each block then
     # stands at one place on every page, and the loads stand in line before it. So a reader
-    # finds them at the same height on each page. None draws no
+    # finds them at the same height on each page. A page whose circuits or contact lists are
+    # too long for that is the exception, and its rail stands where they fit. None draws no
     # such band, and the rows end halfway along the page or further.
     foot: int | None = None
 
@@ -786,6 +788,13 @@ class Style:
     # core of a field cable, and a line such as "WH spare" under a sensor with a cordset.
     # `draw_spares` in ferrule.toml sets it.
     draw_spares: bool = True
+
+    # Whether the pages draw a contact list by each coil. "auto" draws a list for each coil
+    # that moves a contact, with a line for each contact. "off" draws no list, and prints the
+    # references of the contacts under the coil. The picture on a line is the symbol of the
+    # contact at `contact_scale` of its size in the rows, with its hinge at the left.
+    contact_images: Literal["auto", "off"] = "auto"
+    contact_scale: float = 0.6
 
     # The set of symbols that the sheets draw, a key of `ferrule.symbols.SYMBOLS`, and
     # the sizes that its symbols are built from.

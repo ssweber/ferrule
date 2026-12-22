@@ -27,7 +27,7 @@ from ferrule.built import BuiltProject
 from ferrule.figures import width
 from ferrule.frame import Frame
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
-from ferrule.grid.layers import AtSlot, Entry, layers
+from ferrule.grid.layers import AtList, AtSlot, Entry, layers
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, place, size
@@ -36,8 +36,16 @@ from ferrule.scene import Box
 from ferrule.style import IEC, PRESETS, Style
 
 STYLE = PRESETS["iec"]
-FEET = {"upright": STYLE, "level": replace(PRESETS["us"], foot=12, border=IEC)}
-"""A style with a foot rail in each direction. No module asks which way the pages of such a style run."""
+FEET = {
+    "upright": STYLE,
+    "level": replace(PRESETS["us"], foot=12, border=IEC, contact_images="off"),
+}
+"""A style with a foot rail in each direction. No module asks which way the pages of such a style run.
+
+A contact list that is longer than the band moves the rail back, and most lists
+of a level page are longer than this one. So the level style draws no list.
+`tests/test_contact_list.py` tests the rail beside a long list.
+"""
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -175,7 +183,7 @@ def test_each_block_has_one_rail_for_a_return(text: str, style: Style) -> None:
         assert [key for key, n in names.items() if n > 1] == []
 
 
-def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names(
+def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_and_lists(
     example: BuiltProject,
 ) -> None:
     loads: set[float] = set()
@@ -190,7 +198,13 @@ def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names(
             if glyph.kind not in NAME_KINDS:
                 assert sym.box.y + sym.box.h < rail(found)
         lowest = max(
-            (b.y + b.h for put in found.puts for t in put.texts for b in [fonts.box(t, STYLE)]),
+            (
+                b.y + b.h
+                for put in found.puts
+                if not isinstance(found.entries[put.entry].at, AtList)
+                for t in put.texts
+                for b in [fonts.box(t, STYLE)]
+            ),
             default=0.0,
         )
         assert lowest < rail(found) + 4 * STYLE.grid
