@@ -109,6 +109,8 @@ class Labels:
       The chevrons of the molded plugs on the stub reach *half* to each
       side of the stub and *reach* out from the pin. Both are 0 without a
       plug.
+    - `box_gap(style)` returns the gap along a line before, between and
+      after the pin names that it prints in a box.
     """
 
     flow: Flow
@@ -116,6 +118,7 @@ class Labels:
     stack_before: bool
     core: Callable[[Drawing, float, int, Style], Slot]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
+    box_gap: Callable[[Style], float]
 
     def room(self, style: Style) -> float:
         """Return the least room that a symbol needs before its first line, across the lines, for its stack.
@@ -253,10 +256,7 @@ class Labels:
         """
         sides = self.sides(style.labels)
         side: Way = 0 if inside else sides.pin
-        # On an upright page, a name inside a box stands over the end of its line, so the gap
-        # leaves room for the part of the text under its baseline.
-        along = max(style.text_gap, _descent("pin", style)) if inside else style.pin_gap
-        gap = (along, style.pin_gap)
+        gap = (self.box_gap(style) if inside else style.pin_gap, style.pin_gap)
         slots: list[Slot] = []
         for pin in drawing.pins:
             if pin.name not in ("in", "out"):
@@ -506,6 +506,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             core=_core_over,
             # The stub runs down, and the names stand left of it. They move down past the plugs.
             stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
+            box_gap=lambda style: style.text_gap,
         ),
         UPRIGHT: Labels(
             UPRIGHT,
@@ -515,6 +516,9 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             # The stub runs to the right, and the names stand over it. The name of a return
             # stands at the end of the stub, so they rise over the plugs and do not move past them.
             stub_gap=lambda half, reach, style: (style.pin_gap + half, style.pin_gap),
+            # The name at the foot of a box stands over the end of its line. So the gap leaves
+            # room for the part of the text under its baseline.
+            box_gap=lambda style: max(style.text_gap, _descent("pin", style)),
         ),
     }
 )

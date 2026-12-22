@@ -163,6 +163,17 @@ def test_a_pin_name_inside_a_box_stands_in_from_its_pin(flow: Flow) -> None:
             assert (first + last) / 2 == pytest.approx(line)
 
 
+@pytest.mark.parametrize("size", [6, 10, 20])
+def test_a_large_pin_name_at_the_foot_of_a_box_stands_off_the_end_of_its_line(size: float) -> None:
+    style = replace(STYLE, types=replace(STYLE.types, pin=Type(size)))
+    found = [s for s in slots(UPRIGHT, "inside", style) if s.pin == "out"]
+    assert len(found) == 2
+    for slot in found:
+        box = fonts.text_box(slot.x, slot.y, "gy", slot.font, slot.anchor, style)
+        # The line ends 60 along the symbol.
+        assert box.y + box.h <= 60 + 1e-9
+
+
 @FLOWS
 @SETTINGS
 def test_a_split_terminal_has_its_strip_before_its_line_and_its_screw_after_it(

@@ -833,7 +833,7 @@ class _Placer:
         """Return the style of glyph *index* with a box and a stub that have room for the names of its pins.
 
         The names that one line prints in a box stand one after the other
-        along the line, with `Style.text_gap` before, between and after
+        along the line, with `Labels.box_gap` before, between and after
         them. So do the name beside a stub and the name at its end.
         """
         st, sym = self.st, self.syms[index]
@@ -861,7 +861,9 @@ class _Placer:
                 half = max(half, st.text_gap - min(c0 for _, _, c0, _ in spans))
             if line == len(ys) - 1:
                 half = max(half, st.text_gap + max(c1 for _, _, _, c1 in spans) - ys[line])
-            need = sum(a1 - a0 for a0, a1, _, _ in spans) + (len(spans) + 1) * st.text_gap
+            need = sum(a1 - a0 for a0, a1, _, _ in spans) + (len(spans) + 1) * self.labels.box_gap(
+                st
+            )
             width = max(width, need)
         if (stub, half, width) == (st.earth_stub, st.sizes.box_half_height, st.sizes.width):
             return st
