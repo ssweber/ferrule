@@ -885,8 +885,9 @@ class _Collector:
                 self.mounted.setdefault(a, []).append(b)
                 self.mounted.setdefault(b, []).append(a)
             socket = found.socket.attach[found.socket_face]
-            if socket.numbers is not None and plug.attach[found.plug_face].numbers is not None:
-                # A connector pin with nothing plugged into it carries nothing.
+            numbers = socket.numbers, plug.attach[found.plug_face].numbers
+            if None not in numbers or found.by_label:
+                # A pin of the socket with nothing plugged into it carries nothing.
                 taken = {pin for pin, _ in joined}
                 out.empty.update(
                     out.pin(found.socket, pin) for pin in socket.pins if pin not in taken

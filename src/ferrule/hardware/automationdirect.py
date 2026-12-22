@@ -372,7 +372,7 @@ class C0_16TD2(PlcModule):
 # The catalog text is quoted from the first sentence of the Description cell of the RB105-DE
 # row in "Electromechanical Relay RB105-DE Specifications", page tREL-14 (PDF page 3):
 # https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
-class RB105_DE(ControlRelay):
+class RB105_DE(ControlRelay, contacts="NO"):
     """A Fuji Electric RB105-DE card relay, with a 24 VDC coil and one NO contact.
 
     It plugs into a socket of an RS4N-DE, which mounts four of them itself.
@@ -460,7 +460,13 @@ class RS4N_DE(RelayModule):
 # The catalog text joins the title of the relay's drawing with the cells of its row in the
 # selection guide, page tREL-17. The drawing is
 # https://cdn.automationdirect.com/static/drawings/2d/782-2c-24d.pdf
-class ADC_782_2C_24D(ControlRelay):
+# "Wiring Diagrams 78 Series", page tREL-20, marks each pin with its NEMA number and its IEC
+# marking in brackets. The pins of the class have the IEC markings: A1 and A2 on the coil, 11
+# common, 12 NC and 14 NO on the first pole, and 41, 42 and 44 on the second.
+class ADC_782_2C_24D(
+    ControlRelay,
+    contacts={"11..14": "NO", "11..12": "NC", "41..44": "NO", "41..42": "NC"},
+):
     """An AutomationDirect 782-2C-24D ice cube relay, with a 24 VDC coil and two changeover contacts.
 
     It plugs into an `ADC_782_2C_SKT` socket. The contacts are
@@ -473,31 +479,13 @@ class ADC_782_2C_24D(ControlRelay):
     # The coil specifications on page tREL-18 give 24 VDC and a power consumption of 1.15 W DC.
     volts = "24vdc"
     watts = 1.15
-    moves = {"coil": ("contact[1]", "contact[2]")}
     # Page tREL-18 gives a pull-in voltage of 80 % of nominal or less, and a maximum continuous
     # voltage of 110 % of the rated coil voltage. The wiring diagram on page tREL-20 marks A1 +
     # and A2 -.
     coil = Load(
         "A1", Return("A2"), symbol="coil", default=True, tolerance=(0.20, 0.10), polarized=True
     )
-    # The relay has two poles where `ControlRelay` has one, so rows name `CR1.contact[1]`.
-    contact = Each()  # ty: ignore[incompatible-attribute-override]
-    # "Wiring Diagrams 78 Series", page tREL-20, marks each pin with its NEMA number and its
-    # IEC marking in brackets. The pins here have the IEC markings: A1 and A2 on the coil,
-    # 11 common, 12 NC and 14 NO on the first pole, and 41, 42 and 44 on the second.
     plug = Attach("A1", "A2", "11", "12", "14", "41", "42", "44", kind="adc-782", plug=True)
-
-    def define(self) -> dict[str, Decl]:
-        # The two contacts take the place of the one contact of `ControlRelay`, so a subclass
-        # that numbers a pin keeps the pins in order.
-        poles = {
-            "contact[1]": Contact(no=("11", "14"), nc=("11", "12")),
-            "contact[2]": Contact(no=("41", "44"), nc=("41", "42")),
-        }
-        parts: dict[str, Decl] = {}
-        for name, decl in super().define().items():
-            parts |= poles if name == "contact" else {name: decl}
-        return parts
 
 
 # The catalog text is quoted from the Description cell of the 782-2C-SKT row of "Relay

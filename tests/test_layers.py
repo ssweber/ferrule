@@ -26,6 +26,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "ferrule"
 # helpers `check_interlock` and `DeviceView`, and the catalog is not a recording module.
 RECORDER = {
     "carets",
+    "contacts",
     "context",
     "declare",
     "device",

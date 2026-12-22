@@ -376,7 +376,7 @@ def test_a_class_fact_whose_line_cant_be_found_points_at_the_class_or_the_declar
     built = build(tmp_path, RELAY.format(', volts="12vdc"'), RELAY_ROWS)
     (found,) = coded(built, "rating-differs")
     # The class statement has no caret, so its frame has no label to replace the message.
-    assert found.frames[1].lines == ("class RB105_DE(ControlRelay):",)
+    assert found.frames[1].lines == ('class RB105_DE(ControlRelay, contacts="NO"):',)
     assert (found.frames[1].caret, found.frames[1].label) == (None, "")
     assert found.message.startswith("K1's volts= gives 12 VDC")
     devices = 'SV2 = X1Valve("SV2")\nSV1 = X1("SV1")'

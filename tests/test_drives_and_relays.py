@@ -84,9 +84,9 @@ def test_drive_starter_and_relays_on_power_and_control_sheets(tmp_path: Path) ->
         # Figure 1 of the MSR127 sheet: the jumper, and the reset circuit from the point of S12 to S34.
         ("SR1:S11", "SR1:S52"),
         ("ES1:12", "PB2:13"),
-        ("PB2:14", "K1:21"),
-        ("K1:22", "K2:21"),
-        ("K2:22", "SR1:S34"),
+        ("PB2:14", "K1:11"),
+        ("K1:12", "K2:11"),
+        ("K2:12", "SR1:S34"),
         ("24V", "PM1:11"),
         ("PM1:14", "SSR1:3"),
         ("0V", "SSR1:4"),

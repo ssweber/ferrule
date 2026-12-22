@@ -252,7 +252,7 @@ def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> N
         ("CB1", "poles"): "breaker",
     }
     # A part whose type writes no symbol= has the default of its role.
-    assert symbols[("C1", "aux")] == "contact"
+    assert symbols[("C1", "aux[5]")] == "contact"
     assert symbols[("PWS1", "pos")] == "source"
 
 

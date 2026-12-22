@@ -16,7 +16,7 @@ from test_build import caret_text
 
 import ferrule
 from ferrule.context import _active
-from ferrule.device import Device, Each, Ref
+from ferrule.device import ContactRef, Device, Each, Ref
 from ferrule.grid.page import package
 from ferrule.hardware.generic import Breaker, Contactor
 from ferrule.parts import Attach, Contact, Joins, Jumper, Load, Pin
@@ -400,7 +400,7 @@ def test_option_and_part_can_share_a_name(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     c1 = ferrule.record(path).device("C1")
-    assert c1.options["aux"] == "NO"
+    assert str(c1.options["aux"]) == "NO"
     assert "aux" in c1.parts
 
 
@@ -492,9 +492,9 @@ def test_option_value_builds_the_part_and_the_name_means_the_part(
     declaring: ferrule.RecordedProject,
 ) -> None:
     c1 = Contactor("C1", aux="NO")
-    aux = assert_type(c1.aux, Ref)
+    aux = assert_type(c1.aux, ContactRef)
     assert aux.part == "aux"
-    assert declaring.device("C1").options["aux"] == "NO"
+    assert str(declaring.device("C1").options["aux"]) == "NO"
     cb1 = Breaker("CB1", poles=2)
     assert assert_type(cb1.poles, Ref).part == "poles"
     assert list(declaring.device("CB1").pins) == ["1", "2", "3", "4"]
@@ -708,12 +708,15 @@ def test_a_type_has_the_families_that_its_nearest_classes_declare() -> None:
     class Mixed(Mixin, Mushroom):
         pass
 
-    assert Device._families == {}
-    assert Mushroom._families == Same._families == {"contact": "mushroom"}
-    assert NoSymbol._families == {"contact": None}
-    assert OnePart._families == {}
-    assert Again._families == {"contact": "contact"}
-    assert Mixed._families == {"contact": "mushroom", "input": None}
+    def symbols(cls: type[Device]) -> dict[str, str | None]:
+        return {name: each.symbol for name, each in cls._families.items()}
+
+    assert symbols(Device) == {}
+    assert symbols(Mushroom) == symbols(Same) == {"contact": "mushroom"}
+    assert symbols(NoSymbol) == {"contact": None}
+    assert symbols(OnePart) == {}
+    assert symbols(Again) == {"contact": "contact"}
+    assert symbols(Mixed) == {"contact": "mushroom", "input": None}
 
 
 TEXT_TYPES = """\

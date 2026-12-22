@@ -602,6 +602,9 @@ class Card(Device):
 with MAIN:
     D1 = Card("D1")
 """
+CARD_CONTACTS = (
+    'name one by its position or its numbers: D1.o["1, 1"] is 1a..1b and D1.o["2, 1"] is 2a..2b'
+)
 
 
 @pytest.mark.parametrize(
@@ -623,13 +626,13 @@ def test_several_indexes_on_a_family_are_a_finding(tmp_path: Path, body: str, ma
     assert finding.message == "D1.o takes one index"
     assert caret_text(finding) == "D1.o[1, 1]"
     # A row names such a part with its index in quotes.
-    assert finding.hint == 'name one of its parts: D1.o["1, 1"] or D1.o["2, 1"]'
+    assert finding.hint == CARD_CONTACTS
 
 
 def test_an_unknown_index_lists_the_parts_of_the_family(tmp_path: Path) -> None:
     body = 'with Sheet("S"):\n    with power(DC_24V):\n        with wire(D1.o[9]): load(R1)\n'
     caught = refused(record_text(tmp_path, CARD + body))
-    assert caught.hint == 'use o["1, 1"] or o["2, 1"]'
+    assert caught.hint == CARD_CONTACTS
 
 
 def test_a_family_in_the_list_of_parts_is_written_as_a_row_writes_it(tmp_path: Path) -> None:

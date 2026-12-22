@@ -89,7 +89,8 @@ CASES = {
         + "    with power(DC_24V, ret=DC_0V):\n        with wire(C1.aux):\n            load(C1)\n",
         "option-value",
         "aux='NX'",
-        "give aux one of 'NO', 'NC', None",
+        "write each contact as NO, NC, SPDT, DPDT, 3PDT or 4PDT, in physical order, "
+        'such as aux="NO NO NC"',
     ),
     "a voltage that fits no tap": (
         "with MAIN:\n    T1 = PH50MLI('T1', primary='600vac', secondary='120vac')  # here\n"
@@ -279,20 +280,24 @@ BESIDE = {
         {"not-started", "unconnected-pin"},
     ),
     "a block mounted on a left-out device": (
-        ['C9 = Contactor("C9", aux="N0")', 'AX1 = AuxBlock("AX1")', "C9.mount(AX1)  # here"],
+        [
+            'C9 = Contactor("C9", aux="N0")',
+            'AX1 = AuxBlock("AX1", aux="NO")',
+            "C9.mount(AX1)  # here",
+        ],
         "",
         {"device-unused"},
     ),
     "a block with no tag mounted on a left-out device": (
-        ['C9 = Contactor("C9", aux="N0")', "AX1 = AuxBlock()", "C9.mount(AX1)  # here"],
+        ['C9 = Contactor("C9", aux="N0")', "AX1 = AuxBlock(aux='NO')", "C9.mount(AX1)  # here"],
         "",
         {"device-unused", "untagged"},
     ),
     "a block in a stack with a left-out device": (
         [
             'C1 = Contactor("C1")',
-            'AX2 = AuxBlock("AX2")',
-            "C1.mount([AuxBlock('AX3', leads=R1.nope), AX2])  # here",
+            'AX2 = AuxBlock("AX2", aux="NO")',
+            "C1.mount([AuxBlock('AX3', aux='NO', leads=R1.nope), AX2])  # here",
             "C1.spare()",
         ],
         "",

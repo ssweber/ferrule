@@ -4,15 +4,30 @@ A type lives here when many makers build the device that it describes.
 `RelayModule` has the pins of the RS4N-DE. Its part class `RS4N_DE` is in
 `automationdirect`.
 
-The contacts of `ControlRelay`, `LimitSwitch` and `TempSwitch` use the
-standard markings of EN 50005. The first digit is the
-contact's position on the device, counted from 1. The second digit is its
-function: 3-4 for a NO contact and 1-2 for an NC contact. So a first NO
-contact is 13-14, and a first NC contact is 11-12. A coil is A1-A2.
+`Contactor` and `AuxBlock` list their contacts in `aux=`. `ControlRelay`,
+`Pushbutton`, `EStop` and `ContactBlock` list theirs in `contacts=`. The
+text lists the contacts in physical order. Its words are `NO`, `NC`, and
+`SPDT` for a changeover contact. `DPDT`, `3PDT` and `4PDT` are two, three
+and four changeover contacts.
 
-`Pushbutton` and `EStop` mark their contacts the same way. A
-`ContactBlock` marks only the function digit. Once the block is mounted,
-the build prints its position on the operator in front of that digit.
+The contacts use the standard markings of EN 50005. The first digit is the
+contact's position on the device, counted from 1. The second digit is its
+function: 3-4 for a NO contact and 1-2 for an NC contact. So "NO NC" is
+13-14 and 21-22, and "DPDT" is 11-12-14 and 21-22-24. The positions of an
+`AuxBlock` start at 5, so its "NO NC" is 53-54 and 61-62. A `ContactBlock`
+marks only the function digit. Once the block is mounted, the build prints
+its position on the operator in front of that digit. `LimitSwitch` and
+`TempSwitch` have one contact, on 13-14 and on 11-12. A coil is A1-A2.
+
+A part class whose maker prints other numbers on the contacts writes a dict
+on its class line, from the two numbers of a contact to when it is closed:
+`class OddContactor(Contactor, aux={"25..26": "NO", "31..32": "NC"})`. A NO
+and an NC that share a number are one changeover contact.
+
+A row names a contact by its position, `C1.aux[2]`, or by its numbers,
+`C1.aux["23..24"]`. `C1.aux` is the only NO contact, and `~C1.aux` the only
+NC one. With two of a kind, the row names one of them.
+
 The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
@@ -39,7 +54,8 @@ class imports `Tap` by name: `from ferrule.hardware.generic import Tap`.
 
 A drawing whose parts print other labels declares a stand-in class, a
 subclass that maps the type's pins to the printed labels in `labels`, such
-as `labels = {"13": "1", "14": "2"}` on a limit switch.
+as `labels = {"13": "1", "14": "2"}` on a limit switch. The numbers of the
+contacts in `aux=` or `contacts=` go in the dict instead.
 """
 
 # The table "Terminal Markings According to IEC/EN 60947" in AutomationDirect's
@@ -55,7 +71,15 @@ from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
 from ferrule import Earth, Return, Supply, tolerance_of
-from ferrule.device import REQUIRED, Device, Each, PartOption
+from ferrule.device import (
+    REQUIRED,
+    ContactList,
+    ContactOption,
+    ContactsText,
+    Device,
+    Each,
+    PartOption,
+)
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import (
     Attach,
@@ -402,13 +426,10 @@ class Overload(Device):
 
 @dataclass(kw_only=True)
 class Contactor(Device):
-    """A three-pole contactor with an optional auxiliary contact (C1, C2).
+    """A three-pole contactor with the auxiliary contacts that `aux=` lists (C1, C2).
 
-    `aux="NO"` adds a built-in NO aux contact on 13-14, and `aux="NC"` adds a
-    built-in NC aux contact on 21-22. WEG's CWB catalog gives these labels to
-    the built-in aux in its table of IEC/EN 60947 terminal markings. An aux
-    block on the front of a contactor has other labels. `AuxBlock` declares
-    one on 53-54 and 61-62. `single_phase=True` says a single-phase motor runs
+    `aux="NO NO NC"` has 13-14, 23-24 and 31-32. An `AuxBlock` on the front
+    of the contactor adds more. `single_phase=True` says a single-phase motor runs
     through all three poles. The mounted overload's type declares the jumper
     that this adds.
 
@@ -427,13 +448,14 @@ class Contactor(Device):
     Write `hp=` for the horsepower that the poles are rated to switch at the
     voltage of the motor that they switch.
 
-    The coil moves the poles and the aux contact.
+    The coil moves the poles and the aux contacts.
     """
 
     contactor = True
     moves = {"coil": ("poles", "aux")}
     takes = _load_keywords("coil") | {"hp": ("rating", "poles")}
-    aux: PartOption[Literal["NO", "NC"] | None] = PartOption(None)
+    contact_list = ContactList("aux", family="aux")
+    aux: ContactOption = ContactOption(None)
     single_phase: bool = False
 
     coil = Load(
@@ -466,31 +488,22 @@ class Contactor(Device):
         ]
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        # The table "Terminal Markings According to IEC/EN 60947" in
-        # AutomationDirect's WEG CWB catalog, page tMRC-193, marks the built-in
-        # aux of a CWB..-11 contactor NO 13-14 and NC 21-22.
-        # https://cdn.automationdirect.com/static/specs/wegcwbseriescontactors.pdf
-        aux = self.option("aux")
-        if aux == "NO":
-            parts["aux"] = Contact(no=("13", "14"))
-        elif aux == "NC":
-            parts["aux"] = Contact(nc=("21", "22"))
-        return parts
+        return super().define() | self.contact_parts()
 
 
 @dataclass(kw_only=True)
 class AuxBlock(Device):
-    """An aux contact block with one NO and one NC contact, on a contactor's front (C1, C2).
+    """An aux contact block on a contactor's front, with the contacts that `aux=` lists (C1, C2).
 
-    You mount it on the contactor: `C1.mount(AuxBlock("AUX1"))`. Rows name
-    its contact on the contactor: `C1.aux` is the NO side and `~C1.aux` is the NC side.
-    When the contactor has a built-in aux as well, the built-in one is
-    `C1.aux[1]` and the block's is `C1.aux[2]`. The wire list shows the
-    block's pins under the contactor's tag, such as `C1:53`.
-
-    The NO side runs from 54 to 53, in the order that the Tumbler PDF draws
-    it. The NC side runs from 61 to 62.
+    You mount it on the contactor: `C1.mount(AuxBlock(aux="NO NC"))`. This
+    block has 53-54 and 61-62, because the positions of a front block start
+    at 5. Rows name its contacts on the contactor: `C1.aux` is the only NO
+    contact and `~C1.aux` the only NC one. By position, they are `C1.aux[5]`
+    and `C1.aux[6]`, however many contacts the contactor has of its own. If
+    the contactor has a contact at position 5 too, a row can't write
+    `C1.aux[5]`, and names each contact by its numbers: `C1.aux["53..54"]`.
+    The wire list shows the block's pins under the contactor's tag, such as
+    `C1:53`.
     """
 
     # Fuji's SC-NEXT catalog 62C1-E-0307 (Ed10, 2024-11), page 80, "Contact
@@ -499,8 +512,12 @@ class AuxBlock(Device):
     # https://americas.fujielectric.com/wp-content/uploads/2025/08/SC-Next-62C1-E-0307.pdf
 
     parts_on_host = True
-    aux = Contact(no=("54", "53"), nc=("61", "62"))
+    contact_list = ContactList("aux", family="aux", first=5)
+    aux: ContactOption = ContactOption()
     plug = Attach(kind="aux-front", plug=True)
+
+    def define(self) -> dict[str, Decl]:
+        return self.contact_parts() | super().define()
 
 
 @dataclass(kw_only=True)
@@ -527,9 +544,12 @@ class MechInterlock(Device):
 
 @dataclass(kw_only=True)
 class ControlRelay(Device):
-    """A relay with a coil on A1-A2 and one NO contact on 13-14.
+    """A relay with a coil on A1-A2, and the contacts that `contacts=` lists (CR1).
 
-    The labels are the standard markings of EN 50005.
+    With no `contacts=`, it has one NO contact on 13-14, which rows name
+    `CR1` or `CR1.contact`. `contacts="DPDT"` has the changeover contacts
+    11-12-14 and 21-22-24. `CR1.contact[2]` is the NO side of the second
+    one, and `~CR1.contact[2]` its NC side.
 
     You can plug the relay into a socket: `ControlRelay("CR1").mount(RelaySocket())`.
     Its plug fits a face of kind "relay", and a socket is optional. An
@@ -539,9 +559,33 @@ class ControlRelay(Device):
 
     moves = {"coil": ("contact",)}
     takes = _load_keywords("coil")
+    contact_list = ContactList("contacts", family="contact")
+    contacts: ContactsText = "NO"
     coil = Load("A1", Return("A2"), symbol="coil", default=True)
-    contact = Contact(no=("13", "14"), default=True)
-    plug = Attach("A1", "A2", "13", "14", kind="relay", plug=True)
+    contact = Each(indexed=False)
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        contacts = self.contact_parts()
+        if "plug" not in parts:
+            # The plug has every pin of the relay: the coil's, then those of the contacts.
+            of_family = [p for n, p in (contacts | parts).items() if n.split("[")[0] == "contact"]
+            # The pins of a contact are in the order of their numbers, 11-12-14, as a maker's
+            # sheet lists them. A socket whose screws have other labels pairs them in order.
+            # The plug states no numbers=, because a class can rename a pin in `labels`, and
+            # the socket pairs by the label that the pin prints.
+            of_contacts = [
+                pin
+                for part in of_family
+                for pin in sorted(getattr(part, "pin_names", ()), key=lambda pin: (len(pin), pin))
+            ]
+            pins = ("A1", "A2", *of_contacts)
+            contacts["plug"] = Attach(*pins, kind="relay", plug=True)
+        # The contacts follow the coil, so a subclass that numbers a pin keeps the pins in order.
+        out: dict[str, Decl] = {}
+        for name, decl in parts.items():
+            out |= {name: decl} | (contacts if name == "coil" else {})
+        return out
 
 
 @dataclass(kw_only=True)
@@ -560,7 +604,17 @@ class RelaySocket(Device):
 
     The socket has a screw for each pin that its `relay` face lists. A part
     class for a maker's socket restates both faces with the pins and the
-    kinds of its series, and the screws follow the `relay` face.
+    kinds of its series, and the screws follow the `relay` face. When the
+    screws have the labels of the relay's pins, each pin goes on the screw
+    with its label, whatever the order. When they have other labels, state
+    the pin on each screw in `numbers=`:
+    `relay = Attach("K1", "K2", "COM", "NO", "NC", kind="relay",
+    numbers=("A1", "A2", "11", "14", "12"))`. The build warns about a
+    changeover contact that lands on other labels with no `numbers=`.
+
+    This generic socket has the screws of a relay with one NO contact. A
+    relay with other contacts fits it too, and keeps its own numbers, such
+    as `CR1:21`. The build then warns that the socket has no screw for them.
 
     A socket of an ice-cube relay can print two names at each screw.
     AutomationDirect's drawing of the 784-4C-SKT-1 has the IEC name above
@@ -569,7 +623,9 @@ class RelaySocket(Device):
     https://cdn.automationdirect.com/static/drawings/2d/784-4c-skt-1.pdf
     """
 
-    relay = Attach("A1", "A2", "13", "14", kind="relay")
+    # With numbers=, a relay with more pins than four fits too. Its pins go on the screws
+    # with their labels, and a warning names the pins that have no screw.
+    relay = Attach("A1", "A2", "13", "14", kind="relay", numbers=("A1", "A2", "13", "14"))
     module = Attach("A1", "A2", kind="coil")
 
     def define(self) -> dict[str, Decl]:
@@ -1190,10 +1246,6 @@ class TempSwitch(Device):
 # Indicator on x1-x2. "Terminal Markings: According to CENELEC EN 50013", and the standards
 # reference is CEI EN 60947-5-1. The build prints the position digit in front.
 # https://cdn.automationdirect.com/static/specs/adcpilotselection.pdf
-_PUSH_POLES = {"NO": ("3", "4"), "NC": ("1", "2")}
-# The contacts of a pushbutton or an e-stop, in physical order. A button with more takes
-# contact blocks.
-_PushContacts = Literal["NO", "NC", "NO NC", "NC NO", "NO NO", "NC NC"]
 
 
 # The letter of each color on the US symbol of a lamp, from the electrical legend of the Region
@@ -1244,14 +1296,16 @@ class PilotLight(_Colored):
 class _Operator(_Colored):
     """What a pushbutton and an e-stop share: the color, the lamp, the contacts and the blocks.
 
-    Each subclass declares `contacts`, and the family `contact` with its own
+    Each subclass declares the family `contact` with its own
     symbol. `unmounted_contacts` is the contacts that a device of the type
     has when its declaration and its class line write none and no contact
     block is mounted on it.
     """
 
     unmounted_contacts: ClassVar[str | None] = None
+    contact_list = ContactList("contacts", family="contact")
 
+    contacts: ContactsText | None = None
     lamp: PartOption[bool] = PartOption(False)
 
     contact = Each(symbol="pushbutton")
@@ -1273,18 +1327,7 @@ class _Operator(_Colored):
         ]
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        written = self.option("contacts")
-        # The type's own contacts stand only until a block is mounted, and the contacts that a
-        # declaration or a class line writes always count.
-        words = str(written or type(self).unmounted_contacts or "").split()
-        for k, word in enumerate(words, 1):
-            function, other = _PUSH_POLES[word]
-            pole = (f"{k}{function}", f"{k}{other}")
-            no, nc = (pole, ()) if word == "NO" else ((), pole)
-            parts[f"contact[{k}]"] = Contact(
-                no=no, nc=nc, default=k == 1, until_mounted=written is None
-            )
+        parts = super().define() | self.contact_parts(type(self).unmounted_contacts)
         if self.option("lamp"):
             parts["lamp"] = _indicator()
         return parts
@@ -1294,12 +1337,13 @@ class _Operator(_Colored):
 class Pushbutton(_Operator):
     """A pushbutton operator, with its contacts, or with contact blocks on its back (PB1).
 
-    `contacts` lists the contacts in their physical order: "NO", "NC", or
-    two words such as "NO NC". Each is a part of the family `contact`. The
-    first is `contact[1]`, which a bare `PB1` names in a row, and a row
-    writes `~PB1` for an NC contact. The k-th contact is marked by its
-    position and its function, as EN 50013 marks it: NO on k3-k4 and NC on
-    k1-k2. So `contacts="NO NC"` has 13-14 and 21-22.
+    `contacts` lists the contacts in their physical order, such as "NO NC".
+    Each is a part of the family `contact`. In a row, `PB1` is the only NO
+    contact and `~PB1` the only NC one. With two of a kind, the row names
+    one by its position, `PB1.contact[2]`, or by its numbers. The k-th
+    contact is marked by its position and its function, as EN 50013 marks
+    it: NO on k3-k4 and NC on k1-k2. So `contacts="NO NC"` has 13-14 and
+    21-22.
 
     The `ContactBlock`s that you mount on it add contacts, front to back:
     `PB1 = Pushbutton("PB1").mount([ECX1040(), ECX1030()])`. Each block
@@ -1316,8 +1360,6 @@ class Pushbutton(_Operator):
     of the button's color.
     """
 
-    contacts: _PushContacts | None = None
-
 
 @dataclass(kw_only=True)
 class EStop(_Operator):
@@ -1327,24 +1369,25 @@ class EStop(_Operator):
     the declaration nor a class line writes `contacts`, it has one NC
     contact on 11-12 until a contact block is mounted on it. So
     `EStop("ES1").mount(ECX1030())` has only the block's contact, on 11-12.
-    A row writes `~ES1` for its first contact, and `ES1.contact[2]` for the
-    second. Contact blocks mounted on it draw the mushroom too.
+    A row writes `~ES1` for its only NC contact. With `contacts="NC NC"`,
+    rows write `~ES1.contact[1]` and `~ES1.contact[2]`. Contact blocks
+    mounted on it draw the mushroom too.
     """
 
     unmounted_contacts: ClassVar[str | None] = "NC"
-    contacts: _PushContacts | None = None
 
     contact = Each(symbol="mushroom")
 
 
 @dataclass(kw_only=True)
 class ContactBlock(Device):
-    """A contact block for the back of a pushbutton, with one NO or one NC contact.
+    """A contact block for the back of a pushbutton, with the contacts that `contacts=` lists.
 
-    `contacts` is "NO" or "NC", and each declaration or part class states
-    it. The block marks only the function digit: NO on 3-4 and NC on 1-2.
-    On its operator, the block prints its position in front, so the second
-    contact of a stack prints 23-24. Mount it with no tag,
+    Each declaration or part class states them, such as "NO". A block with
+    one contact marks only the function digit: NO on 3-4 and NC on 1-2.
+    On its operator, each contact prints its position in front, so the second
+    contact of a stack prints 23-24. Numbers in a dict print as they are
+    written. Mount the block with no tag,
     `PB1.mount(ECX1040())`, and it takes the operator's tag. Rows name its
     contact on the operator, as `PB1` or `PB1.contact[2]`. A block takes
     another block on its back, so a list mounts a stack:
@@ -1358,17 +1401,14 @@ class ContactBlock(Device):
 
     parts_on_host = True
     positioned = True
-    contacts: Literal["NO", "NC"] = REQUIRED
+    contact_list = ContactList("contacts", family="contact")
+    contacts: ContactsText = REQUIRED
 
     plug = Attach(kind="contact-block", plug=True)
     back = Attach(kind="contact-block")
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        word = self.option("contacts")
-        pole = _PUSH_POLES[word]
-        no, nc = (pole, ()) if word == "NO" else ((), pole)
-        return {"contact": Contact(no=no, nc=nc)} | parts
+        return self.contact_parts() | super().define()
 
 
 @dataclass(kw_only=True)
@@ -1473,7 +1513,14 @@ class RelayModule(Device):
         for n in range(1, 17):
             parts[f"t{n}"] = Pin(str(n))
         for n in range(1, 5):
+            # The screws of the base have numbers of their own. Two of them, 13 and 14, are
+            # also pins of each relay, so the face says which pin each screw takes.
             parts[f"socket{n}"] = Attach(
-                str(4 + n), str(n), str(12 + n), str(8 + n), kind="card-relay"
+                str(4 + n),
+                str(n),
+                str(12 + n),
+                str(8 + n),
+                kind="card-relay",
+                numbers=("A1", "A2", "13", "14"),
             )
         return parts

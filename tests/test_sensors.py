@@ -273,13 +273,6 @@ with Sheet("S"):
             ', contacts="NO")',
             "with wire(X1): load(X1.lamp); load(H1)",
         ),
-        (
-            "Contactor",
-            "aux",
-            'Contact(no=("83", "84"))',
-            ').spare("coil", "poles")',
-            "with wire(X1.aux): load(H1)",
-        ),
         # The declaration still writes an option that has no default.
         (
             "Breaker",
@@ -311,7 +304,7 @@ def test_a_part_in_the_body_for_an_option_goes_in_define(
 
 @pytest.mark.parametrize(
     ("base", "name"),
-    [("Motor", "speed_switch"), ("Contactor", "single_phase"), ("Pushbutton", "contacts")],
+    [("Motor", "speed_switch"), ("Contactor", "single_phase")],
 )
 def test_a_part_in_the_body_for_an_option_that_builds_no_such_part_needs_another_name(
     base: str, name: str

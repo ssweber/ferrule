@@ -40,7 +40,12 @@ class PaddedCard(RelayModule):
 class PrintedContactor(Contactor):
     labels = {"1L1": "L1", "2T1": "T1", "3L2": "L2", "4T2": "T2", "5L3": "L3", "6T3": "T3"}
 
-class PrintedAux(AuxBlock):
+class SwitchBlock(Device):
+    parts_on_host = True
+    aux = Contact(no=("54", "53"), nc=("61", "62"))
+    plug = Attach(kind="aux-front", plug=True)
+
+class PrintedAux(SwitchBlock):
     labels = {"54": "X1", "53": "X2", "61": "X3", "62": "X4"}
 
 class PrintedTemp(TempSwitch):
@@ -70,8 +75,11 @@ class PrintedGuarded(Guarded):
 class TypoSwitch(LimitSwitch):
     labels = {"13": "1", "41": "2"}
 
-class TwiceRelay(ControlRelay):
+class TwiceSwitch(LimitSwitch):
     labels = {"13": "1", "14": "1"}
+
+class LabeledRelay(ControlRelay, contacts="NO NC"):
+    labels = {"A1": "13", "13": "1", "14": "2", "22": "4"}
 
 class ClashSwitch(LimitSwitch):
     labels = {"13": "14"}
@@ -356,17 +364,47 @@ def test_a_key_that_only_some_devices_have_is_no_mistake(tmp_path: Path) -> None
 
 
 def test_a_label_that_two_keys_give_points_at_the_second(tmp_path: Path) -> None:
-    project = record(tmp_path, 'R1 = TwiceRelay("R1").spare()\nR2 = TwiceRelay("R2").spare()')
+    project = record(tmp_path, 'S1 = TwiceSwitch("S1").spare()\nS2 = TwiceSwitch("S2").spare()')
     # Two devices of the class make one finding.
     (found,) = coded(project, "labels-twice")
     assert found.frames[0].label == "1 again"
     assert caret_text(found) == '"14"'
     assert found.problem == (
-        "TwiceRelay.labels gives 13 and 14 the label 1, and each pin needs a label of its own."
+        "TwiceSwitch.labels gives 13 and 14 the label 1, and each pin needs a label of its own."
     )
     assert found.hint == "give 14 another label"
     # The second key is dropped, so 14 keeps its name.
-    assert list(project.device("R1").pins) == ["A1", "A2", "1", "14"]
+    assert list(project.device("S1").pins) == ["1", "14"]
+
+
+def test_the_number_of_a_listed_contact_goes_in_the_dict_and_not_in_labels(tmp_path: Path) -> None:
+    project = record(tmp_path, 'R1 = LabeledRelay("R1").spare()\nR2 = LabeledRelay("R2").spare()')
+    # Two devices of the class make one finding.
+    (found,) = coded(project, "labels-contact")
+    assert caret_text(found) == '"13"'
+    assert found.problem == (
+        "LabeledRelay.labels renames 13, 14 and 22. Write the numbers of a contact in contacts=, "
+        "not in labels."
+    )
+    assert found.hint == (
+        'write class LabeledRelay(..., contacts={"1..2": "NO", "21..4": "NC"}), '
+        "and remove 13, 14 and 22 from labels"
+    )
+    # The contacts keep their numbers, so a coil pin can't take one of them.
+    assert list(project.device("R1").pins) == ["A1", "A2", "13", "14", "21", "22"]
+    assert [f.code for f in project.findings] == ["labels-contact", "labels-twice"]
+
+
+def test_a_label_that_a_contact_has_is_not_fixed_by_labels(tmp_path: Path) -> None:
+    devices = (
+        'class CoilOn13(Contactor, aux={"13..14": "NO"}):\n    labels = {"A1": "13"}\n'
+        'C1 = CoilOn13("C1").spare()'
+    )
+    (found,) = coded(record(tmp_path, devices), "labels-twice")
+    assert found.hint == (
+        "give A1 another label, or give the contact with 13 other numbers in aux=, "
+        'such as {"25..26": "NO"}'
+    )
 
 
 def test_a_label_that_a_pin_keeps_as_its_name_points_at_the_key(tmp_path: Path) -> None:

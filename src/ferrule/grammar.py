@@ -29,12 +29,15 @@ from ferrule.device import (
     Ref,
     RefList,
     ScrewRef,
+    contact_pins,
+    contacts_hint,
     family_hint,
     family_members,
     is_point,
     leave_out,
     report_labels,
     report_untagged,
+    several_at,
     spoiled,
     to_element,
 )
@@ -45,6 +48,7 @@ from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_targ
 from ferrule.parts import Core, Part, Pin, Through
 from ferrule.project import (
     DeviceRec,
+    Doubt,
     Element,
     Endpoint,
     Lines,
@@ -1376,6 +1380,9 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             _screw_item(project, element, verb)
         return
     rec = element.device
+    if element.doubt is not None:
+        _report_doubt(project, element, element.doubt)
+        return
     if element.part is None:
         project.report_named(
             "no-default",
@@ -1427,6 +1434,56 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             site(element.where, "empty wire number"),
             hint='write one number per line, separated by commas, such as C1("L4,L5,L6")',
         )
+
+
+def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> None:
+    """Report a row whose words do not fit one contact of the device, and list the contacts.
+
+    The hint names them as rows do once the file has run. The pins of the
+    contacts are left to this finding.
+    """
+    rec, nc = element.device, element.nc
+    project.covered += contact_pins(rec, doubt.family)
+    project.named += [side.owner for side in rec.contacts_in(doubt.family)]
+    name = element.text.removeprefix("~")
+    if doubt.named is not None:
+        named = doubt.named
+
+        def other_way() -> str:
+            texts = [
+                f'{"~" if s.nc else ""}{s.text.split("[")[0]}["{s.spans}"]'
+                for s in sorted(doubt.sides, key=lambda s: s.nc != named.nc)
+            ]
+            state = "open" if named.nc else "closed"
+            return f"write {texts[0]}, or {texts[-1]} for its normally {state} side"
+
+        closed = "closed, and the row has no ~" if named.nc else "open, and the row has a ~"
+        project.report_named(
+            "no-no" if named.nc else "no-nc",
+            site(element.where, f"{named.spans} is normally {closed}"),
+            hint=other_way,
+        )
+        return
+    kind = "NC" if nc else "NO"
+    if doubt.index is not None:
+        project.report_named(
+            "bare-family",
+            site(element.where, several_at(rec, doubt, nc)[0]),
+            hint=lambda: several_at(rec, doubt, nc)[1],
+        )
+        return
+    if doubt.sides:
+        project.report_named(
+            "bare-family",
+            site(element.where, f"{name} names {len(doubt.sides)} {kind} contacts"),
+            hint=lambda: contacts_hint(doubt.sides),
+        )
+        return
+    project.report_named(
+        "no-nc" if nc else "no-no",
+        site(element.where, f"{name} has no {kind} contact"),
+        hint=lambda: contacts_hint(rec.contacts_in(doubt.family)),
+    )
 
 
 def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:

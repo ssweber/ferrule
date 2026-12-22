@@ -515,8 +515,8 @@ def test_a_label_clash_names_each_block_by_the_tag_it_borrows(tmp_path: Path) ->
     assert messages(tmp_path, text, "label-clash") == [
         (
             "PB1's NOBlock and PB1's NOBlock both print 13 and 14",
-            'give the NOBlock a tag of its own, such as NOBlock("K1"), or choose a part whose '
-            "labels differ from PB1's NOBlock's",
+            "choose a part for PB1's NOBlock whose labels differ from PB1's NOBlock's, or mount "
+            "it on another host",
         )
     ]
 

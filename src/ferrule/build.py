@@ -253,7 +253,7 @@ def built_project(model: Model) -> BuiltProject:
         shown = (rec.shown_on or rec).tag
         parts = tuple(
             BuiltPart(
-                name,
+                rec.built_name(name),
                 part.role,
                 _shown(rec, part.pin_names, shown),
                 _part_symbol(rec, name, part),
