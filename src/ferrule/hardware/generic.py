@@ -1013,7 +1013,15 @@ class Motor(Device):
     }
     speed_switch: Literal["NO"] | None = None
 
-    windings = Load("T1", "T2", "T3", symbol="motor", default=True, tolerance=tolerance_of("motor"))
+    windings = Load(
+        "T1",
+        "T2",
+        "T3",
+        symbol="motor",
+        default=True,
+        tolerance=tolerance_of("motor"),
+        circuit="power",
+    )
     earth = Earth("PE", confirmed=False)
 
     def define(self) -> dict[str, Decl]:

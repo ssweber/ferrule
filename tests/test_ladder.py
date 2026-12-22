@@ -248,7 +248,7 @@ def test_a_wire_that_a_row_and_a_declaration_ask_for_keeps_the_row_sheet() -> No
     }
     sheets = {str(w.id): w.sheet for w in built.wires}
     assert {wire: sheets[wire] for wire in expected} == expected
-    rows = {f"{row[1]}>{row[2]}": row[3] for row in wire_list(built)}
+    rows = {f"{row.start}>{row.end}": row.page for row in wire_list(built)}
     assert {wire: rows[wire] for wire in expected} == {k: str(v) for k, v in expected.items()}
 
 

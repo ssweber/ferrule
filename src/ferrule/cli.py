@@ -98,8 +98,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "unlock":
         return _unlock(file, args.point, args.table)
-    built = build(_record(file), nicknames=args.nicknames)
     style = preset(file)
+    built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
     pages = package(built, style.style)
     findings = [*style.findings, *built.findings, *pages.findings]
     _print_findings(findings, args.form)

@@ -20,6 +20,14 @@ page = "12.6.1.2 to 12.6.5, viewer page 46, printed page 79-43"
 retrieved = 2026-12-04
 url = "https://link.nfpa.org/free-access"
 
+[sources.nfpa79-p50]
+publisher = "NFPA"
+title = "NFPA 79, Electrical Standard for Industrial Machinery"
+edition = "2024"
+page = "13.2, viewer page 50, printed page 79-47"
+retrieved = 2026-12-04
+url = "https://link.nfpa.org/free-access"
+
 # Table 12.5.1: the ampacity of copper conductors, in amperes, at an ambient
 # temperature of 30 °C. `temperature` is the conductor's temperature rating in
 # °C. 12.5.1 says that a conductor may not carry more than this after the
@@ -163,4 +171,22 @@ rows = [
     ["18", "protection", 7, "12.6.1.2", "nfpa79-p46"],
     ["18", "class 10 fla", 5, "12.6.1.2", "nfpa79-p46"],
     ["18", "class 20 fla", 3.5, "12.6.1.2", "nfpa79-p46"],
+]
+
+# 13.2: the color of each kind of conductor, written as the wire list prints
+# it. The sections on the ground wires and on grounded conductors are rules,
+# and 13.2.4.3 is a choice that a shop may make another way. A ground wire can
+# be green, with or without a yellow stripe, and a grounded AC conductor can be
+# gray too. The table has the first color of each choice. The build can't tell
+# a conductor that stays live with the disconnect off, whose color is orange, so
+# that color has no row.
+[conductor_colors]
+columns = ["circuit", "color", "section", "source"]
+rows = [
+    ["earth", "GRN", "13.2.2.1", "nfpa79-p50"],
+    ["neutral", "WHT", "13.2.3.1", "nfpa79-p50"],
+    ["grounded_dc", "WHT/BLU", "13.2.3.2(1)", "nfpa79-p50"],
+    ["power", "BLK", "13.2.4.3(1)", "nfpa79-p50"],
+    ["ac_control", "RED", "13.2.4.3(2)", "nfpa79-p50"],
+    ["dc_control", "BLU", "13.2.4.3(3)", "nfpa79-p50"],
 ]

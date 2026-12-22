@@ -21,7 +21,7 @@ from ferrule.grammar import finish
 from ferrule.hints import Names, Unrecorded, is_name, py_name
 from ferrule.markings import Places
 from ferrule.names import bindings
-from ferrule.project import Point, RecordedProject, file_key
+from ferrule.project import Point, RecordedProject, file_key, labels_code
 from ferrule.strips import Strip
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -147,30 +147,33 @@ def _names(namespace: Mapping[str, object], tree: ast.Module) -> Names:
     bound: dict[object, str] = {}
     for name in sorted(namespace, key=lambda name: name.startswith("_")):
         if (times[name] or name in stars) and times[name] < 2 and is_name(name) and name != "_":
-            what = _thing(namespace[name])
-            if what is not None:
+            for what in _things(namespace[name]):
                 bound.setdefault(what, name)
     # A hint that declares a rail gives it one name in both places, so not the tag of another rail.
     tags = {py_name(what.name) for what in bound if isinstance(what, Rail)}
     return Names(bound, frozenset(namespace) | frozenset(times) | tags)
 
 
-def _thing(value: object) -> object | None:
-    """Return the thing of the drawing that *value* is, as `Names.bound` has it, or None.
+def _things(value: object) -> list[object]:
+    """Return the thing of the drawing that *value* is, as `Names.bound` has it, or nothing.
 
     A part with a `~`, or a family of contacts that a row picks one of, is
-    not the part itself, so it is none.
+    not the part itself, so it is none. A part with a wire number and a color
+    is there without the color too, because the color belongs to the number.
     """
     match value:
         case Rail() | Point() | Location():
-            return value
+            return [value]
         case Device() | Places():
-            return vars(value).get("_rec") or Unrecorded(value)
+            return [vars(value).get("_rec") or Unrecorded(value)]
         case Ref() if value.part is not None and not value.nc:
             named = value.device._rec.named_part(value.part)
-            return (*named, value.labels) if value.labels else named
+            calls = [labels_code(value.labels, value.color)]
+            if value.labels and value.color is not None:
+                calls.append(labels_code(value.labels))
+            return [(*named, call) if call else named for call in calls]
         case _:
-            return None
+            return []
 
 
 def _import_line(name: str | None) -> str | None:

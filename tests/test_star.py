@@ -158,7 +158,7 @@ def test_a_name_in_a_class_a_function_or_a_definition_is_not_written_by_the_draw
 
 def test_a_message_or_a_docstring_is_no_drawing() -> None:
     texts = ("per_point=Amps(-1)", "Load(R1)", "HP gives no current", "50 VA")
-    for text in (*texts, "Wire,From,To,Sheet,Source"):
+    for text in (*texts, "Wire,From,To,Color,Gauge,Sheet,Source"):
         tree = parsed(text)
         assert tree is None or not is_drawing(tree), text
     assert docstrings(ast.parse('"""Each Device."""\ndef f():\n    """A site."""\n')) == {1, 3}

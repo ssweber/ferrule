@@ -83,6 +83,7 @@ from ferrule.drawing import (
     line_pins,
     line_ys,
     move,
+    slash,
     snap,
     stub_end,
     stub_pin,
@@ -90,7 +91,7 @@ from ferrule.drawing import (
     turned,
 )
 from ferrule.flow import WAY
-from ferrule.labels import labels_of, name_slots, past_slash
+from ferrule.labels import labels_of, name_slots, over_line
 from ferrule.scene import (
     Arc,
     Box,
@@ -1321,8 +1322,7 @@ def _capsule_x(style: Style) -> tuple[float, float, float]:
 
 def _core_slash(x: float, y: float, k: SymbolSizes) -> Line:
     """Return the slash of a core, with its middle at (x, y)."""
-    half, rise = k.core_slash_half, k.core_slash_rise
-    return Line(x - half, y + rise, x + half, y - rise, "detail")
+    return slash(x, y, k.core_slash_half, k.core_slash_rise)
 
 
 def _core(y: float, w: float, style: Style) -> list[Shape]:
@@ -1371,7 +1371,7 @@ def _cable(dashed: bool) -> Spread:
         pins = line_pins(ys[:cores], w)
         wide = max((fonts.text_width(s, "pin", style) for s in spares), default=0.0)
         start = cx - 2 * k.capsule_half
-        end = snap(max(sx + k.spare_tail, past_slash(w, style) + wide + style.pin_gap), style)
+        end = snap(max(sx + k.spare_tail, over_line(sx, 0, style)[0] + wide + style.pin_gap), style)
         for line in range(cores, len(ys)):
             y = ys[line]
             shapes += [Line(start, y, end, y), _core_slash(sx, y, k)]

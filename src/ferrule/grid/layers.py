@@ -12,6 +12,7 @@ The anchors:
   name of pin "in" of line 0. `ferrule.symbols` states the slots.
 - `AtPort`: a pin of a glyph's symbol, such as "earth".
 - `AtLead`: the stretch of line into one line of a glyph.
+- `AtWire`: the slash across the wire at a pin of a glyph's symbol.
 - `AtCell`: the middle of a cell.
 - `AtRoom`: the band between a track and the next track.
 - `AtEnd`: the band past the last column, beside a track.
@@ -24,6 +25,9 @@ The layers:
   terminal. Terminals of one strip that stand side by side can print
   the strip once, at the first of them (`_run_tags`).
 - "numbers": the wire number of the line into a glyph.
+- "marks": a slash across a wire with the words of `BuiltWire.mark` beside
+  it, such as the color "ORG". Only a wire whose drawing states an
+  exception has them (`marked`).
 - "references": the cross-references under a part and after a name.
   `layers()` returns only the page that an arrow of a page cut goes on
   to. `ferrule.grid.refs` lists every reference of a page, because a
@@ -48,11 +52,11 @@ from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, close_tracks, fixed_tracks
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
-from ferrule.ids import BankId, PinId
+from ferrule.ids import BankId, PinId, WireId
 from ferrule.style import Style
 from ferrule.under import Under
 
-Layer = Literal["labels", "pins", "numbers", "references", "stubs", "links"]
+Layer = Literal["labels", "pins", "numbers", "marks", "references", "stubs", "links"]
 RefMark = Literal["no", "nc", "figure"]
 
 
@@ -96,6 +100,19 @@ class AtLead:
 
 
 @dataclass(frozen=True)
+class AtWire:
+    """The slash across the wire at pin *pin* of line *line* of the symbol of glyph *glyph*.
+
+    Pin "in" has the line into the glyph and pin "out" the line out of
+    it. The pins "earth" and "return" have a stub.
+    """
+
+    glyph: int
+    pin: symbols.PinName
+    line: int = 0
+
+
+@dataclass(frozen=True)
 class AtCell:
     """The middle of the cell at (*track*, *column*)."""
 
@@ -117,7 +134,8 @@ class AtEnd:
     track: int
 
 
-Anchor = AtSlot | AtPort | AtLead | AtCell | AtRoom | AtEnd
+OnGlyph = AtSlot | AtPort | AtLead | AtWire
+Anchor = OnGlyph | AtCell | AtRoom | AtEnd
 
 
 @dataclass(frozen=True)
@@ -131,7 +149,8 @@ class Entry:
     `mark` is the small symbol before a reference: a contact that is
     normally open ("no") or closed ("nc"), or the box of a figure. `stub`
     is the index in `Grid.stubs` of the stub that an entry of layer "stubs"
-    draws at a port. `to` is the second anchor of a link.
+    draws at a port, or that an entry of layer "marks" stands on. `to` is
+    the second anchor of a link.
 
     `apart` is True for the strip of a terminal that prints on a line of
     its own over the screw, in a style that prints the two as one text.
@@ -148,7 +167,7 @@ class Entry:
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
-    """Return the entries of the labels, pins, numbers and stubs of *grid*."""
+    """Return the entries of the labels, pins, numbers, stubs and marks of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
     tags = _run_tags(grid, screws, style)
@@ -177,7 +196,57 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
             if cell.number and into[line]:
                 found.append(Entry("numbers", AtLead(index, line), cell.number))
     found += _stubs(grid, built, style)
+    words = {wire.id: " ".join(wire.mark) for wire in built.wires}
+    stubs = {(stub.glyph, stub.name): index for index, stub in enumerate(grid.stubs)}
+    found += [
+        Entry("marks", at, words[wires[0]], stub=stubs.get((at.glyph, at.pin)))
+        for at, wires in marked(grid, built).items()
+    ]
     return tuple(found)
+
+
+def marked(grid: Grid, built: BuiltProject) -> dict[AtWire, tuple[WireId, ...]]:
+    """Return each place on *grid* that prints the mark of a wire (`BuiltWire.mark`), with its wires.
+
+    Each line into a glyph has the mark of the wires that it draws. A line
+    out of a part has the mark too when it draws a wire that no line into a
+    glyph of this page draws. Two examples are the wire that joins two
+    branches of an `Or`, and a wire whose far end is on another page. So one
+    wire can have several marks: at both ends between two branches, and on
+    each page that draws a piece of it. A stub has the mark of the wires that
+    it draws. When wires with different marks share a line, no mark there
+    would be true of them all, so the line has none.
+    """
+    marks = {wire.id: wire.mark for wire in built.wires if wire.mark}
+    if not marks:
+        return {}
+    found: dict[AtWire, tuple[WireId, ...]] = {}
+
+    def add(at: AtWire, wires: tuple[WireId, ...]) -> None:
+        if len({marks.get(wire) for wire in wires}) == 1 and wires[0] in marks:
+            found[at] = wires
+
+    sides: tuple[tuple[Literal["W", "E"], symbols.PinName], ...] = (("W", "in"), ("E", "out"))
+    for side, pin in sides:
+        done = {wire for wires in found.values() for wire in wires}
+        for index, glyph in enumerate(grid.glyphs):
+            if glyph.across or (side == "E" and glyph.kind in NAME_KINDS):
+                continue
+            for line, at in enumerate(cells_of(glyph)):
+                link = grid.link(at, side)
+                if link is not None and not done.issuperset(link.wires):
+                    add(AtWire(index, pin, line), link.wires)
+    for stub in grid.stubs:
+        pins = {port.pin for port in stub.pins}
+        # The stub draws the wires from its pins to the point that it ends at.
+        wires = tuple(
+            wire.id
+            for wire in built.wires
+            if wire.point == stub.to.point
+            and not pins.isdisjoint((wire.start, wire.end, *(wire.drawn or ())))
+        )
+        add(AtWire(stub.glyph, stub.name), wires)
+    return found
 
 
 def _run_tags(grid: Grid, screws: Screws, style: Style) -> dict[int, bool]:

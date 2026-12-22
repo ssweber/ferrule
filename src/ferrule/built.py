@@ -173,6 +173,11 @@ class BuiltWire:
     A page can still draw such a wire at a free pin of a ZIPLink cable
     (`BuiltFreePin.alone`).
 
+    `color` is the color of the wire, such as "ORG" or "WHT/BLU"
+    (wire_colors.py), or None when the build can't tell it. `mark` holds the
+    words that a page prints beside a slash across the wire, such as "ORG".
+    It is empty unless `color=` states an exception for this wire.
+
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:
 
@@ -206,6 +211,8 @@ class BuiltWire:
     drawn: tuple[NodeId, NodeId] | None = None
     id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
+    color: str | None = None
+    mark: tuple[str, ...] = ()
 
     @property
     def sheets(self) -> tuple[int, ...]:

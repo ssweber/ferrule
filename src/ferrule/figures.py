@@ -20,6 +20,10 @@ each piece:
   of the package, that draws another piece of the device.
 - A device with no placed piece has no figure.
 
+The rows draw the mark of a wire (`BuiltWire.mark`). A wire that only a
+`.pin()` asks for is on no row, so its mark stands on the stub of its
+terminal, on each figure that draws the terminal.
+
 The pieces of one device on one page make one figure. So a device can have
 a figure on several pages, and a piece can be on several of them. All five
 published packages that ferrule was compared with, and that use one device
@@ -43,8 +47,9 @@ from typing import TYPE_CHECKING
 
 from ferrule import fonts, symbols, xref
 from ferrule.board import Board, Line, crossings
-from ferrule.built import BuiltDevice, BuiltProject
-from ferrule.ids import PinId
+from ferrule.built import BuiltDevice, BuiltProject, BuiltWire
+from ferrule.ids import PinId, WireId
+from ferrule.labels import ON_FIGURES
 from ferrule.scene import Anchor, Arc, Box, Circle, Font, Group, Item, Rect, Shape, Text
 from ferrule.scene import Line as Stroke
 from ferrule.style import STYLE, Style
@@ -92,7 +97,9 @@ class TerminalPlace:
     of the reference to a row that draws the pin, or None for a pin that
     no row names. That row is the first on the figure's own page that
     draws the pin, or else the first in the package. Its
-    text is empty until `ferrule.grid.page` fills it in.
+    text is empty until `ferrule.grid.page` fills it in. `mark` is the text
+    of the mark on the stub, or "". The stubs of one face are `longer` than
+    `Style.figure_stub` by the room that the marks of the face take.
     """
 
     pin: str
@@ -103,6 +110,8 @@ class TerminalPlace:
     earth: bool = False
     here: bool = False
     zone: TextPlace | None = None
+    mark: str = ""
+    longer: float = 0.0
 
     def face(self, style: Style = STYLE) -> tuple[float, float]:
         """Return the place on the face that the terminal is behind."""
@@ -113,7 +122,26 @@ class TerminalPlace:
         """Return the far end of the terminal's stub."""
         dx, dy = _OUT[self.side]
         x, y = self.face(style)
-        return x + dx * style.figure_stub, y + dy * style.figure_stub
+        long = style.figure_stub + self.longer
+        return x + dx * long, y + dy * long
+
+    def marking(self, style: Style = STYLE) -> tuple[Stroke, Text] | None:
+        """Return the slash and the text of the mark, or None with no mark.
+
+        They stand past `Style.figure_stub`, so a jumper that crosses the
+        stub is clear of them.
+        """
+        if not self.mark:
+            return None
+        dx, dy = _OUT[self.side]
+        x, y = self.face(style)
+        half = style.sizes.core_slash_half
+        # The text starts at the slash and reads to the right, on each side of the body.
+        room = self.longer - style.pin_gap - half if dx < 0 else half
+        if dy:
+            room = self.longer / 2
+        out = style.figure_stub + room
+        return ON_FIGURES.mark(x + dx * out, y + dy * out, self.mark, style, stub=dy != 0)
 
 
 @dataclass(frozen=True)
@@ -182,6 +210,29 @@ def block_pin(devices: Mapping[str, BuiltDevice], pin: NodeId) -> tuple[str, str
             return tag, name
         case _:
             return None
+
+
+def pin_marks(built: BuiltProject) -> dict[PinId, tuple[str, tuple[WireId, ...]]]:
+    """Return the mark that a figure prints on the stub of each pin, and the wires that have it.
+
+    Those are the wires on the point of the pin that no row draws
+    (`BuiltWire.sheets`). The stub ends at the name of that point, so a wire
+    that bonds the pin to earth is not one of them. A pin whose wires have
+    different marks is left out.
+    """
+    if not any(wire.mark for wire in built.wires):
+        return {}
+    points = {PinId(d.tag, pin): point for d in built.devices for pin, point in d.points.items()}
+    held: dict[PinId, list[BuiltWire]] = {}
+    for wire in built.wires:
+        for pin in {wire.start, wire.end, *(wire.drawn or ())}:
+            if isinstance(pin, PinId) and points.get(pin) == wire.point and not wire.sheets:
+                held.setdefault(pin, []).append(wire)
+    return {
+        pin: (" ".join(wires[0].mark), tuple(wire.id for wire in wires))
+        for pin, wires in held.items()
+        if wires[0].mark and len({wire.mark for wire in wires}) == 1
+    }
 
 
 def pieces(built: BuiltProject) -> dict[str, dict[str, str]]:
@@ -320,6 +371,7 @@ def place(
             for pin in pins:
                 key = PinId(tag, pin)
                 count[key] = count.get(key, 0) + 1
+    marks = {pin: text for pin, (text, _) in pin_marks(built).items()}
     out: dict[str, tuple[FigurePlace, ...]] = {}
     for label, figures in assigned.items():
         here = set(drawn.get(label, ()))
@@ -327,7 +379,7 @@ def place(
         left = right
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, here, named, count, wide, st)
+            figure = _figure(built, devices[tag], pins, here, named, count, marks, wide, st)
             ink = figure.ink
             dy = origin[1] + _grid(y - ink.y - origin[1], st)
             if placed and y > top and dy + ink.y + ink.h > bottom:
@@ -390,12 +442,14 @@ def _figure(
     here: set[NodeId],
     named: set[NodeId],
     count: Mapping[PinId, int],
+    marks: Mapping[PinId, str],
     wide: float,
     style: Style,
 ) -> FigurePlace:
     """Return the figure of *device* with the terminals *pins*, its body's top left corner at (0, 0).
 
-    *count* holds how many figures draw each pin, by its id. The note that
+    *count* holds how many figures draw each pin, by its id, and *marks* the
+    text of the mark on the stub of a pin (`pin_marks`). The note that
     names the other terminals leaves room for a reference to each figure
     that draws the first terminal of each run.
     """
@@ -438,9 +492,31 @@ def _figure(
             default=0.0,
         )
 
+    def mark_w(listed: Sequence[str]) -> float:
+        return max(
+            (
+                fonts.text_width(marks[key], "pin", st)
+                for pin in listed
+                if (key := PinId(device.tag, pin)) in marks
+            ),
+            default=0.0,
+        )
+
+    def longer(listed: Sequence[str], along: bool) -> float:
+        """Return how much longer the stubs of a face are for their marks. *along* says that they are level."""
+        wide = mark_w(listed)
+        if not wide:
+            return 0.0
+        if along:
+            return _grid(2 * st.sizes.core_slash_half + 2 * st.pin_gap + wide, st)
+        return _grid(st.types["pin"].size + 2 * st.pin_gap, st)
+
     def pitch(listed: Sequence[str]) -> float:
         """Return how far apart the terminals of a top or a bottom face are."""
         widths = [label_w(listed), name_w(listed), fonts.text_width(SPARE, "xref", st)]
+        if wide := mark_w(listed):
+            # The mark stands right of its stub, and the room counts on both sides.
+            widths.append(2 * (st.sizes.core_slash_rise + st.pin_gap + wide))
         if any(is_named(pin) for pin in listed):
             widths.append(zone_w)
         return max(_grid(max(widths) + 2 * st.line_clear, st), 3 * st.grid)
@@ -464,13 +540,21 @@ def _figure(
     r = st.figure_terminal
     pin_drop = st.types["pin"].size / 3
 
-    def add(pin: str, side: Side, x: float, y: float, name_room: float) -> None:
+    def add(pin: str, side: Side, x: float, y: float, name_room: float, extra: float) -> None:
         """Add the terminal of *pin* with its circle at (x, y), and the texts beside it."""
         dx, dy = _OUT[side]
         point = device.points[pin]
         earth = is_earth(pin)
         terminal = TerminalPlace(
-            pin, side, x, y, point, earth, PinId(device.tag, pin) in here, None
+            pin,
+            side,
+            x,
+            y,
+            point,
+            earth,
+            PinId(device.tag, pin) in here,
+            mark=marks.get(PinId(device.tag, pin), "") if point is not None else "",
+            longer=extra,
         )
         fx, fy = terminal.face(st)
         ex, ey = terminal.end(st)
@@ -544,15 +628,18 @@ def _figure(
                     )
                     outside.append((x - zone_w / 2, at + dy * (ref + st.text_gap)))
                     outside.append((x + zone_w / 2, at + dy * (ref + st.text_gap)))
+        marking = terminal.marking(st)
+        if marking is not None:
+            inks.append(symbols.ink(marking, st))
         xs = [p[0] for p in outside]
         ys = [p[1] for p in outside]
         inks.append(Box(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)))
         terminals.append(terminal)
 
     for side, listed, x in (("west", west, r), ("east", east, body_w - r)):
-        room = name_w(listed)
+        room, extra = name_w(listed), longer(listed, along=True)
         for k, pin in enumerate(listed):
-            add(pin, side, x, band_top + st.grid + k * st.figure_pitch, room)
+            add(pin, side, x, band_top + st.grid + k * st.figure_pitch, room, extra)
     for side, listed, y in (("north", north, r), ("south", south, body_h - r)):
         if not listed:
             continue
@@ -560,7 +647,14 @@ def _figure(
         # Each terminal is on the grid, so the row can stand half a unit left of the middle.
         start = _down((body_w - len(listed) * step) / 2, st) + _down(step / 2, st)
         for k, pin in enumerate(listed):
-            add(pin, side, start + k * step, y, step - 2 * st.line_clear)
+            add(
+                pin,
+                side,
+                start + k * step,
+                y,
+                step - 2 * st.line_clear,
+                longer(listed, along=False),
+            )
 
     # The head: the tag, then the description and the part number.
     top = min(ink.y for ink in inks)
@@ -705,6 +799,7 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
             stub = Stroke(x + dx * r, y + dy * r, ex, ey, "line")
             mark = symbols.earth_mark(ex, ey, st, dx, dy) if terminal.earth else []
             shapes += symbols.end_stub(stub, mark, st)
+            shapes += terminal.marking(st) or ()
         zone = terminal.zone
         if zone is not None and zone.text:
             shapes.append(Text(zone.x, zone.y, zone.text, zone.role, zone.anchor))

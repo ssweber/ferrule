@@ -36,6 +36,9 @@ EFFECTS = {
     ),
     "overload_max": ("The overload-range check skips the limit of NEC 430.32(A)(1).",),
     "minimum_size": ("The build skips the thin-gauge check.", NO_SIZE),
+    "conductor_colors": (
+        "The wire list has no color for a circuit that ferrule.toml states no color for.",
+    ),
     "tolerances": ("The build skips the volts-mismatch check.",),
     "widths": ("Each page measures every character as 0.65 em wide.",),
     "extents": ("Each page measures a font as 0.75 em above the baseline and 0.25 em below.",),

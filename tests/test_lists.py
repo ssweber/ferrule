@@ -641,7 +641,7 @@ def test_a_wire_on_a_page_that_a_cut_made_lists_that_page(tmp_path: Path) -> Non
     built = build_any(tmp_path, pages.panel(pages.block(1, 40), pages.HORN))[1]
     drawn = package(built)
     assert [p.label for p in drawn.pages] == ["2", "2.1", "2.2", "3"]
-    page = {row[0]: row[3] for row in wire_list(built, drawn)}
+    page = {row.number: row.page for row in wire_list(built, drawn)}
     assert [page[str(n)] for n in (1, 16, 17, 32, 33, 40, 41)] == [
         "2",
         "2",
@@ -652,11 +652,11 @@ def test_a_wire_on_a_page_that_a_cut_made_lists_that_page(tmp_path: Path) -> Non
         "3",
     ]
     # The rail P runs down every page, and a wire from it lists the page of its pin.
-    rails = {row[2]: row[3] for row in wire_list(built, drawn) if row[1] == "P"}
+    rails = {row.end: row.page for row in wire_list(built, drawn) if row.start == "P"}
     assert rails["LS1:13"] == "2"
     assert rails["LS17:13"] == "2.1"
     assert rails["LS40:13"] == "2.2"
-    returns = {row[2]: row[3] for row in wire_list(built, drawn) if row[1] == "N1"}
+    returns = {row.end: row.page for row in wire_list(built, drawn) if row.start == "N1"}
     assert [returns[f"R{n}:A2"] for n in (1, 17, 33)] == ["2", "2.1", "2.2"]
 
 
@@ -666,8 +666,8 @@ def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_d
     paged = wire_list(tumbler, package(tumbler))
     plain = wire_list(tumbler)
     assert len(paged) == len(plain)
-    changed = {(a[1], a[2]): b[3] for a, b in zip(plain, paged, strict=True) if a != b}
-    assert all(a[3] == "" for a in plain if (a[1], a[2]) in changed)
+    changed = {(a.start, a.end): b.page for a, b in zip(plain, paged, strict=True) if a != b}
+    assert all(a.page == "" for a in plain if (a.start, a.end) in changed)
     assert changed == {
         ("PE", "PWS1:PE"): "2",
         ("PE", "MTR1:E"): "2",

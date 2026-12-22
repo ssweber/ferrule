@@ -102,7 +102,7 @@ Open `pump.page-3.svg` in a browser. This is its top left corner:
 
 You wrote one row. ferrule added the pin numbers, the wire numbers and the references: `(2-08)` means sheet 2, line 8. The list under a coil says where each of its contacts is drawn, and the reference under a contact points back to its coil. The motor circuit is on sheet 2, in `pump.page-2.svg`. Sheet 1 is kept for a cover, which ferrule doesn't draw.
 
-The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, and `pump.bom.csv` has the parts.
+The build also writes lists for a spreadsheet. `pump.wires.csv` has every wire, from pin to pin, with its color, and `pump.bom.csv` has the parts.
 
 `ferrule.lock` holds the wire numbers. Keep it with `pump.py`, and wires keep their numbers when you add a row.
 

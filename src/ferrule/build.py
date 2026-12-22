@@ -80,9 +80,10 @@ from ferrule.built import (
 from ferrule.capacity import group_currents, load_text
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
+from ferrule.colors import ShopColors
 from ferrule.connect import collect
 from ferrule.cords import Mounted, chain, land
-from ferrule.data import with_tolerances
+from ferrule.data import nfpa_colors, with_tolerances
 from ferrule.findings import Where
 from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.lock import lock_path, read_lock
@@ -105,10 +106,14 @@ from ferrule.spares import lead_notes
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
+from ferrule.wire_colors import wire_colors
 
 
 def build(
-    project: RecordedProject, lock: str | Path | None = None, nicknames: str | Path | None = None
+    project: RecordedProject,
+    lock: str | Path | None = None,
+    nicknames: str | Path | None = None,
+    colors: ShopColors | None = None,
 ) -> BuiltProject:
     """Return the built project for *project*, reading the numbers and terminals in *lock*.
 
@@ -121,6 +126,9 @@ def build(
     for the I/O list. It adds a warning for each wired channel that the
     file does not name, for each name on a channel that no row wires, and
     for each address that two channels state.
+
+    *colors* are the shop colors of the project's ferrule.toml, which
+    `ferrule.config.preset()` reads. None gives the colors of NFPA 79.
     """
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
@@ -129,7 +137,7 @@ def build(
     model = resolve(project, collected, read)
     recorded = [*project.findings, *read.findings, *collected.findings]
     checked = run_checks(model, recorded)
-    built = built_project(model)
+    built = built_project(model, colors or nfpa_colors())
     texts = dict(project._sources)
     if read.path is not None and read.text:
         texts[str(read.path)] = read.text
@@ -167,8 +175,8 @@ def _bus_text(bus: BusPower | None) -> str | Unusable | None:
             assert_never(other)
 
 
-def built_project(model: Model) -> BuiltProject:
-    """Return the plain data of *model*, without findings."""
+def built_project(model: Model, shop: ShopColors) -> BuiltProject:
+    """Return the plain data of *model*, without findings. *shop* gives each circuit its color."""
     project = model.project
     col = model.collected
     nodes = col.nodes
@@ -232,9 +240,16 @@ def built_project(model: Model) -> BuiltProject:
             drawn=_drawn(model, w, drawing.mounted),
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
+            color=color.text,
+            mark=color.mark,
         )
-        for w, wire_id, asker, (a, b) in zip(
-            model.wires, drawing.wire_ids, drawing.askers, model.places, strict=True
+        for w, wire_id, asker, (a, b), color in zip(
+            model.wires,
+            drawing.wire_ids,
+            drawing.askers,
+            model.places,
+            wire_colors(model, shop),
+            strict=True,
         )
     ]
     # The places where wires end, for the spare cores of a pre-made cable (`_cords`).
