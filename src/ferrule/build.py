@@ -390,6 +390,7 @@ def built_project(model: Model) -> BuiltProject:
         ],
         sheets=drawing.sheets(),
         cables=built_cables(project.cables),
+        lock_text=model.lock.text,
         strips=drawing.strips(),
         ties=[
             (a, b)

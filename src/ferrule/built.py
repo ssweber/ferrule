@@ -1328,6 +1328,10 @@ class BuiltProject:
     `title_block` maps each title-block keyword that `Project(...)` states,
     such as "job", to its text, in the order of the fields of
     `ferrule.project.TitleBlock`.
+
+    `lock_text` is the text of the lock that the build read, or "" when
+    there was no lock. `write_lock()` compares the file with it. It is no
+    result of the build, so `as_dict()` leaves it out.
     """
 
     project: str
@@ -1357,6 +1361,7 @@ class BuiltProject:
     free_pins: list[BuiltFreePins] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
+    lock_text: str = field(default="", repr=False, compare=False)
 
     @property
     def errors(self) -> list[Finding]:
@@ -1386,7 +1391,8 @@ class BuiltProject:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the built project as JSON-ready data, with each id as its text."""
-        data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name != "findings"}
+        own = {"findings", "lock_text"}
+        data = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in own}
         data["findings"] = [finding_dict(f) for f in self.findings]
         return data
 

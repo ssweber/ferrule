@@ -24,6 +24,10 @@ error that drawing a page finds, such as `row-not-drawn`, marks every
 page, because a row can be missing from them. It does not change the lock
 and does not mark the lists.
 
+If the lock changed after the build read it, `build` writes no file and
+says to build again. The lists and pages would print numbers that the lock
+no longer gives.
+
 `--nicknames FILE` reads the nickname file of the CLICK program. The I/O
 list then prints each channel's nickname, and the build warns about each
 wired channel without one and each nickname on a channel that no row wires.
@@ -33,8 +37,8 @@ caret, then a count. `--concise` prints one line per finding instead,
 `file:line:col: level[code]: message`, and `--json` prints the findings'
 structure. The exit code is 1 when there are errors, page errors included,
 or warnings with `--strict`, or when `build` could not write or remove a
-file. It is 2 when the file does not exist, and 0 otherwise. An info never
-changes it.
+file or the lock changed. It is 2 when the file does not exist, and 0
+otherwise. An info never changes it.
 """
 
 from __future__ import annotations
@@ -56,7 +60,15 @@ from ferrule.fieldlist import field_list_csv
 from ferrule.findings import Finding, count
 from ferrule.grid.page import Package, draw, package
 from ferrule.iolist import io_list_csv
-from ferrule.lock import lock_path, new_chains, new_numbers, new_terminals, write_lock
+from ferrule.lock import (
+    LockChanged,
+    lock_path,
+    new_chains,
+    new_numbers,
+    new_terminals,
+    reread,
+    write_lock,
+)
 from ferrule.record import record
 from ferrule.style import Style
 from ferrule.svg import svg
@@ -177,31 +189,42 @@ def _write_outputs(
 ) -> bool:
     """Write the lock, the pages and the lists, and remove old pages.
 
-    Return False if a file could not be written or removed.
+    Return False if a file could not be written or removed. When the lock
+    changed after the build read it, write nothing and return False.
     """
     stream = sys.stderr if quiet else sys.stdout
     written = True
     lock = lock_path(file)
-    if built.errors:
+    changed = False
+    try:
         # A build with an error could lock numbers on points that the error left wrong.
+        if built.errors:
+            reread(built, lock)
+        else:
+            changed = write_lock(built, lock)
+    except LockChanged:
+        print(
+            f"{_shown(str(lock))} changed while the build ran, so the build wrote no file. "
+            "Build again.",
+            file=stream,
+        )
+        return False
+    except PermissionError:
+        _not_written(lock, stream)
+        written = False
+    if built.errors:
         print(
             f"Did not write {_shown(str(lock))}. "
             "Fix the errors, and the next build adds the new numbers.",
             file=stream,
         )
-    else:
-        try:
-            changed = write_lock(built, lock)
-        except PermissionError:
-            _not_written(lock, stream)
-            written = changed = False
-        if changed:
-            added = count(len(new_numbers(built)), "new number")
-            if picked := new_terminals(built):
-                added += f", {count(len(picked), 'new terminal')}"
-            if chains := new_chains(built):
-                added += f", {count(len(chains), 'new chain')}"
-            print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
+    if changed:
+        added = count(len(new_numbers(built)), "new number")
+        if picked := new_terminals(built):
+            added += f", {count(len(picked), 'new terminal')}"
+        if chains := new_chains(built):
+            added += f", {count(len(chains), 'new chain')}"
+        print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     files = {
