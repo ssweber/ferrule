@@ -92,7 +92,8 @@ class Lock:
     holds the line of each table.
     `ok` is False when the file exists and the build could not read all of
     it, apart from `[gauges]`. Then the build adds no entry to it.
-    `text` is the file's text, or "" when there is no file.
+    `text` is the file's text, or "" when there is no file. Each byte that
+    is not UTF-8 is escaped in it, such as `\\xe9`.
     """
 
     path: Path | None
@@ -145,7 +146,21 @@ def read_lock(path: str | Path | None) -> Lock:
     lock = Lock(path)
     if not path.exists():
         return lock
-    text = path.read_text(encoding="utf-8-sig")
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as err:
+        lock.ok = False
+        # The text tells this file from a missing one, so that `reread()` sees a change.
+        lock.text = path.read_text(encoding="utf-8-sig", errors="backslashreplace")
+        line = len((err.object[: err.start] + b"?").splitlines())
+        lock.findings.append(
+            finding(
+                "lock-syntax",
+                site(Where(_file(lock), line), "not UTF-8 text"),
+                hint="save the file as UTF-8; the build writes no lock until it can read this one",
+            )
+        )
+        return lock
     lock.text = text
     try:
         data = tomllib.loads(text)

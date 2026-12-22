@@ -638,7 +638,7 @@ def test_build_goes_on_when_a_program_holds_a_file_open_for_reading(
     path.write_text(rows(1, 2, 3), encoding="utf-8")
     assert main(["build", str(path)]) == 0
     capsys.readouterr()
-    _locks(monkeypatch, "read_text", "panel.io.csv")
+    _locks(monkeypatch, "read_bytes", "panel.io.csv")
     assert main(["build", "--json", str(path)]) == 1
     captured = capsys.readouterr()
     # The JSON on stdout stays whole, because the line goes to stderr.
@@ -991,6 +991,48 @@ def test_a_lock_that_cannot_be_read_is_left_alone(tmp_path: Path) -> None:
     assert finding.message.startswith("not valid TOML")
     assert "correct the line" in finding.hint
     assert lock.read_text(encoding="utf-8").endswith('"LS1:14" = \n')
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ('[numbers]\n"LS1:14" = "é"\n'.encode("cp1252"), 2),
+        ('\ufeff[numbers]\n"LS1:14" = "'.encode() + b'\xff"\n', 2),
+        ('[numbers]\n"LS1:14" = "7"\n'.encode("utf-16"), 1),
+        (b'[numbers]\r"LS1:14" = "\xe9"\r', 2),
+    ],
+    ids=["cp1252", "after a byte order mark", "utf-16", "cr line ends"],
+)
+def test_a_lock_that_is_not_utf_8_is_left_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: bytes, line: int
+) -> None:
+    path = tmp_path / "panel.py"
+    lock = tmp_path / "ferrule.lock"
+    lock.write_bytes(text)
+    built = build_and_write(path, rows(1))
+    finding = found(built.findings, "lock-syntax", lock, line)
+    assert finding.message == "not UTF-8 text"
+    assert "save the file as UTF-8" in finding.hint
+    assert main(["build", str(path)]) == 1
+    assert "not UTF-8 text" in capsys.readouterr().out
+    assert lock.read_bytes() == text
+
+
+def test_an_old_list_that_is_not_utf_8_is_replaced(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(rows(1, 2, 3), encoding="utf-8")
+    assert main(["build", str(path)]) == 0
+    wires = tmp_path / "panel.wires.csv"
+    text = wires.read_bytes()
+    wires.write_bytes(text + b"\xe9\n")
+    assert main(["build", str(path)]) == 0
+    assert wires.read_bytes() == text
+    # A build that changes nothing writes no file.
+    capsys.readouterr()
+    assert main(["build", str(path)]) == 0
+    assert "Wrote" not in capsys.readouterr().out
 
 
 def test_a_lock_value_that_is_not_a_number(tmp_path: Path) -> None:

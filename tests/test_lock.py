@@ -176,16 +176,21 @@ def test_a_second_write_of_one_build_changes_nothing(tmp_path: Path, before: str
     assert lock.read_text(encoding="utf-8") == written
 
 
-# The second drawing has an error: LS1 is no load.
+# The second drawing has an error: LS1 is no load. The second lock is not UTF-8.
+@pytest.mark.parametrize("comment", [b"", b"# caf\xe9\n"])
 @pytest.mark.parametrize("text", [TWO_ROWS, TWO_ROWS.replace("load(R2)", "load(LS1)")])
 def test_ferrule_build_writes_no_file_when_the_lock_changed_while_it_ran(
-    text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    text: str,
+    comment: bytes,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
     path.write_text(text, encoding="utf-8")
 
     def package(*args: object) -> object:
-        lock.write_text('[numbers]\n"LS2:14" = "1"\n', encoding="utf-8")
+        lock.write_bytes(b'[numbers]\n"LS2:14" = "1"\n' + comment)
         return cli_package(*args)  # ty: ignore[invalid-argument-type]
 
     cli_package = cli.package
