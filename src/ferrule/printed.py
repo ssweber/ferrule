@@ -158,11 +158,16 @@ def _part_lines(names: Mapping[str, object], rec: DeviceRec) -> list[Line]:
 
 
 def _contact_lines(names: Mapping[str, object], sides: Sequence[ContactSide]) -> list[Line]:
-    """Return a line for each of *sides*, the sides of one contact. A changeover contact has two."""
+    """Return a line for each of *sides*, the sides of one contact. A changeover contact has two.
+
+    A timed contact has its delay too, such as "NO, on delay 5 s".
+    """
     out: list[Line] = []
     for side in sides:
         name = side.owner.named_part(side.part)[1] if not out else ""
         what = ("changeover, " if len(sides) > 1 else "") + ("NC" if side.nc else "NO")
+        if side.delay is not None:
+            what += f", {side.delay}"
         code = _code(names, side.owner, side.part, side.code, "wire", side.nc)
         out.append((name, _poles(side.ends), what, code))
     return out

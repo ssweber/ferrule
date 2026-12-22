@@ -20,6 +20,7 @@ from ferrule.quantities import (
     HP,
     VA,
     Amps,
+    Delay,
     Kind,
     Quantity,
     TableTolerance,
@@ -261,6 +262,8 @@ class Part:
     role: ClassVar[Role]
     # Only a Contact can be replaced by a mounted block (`Contact(until_mounted=True)`).
     until_mounted: bool = False
+    # Only a Contact can have a delay (`Contact._timed`).
+    delay: Delay | None = None
 
     def __init__(
         self, pins: Sequence[Pin], *, symbol: str, default: bool, guards: str | None = None
@@ -447,6 +450,9 @@ class Contact(Through):
     `digits` is None, the pins have their function digits as names.
     `ferrule.contacts.parts_of` states both for the contacts that a device
     lists in `aux=` or `contacts=`.
+
+    `delay` is the delay of a contact that a timer moves, and None for any
+    other. The device states it, in `on_delay=` or `off_delay=`.
     """
 
     contact = True
@@ -484,6 +490,17 @@ class Contact(Through):
             self, _unique(self.poles + self.nc), symbol=symbol, default=default, guards=guards
         )
         self._state("rating", rating, (Amps, HP))
+
+    def _timed(self, delay: Delay) -> Contact:
+        """Return a copy of the contact that a timer moves after *delay*.
+
+        The delay picks the symbol too, so the mark on the contact agrees
+        with the delay that the page prints at the coil.
+        """
+        out = copy.copy(self)
+        out.delay = delay
+        out.symbol = f"{delay.way}_delay_contact"
+        return out
 
 
 def is_contact_set(part: Part) -> bool:

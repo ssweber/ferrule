@@ -166,6 +166,31 @@ An `AuxBlock` on the front of a contactor lists its contacts the same way: `.mou
 
 When the maker prints other numbers, write them in a dict, in physical order: `aux={"25..26": "NO", "31..32": "NC"}`. The first contact in the dict is `aux[1]`.
 
+## Timers
+
+```python
+from ferrule.hardware.generic import TimerBlock, TimerRelay
+
+with panel:
+    run_on   = TimerRelay("TR1", "Exhaust run-on", off_delay="30 s")
+    exhaust  = Contactor("M2", "Exhaust fan").mount(TimerBlock(on_delay="5 s")).spare("poles")
+    at_speed = PilotLight("PL4", "Exhaust at speed", color="green")
+
+with Sheet("Exhaust"):
+    with power(GUARD_CLOSED, ret=DC_0V):          load(run_on)
+    with power(DC_24V, ret=DC_0V):
+        with wire(run_on):                        load(exhaust)
+        with wire(exhaust.timed):                 load(at_speed)
+```
+
+![The Exhaust sheet, with the timer's coil in the first row and its delay printed under it, and a timed contact in each of the other rows](../images/concepts-exhaust.svg)
+
+A row names a timer as it names a relay. The declaration states the delay once. With `on_delay=`, the contact waits after the coil turns on. With `off_delay=`, it waits after the coil turns off. The time has a unit, `ms`, `s`, `min` or `h`, and it can be the range of a dial, such as `"0-30 s"`.
+
+A `TimerBlock` puts timed contacts on the front of a contactor. A row names them `exhaust.timed` and `~exhaust.timed`.
+
+A timer can also have contacts that don't wait, which it lists in `contacts=`. The plain name could then mean either kind, so write `run_on.timed` or `run_on.contact`.
+
 ## The names of a device
 
 ```python
@@ -191,7 +216,7 @@ M1  Contactor
 
 | File | What is in it |
 |------|---------------|
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-5` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-6` |
 | `conveyor.wires.csv` | every wire, from pin to pin |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

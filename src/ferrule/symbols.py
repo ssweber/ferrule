@@ -898,6 +898,23 @@ def _vane(x: float, top: float, k: SymbolSizes) -> list[Shape]:
     ]
 
 
+# The marks of the timed contacts, "Contact action retarded after coil is: Energized,
+# Deenergized", from table 1 of the Square D book that `_blade` cites. Rockwell Automation's
+# "A Global Reference Guide for Reading Schematic Diagrams", page 3, "Time Delay Contacts",
+# draws the same four. The mark tells the delay, and never whether the contact is NO or NC.
+def _fork(x: float, top: float, k: SymbolSizes) -> list[Shape]:
+    """Return the mark of an on-delay: the stem parts in two, like the tail of an arrow."""
+    foot, half = top + k.delay_head, k.delay_half
+    return [Polyline(((x - half, foot), (x, top), (x + half, foot)), "symbol")]
+
+
+def _arrowhead(x: float, top: float, k: SymbolSizes) -> list[Shape]:
+    """Return the mark of an off-delay: the stem ends in an arrowhead that points away from the blade."""
+    foot, half = top + k.delay_head, k.delay_half
+    head = Polyline(((x - half, top), (x, foot), (x + half, top)), "symbol")
+    return [Line(x, top, x, foot), head]
+
+
 # Capital X IEC 196–199 and 202–203, and QElectroTech's niv_liquide_no,
 # pressostat_no and debit_fluide_no. The actuators stand to the left of
 # the upright blade. The dashed link meets the middle of that blade.
@@ -936,7 +953,7 @@ def _paddle(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
 
 
 def _process(mark: Callable[[float, float, SymbolSizes], list[Shape]], *, iec: bool) -> Entry:
-    """Return the entry of a process switch, with *mark* as its actuator."""
+    """Return the entry of a process switch or of a US timed contact, with *mark* as its actuator."""
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
@@ -961,6 +978,48 @@ def _process(mark: Callable[[float, float, SymbolSizes], list[Shape]], *, iec: b
         return finish(shapes, w, line_pins(ys, w), style)
 
     # One actuator works all the blades, so the symbol is no pole repeated on each line.
+    return Entry(draw, per_line=False, nc=True)
+
+
+# Half the angle of the arc on an IEC timed contact, in degrees. The arcs of LADT and LADR are
+# about 45 across and 17 deep, which is 75 degrees to each side.
+_DELAY_SWEEP = 75
+
+
+# IEC 60617, by the drawings of three makers. Schneider Electric, "IEC Type Industrial Control
+# Relays", class 8501, 04/01, page 8: LADT is on-delay and LADR off-delay. ABB, "Time relays
+# CT-C, CT-S, CT-D", page 37: CT-ERS is on-delay and CT-ARS off-delay. Rockwell Automation's
+# guide, page 3, column "International / British". They agree on one rule: the contact is slow
+# to move from the arc toward the center of the arc. A blade moves down when its coil turns on,
+# in both of its forms, so the arc of an on-delay stands above the contact, and the arc of an
+# off-delay below it. Both arcs open toward the contact.
+def _iec_timed(way: int) -> Entry:
+    """Return the entry of an IEC timed contact. *way* is -1 for an on-delay and 1 for an off-delay."""
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        k = style.sizes
+        w = snap(k.width, style)
+        ys = line_ys(lines, style)
+        blade, (x, mid), (tip_x, tip_y) = _lean(0, w, nc, k)
+        shapes = [move(piece, 0, y) for y in ys for piece in blade]
+        if lines > 1:
+            shapes.append(Line(x, mid, x, ys[-1] + mid, "link"))
+        base = ys[0] if way < 0 else ys[-1]
+        # The double line is no wider than the arc that it meets.
+        r, half = k.delay_radius, min(k.sensor_bar_gap, k.delay_radius)
+        # The arc clears the line too, because the double line of one form crosses the gap in it.
+        end = base + way * (max(way * mid, 0) + k.delay_reach)
+        slope = (tip_y - mid) / (tip_x - x)
+        at_arc = end - way * (r - math.sqrt(r * r - half * half))
+        shapes += [
+            Line(x + side * half, base + mid + side * half * slope, x + side * half, at_arc)
+            for side in (-1, 1)
+        ]
+        top = 90 * way % 360
+        shapes.append(Arc(x, end - way * r, r, top - _DELAY_SWEEP, top + _DELAY_SWEEP))
+        return finish(shapes, w, line_pins(ys, w), style)
+
+    # One timer moves all the blades, so the mark is no part of a pole that repeats on each line.
     return Entry(draw, per_line=False, nc=True)
 
 
@@ -1650,6 +1709,33 @@ def _iec_coil(lines: int, nc: bool, style: Style) -> Drawing:
     return finish(shapes, w, line_pins(ys, w), style)
 
 
+# ABB, "Time relays CT-C, CT-S, CT-D", page 19, draws the coil K1T of an on-delay timer with a
+# crossed box at its side. Page 37 marks each on-delay relay with a crossed box and each
+# off-delay relay with a solid one.
+def _iec_timer_coil(way: Literal["on", "off"]) -> Draw:
+    """Return the coil of an IEC timer: a coil with a crossed box in its end for an on-delay, and a solid box for an off-delay."""
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        coil = _iec_coil(lines, nc, style)
+        box = coil.box
+        depth = style.sizes.delay_box
+        a = style.sizes.coil_half_along
+        left, right = coil.width / 2 - a, coil.width / 2 + a
+        top, low = box.y, box.y + depth
+        if way == "on":
+            mark: list[Shape] = [
+                Line(left, low, right, low),
+                Line(left, top, right, low),
+                Line(left, low, right, top),
+            ]
+        else:
+            corners = ((left, top), (right, top), (right, low), (left, low))
+            mark = [Polygon(corners, fill=True)]
+        return replace(coil, shapes=(*coil.shapes, *mark))
+
+    return draw
+
+
 def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
     """Return an IEC transformer: two rings that overlap, with a lead from each line to each ring.
 
@@ -1702,6 +1788,8 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "contact": _CONTACT,
         "power_contact": _CONTACT,
         "overload_contact": _CONTACT,
+        "on_delay_contact": _process(_fork, iec=False),
+        "off_delay_contact": _process(_arrowhead, iec=False),
         "limit_switch": Entry(_poles_nc(_limit), per_line=True, nc=True),
         "float_switch": _process(_ball, iec=False),
         "pressure_switch": _process(_diaphragm, iec=False),
@@ -1742,6 +1830,9 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),
         "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         "coil": _COIL,
+        # A US drawing marks the timer's contact, and prints the delay in words at the coil.
+        "on_delay_coil": _COIL,
+        "off_delay_coil": _COIL,
         **_PILOTS,
         "motor": Entry(_round(lambda k: k.motor_radius, _motor_mark, right=False), per_line=False),
         "valve": Entry(_spans(_valve), per_line=False),
@@ -1788,6 +1879,8 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
         "overload_contact": _IEC_CONTACT,
+        "on_delay_contact": _iec_timed(-1),
+        "off_delay_contact": _iec_timed(1),
         "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
         "float_switch": _process(_level, iec=True),
         "pressure_switch": _process(_pressure, iec=True),
@@ -1815,6 +1908,8 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             per_line=True,
         ),
         "coil": _IEC_COIL,
+        "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
+        "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),
         "transformer": Entry(_iec_transformer, per_line=False),
     }
 )

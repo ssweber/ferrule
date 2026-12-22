@@ -435,6 +435,71 @@ class RailVoltage:
 
 
 _NUMBER = r"\d+(?:\.\d+)?"
+
+TimeUnit = Literal["ms", "s", "min", "h"]
+_TIME_UNITS: dict[str, TimeUnit] = {
+    **dict.fromkeys(("ms", "msec", "msecs"), "ms"),
+    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
+    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
+    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
+}
+# One number or a range, then any unit. A dial prints its range as "0-30 s".
+_TIME = re.compile(rf"({_NUMBER})\s*(?:(?:-|\.\.)\s*({_NUMBER})\s*)?([a-z]*)\.?")
+
+
+@dataclass(frozen=True)
+class Delay(Quantity):
+    """The delay of a timed contact, read from text by `delay()`.
+
+    `way` is "on" when the contact moves late after its coil turns on, and
+    "off" when it moves back late after the coil turns off. `low` and
+    `high` are the time in `unit`. They are equal for a set time, such as
+    "30 s", and the ends of the dial for a range, such as "0-30 s". They
+    are decimals, so the page prints each digit that the drawing states.
+    """
+
+    way: Literal["on", "off"]
+    low: Decimal
+    high: Decimal
+    unit: TimeUnit
+
+    def __str__(self) -> str:
+        """Return the delay as a message writes it: "off delay 30 s" or "on delay 0-30 s"."""
+        time = f"{self.high:f}" if self.low == self.high else f"{self.low:f}-{self.high:f}"
+        return f"{self.way} delay {time} {self.unit}"
+
+
+def delay(name: str, given: object, way: Literal["on", "off"]) -> Delay | Wrong:
+    """Read the text *given*, written as `name=`, as the time of a delay, or say why it isn't one.
+
+    The text is a number or a range, then a unit: "30 s", "0.5 s", "5 min",
+    "0-30 s". Case doesn't matter, and "sec" and "30 seconds" read too.
+    Spaces matter only inside a number. A range may start at 0, and its low
+    end comes first.
+    """
+    written = f"{name}={shown(given)}"
+    text = given.strip().lower() if isinstance(given, str) else ""
+    found = _TIME.fullmatch(text or shown(given))
+    unit = _TIME_UNITS.get(found[3]) if found else None
+    ends = [Decimal(end) for end in (found[1], found[2] or found[1])] if found else []
+    if not all(map(math.isfinite, ends)):
+        return Wrong(f"{written} is too large", 'write a time such as "30 s"', f"{name}=")
+    if found is None or unit is None or not text:
+        # A number with no unit, such as 30 or "30", gets the hint in seconds.
+        bare = found is not None and not found[3] and len(found[0]) <= 15
+        hint = f'write "{found[0]} s"' if found and bare else 'write a time such as "30 s"'
+        if not (found and bare and found[2]):
+            hint += ' or the range of the dial, such as "0-30 s"'
+        return Wrong(f"{written} is not a time", hint, f"{name}=")
+    low, high = ends
+    if high == 0:
+        return Wrong(f"{written} is no delay", "write a time above 0", f"{name}=")
+    if low > high:
+        turned = f'write the low end first: "{high:f}-{low:f} {unit}"'
+        return Wrong(f"{written} counts down", turned, f"{name}=")
+    return Delay(way, low, high, unit)
+
+
 _VOLTAGE = re.compile(rf"({_NUMBER})(?:\.\.({_NUMBER}))?(vac/dc|vac|vdc)")
 # A three-phase wye: line to line, then line to neutral.
 _WYE = re.compile(rf"({_NUMBER})y/({_NUMBER})vac")

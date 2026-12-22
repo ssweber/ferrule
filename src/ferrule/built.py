@@ -20,7 +20,7 @@ from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, Termina
 
 if TYPE_CHECKING:
     from ferrule.project import Numbering, Side
-    from ferrule.quantities import Quantity, Unusable, Value, Voltage
+    from ferrule.quantities import Delay, Quantity, Unusable, Value, Voltage
 
 
 @dataclass(frozen=True)
@@ -295,6 +295,9 @@ class BuiltPart:
 
     `contact` is True for a contact set, such as a relay's. It is False for
     an output that switches with no contact, such as a sensor's or a PLC's.
+
+    `delay` is the delay of a contact that a timer moves. It is None for any
+    other part.
     """
 
     name: str
@@ -303,6 +306,7 @@ class BuiltPart:
     symbol: str
     address: str | None = None
     contact: bool = False
+    delay: Delay | None = None
 
 
 @dataclass(frozen=True)

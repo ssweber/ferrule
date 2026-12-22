@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
-    from ferrule.quantities import Kind, Unusable, Value
+    from ferrule.quantities import Delay, Kind, Unusable, Value
     from ferrule.strips import Strip
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
@@ -294,6 +294,11 @@ class ContactSide:
         return Code(tilde, rec.code, f'.{name.split("[")[0]}["{self.spans}"]')
 
     @property
+    def delay(self) -> Delay | None:
+        """The delay of a contact that a timer moves, or None for an instant contact."""
+        return self.owner.parts[self.part].delay
+
+    @property
     def ends(self) -> tuple[tuple[str, str], ...]:
         """The two printed numbers of each pole of the side."""
         return tuple((self.owner.number(a), self.owner.number(b)) for a, b in self.poles)
@@ -308,15 +313,16 @@ class ContactSide:
 class Doubt:
     """The contacts that a row names, when its words do not fit exactly one of them.
 
-    `family` is the family of parts, such as "aux". `sides` holds each side
-    that the row could mean. It is empty when no contact fits. `index` is
-    what the row writes in brackets, such as "5" when two contacts have
-    position 5. It is None when the row names the whole family. `named` is
-    the side whose printed numbers the row writes, when the row's `~` does
-    not agree with them.
+    `family` is the family of parts, such as "aux". It is None when the row
+    names a device and the contacts of several families count. `sides` holds
+    each side that the row could mean. It is empty when no contact fits.
+    `index` is what the row writes in brackets, such as "5" when two
+    contacts have position 5. It is None when the row names the whole
+    family. `named` is the side whose printed numbers the row writes, when
+    the row's `~` does not agree with them.
     """
 
-    family: str
+    family: str | None
     sides: tuple[ContactSide, ...] = ()
     index: str | None = None
     named: ContactSide | None = None
@@ -389,12 +395,15 @@ class DeviceRec:
     such as `M1:53`. It is None when a pin of the block shares a name or a
     printed label with a pin already shown under that tag.
 
-    `contacts` is the family of parts that the device's list of contacts
-    becomes, such as "aux" on a contactor. It is empty for a type that
-    lists none. Once a block fits, `positions` maps each name in `names` to
+    `contacts` holds the family of parts that each of the device's lists of
+    contacts becomes, such as "aux" on a contactor. It is empty for a type
+    that lists none. Once a block fits, `positions` maps each name in `names` to
     the position of the part in its family. Two contacts can have one
     position, such as the fifth contact of a contactor and the first of its
-    front aux block.
+    front aux block. `missing` holds the families of contacts of each block
+    that a mistake keeps off the device. A row that names a missing contact
+    of such a family gets no finding, because the finding about the block
+    explains it.
 
     `positioned` is True for a block whose host prints the position of each
     contact in front of its function digit of EN 50005. Once such a block
@@ -490,7 +499,8 @@ class DeviceRec:
     check: Callable[..., list[Finding]] | None = None
     parts_on_host: bool = False
     positioned: bool = False
-    contacts: str = ""
+    contacts: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
     printed: dict[str, str] = field(default_factory=dict)
     part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
@@ -748,18 +758,20 @@ class DeviceRec:
         own = self.own_name(name)
         return own if ".." in own else name
 
-    def contacts_in(self, family: str) -> list[ContactSide]:
+    def contacts_in(self, family: str | None) -> list[ContactSide]:
         """Return each side of each contact in *family* on this device, in physical order.
 
-        The contacts of a block that is mounted on the device count too.
+        With None, the contacts of every family count. The contacts of a
+        block that is mounted on the device count too.
         """
         found: list[ContactSide] = []
         for name, (owner, key) in (self.names or {n: (self, n) for n in self.parts}).items():
             part = owner.parts[key]
-            if name.split("[")[0] != family or not isinstance(part, Contact):
+            its = name.split("[")[0]
+            if family not in (None, its) or not isinstance(part, Contact):
                 continue
             # A contact that no list numbers and that is alone in its family is the first one.
-            alone = 1 if name == family else None
+            alone = 1 if name == its else None
             position = self.positions.get(name) or part.position or alone
             found += [
                 ContactSide(name, position, nc, owner, key, poles)

@@ -28,6 +28,10 @@ A row names a contact by its position, `C1.aux[2]`, or by its numbers,
 `C1.aux["23..24"]`. `C1.aux` is the only NO contact, and `~C1.aux` the only
 NC one. With two of a kind, the row names one of them.
 
+`TimerRelay` and `TimerBlock` list their timed contacts in `timed=`. The
+function digits of a timed contact are 7-8 for NO, 5-6 for NC, and 5-6-8 for
+a changeover contact.
+
 The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
@@ -68,7 +72,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
 from ferrule import Earth, Return, Supply, tolerance_of
 from ferrule.device import (
@@ -142,6 +146,8 @@ __all__ = [
     "Suppressor",
     "TempSwitch",
     "Thermocouple",
+    "TimerBlock",
+    "TimerRelay",
     "Transformer",
     "Transmitter",
     # Motor controls and relays
@@ -429,14 +435,15 @@ class Contactor(Device):
     """A three-pole contactor with the auxiliary contacts that `aux=` lists (C1, C2).
 
     `aux="NO NO NC"` has 13-14, 23-24 and 31-32. An `AuxBlock` on the front
-    of the contactor adds more. `single_phase=True` says a single-phase motor runs
-    through all three poles. The mounted overload's type declares the jumper
-    that this adds.
+    of the contactor adds more, and a `TimerBlock` there adds timed ones.
+    `single_phase=True` says a single-phase motor runs through all three
+    poles. The mounted overload's type declares the jumper that this adds.
 
     An overload plugs onto the load side, a motor protector links onto the
     line side, and a coil suppressor goes on the `coil_socket` face, across
     A1 and A2. A mechanical interlock clips into the side socket, and an
-    `AuxBlock` clips into the front socket. Neither socket has pins.
+    `AuxBlock` or a `TimerBlock` clips into the front socket. Neither socket
+    has pins.
 
     Write `va=`, `watts=` or `ma=` for the power that the coil draws. The
     coil may run 15 % below or 10 % above `volts=`. That number is in the
@@ -467,6 +474,13 @@ class Contactor(Device):
     coil_socket = Attach("A1", "A2", kind="coil")
     side = Attach(kind="mech-interlock")
     front = Attach(kind="aux-front")
+
+    def _no_part_hint(self, name: str) -> Any:
+        """Return the hint for *name*, which names no part. A timed contact needs a timer block."""
+        if name != "timed":
+            return super()._no_part_hint(name)
+        block = 'TimerBlock(on_delay="5 s")'
+        return f"mount a timer block on the declaration of {self._rec.tag}: .mount({block})"
 
     @staticmethod
     def check(view: DeviceView) -> list[Finding]:
@@ -518,6 +532,37 @@ class AuxBlock(Device):
 
     def define(self) -> dict[str, Decl]:
         return self.contact_parts() | super().define()
+
+
+@dataclass(kw_only=True)
+class TimerBlock(Device):
+    """A block of timed contacts on a contactor's front.
+
+    You mount it on the contactor, and state the delay once:
+    `C1.mount(TimerBlock(on_delay="5 s"))`. The coil of the contactor starts
+    the delay. Rows name the contacts on the contactor: `C1.timed` is the NO
+    contact and `~C1.timed` the NC one. The poles and the aux contacts of the
+    contactor still move at once.
+
+    Without `timed=`, an on-delay block has NC 55-56 and NO 67-68, and an
+    off-delay block has NO 57-58 and NC 65-66. `timed="NO"` lists other
+    contacts, with positions from 5 up. The page prints the delay at the
+    coil of the contactor.
+    """
+
+    # Schneider Electric, "IEC Type Industrial Control Relays", class 8501, 04/01, page 8,
+    # "Time Delay Auxiliary Contact Blocks": LADT is the on-delay block and LADR the
+    # off-delay one, with these numbers.
+    parts_on_host = True
+    contact_list = ContactList("timed", family="timed", first=5, delayed=True)
+    on_delay: str | None = None
+    off_delay: str | None = None
+    timed: ContactOption = ContactOption(None)
+    plug = Attach(kind="aux-front", plug=True)
+
+    def define(self) -> dict[str, Decl]:
+        usual = "NO NC" if self.option("on_delay") is None else "NC NO"
+        return self.contact_parts(usual) | super().define()
 
 
 @dataclass(kw_only=True)
@@ -581,11 +626,66 @@ class ControlRelay(Device):
             ]
             pins = ("A1", "A2", *of_contacts)
             contacts["plug"] = Attach(*pins, kind="relay", plug=True)
-        # The contacts follow the coil, so a subclass that numbers a pin keeps the pins in order.
-        out: dict[str, Decl] = {}
-        for name, decl in parts.items():
-            out |= {name: decl} | (contacts if name == "coil" else {})
-        return out
+        return _after_coil(parts, contacts)
+
+
+def _after_coil(parts: dict[str, Decl], contacts: dict[str, Decl]) -> dict[str, Decl]:
+    """Return *parts* with *contacts* after the coil, so a subclass that numbers a pin keeps the pins in order."""
+    out: dict[str, Decl] = {}
+    for name, decl in parts.items():
+        out |= {name: decl} | (contacts if name == "coil" else {})
+    return out
+
+
+@dataclass(kw_only=True)
+class TimerRelay(Device):
+    """A relay with timed contacts, and a coil on A1-A2 (TR1).
+
+    The declaration states the delay once:
+    `fan_timer = TimerRelay("TR1", "Fan run-on", off_delay="30 s")`. With
+    `on_delay=`, the contacts move late after the coil turns on. With
+    `off_delay=`, they move at once, and move back late after the coil turns
+    off. The time is a number or the range of the dial, such as "0-30 s",
+    with the unit ms, s, min or h. The page draws the mark of the delay on
+    each timed contact and prints the delay at the coil.
+
+    A row writes the timer as it writes a relay: `load(fan_timer)` is the
+    coil, `wire(fan_timer)` the NO side of the contact, and
+    `wire(~fan_timer)` the NC side. `timed=` lists the timed contacts, and
+    without it the timer has one changeover contact on 15-16-18.
+
+    `contacts=` lists the instant contacts, which move at once with the
+    coil. Such a timer has two kinds of contact, so a row says which it
+    means: `TR1.timed` or `TR1.contact`. The instant contacts start at
+    position 2, so `contacts="SPDT"` is 21-22-24. If the timer has two timed
+    contacts, position 2 is taken, so write the maker's numbers in a dict.
+
+    A timer whose supply is always on starts from an input of its own. Its
+    part class adds the input, `start = Input("B1")`. Then `load(TR1)` is the
+    supply, and `sense(TR1.start)` is the input.
+    """
+
+    # ABB, "Time relays CT-C, CT-S, CT-D", page 37, "Connection diagrams": A1-A2 is the supply,
+    # 15-16/18 the first timed contact, 21-22/24 the instant contact, and Y1/B1 the control input.
+    moves = {"coil": ("timed", "contact")}
+    takes = _load_keywords("coil")
+    contact_list = (
+        ContactList("timed", family="timed", delayed=True),
+        ContactList("contacts", family="contact", first=2),
+    )
+    on_delay: str | None = None
+    off_delay: str | None = None
+    timed: ContactOption = ContactOption("SPDT")
+    contacts: ContactsText | None = None
+    coil = Load("A1", Return("A2"), symbol="coil", default=True)
+    contact = Each(indexed=False)
+
+    def define(self) -> dict[str, Decl]:
+        return _after_coil(super().define(), self.contact_parts())
+
+    def _part_symbols(self) -> dict[str, str]:
+        way = "off" if self.option("on_delay") is None else "on"
+        return {"coil": f"{way}_delay_coil"}
 
 
 @dataclass(kw_only=True)
@@ -1333,7 +1433,9 @@ class _Operator(_Colored):
         ]
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define() | self.contact_parts(type(self).unmounted_contacts)
+        parts = super().define() | self.contact_parts(
+            type(self).unmounted_contacts, until_mounted=True
+        )
         if self.option("lamp"):
             parts["lamp"] = _indicator()
         return parts

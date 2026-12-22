@@ -37,6 +37,7 @@ from itertools import groupby, zip_longest
 from typing import Any, Literal
 
 from ferrule.declare import Rail
+from ferrule.device import contact_names
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
 from ferrule.hints import Code, Hint, Words, spread
@@ -1938,6 +1939,11 @@ class _Collector:
         what = _count(takes, "pole") if isinstance(part, Through) else lines
         label = f"takes {what}, and the row brings {_count(given, 'line')}"
         hint: Words = f"start the row from {lines}, or use a part of {name} that takes {given}"
+        # The name of a contactor means its poles, and the row can mean one of its contacts.
+        fit = contact_names(rec, el.nc, given) if isinstance(part, Through) else None
+        contacts = "" if fit is None else Hint(f", or name a contact that takes {given}: ", fit)
+        if contacts:
+            hint = Hint(f"start the row from {lines}", contacts)
         options = [j.jumper.when for j in via if j.jumper.when is not None]
         option = self._option_for(rec, poles, given)
         if options:
@@ -1951,6 +1957,7 @@ class _Collector:
             hint = Hint(
                 f"start the row from {lines}, or, for a {load} load, declare ",
                 Code(f'{rec.type}("{rec.tag}", ..., {option}=True)'),
+                contacts,
             )
         self._report("line-count", site(el.where, label), hint=hint)
 

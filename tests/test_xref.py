@@ -435,6 +435,7 @@ with Location("Main"):
     CR1 = ADC_782_2C_24D("CR1")
     PM1 = MonitoringRelay("PM1")
     SSR1 = SolidStateRelay("SSR1")
+    TR1 = TimerRelay("TR1", off_delay="30 s", contacts="NO")
 """
 
 
