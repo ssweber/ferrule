@@ -267,6 +267,7 @@ M1  Contactor
 
 | File | What is in it |
 |------|---------------|
+| `conveyor.package.pdf` | all the pages, to print or to send |
 | `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-7` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color and gauge |
 | `conveyor.field.csv` | each end of the wires between locations |

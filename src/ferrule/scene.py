@@ -319,7 +319,7 @@ class Scene:
 
     `fit_dashes` is True when the writer fits the dashes of each dashed line
     to the length of the line, so that the line starts and ends on a dash
-    (`ferrule.svg`). The grid of `ferrule.grid` sets it.
+    (`ferrule.strokes`). The grid of `ferrule.grid` sets it.
     """
 
     width: float

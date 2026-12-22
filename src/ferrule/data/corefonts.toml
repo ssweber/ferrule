@@ -1,0 +1,163 @@
+# What a PDF file states about the standard fonts that `ferrule build` sets its text in, and
+# the characters that it takes from the font Symbol. The numbers are Adobe's, in thousandths
+# of the font size, from the Core14 font metrics that matplotlib ships.
+# devtools/corefonts.py wrote the rows from the three files of the source below.
+# Nobody typed them.
+#
+# The Core14 AFM files that the numbers come from carry this notice:
+#
+#   Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.  All Rights
+#   Reserved.
+#
+# Adobe's terms for those files, from the readme.txt that comes with them:
+#
+#   This file and the 14 PostScript(R) AFM files it accompanies may be used,
+#   copied, and distributed for any purpose and without charge, with or without
+#   modification, provided that all copyright notices are retained; that the
+#   AFM files are not distributed without this file; that all modifications
+#   to this file or any of the AFM files are prominently noted in the modified
+#   file(s); and that this paragraph is not modified. Adobe Systems has no
+#   responsibility or obligation to support the use of the AFM files.
+#
+# This file is not an AFM file. It holds only the numbers that ferrule reads.
+
+[sources.matplotlib-afm]
+publisher = "Adobe Systems Incorporated"
+title = "Core14 font metrics, in matplotlib 3.11.2: Helvetica.afm, Helvetica-Bold.afm and Symbol.afm"
+page = "FontBBox, CapHeight and StdVW; the C, WX and N of each character of Symbol"
+retrieved = 2026-12-22
+url = "https://pypi.org/project/matplotlib/3.11.2/"
+
+# The box around every glyph of a font, the height of a capital, and the width of a stem.
+[descriptors]
+columns = ["font", "left", "bottom", "right", "top", "cap_height", "stem", "source"]
+rows = [
+    ["Helvetica", -166, -225, 1000, 931, 718, 88, "matplotlib-afm"],
+    ["Helvetica-Bold", -170, -228, 1003, 962, 718, 140, "matplotlib-afm"],
+]
+
+# Each character that the font Symbol has and Windows-1252 lacks, with its code in
+# the font's own encoding, its glyph name and its width.
+[symbol]
+columns = ["char", "code", "glyph", "width", "source"]
+rows = [
+    ["∀", 34, "universal", 713, "matplotlib-afm"],
+    ["∃", 36, "existential", 549, "matplotlib-afm"],
+    ["∋", 39, "suchthat", 439, "matplotlib-afm"],
+    ["∗", 42, "asteriskmath", 500, "matplotlib-afm"],
+    ["−", 45, "minus", 549, "matplotlib-afm"],
+    ["≅", 64, "congruent", 549, "matplotlib-afm"],
+    ["Α", 65, "Alpha", 722, "matplotlib-afm"],
+    ["Β", 66, "Beta", 667, "matplotlib-afm"],
+    ["Χ", 67, "Chi", 722, "matplotlib-afm"],
+    ["∆", 68, "Delta", 612, "matplotlib-afm"],
+    ["Δ", 68, "Delta", 612, "matplotlib-afm"],
+    ["Ε", 69, "Epsilon", 611, "matplotlib-afm"],
+    ["Φ", 70, "Phi", 763, "matplotlib-afm"],
+    ["Γ", 71, "Gamma", 603, "matplotlib-afm"],
+    ["Η", 72, "Eta", 722, "matplotlib-afm"],
+    ["Ι", 73, "Iota", 333, "matplotlib-afm"],
+    ["ϑ", 74, "theta1", 631, "matplotlib-afm"],
+    ["Κ", 75, "Kappa", 722, "matplotlib-afm"],
+    ["Λ", 76, "Lambda", 686, "matplotlib-afm"],
+    ["Μ", 77, "Mu", 889, "matplotlib-afm"],
+    ["Ν", 78, "Nu", 722, "matplotlib-afm"],
+    ["Ο", 79, "Omicron", 722, "matplotlib-afm"],
+    ["Π", 80, "Pi", 768, "matplotlib-afm"],
+    ["Θ", 81, "Theta", 741, "matplotlib-afm"],
+    ["Ρ", 82, "Rho", 556, "matplotlib-afm"],
+    ["Σ", 83, "Sigma", 592, "matplotlib-afm"],
+    ["Τ", 84, "Tau", 611, "matplotlib-afm"],
+    ["Υ", 85, "Upsilon", 690, "matplotlib-afm"],
+    ["ς", 86, "sigma1", 439, "matplotlib-afm"],
+    ["Ω", 87, "Omega", 768, "matplotlib-afm"],
+    ["Ξ", 88, "Xi", 645, "matplotlib-afm"],
+    ["Ψ", 89, "Psi", 795, "matplotlib-afm"],
+    ["Ζ", 90, "Zeta", 611, "matplotlib-afm"],
+    ["∴", 92, "therefore", 863, "matplotlib-afm"],
+    ["⊥", 94, "perpendicular", 658, "matplotlib-afm"],
+    ["α", 97, "alpha", 631, "matplotlib-afm"],
+    ["β", 98, "beta", 549, "matplotlib-afm"],
+    ["χ", 99, "chi", 549, "matplotlib-afm"],
+    ["δ", 100, "delta", 494, "matplotlib-afm"],
+    ["ε", 101, "epsilon", 439, "matplotlib-afm"],
+    ["φ", 102, "phi", 521, "matplotlib-afm"],
+    ["γ", 103, "gamma", 411, "matplotlib-afm"],
+    ["η", 104, "eta", 603, "matplotlib-afm"],
+    ["ι", 105, "iota", 329, "matplotlib-afm"],
+    ["ϕ", 106, "phi1", 603, "matplotlib-afm"],
+    ["κ", 107, "kappa", 549, "matplotlib-afm"],
+    ["λ", 108, "lambda", 549, "matplotlib-afm"],
+    ["μ", 109, "mu", 576, "matplotlib-afm"],
+    ["ν", 110, "nu", 521, "matplotlib-afm"],
+    ["ο", 111, "omicron", 549, "matplotlib-afm"],
+    ["π", 112, "pi", 549, "matplotlib-afm"],
+    ["θ", 113, "theta", 521, "matplotlib-afm"],
+    ["ρ", 114, "rho", 549, "matplotlib-afm"],
+    ["σ", 115, "sigma", 603, "matplotlib-afm"],
+    ["τ", 116, "tau", 439, "matplotlib-afm"],
+    ["υ", 117, "upsilon", 576, "matplotlib-afm"],
+    ["ϖ", 118, "omega1", 713, "matplotlib-afm"],
+    ["ω", 119, "omega", 686, "matplotlib-afm"],
+    ["ξ", 120, "xi", 493, "matplotlib-afm"],
+    ["ψ", 121, "psi", 686, "matplotlib-afm"],
+    ["ζ", 122, "zeta", 494, "matplotlib-afm"],
+    ["∼", 126, "similar", 549, "matplotlib-afm"],
+    ["ϒ", 161, "Upsilon1", 620, "matplotlib-afm"],
+    ["′", 162, "minute", 247, "matplotlib-afm"],
+    ["≤", 163, "lessequal", 549, "matplotlib-afm"],
+    ["⁄", 164, "fraction", 167, "matplotlib-afm"],
+    ["∞", 165, "infinity", 713, "matplotlib-afm"],
+    ["♣", 167, "club", 753, "matplotlib-afm"],
+    ["♦", 168, "diamond", 753, "matplotlib-afm"],
+    ["♥", 169, "heart", 753, "matplotlib-afm"],
+    ["♠", 170, "spade", 753, "matplotlib-afm"],
+    ["↔", 171, "arrowboth", 1042, "matplotlib-afm"],
+    ["←", 172, "arrowleft", 987, "matplotlib-afm"],
+    ["↑", 173, "arrowup", 603, "matplotlib-afm"],
+    ["→", 174, "arrowright", 987, "matplotlib-afm"],
+    ["↓", 175, "arrowdown", 603, "matplotlib-afm"],
+    ["″", 178, "second", 411, "matplotlib-afm"],
+    ["≥", 179, "greaterequal", 549, "matplotlib-afm"],
+    ["∝", 181, "proportional", 713, "matplotlib-afm"],
+    ["∂", 182, "partialdiff", 494, "matplotlib-afm"],
+    ["≠", 185, "notequal", 549, "matplotlib-afm"],
+    ["≡", 186, "equivalence", 549, "matplotlib-afm"],
+    ["≈", 187, "approxequal", 549, "matplotlib-afm"],
+    ["↵", 191, "carriagereturn", 658, "matplotlib-afm"],
+    ["ℵ", 192, "aleph", 823, "matplotlib-afm"],
+    ["ℑ", 193, "Ifraktur", 686, "matplotlib-afm"],
+    ["ℜ", 194, "Rfraktur", 795, "matplotlib-afm"],
+    ["℘", 195, "weierstrass", 987, "matplotlib-afm"],
+    ["⊗", 196, "circlemultiply", 768, "matplotlib-afm"],
+    ["⊕", 197, "circleplus", 768, "matplotlib-afm"],
+    ["∅", 198, "emptyset", 823, "matplotlib-afm"],
+    ["∩", 199, "intersection", 768, "matplotlib-afm"],
+    ["∪", 200, "union", 768, "matplotlib-afm"],
+    ["⊃", 201, "propersuperset", 713, "matplotlib-afm"],
+    ["⊇", 202, "reflexsuperset", 713, "matplotlib-afm"],
+    ["⊄", 203, "notsubset", 713, "matplotlib-afm"],
+    ["⊂", 204, "propersubset", 713, "matplotlib-afm"],
+    ["⊆", 205, "reflexsubset", 713, "matplotlib-afm"],
+    ["∈", 206, "element", 713, "matplotlib-afm"],
+    ["∉", 207, "notelement", 713, "matplotlib-afm"],
+    ["∠", 208, "angle", 768, "matplotlib-afm"],
+    ["∇", 209, "gradient", 713, "matplotlib-afm"],
+    ["∏", 213, "product", 823, "matplotlib-afm"],
+    ["√", 214, "radical", 549, "matplotlib-afm"],
+    ["⋅", 215, "dotmath", 250, "matplotlib-afm"],
+    ["∧", 217, "logicaland", 603, "matplotlib-afm"],
+    ["∨", 218, "logicalor", 603, "matplotlib-afm"],
+    ["⇔", 219, "arrowdblboth", 1042, "matplotlib-afm"],
+    ["⇐", 220, "arrowdblleft", 987, "matplotlib-afm"],
+    ["⇑", 221, "arrowdblup", 603, "matplotlib-afm"],
+    ["⇒", 222, "arrowdblright", 987, "matplotlib-afm"],
+    ["⇓", 223, "arrowdbldown", 603, "matplotlib-afm"],
+    ["◊", 224, "lozenge", 494, "matplotlib-afm"],
+    ["〈", 225, "angleleft", 329, "matplotlib-afm"],
+    ["∑", 229, "summation", 713, "matplotlib-afm"],
+    ["〉", 241, "angleright", 329, "matplotlib-afm"],
+    ["∫", 242, "integral", 274, "matplotlib-afm"],
+    ["⌠", 243, "integraltp", 686, "matplotlib-afm"],
+    ["⌡", 245, "integralbt", 686, "matplotlib-afm"],
+]

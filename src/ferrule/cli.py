@@ -8,17 +8,21 @@ The other two commands record the drawing file, run the full build and draw ever
 page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
 with an info that says so. Drawing the pages adds their findings, such as
-a text with no room of its own.
+a text with no room of its own. One of them is `pdf-character`, a warning
+for a page with a character that the fonts of the PDF lack.
 
 `check` writes nothing. `build` writes each page as an SVG file, such as
-`tumbler.page-4.1.svg`, and five lists: the wire list, the terminal list,
-the field connection list, the I/O list and the BOM. If an earlier build
-wrote a page that the drawing no longer has, `build` removes that file.
-The wire list reads the pages only for the page that prints each wire's
-number. If another program holds a file open, `build` can't write that
-file. Excel on Windows does this with a list that it shows. `build`
-writes the other files and prints a line for each file that it could not
-write or remove.
+`tumbler.page-4.1.svg`, and all the pages as one PDF, `tumbler.package.pdf`.
+It also writes five lists: the wire list, the terminal list, the field
+connection list, the I/O list and the BOM. The wire list reads the pages
+only for the page that prints each wire's number.
+
+If an earlier build wrote a page that the drawing no longer has, `build`
+removes that file. It removes the PDF when the drawing has no pages left.
+If another program holds a file open, `build` can't write that file. On
+Windows, Excel does this with a list that it shows, and Acrobat with a PDF.
+`build` writes the other files and prints a line for each file that it
+could not write or remove.
 
 When the build finds no error, `build` also adds new wire numbers to
 `ferrule.lock`. When the build finds an error, `build` leaves the lock
@@ -52,6 +56,7 @@ import io
 import json
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
@@ -61,7 +66,7 @@ from ferrule.built import BuiltProject, finding_dict
 from ferrule.carets import place, reader
 from ferrule.config import preset
 from ferrule.fieldlist import field_list_csv
-from ferrule.findings import Finding, count, shown
+from ferrule.findings import Finding, Where, count, finding, shown
 from ferrule.grid.page import Package, draw, package
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
@@ -74,8 +79,10 @@ from ferrule.lock import (
     reread,
     write_lock,
 )
+from ferrule.pdf import missing, pdf
 from ferrule.project import RecordedProject
 from ferrule.record import record
+from ferrule.scene import Scene
 from ferrule.style import Style
 from ferrule.svg import svg
 from ferrule.terminallist import terminal_list_csv
@@ -101,12 +108,18 @@ def main(argv: list[str] | None = None) -> int:
     style = preset(file)
     built = build(_record(file), nicknames=args.nicknames, colors=style.colors)
     pages = package(built, style.style)
-    findings = [*style.findings, *built.findings, *pages.findings]
+    scenes = [draw(built, page) for page in pages.pages]
+    findings = [
+        *style.findings,
+        *built.findings,
+        *pages.findings,
+        *_not_in_pdf(built, pages, scenes),
+    ]
     _print_findings(findings, args.form)
     written = True
     if args.command == "build":
         written = _write_outputs(
-            built, pages, style.style, file, args.out, quiet=args.form == "json"
+            built, pages, scenes, style.style, file, args.out, quiet=args.form == "json"
         )
     errors = any(f.level == "error" for f in findings)
     warnings = any(f.level == "warning" for f in findings)
@@ -177,6 +190,34 @@ def _unlock(file: Path, point: str, table: str | None) -> int:
     return 0
 
 
+def _not_in_pdf(built: BuiltProject, pages: Package, scenes: Sequence[Scene]) -> list[Finding]:
+    """Return a warning for each page with a character that the PDF prints as "?". It points at the page's sheet."""
+    sheets = {sheet.number: sheet for sheet in built.sheets}
+    found: list[Finding] = []
+    for page, scene in zip(pages.pages, scenes, strict=True):
+        if not (characters := missing(scene)):
+            continue
+        sheet = sheets[page.number]
+        found.append(
+            finding(
+                "pdf-character",
+                Where(sheet.file, sheet.line),
+                problem=(
+                    f"on page {page.label}, the fonts of the PDF lack {' '.join(map(_seen, characters))},"
+                    ' so it prints "?" there'
+                ),
+                hint="take each of them out of the text, or print the SVG file of the page",
+                level="warning",
+            )
+        )
+    return found
+
+
+def _seen(char: str) -> str:
+    """Return *char*, or its code, such as U+200B, when nobody can see it."""
+    return char if char.isprintable() else f"U+{ord(char):04X}"
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
@@ -188,7 +229,7 @@ def _parser() -> argparse.ArgumentParser:
         ("check", "Run the build and report the findings. Writes no file."),
         (
             "build",
-            "Run the build and write the pages, the wire, terminal, field connection and "
+            "Run the build and write the pages as SVG files and as one PDF, the wire, terminal, field connection and "
             "I/O lists, and the BOM. If the build finds no error, also add new wire numbers and terminals "
             "to ferrule.lock. With an error, the files are marked not clean.",
         ),
@@ -226,7 +267,7 @@ def _parser() -> argparse.ArgumentParser:
                 "--out",
                 type=Path,
                 default=None,
-                help="folder for the pages and the lists, where each drawing needs a file name of its own "
+                help="folder for the pages, the PDF and the lists, where each drawing needs a file name of its own "
                 "(default: the drawing file's folder)",
             )
     text = (
@@ -254,12 +295,12 @@ def _print_findings(findings: list[Finding], form: str) -> None:
     if form == "json":
         print(json.dumps([finding_dict(f) for f in findings], indent=2))
         return
-    for finding in findings:
+    for each in findings:
         if form == "concise":
-            print(finding.concise(shown))
+            print(each.concise(shown))
         else:
             # A blank line after each diagnostic keeps them apart.
-            print(finding.render(shown), end="\n\n")
+            print(each.render(shown), end="\n\n")
     counts = [count(sum(f.level == "error" for f in findings), "error")]
     counts.append(count(sum(f.level == "warning" for f in findings), "warning"))
     infos = sum(f.level == "info" for f in findings)
@@ -269,11 +310,19 @@ def _print_findings(findings: list[Finding], form: str) -> None:
 
 
 def _write_outputs(
-    built: BuiltProject, pages: Package, style: Style, file: Path, out: Path | None, *, quiet: bool
+    built: BuiltProject,
+    pages: Package,
+    scenes: Sequence[Scene],
+    style: Style,
+    file: Path,
+    out: Path | None,
+    *,
+    quiet: bool,
 ) -> bool:
-    """Write the lock, the pages and the lists, and remove old pages.
+    """Write the lock, the pages, their PDF and the lists, and remove old pages.
 
-    Return False if a file could not be written or removed. When the lock
+    *scenes* are the drawings of the pages, in order. Return False if a
+    file could not be written or removed. When the lock
     changed after the build read it, write nothing and return False.
     """
     stream = sys.stderr if quiet else sys.stdout
@@ -311,26 +360,31 @@ def _write_outputs(
         print(f"Wrote {shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
+    drawn = list(zip(pages.pages, scenes, strict=True))
     files = {
-        f"{file.stem}.page-{page.label}.svg": svg(draw(built, page), style) for page in pages.pages
+        f"{file.stem}.page-{page.label}.svg": svg(scene, style).encode() for page, scene in drawn
     }
+    # The user may have a file pump.pdf, the drawing that they copy from. So this name is longer.
+    whole = f"{file.stem}.package.pdf"
+    if drawn:
+        bookmarked = [(f"{page.label} {page.title}".rstrip(), scene) for page, scene in drawn]
+        files[whole] = pdf(bookmarked, built.project, style)
     notes = dict.fromkeys(files, any(page.note for page in pages.pages))
     files |= {
-        f"{file.stem}.wires.csv": wire_list_csv(built, pages),
-        f"{file.stem}.terminals.csv": terminal_list_csv(built),
-        f"{file.stem}.field.csv": field_list_csv(built),
-        f"{file.stem}.io.csv": io_list_csv(built),
-        f"{file.stem}.bom.csv": bom_csv(built),
+        f"{file.stem}.wires.csv": wire_list_csv(built, pages).encode(),
+        f"{file.stem}.terminals.csv": terminal_list_csv(built).encode(),
+        f"{file.stem}.field.csv": field_list_csv(built).encode(),
+        f"{file.stem}.io.csv": io_list_csv(built).encode(),
+        f"{file.stem}.bom.csv": bom_csv(built).encode(),
     }
-    for name, text in files.items():
+    for name, content in files.items():
         target = folder / name
         # A program that holds the file open, such as Excel on Windows, makes the
         # read or the write fail. The build still writes the other files.
         try:
-            # Another program may have saved the old file in another encoding.
-            if target.exists() and target.read_bytes() == text.encode():
+            if target.exists() and target.read_bytes() == content:
                 continue
-            target.write_text(text, encoding="utf-8", newline="\n")
+            target.write_bytes(content)
         except PermissionError:
             _not_written(target, stream)
             written = False
@@ -340,19 +394,23 @@ def _write_outputs(
     # A reader would take a page that only an earlier build had for a page of this build.
     page_file = re.compile(re.escape(file.stem) + r"\.page-\d+(\.\d+)?\.svg")
     for old in sorted(folder.iterdir()):
-        if not page_file.fullmatch(old.name) or old.name in files or not old.is_file():
+        ours = old.name == whole or page_file.fullmatch(old.name)
+        if not ours or old.name in files or not old.is_file():
             continue
+        why = (
+            "This drawing has no pages." if old.name == whole else "This drawing has no such page."
+        )
         try:
             old.unlink()
         except OSError:
             print(
-                f"Could not remove {shown(str(old))}. This drawing has no such page. "
-                "If a program such as Excel has it open, close it and build again.",
+                f"Could not remove {shown(str(old))}. {why} "
+                "If a program such as Excel or Acrobat has it open, close it and build again.",
                 file=stream,
             )
             written = False
         else:
-            print(f"Removed {shown(str(old))}. This drawing has no such page.", file=stream)
+            print(f"Removed {shown(str(old))}. {why}", file=stream)
     return written
 
 
@@ -361,6 +419,6 @@ def _not_written(target: Path, stream: TextIO) -> None:
     # line can't say for sure that a program holds the file.
     print(
         f"Could not write {shown(str(target))}. "
-        "If a program such as Excel has it open, close it and build again.",
+        "If a program such as Excel or Acrobat has it open, close it and build again.",
         file=stream,
     )

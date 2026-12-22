@@ -63,8 +63,11 @@ RECORDER = {
 # of a page's figures on a board. The under module reads the rating and the positions of a
 # selector switch that a part prints with its symbol. It imports quantities for the rating, and
 # positions for the type of the positions. The ladder sheet returns a page that the grid draws. The scene
-# imports nothing. The style reads the scene's role names and the two directions of a page, and
-# the SVG writer reads only the scene and the style. The fonts module measures text from a data
+# imports nothing. The style reads the scene's role names and the two directions of a page. The
+# strokes module reads the scene's role names and the style. It holds the rules of a stroke that
+# both writers read. The SVG writer reads the scene, the style and the strokes. The PDF writer
+# reads these three, the widths of the fonts, and the data file of the standard PDF fonts. Neither
+# writer may import the other. The fonts module measures text from a data
 # file, for the grid and the figures, and the symbols module measures the text inside a symbol
 # with it. The frame measures the texts of the title band with it, to size the cells of the
 # title-block fields. The principles module measures a style against the principles of its look.
@@ -106,7 +109,9 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "drawing": {"flow", "fonts", "scene", "style"},
     "labels": {"drawing", "flow", "fonts", "scene", "style"},
     "style": {"flow", "scene"},
-    "svg": {"scene", "style"},
+    "strokes": {"scene", "style"},
+    "svg": {"scene", "strokes", "style"},
+    "pdf": {"data", "fonts", "scene", "strokes", "style"},
     "fonts": {"data", "scene", "style"},
     "symbols": {"drawing", "flow", "fonts", "labels", "scene", "style"},
     "principles": {"fonts", "scene", "style", "symbols"},

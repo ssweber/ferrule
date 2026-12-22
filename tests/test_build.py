@@ -594,7 +594,7 @@ def test_build_goes_on_when_it_cannot_remove_an_old_page(
     out = capsys.readouterr().out
     assert (
         f"Could not remove {tmp_path / 'panel.page-9.svg'}. This drawing has no such page. "
-        "If a program such as Excel has it open, close it and build again.\n"
+        "If a program such as Excel or Acrobat has it open, close it and build again.\n"
     ) in out
     assert "page-8" not in out
     assert (tmp_path / "panel.wires.csv").exists()
@@ -618,16 +618,18 @@ def test_build_writes_the_other_files_when_a_program_holds_one_open(
     path = tmp_path / "panel.py"
     path.write_text(rows(1, 2, 3), encoding="utf-8")
     page = f"panel.page-{package(ferrule.build(ferrule.record(path))).pages[0].label}.svg"
-    _locks(monkeypatch, "write_text", "panel.wires.csv", page, "ferrule.lock")
+    held = ["panel.wires.csv", page, "panel.package.pdf"]
+    _locks(monkeypatch, "write_bytes", *held)
+    _locks(monkeypatch, "write_text", "ferrule.lock")
     assert main(["build", str(path)]) == 1
     out = capsys.readouterr().out
-    for name in ["panel.wires.csv", page, "ferrule.lock"]:
+    for name in [*held, "ferrule.lock"]:
         assert not (tmp_path / name).exists()
         assert (
             f"Could not write {tmp_path / name}. "
-            "If a program such as Excel has it open, close it and build again.\n"
+            "If a program such as Excel or Acrobat has it open, close it and build again.\n"
         ) in out
-    assert out.count("Could not write") == 3
+    assert out.count("Could not write") == 4
     for name in ["panel.terminals.csv", "panel.field.csv", "panel.io.csv", "panel.bom.csv"]:
         assert (tmp_path / name).exists()
     assert "Wrote" in out and "ferrule.lock:" not in out
@@ -682,13 +684,14 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     assert pages
     # The lock is not created.
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
-        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS), *pages]
+        ["tumbler.py", *(f"tumbler.{name}.csv" for name in LISTS), *pages, "tumbler.package.pdf"]
     )
     for name in pages:
         assert "NOT CLEAN: the build found 1 error." in (tmp_path / name).read_text("utf-8")
     out = capsys.readouterr().out
     assert "[unconnected-pin] error\n" in out
     assert "LS4:BU (Return) is unconnected\n" in out
+    assert "tumbler.package.pdf, marked not clean.\n" in out
     assert "ferrule.lock. Fix the errors, and the next build adds the new numbers.\n" in out
     for name in LISTS:
         assert f"tumbler.{name}.csv, marked not clean.\n" in out

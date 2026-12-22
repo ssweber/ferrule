@@ -1,6 +1,7 @@
 """Measure text in the drawing's font, Helvetica, from the data in `data/helvetica.toml`.
 
-The SVG writer names Helvetica as the first font. The widths and the
+The SVG writer names Helvetica as the first font, and the PDF writer sets
+its texts in it and states the width of each character. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
 The placement of a page uses them to keep each text clear of the others. `stem()`
 returns the width of the stroke of a letter. Principle 3 of
@@ -46,6 +47,19 @@ def _widths() -> dict[str, tuple[int, int]]:
 def _extents() -> dict[str, tuple[int, int]]:
     """Return the ascent and descent of each font, in thousandths of the size."""
     return {row["font"]: (row["ascent"], row["descent"]) for row in rows("helvetica", "extents")}
+
+
+def extents(font: str) -> tuple[int, int]:
+    """Return the ascent and descent of *font*, such as "Helvetica-Bold", in thousandths of the size."""
+    return _extents().get(font, _PLAIN_EXTENTS)
+
+
+def advance(char: str, bold: bool) -> int:
+    """Return the width that `text_width()` counts for *char*, in thousandths of the size."""
+    widths = _widths()
+    if not widths:
+        return _PLAIN_WIDTH
+    return widths[char][1 if bold else 0] if char in widths else _UNKNOWN
 
 
 @cache
@@ -99,7 +113,7 @@ def text_box(
     """
     kind = style.types[role]
     font = "Helvetica-Bold" if kind.bold else "Helvetica"
-    ascent, descent = _extents().get(font, _PLAIN_EXTENTS)
+    ascent, descent = extents(font)
     w = text_width(text, role, style)
     if not angle:
         left = {"start": x, "middle": x - w / 2, "end": x - w}[anchor]
