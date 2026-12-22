@@ -166,6 +166,23 @@ An `AuxBlock` on the front of a contactor lists its contacts the same way: `.mou
 
 When the maker prints other numbers, write them in a dict, in physical order: `aux={"25..26": "NO", "31..32": "NC"}`. The first contact in the dict is `aux[1]`.
 
+## The names of a device
+
+```python
+print(fan)
+```
+
+```text
+M1  Contactor
+  coil    A1-A2                          load(fan)
+  poles   1L1-2T1, 3L2-4T2, 5L3-6T3      wire(fan)
+  aux[1]  13-14                      NO  fan.aux[1]
+  aux[2]  23-24                      NO  fan.aux[2]
+  aux[3]  31-32                      NC  ~fan.aux[3]
+```
+
+`print()` lists what you can name on a device: the part, its pins as printed on the device, and what to write in a row. The contacts of an `AuxBlock` that you mounted before the `print()` are in the list too. `print(TB1)` lists the banks and the terminals of a strip in the same way.
+
 ## Findings
 
 `ferrule check` prints what it finds and writes nothing. An error is a mistake. The build still draws the pages so that you can look at them, but prints NOT CLEAN on each and leaves the lock alone. A warning is something to look at. An info is something that you haven't stated yet.

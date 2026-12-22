@@ -6,6 +6,7 @@ project records. Strips have a module of their own, `ferrule.strips`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import (
@@ -688,7 +689,7 @@ class Cable(Places):
         return self._use()
 
     def __repr__(self) -> str:
-        return f"Cable({self.tag!r})"
+        return f"Cable({json.dumps(self.tag, ensure_ascii=False)})"
 
 
 def _ends(cable: Cable, ends: object) -> tuple[Location, Location] | tuple[Element, Element] | None:

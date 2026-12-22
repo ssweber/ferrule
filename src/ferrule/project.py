@@ -563,9 +563,17 @@ class DeviceRec:
 
     def part_text(self, name: str) -> str:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
+        rec, called = self.named_part(name)
+        return f"{py_name(rec.tag)}.{quoted_index(called)}"
+
+    def named_part(self, name: str) -> tuple[DeviceRec, str]:
+        """Return the device on which a row names part *name*, and the name of the part there.
+
+        A row names the part of a block on the device at the bottom of its stack.
+        """
         if self.named_on is not None and name in self.named_as:
-            return f"{py_name(self.named_on.tag)}.{quoted_index(self.named_as[name])}"
-        return f"{py_name(self.tag)}.{quoted_index(self.own_name(name))}"
+            return self.named_on, self.named_as[name]
+        return self, self.own_name(name)
 
     def own_name(self, name: str) -> str:
         """Return the name that rows use on this device for its own part *name*.

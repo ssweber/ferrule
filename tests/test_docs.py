@@ -92,6 +92,16 @@ def test_the_quickstart_shows_what_check_prints(
     assert capsys.readouterr().out.splitlines()[-1] == after.strip()
 
 
+def test_the_concepts_page_shows_what_print_shows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name, text = drawing_of(CONCEPTS)
+    save(tmp_path, name, text)
+    main(["check", str(tmp_path / name)])
+    (shown,) = blocks(CONCEPTS, "text")
+    assert capsys.readouterr().out.startswith(shown)
+
+
 @pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS], ids=lambda page: page.stem)
 def test_the_drawing_of_each_page_builds(
     page: Path,
