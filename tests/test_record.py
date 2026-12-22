@@ -292,7 +292,7 @@ def test_wire_without_power_is_a_finding() -> None:
         ferrule.record(TUMBLER, source=edit(124, "...", "with wire(LS1): sense(PLC1.x[7])"))
     )
     assert (finding.code, finding.where.line) == ("wire-outside-power", 124)
-    assert "with power(DC_24V):" in finding.hint
+    assert finding.hint == "put it in one: with power(...), wire(...): ..."
 
 
 def test_bad_option_value_lists_the_allowed_values() -> None:

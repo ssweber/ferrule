@@ -12,10 +12,12 @@ from ferrule.checks._common import (
     target_text,
     what_at,
 )
-from ferrule.connect import Connection, groups
+from ferrule.connect import Connection, Node, groups
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.grammar import code_of
+from ferrule.hints import Hint, Words
 from ferrule.parts import Through
-from ferrule.project import Element, py_name
+from ferrule.project import DECLARE_EARTH, Element, Point, Switched, earth_rails, labeled_code
 from ferrule.resolve import Conflict, Model, ModelPoint
 
 
@@ -79,7 +81,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
     earth pin is reported as needing it.
     """
     nodes = model.collected.nodes
-    rail = _earth_name(model)
+    rail = next(iter(earth_rails(model.project)), None)
     found = []
     for point in model.points:
         if set(point.nodes) & model.collected.earth:
@@ -95,7 +97,9 @@ def earth_on_supply(model: Model) -> list[Finding]:
                     finding(
                         "no-earth-rail",
                         site(where, f"no earth rail for earth pin {item.text}"),
-                        hint='declare one, such as PE = Rail.earth("PE"), and pin earth pins to it',
+                        hint=Hint(
+                            "declare one, such as ", DECLARE_EARTH, ", and pin earth pins to it"
+                        ),
                     )
                 )
                 continue
@@ -107,7 +111,7 @@ def earth_on_supply(model: Model) -> list[Finding]:
                 finding(
                     "earth-on-supply",
                     site(where, label),
-                    hint=f"pin it to {rail}",
+                    hint=Hint("pin it to ", rail.code),
                 )
             )
     return found
@@ -142,13 +146,6 @@ def on_earth_rail(model: Model) -> list[Finding]:
                 finding("earth-rail-circuit", site(connection_at(first), label), hint=hint)
             )
     return found
-
-
-def _earth_name(model: Model) -> str | None:
-    """Return the name of the first earth rail declared, or None when there is none."""
-    nodes = model.collected.nodes
-    earth = sorted((nodes[n] for n in model.collected.earth), key=lambda n: n.key)
-    return earth[0].text if earth else None
 
 
 def _function(model: Model, node: int) -> str | None:
@@ -234,8 +231,35 @@ def _disagree(model: Model, conflicts: list[Conflict]) -> Finding:
     )
 
 
+def _point_code(model: Model, at: Node | Point) -> Words:
+    """Return the point that *at* names in a hint, as a `.pin()` writes it."""
+    if isinstance(at, Point):
+        return at.code
+    if at.rail is not None:
+        return at.rail.code
+    node = at.index if at.supply_of is None else at.supply_of
+    project = model.project
+    placed = [each._rec for each in (*project.strips, *project.cables)]
+    recs = {id(rec): rec for rec in [*project.devices, *placed]}
+    for (owner, name), pin in model.collected.pins.items():
+        if pin != node or (rec := recs.get(owner)) is None:
+            continue
+        if at.kind == "terminal":
+            holds = (key for key, part in rec.parts.items() if name in (key, *part.pin_names))
+            return rec.part_code(next(holds))
+        outputs = [key for key, part in rec.parts.items() if part.pin_names == (name,)]
+        if at.supply_of is None or not outputs:
+            # One line of an output with several, such as a drive's, is its screw.
+            return rec.screw_code(name)
+        return labeled_code(rec, outputs[0], rec.part_code(outputs[0]), (at.text,))
+    return at.text
+
+
 def _conflict(model: Model, conflict: Conflict) -> Finding:
     decl = conflict.decl
+    to = decl.target.end if isinstance(decl.target, Switched) else decl.target
+    # The point of the .pin() in the code of a hint.
+    point = "its point" if to is None else code_of(to)
     pin = model.text(conflict.pin)
     name = _written(model, conflict.pin)
     target = target_text(decl)
@@ -248,7 +272,7 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             target_at(decl),
             problem=f"The .pin() feeds {pin} from {target}, and the row feeds it from "
             f"{model.text(row.a)}.",
-            hint=f"start the row from {target}, or pin the contact's other side",
+            hint=Hint("start the row from ", point, ", or pin the contact's other side"),
         )
     if conflict.cause == "cut":
         return finding(
@@ -257,7 +281,12 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
                 what_at(decl),
                 f"{conflict.other} is not on {target}, so the jumper can't reach {pin}",
             ),
-            hint=f"jumper {name} to {target} another way, or put {conflict.other} back on {target}",
+            hint=Hint(
+                f"jumper {name} to ",
+                point,
+                f" another way, or put {conflict.other} back on ",
+                point,
+            ),
         )
     # Another .pin()'s point is named as that .pin() writes it.
     other = target_text(conflict.by) if conflict.by is not None else conflict.other
@@ -275,22 +304,26 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
             what_at(decl) if run else target_at(decl),
             conflict.cause_where,
             problem=problem,
-            hint=f"leave {name} out of the jumpered pins, or change ret= to {target}"
+            hint=Hint(f"leave {name} out of the jumpered pins, or change ret= to ", point)
             if run
-            else f"remove {name} from the .pin(), or move the row to a power() whose ret= is "
-            f"{target}",
+            else Hint(
+                f"remove {name} from the .pin(), or move the row to a power() whose ret= is ", point
+            ),
         )
     cause, change = _cause(conflict)
     if conflict.kind == "linked-apart":
         return finding(
             "linked-apart",
             site(what_at(decl), f"{cause} puts {pin} on {other}"),
-            hint=f"leave {name} out of the jumpered pins, or {change} to {target}",
+            hint=Hint(f"leave {name} out of the jumpered pins, or {change} to ", point),
         )
     return finding(
         "pin-two-points",
         site(target_at(decl), f"{pin} is already on {conflict.other}"),
-        hint=f"remove {name} from the .pin(), or change the connection to {conflict.other}",
+        hint=Hint(
+            f"remove {name} from the .pin(), or change the connection to ",
+            conflict.other if conflict.at is None else _point_code(model, conflict.at),
+        ),
     )
 
 
@@ -317,12 +350,17 @@ def rets_apart(model: Model) -> list[Finding]:
         places = [c.element.where for c in apart.connections if c.element is not None]
         places = sorted(dict.fromkeys(places), key=lambda w: (w.file, w.line, w.col))
         points = joined(list(apart.points))
-        if apart.source == pin:
+        hint: Words = "give the blocks the same ret=, or move the rows under one ret="
+        if apart.source == apart.pin:
             problem = f"ret= puts {pin} on {points}, and {pin} is a source itself."
             hint = f"move the row to a power() without ret=, and connect {pin} in another row"
-        elif apart.source:
-            problem = f"ret= puts {pin} on {points}, and {pin} is tied to {apart.source}."
-            hint = f"set ret= to the source {apart.source}"
+        elif apart.source is not None:
+            source = model.collected.nodes[apart.source]
+            assert source.device is not None and source.pin is not None
+            problem = (
+                f"ret= puts {pin} on {points}, and {pin} is tied to {model.text(apart.source)}."
+            )
+            hint = Hint("set ret= to the source ", source.device.screw_code(source.pin))
         else:
             if len(apart.points) == 2:
                 first, second = apart.points
@@ -335,7 +373,6 @@ def rets_apart(model: Model) -> list[Finding]:
                     f"ret= puts {pin} on {points} in different power() blocks, so it is on none "
                     "of them."
                 )
-            hint = "give the blocks the same ret=, or move the rows under one ret="
         found.append(finding("ret-two-points", *places, problem=problem, hint=hint))
     return found
 
@@ -357,9 +394,6 @@ def bypassed(model: Model) -> list[Finding]:
                     continue
                 el = first_use.get((id(rec), part_name))
                 where = el.where if el is not None else rec.where
-                written = (
-                    (el.written or el.text) if el is not None else f"{py_name(rec.tag)}.{part_name}"
-                )
                 point = model.points[a]
                 found.append(
                     finding(
@@ -369,8 +403,11 @@ def bypassed(model: Model) -> list[Finding]:
                             f"bypassed: {into.name} and {out.name} are both on "
                             f"{point.name or point.id}",
                         ),
-                        hint=f"remove the connection that joins the two sides of {written}, "
-                        "often a second row that lands on its far side",
+                        hint=Hint(
+                            "remove the connection that joins the two sides of ",
+                            rec.part_code(part_name) if el is None else el.words,
+                            ", often a second row that lands on its far side",
+                        ),
                     )
                 )
     return found

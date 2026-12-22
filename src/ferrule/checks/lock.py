@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from ferrule.checks._common import connection_at
 from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.hints import Code, Hint, Words
 from ferrule.ids import keyable
 from ferrule.lock import Entry, Key, add_entries, lock_entry
-from ferrule.project import py_name
+from ferrule.project import DeviceRec
 from ferrule.resolve import Model, colon_miss
 
 
@@ -176,16 +177,19 @@ def lock_terminals(model: Model) -> list[Finding]:
                 )
             )
             continue
-        hint = (
+        hint: Words = (
             f"if the row is gone, delete this entry to free terminal {number}; if the row "
             f"changed, write {number} in its new entry and delete this one"
         )
         strip = _strip_key(model, key)
         if strip is not None:
             # An older build picked a terminal for a row that named the whole strip.
-            name = py_name(strip)
-            place = f"{name}[{number}]" if str(number).isdigit() else f'{name}["{number}"]'
-            hint = f"write {place} in the row and delete this entry, because a row names a terminal"
+            place = f"[{number}]" if str(number).isdigit() else f'["{number}"]'
+            hint = Hint(
+                "write ",
+                Code(strip.code, place),
+                " in the row and delete this entry, because a row names a terminal",
+            )
         found.append(
             finding(
                 "lock-stale",
@@ -197,11 +201,14 @@ def lock_terminals(model: Model) -> list[Finding]:
     return found
 
 
-def _strip_key(model: Model, key: str) -> str | None:
-    """Return the tag of the strip that *key* starts with, as no bank's key does, or None.
+def _strip_key(model: Model, key: str) -> DeviceRec | None:
+    """Return the strip whose tag *key* starts with, as no bank's key does, or None.
 
     A key such as "TB4 LS1:14 X1:A1" names the whole strip TB4. A bank's
-    key starts with the strip and the bank: "TB4:P LS1:13".
+    key starts with the strip and the bank: "TB4:P LS1:13". A tag can start
+    with another one and a space, so the longest tag decides: "TB 1:P LS1:13"
+    names a bank of the strip TB 1, and not the strip TB.
     """
-    tags = [s.tag for s in model.project.strips if key.startswith(f"{s.tag} ")]
-    return max(tags, key=len, default=None)
+    strips = [s for s in model.project.strips if key.startswith((f"{s.tag} ", f"{s.tag}:"))]
+    strip = max(strips, key=lambda s: len(s.tag), default=None)
+    return strip._rec if strip is not None and key.startswith(f"{strip.tag} ") else None

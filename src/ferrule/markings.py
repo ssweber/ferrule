@@ -30,13 +30,14 @@ from ferrule.device import (
     stands_in,
 )
 from ferrule.findings import StandIn, UnknownName, Where
+from ferrule.hints import Code, Hint, Named, Words, py_name
 from ferrule.project import (
     DeviceRec,
     RecordedProject,
-    lines_text,
+    dotted,
+    lines_code,
     misused_point,
     part_name,
-    py_name,
 )
 
 if TYPE_CHECKING:
@@ -76,12 +77,17 @@ class TerminalRef(Ref):
     __slots__ = ()
     kind: ClassVar[str] = "terminal"
 
+    @property
+    def plain_code(self) -> Code:
+        assert isinstance(self.device, Places) and self.part is not None
+        return self.device._part_code(self.part)
+
     def __call__(self, *labels: object) -> Ref:
-        misused_point(self.text, self.kind, labels)
+        misused_point(self.text, self.kind, labels, self.code)
         return self
 
     def __invert__(self) -> Ref:
-        misused_point(self.text, self.kind, None)
+        misused_point(self.text, self.kind, None, self.code)
         return self
 
     @stands_in
@@ -109,6 +115,11 @@ class GroupTerminalRef(TerminalRef):
     @property
     def text(self) -> str:
         return part_name(self.device._rec.tag, self.name)
+
+    @property
+    def plain_code(self) -> Code:
+        rec = self.device._rec
+        return Code(Named((rec, self.part), Code(rec.code, f".{self.name}")))
 
 
 NOTE_HINT = "remove note=. It says what to do with a spare conductor: a core of a Cable, or a lead of a cordset or a pigtail"
@@ -170,7 +181,8 @@ class Places:
         `X1["1..3"]` is short for `X1[1, 2, 3]`.
         """
         if low > high:
-            hint = f'write the low end first: {py_name(self.tag)}["{high}..{low}"]'
+            turned = Code(self._rec.code, f'["{high}..{low}"]')
+            hint = Hint("write the low end first: ", turned)
             raise UnknownName("unknown-part", where(), f'"{text}" counts down', hint)
         refs = {n: self._find(self._key_of(n)) for n in range(low, high + 1)}
         if any(ref is None for ref in refs.values()):
@@ -186,13 +198,26 @@ class Places:
         """Say whether *number* names a place by where it is, apart from its marking."""
         return False
 
-    def _index_hint(self, ref: TerminalRef, index: object) -> str:
+    def _index_hint(self, ref: TerminalRef, index: object) -> Hint:
         """Return the hint for *ref* with an index after it, such as `TB4.P[3]`."""
-        return f"write {ref.code}"
+        return Hint("write ", ref.code)
+
+    def _spot(self, key: str) -> str:
+        """Return what a row writes after the name to name the part *key*, such as `[7]` or `.BN`."""
+        return dotted(key)
 
     def _written(self, key: str) -> str:
         """Return how a row writes the part *key*, such as `TB[7]` or `TB.BN`."""
-        return part_name(self.tag, key)
+        return py_name(self.tag) + self._spot(key)
+
+    def _part_code(self, key: str) -> Code:
+        """Return the part *key* in the code of a hint."""
+        return self._rec.part_code(key)
+
+    def _lines_code(self, keys: Sequence[str]) -> Code:
+        """Return the parts *keys* in the code of a hint, one for each line of a row."""
+        places = [(self._rec, self._spot(key), self._part_code(key)) for key in keys]
+        return lines_code(places, ())
 
     def _find(self, key: str) -> Ref | None:
         """Return the place that a row names as *key*, such as "[7]" or "BN", or None."""
@@ -261,22 +286,29 @@ class Places:
         kind = self._ref.kind
         # A name may be written in the wrong way, such as "18" for 18.
         found = self._found()
+        run = run_of(item) if isinstance(item, str) else None
+        if run is not None and run[0] and 0 < run[2] - run[1] < len(found):
+            # A run counts numbers only, so the hint names each place of "A1..A3".
+            listed = [f"{run[0]}{n}" for n in range(run[1], run[2] + 1)]
         keys = list(dict.fromkeys(found[str(i)] for i in listed if str(i) in found))
         hint = self._use("" if len(listed) == 1 else " for each line, in parentheses")
         if keys and len(keys) == len(listed):
-            hint = f"write {lines_text([self._written(key) for key in keys])}"
+            hint = Hint("write ", self._lines_code(keys))
         if isinstance(item, list | range | slice):
             label = f"names several {kind}s in one item"
             raise UnknownName("unknown-part", where(), label, hint)
         missing = [i for i in listed if str(i) not in found]
         shown = ", ".join(repr(i) for i in (missing[:1] or listed))
+        if run is not None:
+            shown = _token(item)
         self._unknown(f"[{shown}]", where(), hint)
 
-    def _unknown(self, text: str, at: Where, hint: str = "") -> NoReturn:
+    def _unknown(self, text: str, at: Where, hint: Words | None = None) -> NoReturn:
         label = f"{self.tag} has no {py_name(self.tag)}{text}"
         raise UnknownName("unknown-part", at, label, hint or self._use())
 
-    def _use(self, each: str = "") -> str:
+    def _use(self, each: str = "") -> Hint:
+        """Return what to write in place of a name that there is none of. *each* goes after "one"."""
         raise NotImplementedError
 
     def __call__(self, *labels: object) -> Self:
@@ -287,12 +319,12 @@ class Places:
         misused_point(py_name(self.tag), self._ref.kind, None, self._write_one())
         return self
 
-    def _write_one(self) -> str:
+    def _write_one(self) -> Hint:
         """Return what a hint says to write for the whole strip or cable: one of its places.
 
         A row never names the whole, so the hint never says to write it.
         """
-        return f"name one {self._ref.kind} of {py_name(self.tag)}"
+        return Hint(f"name one {self._ref.kind} of {py_name(self.tag)}")
 
 
 def _is_list(value: object) -> TypeGuard[Sequence[int | str]]:

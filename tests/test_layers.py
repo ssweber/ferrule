@@ -32,6 +32,7 @@ RECORDER = {
     "device",
     "findings",
     "grammar",
+    "hints",
     "markings",
     "mount",
     "names",

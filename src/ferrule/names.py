@@ -25,7 +25,7 @@ import io
 import linecache
 import tokenize
 import weakref
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from types import CodeType, FrameType
 from typing import Any
@@ -167,6 +167,61 @@ def call_node(
         named = [c for c in source.calls_at.get(span[0], ()) if _func_name(c) == name]
         call = named[0] if len(named) == 1 else None
     return None if call is None else (source, call)
+
+
+def call_text(project: RecordedProject, frame: FrameType | None, name: str) -> str | None:
+    """Return the call to *name* that *frame* is running as the file writes it, on one line, or None."""
+    found = None if frame is None else call_node(project, frame, name)
+    if found is None:
+        return None
+    source, call = found
+    text = ast.get_source_segment(source.text, call)
+    # A line break in the call can follow a comment, and `unparse` drops both.
+    return ast.unparse(call) if text is None or "\n" in text else text
+
+
+def declared_text(project: RecordedProject, frame: FrameType | None, name: str) -> str | None:
+    """Return the call to *name*, which declares a thing, when a hint can repeat it elsewhere.
+
+    The classes in its arguments mean the same all over the file. Any other
+    name, such as the variable of a loop or of a function, may not, so the
+    result is then None.
+    """
+    found = None if frame is None else call_node(project, frame, name)
+    if frame is None or found is None:
+        return None
+    for given in (*found[1].args, *found[1].keywords):
+        for node in ast.walk(given):
+            if isinstance(node, ast.Name) and not isinstance(frame.f_globals.get(node.id), type):
+                return None
+    return call_text(project, frame, name)
+
+
+def receiver_text(project: RecordedProject, frame: FrameType) -> str | None:
+    """Return what the file writes the `~`, the call or the index on that *frame* is running.
+
+    Return None when the source can't be read or the expression has several lines.
+    """
+    found, place = _position(project, frame), span(project, frame)
+    if found is None or place is None:
+        return None
+    source, positions, index = found
+    line, col, length = place
+    text = source.lines[line - 1][col - 1 : col - 1 + length]
+    call = source.calls_end.get((positions[index][1], positions[index][3]))
+    node: ast.expr | None = None
+    if call is not None and not text.startswith("~"):
+        # Python 3.12 and later give the call of `TB1.P("7")` a span that starts at `P`.
+        return ast.get_source_segment(source.text, call.func)
+    try:
+        node = ast.parse(text, mode="eval").body
+    except SyntaxError:
+        return None
+    match node:
+        case ast.UnaryOp(operand=on) | ast.Subscript(value=on):
+            return ast.get_source_segment(text, on)
+        case _:
+            return None
 
 
 def span(project: RecordedProject, frame: FrameType) -> tuple[int, int, int] | None:
@@ -315,3 +370,45 @@ def _source(project: RecordedProject, filename: str, frame: FrameType) -> _Sourc
                 source.calls_at[node.lineno].append(node)
     project._with_items[filename] = source
     return source
+
+
+_REPEATS = (
+    *(ast.For, ast.AsyncFor, ast.While),
+    *(ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp),
+    *(ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+)
+"""The nodes whose names can mean one thing after another while the file runs."""
+
+
+def bindings(tree: ast.Module) -> Counter[str]:
+    """Return how often the file *tree* binds each name. `from x import *` binds none here.
+
+    A name that a loop or a function binds counts twice, because both can run more than once.
+    """
+    found: Counter[str] = Counter()
+    left: list[tuple[ast.AST, int]] = [(tree, 1)]
+    while left:
+        node, times = left.pop()
+        name: str | None = None
+        match node:
+            case (
+                ast.Name(id=name, ctx=ast.Store()) | ast.arg(arg=name) | ast.alias(asname=str(name))
+            ):
+                pass
+            case ast.alias(name=dotted):
+                name = dotted.partition(".")[0]
+            case (
+                ast.FunctionDef(name=name)
+                | ast.AsyncFunctionDef(name=name)
+                | ast.ClassDef(name=name)
+                | ast.ExceptHandler(name=name)
+                | ast.MatchAs(name=name)
+                | ast.MatchStar(name=name)
+                | ast.MatchMapping(rest=name)
+            ):
+                pass
+        if name is not None:
+            found[name] += times
+        times = 2 if isinstance(node, _REPEATS) else times
+        left += [(child, times) for child in ast.iter_child_nodes(node)]
+    return found

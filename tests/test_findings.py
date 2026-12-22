@@ -50,7 +50,7 @@ TUMBLER_EDITS = [
         "close",
     ),
     ("sheet-nested", 124, 124, "...", 'with Sheet("Inner"): ...', "close the enclosing block"),
-    ("endpoint-outside-row", 124, 124, "...", "sense(PLC1.x[7])", "with power(DC_24V)"),
+    ("endpoint-outside-row", 124, 124, "...", "sense(PLC1.x[7])", "with power(...): sense(...)"),
     ("power-empty", 154, 154, "power(DC_24V, ", "power(", "power(DC_24V)"),
     ("wire-empty", 129, 129, 'wire(LS1("1"))', "wire()", "wire(LS1)"),
     ("empty-power", 167, 167, "load(SV1)", "...", "remove the block"),

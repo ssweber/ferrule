@@ -1259,8 +1259,8 @@ def test_power_on_a_part_mounted_on_a_fed_part(tmp_path: Path) -> None:
     assert [f.code for f in built.findings] == ["not-fed"]
     finding = built.findings[0]
     assert finding.hint == (
-        "start from C1.poles, and pass through OL1.poles: with power(C1.poles): "
-        "with wire(OL1.poles): ..."
+        "start from C1.poles, and pass through OL1.poles: with power(C1.poles), "
+        "wire(OL1.poles): ..."
     )
     fixed = MOUNTED_START.replace(
         "power(OL1.poles): load(MTR1)",
@@ -1491,8 +1491,8 @@ def test_two_powers_on_one_mounted_part(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, three_lines(panel(TWO_MOTORS, rows)), "panel.py")
     assert [f.code for f in built.findings] == ["not-fed", "not-fed"]
     assert {f.hint for f in built.findings} == {
-        "pass through OL1.poles in one row and name its end: with power(C1.poles): "
-        "with wire(OL1.poles) as NAME: ..., and start each row from power(NAME)"
+        "pass through OL1.poles in one row and name its end: with power(C1.poles), "
+        "wire(OL1.poles) as NAME: ..., and start each row from power(NAME)"
     }
     fixed = rows.replace("power(OL1.poles)", "power(X)").replace(
         "feed(C1.poles)\n",

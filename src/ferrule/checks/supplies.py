@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, shorted, target_at
 from ferrule.findings import Finding, Level, finding, site
+from ferrule.hints import Code, Hint, Words, spread
 from ferrule.parts import Load, Part, Through, own_power
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model, is_bond
@@ -188,17 +189,19 @@ def _input_found(
     if first is not None:
         where = target_at(first.decl) if first.decl is not None else connection_at(first)
     label = f"{text} and its common {pins} are both on {supply}, so the input never turns on"
+    switch = Hint(", or switch ", rec.part_code(name), " from ")
     if other is None:
-        hint = (
-            f"wire {pins} to the other side of the supply of {supply}, "
-            f"or switch {text} from that other side"
-        )
+        side = f"wire {pins} to the other side of the supply of {supply}"
+        hint = Hint(side, switch, "that other side")
     else:
-        hint = f"wire {pins} to {other}, or switch {text} from {other} instead of {supply}"
+        hint = Hint(f"wire {pins} to {other}", switch, f"{other} instead of {supply}")
     level: Level = "warning" if warned else "error"
     if warned:
-        hint += "; this is a warning because a terminal or core may lead off the drawing"
+        hint = Hint(hint, _LEADS_OFF)
     return finding("same-supply", site(where, label), hint=hint, level=level)
+
+
+_LEADS_OFF = "; this is a warning because a terminal or core may lead off the drawing"
 
 
 def _needed(model: Model, rec: DeviceRec, part: Part) -> list[int]:
@@ -328,11 +331,20 @@ class _Load:
     @property
     def text(self) -> str:
         """How a finding names the part: the bare tag when the device has no other load."""
+        return py_name(self.rec.tag) if self._alone else self.rec.part_text(self.name)
+
+    @property
+    def code(self) -> Code:
+        """`text` in the code of a hint, with the name that the drawing file binds."""
+        return self.rec.code if self._alone else self.rec.part_code(self.name)
+
+    @property
+    def _alone(self) -> bool:
+        """Whether the device alone names the part."""
         loads = [part for part in self.rec.parts.values() if isinstance(part, Load)]
         # A device that borrows its tag shares it with its lender, so the tag alone names the
         # lender.
-        alone = len(loads) == 1 and self.rec.lender is None
-        return py_name(self.rec.tag) if alone else self.rec.part_text(self.name)
+        return len(loads) == 1 and self.rec.lender is None
 
 
 def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
@@ -354,15 +366,18 @@ def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
         ways = {"ret": "power() or ret=", "pin": "power() or the .pin()"}
         change = ways.get(last.kind, change)
     text = joined(list(dict.fromkeys(load.text for load in loads)))
+    codes = spread(list({load.text: load.code for load in loads}.values()), last=" and ")
     many = len(loads) > 1
     if len(loads[0].pins) == 2:
         label = f"{text} {'have' if many else 'has'} {supply} on both sides"
         are, its = ("are", "their") if many else ("is", "its")
-        hint = f"change {change} so that {text} {are} between the two sides of {its} supply"
+        hint: Words = Hint(
+            f"change {change} so that ", codes, f" {are} between the two sides of {its} supply"
+        )
     else:
         label = f"{text} {'have' if many else 'has'} {supply} on every pin"
-        hint = f"change {change} so that the pins of {text} are on different lines"
+        hint = Hint(f"change {change} so that the pins of ", codes, " are on different lines")
     level: Level = "warning" if any(load.warned for load in loads) else "error"
     if level == "warning":
-        hint += "; this is a warning because a terminal or core may lead off the drawing"
+        hint = Hint(hint, _LEADS_OFF)
     return finding("same-supply", site(where, label), hint=hint, level=level)

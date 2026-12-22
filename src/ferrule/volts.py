@@ -38,6 +38,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, TypeVar, assert_never
 
 from ferrule.declare import Rail
+from ferrule.hints import Code
 from ferrule.parts import Load, Part, Source, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import (
@@ -229,13 +230,21 @@ class LoadVolts:
         "SV1". Any other part is "R5_8.coil[1]". A draw through a host's bus
         is never a bare tag, so it reads "AI2.logic".
         """
+        return py_name(self.rec.tag) if self._bare else self.rec.part_text(self.part)
+
+    @property
+    def code(self) -> Code:
+        """`text` in the code of a hint, with the name that the drawing file binds."""
+        return self.rec.code if self._bare else self.rec.part_code(self.part)
+
+    @property
+    def _bare(self) -> bool:
+        """Whether the device alone names this load."""
         rec = self.rec
         # A device that borrows its tag is one of several under it, so the tag alone is not it.
         if self.bus is not None or rec.lender is not None:
-            return rec.part_text(self.part)
-        if len(rec.parts) == 1 or rec.parts[self.part].default:
-            return py_name(rec.tag)
-        return rec.part_text(self.part)
+            return False
+        return len(rec.parts) == 1 or rec.parts[self.part].default
 
 
 def lone(each: tuple[Across, ...]) -> Across | None:

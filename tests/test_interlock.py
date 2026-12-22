@@ -168,7 +168,7 @@ def test_a_pair_with_no_electrical_interlock(tmp_path: Path, interlock: str) -> 
     ]
     first = found(built.findings, "interlock-not-in-series", path, line_of(text, "load(C1)"))
     assert caret_text(first) == "C1"
-    assert first.hint == "put an NC contact of C2 in series with C1.coil"
+    assert first.hint == "put an NC contact of C2 in series with the coil of C1"
     found(built.findings, "interlock-not-in-series", path, line_of(text, "load(C2)"))
 
 

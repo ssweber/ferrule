@@ -56,7 +56,7 @@ from ferrule.carets import (
     written_again,
 )
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
-from ferrule.context import current, recording, user_frame, where
+from ferrule.context import current, receiver, recording, user_frame, where
 from ferrule.findings import (
     STAND_IN,
     Finding,
@@ -68,8 +68,9 @@ from ferrule.findings import (
     finding,
     site,
 )
+from ferrule.hints import Code, Hint, Words, py_name, spread
 from ferrule.mount import CallKey, Mounting, Pair, Request, pair
-from ferrule.names import Written, call_node, node_where, written_at
+from ferrule.names import Written, call_node, declared_text, node_where, written_at
 from ferrule.parts import (
     DEFINING,
     HOST_OPTION,
@@ -106,9 +107,12 @@ from ferrule.project import (
     Side,
     SpareDecl,
     Verb,
+    connect_earth,
+    declare_inside,
+    labeled_code,
+    labels_code,
     misused_point,
     part_name,
-    py_name,
     quoted_index,
 )
 from ferrule.quantities import (
@@ -322,7 +326,7 @@ def _called(args: tuple[object, ...]) -> tuple[str, ...]:
         current().report(
             "label-args",
             site(where(), f"wire numbers in {len(args)} arguments"),
-            hint=f"write {joined}"
+            hint=Hint("write ", Code(joined))
             if texts
             else 'write the wire numbers in one string, such as "90,91"',
         )
@@ -362,11 +366,6 @@ def _joined(args: tuple[object, ...]) -> str:
     return ",".join(text for text in (one_line(arg).strip() for arg in args) if text)
 
 
-def _labels_code(labels: tuple[str, ...]) -> str:
-    """Return the call that writes *labels*, as a drawing file writes it: `("9,10")`."""
-    return f"({json.dumps(','.join(labels), ensure_ascii=False)})" if labels else ""
-
-
 class Ref:
     """A device, or one of its parts, as written in a row: `C1`, `~OL1.trip("17")`.
 
@@ -402,7 +401,10 @@ class Ref:
     def __getitem__(self, index: object) -> Ref | StandIn:
         """Report `unknown-part`, because a part has no index: `C1.poles[1]`."""
         raise UnknownName(
-            "unknown-part", where(), f"{self.text} takes no index", f"write {self.code}"
+            "unknown-part",
+            where(),
+            f"{self.text} takes no index",
+            Hint("write ", receiver(self.code)),
         )
 
     # Without this, Python would iterate a part through `__getitem__`.
@@ -421,12 +423,19 @@ class Ref:
         return ("~" if self.nc else "") + name
 
     @property
-    def code(self) -> str:
-        """The reference as a drawing file writes it, with its `~` and wire numbers: `~LS3("24")`."""
-        return self.text + _labels_code(self.labels)
+    def plain_code(self) -> Code:
+        """The reference in the code of a hint, with no `~` and no wire numbers."""
+        rec = self.device._rec
+        return rec.code if self.part is None else rec.part_code(self.part)
+
+    @property
+    def code(self) -> Code:
+        """The reference in the code of a hint, with its `~` and wire numbers: `~LS3("24")`."""
+        code = labeled_code(self.device._rec, self.part, self.plain_code, self.labels)
+        return Code("~" if self.nc else "", code)
 
     def __repr__(self) -> str:
-        return f"<{self.code}>"
+        return f"<{self.text}{labels_code(self.labels)}>"
 
 
 class ContactRef(Ref):
@@ -490,7 +499,10 @@ class ContactRef(Ref):
         """
         if self.index is not None:
             raise UnknownName(
-                "unknown-part", where(), f"{self.text} takes no index", f"write {self.code}"
+                "unknown-part",
+                where(),
+                f"{self.text} takes no index",
+                Hint("write ", receiver(self.code)),
             )
         rec = self.device._rec
         sides = rec.contacts_in(self.family)
@@ -520,7 +532,6 @@ class ContactRef(Ref):
     def _unknown_contact(self, index: object, sides: Sequence[ContactSide]) -> UnknownName:
         """Return the finding for *index*, which names none of *sides*."""
         rec = self.device._rec
-        whole = f"{py_name(rec.tag)}.{self.family}"
         if not isinstance(index, str) or index.isdecimal():
             problem = f"{rec.tag} has no part {self.family}[{one_line(index)}]"
             return UnknownName("unknown-part", where(), problem, contacts_hint(sides))
@@ -533,7 +544,7 @@ class ContactRef(Ref):
                 "unknown-part",
                 where(),
                 problem + f"Its contact runs from {side.ends[0][0]} to {side.ends[0][1]}",
-                f'write {"~" if side.nc else ""}{whole}["{side.spans}"]',
+                Hint("write ", side.by_number),
             )
         spans = _and(list(dict.fromkeys(side.spans for side in sides)))
         is_are = "Its contact is" if len(sides) == 1 else "Its contacts are"
@@ -549,6 +560,16 @@ class ContactRef(Ref):
         if self.doubt is not None:
             return quoted_index(f"{whole}[{self.index}]")
         return whole if self.part is None else super().text
+
+    @property
+    def plain_code(self) -> Code:
+        whole = Code(self.device._rec.code, f".{self.family}")
+        if self.named is not None:
+            return Code(whole, f'["{self.named.spans}"]')
+        if self.doubt is not None:
+            index = quoted_index(f"{self.family}[{self.index}]")
+            return Code(whole, index.removeprefix(self.family))
+        return whole if self.part is None else super().plain_code
 
 
 class ScrewRef(Ref):
@@ -566,17 +587,24 @@ class ScrewRef(Ref):
         self.pin = pin
 
     def __call__(self, *labels: object) -> Ref:
-        misused_point(self.text, "device screw", labels)
+        misused_point(self.text, "device screw", labels, self.code)
         return self
 
     def __invert__(self) -> Ref:
-        misused_point(self.text, "device screw", None)
+        misused_point(self.text, "device screw", None, self.code)
         return self
 
     @property
     def text(self) -> str:
-        key = json.dumps(self.key, ensure_ascii=False)
-        return f"{py_name(self.device._rec.tag)}[{key}]"
+        return f"{py_name(self.device._rec.tag)}[{self._key}]"
+
+    @property
+    def plain_code(self) -> Code:
+        return Code(self.device._rec.row_code, f"[{self._key}]")
+
+    @property
+    def _key(self) -> str:
+        return json.dumps(self.key, ensure_ascii=False)
 
 
 class RefList:
@@ -605,7 +633,7 @@ class RefList:
                 "unknown-part",
                 where(),
                 f"{py_name(self.device._rec.tag)}.{self.name} takes one index",
-                f"name one of its parts: {family_text(self.device, self.name)}",
+                Hint("name one of its parts: ", family_hint(self.device, self.name)),
             )
         key = f"{self.name}[{one_line(index)}]"
         if key not in self.device._parts:
@@ -633,7 +661,7 @@ class RefList:
         return f"{py_name(self.device._rec.tag)}.{self.name}"
 
     def __repr__(self) -> str:
-        return f"<{'~' if self.nc else ''}{self.text}{_labels_code(self.labels)}>"
+        return f"<{'~' if self.nc else ''}{self.text}{labels_code(self.labels)}>"
 
 
 def _check_marks(family: RefList | ContactRef, part: Ref) -> None:
@@ -649,20 +677,20 @@ def _check_marks(family: RefList | ContactRef, part: Ref) -> None:
         "unknown-part",
         where(),
         f"{' and '.join(marks)} on {whole}, which is a family and not one part",
-        f"write {part.code}",
+        Hint("write ", part.code),
     )
 
 
-def contacts_hint(sides: Sequence[ContactSide]) -> str:
+def contacts_hint(sides: Sequence[ContactSide]) -> Hint:
     """Return the hint that names each contact in *sides* by its position and by its numbers."""
-    named = [f"{'~' if side.nc else ''}{side.text}" for side in sides]
     if len(sides) == 1:
-        return f"write {named[0]}"
+        return Hint("write ", sides[0].code)
+    codes = [side.code for side in sides]
     texts = [
-        name if ".." in name else f"{name} is {side.spans}"
-        for name, side in zip(named, sides, strict=True)
+        code if ".." in str(code) else Hint(code, f" is {side.spans}")
+        for code, side in zip(codes, sides, strict=True)
     ]
-    return f"name one by its position or its numbers: {_and(texts)}"
+    return Hint("name one by its position or its numbers: ", spread(texts, last=" and "))
 
 
 def _with_numbers(sides: Sequence[ContactSide], index: object) -> list[ContactSide]:
@@ -681,7 +709,9 @@ def _with_position(sides: Sequence[ContactSide], family: str, index: object) -> 
     ]
 
 
-def several_at(rec: DeviceRec, doubt: Doubt, nc: bool, *, as_key: bool = False) -> tuple[str, str]:
+def several_at(
+    rec: DeviceRec, doubt: Doubt, nc: bool, *, as_key: bool = False
+) -> tuple[str, Words]:
     """Return the problem and the hint for an index on *rec* that several contacts have.
 
     With *nc*, the row has a `~`. With *as_key*, `.pin()` or `.spare()`
@@ -696,9 +726,11 @@ def several_at(rec: DeviceRec, doubt: Doubt, nc: bool, *, as_key: bool = False) 
     problem = f"{part_name(rec.tag, whole)} names {len(sides)} contacts, {_and(spans)}"
     if as_key:
         each = [[side.owner.number(p) for p in side.owner.parts[side.part].pins] for side in sides]
-        return problem, f"name the pins of one: {_or([json.dumps(pins)[1:-1] for pins in each])}"
-    texts = [f"{'~' if side.nc else ''}{side.text}" for side in sides]
-    return problem, f"name one by its numbers: {_or(texts)}"
+        keys = [Code(json.dumps(pins)[1:-1]) for pins in each]
+        return problem, Hint("name the pins of one: ", spread(keys, last=" or "))
+    return problem, Hint(
+        "name one by its numbers: ", spread([side.code for side in sides], last=" or ")
+    )
 
 
 def contact_pins(rec: DeviceRec, family: str) -> list[tuple[DeviceRec, str]]:
@@ -741,6 +773,11 @@ class GroupRef:
     def text(self) -> str:
         """The group as the file names it: `PLC1.outputs`."""
         return f"{py_name(self.device._rec.tag)}.{self.name}"
+
+    @property
+    def code(self) -> Code:
+        """The group in the code of a hint."""
+        return Code(self.device._rec.code, f".{self.name}")
 
     def __repr__(self) -> str:
         return f"<{self.text}>"
@@ -1144,13 +1181,14 @@ class Device:
         )
         self.tag = tag
         _use_identity(cls)
+        call = declared_text(project, user_frame(_assemblers(cls)), cls.__name__)
         if not project._locations:
             # A device with no location is left out, because guessing one would be wrong.
             raise RecordError(
                 "outside-location",
                 at,
                 "declared outside a Location block, so nothing says where it is mounted",
-                f'declare it inside one: with MAIN: {py_name(tag)} = {cls.__name__}("{tag}", ...)',
+                declare_inside(project, self, tag, call),
             )
         # A keyword value that the part class states stands in for a keyword that the
         # declaration leaves out, as if the declaration wrote it. The class parsed it once.
@@ -1271,6 +1309,7 @@ class Device:
             relabeled={old: new for old, new in names.items() if old != new},
             unprinted=unprinted,
             settings=_settings(cls, options, self),
+            call=call,
         )
         if cls.labels:
             owner = _labels_owner(cls)
@@ -1471,7 +1510,7 @@ class Device:
             token=name,
         )
 
-    def _no_part_hint(self, name: str) -> str:
+    def _no_part_hint(self, name: str) -> Words:
         """Return the hint for *name* after a dot, which names no part of the device.
 
         A screw, such as a lead of a cordset that takes this device's tag,
@@ -1482,18 +1521,18 @@ class Device:
         if listing is not None and name == listing.family and not self._rec.contacts_in(name):
             return f'add {listing.option}="NO" to the declaration of {self._rec.tag}'
         parts = _part_list(self, as_key=False)
-        device = py_name(self._rec.tag)
+        device = self._rec.row_code
         screws = [name] if name in self._pins else []
         screws = screws or [key for key, pin in self._pins.items() if pin.label == name]
         if len(screws) == 1:
             owner = self._owner(screws[0])[0]
-            hint = (
-                f'{name} is a screw of {owner.called}, not a part: write {device}["{name}"] in '
-                f'power() or ret=, or declare {device}.pin("{name}", point)'
+            return Hint(
+                f"{name} is a screw of {owner.called}, not a part: write ",
+                Code(device, f'["{name}"]'),
+                " in power() or ret=, or declare ",
+                Code(device, f'.pin("{name}", point)'),
+                "" if parts == "none" else f", or name one of its parts in a row: {parts}",
             )
-            if parts != "none":
-                hint += f", or name one of its parts in a row: {parts}"
-            return hint
         if parts == "none" and self._pins:
             return f"it has no parts; name one of its screws in brackets: {self._pin_list()}"
         return f"use one of its parts: {parts}"
@@ -1592,10 +1631,12 @@ class Device:
         items = list(what.items()) if isinstance(what, dict) else [(what, point)]
         places, extra = _pin_places(project, len(items), isinstance(what, dict))
         if isinstance(what, dict) and point is not None:
+            from ferrule.grammar import written_code
+
             project.report(
                 "pin-extra",
                 site(extra.at or at, "not used, because the dict gives each pin its point"),
-                hint=f"remove {extra.text or _describe(point)}, or put it in the dict",
+                hint=Hint("remove ", written_code(point, extra), ", or put it in the dict"),
             )
         for (key, target), (what_at, arg) in zip(items, places, strict=True):
             # A key or a target that a finding reports leaves the pair out.
@@ -1690,10 +1731,12 @@ class Device:
                     continue
                 for name, _ in resolved:
                     if self._pins[name].function == "Earth":
-                        project.report(
+                        project.report_named(
                             "spare-earth",
                             site(key_at, f"{name} is an earth pin", _written(key)),
-                            hint=f"connect it instead: {py_name(self._rec.tag)}.pin(Earth, PE)",
+                            hint=lambda: Hint(
+                                "connect it instead: ", connect_earth(project, self._rec.code)
+                            ),
                         )
                     else:
                         pins.append(name)
@@ -1796,10 +1839,15 @@ class Device:
         self._check_renamed(members or [key], at, f'"{key}"')
         if members is not None:
             return [name for member in members for name in self._names(member, at)]
+        hint: Words = f"use a pin ({self._pin_list()}) or a part ({_part_list(self, as_key=True)})"
+        # The wire list prints a pin with its tag, as CR1:A1, and `.pin()` takes no tag.
+        bare = key.removeprefix(f"{self._rec.tag}:")
+        if bare != key and pins_named(self._parts, self._pins, bare):
+            hint = Hint("leave the tag out, and write ", Code(json.dumps(bare, ensure_ascii=False)))
         raise self._unknown(
             at,
             f"{type(self).__name__} has no pin or part {key!r}",
-            f"use a pin ({self._pin_list()}) or a part ({_part_list(self, as_key=True)})",
+            hint,
             f'"{key}"',
             [key],
         )
@@ -1825,6 +1873,7 @@ class Device:
             return None
         family, low, high = m[1], int(m[2]), int(m[3])
         parts = f"use a part ({_part_list(self, as_key=True)})"
+        hint: Words = parts
         members = [f"{family}[{i}]" for i in range(min(low, high), max(low, high) + 1)]
         missing = [part for part in members if part not in self._parts]
         sides = self._rec.contacts_in(family)
@@ -1833,12 +1882,13 @@ class Device:
             if len({side.name for side in found}) > 1:
                 raise self._several(key, family, str(index), found, at)
         if low > high:
-            problem, hint = f'"{key}" counts down', parts
+            problem = f'"{key}" counts down'
             # Suggest the range the other way round only when the device has all its parts.
             if not missing:
-                hint = f'write the low end first, "{family}[{high}..{low}]", or {parts}'
+                turned = Code(f'"{family}[{high}..{low}]"')
+                hint = Hint("write the low end first, ", turned, f", or {parts}")
         elif missing:
-            problem, hint = f"{type(self).__name__} has no part {missing[0]}", parts
+            problem = f"{type(self).__name__} has no part {missing[0]}"
         else:
             return members
         raise self._unknown(at, problem, hint, f'"{key}"', [key])
@@ -1856,7 +1906,7 @@ class Device:
         return list(dict.fromkeys([self._rec, *(rec for rec, _ in self._owners.values())]))
 
     def _unknown(
-        self, at: Where, problem: str, hint: str, token: str, names: Sequence[str]
+        self, at: Where, problem: str, hint: Words, token: str, names: Sequence[str]
     ) -> UnknownName:
         """Return the `unknown-pin` stop on *names*, with the findings that can explain it.
 
@@ -1902,7 +1952,11 @@ class Device:
         raise self._unknown(
             at,
             f"{owner}.labels renames {_and(old)} to {_and([renamed[n][1] for n in old])}",
-            f"write {written}, the label{'s' if len(new) > 1 else ''} that {self._rec.tag} prints",
+            Hint(
+                "write ",
+                Code(written),
+                f", the label{'s' if len(new) > 1 else ''} that {self._rec.tag} prints",
+            ),
             token,
             members,
         )
@@ -1983,7 +2037,7 @@ def _run_or_list(
     """Return *written* as `coil[1] to coil[4]`, or joined with *join*.
 
     Three or more parts whose indexes count up by one show only the first
-    and the last. Two parts are listed. `family_text()` and the hints of
+    and the last. Two parts are listed. `family_hint()` and the hints of
     `unknown-part` share this rule.
     """
     if counted_up and len(written) >= 3:
@@ -2096,10 +2150,10 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
             spot = item_place.at or at
             token = "" if item_place.at else _written(device)
             if not isinstance(device, Device):
-                project.report(
+                project.report_named(
                     "mount-item",
                     site(spot, "not a device", token),
-                    hint=f"mount declared devices only, such as {py_name(own.tag)}.mount(OL1)",
+                    hint=functools.partial(_mount_example, project, own, device),
                 )
                 break
             rec = device._rec
@@ -2141,6 +2195,16 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     # cable mounted on its CPU after the module, so each strip takes its card's labels here.
     for strip in project.strips:
         strip._take_card_labels(project)
+
+
+def _mount_example(project: RecordedProject, own: DeviceRec, item: object) -> Hint:
+    """Return the hint for *item* in a `.mount()` call on *own*, which is not a device.
+
+    When *item* is the tag of a device in text, the hint mounts that device.
+    """
+    meant = next((rec for rec in project.devices if rec.tagged and rec.tag == item), None)
+    mounted = "..." if meant is None or meant is own else meant.code
+    return Hint("mount declared devices only, such as ", Code(own.code, ".mount(", mounted, ")"))
 
 
 def _mount_places(
@@ -2190,7 +2254,7 @@ def _written(item: Any) -> str:
 
 def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) -> Any:
     from ferrule.declare import Cable, Rail
-    from ferrule.grammar import And, point_texts, switched
+    from ferrule.grammar import And, point_codes, switched
     from ferrule.project import Point
     from ferrule.strips import strip_method
 
@@ -2207,7 +2271,7 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
         if role == "Terminal" or el.screw is not None:
             # A finding about the terminal points here, not at `DC_0V = TB2.N`.
             return replace(el, where=at)
-    hint = (
+    hint: Words = (
         "give a Rail, a supply output such as PWS1.neg, a terminal or a bank such as TB2.N, "
         'a cable core, a screw of a device such as L1["X2"], or a point named with `as NAME`'
     )
@@ -2216,8 +2280,8 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
         hint = target._bare("pin", hint)
     elif isinstance(target, tuple | list) and target:
         label = "parentheses or brackets, and .pin() accepts one point"
-        if points := point_texts(target, arg):
-            hint = f"write {' or '.join(points)}"
+        if points := point_codes(target, arg):
+            hint = Hint("write ", spread(points, " or "))
     elif method := strip_method(target):
         label, hint = method
     project.report("pin-target", site(at, label), hint=hint)
@@ -2235,21 +2299,6 @@ def is_point(item: object) -> bool:
         el = _element_of(item, "power", None, None)
         return el.part is not None and el.device.parts[el.part].role in ("Source", "Terminal")
     return isinstance(item, Rail | Point)
-
-
-def _describe(item: Any) -> str:
-    from ferrule.declare import Rail
-    from ferrule.project import Point
-
-    if isinstance(item, Rail):
-        return item.name
-    if isinstance(item, Point):
-        return item.name or "a named point"
-    if isinstance(item, Ref):
-        return item.text
-    if isinstance(item, Device):
-        return py_name(item._rec.tag)
-    return repr(item)
 
 
 def _check_part_name(cls: type, name: str) -> None:
@@ -3642,7 +3691,12 @@ def _values(
                     "and a supply output gives one of them",
                     f"{name}=",
                 ),
-                hint=f'write "{_number(read)}vac" or "{_number(read)}vdc"',
+                hint=Hint(
+                    "write ",
+                    Code(f'"{_number(read)}vac"'),
+                    " or ",
+                    Code(f'"{_number(read)}vdc"'),
+                ),
             )
             continue
         if read is None:
@@ -4574,11 +4628,13 @@ def _name_mounted(project: RecordedProject) -> Mounting:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on, block.printed = None, {}, None, {}
     bottoms = [d._rec for d in order if not heights[id(d)]]
-    project._clashes += _pin_clashes(bottoms, stacks, clashed)
+    project._clashes += _pin_clashes(project, bottoms, stacks, clashed)
     return mounting
 
 
-def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int]) -> list[Finding]:
+def _pin_clashes(
+    project: RecordedProject, bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int]
+) -> list[Finding]:
     """Return a `pin-clash` finding for each block whose pins print the ids of other screws.
 
     *bottoms* are the devices at the bottom of their stacks. The wire list
@@ -4619,9 +4675,26 @@ def _pin_clashes(bottoms: Sequence[DeviceRec], stacks: _Stacks, clashed: set[int
             others = list(dict.fromkeys(other.called for other in ids.values()))
             each = "both" if len(others) == 1 else "all"
             label = f"{_and([*others, block.called])} {each} print the ids {_and(list(ids))}"
-            hint = f'give the {block.type} a tag of its own, such as {block.type}("K1")'
+            hint = Hint(
+                f"give the {block.type} a tag of its own, such as ", _tagged(project, block)
+            )
             found.append(finding("pin-clash", mounts[id(block)].request.site(label), hint=hint))
     return found
+
+
+def _tagged(project: RecordedProject, rec: DeviceRec) -> Code:
+    """Return the declaration of *rec*, which has no tag, with a tag that the drawing does not use."""
+    used = {each.tag for each in [*project.devices, *project.strips, *project.cables]}
+    tag = next(tag for n in itertools.count(1) if (tag := f"K{n}") not in used)
+    if rec.call is None:
+        return Code(f'{rec.type}("{tag}", ...)')
+    call = ast.parse(rec.call, mode="eval").body
+    assert isinstance(call, ast.Call)
+    # The tag is the first argument. The device has none, so a tag that the call writes is None.
+    given = [*call.args[1:], *(kw for kw in call.keywords if kw.arg != "tag")]
+    parts = [ast.get_source_segment(rec.call, part) or "" for part in given]
+    name = ast.get_source_segment(rec.call, call.func)
+    return Code(f"{name}({', '.join([json.dumps(tag), *parts])})")
 
 
 def _replace_until_mounted(device: Device, stacks: _Stacks) -> None:
@@ -4739,18 +4812,20 @@ def report_untagged(project: RecordedProject) -> None:
     for rec in project.devices:
         if rec.tagged or rec.lender is not None or (not rec.mates and id(rec) in called):
             continue
-        example = f'{rec.type}("K1")'
+        example = _tagged(project, rec)
         givers = _givers(rec)
         if not rec.mates:
             problem = "it is mounted with no device, so nothing gives it a tag"
-            hint = f"give it a tag, such as {example}, or mount it on the device that holds it"
+            hint = Hint(
+                "give it a tag, such as ", example, ", or mount it on the device that holds it"
+            )
         elif len(givers) > 1:
             tags = _and([giver.tag for giver in givers])
             problem = f"it is mounted with {tags}, so it could take the tag of any of them"
-            hint = f"give it a tag of its own, such as {example}"
+            hint = Hint("give it a tag of its own, such as ", example)
         else:
             problem = "no device that it is mounted with has a tag"
-            hint = f"give one of them a tag, such as {example}"
+            hint = Hint("give one of them a tag, such as ", example)
         project.report(
             "untagged",
             site(rec.where, f"{rec.type}() has no tag", rec.type),
@@ -5219,38 +5294,28 @@ def _written_members(device: Device, family: str) -> tuple[list[str], bool]:
     return [quoted_index(key) for key in keys], False
 
 
-def family_text(device: Device, family: str) -> str:
-    """Return the parts of *family* as a hint names them: `M1.aux[1] or M1.aux[2]`.
-
-    Three or more parts whose numbers count up by one show only the first
-    and the last: `R5.coil[1] to R5.coil[4]` (`_run_or_list()`).
-    """
-    written, counted_up = _written_members(device, family)
-    members = [f"{py_name(device._rec.tag)}.{part}" for part in written]
-    return _run_or_list(members, counted_up, _or)
-
-
-def family_hint(device: Device, family: str) -> str:
-    """Return the parts of *family* as rows name them once the file has run.
+def family_hint(device: Device, family: str) -> Hint:
+    """Return the parts of *family* as rows name them once the file has run: `M1.aux[1] or M1.aux[2]`.
 
     A device that is mounted as a block lends its parts to the device at the
     bottom of its stack, so the hint names them there: `PB1.block[1] or
-    PB1.block[2]`. Otherwise it is `family_text()`. Both follow the rule
-    of `_run_or_list()`.
+    PB1.block[2]`. Three or more parts whose numbers count up by one show
+    only the first and the last: `R5.coil[1] to R5.coil[4]`, as
+    `_run_or_list()` does.
     """
     rec = device._rec
-    if rec.named_on is None:
-        return family_text(device, family)
     owners = [rec.names.get(key, (rec, key)) for key in family_members(device, family)]
-    texts = [owner.part_text(key) for owner, key in owners]
-    found = [re.fullmatch(r"(.+)\[(\d+)\]", text) for text in texts]
+    found = [re.fullmatch(r"(.+)\[(\d+)\]", owner.part_text(key)) for owner, key in owners]
     numbers = [int(m[2]) for m in found if m]
+    codes = [owner.part_code(key) for owner, key in owners]
     counted_up = (
-        len(numbers) == len(texts)
+        len(numbers) == len(owners)
         and len({m[1] for m in found if m}) == 1
         and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
     )
-    return _run_or_list(texts, counted_up, _or)
+    if counted_up and len(codes) >= 3:
+        return Hint(codes[0], " to ", codes[-1])
+    return spread(codes, last=" or ")
 
 
 def _one_ac(volts: Voltage) -> bool:

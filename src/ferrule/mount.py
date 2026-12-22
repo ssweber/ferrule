@@ -57,6 +57,7 @@ from dataclasses import dataclass, field, replace
 from itertools import groupby
 
 from ferrule.findings import Finding, Frame, Where, finding, site
+from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.parts import Attach, Contact, Load
 from ferrule.project import DeviceRec, name_order
 
@@ -284,7 +285,7 @@ def _labels(p: Pair) -> Finding | None:
     return finding(
         "mount-misfit",
         p.request.site(f"on {p.plug.called}, {lands}, by their order alone"),
-        hint=f"{_line_text(p, marks)}. It states what lands where now. {_DATASHEET}",
+        hint=Hint(_line_text(p, marks), f". It states what lands where now. {_DATASHEET}"),
         level="warning",
     )
 
@@ -359,7 +360,7 @@ def _stray_coil(p: Pair) -> Finding | None:
             f"on {on}, but the {_and(list(modules))} {faces} of {p.socket.called} {say} that the "
             f"{those} on {its}"
         ),
-        hint=f"{line}. It puts {puts}. {_DATASHEET}",
+        hint=Hint(line, f". It puts {puts}. {_DATASHEET}"),
         level="warning",
     )
 
@@ -385,11 +386,7 @@ def _unnamed(p: Pair, marks: Sequence[str], screws: Sequence[str]) -> Finding | 
             f"place of {_and(stray)}"
         )
         return finding("mount-misfit", site, hint=hint, level="warning")
-    hint = (
-        f"write a class for the socket whose {p.socket_face} face has each pin of {plug}, "
-        f"such as {_face_text(p, marks)}. If its screws print other labels, list those in "
-        f"Attach(), and the pins of {plug} in the same order in numbers="
-    )
+    again = ""
     # Another face of the class, such as `module`, can list a screw that the new class lacks.
     others = [
         name
@@ -397,22 +394,28 @@ def _unnamed(p: Pair, marks: Sequence[str], screws: Sequence[str]) -> Finding | 
         if other is not face and face.pins == face.numbers and not set(other.pins) <= set(marks)
     ]
     if others:
-        hint += f". Declare {_and(others)} again too, with the pins of that class"
+        again = f". Declare {_and(others)} again too, with the pins of that class"
+    hint = Hint(
+        f"write a class for the socket whose {p.socket_face} face has each pin of {plug}, such as ",
+        _face_text(p, marks),
+        ". If its screws print other labels, list those in "
+        f"Attach(), and the pins of {plug} in the same order in numbers={again}",
+    )
     return finding("mount-misfit", site, hint=hint, level="warning")
 
 
 _DATASHEET = "When the socket's datasheet says otherwise, change the order in numbers="
 
 
-def _line_text(p: Pair, numbers: Sequence[str]) -> str:
+def _line_text(p: Pair, numbers: Sequence[str]) -> Hint:
     """Return the start of a hint that gives the line for the socket's face with *numbers*."""
     # The class can rename its screws in `labels`, and its face lists them by their first names.
     first = {new: old for old, new in p.socket.relabeled.items()}
     pins = p.socket.attach[p.socket_face].pins
     face = _face_text(p, [first.get(pin, pin) for pin in pins], numbers)
     kind = p.socket.type
-    return (
-        f"write this line in {kind}, or in a subclass of your own if ferrule ships {kind}: {face}"
+    return Hint(
+        f"write this line in {kind}, or in a subclass of your own if ferrule ships {kind}: ", face
     )
 
 
@@ -427,11 +430,11 @@ def _changeover(p: Pair) -> bool:
     return False
 
 
-def _face_text(p: Pair, pins: Sequence[str], numbers: Sequence[str] | None = None) -> str:
+def _face_text(p: Pair, pins: Sequence[str], numbers: Sequence[str] | None = None) -> Code:
     """Return the code that declares the socket's face with *pins* and *numbers*."""
     kind = _quoted([p.socket.attach[p.socket_face].kind])
     stated = "" if numbers is None else f", numbers=({_quoted(numbers)})"
-    return f"{p.socket_face} = Attach({_quoted(pins)}, kind={kind}{stated})"
+    return Code(f"{p.socket_face} = Attach({_quoted(pins)}, kind={kind}{stated})")
 
 
 def _quoted(items: Sequence[str]) -> str:
@@ -689,7 +692,7 @@ def _no_fit(
 ) -> Finding:
     """Return the finding for a device that fits no free face."""
     x, on = r.device, r.on
-    mount = f"{r.receiver.code}.mount()"
+    remove = Hint(f"remove {x.called} from ", Code(r.receiver.code, ".mount()"))
     blocked = _fits(r, homes, {})
     if blocked:
         # Each face that fits is taken by a device that this call mounted before.
@@ -704,7 +707,7 @@ def _no_fit(
         return finding(
             "mount-misfit",
             r.site(f"{_and(holders)} already {verb} the {kinds} {noun} on {_and(places)}"),
-            hint=f"remove {x.called} from {mount}, or mount it on a device with a free {kinds} {side}",
+            hint=Hint(remove, f", or mount it on a device with a free {kinds} {side}"),
         )
     if r.face is not None and _fits(replace(r, face=None), homes, taken):
         label = f"does not fit the {r.face} face of {on.called}"
@@ -716,20 +719,18 @@ def _no_fit(
     label = f"fits no face of {on.called}"
     kinds = _and(list(dict.fromkeys(point.kind for point in x.attach.values())))
     if not x.attach:
-        hint = f"remove {x.called} from {mount} and wire it in rows, because {x.type} has no face"
+        hint = Hint(remove, f" and wire it in rows, because {x.type} has no face")
     elif not any(point.plug for point in x.attach.values()) and not any(
         point.plug and point.kind in {p.kind for p in x.attach.values()}
         for home in homes
         for point in home.attach.values()
     ):
-        hint = (
-            f"remove {x.called} from {mount}, or declare the face of {x.type} that goes onto "
-            f"{on.called} with plug=True"
+        hint = Hint(
+            remove,
+            f", or declare the face of {x.type} that goes onto {on.called} with plug=True",
         )
     else:
-        hint = (
-            f"remove {x.called} from {mount}, or mount it on a device with a face of kind {kinds}"
-        )
+        hint = Hint(remove, f", or mount it on a device with a face of kind {kinds}")
     return finding("mount-misfit", r.site(label), hint=hint)
 
 
@@ -741,23 +742,24 @@ def _ways(r: Request, fits: list[_Fit]) -> Finding:
     """
     x = r.device
     calls = [_keyword_call(r, f, fits) for f in fits]
-    if all(calls):
-        hint = "name the face: " + _or([c for c in calls if c])
+    hint: Words
+    if None not in calls:
+        hint = Hint("name the face: ", spread([c for c in calls if c is not None], last=" or "))
     else:
         hint = f"change the kinds so that one face of {x.type} fits one face of {r.on.type}"
     return finding("mount-misfit", r.site(f"fits {r.on.called} in {len(fits)} ways"), hint=hint)
 
 
-def _keyword_call(r: Request, fit: _Fit, fits: list[_Fit]) -> str | None:
+def _keyword_call(r: Request, fit: _Fit, fits: list[_Fit]) -> Code | None:
     """Return a `.mount()` call whose keyword picks *fit* alone among *fits*, or None."""
     home = fit.home
     receiver = home.code
     x = r.device.code
     if [f for f in fits if f.home is home and f.home_face == fit.home_face] == [fit]:
-        return f"{receiver}.mount({fit.home_face}={x})"
+        return Code(receiver, f".mount({fit.home_face}=", x, ")")
     own = [f for f in fits if f.home is home and f.face == fit.face]
     if fit.face not in home.attach and own == [fit]:
-        return f"{receiver}.mount({fit.face}={x})"
+        return Code(receiver, f".mount({fit.face}=", x, ")")
     return None
 
 
@@ -923,7 +925,7 @@ def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Fin
     pairs = [p for _, on in collided for p in on]
     shape = _shape(rec.attach[names[0]])
 
-    def partner(p: Pair) -> str:
+    def partner(p: Pair) -> Code:
         other = p.plug if p.socket is rec else p.socket
         return other.code
 
@@ -940,20 +942,22 @@ def _refilled(collided: list[tuple[Face, list[Pair]]], found: list[Pair]) -> Fin
         ((name, p) for name, p in named if name is not None),
         key=lambda item: list(rec.attach).index(item[0]),
     )
-    listed = [partner(p) for p in filled] + [f"{name}={partner(p)}" for name, p in named]
+    listed = [partner(p) for p in filled] + [Code(f"{name}=", partner(p)) for name, p in named]
     # The example keyword puts the first device that a call filled onto the first face.
     first = min((p for p in collided[0][1] if p.filled), key=lambda p: p.order)
     receiver = rec.code
     faces = f"the {names[0]} face" if len(names) == 1 else f"the {_and(names)} faces"
     side = f"{shape[0]} {'plugs' if shape[1] else 'sockets'}"
     count = sum(_shape(point) == shape for point in rec.attach.values())
-    hint = (
-        f"list every device in one call, {receiver}.mount({', '.join(listed)}), or name the "
-        f"face of each, such as {receiver}.mount({names[0]}={partner(first)})"
+    hint = Hint(
+        "list every device in one call, ",
+        Code(receiver, ".mount(", code_list(listed), ")"),
+        ", or name the face of each, such as ",
+        Code(receiver, f".mount({names[0]}=", partner(first), ")"),
     )
     if len(listed) > count:
         # One call with every device would not fit either, so the hint says so.
-        hint = (
+        hint = Hint(
             f"mount {len(listed) - count} of these {len(listed)} devices on another device, "
             f"because {rec.called} has {count} {side}"
         )

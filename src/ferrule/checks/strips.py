@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from ferrule.bars import bars
 from ferrule.checks._common import connection_at
-from ferrule.connect import groups, side_name
+from ferrule.connect import groups, side_code
 from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, Element, part_name
 from ferrule.resolve import Model
@@ -72,8 +73,12 @@ def terminal_not_fed(model: Model) -> list[Finding]:
         found[place(node)] = finding(
             "not-fed",
             site(el.where, f"no row feeds {el.text}"),
-            hint=f"end a row on it with feed({el.text}), or pass a row through it: "
-            f"with wire({el.text}): ...",
+            hint=Hint(
+                "end a row on it with ",
+                Code("feed(", el.code, ")"),
+                ", or pass a row through it: ",
+                Code("with wire(", el.code, "): ..."),
+            ),
         )
     return list(found.values())
 
@@ -86,9 +91,10 @@ def screw_not_fed(model: Model) -> list[Finding]:
     found = []
     for screw in model.unfed:
         text = screw.element.text
-        hint = "connect this screw to its point with a row, a .pin() or ret="
-        if part := _part_to_feed(model, screw):
-            hint = f"end a row on the part with feed({part})"
+        hint: Words = "connect this screw to its point with a row, a .pin() or ret="
+        part = _part_to_feed(model, screw)
+        if part is not None:
+            hint = Hint("end a row on the part with ", Code("feed(", part, ")"))
         label = f"nothing else connects {text}"
         if screw.ring:
             label = f"the wires from {text} lead back to it, and nothing else connects it"
@@ -102,7 +108,7 @@ def screw_not_fed(model: Model) -> list[Finding]:
     return found
 
 
-def _part_to_feed(model: Model, screw: UnfedScrew) -> str | None:
+def _part_to_feed(model: Model, screw: UnfedScrew) -> Code | None:
     """Return the part that has *screw* on one side and a connected pin on the other.
 
     A `.pin()` on the line side of K1 does not connect its load side.
@@ -118,7 +124,7 @@ def _part_to_feed(model: Model, screw: UnfedScrew) -> str | None:
                 if part.symmetric and ends[0] == screw.node:
                     ends.reverse()
                 if ends[1] == screw.node and ends[0] in model.connected:
-                    return side_name(device, name, nc)
+                    return side_code(device, name, nc)
     return None
 
 
@@ -145,7 +151,11 @@ def terminal_not_started(model: Model) -> list[Finding]:
         found[tied(node)] = finding(
             "not-started",
             site(el.where, f"nothing starts from {el.text}"),
-            hint=f"start a row from it with power({el.text}), or remove the feed()",
+            hint=Hint(
+                "start a row from it with ",
+                Code("power(", el.code, ")"),
+                ", or remove the feed()",
+            ),
             level="warning",
         )
     return list(found.values())
@@ -337,16 +347,17 @@ def _bank_full(full: Full) -> Finding:
     need = 1
     while sum(max(need - combs, 0) for combs in full.combs) < wires:
         need += 1
-    bank = part_name(tag, full.bank.name)
+    bank = full.strip.part_code(full.bank.name)
     larger = f"write wires={need} in its Bank(...) if the part accepts that many"
     if full.bank.part is not None:
         larger = f"use a part whose terminals accept {need}"
     if any(str(other) != mark for other in full.bank.marks):
-        hint = f"name another terminal of {bank}, write {bank} so that the build picks one, or {larger}"
+        other = f"name another terminal of {part_name(tag, full.bank.name)}, write "
+        ways = Hint(other, bank, f" so that the build picks one, or {larger}")
     else:
-        hint = f"add terminals to {bank}, or {larger}"
+        ways = Hint(f"add terminals to {part_name(tag, full.bank.name)}, or {larger}")
     frames = sorted({connection_at(w.connection) for w in full.wires}, key=_spot)
-    hint = f"{_ONE_PER_CLAMP}. Or {hint}"
+    hint = Hint(f"{_ONE_PER_CLAMP}. Or ", ways)
     return finding("terminal-full", *frames, problem=problem, hint=hint, level="warning")
 
 

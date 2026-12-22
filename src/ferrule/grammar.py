@@ -42,6 +42,7 @@ from ferrule.device import (
     to_element,
 )
 from ferrule.findings import STAND_IN, Frame, RecordError, Where, site
+from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
@@ -61,9 +62,10 @@ from ferrule.project import (
     Verb,
     WireBlock,
     _Comment,
+    lines_code,
     lines_text,
-    part_name,
     py_name,
+    quoted_index,
 )
 from ferrule.quantities import shown
 from ferrule.strips import Strip, strip_method
@@ -243,10 +245,11 @@ class Sheet(_Block):
                 )
         if self._bare and show:
             written = self._show_arg.text or _text(self.show[0])
+            shown = Code("show=[", written_code(self.show[0], self._show_arg), "]")
             project.report(
                 "show-item",
                 site(self._show_arg.at or self.where, "show= takes a list", written),
-                hint=f"write show=[{written}]",
+                hint=Hint("write ", shown),
             )
         self._block = SheetBlock(
             project.text(self.title, self.where, example='Sheet("PLC")'),
@@ -389,7 +392,10 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             project.report(
                 "power-as",
                 site(self.where, "power() has no end to name", name),
-                hint=f"remove `as {name}`, or name the end of a wire: with wire(...) as {name}:",
+                hint=Hint(
+                    f"remove `as {name}`, or name the end of a wire: ",
+                    Code(f"with wire(...) as {name}: ..."),
+                ),
             )
         parent = project._stack[-1] if project._stack else None
         if project._locations:
@@ -398,7 +404,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             project.report(
                 "row-outside-sheet",
                 site(self.where, "not inside a Sheet"),
-                hint='put it in a sheet: with Sheet("Title"): with power(...): ...',
+                hint=Hint("put it in a sheet: ", Code('with Sheet("Title"), power(...): ...')),
             )
         if not self._sources:
             project.report(
@@ -476,7 +482,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
                     "wire-outside-power",
                     self.where,
                     "not inside a power block, so nothing says where the circuit starts",
-                    "put it in one: with power(DC_24V): with wire(...): ...",
+                    Hint("put it in one: ", Code("with power(...), wire(...): ...")),
                 )
             )
             spoils = True
@@ -696,7 +702,7 @@ def finish(project: RecordedProject) -> None:
             project.report(
                 "not-a-block",
                 site(block.where, "called without `with`, so it records nothing"),
-                hint=f"write it as a block: with {block.kind}(...): ...",
+                hint=Hint("write it as a block: ", Code(f"with {block.kind}(...): ...")),
             )
     project.findings += project._clashes
     project._clashes = []
@@ -726,8 +732,11 @@ def finish(project: RecordedProject) -> None:
                     f"nothing uses {names}",
                     named[0] if len(named) == 1 else "",
                 ),
-                hint=f"start a block from it with power({names}), pin a device to it, or give "
-                "the wire a body",
+                hint=Hint(
+                    "start a block from it with ",
+                    Code(f"power({names})"),
+                    ", pin a device to it, or give the wire a body",
+                ),
             )
 
 
@@ -735,7 +744,7 @@ def _name_again(project: RecordedProject) -> None:
     """Write again each hint that names a part, now that every block has its host."""
     hints = {id(found): hint for found, hint in project._hints}
     project.findings = [
-        replace(found, hint=hints[id(found)]()) if id(found) in hints else found
+        found.hinted(hints[id(found)]()) if id(found) in hints else found
         for found in project.findings
     ]
     project._hints = []
@@ -771,7 +780,7 @@ def _report_strip(project: RecordedProject, strip: Strip, label: Frame, lines: i
     """
     rec = strip._rec
 
-    def hint() -> str:
+    def hint() -> Words:
         tied = _tied_parts(project, rec)
         near = _near(project, rec, tied, label.where) if tied else None
         return strip._whole_hint(_named_parts(project, rec), tied, near, lines)
@@ -782,13 +791,14 @@ def _report_strip(project: RecordedProject, strip: Strip, label: Frame, lines: i
 def _row_lines(project: RecordedProject) -> int:
     """Return how many lines the row being recorded has, as its blocks say.
 
-    A power() has a line for each source. A wire whose header names a place
+    A power() has a line for each source, and one for each pole of a source
+    that is a part, such as a breaker. A wire whose header names a place
     for each line has that many. Any other wire keeps the lines of its parent.
     """
     for block in reversed(project._stack):
         match block:
             case PowerBlock():
-                return sum(len(s.places) if isinstance(s, Lines) else 1 for s in block.sources)
+                return sum(map(_source_width, block.sources))
             case WireBlock():
                 widths = [len(item.places) for item in block.header if isinstance(item, Lines)]
                 if widths:
@@ -798,6 +808,18 @@ def _row_lines(project: RecordedProject) -> int:
             case other:
                 assert_never(other)
     return 1
+
+
+def _source_width(source: Rail | Point | Element | Lines) -> int:
+    """Return how many lines one source of a `power()` has, as the drawing declares it."""
+    if isinstance(source, Lines):
+        return len(source.places)
+    if not isinstance(source, Element):
+        return 1
+    part = source.device.parts.get(source.part or "")
+    if isinstance(part, Through):
+        return len(part.nc if source.nc else part.poles) or 1
+    return len(part.pins) or 1 if part is not None and part.role == "Source" else 1
 
 
 def _element(
@@ -825,24 +847,26 @@ def _leaves(group: Sequence[Any], arg: Written) -> list[tuple[Any, Written]]:
     return found
 
 
-def _leaf_texts(leaves: Sequence[tuple[Any, Written]]) -> list[str]:
-    return [arg.text or _text(item) for item, arg in leaves]
-
-
-def point_texts(group: Sequence[Any], arg: Written) -> list[str]:
-    """Return how the file writes each point in *group*, once."""
+def point_codes(group: Sequence[Any], arg: Written) -> list[Code]:
+    """Return each point in *group* as the file writes it, once."""
     points = [leaf for leaf in _leaves(group, arg) if is_point(leaf[0])]
-    return list(dict.fromkeys(_leaf_texts(points)))
+    return list(dict.fromkeys(written_code(*leaf) for leaf in points))
 
 
-def _places_text(leaves: Sequence[tuple[Any, Written]]) -> str:
+def _places_code(leaves: Sequence[tuple[Any, Written]]) -> Code | None:
     """Return how a row writes *leaves* in parentheses.
 
-    It is empty if one of them is not a place, or if a place is there twice.
+    Return None if one of them is not a place, or if a place is there twice.
     """
-    refs = [item for item, _ in leaves if isinstance(item, TerminalRef)]
-    apart = {(id(ref.device), ref.part) for ref in refs}
-    return lines_text(_leaf_texts(leaves)) if refs and len(apart) == len(leaves) else ""
+    places = [
+        (item.device._rec, item.device._rec.spot(item.part), item.code)
+        for item, _ in leaves
+        if isinstance(item, TerminalRef) and item.part is not None
+    ]
+    apart = {(id(rec), part) for rec, part, _ in places}
+    if not places or len(apart) != len(leaves):
+        return None
+    return lines_code(places, [arg.text for _, arg in leaves])
 
 
 _ONCE = "name each place once, in parentheses"
@@ -854,11 +878,11 @@ def _report_nested(
     """Report a tuple or a list inside the tuple *group*. Return True if there is one."""
     if not any(isinstance(item, tuple | list) for item in group):
         return False
-    text = _places_text(_leaves(group, arg))
+    places = _places_code(_leaves(group, arg))
     project.report(
         "bad-item",
         site(arg.at or at, "parentheses or brackets inside parentheses"),
-        hint=f"write {text}" if text else "remove the inner parentheses or brackets",
+        hint=Hint("write ", places) if places else "remove the inner parentheses or brackets",
     )
     return True
 
@@ -873,7 +897,7 @@ def _lines(
     """Return the places that a row writes in parentheses, after reporting what is not one."""
     made = Lines([], arg.at or at, reported=_report_nested(project, group, at, arg))
     leaves = _leaves(group, arg)
-    points = _leaf_texts([leaf for leaf in leaves if isinstance(leaf[0], Rail | Point)])
+    points = [written_code(*leaf) for leaf in leaves if isinstance(leaf[0], Rail | Point)]
     for item, one in leaves:
         place = one.at or at
         if isinstance(item, Ref | Device):
@@ -888,18 +912,28 @@ def _lines(
             project.report(
                 "point-in-header",
                 site(place, f"not {_PLACES}", text),
-                hint=f"start from it with power({', '.join(points)})",
+                hint=Hint("start from it with ", Code("power(", code_list(points), ")")),
             )
         elif isinstance(item, Strip):
             label = "names a strip, and each line needs a place of its own"
             _report_strip(project, item, site(place, label))
         elif isinstance(item, Ref | Device):
-            hint = f"name the lines with `as (A, B, C)`, and give {text} a row of its own: "
-            hint += "with power(A): "
-            hint += f"feed({text})" if verb == "feed" else f"with wire({text}): ..."
+            line, code = New("A"), written_code(item, one)
+            row = (
+                Code("with power(", line, "): feed(", code, ")")
+                if verb == "feed"
+                else Code("with power(", line, "), wire(", code, "): ...")
+            )
+            named = Hint(
+                "name the lines with `as ",
+                Code("(", line, ", ", New("B"), ", ", New("C"), ")"),
+                f"`, and give {text} a row of its own: ",
+                row,
+            )
             if verb == "wire":
-                hint = f"if all the lines go through {text}, remove the parentheses. If not, {hint}"
-            project.report("bad-item", site(place, f"not {_PLACES}"), hint=hint)
+                lead = f"if all the lines go through {text}, remove the parentheses. If not, "
+                named = Hint(lead, named)
+            project.report("bad-item", site(place, f"not {_PLACES}"), hint=named)
         elif isinstance(item, RefList | Cable):
             _bad_item(project, verb, item, place)
         else:
@@ -926,11 +960,12 @@ def _source_lines(
         return [Lines(places, place, reported=nested)] if places else []
     good = [isinstance(item, Rail | Point | Ref | Device) for item, _ in leaves]
     if any(good):
-        text = ", ".join(_leaf_texts(leaves))
         project.report(
             "bad-item",
             site(place, "parentheses accept only a core, a terminal, a bank or a screw"),
-            hint=f"write power({text})" if all(good) else "remove the parentheses",
+            hint=Hint("write ", Code("power(", code_list([written_code(*x) for x in leaves]), ")"))
+            if all(good)
+            else "remove the parentheses",
         )
     sources = [_source(project, item, at, one) for item, one in leaves]
     return [source for source in sources if source is not None]
@@ -956,7 +991,10 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         project.report(
             "endpoint-outside-row",
             site(at, "not inside a power or wire block"),
-            hint=f"put it in the body of the block that feeds it: with power(DC_24V): {verb}(...)",
+            hint=Hint(
+                "put it in the body of the block that feeds it: ",
+                Code(f"with power(...): {verb}(...)"),
+            ),
         )
         return
     item = items[0] if len(items) == 1 else None
@@ -965,24 +1003,27 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         element = _lines(project, "feed", item, at, args[0])
         if verb != "feed":
             element.reported = True
-            text = _places_text(_leaves(item, args[0]))
+            places = _places_code(_leaves(item, args[0]))
+            ends = Code("feed(", places, ")") if places else f"feed(); {_ONCE}"
             project.report(
                 "wrong-verb",
                 site(element.where, f"cores, terminals or banks, and {_VERB_TAKES[verb]}"),
-                hint="end the row on them with "
-                + (f"feed({text})" if text else f"feed(); {_ONCE}"),
+                hint=Hint("end the row on them with ", ends),
             )
     elif len(items) > 1 and _all_places(items):
         leaves = _leaves(items, Written(at=at, items=tuple(args)))
         ends = [to_element(i, "feed", at=one.at or at, written=one.text) for i, one in leaves]
         element = Lines(ends, at, reported=True)
-        text = _places_text(leaves)
-        fix = f"write feed({text})" if text else _ONCE
+        places = _places_code(leaves)
+        fix = Hint("write ", Code("feed(", places, ")")) if places else _ONCE
         project.report(
             "endpoint-count",
             site(at, f"{len(items)} items, and a row ends on one"),
-            hint=f"if each place has a line of its own, {fix}. "
-            "If one line goes to all of them, write one feed() for each",
+            hint=Hint(
+                "if each place has a line of its own, ",
+                fix,
+                ". If one line goes to all of them, write one feed() for each",
+            ),
         )
     elif isinstance(item, tuple) and any(
         isinstance(leaf, ScrewRef) for leaf, _ in _leaves(item, args[0])
@@ -1044,11 +1085,11 @@ def _ret(
         elif isinstance(item, RefList):
             _bare_family(project, item, place)
         elif isinstance(item, tuple | list) and _leaves(item, arg):
-            fix = " or ".join(f"ret={text}" for text in point_texts(item, arg))
+            fix = [Code("ret=", code) for code in point_codes(item, arg)]
             project.report(
                 "bad-item",
                 site(place, "parentheses or brackets, and ret= accepts one point"),
-                hint=f"write {fix}" if fix else _RET_FIX,
+                hint=Hint("write ", spread(fix, " or ")) if fix else _RET_FIX,
             )
         else:
             hint = item._bare("ret", _RET_FIX) if isinstance(item, Cable) else _RET_FIX
@@ -1100,7 +1141,7 @@ def _header_item(
     if isinstance(item, Rail | Point) and allow_point:
         return item
     if isinstance(item, Rail | Point):
-        _point_in_header(project, item, arg.at or at, arg.text or _text(item))
+        _point_in_header(project, item, arg.at or at, arg)
         return None
     _bad_item(project, where_in, item, arg.at or at)
     return None
@@ -1120,9 +1161,9 @@ def _header_points(project: RecordedProject, group: Or | And, where_in: str, at:
         return
     first = group.items[0] if group.items else None
     if isinstance(first, Rail | Point) and where_in != "Or":
-        _point_in_header(project, first, at, _text(first))
+        _point_in_header(project, first, at, Written())
     for stray, arg in group.strays:
-        _point_in_header(project, stray, arg.at or group.where, arg.text or _text(stray))
+        _point_in_header(project, stray, arg.at or group.where, arg)
     for inner in group.items:
         if isinstance(inner, Or | And):
             _header_points(project, inner, "And", group.where)
@@ -1130,11 +1171,17 @@ def _header_points(project: RecordedProject, group: Or | And, where_in: str, at:
         # Only `.pin()` reads a point after the contacts, as a return.
         text = group.end_arg.text or _text(group.end)
         kind = "rail" if isinstance(group.end, Rail) else "named point"
+        code = written_code(group.end, group.end_arg)
         project.report(
             "point-in-header",
             site(group.end_arg.at or at, f"a {kind} after the contacts", text),
-            hint=f"remove {text}, or write the And in .pin() to switch a return, "
-            f'such as .pin("X2", And(~K1, {text}))',
+            hint=Hint(
+                "remove ",
+                code,
+                ', or write the And in .pin() to switch a return, such as .pin("X2", And(~K1, ',
+                code,
+                "))",
+            ),
         )
 
 
@@ -1222,11 +1269,16 @@ def _fresh(item: Or | And) -> Or | And:
     return made
 
 
-def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, text: str) -> None:
+def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, arg: Written) -> None:
+    text = arg.text or _text(item)
     project.report(
         "point-in-header",
         site(at, f"a {'rail' if isinstance(item, Rail) else 'named point'}, not a device", text),
-        hint=f"start from it with power({text}), or make it the first element of an Or branch",
+        hint=Hint(
+            "start from it with ",
+            Code("power(", written_code(item, arg), ")"),
+            ", or make it the first element of an Or branch",
+        ),
     )
 
 
@@ -1242,7 +1294,7 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
     if isinstance(item, RefList):
         _bare_family(project, item, at)
         return
-    hint = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
+    hint: Words = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
     label = "not a device or one of its parts"
@@ -1250,12 +1302,15 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
         label, hint = method
     if isinstance(item, list) and _all_places(item):
         label = "a list, and a row writes places in parentheses"
-        text = _places_text(_leaves(item, Written()))
-        hint = f"write {verb}({text})" if verb in ("feed", "power") else f"write {text}"
-        if verb in ("load", "sense"):
-            hint = f"end the row on them with feed({text})"
-        if not text:
+        places = _places_code(_leaves(item, Written()))
+        if places is None:
             hint = _ONCE
+        elif verb in ("load", "sense"):
+            hint = Hint("end the row on them with ", Code("feed(", places, ")"))
+        elif verb in ("feed", "power"):
+            hint = Hint("write ", Code(f"{verb}(", places, ")"))
+        else:
+            hint = Hint("write ", places)
     project.report("bad-item", site(at, label), hint=hint)
 
 
@@ -1279,7 +1334,7 @@ def _report_families(project: RecordedProject) -> None:
     for item, count, at in project._families:
         # A family that the type declares with `Each` stays indexed with one member.
         names = family_hint(item.device, item.name)
-        hint = f"write {names}" if count == 1 else f"name one of them: {names}"
+        hint = Hint("write " if count == 1 else "name one of them: ", names)
         parts = "part" if count == 1 else "parts"
         project.report(
             "bare-family",
@@ -1289,16 +1344,30 @@ def _report_families(project: RecordedProject) -> None:
     project._families = []
 
 
-_PART_TYPE_FIX = {
-    "Load": "in a row, write load({x})",
-    "Transform": "in a row, write load({x})",
-    "Input": "in a row, write sense({x})",
-    "Source": "in a row, write power({x})",
-    "Through": "in a row, write wire({x})",
-    "Port": 'join its port to another with a Cable: Cable("eth1", ends=({x}, ...))',
-    "Reference": "connect the pins of a Reference part with .pin() in the device's declaration",
-    "Pin": "in a row, write wire({x}), load({x}) or sense({x}), by what {x} does",
+_ROLE_VERB = {
+    "Load": "load",
+    "Transform": "load",
+    "Input": "sense",
+    "Source": "power",
+    "Through": "wire",
 }
+
+
+def _part_type_fix(role: str, item: Code, text: str) -> Hint:
+    """Return the hint for *item* in a call of the part type with *role*, as a row names it."""
+    if role in _ROLE_VERB:
+        return Hint("in a row, write ", Code(f"{_ROLE_VERB[role]}(", item, ")"))
+    match role:
+        case "Port":
+            cable = Code('Cable("eth1", ends=(', item, ", ...))")
+            return Hint("join its port to another with a Cable: ", cable)
+        case "Reference":
+            return Hint(
+                "connect the pins of a Reference part with .pin() in the device's declaration"
+            )
+        case _:
+            ways = [Code(f"{verb}(", item, ")") for verb in ("wire", "load", "sense")]
+            return Hint("in a row, write ", spread(ways, last=" or "), f", by what {text} does")
 
 
 def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: object = None) -> None:
@@ -1317,15 +1386,15 @@ def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: obj
         raise TypeError(f"{kind}() accepts pin names, not {_text(bad)}.")
     at = where()
     if inner is None:
-        args = _args(project, kind, len(items))
-        text = args[index].text or _text(bad)
+        arg = _args(project, kind, len(items))[index]
+        text, code = arg.text or _text(bad), written_code(bad, arg)
     else:
-        text = _text(bad)
+        text, code = _text(bad), code_of(bad)
     parent = project._stack[-1] if project._stack else None
     if isinstance(parent, PowerBlock | WireBlock):
         # The row tried to feed this block, so the block is not reported as empty.
         project._tried.add(parent)
-        hint = _PART_TYPE_FIX[role].format(x=text)
+        hint = _part_type_fix(role, code, text)
     else:
         hint = f'give pin names as strings, such as {kind}("A1")'
     project.report(
@@ -1335,16 +1404,29 @@ def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: obj
     )
 
 
-_ROLE_FIX = {
-    "Through": "put it in a wire() header, with wire({x}): ..., or end the row on it with feed({x})",
-    "Load": "end the row on it with load({x})",
-    "Transform": "end the row on it with load({x})",
-    "Input": "end the row on it with sense({x})",
-    "Source": "start from it with power({x})",
-    "Terminal": "end the row on it with feed({x})",
-    "Port": 'join it to another port with a Cable: Cable("eth1", ends=({x}, ...))',
-    "Reference": "no row names it; connect its pins with .pin() in the device's declaration",
-}
+def _role_fix(role: str, item: Code) -> Hint:
+    """Return the hint for *item*, a part with *role* in a verb that doesn't take the role."""
+    match role:
+        case "Load" | "Transform" | "Input":
+            return Hint("end the row on it with ", Code(f"{_ROLE_VERB[role]}(", item, ")"))
+        case "Terminal":
+            return Hint("end the row on it with ", Code("feed(", item, ")"))
+        case "Source":
+            return Hint("start from it with ", Code("power(", item, ")"))
+        case "Through":
+            return Hint(
+                "put it in a wire() header, ",
+                Code("with wire(", item, "): ..."),
+                ", or end the row on it with ",
+                Code("feed(", item, ")"),
+            )
+        case "Port":
+            cable = Code('Cable("eth1", ends=(', item, ", ...))")
+            return Hint("join it to another port with a Cable: ", cable)
+        case _:
+            return Hint("no row names it; connect its pins with .pin() in the device's declaration")
+
+
 _VERB_TAKES = {
     "wire": "a wire() header takes only parts that current passes through",
     "power": "power() starts only from a Source, a rail, a named point, a terminal or a part that "
@@ -1393,12 +1475,11 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     part = rec.parts[element.part]
     if part.role not in ROLES[verb]:
         kind = "core" if isinstance(part, Core) else f"{part.role} part"
-        text = element.written or element.text
         project.report_named(
             _ROLE_CODE[verb],
             site(element.where, f"a {kind}, and {_VERB_TAKES[verb]}"),
-            hint=lambda: _ROLE_FIX[part.role].format(
-                x=_plain(element) if _on_block(element) else text
+            hint=lambda: _role_fix(
+                part.role, _plain(element) if _on_block(element) else element.words
             ),
         )
     elif isinstance(part, Through):
@@ -1406,27 +1487,29 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             project.report_named(
                 "no-nc",
                 site(element.where, "not a contact, so it has no normally closed side"),
-                hint=lambda: f"remove the ~ and write {_plain(element)}",
+                hint=lambda: Hint("remove the ~ and write ", _plain(element)),
             )
         elif element.nc and not part.nc:
             project.report_named(
                 "no-nc",
                 site(element.where, "no normally closed side"),
-                hint=lambda: (
-                    f"write {_plain(element)} for its normally open side, or use a contact with an NC side"
+                hint=lambda: Hint(
+                    "write ",
+                    _plain(element),
+                    " for its normally open side, or use a contact with an NC side",
                 ),
             )
         elif not element.nc and not part.poles:
             project.report_named(
                 "no-no",
                 site(element.where, "normally closed only"),
-                hint=lambda: f"write ~{_plain(element)}",
+                hint=lambda: Hint("write ", Code("~", _plain(element))),
             )
     elif element.nc:
         project.report_named(
             "no-nc",
             site(element.where, "~ on a part that is not a contact"),
-            hint=lambda: f"remove the ~ and write {verb}({_plain(element)})",
+            hint=lambda: Hint("remove the ~ and write ", Code(f"{verb}(", _plain(element), ")")),
         )
     if any(label == "" for label in element.labels):
         project.report(
@@ -1449,13 +1532,10 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
     if doubt.named is not None:
         named = doubt.named
 
-        def other_way() -> str:
-            texts = [
-                f'{"~" if s.nc else ""}{s.text.split("[")[0]}["{s.spans}"]'
-                for s in sorted(doubt.sides, key=lambda s: s.nc != named.nc)
-            ]
+        def other_way() -> Hint:
+            codes = [s.by_number for s in sorted(doubt.sides, key=lambda s: s.nc != named.nc)]
             state = "open" if named.nc else "closed"
-            return f"write {texts[0]}, or {texts[-1]} for its normally {state} side"
+            return Hint("write ", codes[0], ", or ", codes[-1], f" for its normally {state} side")
 
         closed = "closed, and the row has no ~" if named.nc else "open, and the row has a ~"
         project.report_named(
@@ -1492,17 +1572,17 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
     pin = element.screw or ""
     project.covered.append((rec, pin))
 
-    def hint() -> str:
+    def hint() -> Hint:
         parts = [
-            rec.part_text(name)
+            rec.part_code(name)
             for name, part in rec.parts.items()
             if pin in part.pin_names and part.role in ROLES[verb]
         ]
+        start: Words = "name a part of the device"
         if len(parts) == 1:
-            start = f"write {verb}({parts[0]}), or start a row from the screw with "
-        else:
-            start = "name a part of the device, or start a row from the screw with "
-        return f"{start}power({element.text})"
+            start = Hint("write ", Code(f"{verb}(", parts[0], ")"))
+        power_at = Code("power(", element.words, ")")
+        return Hint(start, ", or start a row from the screw with ", power_at)
 
     project.report_named(
         "bad-item",
@@ -1516,31 +1596,37 @@ def _on_block(element: Element) -> bool:
     return (element.via_device or element.device).named_on is not None
 
 
-def _plain(element: Element) -> str:
-    """Return the name of the part that *element* means, as a row writes it."""
-    rec = element.device
+def _plain(element: Element) -> Code:
+    """Return the part that *element* means as the row writes it, without the `~`.
+
+    Rows name the part of a block on its host, whatever the row writes.
+    """
     assert element.part is not None
     if _on_block(element):
-        return rec.part_text(element.part)
-    if element.via is not None:
-        return element.via
-    return part_name(rec.tag, element.part) if not element.bare else py_name(rec.tag)
+        return element.device.part_code(element.part)
+    words = element.written or ""
+    # A name can stand for the part and its `~`, as in `stop = ~PB1.contact`.
+    if not words or words.startswith("~") != element.nc:
+        return element.plain_code
+    return Code(words.removeprefix("~"))
 
 
-def _no_default(rec: DeviceRec, verb: Verb) -> str:
+def _no_default(rec: DeviceRec, verb: Verb) -> Hint:
     """Return the hint for a row that names *rec* bare when no part of it is the default."""
     names = list(rec.names) or list(rec.parts)
+    if not names:
+        need = "give it a contact in its declaration" if rec.contacts else "give its type a part"
+        return Hint(f"{rec.called} has no part to name; {need}")
     fitting = [n for role in ROLES[verb] for n in names if _named_part(rec, n).role == role]
+    parts: list[Words] = [quoted_index(n) for n in names]
     if rec.named_on is not None:
         # Rows name the parts of a block on its host.
-        texts = [owner.part_text(key) for owner, key in (_owner(rec, n) for n in names)]
-        example = (
-            texts[names.index(fitting[0])] if fitting else f"{py_name(rec.named_on.tag)}.<part>"
-        )
-        return f"name the part, such as {example}; its parts are {', '.join(texts)}"
-    name = py_name(rec.tag)
-    example = f"{name}.{fitting[0]}" if fitting else f"{name}.<part>"
-    return f"name the part, such as {example}; its parts are {', '.join(names)}"
+        parts = [owner.part_code(key) for owner, key in (_owner(rec, n) for n in names)]
+    listed = Hint("; its parts are ", spread(parts))
+    if not fitting:
+        return Hint(f"no part of it goes in {verb}()", listed)
+    owner, key = _owner(rec, fitting[0])
+    return Hint("name the part, such as ", owner.part_code(key), listed)
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:
@@ -1735,6 +1821,26 @@ def _joined(pairs: list[tuple[_Pin, _Pin]]) -> Callable[[_Pin], _Pin]:
 
 def _wires(project: RecordedProject) -> list[WireBlock]:
     return [b for b in project._blocks if isinstance(b, WireBlock)]
+
+
+def code_of(item: Any) -> Code:
+    """Return *item*, which a row or a `.pin()` names, in the code of a hint."""
+    if isinstance(item, Ref | GroupRef | Rail | Point | Element):
+        return item.code
+    if isinstance(item, Device | Strip | Cable):
+        return item._rec.code
+    if isinstance(item, Lines):
+        return Code("(", code_list([code_of(place) for place in item.places]), ")")
+    return Code(_text(item))
+
+
+def written_code(item: Any, arg: Written) -> Code:
+    """Return *item* as the file writes it, for a hint that replaces it.
+
+    When the file writes no words of its own for it, as in a tuple that has a
+    name, it is `code_of()` the item.
+    """
+    return Code(arg.text) if arg.text else code_of(item)
 
 
 def _text(item: Any) -> str:

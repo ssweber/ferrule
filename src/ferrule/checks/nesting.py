@@ -13,7 +13,8 @@ from itertools import chain
 from ferrule.checks._common import joined
 from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
-from ferrule.grammar import And, Or
+from ferrule.grammar import And, Or, code_of
+from ferrule.hints import Code, Hint, code_list
 from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, WireBlock, py_name
 from ferrule.resolve import Model
 
@@ -155,27 +156,32 @@ def _carried(model: Model, block: PowerBlock) -> set[int]:
 
 def _finding(model: Model, block: PowerBlock, around: _Around, apart: list[str]) -> Finding:
     """Return the finding for *block*, whose sources *apart* the blocks *around* it don't carry."""
-    call = ", ".join(_text(source) for source in block.sources)
-    note = ""
+    call = [code_of(source) for source in block.sources]
+    note = Hint()
     outer = model.collected.ret_block((block, *around))
     if outer is not None and outer.ret is not None:
-        ret = f"ret={_text(outer.ret)}"
-        call += f", {ret}"
+        ret = Code("ret=", code_of(outer.ret))
+        call.append(ret)
         if outer is not block:
-            note = f". The block around it has {ret}, so write that ret= too"
+            note = Hint(". The block around it has ", ret, ", so write that ret= too")
     verb = "starts" if len(apart) == 1 else "start"
     return finding(
         "not-tapped",
         site(
             block.where, f"{joined(apart)} {verb} a circuit that the block around it doesn't feed"
         ),
-        hint=f"give it a block of its own at the sheet's level{note}: with power({call}): ...",
+        hint=Hint(
+            "give it a block of its own at the sheet's level",
+            note,
+            ": ",
+            Code("with power(", code_list(call), "): ..."),
+        ),
         level="warning",
     )
 
 
 def _text(source: Rail | Point | Element | Lines) -> str:
-    """Return *source* as a `power()` writes it, such as `DC_24V` or `TB1[2]`."""
+    """Return *source* as a message names it, such as `DC_24V` or `TB1[2]`."""
     match source:
         case Rail():
             return py_name(source.name)

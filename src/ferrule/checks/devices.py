@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from ferrule.findings import Finding, finding, site
+from ferrule.hints import Code, Hint
 from ferrule.parts import Through, pins_named, split_face
 from ferrule.project import DeviceRec
 from ferrule.resolve import Model
@@ -111,11 +112,13 @@ def _unguarded(
     )
     where = uses[0].where if uses else rec.where
     verb = {"Load": "load", "Transform": "load", "Input": "sense"}.get(role)
-    example = f": wire(..., {guard}): {verb}({target})" if verb else ""
+    contact = Code("~" if part.nc else "", rec.part_code(name))
+    end = f"{key} of {host.tag}" if guarded is None else host.part_code(key)
+    row = Code("with wire(..., ", contact, f"): {verb}(", end, ")")
     return finding(
         "guard-not-in-series",
         site(where, f"{guard} is not in series with {target}"),
-        hint=f"put {guard} in series with {target}{example}",
+        hint=Hint("put ", contact, " in series with ", end, *((": ", row) if verb else ())),
         level="warning",
     )
 

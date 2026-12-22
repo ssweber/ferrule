@@ -937,7 +937,7 @@ GROUPS = {
         "load((LS1, R1))",
         "write one load() for each",
     ),
-    "a device": (WIRE, "(TB[1], LS1, TB[2])", "bad-item", "LS1", "with power(A): with wire(LS1)"),
+    "a device": (WIRE, "(TB[1], LS1, TB[2])", "bad-item", "LS1", "with power(A), wire(LS1): ..."),
     "a device in feed": (FEED, "(TB[1], R1, TB[2])", "bad-item", "R1", "with power(A): feed(R1)"),
     "a rail and a core in power": (
         "with power({}): load(MTR1)\nwith power(L2): feed(CBL2[1])",

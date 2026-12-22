@@ -9,6 +9,7 @@ from typing import Literal
 from ferrule.capacity import LeftOut
 from ferrule.checks._common import amps_text, at_least, joined
 from ferrule.findings import Finding, finding
+from ferrule.hints import Hint, Words, spread
 from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting
 from ferrule.opened import Carried, by_name, carried_by, poles_of
 from ferrule.parts import Through, replaces
@@ -94,7 +95,9 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
     if not (found.off or unjudged or found.unsure or found.dead):
         return None
     protective = [p for p in rec.parts.values() if isinstance(p, Through) and p.protects]
-    subject = guard.text if len(protective) == 1 else rec.part_text(guard.part)
+    alone = len(protective) == 1
+    subject = guard.text if alone else rec.part_text(guard.part)
+    code = rec.code if alone else rec.part_code(guard.part)
     words = keywords_for(rec, "rating", (guard.part,), "A", None)
     keyword, scale = words[0] if words else (None, 1.0)
     write = _write(rec, keyword, (guard.part,))
@@ -104,13 +107,14 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
     driven = [x for x in found.off if _motor(x)]
     if driven:
         known = {(id(m.rec), m.part): m for m in motors(model)}
-        names = joined([x.text for x in driven])
+        names = spread([x.code for x in driven], last=" and ")
         rest = [x.text for x in found.off if not _motor(x)]
         lead.append(f"It feeds {joined([*(x.text for x in driven), *rest])}.")
         lead += doubts
         lead += [_full_load(x, known.get((id(x.rec), x.part))) for x in driven]
         lead.append("The build sizes no breaker or fuse for a motor.")
-        return _note(rec, lead, unjudged, False, f"size {subject} for {names} by NEC 430.52{write}")
+        hint = Hint("size ", code, " for ", names, f" by NEC 430.52{write}")
+        return _note(rec, lead, unjudged, False, hint)
     if not found.plain:
         if found.off:
             lead.append(f"It is in the circuit of {joined([x.text for x in found.off])}.")
@@ -118,9 +122,9 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
             lead.append("Current can return through it, so this note gives no rating.")
         lead += doubts
         told = [x for x in left.values() if x.why == "not told"]
-        return _note(rec, lead, told, False, f"pick {subject} by hand{write}")
+        return _note(rec, lead, told, False, Hint("pick ", code, f" by hand{write}"))
     if guard.minimum is None:
-        hint = _state_draws(subject, left.values(), "A", None, write)
+        hint = _state_draws(code, left.values(), "A", None, write)
         return _note(rec, lead, left.values(), False, hint)
     worst = max(guard.poles, key=lambda p: p.amps)
     lead.append(f"It carries {amps_text(worst.amps)} to {joined([x.text for x in worst.counted])}.")
@@ -276,7 +280,7 @@ def _key(load: LoadVolts | MotorLoad) -> tuple[int, str]:
 
 
 def _note(
-    rec: DeviceRec, lead: list[str], left: Iterable[LeftOut], counted: bool, hint: str
+    rec: DeviceRec, lead: list[str], left: Iterable[LeftOut], counted: bool, hint: Words
 ) -> Finding:
     """Return the note at the declaration of *rec*, with a sentence for each reason in *left*.
 
@@ -321,8 +325,12 @@ def _full_load(load: LoadVolts, motor: MotorLoad | None) -> str:
 
 
 def _state_draws(
-    tag: str, left: Iterable[LeftOut], unit: Literal["A", "VA"], volts: Voltage | None, write: str
-) -> str:
+    source: Words,
+    left: Iterable[LeftOut],
+    unit: Literal["A", "VA"],
+    volts: Voltage | None,
+    write: str,
+) -> Hint:
     """Return the hint for a part whose loads all give no number: state a draw, or else a rating."""
     for x in left:
         if x.load is None or x.why not in ("no draw", "unusable draw"):
@@ -330,10 +338,12 @@ def _state_draws(
         rec, part, across = x.load.rec, x.load.part, x.load.across
         at = volts if volts is not None or across is None else across.voltage
         if words := [f"{k}=" for k, _ in keywords_for(rec, "draw", (part,), unit, at)]:
-            hint = f"write what {x.load.text} draws with {' or '.join(words)}"
+            hint = Hint("write what ", x.load.code, f" draws with {' or '.join(words)}")
             stated = next((v for v in rec.values if v.kind == "draw" and part in v.parts), None)
-            return hint if stated is None else f"{hint}, in place of {stated.keyword or 'draw'}="
-    return f"pick {tag} by hand{write}"
+            if stated is None:
+                return hint
+            return Hint(hint, f", in place of {stated.keyword or 'draw'}=")
+    return Hint("pick ", source, f" by hand{write}")
 
 
 def _write(rec: DeviceRec, keyword: str | None, parts: Iterable[str]) -> str:

@@ -39,6 +39,7 @@ from typing import Any, Literal
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.grammar import And, Or
+from ferrule.hints import Code, Hint, Words, spread
 from ferrule.ids import (
     BankId,
     CoreId,
@@ -74,9 +75,8 @@ from ferrule.project import (
     WireBlock,
     colon_finding,
     is_supply,
-    lines_text,
+    lines_code,
     name_order,
-    part_name,
     py_name,
 )
 
@@ -787,7 +787,8 @@ class _Collector:
         self.colons.add((at, text))
         fixed = json.dumps(text.replace(":", ""), ensure_ascii=False)
         part = el.via.rpartition(".")[2] if el.via is not None else el.part
-        example = f".{part}({fixed})" if part is not None and part.isidentifier() else fixed
+        named = part is not None and part.isidentifier()
+        example = Code((el.via_device or el.device).code, f".{part}({fixed})") if named else fixed
         found = colon_finding(text, at, json.dumps(text, ensure_ascii=False), example)
         if found is not None:
             self.out.findings.append(found)
@@ -849,7 +850,7 @@ class _Collector:
         self,
         code: str,
         *sites: Frame | Where,
-        hint: str,
+        hint: Words,
         problem: str = "",
         level: Level = "error",
     ) -> None:
@@ -1064,7 +1065,7 @@ class _Collector:
             self._report(
                 "unknown-part",
                 site(el.where, f"{used.tag} adds its parts to {on.tag}"),
-                hint=f"write {'~' if el.nc else ''}{rec.part_text(el.part)}",
+                hint=Hint("write ", Code("~" if el.nc else "", rec.part_code(el.part))),
             )
         return rec.parts.get(el.part)
 
@@ -1201,30 +1202,37 @@ class _Collector:
         unfed = Counter((id(el.device), el.part, el.nc) for el in self.unfed)
         for el in self.unfed:
             text = side_text(el)
+            side = side_code(el.device, el.part or "", el.nc)
             part = el.device.parts.get(el.part or "")
             poles = self._sides(el, part) if isinstance(part, Through) else []
             lines = [self.out.pin(el.device, a.name) for a, _ in poles]
             hosts = [fed[n] for pin in lines for n in self.mounted.get(pin, ()) if n in fed]
             if (id(el.device), el.part, el.nc) in passed:
-                hint = (
-                    f"end the wire header at {text}, name that point with `as NAME`, and start "
-                    "from power(NAME)"
+                hint = Hint(
+                    "end the wire header at ",
+                    side,
+                    ", name that point with `as NAME`, and start from power(NAME)",
                 )
             elif hosts:
-                host = side_text(hosts[0])
-                hint = (
-                    f"start from {host}, and pass through {text}: with power({host}): "
-                    f"with wire({text}): ..."
+                host = side_code(hosts[0].device, hosts[0].part or "", hosts[0].nc)
+                through = Code("with power(", host, "), wire(", side, ")")
+                hint = Hint(
+                    "start from ", host, ", and pass through ", side, ": ", Code(through, ": ...")
                 )
                 if unfed[(id(el.device), el.part, el.nc)] > 1:
-                    hint = (
-                        f"pass through {text} in one row and name its end: with power({host}): "
-                        f"with wire({text}) as NAME: ..., and start each row from power(NAME)"
+                    hint = Hint(
+                        "pass through ",
+                        side,
+                        " in one row and name its end: ",
+                        Code(through, " as NAME: ..."),
+                        ", and start each row from power(NAME)",
                     )
             else:
-                hint = (
-                    f"end a row on it with feed({text}), or put it in a wire() header: "
-                    f"with wire({text}): ..."
+                hint = Hint(
+                    "end a row on it with ",
+                    Code("feed(", side, ")"),
+                    ", or put it in a wire() header: ",
+                    Code("with wire(", side, "): ..."),
                 )
             self._report("not-fed", site(el.where, f"no feed() ends on {text}"), hint=hint)
 
@@ -1535,30 +1543,33 @@ class _Collector:
             # The power() has no starting point, which is reported.
             return
         # Terminals of one bank are one place, written as the row first names it.
-        first: dict[tuple[int, str], str] = {}
+        first: dict[tuple[int, str], Element] = {}
         for el in places:
             if el.part is not None:
-                first.setdefault(
-                    (id(el.device), el.bank_or_part or el.part), part_name(el.device.tag, el.part)
-                )
-        names = list(first.values())
-        more = count - len(names)
-        if names and not more:
-            text = lines_text(names)
-            hint = f"write {text}" if grouped else f"put the places in parentheses: {text}"
+                first.setdefault((id(el.device), el.bank_or_part or el.part), el)
+        named = [(el.device, el.device.spot(el.part or ""), el.code) for el in first.values()]
+        more = count - len(named)
+        if named and not more:
+            lead = "write " if grouped else "put the places in parentheses: "
+            hint = Hint(lead, lines_code(named, [el.written for el in first.values()]))
+        elif not named:
+            grouping = " in parentheses" if count > 1 else ""
+            hint = Hint(
+                f"the row has {_count(count, 'line')}, and this names no place. "
+                f"Name {count}{grouping}"
+            )
         else:
-            hint = f"the row has {_count(count, 'line')}, and "
-            if not names:
-                hint += f"this names no place. Name {count}"
-                hint += " in parentheses" if count > 1 else ""
-            else:
-                these = "this is" if len(names) == 1 else "these are"
-                hint += f"{these} {_count(len(names), 'place')}: {', '.join(names)}. "
-                hint += f"Add {more}" if more > 0 else f"Remove {-more}"
-                if not grouped:
-                    every = "both" if count == 2 else f"all {count}"
-                    rest = every if more > 0 else f"the other {count}"
-                    hint += f", and put {rest} in parentheses"
+            these = "this is" if len(named) == 1 else "these are"
+            change = f"Add {more}" if more > 0 else f"Remove {-more}"
+            if not grouped:
+                every = "both" if count == 2 else f"all {count}"
+                rest = every if more > 0 else f"the other {count}"
+                change += f", and put {rest} in parentheses"
+            hint = Hint(
+                f"the row has {_count(count, 'line')}, and {these} {_count(len(named), 'place')}: ",
+                spread([code for _, _, code in named]),
+                f". {change}",
+            )
         self._report("line-count", site(where, label), hint=hint)
 
     def _through(self, el: Element, lines: list[_Line], *, ends_row: bool = False) -> list[_Line]:
@@ -1926,7 +1937,7 @@ class _Collector:
         lines = _count(takes, "line")
         what = _count(takes, "pole") if isinstance(part, Through) else lines
         label = f"takes {what}, and the row brings {_count(given, 'line')}"
-        hint = f"start the row from {lines}, or use a part of {name} that takes {given}"
+        hint: Words = f"start the row from {lines}, or use a part of {name} that takes {given}"
         options = [j.jumper.when for j in via if j.jumper.when is not None]
         option = self._option_for(rec, poles, given)
         if options:
@@ -1937,9 +1948,9 @@ class _Collector:
             hint = f"start the row from {lines}"
         elif option is not None:
             load = option.replace("_", "-")
-            hint = (
-                f"start the row from {lines}, or, for a {load} load, declare "
-                f'{rec.type}("{rec.tag}", ..., {option}=True)'
+            hint = Hint(
+                f"start the row from {lines}, or, for a {load} load, declare ",
+                Code(f'{rec.type}("{rec.tag}", ..., {option}=True)'),
             )
         self._report("line-count", site(el.where, label), hint=hint)
 
@@ -2195,6 +2206,12 @@ def side_name(rec: DeviceRec, part: str, nc: bool) -> str:
     else:
         name = rec.part_text(part)
     return ("~" if nc else "") + name
+
+
+def side_code(rec: DeviceRec, part: str, nc: bool) -> Code:
+    """Return one side of the Through part *part* of *rec*, as `side_name` writes it, in code."""
+    whole = len(rec.parts) == 1 and rec.named_on is None and len(rec.names) < 2
+    return Code("~" if nc else "", rec.code if whole else rec.part_code(part))
 
 
 def groups(links: Sequence[tuple[int, int]]) -> Callable[[int], int]:

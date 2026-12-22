@@ -92,6 +92,7 @@ from ferrule.connect import (
     Collected,
     Connection,
     Label,
+    Node,
     Ret,
     Run,
     run_connections,
@@ -148,7 +149,8 @@ class Conflict:
     or `"pin"`, with `cause_where` and `by` for a `.pin()`. `"cut"` marks a
     pin that its jumpered run no longer reaches. `"ret"` marks a pin that the
     `.pin()` keeps, when the `ret=` at `cause_where` names the point `other`.
-    `asked` is then the pin that the `ret=` puts there.
+    `asked` is then the pin that the `ret=` puts there. `at` is the node or
+    the named point that has the name `other`, when a hint writes it as code.
     For `"symmetric-fed"`, `row` is the row that lands on the side the
     `.pin()` feeds.
     """
@@ -162,6 +164,7 @@ class Conflict:
     row: Connection | None = None
     by: PinDecl | None = None
     asked: int | None = None
+    at: Node | Point | None = None
 
 
 @dataclass(frozen=True)
@@ -323,15 +326,15 @@ class RetApart:
 
     Either the `ret=`s name different points, or the pin is tied to another
     source. `connections` are the wires that `ret=` asks for, and `points`
-    names their points, in order of name. `source` names the Source pin that
+    names their points, in order of name. `source` is the Source pin that
     mounting, a jumper or a `Joins` ties the pin to. It can be the pin itself.
-    It is empty when there is no such Source pin.
+    It is None when there is no such Source pin.
     """
 
     pin: int
     connections: tuple[Connection, ...]
     points: tuple[str, ...]
-    source: str = ""
+    source: int | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -1314,7 +1317,7 @@ class _Resolver:
             self._conflict(claim.pin, claim, other, cause[0], cause[1])
 
     def _conflict(
-        self, pin: int, claim: Claim, other: str, cause: str, by: Claim | Where | None
+        self, pin: int, claim: Claim, at: Node | Point, cause: str, by: Claim | Where | None
     ) -> None:
         decl = claim.connection.decl
         assert decl is not None
@@ -1322,33 +1325,39 @@ class _Resolver:
         where = by.connection.where if isinstance(by, Claim) else by
         other_decl = by.connection.decl if isinstance(by, Claim) else None
         self.conflicts.append(
-            Conflict(kind, pin, decl, other, cause, cause_where=where, by=other_decl)
+            Conflict(kind, pin, decl, _name_at(at), cause, cause_where=where, by=other_decl, at=at)
         )
 
-    def _describe(self, uf: _UnionFind, claims: list[Claim], pin: int | None = None) -> str:
-        """Return the name of the point that *claims* put a pin on.
+    def _describe(
+        self, uf: _UnionFind, claims: list[Claim], pin: int | None = None
+    ) -> Node | Point:
+        """Return what names the point that *claims* put a pin on.
 
-        That is a rail's or supply's name, else a name that `as` gave it, else
+        That is a rail or a supply output, else a point that `as` named, else
         its first pin other than *pin*. A row between two pins that mounting
         or a jumper ties puts each on the other's point.
         """
         fars = [c.far for c in claims]
-        return self._point_name(uf, fars, [n for n in fars if n != pin] or fars)
+        return self._point_at(uf, fars, [n for n in fars if n != pin] or fars)
 
     def _point_name(self, uf: _UnionFind, nodes: list[int], pins: list[int] | None = None) -> str:
         """Return the name of the point of *nodes*, or the first of *pins* when it has none."""
+        return _name_at(self._point_at(uf, nodes, pins))
+
+    def _point_at(
+        self, uf: _UnionFind, nodes: list[int], pins: list[int] | None = None
+    ) -> Node | Point:
+        """Return what names the point of *nodes*, or the first of *pins* when nothing does."""
         roots = {uf.find(n) for n in nodes}
         named = [
             n for n in self.nodes if n.kind in ("rail", "supply") and uf.find(n.index) in roots
         ]
         if named:
-            return min(named, key=lambda n: (n.kind != "rail", n.key)).text
-        names = sorted(
-            point.name for point, node in self.col.bound if point.name and uf.find(node) in roots
-        )
-        if names:
-            return names[0]
-        return min((self.nodes[n] for n in pins or nodes), key=lambda n: n.key).text
+            return min(named, key=lambda n: (n.kind != "rail", n.key))
+        points = [p for p, node in self.col.bound if p.name and uf.find(node) in roots]
+        if points:
+            return min(points, key=lambda p: p.name or "")
+        return min((self.nodes[n] for n in pins or nodes), key=lambda n: n.key)
 
     def text(self, node: int) -> str:
         return self.nodes[node].text
@@ -1891,7 +1900,7 @@ class _Resolver:
                 pin=min((ret.connection.b for ret in rets), key=lambda n: self.nodes[n].key),
                 connections=tuple(ret.connection for ret in rets),
                 points=tuple(sorted(names)),
-                source="" if source is None else self.text(source),
+                source=source,
             )
         )
 
@@ -2516,6 +2525,11 @@ def _name_points(model: Model) -> None:
             point.name, point.origin, point.where = str(nxt), "derived", None
             point.anchor = _anchor(model, point)
             nxt += 1
+
+
+def _name_at(at: Node | Point) -> str:
+    """Return how findings write *at*, a node or a point with a name."""
+    return at.text if isinstance(at, Node) else at.name or ""
 
 
 def _anchor(model: Model, point: ModelPoint) -> PinId | None:
