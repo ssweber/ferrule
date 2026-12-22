@@ -30,6 +30,7 @@ CATALOG = [p for p in FILES if p.name != "__init__.py"]
 PUBLIC = (
     "ferrule.device",
     "ferrule.parts",
+    "ferrule.positions",
     "ferrule.quantities",
     "ferrule.view",
     "ferrule.findings",

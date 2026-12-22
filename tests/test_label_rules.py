@@ -254,7 +254,7 @@ def test_the_stack_stands_left_of_an_upright_symbol(side: str) -> None:
         slot = found[name]
         assert (slot.anchor, slot.x) == ("end", -6 - STYLE.label_gap)
         # The pin names stand between the stack and the symbol only when they stand on the left.
-        assert slot.clear == ("pin" if side == "left" else None)
+        assert slot.clear == (("pin",) if side == "left" else ())
 
 
 @FLOWS
@@ -397,7 +397,7 @@ def test_no_two_texts_of_a_drawing_overlap(flow: Flow, side: str, names: Names) 
         for s in found
         # The strip of a joined terminal prints in its screw. The stack stands clear of the pin
         # names when the sheet knows their widths.
-        if s.into is None and s.after is None and s.clear is None
+        if s.into is None and s.after is None and not s.clear
     ]
     for (a, p), (b, q) in combinations(boxes, 2):
         apart = p.x + p.w <= q.x or q.x + q.w <= p.x or p.y + p.h <= q.y or q.y + q.h <= p.y

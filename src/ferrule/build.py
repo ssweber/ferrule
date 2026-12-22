@@ -88,7 +88,7 @@ from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, Wir
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
-from ferrule.parts import Part, is_contact_set, lone_returns
+from ferrule.parts import Contact, Part, is_contact_set, lone_returns
 from ferrule.project import BusPower, DeviceRec, RecordedProject, name_order
 from ferrule.protection import (
     Protection,
@@ -262,6 +262,7 @@ def built_project(model: Model) -> BuiltProject:
                 part.address,
                 is_contact_set(part),
                 delay=part.delay,
+                turn=part.turn if isinstance(part, Contact) else None,
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))

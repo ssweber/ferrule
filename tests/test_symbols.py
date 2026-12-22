@@ -858,7 +858,17 @@ REQUIRED: dict[str, set[str]] = {
 """The slots of a symbol of every set, by where it prints its pins' names, on a level path and on an upright path.
 
 A symbol has a slot for each text that a sheet prints with it, and no other.
+A selector switch has the slots of `SELECTED` too.
 """
+
+SELECTED = {"position", "spring"}
+"""The slots that only the contact of a selector switch has."""
+
+
+def required(name: str, sym: Symbol) -> set[str]:
+    """Return the slots of symbol *name*, which a set draws as *sym*."""
+    turned = name.startswith("selector") and sym.names == "outside"
+    return REQUIRED[sym.names] | (SELECTED if turned else set())
 
 
 def boxed(name: str, style: Style) -> bool:
@@ -935,7 +945,7 @@ def test_every_symbol_of_every_set_has_the_same_pins_and_slots_on_both_paths(
     upright = symbols.symbol(name, lines, nc, directed(style, UPRIGHT))
     assert contract(level) == contract(upright)
     for sym in (level, upright):
-        assert {slot.name for slot in sym.slots} == REQUIRED[sym.names]
+        assert {slot.name for slot in sym.slots} == required(name, sym)
 
 
 def test_the_style_picks_the_set_that_draws_each_symbol(flipped: Style) -> None:
@@ -1026,7 +1036,7 @@ def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
     assert same((b.x, b.y - third), swapped(a.x, a.y - third))
 
 
-STACKED = ("tag", "port", "cable", "description", "refs")
+STACKED = ("tag", "spring", "port", "cable", "description", "refs")
 """The slots of the stack of an upright symbol, from the top down. A symbol has "tag" or "cable", and a box has "port" too."""
 
 
@@ -1115,8 +1125,9 @@ def test_upright_the_stack_stands_clear_of_the_pin_names_on_its_side(
     sym = symbols.symbol(name, lines, nc, directed(style, UPRIGHT), style.labels)
     stack = [s for s in sym.slots if s.name in STACKED]
     named = sym.names in ("outside", "cable")
-    assert {s.clear for s in sym.slots if s not in stack} == {None}
-    assert {s.clear for s in stack} == {"pin" if side == "left" and named else None}
+    assert {s.clear for s in sym.slots if s not in stack} == {()}
+    words = ("position",) if any(s.name == "position" for s in sym.slots) else ()
+    assert {s.clear for s in stack} == {(("pin",) if side == "left" and named else ()) + words}
     wide = [text_box(s.x, s.y, "2T1/L1", s.font, s.anchor) for s in sym.slots if s.name == "pin"]
     assert bool(wide) == (sym.names != "marking")
     moved = sym.cleared({"pin": wide})
@@ -1159,7 +1170,7 @@ def test_upright_a_terminal_prints_one_text_on_the_side_of_the_pin_names(
     # The stack of a terminal holds only its references. A terminal prints no pin name, so its
     # references name no slot to stand clear of.
     refs = sym.slot("refs")
-    assert refs is not None and refs.clear is None
+    assert refs is not None and refs.clear == ()
     if side == "left":
         assert screw.anchor == "end" and screw.x < sym.box.x
         # The stack starts under the text.
@@ -1249,6 +1260,8 @@ SAMPLES = {
     "description": "Door open",
     "refs": "4.12",
     "pin": "13",
+    "position": "HAND",
+    "spring": "spring return from HAND",
     "strip": "TB10",
     "screw": "12",
     "rail": "0V",
@@ -1259,18 +1272,22 @@ SAMPLES = {
 def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
     """Return each slot of *sym* that prints, with *stub*, and the box of its sample text.
 
-    A slot that stands clear of the names of the pins (`Slot.clear`) is
-    where `Symbol.cleared()` moves it for the sample names. The symbol
+    A slot that stands clear of the names of the pins or of the positions
+    (`Slot.clear`) is where `Symbol.cleared()` moves it for the sample
+    texts. A slot beside its tag starts past the end of it. The symbol
     has a slot only for each text that it prints. So a terminal prints
     its strip and its screw, and no tag, pin name or description. Every
     symbol prints its references.
     """
-    pins = [
-        text_box(slot.x, slot.y, SAMPLES["pin"], slot.font, slot.anchor)
-        for slot in sym.slots_for(stub)
-        if slot.name == "pin"
-    ]
-    moved = sym.cleared({"pin": pins})
+    between = {
+        name: [
+            text_box(slot.x, slot.y, SAMPLES[name], slot.font, slot.anchor)
+            for slot in sym.slots_for(stub)
+            if slot.name == name
+        ]
+        for name in ("pin", "position")
+    }
+    moved = sym.cleared(cast(Any, between))
     if stub is not None:
         stub = moved.earth if stub == sym.earth else moved.ret
     sym = moved
@@ -1287,7 +1304,11 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
             # box holds a name in place of the names of its two pins.
             continue
         y = sym.baseline(slot, one)
-        found.append((slot, text_box(slot.x, y, SAMPLES[slot.name], slot.font, slot.anchor)))
+        x = slot.x
+        if slot.beside:
+            assert (slot.name, slot.after) == ("spring", "tag")
+            x += text_width(SAMPLES["tag"], "tag") / 2 + STYLE.label_gap
+        found.append((slot, text_box(x, y, SAMPLES[slot.name], slot.font, slot.anchor)))
     return found
 
 

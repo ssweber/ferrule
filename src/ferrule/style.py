@@ -173,6 +173,13 @@ class SymbolSizes:
     push_gap: float = _units(3)
     push_half: float = _units(3)
     push_tail: float = _units(1.5)
+    # The lever of a selector switch, from the table "Selectors" of the same book: a rod ends
+    # `lever_rod` above an open bridge, or above the actuator of an IEC contact. The lever
+    # starts there and ends `lever` higher. When it leans, it also ends `lever` to the side. Its
+    # arrowhead is `lever_head` long.
+    lever_rod: float = _units(4)
+    lever: float = _units(5.5)
+    lever_head: float = _units(3.5)
 
     # The mark of a timed contact. A US mark is a fork or an arrowhead at the foot of a stem,
     # `delay_head` long and `delay_half` to each side. An IEC mark is an arc of radius
@@ -566,6 +573,9 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "delay_radius": (3 / 4, "M"),
     "delay_reach": (3 / 2, "M"),
     "delay_box": (2 / 3, "M"),
+    "lever_rod": (2 / 3, "M"),
+    "lever": (11 / 12, "M"),
+    "lever_head": (5 / 9, "M"),
     "diamond_half": (3 / 2, "M"),
     "inner_half_gap": (1 / 3, "M"),
     "inner_half_height": (2 / 3, "M"),

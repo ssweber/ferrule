@@ -1143,6 +1143,10 @@ class _Placer:
                 # The slot stands past the end of the widest line of the slot that it follows.
                 font = symbols.FONTS[slot.after]
                 wide = max(fonts.text_width(text, font, st) for _, text in named[slot.after])
+                other = sym.slot(slot.after)
+                if other is not None and other.anchor == "middle":
+                    # Half of the widest line is on the other side of its place.
+                    wide /= 2
                 past = (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
             for k, (i, text) in enumerate(held):
                 down = -(len(held) - 1 - k) * step if slot.grow == "up" else k * step

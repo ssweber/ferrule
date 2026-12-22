@@ -666,13 +666,17 @@ def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_th
         sym = symbols.symbol(symbol, 1, nc, style)
         # A terminal prints its marking in the slot "strip", and has no slot for a tag.
         for slot in sym.slots:
-            if slot.name not in ("tag", "port", "strip", "pin"):
+            if slot.name not in ("tag", "port", "strip", "pin", "position"):
                 continue
             role = "tag" if slot.name == "strip" else slot.font
             text = Text(slot.x, slot.y, "X1", role, slot.anchor)
             size = style.types[role].size
             # A pin name belongs to its pin, which can stand off the ink, as on a thermocouple.
             near = [sym.box]
+            if slot.name == "tag":
+                # The tag of a selector switch stands over the words by its lever.
+                words = [s for s in sym.slots if s.name == "position"]
+                near += [fonts.box(Text(s.x, s.y, "H", s.font, s.anchor), style) for s in words]
             at = sym.pin(slot.pin, slot.line) if slot.pin else None
             if at is not None:
                 near.append(Box(at.x, at.y, 0, 0))

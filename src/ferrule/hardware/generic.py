@@ -32,6 +32,10 @@ NC one. With two of a kind, the row names one of them.
 function digits of a timed contact are 7-8 for NO, 5-6 for NC, and 5-6-8 for
 a changeover contact.
 
+`Selector` lists the contacts of a selector switch in `contacts=` too, each
+by the position that closes it, such as `contacts="HAND AUTO"`. A row names
+a contact by that word, `SS1.hand`.
+
 The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
@@ -101,6 +105,7 @@ from ferrule.parts import (
     Through,
     Transform,
 )
+from ferrule.positions import WordsText, contacts_of
 from ferrule.rules import check_interlock
 from ferrule.view import DeviceView
 
@@ -141,6 +146,7 @@ __all__ = [
     "RelayModule",
     "RelaySocket",
     "Rtd",
+    "Selector",
     "Sensor",
     "Sensor2W",
     "Suppressor",
@@ -630,7 +636,11 @@ class ControlRelay(Device):
 
 
 def _after_coil(parts: dict[str, Decl], contacts: dict[str, Decl]) -> dict[str, Decl]:
-    """Return *parts* with *contacts* after the coil, so a subclass that numbers a pin keeps the pins in order."""
+    """Return *parts* with *contacts* placed right after the coil.
+
+    A subclass can then restate a pin, such as `Pin("14", wires=3)`, and the
+    pins stay in order.
+    """
     out: dict[str, Decl] = {}
     for name, decl in parts.items():
         out |= {name: decl} | (contacts if name == "coil" else {})
@@ -1485,6 +1495,52 @@ class EStop(_Operator):
     unmounted_contacts: ClassVar[str | None] = "NC"
 
     contact = Each(symbol="mushroom")
+
+
+@dataclass(kw_only=True)
+class Selector(Device):
+    """A selector switch with two or three positions (SS1).
+
+    `positions` lists the positions from left to right, and `contacts` lists
+    each contact by the position that closes it:
+    `hoa = Selector("SS1", "Pump", positions="HAND OFF AUTO", contacts="HAND AUTO")`.
+    A row names a contact by that word, such as `hoa.hand`, and the page
+    prints the word under the contact. A contact that closes in two
+    positions has both words, joined with an underscore: `contacts="HAND_AUTO"`
+    is `hoa.hand_auto`, and the page prints HAND AUTO.
+
+    `~hoa.hand` is the NC contact on the HAND side. It is closed in every
+    position but HAND. The k-th contact is marked as a pushbutton's is: NO on
+    k3-k4 and NC on k1-k2. When the maker prints other numbers, write a dict
+    from the two numbers of each contact to the position that closes it:
+    `contacts={"13..14": "HAND", "21..22": "OFF_AUTO"}`. Such a contact has no
+    other side.
+
+    `contacts="HAND HAND"` lists two contacts that close in HAND. A row names
+    one by its place in the list, `hoa.hand[2]`.
+
+    `spring` lists the positions that the lever springs back from, such as
+    `spring="HAND"`. The page prints them beside the tag. Without it, the
+    switch stays where it is put.
+
+    A position of two words goes in a list, `positions=["LOW SPEED", "OFF",
+    "HIGH SPEED"]`, and a row writes `low_speed` for it.
+
+    The page draws a switch of three positions in the middle one, and a
+    switch of two in the first that does not spring back. The drawn position
+    never changes which contact a row names.
+    """
+
+    word_lists = {"positions": "HAND OFF AUTO", "contacts": "HAND AUTO", "spring": "HAND"}
+
+    positions: WordsText = REQUIRED
+    contacts: WordsText = REQUIRED
+    spring: WordsText | None = None
+
+    def define(self) -> dict[str, Decl]:
+        words = [self.option(name) for name in ("positions", "contacts", "spring")]
+        # The contacts come first, so a subclass that restates a pin keeps the order of the pins.
+        return contacts_of(type(self), *words) | super().define()
 
 
 @dataclass(kw_only=True)

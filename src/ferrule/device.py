@@ -89,6 +89,8 @@ from ferrule.parts import (
     replaces,
     split_face,
 )
+from ferrule.positions import Words as WordList
+from ferrule.positions import closes_of, read_words
 from ferrule.project import (
     BusPower,
     ContactSide,
@@ -968,6 +970,11 @@ class Device:
     instant ones. A type whose list is `delayed` has the options `on_delay`
     and `off_delay`, both `str | None`. The declaration or the class line
     states one of them, and every contact in the family of the list gets it.
+    A type sets `word_lists` when options list words, such as the positions
+    of a selector switch. It maps each such option to an example for its
+    findings. The declaration and the class line parse the option into
+    `ferrule.positions.Words`. Annotate the option `WordsText`, or
+    `WordsText | None` when a declaration can leave it out.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
     A type sets `premade = True` when it is a pre-made cable, whose
@@ -1076,6 +1083,7 @@ class Device:
     parts_on_host: ClassVar[bool] = False
     positioned: ClassVar[bool] = False
     contact_list: ClassVar[ContactList | tuple[ContactList, ...] | None] = None
+    word_lists: ClassVar[Mapping[str, str]] = {}
     contactor: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
@@ -1143,6 +1151,12 @@ class Device:
             )
         # Check the inherited entries too: a subclass may change an option's annotation.
         _check_takes(cls, cls.takes)
+        for listing in _lists(cls):
+            if listing.option in cls.word_lists:
+                raise TypeError(
+                    f"{cls.__name__}: word_lists and contact_list both read {listing.option}=. "
+                    "Give one of the two lists an option of its own."
+                )
         _check_moves(cls)
         _check_part_facts(cls)
         _check_labels(cls)
@@ -1229,6 +1243,7 @@ class Device:
         # A value that the class does not allow leaves the device out before the value is parsed.
         # The list of contacts is parsed first, because the class states its values parsed too.
         _read_contacts(self, at)
+        _read_word_lists(self, at)
         _pick_options(self, at)
         self._delay = _read_delay(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
@@ -1586,6 +1601,8 @@ class Device:
                 Code(device, f'.pin("{name}", point)'),
                 "" if parts == "none" else f", or name one of its parts in a row: {parts}",
             )
+        if meant := _turned_hint(self._rec, name):
+            return meant
         if parts == "none" and self._pins:
             return f"it has no parts; name one of its screws in brackets: {self._pin_list()}"
         return f"use one of its parts: {parts}"
@@ -2059,6 +2076,35 @@ class Device:
         )
 
 
+def _turned_hint(rec: DeviceRec, name: str) -> Hint | None:
+    """Return the hint for *name*, which names no contact of the selector switch *rec*.
+
+    It says which positions close each side of a contact, because the row can
+    have a `~` before *name*. If *name* differs from the name of a contact
+    only in case or in the order of its words, the hint lists that contact.
+    Otherwise it lists every contact, and the other parts after them. It is
+    None on any other device.
+    """
+    found: list[tuple[bool, Hint]] = []
+    others: list[Code] = []
+    for key, part in rec.parts.items():
+        if isinstance(part, Contact) and (turn := part.turn) is not None:
+            code = rec.part_code(key)
+            sides = [Hint(code, f" closes in {' or '.join(turn.closing(False))}")]
+            if part.nc:
+                sides.append(Hint(Code("~", code), f" in {' or '.join(turn.closing(True))}"))
+            named = closes_of(name, turn.positions) == turn.closes
+            found.append((named, spread(sides, last=", and ")))
+        else:
+            others.append(rec.part_code(key))
+    if not found:
+        return None
+    if meant := [hint for named, hint in found if named]:
+        return spread(meant, "; ")
+    rest = [Hint("it also has ", spread(others, last=" and "))] if others else []
+    return spread([*(hint for _, hint in found), *rest], "; ")
+
+
 def _part_list(device: Device, as_key: bool) -> str:
     """Return the parts of *device* as a hint lists them, separated by commas.
 
@@ -2479,8 +2525,8 @@ def _listed(values: Sequence[object]) -> str:
 
 # The types of a value that a class attribute narrows an option to.
 # A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's.
-# So is a list of contacts, which `_class_contacts` parses.
-_PLAIN = (str, int, float, bool, type(None), Connector, Contacts)
+# So is a list of contacts or of words, which `_class_contacts` parses.
+_PLAIN = (str, int, float, bool, type(None), Connector, Contacts, WordList)
 
 
 def _mixin_keywords(cls: type[Device]) -> set[str]:
@@ -2679,19 +2725,23 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
 
 
 def _class_contacts(cls: type[Device], name: str, value: Any) -> Any:
-    """Return *value*, the class line's keyword *name*, with each list of contacts in it parsed.
+    """Return *value*, the class line's keyword *name*, with each list of contacts or of words in it parsed.
 
-    A keyword that lists no contacts comes back as it is. Raise TypeError
-    for a list of contacts that can't be read.
+    Any other keyword comes back as it is. A tuple holds the lists that the
+    declaration can pick from. Raise TypeError for a list that can't be read.
     """
-    listing = _listing(cls, name)
-    if listing is None or isinstance(value, list | set | frozenset):
+    # A Python list can hold words. It never lists contacts.
+    listing = None if isinstance(value, list) else _listing(cls, name)
+    if (listing is None and name not in cls.word_lists) or isinstance(value, set | frozenset):
         return value
 
     def one(given: object) -> object:
-        if given is None:
+        if listing is None:
+            found = _words(cls, name, given)
+        elif given is None:
             return None
-        found = read(name, given, listing.first, hosted=cls.positioned, delayed=listing.delayed)
+        else:
+            found = read(name, given, listing.first, hosted=cls.positioned, delayed=listing.delayed)
         if isinstance(found, Wrong):
             raise TypeError(f"{cls.__name__}: {found.message}. Hint: {found.hint}.")
         return found
@@ -2708,6 +2758,32 @@ def _lists(cls: type[Device]) -> tuple[ContactList, ...]:
 def _listing(cls: type[Device], option: str) -> ContactList | None:
     """Return the list of contacts of *cls* that *option* writes, or None."""
     return next((listing for listing in _lists(cls) if listing.option == option), None)
+
+
+def _words(cls: type[Device], name: str, given: object) -> WordList | Wrong | None:
+    """Parse *given*, the option *name* of *cls* that lists words (`Device.word_lists`).
+
+    None stays None on an option that may be left out.
+    """
+    if given is None and getattr(cls, name, REQUIRED) is None:
+        return None
+    # An option with the name of the contacts can give the printed numbers of each one.
+    return read_words(name, given, cls.word_lists[name], numbered=name == "contacts")
+
+
+def _read_word_lists(device: Device, at: Where) -> None:
+    """Parse each option of *device* that lists words, and keep the parsed list in its place.
+
+    Raise `option-value` for a list that can't be read.
+    """
+    for name in type(device).word_lists:
+        given = device.option(name)
+        if given is REQUIRED:
+            continue
+        found = _words(type(device), name, given)
+        if isinstance(found, Wrong):
+            raise OptionError("option-value", at, found.message, found.hint, token=found.token)
+        setattr(device, name, found)
 
 
 def _read_contacts(device: Device, at: Where) -> None:
@@ -3014,6 +3090,8 @@ def _pick_options(device: Device, at: Where) -> None:
                 hint = f"give {f.name} one of {_listed(allowed)}"
             elif _listing(cls, f.name) is not None:
                 hint = f'write its contacts in physical order, such as {f.name}="NO NC"'
+            elif f.name in cls.word_lists:
+                hint = f'write its {f.name}, such as {f.name}="{cls.word_lists[f.name]}"'
             raise OptionError(
                 "option-value",
                 at,
@@ -3030,19 +3108,20 @@ def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> 
     to a signal. The choice is the values that *cls* narrows the option to,
     else the values of its `Literal` annotation. A signal option that *cls*
     does not narrow allows any signal, so it is a choice too. So is the
-    option that lists the contacts, whose text is the words. An option
-    with one value, or with the value None, is left out.
+    option that lists the contacts, whose text is the words, and each option
+    that lists other words. An option with one value, or with the value
+    None, is left out.
     """
     allowed = _kept(cls, "_literals", _option_literals)
     signals = [name for name, (kind, *_) in cls.takes.items() if kind == "signal"]
-    contacts = [listing.option for listing in _lists(cls)]
+    lists = {*cls.word_lists, *(listing.option for listing in _lists(cls))}
     found: dict[str, str] = {}
     for name in [*options, *signals]:
         value = options[name] if name in options else device.option(name)
         if name in cls._narrowed:
             choice = len(cls._narrowed[name]) > 1
         else:
-            choice = name in (*signals, *contacts) or len(allowed.get(name, ())) > 1
+            choice = name in {*signals, *lists} or len(allowed.get(name, ())) > 1
         if choice and value is not None:
             found[name] = str(value)
     return found

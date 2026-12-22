@@ -160,7 +160,8 @@ def _part_lines(names: Mapping[str, object], rec: DeviceRec) -> list[Line]:
 def _contact_lines(names: Mapping[str, object], sides: Sequence[ContactSide]) -> list[Line]:
     """Return a line for each of *sides*, the sides of one contact. A changeover contact has two.
 
-    A timed contact has its delay too, such as "NO, on delay 5 s".
+    A timed contact has its delay too, such as "NO, on delay 5 s". A contact
+    of a selector switch has the positions that close the side.
     """
     out: list[Line] = []
     for side in sides:
@@ -168,6 +169,9 @@ def _contact_lines(names: Mapping[str, object], sides: Sequence[ContactSide]) ->
         what = ("changeover, " if len(sides) > 1 else "") + ("NC" if side.nc else "NO")
         if side.delay is not None:
             what += f", {side.delay}"
+        part = side.owner.parts[side.part]
+        if isinstance(part, Contact) and part.turn is not None:
+            what = f"closed in {' or '.join(part.turn.closing(side.nc))}"
         code = _code(names, side.owner, side.part, side.code, "wire", side.nc)
         out.append((name, _poles(side.ends), what, code))
     return out

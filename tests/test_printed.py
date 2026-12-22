@@ -117,6 +117,11 @@ NAMED = {
     "pushbutton with one block": 'PB1 = Pushbutton("PB1").mount(ContactBlock(contacts="SPDT"))',
     "red pushbutton": 'PB1 = GCX3221_24("PB1").mount(ECX1040())',
     "red pushbutton for 120 V": 'PB1 = GCX3221_120("PB1").mount(ECX1030())',
+    "selector": 'hoa = Selector("SS1", "Pump", positions="HAND OFF AUTO", '
+    'contacts="HAND AUTO HAND HAND_AUTO")',
+    "selector with one contact": 'SS1 = Selector("SS1", positions="OFF ON", contacts="ON")',
+    "selector with the numbers of its maker": 'SS1 = Selector("SS1", positions=["LOW SPEED", "OFF"], '
+    'contacts={"5..6": "LOW SPEED", "7..8": "OFF"})',
     "e-stop": 'ES1 = EStop("ES1")',
     "red e-stop": 'ES1 = GCX3226_24("ES1").mount(ECX1040())',
     "red e-stop for 120 V": 'ES1 = GCX3226_120("ES1")',

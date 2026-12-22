@@ -766,5 +766,41 @@ with Sheet("S"):
     with power(L1, ret=N): load(K1)
 """,
     ),
+    (
+        "unknown-part",
+        "selector's other side",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1").spare("contact")
+    SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(SS1.off_auto): load(CR1)
+""",
+    ),
+    (
+        "unknown-part",
+        "selector's word",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1").spare("contact")
+    SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(SS1.manual): load(CR1)
+""",
+    ),
+    (
+        "bare-family",
+        "selector",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1").spare("contact")
+    SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND HAND")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(SS1.hand): load(CR1)
+""",
+    ),
 ]
 """The code of each drawing's finding, which case it is, and the lines after `HEAD`."""

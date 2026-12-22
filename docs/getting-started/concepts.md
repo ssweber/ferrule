@@ -191,6 +191,35 @@ A `TimerBlock` puts timed contacts on the front of a contactor. A row names them
 
 A timer can also have contacts that don't wait, which it lists in `contacts=`. The plain name could then mean either kind, so write `run_on.timed` or `run_on.contact`.
 
+## Selector switches
+
+```python
+from ferrule.hardware.generic import Selector
+
+with panel:
+    blower      = Contactor("M3", "Blower").spare("poles")
+    blower_mode = Selector("SS1", "Blower", positions="HAND OFF AUTO", contacts="HAND AUTO")
+    door        = LimitSwitch("LS2", "Door closed")
+    not_in_hand = PilotLight("PL5", "Blower not in hand", color="amber")
+
+with Sheet("Blower"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(Or(blower_mode.hand, And(blower_mode.auto, door))):  load(blower)
+        with wire(~blower_mode.hand):                                  load(not_in_hand)
+```
+
+![The Blower sheet, with a contact of the selector switch in each of three branches](../images/concepts-blower.svg)
+
+`positions=` lists the positions from left to right. `contacts=` lists each contact by the position that closes it, and a row names the contact by that word: `blower_mode.hand` is closed in HAND. The drawing prints the word under the contact.
+
+A contact that closes in two positions has both words, joined with an underscore. List it as `contacts="HAND_AUTO"` and write `blower_mode.hand_auto`.
+
+`~blower_mode.hand` is closed in every position but HAND, so the drawing prints OFF AUTO under it.
+
+`spring="HAND"` says that the switch springs back from HAND.
+
+Put a position of two words in a list: `positions=["LOW SPEED", "OFF", "HIGH SPEED"]`. A row then writes `low_speed`.
+
 ## The names of a device
 
 ```python
@@ -216,7 +245,7 @@ M1  Contactor
 
 | File | What is in it |
 |------|---------------|
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-6` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-7` |
 | `conveyor.wires.csv` | every wire, from pin to pin |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

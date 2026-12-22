@@ -19,6 +19,7 @@ from ferrule.findings import Finding, count
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
 if TYPE_CHECKING:
+    from ferrule.positions import Turn
     from ferrule.project import Numbering, Side
     from ferrule.quantities import Delay, Quantity, Unusable, Value, Voltage
 
@@ -298,6 +299,9 @@ class BuiltPart:
 
     `delay` is the delay of a contact that a timer moves. It is None for any
     other part.
+
+    `turn` holds the positions of a selector switch and the ones that close
+    the contact. It is None for any other part.
     """
 
     name: str
@@ -307,6 +311,7 @@ class BuiltPart:
     address: str | None = None
     contact: bool = False
     delay: Delay | None = None
+    turn: Turn | None = None
 
 
 @dataclass(frozen=True)
