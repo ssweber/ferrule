@@ -148,13 +148,10 @@ class SymbolSizes:
     # A switch: a blade between two posts.
     post: float = _units(8)
     post_radius: float = _units(1.5)
-    blade_rise: float = _units(8)
-    blade_drop: float = _units(3)
-    # An actuator mark hangs this far below a limit switch's line, or below a contact's plates,
-    # on a stem from the middle of the blade or the contact.
+    # The mark of a temperature switch hangs this far below the contact's plates, on a stem.
+    # The rod of an IEC float and the paddle of an IEC flow switch are this long.
     hang: float = _units(4)
-    # The wedge of a limit switch.
-    wedge_half: float = _units(2.5)
+    # The wedge on the blade of a limit switch, square to the blade in the US symbol.
     wedge_height: float = _units(4)
     # The zigzag of a temperature switch, about as tall as a contact's plates.
     zigzag_half: float = _units(3)
@@ -542,10 +539,7 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "slash_reach": (1 / 2, "M"),
     "post": (1, "U"),
     "post_radius": (1 / 2, "O"),
-    "blade_rise": (3 / 2, "M"),
-    "blade_drop": (1 / 2, "M"),
     "hang": (1 / 3, "M"),
-    "wedge_half": (1 / 3, "M"),
     "wedge_height": (2 / 3, "M"),
     "zigzag_half": (1 / 2, "M"),
     "zigzag_step": (1 / 4, "M"),

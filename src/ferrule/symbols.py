@@ -631,23 +631,6 @@ def _posts(y: float, w: float, k: SymbolSizes) -> list[Shape]:
     return shapes + [Circle(c - k.post, y, k.post_radius), Circle(c + k.post, y, k.post_radius)]
 
 
-def _blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], float, float]:
-    """Return a switch's blade between two posts, and the middle of the blade.
-
-    The blade of a normally open switch rises clear of the right post. The
-    blade of a normally closed one rests below it.
-    """
-    c = w / 2
-    reach = k.post + k.post_radius
-    shapes = _posts(y, w, k)
-    start = (c - k.post + k.post_radius, y)
-    end = (
-        (c + reach - k.post_radius / 2, y + k.blade_drop) if nc else (c + k.post, y - k.blade_rise)
-    )
-    shapes.append(Line(*start, *end))
-    return shapes, (start[0] + end[0]) / 2, (start[1] + end[1]) / 2
-
-
 def _hang(
     mark: Callable[[float, float, SymbolSizes], list[Shape]],
     mx: float,
@@ -657,12 +640,6 @@ def _hang(
 ) -> list[Shape]:
     """Return a stem from (mx, my) down to *under*, and *mark* below the stem."""
     return [Line(mx, my, mx, under), *mark(mx, under, k)]
-
-
-def _wedge(mx: float, top: float, k: SymbolSizes) -> list[Shape]:
-    """Return the wedge of a limit switch, with its tip at (mx, top)."""
-    base = top + k.wedge_height
-    return [Polygon(((mx, top), (mx - k.wedge_half, base), (mx + k.wedge_half, base)))]
 
 
 def _zigzag(mx: float, top: float, k: SymbolSizes) -> list[Shape]:
@@ -859,17 +836,11 @@ def _contact(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     return shapes + _plates(c, y, k.plate_half_gap, k.plate_half_height, nc, k)
 
 
-def _limit(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
-    k = style.sizes
-    shapes, mx, my = _blade(y, w, nc, k)
-    return shapes + _hang(_wedge, mx, my, y + k.hang, k)
-
-
-# Square D Wiring Diagram Book 0140CT9201, table 1, p. 1. The three
-# switches share a blade and rod. The NO blade falls toward the actuator,
-# and the NC blade rests on top of the fixed post. Capital X JIC 132–139
-# shows the same motion.
-def _process_blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], float]:
+# Square D Wiring Diagram Book 0140CT9201, table 1, p. 1. The limit, float,
+# pressure and flow switches share a blade, and the last three a rod. The NO
+# blade falls toward the actuator, and the NC blade rests on top of the fixed
+# post. Capital X JIC 132–139 shows the same motion.
+def _blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[Shape], float]:
     c, post, r = w / 2, k.post, k.post_radius
     # A tangent touches the post even when the pen or grid changes size.
     run = 2 * post - r
@@ -882,6 +853,25 @@ def _process_blade(y: float, w: float, nc: bool, k: SymbolSizes) -> tuple[list[S
         drop = -2 * post * r / math.sqrt(run * run - r * r)
     blade = Line(c - post + r, y, c + post + r, y + drop)
     return _posts(y, w, k) + [blade], y + drop * (post - r) / (2 * post)
+
+
+def _limit(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
+    """Return a US limit switch: a blade with a wedge on its lower side.
+
+    The wedge starts at the hinge of the blade. Its short side stands square
+    on the blade, as in the table that `_blade` cites. The short side meets
+    the blade halfway along, as in LS1 of Tumbler sheet 4. There it is clear
+    of the post under a closed blade.
+    """
+    k = style.sizes
+    shapes, _ = _blade(y, w, nc, k)
+    blade = shapes[-1]
+    assert isinstance(blade, Line)
+    dx, dy = blade.x2 - blade.x1, blade.y2 - blade.y1
+    foot = (blade.x1 + dx / 2, blade.y1 + dy / 2)
+    reach = k.wedge_height / math.hypot(dx, dy)
+    tip = (foot[0] - reach * dy, foot[1] + reach * dx)
+    return shapes + [Polyline(((blade.x1, blade.y1), tip, foot), "symbol")]
 
 
 def _ball(x: float, top: float, k: SymbolSizes) -> list[Shape]:
@@ -920,7 +910,7 @@ def _level(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
     # Two arcs meet at the tips of the float. Its rod ends above the top arc.
     half = _actuator_half(k)
     r = 5 * half / 4
-    angle = math.degrees(math.asin(half / r))
+    angle = math.degrees(math.asin(4 / 5))  # half / r, also when a style makes both 0
     cy = edge - half
     return [
         Arc(x + r - half / 2, cy, r, 180 - angle, 180 + angle),
@@ -955,7 +945,7 @@ def _process(mark: Callable[[float, float, SymbolSizes], list[Shape]], *, iec: b
         if iec:
             blade, (_, mid), _ = _lean(0, w, nc, k)
         else:
-            blade, mid = _process_blade(0, w, nc, k)
+            blade, mid = _blade(0, w, nc, k)
         ys = line_ys(lines, style)
         shapes = [move(piece, 0, y) for y in ys for piece in blade]
         last = ys[-1] + mid

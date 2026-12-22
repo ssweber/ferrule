@@ -13,6 +13,7 @@ from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 import pytest
 
 import ferrule
+from ferrule import symbols
 from ferrule.config import Preset, preset
 from ferrule.findings import Finding
 from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
@@ -545,6 +546,23 @@ def test_a_page_draws_with_any_three_values_that_the_file_accepts(folder: Path, 
     built = ferrule.build(ferrule.record(EXAMPLES / "pump" / "pump.py"))
     for page in package(built, found.style).pages:
         svg(draw(built, page), found.style)
+
+
+@pytest.mark.parametrize("name", sorted(PRESETS))
+def test_every_symbol_draws_with_any_one_size_at_zero(name: str) -> None:
+    style = PRESETS[name]
+    drawn = 0
+    for each in fields(style.symbols):
+        changed = replace(style, symbols=replace(style.symbols, **{each.name: 0}))
+        try:
+            changed.check()
+        except ValueError:
+            continue  # the file refuses this value
+        drawn += 1
+        for kind in symbols.NAMES:
+            for nc in (False, True):
+                symbols.symbol(kind, 1, nc, changed)
+    assert drawn > 30
 
 
 @pytest.mark.parametrize("name", sorted(PRESETS))

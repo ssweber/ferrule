@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 from test_build import build_text
+from ways import directed
 
+from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.ids import PinId
-from ferrule.scene import Arc, Circle, Line, Rect, Text
-from ferrule.style import PRESETS
+from ferrule.scene import Arc, Circle, Line, Polyline, Rect, Text
+from ferrule.style import PRESETS, Style
 from ferrule.symbols import symbol
 
 
@@ -52,7 +54,7 @@ def test_process_marks_distinguish_all_six_positions(preset: str) -> None:
     assert len(forms) == 6
 
 
-@pytest.mark.parametrize("name", ["float_switch", "pressure_switch", "flow_switch"])
+@pytest.mark.parametrize("name", ["float_switch", "pressure_switch", "flow_switch", "limit_switch"])
 @pytest.mark.parametrize("nc", [False, True])
 def test_the_us_blade_falls_open_and_touches_the_post_when_closed(name: str, nc: bool) -> None:
     drawing = symbol(name, nc=nc)
@@ -65,6 +67,44 @@ def test_the_us_blade_falls_open_and_touches_the_post_when_closed(name: str, nc:
         assert slope < 0 and distance == pytest.approx(right.r)
     else:
         assert slope > 0 and distance > right.r
+
+
+@pytest.mark.parametrize("style", [Style(), PRESETS["us"]], ids=["no look", "us"])
+@pytest.mark.parametrize("nc", [False, True])
+def test_the_wedge_of_a_us_limit_switch_stands_on_the_blade(nc: bool, style: Style) -> None:
+    drawing = symbol("limit_switch", nc=nc, style=style)
+    (wedge,) = [s for s in drawing.shapes if isinstance(s, Polyline)]
+    hinge, tip, foot = wedge.points
+    blade = next(s for s in drawing.shapes if isinstance(s, Line) and (s.x1, s.y1) == hinge)
+    along = (blade.x2 - blade.x1, blade.y2 - blade.y1)
+    # The foot is on the blade, the short side is square to it, and the tip points down.
+    assert (foot[0] - hinge[0]) * along[1] == pytest.approx((foot[1] - hinge[1]) * along[0])
+    assert (tip[0] - foot[0]) * along[0] + (tip[1] - foot[1]) * along[1] == pytest.approx(0)
+    assert tip[1] > foot[1]
+    # At least one pen of white separates the short side from the right post.
+    post = max((s for s in drawing.shapes if isinstance(s, Circle)), key=lambda s: s.cx)
+    pen = style.pens.symbol.width
+    assert post.cx - post.r - max(foot[0], tip[0]) >= 2 * pen
+
+
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT])
+@pytest.mark.parametrize("nc", [False, True])
+def test_a_us_limit_switch_has_the_blade_of_a_float_switch_on_each_page(
+    nc: bool, flow: Flow
+) -> None:
+    style = directed(PRESETS["us"], flow)
+    limit, float_ = (symbol(name, nc=nc, style=style) for name in ("limit_switch", "float_switch"))
+    (wedge,) = [s for s in limit.shapes if isinstance(s, Polyline)]
+    ball = max((s for s in float_.shapes if isinstance(s, Circle)), key=lambda s: s.r)
+    (blade,) = [s for s in limit.shapes if isinstance(s, Line) and s.x1 != s.x2 and s.y1 != s.y2]
+    assert blade in float_.shapes
+
+    def side(x: float, y: float) -> bool:
+        along = (blade.x2 - blade.x1, blade.y2 - blade.y1)
+        return along[0] * (y - blade.y1) - along[1] * (x - blade.x1) > 0
+
+    # The wedge is on the side of the blade where the float hangs.
+    assert side(*wedge.points[1]) == side(ball.cx, ball.cy)
 
 
 @pytest.mark.parametrize("name", ["float_switch", "pressure_switch", "flow_switch"])
