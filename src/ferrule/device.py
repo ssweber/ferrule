@@ -117,6 +117,7 @@ from ferrule.quantities import (
     Voltage,
     Wrong,
     accepted,
+    one_line,
     parse,
     shown,
 )
@@ -295,7 +296,7 @@ def spoiled(item: object) -> bool:
 
 
 def _labels(value: object) -> tuple[str, ...]:
-    return tuple(s.strip() for s in str(value).split(","))
+    return tuple(s.strip() for s in one_line(value).split(","))
 
 
 def _called(args: tuple[object, ...]) -> tuple[str, ...]:
@@ -350,7 +351,7 @@ def _read(args: tuple[object, ...]) -> tuple[str, ...]:
 
 def _joined(args: tuple[object, ...]) -> str:
     """Return *args* as one string of wire numbers, and leave out the blank ones: `"90,91"`."""
-    return ",".join(text for text in (str(arg).strip() for arg in args) if text)
+    return ",".join(text for text in (one_line(arg).strip() for arg in args) if text)
 
 
 def _labels_code(labels: tuple[str, ...]) -> str:
@@ -513,7 +514,7 @@ class ContactRef(Ref):
         rec = self.device._rec
         whole = f"{py_name(rec.tag)}.{self.family}"
         if not isinstance(index, str) or index.isdecimal():
-            problem = f"{rec.tag} has no part {self.family}[{index}]"
+            problem = f"{rec.tag} has no part {self.family}[{one_line(index)}]"
             return UnknownName("unknown-part", where(), problem, contacts_hint(sides))
         ends = ends_of(index)
         problem = f"{index} is not one contact of {rec.tag}. "
@@ -598,7 +599,7 @@ class RefList:
                 f"{py_name(self.device._rec.tag)}.{self.name} takes one index",
                 f"name one of its parts: {family_text(self.device, self.name)}",
             )
-        key = f"{self.name}[{index}]"
+        key = f"{self.name}[{one_line(index)}]"
         if key not in self.device._parts:
             raise UnknownName(
                 "unknown-part",
@@ -1066,6 +1067,10 @@ class Device:
         _check_moves(cls)
         _check_part_facts(cls)
         _check_labels(cls)
+        if "__repr__" not in vars(cls):
+            # @dataclass writes a `__repr__` for a class that has none of its own. That one
+            # reads each field, and reading `lamp` on a button with no lamp is a finding.
+            cls.__repr__ = cls.__repr__
         cls._narrowed = _narrow(cls, options)
         cls._lined = frozenset(options)
         _check_fixed_parts(cls, defs)
@@ -1536,7 +1541,22 @@ class Device:
         raise self._unknown(at, problem, hint, token, [key])
 
     def __repr__(self) -> str:
-        return f'{type(self).__name__}("{self.tag}")'
+        """The device as a declaration writes it, with its tag alone: `Contactor("C1")`."""
+        rec = self.__dict__.get("_rec")
+        stated = isinstance(self.tag, str) and self.tag != _untagged(type(self))
+        if not stated or (rec is not None and not rec.tagged):
+            return f"{type(self).__name__}()"
+        return f"{type(self).__name__}({json.dumps(self.tag, ensure_ascii=False)})"
+
+    def __str__(self) -> str:
+        """The parts and the pins of the device, as `print()` shows them (`ferrule.printed`)."""
+        from ferrule.printed import device_text
+
+        return device_text(self)
+
+    def __format__(self, spec: str) -> str:
+        """The short form, so that `f"See {C1}"` in a description or a note stays on one line."""
+        return format(repr(self), spec)
 
     # ── declarations ────────────────────────────────────────────────────
 

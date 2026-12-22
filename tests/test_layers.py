@@ -36,6 +36,7 @@ RECORDER = {
     "mount",
     "names",
     "parts",
+    "printed",
     "project",
     "quantities",
     "record",

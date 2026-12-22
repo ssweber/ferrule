@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 import math
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -58,7 +59,7 @@ from ferrule.project import (
     part_name,
     py_name,
 )
-from ferrule.quantities import Wrong, number, shown
+from ferrule.quantities import Wrong, number, one_line, shown
 
 WIRES = 2
 """How many wires a terminal accepts when neither the drawing nor its part says."""
@@ -1657,7 +1658,7 @@ class Strip(Places):
                 if _is_marking(mark, wrong):
                     first.setdefault(str(mark), mark)
             # A terminal with a wrong marking still counts, so that its bank is not too small.
-            own = tuple(first.get(str(mark), str(mark)) for mark in marks)
+            own = tuple(first.get(str(mark), one_line(mark)) for mark in marks)
             limit = g.wires if g.wires is not None else math.inf
             seat = Seat(spots[0], g.level, g.color)
             self._banks.append(BankRec(g.name, own, limit, g.part, seat, wrong.place.name))
@@ -2226,7 +2227,20 @@ class Strip(Places):
         return f"name {kinds}: {', '.join(names)}{more}"
 
     def __repr__(self) -> str:
-        return f"Strip({self.tag!r})"
+        """The strip as a declaration writes it, with its tag alone: `Strip("TB1")`."""
+        tag = vars(self).get("tag")
+        written = json.dumps(tag, ensure_ascii=False) if isinstance(tag, str) else ""
+        return f"{type(self).__name__}({written})"
+
+    def __str__(self) -> str:
+        """The groups and the terminals of the strip, as `print()` shows them (`ferrule.printed`)."""
+        from ferrule.printed import strip_text
+
+        return strip_text(self)
+
+    def __format__(self, spec: str) -> str:
+        """The short form, so that `f"See {TB1}"` in a description or a note stays on one line."""
+        return format(repr(self), spec)
 
 
 def _check_class(project: RecordedProject, cls: type[Strip], at: Where) -> bool:
