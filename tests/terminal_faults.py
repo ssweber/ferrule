@@ -38,30 +38,34 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
 }
 
 # The random banks repeat those cases. Each key is the first seed of a batch of 50. Its values
-# count the "twice" faults (#300, #304), the "unlisted" faults (#245, #298) and the "unplaced"
-# faults (#245). The last value is a hash of the seed and the text of each fault, so that a new
-# fault can't take the place of a fixed one.
+# count the "twice" faults (#300, #304), the "unlisted" faults (#245, #298), the "unplaced"
+# faults (#245) and the "barless" faults (#298). The last value is a hash of the seed and the
+# text of each fault, so that a new fault can't take the place of a fixed one.
+#
+# A "barless" line runs from one terminal of a bar to another, past terminals that the
+# sheet does not draw. A reader takes it for one jumper between the two. How the page should show
+# the terminals between them is question (b) of #304.
 BANK_COUNTS = {
-    0: (61, 22, 21, "0845df36"),
-    50: (51, 11, 18, "fbc289a9"),
-    100: (75, 16, 10, "4e0b72f2"),
-    150: (56, 15, 11, "1857211d"),
-    200: (53, 19, 22, "718b3db6"),
-    250: (53, 27, 22, "b63f5b7d"),
-    300: (79, 15, 10, "9b8b23b9"),
-    350: (73, 12, 19, "d2072635"),
-    400: (74, 19, 21, "c515ebbf"),
-    450: (70, 26, 16, "34bd2fb2"),
-    500: (56, 17, 13, "5a93a27d"),
-    550: (78, 16, 11, "6b3df11c"),
-    600: (48, 23, 15, "6e53bec2"),
-    650: (73, 20, 20, "86e70035"),
-    700: (84, 24, 13, "116a1fbf"),
-    750: (66, 13, 12, "6a660bf1"),
-    800: (80, 18, 21, "fa6e7df2"),
-    850: (60, 21, 15, "7f7765b4"),
-    900: (81, 22, 24, "f7bd0d15"),
-    950: (70, 27, 23, "89002148"),
+    0: (61, 22, 21, 4, "9d098fd0"),
+    50: (51, 11, 18, 8, "ee5c891e"),
+    100: (75, 16, 10, 7, "8f0e0c22"),
+    150: (56, 15, 11, 7, "f9383f27"),
+    200: (53, 19, 22, 4, "505ef38f"),
+    250: (53, 27, 22, 6, "9b5ead7a"),
+    300: (79, 15, 10, 8, "fc4a7055"),
+    350: (73, 12, 19, 8, "794bac63"),
+    400: (74, 19, 21, 10, "66424633"),
+    450: (70, 26, 16, 6, "2652cf78"),
+    500: (56, 17, 13, 6, "59535186"),
+    550: (78, 16, 11, 8, "b7f5bc26"),
+    600: (48, 23, 15, 13, "a59110f4"),
+    650: (73, 20, 20, 11, "25d8cfac"),
+    700: (84, 24, 13, 12, "6c60cf73"),
+    750: (66, 13, 12, 9, "b6dd8ab4"),
+    800: (80, 18, 21, 11, "27ac32ac"),
+    850: (60, 21, 15, 8, "631d9827"),
+    900: (81, 22, 24, 7, "69afc744"),
+    950: (70, 27, 23, 9, "7523680a"),
 }
 
 

@@ -63,6 +63,7 @@ Some of these look like a missing check. They are not one.
 - **Use the conventions that readers know.** ferrule invents no mark of its own. Its readers are small shops, integrators and maintenance engineers, and they trust a complete and plain package.
 - **A page draws only what the build states.** It adds no earth to a shield.
 - **Two rows fed by one terminal share its symbol.** The later row taps a dot on the line just after the terminal.
+- **A row from a rail into a jumpered bank starts at the rail**, whichever terminal the row uses, on US and IEC pages. The jumper bar can feed that terminal, with no wire from the rail to it. The terminal list shows where each wire from the rail lands, and the jumper bar.
 - **A connected line keeps one width along its way.** So the width of a line never shows that it carries power.
 - **Pages break between whole circuits and leave white space.** They are never balanced.
 - **Only a field cable gets an oval**, because its cores need telling apart. A cordset has a molded connector.

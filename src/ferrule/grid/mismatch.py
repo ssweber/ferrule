@@ -18,7 +18,7 @@ fits, and some of the wires that only a `.pin()` asks for.
 They go in a `wire-not-drawn` info. It is no warning, because `--strict`
 would then fail a drawing that the user can't change (issue #229).
 
-Two kinds of fault are left out (`_told`). Only the tests read them until
+Some kinds of fault are left out (`_told`). Only the tests read them until
 issue #304 is done.
 
 A build with an error gets neither. Its wire list is not final until the
@@ -80,8 +80,16 @@ def _told(fault: Fault) -> bool:
 
     Two rows can bring different wires to one terminal and each draw it. How
     such a page should look is an open question of issue #304.
+
+    A "strayed" fault is a line at the wrong terminal of the right jumper bar,
+    and a "barless" fault is a line along a bar that passes terminals that the
+    sheet does not draw. ferrule still draws some pages with them (issue #298),
+    and the user can't change that. The last step of issue #304 ends this
+    exception.
     """
-    return fault.kind != "unlisted" and (fault.kind != "twice" or fault.wire is not None)
+    if fault.kind in ("unlisted", "strayed", "barless"):
+        return False
+    return fault.kind != "twice" or fault.wire is not None
 
 
 def _warning(
