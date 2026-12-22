@@ -245,6 +245,94 @@ def test_a_plain_class_attribute_for_an_option_is_a_type_error(body: str, messag
         exec(source, namespace)
 
 
+OWN_PART = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Contact, Load, Return, Through
+
+class Own({base}):
+    {body}
+
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Panel"):
+    X1 = Own("X1"{args}
+    H1 = Horn("H1", volts="24vdc")
+with Sheet("S"):
+    with power(P, ret=N):
+        {row}
+"""
+
+
+@pytest.mark.parametrize(
+    ("base", "name", "part", "args", "row"),
+    [
+        (
+            "Pushbutton",
+            "lamp",
+            'Load("A1", Return("A2"))',
+            ', contacts="NO")',
+            "with wire(X1): load(X1.lamp); load(H1)",
+        ),
+        (
+            "Contactor",
+            "aux",
+            'Contact(no=("83", "84"))',
+            ').spare("coil", "poles")',
+            "with wire(X1.aux): load(H1)",
+        ),
+        # The declaration still writes an option that has no default.
+        (
+            "Breaker",
+            "poles",
+            'Through("1", "2")',
+            ", poles=1)",
+            "with wire(X1): load(H1)",
+        ),
+    ],
+)
+@pytest.mark.parametrize("note", ["", ": object"])
+def test_a_part_in_the_body_for_an_option_goes_in_define(
+    tmp_path: Path, base: str, name: str, part: str, args: str, row: str, note: str
+) -> None:
+    def drawing(body: str) -> Path:
+        path = tmp_path / "panel.py"
+        path.write_text(OWN_PART.format(base=base, body=body, args=args, row=row), "utf-8")
+        return path
+
+    with pytest.raises(TypeError, match=rf"Own\.{name}: .* return it from define\(\)") as error:
+        ferrule.record(drawing(f"{name}{note} = {part}"))
+    assert "class Own(" not in str(error.value)
+    # The advice works.
+    assert f'return {{**super().define(), "{name}": ...}}' in str(error.value)
+    body = f'def define(self): return {{**super().define(), "{name}": {part}}}'
+    built = ferrule.build(ferrule.record(drawing(body)))
+    assert built.findings == []
+
+
+@pytest.mark.parametrize(
+    ("base", "name"),
+    [("Motor", "speed_switch"), ("Contactor", "single_phase"), ("Pushbutton", "contacts")],
+)
+def test_a_part_in_the_body_for_an_option_that_builds_no_such_part_needs_another_name(
+    base: str, name: str
+) -> None:
+    source = (
+        f"from ferrule.hardware.generic import {base}\nfrom ferrule.parts import Contact\n"
+        f"class Own({base}):\n    {{}} = Contact(no=('83', '84'))\n"
+    )
+    message = rf"Own\.{name}: .* a row can't name a part by it\. Give Contact\(.*\) another name\."
+    with pytest.raises(TypeError, match=message):
+        exec(source.format(name), {})
+    exec(source.format("extra"), {})
+
+
+def test_a_part_in_the_body_for_an_option_with_no_default_needs_another_name() -> None:
+    own = "class Own(Bad):\n    ports = Contact(no=('1', '2'))\n"
+    source = ANNOTATED.format(body="ports: int") + "from ferrule.parts import Contact\n" + own
+    with pytest.raises(TypeError, match=r"Own\.ports: .* Give Contact\(.*\) another name\."):
+        exec(source, {})
+
+
 ANNOTATED = """\
 from dataclasses import dataclass
 from typing import Literal
