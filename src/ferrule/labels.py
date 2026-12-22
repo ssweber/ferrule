@@ -253,7 +253,10 @@ class Labels:
         """
         sides = self.sides(style.labels)
         side: Way = 0 if inside else sides.pin
-        gap = (style.text_gap if inside else style.pin_gap, style.pin_gap)
+        # On an upright page, a name inside a box stands over the end of its line, so the gap
+        # leaves room for the part of the text under its baseline.
+        along = max(style.text_gap, _descent("pin", style)) if inside else style.pin_gap
+        gap = (along, style.pin_gap)
         slots: list[Slot] = []
         for pin in drawing.pins:
             if pin.name not in ("in", "out"):
