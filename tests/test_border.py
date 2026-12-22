@@ -208,9 +208,9 @@ def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProjec
                     lines.append(xref.cite(xref.Spot(other.label, 0.0, 0.0, line=y), style))
     assert [line.split("-")[0] for line in lines] == ["(2", "(4"]
     assert refs["C1.coil"] == lines
-    # The grid draws the contacts on line 8 of sheet 2 and line 42 of sheet 4. A change that
+    # The grid draws the contacts on line 8 of sheet 2 and line 41 of sheet 4. A change that
     # moves them fails here first. The PDF cites zones, not lines, so it gives no literal here.
-    assert lines == ["(2-08)", "(4-42)"]
+    assert lines == ["(2-08)", "(4-41)"]
 
 
 def test_the_border_numbers_the_lines_that_references_name(built: dict[str, BuiltProject]) -> None:

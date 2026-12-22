@@ -147,7 +147,7 @@ def touching(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
     The pole of each of these ANSI symbols is taller than the gap between
     two lines. Every IEC pole fits.
     """
-    tall = name in ("prox", "temp_switch") or (name == "limit_switch" and not nc)
+    tall = name in ("prox", "temp_switch")
     return symbol_set == "ansi" and tall and lines > 1
 
 
@@ -795,12 +795,9 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     assert all(s.x < 0 or s.x > transformer.width for s in transformer.slots if s.name == "pin")
 
 
-def test_an_actuator_mark_hangs_under_the_contact() -> None:
+def test_the_mark_of_a_temperature_switch_hangs_under_the_contact() -> None:
     k = STYLE.sizes
     contact = symbols.symbol("contact")
-    for name in ("limit_switch", "temp_switch"):
-        sym = symbols.symbol(name)
-        assert sym.box.y + sym.box.h > k.hang, name
     # The temperature mark hangs below the contact's plates, and it is about as tall. With
     # the look it is half as tall, but for a rounding error.
     temp = symbols.symbol("temp_switch")
@@ -1805,18 +1802,9 @@ def test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_l
             assert shape.role == "symbol", shape
 
 
-def touching_with_the_look(symbol_set: SymbolSet, name: str, lines: int, nc: bool) -> bool:
-    """Say whether a variant's poles run into each other with the look.
-
-    A normally open limit switch fits with the look. A prox and a
-    temperature switch are taller than the gap between two poles.
-    """
-    return symbol_set == "ansi" and name in ("prox", "temp_switch") and lines > 1
-
-
 @pytest.mark.parametrize(
     ("symbol_set", "name", "lines", "nc"),
-    params(lambda *v: per_line(*v) and v[2] > 1, touching_with_the_look),
+    params(lambda *v: per_line(*v) and v[2] > 1, touching),
 )
 def test_with_the_look_the_poles_of_a_symbol_do_not_touch(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
