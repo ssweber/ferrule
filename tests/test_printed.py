@@ -53,6 +53,9 @@ NAMED = {
     "tagged aux block": 'X = AuxBlock("X", aux="NO NC")\nC1 = Contactor("C1").mount(X)',
     "a tagged block itself": 'C1 = Contactor("C1", aux="NO")\n'
     'X = AuxBlock("X", aux="NO NC")\nC1.mount(X)\nX = X',
+    "timer relay": 'T1 = TimerRelay("T1", off_delay="30 s")',
+    "timer relay with an instant contact": 'T1 = TimerRelay("T1", on_delay="1 s", contacts="SPDT")',
+    "timer block": 'C1 = Contactor("C1", aux="NO").mount(TimerBlock(off_delay="0-30 s"))',
     "a block itself": 'PB1 = Pushbutton("PB1", contacts="NO")\n'
     'X = ContactBlock(contacts="NC")\nPB1.mount([X, ContactBlock(contacts="NO")])\nX = X',
     "one position twice": 'C1 = Contactor("C1", aux={"13..14": "NO", "21..22": "NC", "31..32": '

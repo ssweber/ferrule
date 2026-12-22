@@ -1,33 +1,45 @@
-"""The rating that a part prints under its symbol, above its description.
+"""The rating or the delay that a part prints under its symbol, above its description.
 
-`Under` reads the rating of each part from the built project. The entry of
-a symbol says whether the symbol prints one (`symbols.Entry.rated`). The
-layers of `ferrule.grid` read the rating here.
+`Under` reads both from the built project. The entry of a symbol says
+whether the symbol prints a rating (`symbols.Entry.rated`). A coil that
+moves timed contacts prints their delay. The layers of `ferrule.grid` read
+the text here.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ferrule import symbols
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.quantities import AmpRange, Amps
 from ferrule.style import Style
 
 
 class Under:
-    """The rating that each part of a built project prints under its symbol."""
+    """The rating or the delay that each part of a built project prints under its symbol."""
 
     def __init__(self, built: BuiltProject, style: Style) -> None:
         self.style = style
         self.devices = {d.tag: d for d in built.devices}
         self.ratings = {(p.device, p.part): p.rating for p in built.protections}
+        self.delays = {
+            (d.tag, mover): text
+            for d in built.devices
+            for mover, moved in d.moves.items()
+            if (text := _delay_text(d, mover, moved))
+        }
 
     def rating_of(self, tag: str, part: str | None, symbol: str) -> str | None:
         """Return the rating that part *part* of device *tag* prints at *symbol*, such as "5 A", or None.
 
         Only a symbol whose entry is `rated` prints a rating, such as a
         fuse, a breaker or an overload. An overload prints the range that
-        it can be set to, such as "2.5..4 A".
+        it can be set to, such as "2.5..4 A". A coil that moves timed
+        contacts prints their delay, such as "OFF DELAY 30 S".
         """
+        if part is not None and (delay := self.delays.get((tag, part))) is not None:
+            return delay
         if not symbols.entry(symbol, self.style.symbol_set).rated or part is None:
             return None
         amps = self.ratings.get((tag, part))
@@ -43,3 +55,17 @@ class Under:
                 case AmpRange() as setting if value.kind == "setting":
                     return str(setting)
         return None
+
+
+def _delay_text(device: BuiltDevice, mover: str, moved: Sequence[str]) -> str:
+    """Return the delay of the timed parts of *device* in *moved*, or "" when none is timed.
+
+    *mover* is the coil that moves them. The coil of a contactor with a
+    timer block prints "TIMER" before the delay, because the contactor
+    itself closes at once.
+    """
+    parts = {part.name: part for part in device.parts}
+    delays = [parts[name].delay for name in moved if name in parts]
+    texts = list(dict.fromkeys(str(delay).upper() for delay in delays if delay is not None))
+    timer = mover in parts and parts[mover].symbol in ("on_delay_coil", "off_delay_coil")
+    return ("" if timer or not texts else "TIMER ") + ", ".join(texts)

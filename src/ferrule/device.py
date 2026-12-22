@@ -112,6 +112,7 @@ from ferrule.quantities import (
     KEYWORDS,
     NUMBERS,
     Ambiguous,
+    Delay,
     Kind,
     Quantity,
     TableTolerance,
@@ -126,6 +127,7 @@ from ferrule.quantities import (
     parse,
     shown,
 )
+from ferrule.quantities import delay as read_time
 from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
@@ -196,7 +198,8 @@ def stands_in(lookup: _Lookup) -> _Lookup:
     error into a finding and gives the drawing `STAND_IN`. The build can't
     tell which pin the drawing meant, so it hides every pin of the device
     from the checks (`leave_out`). A device or place that a finding left
-    out gives `STAND_IN` with no finding of its own.
+    out gives `STAND_IN` with no finding of its own. So does a contact that
+    is missing because its block had a mistake (`DeviceRec.missing`).
     """
 
     @functools.wraps(lookup)
@@ -208,7 +211,9 @@ def stands_in(lookup: _Lookup) -> _Lookup:
             return lookup(self, *args)
         except RecordError as err:
             project = current()
-            project.refuse(err)
+            name = self.family if isinstance(self, ContactRef) else args[0]
+            if not isinstance(owner, Device) or name not in owner._rec.missing:
+                project.refuse(err)
             leave_out(project, [owner])
             return STAND_IN
 
@@ -674,8 +679,13 @@ def _check_marks(family: RefList | ContactRef, part: Ref) -> None:
     )
 
 
-def contacts_hint(sides: Sequence[ContactSide]) -> Hint:
-    """Return the hint that names each contact in *sides* by its position and by its numbers."""
+def contacts_hint(
+    sides: Sequence[ContactSide], start: str = "name one by its position or its numbers: "
+) -> Hint:
+    """Return the hint that names each contact in *sides* by its position and by its numbers.
+
+    With several contacts, the hint starts with *start*.
+    """
     if len(sides) == 1:
         return Hint("write ", sides[0].code)
     codes = [side.code for side in sides]
@@ -683,7 +693,25 @@ def contacts_hint(sides: Sequence[ContactSide]) -> Hint:
         code if ".." in str(code) else Hint(code, f" is {side.spans}")
         for code, side in zip(codes, sides, strict=True)
     ]
-    return Hint("name one by its position or its numbers: ", spread(texts, last=" and "))
+    return Hint(start, spread(texts, last=" and "))
+
+
+def contact_names(rec: DeviceRec, nc: bool, lines: int | None = None) -> Hint | None:
+    """Return the name of each NO contact of *rec*, or NC with *nc*, or None when there is none.
+
+    The only such contact of its family has the family's name, such as
+    `M1.timed`. With *lines*, only a contact with that many poles counts.
+    """
+    sides = [side for side in rec.contacts_in(None) if side.nc == nc]
+    count = Counter(_family(side.name) for side in sides)
+    codes = [
+        Code("~" if nc else "", rec.code, f".{family}")
+        if count[family := _family(side.name)] == 1 and side.owner.named_part(side.part)[0] is rec
+        else side.code
+        for side in sides
+        if lines in (None, len(side.ends))
+    ]
+    return spread(codes, last=" or ") if codes else None
 
 
 def _with_numbers(sides: Sequence[ContactSide], index: object) -> list[ContactSide]:
@@ -726,8 +754,11 @@ def several_at(
     )
 
 
-def contact_pins(rec: DeviceRec, family: str) -> list[tuple[DeviceRec, str]]:
-    """Return each pin of the contacts in *family* on *rec*, with the device that owns it."""
+def contact_pins(rec: DeviceRec, family: str | None) -> list[tuple[DeviceRec, str]]:
+    """Return each pin of the contacts in *family* on *rec*, with the device that owns it.
+
+    With None, the contacts of every family count.
+    """
     return [
         (side.owner, pin)
         for side in rec.contacts_in(family)
@@ -735,15 +766,15 @@ def contact_pins(rec: DeviceRec, family: str) -> list[tuple[DeviceRec, str]]:
     ]
 
 
-def one_contact(rec: DeviceRec, family: str, nc: bool) -> str | Doubt:
-    """Return the one contact of *family* on *rec* that a row means when it names no index.
+def one_contact(sides: Sequence[ContactSide], family: str | None, nc: bool) -> str | Doubt:
+    """Return the one contact of *sides* that a row means when it names no index.
 
-    That is the only NO contact, or with *nc* the only NC one. When the
-    family has one contact, it is that one, and a finding then says that it
-    has no such side. Return a Doubt with the contacts that fit when there
-    are several of them, or none.
+    *family* is the family of the contacts, or None when they are in
+    several. The row means the only NO contact, or with *nc* the only NC
+    one. When there is one contact, it is that one, and a finding then says
+    that it has no such side. Return a Doubt with the contacts that fit when
+    there are several of them, or none.
     """
-    sides = rec.contacts_in(family)
     fitting = tuple(side for side in sides if side.nc == nc)
     if len(fitting) == 1:
         return fitting[0].name
@@ -932,7 +963,11 @@ class Device:
     gets the parts from `contact_parts()`. A subclass whose maker prints
     other numbers writes them on its class line, such as `class
     OddContactor(Contactor, aux={"25..26": "NO"})`. `labels` renames none of
-    these numbers. A key that is one is `labels-contact`.
+    these numbers. A key that is one is `labels-contact`. A type with two
+    lists sets a tuple, such as a timer relay with timed contacts and
+    instant ones. A type whose list is `delayed` has the options `on_delay`
+    and `off_delay`, both `str | None`. The declaration or the class line
+    states one of them, and every contact in the family of the list gets it.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
     A type sets `premade = True` when it is a pre-made cable, whose
@@ -945,7 +980,8 @@ class Device:
     `moves = {"coil": ("poles", "aux")}` on a contactor. Each key is the
     part that moves, such as a coil, and its value lists the parts that it
     moves. A part that the value lists and that a device of the type does
-    not have, such as `aux` on a contactor with none, is left out. A part
+    not have, such as `aux` on a contactor with none, is left out. The
+    default coil also moves each timed contact that `moves` leaves out. A part
     listed under two parts, or a part that the type cannot build, raises
     TypeError. A type that builds parts in its own `define()` can build
     any name, so only its own tests catch a misspelled one there. The
@@ -1039,7 +1075,7 @@ class Device:
     west: ClassVar[str] = ""
     parts_on_host: ClassVar[bool] = False
     positioned: ClassVar[bool] = False
-    contact_list: ClassVar[ContactList | None] = None
+    contact_list: ClassVar[ContactList | tuple[ContactList, ...] | None] = None
     contactor: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
@@ -1194,6 +1230,7 @@ class Device:
         # The list of contacts is parsed first, because the class states its values parsed too.
         _read_contacts(self, at)
         _pick_options(self, at)
+        self._delay = _read_delay(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
         self._read = {
@@ -1215,6 +1252,7 @@ class Device:
         _check_texts(self, options, at)
         defs = self.define()
         _check_used_options(self, defs, at)
+        defs = _with_delay(self, defs, at)
         _check_contact_numbers(self, defs, at)
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
@@ -1279,7 +1317,7 @@ class Device:
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
-            contacts="" if cls.contact_list is None else cls.contact_list.family,
+            contacts=tuple(listing.family for listing in _lists(cls)),
             part_symbols={k: e.symbol for k, e in cls._families.items() if e.symbol is not None}
             | self._part_symbols(),
             contactor=cls.contactor,
@@ -1370,31 +1408,38 @@ class Device:
         """
         return dict(self._class_defs)
 
-    def contact_parts(self, unmounted: str | None = None) -> dict[str, Decl]:
+    def contact_parts(
+        self, usual: str | None = None, *, until_mounted: bool = False
+    ) -> dict[str, Decl]:
         """Return the parts of the contacts that the device lists, for its `define()`.
 
-        *unmounted* lists the contacts that the device has when neither its
-        declaration nor its class line lists any. They stand only until a
-        block that brings a contact is mounted.
+        *usual* lists the contacts that the device has when neither its
+        declaration nor its class line lists any. With *until_mounted*, these
+        stand only until a block that brings a contact is mounted. Each
+        contact of a `delayed` list has the delay of the device, so a
+        `define()` can give it another name.
         """
-        listing = type(self).contact_list
-        contacts = _listed_contacts(self)
-        until_mounted = False
-        if listing is not None and contacts is None and unmounted is not None:
-            contacts, until_mounted = read(listing.option, unmounted, listing.first), True
-        if listing is None or not isinstance(contacts, Contacts):
-            return {}
-        each = type(self)._families.get(listing.family)
-        indexed = each is not None and each.indexed
-        return dict(
-            parts_of(
+        out: dict[str, Decl] = {}
+        listed = _listed_contacts(self)
+        for listing in _lists(type(self)):
+            contacts = listed.get(listing)
+            unlisted = contacts is None
+            if unlisted and usual is not None:
+                contacts = read(listing.option, usual, listing.first, delayed=listing.delayed)
+            if not isinstance(contacts, Contacts):
+                continue
+            each = type(self)._families.get(listing.family)
+            parts = parts_of(
                 contacts,
                 listing.family,
-                indexed=indexed,
-                until_mounted=until_mounted,
+                indexed=each is not None and each.indexed,
+                until_mounted=until_mounted and unlisted,
                 hosted=self.positioned,
             )
-        )
+            delay = self._delay if listing.delayed else None
+            for name, contact in parts.items():
+                out[name] = contact if delay is None else contact._timed(delay)
+        return out
 
     def sides(self) -> Faces:
         """Return the terminals on each face of the device, for the figure of a block.
@@ -1519,9 +1564,15 @@ class Device:
         is no part: the hint names its owner and the ways to name a screw. A
         device with no parts lists its screws.
         """
-        listing = type(self).contact_list
-        if listing is not None and name == listing.family and not self._rec.contacts_in(name):
-            return f'add {listing.option}="NO" to the declaration of {self._rec.tag}'
+        listing = next((one for one in _lists(type(self)) if one.family == name), None)
+        if listing is not None and not self._rec.contacts_in(name):
+            add = f'add {listing.option}="NO" to the declaration of {self._rec.tag}'
+            # A row can mean the timed contact without knowing its name.
+            timed = [side.code for side in self._rec.contacts_in(None) if side.delay is not None]
+            if timed:
+                names = spread(timed, last=" or ")
+                return Hint("name a contact that it has: ", names, f", or {add}")
+            return add
         parts = _part_list(self, as_key=False)
         device = self._rec.row_code
         screws = [name] if name in self._pins else []
@@ -1829,6 +1880,10 @@ class Device:
             return pins_named(self._parts, self._pins, found[0].name)
         if found:
             raise self._several(key, family, index, found, at)
+        if family in self._rec.missing:
+            # The finding about the block explains why the contact is missing.
+            leave_out(current(), [self])
+            return []
         parts = self._part_range(key, at)
         if parts is not None:
             return [name for part in parts for name in pins_named(self._parts, self._pins, part)]
@@ -2145,8 +2200,12 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     or that a left-out device makes, records nothing.
     """
     project = current()
-    if spoiled(receiver) or spoiled([*devices, *faces.values()]):
-        leave_out(project, [*devices, *faces.values()])
+    items = [receiver, *devices, *faces.values()]
+    if spoiled(items):
+        leave_out(project, items[1:])
+        for item in items:
+            if isinstance(item, Device) and not spoiled(item):
+                _miss(item._rec, items)
         return
     at = where()
     assembling = _ASSEMBLING.get()
@@ -2209,10 +2268,21 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
             )
             on = rec
     _report_late(project, _sockets(_name_mounted(project), call), at)
+    # A block that fits no face names its contacts on no device. The build reports the block.
+    _miss(own, [project._mounted[id(rec)] for rec in seen[1:] if rec.named_on is None])
     # The call may complete the chain from a strip part to a card, such as a ZIPLink module's
     # cable mounted on its CPU after the module, so each strip takes its card's labels here.
     for strip in project.strips:
         strip._take_card_labels(project)
+
+
+def _miss(rec: DeviceRec, items: Iterable[Any]) -> None:
+    """Add to `rec.missing` the contacts of each block in *items* that a mistake keeps off *rec*."""
+    for item in items:
+        if isinstance(item, list | tuple):
+            _miss(rec, item)
+        elif isinstance(item, Device) and item.parts_on_host:
+            rec.missing += tuple(listing.family for listing in _lists(type(item)))
 
 
 def _mount_example(project: RecordedProject, own: DeviceRec, item: object) -> Hint:
@@ -2494,7 +2564,7 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     name_of = cls.__name__
     options = _narrowable(cls)
     narrowed = dict(cls._narrowed)
-    if (listing := cls.contact_list) is not None:
+    for listing in _lists(cls):
         option = listing.option
         parts = {name for name, value in vars(cls).items() if isinstance(value, Part)}
         if any(_family(name) == listing.family for name in parts - {option}):
@@ -2614,14 +2684,14 @@ def _class_contacts(cls: type[Device], name: str, value: Any) -> Any:
     A keyword that lists no contacts comes back as it is. Raise TypeError
     for a list of contacts that can't be read.
     """
-    listing = cls.contact_list
-    if listing is None or name != listing.option or isinstance(value, list | set | frozenset):
+    listing = _listing(cls, name)
+    if listing is None or isinstance(value, list | set | frozenset):
         return value
 
     def one(given: object) -> object:
         if given is None:
             return None
-        found = read(name, given, listing.first, hosted=cls.positioned)
+        found = read(name, given, listing.first, hosted=cls.positioned, delayed=listing.delayed)
         if isinstance(found, Wrong):
             raise TypeError(f"{cls.__name__}: {found.message}. Hint: {found.hint}.")
         return found
@@ -2629,17 +2699,31 @@ def _class_contacts(cls: type[Device], name: str, value: Any) -> Any:
     return tuple(one(v) for v in value) if isinstance(value, tuple) else one(value)
 
 
+def _lists(cls: type[Device]) -> tuple[ContactList, ...]:
+    """Return each list of contacts that *cls* has (`Device.contact_list`)."""
+    found = cls.contact_list
+    return () if found is None else found if isinstance(found, tuple) else (found,)
+
+
+def _listing(cls: type[Device], option: str) -> ContactList | None:
+    """Return the list of contacts of *cls* that *option* writes, or None."""
+    return next((listing for listing in _lists(cls) if listing.option == option), None)
+
+
 def _read_contacts(device: Device, at: Where) -> None:
-    """Parse the option of *device* that lists its contacts, and keep the `Contacts` in its place.
+    """Parse each option of *device* that lists contacts, and keep the `Contacts` in its place."""
+    for listing in _lists(type(device)):
+        _read_list(device, listing, at)
+
+
+def _read_list(device: Device, listing: ContactList, at: Where) -> None:
+    """Parse the option of *listing* on *device*, and keep the `Contacts` in its place.
 
     Raise `option-value` for a list that can't be read. A class whose body
     states the parts of the family itself takes no list, so a declaration
     that writes one is `option-value` too.
     """
     cls = type(device)
-    listing = cls.contact_list
-    if listing is None:
-        return
     name, family = listing.option, listing.family
     written = name in device.__dict__.get("_given", frozenset())
     value = device.option(name)
@@ -2660,17 +2744,93 @@ def _read_contacts(device: Device, at: Where) -> None:
                 "option-value", at, f"{name}=None lists no contact", hint, token=token
             )
         return
-    found = read(name, value, listing.first, hosted=cls.positioned)
+    found = read(name, value, listing.first, hosted=cls.positioned, delayed=listing.delayed)
     if isinstance(found, Wrong):
         raise OptionError("option-value", at, found.message, found.hint, token=found.token)
     setattr(device, name, found)
 
 
-def _listed_contacts(device: Device) -> Contacts | None:
-    """Return the contacts that *device* lists, or None when it lists none."""
-    listing = type(device).contact_list
-    value = None if listing is None else device.option(listing.option)
-    return value if isinstance(value, Contacts) else None
+def _read_delay(device: Device, at: Where) -> Delay | None:
+    """Parse the delay of the timed contacts of *device*, or return None for a type that has none.
+
+    Raise `option-value` when the declaration and the class line state no
+    delay, or both, or a text that is no time. The page can't draw a timed
+    contact without the kind of its delay.
+    """
+    if not any(listing.delayed for listing in _lists(type(device))):
+        return None
+    on, off = device.option("on_delay"), device.option("off_delay")
+    if on is not None and off is not None:
+        given = {"on_delay", "off_delay"} & device.__dict__.get("_given", frozenset())
+        if len(given) == 1:
+            # The class fixes the other one, so the declaration can only leave its own out.
+            (own,) = given
+            fixed = "off_delay" if own == "on_delay" else "on_delay"
+            stated = f"{fixed}={shown(device.option(fixed))}"
+            raise OptionError(
+                "option-value",
+                at,
+                f"{type(device).__name__} has {stated}, and a timer has one delay",
+                f"leave {own}= out, or use a class that does not fix {fixed}=",
+                token=f"{own}=",
+            )
+        raise OptionError(
+            "option-value",
+            at,
+            "a timer has on_delay= or off_delay=, not both",
+            "keep on_delay= when the contact waits after the coil turns on, "
+            "or off_delay= when it waits after the coil turns off",
+            token="off_delay=",
+        )
+    if on is None and off is None:
+        raise OptionError(
+            "option-value",
+            at,
+            f"{type(device).__name__} has no delay, so the page can't draw its timed contacts",
+            'write on_delay="5 s" when the contact waits after the coil turns on, '
+            'or off_delay="5 s" when it waits after the coil turns off',
+        )
+    way: Literal["on", "off"] = "off" if on is None else "on"
+    found = read_time(f"{way}_delay", off if on is None else on, way)
+    if isinstance(found, Wrong):
+        raise OptionError("option-value", at, found.message, found.hint, token=found.token)
+    return found
+
+
+def _with_delay(device: Device, defs: Mapping[str, Decl], at: Where) -> dict[str, Decl]:
+    """Return *defs* with the delay of *device* on each contact in the family of a `delayed` list.
+
+    The contacts from `contact_parts()` have it already, under any name. A
+    contact that a `define()` writes itself in such a family gets it here.
+    Raise `option-value` when no contact has the delay, because the coil
+    would then print a delay that no contact shows.
+    """
+    delay = device._delay
+    if delay is None:
+        return dict(defs)
+    lists = [listing for listing in _lists(type(device)) if listing.delayed]
+    timed = {listing.family for listing in lists}
+    found = {
+        name: part._timed(delay) if isinstance(part, Contact) and _family(name) in timed else part
+        for name, part in defs.items()
+    }
+    if not any(isinstance(part, Part) and part.delay is not None for part in found.values()):
+        name, option = type(device).__name__, lists[0].option
+        raise OptionError(
+            "option-value",
+            at,
+            f"{name} has the {delay}, and none of its contacts is timed",
+            f'list a timed contact, such as {option}="NO". If {name} has a define(), '
+            "return the timed contacts of super().define() from it",
+            token=f"{delay.way}_delay=",
+        )
+    return found
+
+
+def _listed_contacts(device: Device) -> dict[ContactList, Contacts]:
+    """Return the contacts of each list that *device* writes. A list with no contact is left out."""
+    values = {listing: device.option(listing.option) for listing in _lists(type(device))}
+    return {listing: value for listing, value in values.items() if isinstance(value, Contacts)}
 
 
 def _check_used_options(device: Device, defs: Mapping[str, Decl], at: Where) -> None:
@@ -2682,7 +2842,7 @@ def _check_used_options(device: Device, defs: Mapping[str, Decl], at: Where) -> 
     nothing.
     """
     cls = type(device)
-    listed = set() if cls.contact_list is None else {cls.contact_list.option}
+    listed = {listing.option for listing in _lists(cls)}
     for option in sorted(_part_options(cls) | listed):
         given = device.option(option)
         # `lamp=True` is right on a class that has a lamp of its own.
@@ -2727,10 +2887,13 @@ def _option_matters(device: Device, option: str, defs: Mapping[str, Decl]) -> bo
     if issubclass(states, defines):
         # The type that states the option builds the part itself.
         return True
-    listing, given = cls.contact_list, device.option(option)
-    if listing is not None and listing.option == option:
+    listing, given = _listing(cls, option), device.option(option)
+    if listing is not None:
         # A list of two contacts can add one beside the class's own, which this check leaves alone.
-        single = [read(option, x, listing.first, hosted=cls.positioned) for x in ("NO", "NC")]
+        single = [
+            read(option, x, listing.first, hosted=cls.positioned, delayed=listing.delayed)
+            for x in ("NO", "NC")
+        ]
         others = [None, *single]
     else:
         others = _option_literals(cls).get(option, (True, False) if isinstance(given, bool) else ())
@@ -2770,22 +2933,20 @@ def _check_contact_numbers(device: Device, defs: Mapping[str, Decl], at: Where) 
     The two would be one screw. A number such as A1 on a contact is a
     mistake, because the coil has it.
     """
-    listing = type(device).contact_list
-    if listing is None or _listed_contacts(device) is None:
-        return
     parts = {name: part for name, part in defs.items() if isinstance(part, Part)}
-    listed = [part for name, part in parts.items() if _family(name) == listing.family]
-    for name, part in parts.items():
-        shared = [n for one in listed for n in one.pin_names if n in part.pin_names]
-        if part not in listed and shared:
-            raise OptionError(
-                "option-value",
-                at,
-                f"{_and(shared)} in {listing.option}= {'is a pin' if len(shared) == 1 else 'are pins'}"
-                f" of {name} on {device.tag}",
-                "write the numbers that the maker prints on the contact",
-                token=f"{listing.option}=",
-            )
+    for listing in _listed_contacts(device):
+        listed = [part for name, part in parts.items() if _family(name) == listing.family]
+        for name, part in parts.items():
+            shared = [n for one in listed for n in one.pin_names if n in part.pin_names]
+            if part not in listed and shared:
+                raise OptionError(
+                    "option-value",
+                    at,
+                    f"{_and(shared)} in {listing.option}= "
+                    f"{'is a pin' if len(shared) == 1 else 'are pins'} of {name} on {device.tag}",
+                    "write the numbers that the maker prints on the contact",
+                    token=f"{listing.option}=",
+                )
 
 
 def _moved_parts(
@@ -2851,7 +3012,7 @@ def _pick_options(device: Device, at: Where) -> None:
             hint = f"give {f.name}="
             if allowed is not None:
                 hint = f"give {f.name} one of {_listed(allowed)}"
-            elif cls.contact_list is not None and f.name == cls.contact_list.option:
+            elif _listing(cls, f.name) is not None:
                 hint = f'write its contacts in physical order, such as {f.name}="NO NC"'
             raise OptionError(
                 "option-value",
@@ -2874,14 +3035,14 @@ def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> 
     """
     allowed = _kept(cls, "_literals", _option_literals)
     signals = [name for name, (kind, *_) in cls.takes.items() if kind == "signal"]
-    contacts = "" if cls.contact_list is None else cls.contact_list.option
+    contacts = [listing.option for listing in _lists(cls)]
     found: dict[str, str] = {}
     for name in [*options, *signals]:
         value = options[name] if name in options else device.option(name)
         if name in cls._narrowed:
             choice = len(cls._narrowed[name]) > 1
         else:
-            choice = name in (*signals, contacts) or len(allowed.get(name, ())) > 1
+            choice = name in (*signals, *contacts) or len(allowed.get(name, ())) > 1
         if choice and value is not None:
             found[name] = str(value)
     return found
@@ -3917,7 +4078,10 @@ def _labels_key(owner: type, key: str, label: str, at: Where) -> Frame:
 
 
 def _relabels(
-    cls: type[Device], pins: Mapping[str, str | None], contacts: Contacts | None, at: Where
+    cls: type[Device],
+    pins: Mapping[str, str | None],
+    contacts: Mapping[ContactList, Contacts],
+    at: Where,
 ) -> tuple[dict[str, str], list[Finding], tuple[str, ...]]:
     """Return the label that `labels` gives each pin of a device of *cls*.
 
@@ -3927,8 +4091,8 @@ def _relabels(
     the keys that name none of *pins*. A key is `labels-twice` when an
     earlier key gives its label, or when its label is the name or the
     printed label of a pin that keeps its name. Its pin then keeps its name.
-    *contacts* are the contacts that the device lists. A key that is one of
-    their numbers is `labels-contact`, and its pin keeps its name. Each
+    *contacts* are the contacts of each list of the device. A key that is one
+    of their numbers is `labels-contact`, and its pin keeps its name. Each
     finding points at the key in the class that writes `labels`.
     """
     given = cls.labels
@@ -3939,22 +4103,31 @@ def _relabels(
     names: dict[str, str] = {}
     found: list[Finding] = []
     first: dict[str, str] = {}
-    held = {end for one in contacts.listed for end in one.ends} if contacts is not None else set()
+    # The option that gives each number of a contact.
+    held = {
+        end: listing.option
+        for listing, numbered in contacts.items()
+        for one in numbered.listed
+        for end in one.ends
+    }
     renamed_contacts = [key for key in given if key in held and key in pins]
-    if renamed_contacts and contacts is not None and cls.contact_list is not None:
-        option = cls.contact_list.option
+    for listing, numbered in contacts.items():
+        option = listing.option
+        renames = [key for key in renamed_contacts if held[key] == option]
+        if not renames:
+            continue
         printed = {
             "..".join(str(given.get(end, end)) for end in one.ends): one.closed
-            for one in contacts.listed
+            for one in numbered.listed
         }
         found.append(
             finding(
                 "labels-contact",
-                _labels_key(owner, renamed_contacts[0], "the number of a contact", at),
-                problem=f"{by}.labels renames {_and(renamed_contacts)}. Write the numbers of a "
+                _labels_key(owner, renames[0], "the number of a contact", at),
+                problem=f"{by}.labels renames {_and(renames)}. Write the numbers of a "
                 f"contact in {option}=, not in labels.",
                 hint=f"write class {by}(..., {option}={json.dumps(printed, ensure_ascii=False)}), "
-                f"and remove {_and(renamed_contacts)} from labels",
+                f"and remove {_and(renames)} from labels",
             )
         )
     for key, new in given.items():
@@ -3986,11 +4159,11 @@ def _relabels(
         new = names.pop(key)
         keeps = "keeps that name" if other == new else "prints that label"
         hint = f"rename {other} too, or give {key} another label"
-        if other in held and cls.contact_list is not None:
+        if other in held:
             # `labels` renames no number of a contact, so the list has to give the other one.
             hint = (
                 f"give {key} another label, or give the contact with {other} other numbers in "
-                f'{cls.contact_list.option}=, such as {{"25..26": "NO"}}'
+                f'{held[other]}=, such as {{"25..26": "NO"}}'
             )
         found.append(
             finding(
@@ -4402,6 +4575,10 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
     In wire() and power(), the name of a device that lists its contacts means
     its only NO contact, or with *nc* its only NC one (`one_contact`). The
     contacts of its blocks count. When no one contact fits, return the Doubt.
+    A device with several lists counts the contacts of all of them together.
+    When a contact is timed, every contact of the device counts. If some of
+    them are instant, the row is always in doubt, because it has to say which
+    kind it means.
     A host with no part of its own means a block's part only when it is the one
     part that rows can name on the host, as on a pushbutton operator with one
     block.
@@ -4415,8 +4592,15 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
             part = rec.parts[key]
             if part.default and part.role in roles:
                 return name
-    if verb in ("wire", "power") and rec.contacts and rec.contacts_in(rec.contacts):
-        return one_contact(rec, rec.contacts, nc)
+    if verb in ("wire", "power") and rec.contacts:
+        sides, family = rec.contacts_in(None), None
+        if all(side.delay is None for side in sides):
+            sides = [side for side in sides if _family(side.name) in rec.contacts]
+            family = rec.contacts[0] if len(rec.contacts) == 1 else None
+        elif any(side.delay is None for side in sides):
+            return Doubt(None, tuple(s for s in sides if s.nc == nc) or tuple(sides))
+        if sides:
+            return one_contact(sides, family, nc)
     if len(own) == 1:
         return next(iter(own))
     if not own and len(names) == 1:
@@ -4522,7 +4706,9 @@ def _contact_of(ref: ContactRef) -> str | Doubt:
         sides = tuple(side for side in rec.contacts_in(ref.family) if side.name == ref.part)
         if len(sides) > 1:
             return Doubt(ref.family, sides, named=ref.named)
-    return ref.part if ref.part is not None else one_contact(rec, ref.family, ref.nc)
+    if ref.part is not None:
+        return ref.part
+    return one_contact(rec.contacts_in(ref.family), ref.family, ref.nc)
 
 
 # ── names that blocks add to the device at the bottom of their stack ────
@@ -4940,6 +5126,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
         (key, part, rec) for key, part in rec.parts.items()
     ]
     if not blocks and not _grown(entries, rec):
+        _move_timed(rec)
         return found
     pins = dict(rec.pins)
     owners: dict[str, tuple[DeviceRec, str]] = {name: (rec, name) for name in rec.pins}
@@ -5052,10 +5239,32 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
                 rec.moves[brec.named_as[mover]] = tuple(
                     brec.named_as[part] for part in moved if part in brec.named_as
                 )
+    _move_timed(rec)
     host._parts = parts
     host._pins = pins
     host._owners = owners
     return found
+
+
+def _move_timed(rec: DeviceRec) -> None:
+    """Add to `rec.moves` each timed contact that the `moves` of its type leaves out.
+
+    The coil of the device moves it, so the coil of any contactor moves the
+    contacts of a timer block. On a type with no `moves`, the coil moves
+    every contact, because the checks count them all as moved.
+    """
+    named = rec.names or {name: (rec, name) for name in rec.parts}
+    contacts = {
+        rec.built_name(key) if owner is rec else name: owner.parts[key]
+        for name, (owner, key) in named.items()
+        if isinstance(owner.parts[key], Through)
+    }
+    moved = {name for names in rec.moves.values() for name in names}
+    late = [name for name, part in contacts.items() if part.delay and name not in moved]
+    coils = [name for name, part in rec.parts.items() if isinstance(part, Load) and part.default]
+    if late and coils:
+        more = late if rec.moves else contacts
+        rec.moves[coils[0]] = (*rec.moves.get(coils[0], ()), *more)
 
 
 def _states_numbers(block: DeviceRec) -> bool:

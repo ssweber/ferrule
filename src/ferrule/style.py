@@ -174,6 +174,17 @@ class SymbolSizes:
     push_half: float = _units(3)
     push_tail: float = _units(1.5)
 
+    # The mark of a timed contact. A US mark is a fork or an arrowhead at the foot of a stem,
+    # `delay_head` long and `delay_half` to each side. An IEC mark is an arc of radius
+    # `delay_radius` at the end of a double line. The top of the arc is `delay_reach` from the
+    # middle of the blade, or from the line when the blade is on the other side of the line.
+    # The box that marks the coil of an IEC timer is `delay_box` deep.
+    delay_half: float = _units(3)
+    delay_head: float = _units(4.5)
+    delay_radius: float = _units(4.5)
+    delay_reach: float = _units(9)
+    delay_box: float = _units(4)
+
     # A proximity switch: a diamond, with a contact's plates inside it.
     diamond_half: float = _units(10)
     inner_half_gap: float = _units(3)
@@ -550,6 +561,11 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "push_gap": (1 / 2, "M"),
     "push_half": (1 / 2, "M"),
     "push_tail": (1 / 4, "M"),
+    "delay_half": (1 / 2, "M"),
+    "delay_head": (3 / 4, "M"),
+    "delay_radius": (3 / 4, "M"),
+    "delay_reach": (3 / 2, "M"),
+    "delay_box": (2 / 3, "M"),
     "diamond_half": (3 / 2, "M"),
     "inner_half_gap": (1 / 3, "M"),
     "inner_half_height": (2 / 3, "M"),

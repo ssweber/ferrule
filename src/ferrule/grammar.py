@@ -29,6 +29,7 @@ from ferrule.device import (
     Ref,
     RefList,
     ScrewRef,
+    contact_names,
     contact_pins,
     contacts_hint,
     family_hint,
@@ -1483,11 +1484,16 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             ),
         )
     elif isinstance(part, Through):
-        if element.nc and not part.contact:
+        if element.part.split("[")[0] in rec.missing and not (
+            part.nc if element.nc else part.poles
+        ):
+            # The finding about a block explains why the device has no such contact.
+            pass
+        elif element.nc and not part.contact:
             project.report_named(
                 "no-nc",
                 site(element.where, "not a contact, so it has no normally closed side"),
-                hint=lambda: Hint("remove the ~ and write ", _plain(element)),
+                hint=lambda: _no_side_fix(element),
             )
         elif element.nc and not part.nc:
             project.report_named(
@@ -1519,6 +1525,16 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
         )
 
 
+def _no_side_fix(element: Element) -> Hint:
+    """Return the hint for `~` on *element*, a part that is no contact, such as a contactor's poles.
+
+    It lists the NC contacts of the device too, because the row can mean one of them.
+    """
+    hint = Hint("remove the ~ and write ", _plain(element))
+    contacts = contact_names(element.device, nc=True)
+    return hint if contacts is None else Hint(hint, ", or name an NC contact: ", contacts)
+
+
 def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> None:
     """Report a row whose words do not fit one contact of the device, and list the contacts.
 
@@ -1545,6 +1561,14 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
         )
         return
     kind = "NC" if nc else "NO"
+    kinds = {side.delay is None for side in rec.contacts_in(None)}
+    if doubt.family is None and len(kinds) > 1:
+        project.report_named(
+            "bare-family",
+            site(element.where, f"{rec.tag} has timed contacts and instant ones"),
+            hint=lambda: contacts_hint(doubt.sides, "name the one that the row means: "),
+        )
+        return
     if doubt.index is not None:
         project.report_named(
             "bare-family",
@@ -1558,6 +1582,9 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
             site(element.where, f"{name} names {len(doubt.sides)} {kind} contacts"),
             hint=lambda: contacts_hint(doubt.sides),
         )
+        return
+    if doubt.family in rec.missing:
+        # The finding about a block explains why the device has no such contact.
         return
     project.report_named(
         "no-nc" if nc else "no-no",

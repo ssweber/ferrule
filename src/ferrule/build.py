@@ -261,6 +261,7 @@ def built_project(model: Model) -> BuiltProject:
                 _part_symbol(rec, name, part),
                 part.address,
                 is_contact_set(part),
+                delay=part.delay,
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
@@ -596,7 +597,10 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         part = owner.parts[key]
         pins = _shown(owner, part.pin_names, rec.tag)
         symbol = _part_symbol(rec, name, part)
-        out.append(BuiltPart(name, part.role, pins, symbol, part.address, is_contact_set(part)))
+        contact = is_contact_set(part)
+        out.append(
+            BuiltPart(name, part.role, pins, symbol, part.address, contact, delay=part.delay)
+        )
     return out
 
 
@@ -606,8 +610,11 @@ def _part_symbol(rec: DeviceRec, name: str, part: Part) -> str:
     A family whose `Each(symbol=)` names a symbol draws it for each of its
     parts, the device's own and those of its blocks. An option can pick the
     symbol of a part too, as the color of a pilot light does. Any other part
-    draws its own symbol.
+    draws its own symbol. A timed contact always does, because its symbol
+    has the mark of its delay.
     """
+    if part.delay is not None:
+        return part.symbol
     return _listed(rec.part_symbols.get(name.split("[")[0], part.symbol))
 
 

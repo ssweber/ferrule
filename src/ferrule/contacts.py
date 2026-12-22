@@ -17,7 +17,9 @@ comes in front.
 
 A number is the position of the contact, then its function, as EN 50005
 marks it: 3-4 for a NO contact and 1-2 for an NC one. A double throw has its
-common on 1, its NC side on 2 and its NO side on 4.
+common on 1, its NC side on 2 and its NO side on 4. A contact that a timer
+delays has the digits after these: 7-8 for NO, 5-6 for NC, and 5, 6 and 8
+for a double throw.
 """
 
 from __future__ import annotations
@@ -43,6 +45,14 @@ _SINGLE: dict[str, dict[Closed, tuple[str, str]]] = {
     "NO": {"NO": ("3", "4")},
     "NC": {"NC": ("1", "2")},
 }
+# The function digits of a timed contact, by the digits of a contact that is not timed.
+#
+# ABB, "Time relays CT-C, CT-S, CT-D", page 37, "Connection diagrams": a timed changeover
+# contact is 15-16/18, and the second one 25-26/28. The two timed NO contacts of the CT-SDS on
+# the same page are 17-18 and 17-28. Schneider Electric, "IEC Type Industrial Control Relays",
+# class 8501, 04/01, page 8, "Time Delay Auxiliary Contact Blocks": LADT is NC 55-56 and
+# NO 67-68, and LADR is NO 57-58 and NC 65-66.
+_DELAYED = {"1": "5", "2": "6", "3": "7", "4": "8"}
 _THROWS = {"SPDT": 1, "DPDT": 2, "3PDT": 3, "4PDT": 4}
 _WORDS = (*_SINGLE, *_THROWS)
 
@@ -55,12 +65,14 @@ class ContactList:
     the family of parts that they become, such as "contact". `first` is the
     position of the first contact. It is 5 on a block for the front of a
     contactor, because the contactor's own contacts have the positions
-    before it.
+    before it. `delayed` is True for the contacts that a timer moves, which
+    have function digits of their own.
     """
 
     option: str
     family: str
     first: int = 1
+    delayed: bool = False
 
 
 @dataclass(frozen=True)
@@ -112,8 +124,8 @@ class Contacts:
         """The list as a drawing writes it: the words when they give these numbers, else the dict."""
         text = str(self)
         first = self.listed[0].position
-        for hosted in (False, True):
-            if _numbered(text.split(), first, hosted=hosted) == self:
+        for hosted, delayed in ((False, False), (True, False), (False, True)):
+            if _numbered(text.split(), first, hosted=hosted, delayed=delayed) == self:
                 return repr(text)
         return repr({"..".join(one.ends): one.closed for one in self.listed})
 
@@ -126,11 +138,14 @@ def ends_of(text: str) -> tuple[str, str] | None:
     return ends[0], ends[1]
 
 
-def read(name: str, given: object, first: int = 1, *, hosted: bool = False) -> Contacts | Wrong:
+def read(
+    name: str, given: object, first: int = 1, *, hosted: bool = False, delayed: bool = False
+) -> Contacts | Wrong:
     """Return the contacts that the option *name* lists, or say why they can't be read.
 
     *first* is the position of the first contact. *hosted* says that the host
     of the device prints the position of each contact that a text lists.
+    *delayed* says that a timer moves the contacts.
     """
     if isinstance(given, Contacts):
         return given
@@ -155,7 +170,7 @@ def read(name: str, given: object, first: int = 1, *, hosted: bool = False) -> C
         return Wrong(f"{name}={shown(given)}: {wrong} is not a kind of contact", hint, f"{name}=")
     if not words:
         return _empty(name, given)
-    return _numbered(words, first, hosted=hosted)
+    return _numbered(words, first, hosted=hosted, delayed=delayed)
 
 
 def parts_of(
@@ -191,8 +206,10 @@ def parts_of(
     }
 
 
-def _numbered(words: Sequence[str], first: int, *, hosted: bool) -> Contacts:
+def _numbered(words: Sequence[str], first: int, *, hosted: bool, delayed: bool = False) -> Contacts:
     """Return the contacts that *words* list, numbered from the position *first*.
+
+    A *delayed* contact has the function digits of a timed contact.
 
     The host of a *hosted* block prints the position. So a lone contact of
     the block has its function digits alone, such as 3-4.
@@ -200,6 +217,11 @@ def _numbered(words: Sequence[str], first: int, *, hosted: bool) -> Contacts:
     kinds: list[dict[Closed, tuple[str, str]]] = []
     for word in words:
         kinds += [_THROW] * _THROWS[word] if word in _THROWS else [_SINGLE[word]]
+    if delayed:
+        kinds = [
+            {closed: (_DELAYED[a], _DELAYED[b]) for closed, (a, b) in sides.items()}
+            for sides in kinds
+        ]
     bare = hosted and len(kinds) == 1
     return Contacts(
         tuple(

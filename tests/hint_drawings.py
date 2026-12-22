@@ -456,6 +456,68 @@ with MAIN:
     ),
     (
         "bare-family",
+        "a timed contact and an instant one",
+        """\
+with MAIN:
+    TR1 = TimerRelay("TR1", off_delay="30 s", contacts="SPDT")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TR1): load(CR1)
+""",
+    ),
+    (
+        "bare-family",
+        "a timed contact and a contact of the part class",
+        """\
+class Dial(TimerRelay):
+    part = "K1"
+    quick = Contact(no=("31", "34"))
+with MAIN:
+    TR1 = Dial("TR1", off_delay="30 s").spare("coil")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TR1): load(CR1)
+""",
+    ),
+    (
+        "line-count",
+        "a contactor with a timer block",
+        """\
+with MAIN:
+    M1 = Contactor("M1", aux="NO").mount(TimerBlock(on_delay="5 s")).spare("coil")
+    CR1 = ControlRelay("CR1")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, Rail.earth("PE"))
+with Sheet("S"):
+    with power(L1, L2, L3), wire(M1): load(MTR1)
+    with power(L1, ret=N), wire(M1): load(CR1)
+""",
+    ),
+    (
+        "no-nc",
+        "a contactor with a timer block",
+        """\
+with MAIN:
+    M1 = Contactor("M1", aux="NO").mount(TimerBlock(on_delay="5 s")).spare("coil")
+    CR1 = ControlRelay("CR1")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, Rail.earth("PE"))
+with Sheet("S"):
+    with power(L1, L2, L3), wire(M1): load(MTR1)
+    with power(L1, ret=N), wire(~M1): load(CR1)
+""",
+    ),
+    (
+        "unknown-part",
+        "the instant contact of a timer",
+        """\
+with MAIN:
+    TR1 = TimerRelay("TR1", off_delay="30 s", timed="NO").spare("coil")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TR1.contact): load(CR1)
+""",
+    ),
+    (
+        "bare-family",
         "two closed contacts",
         """\
 with MAIN:
