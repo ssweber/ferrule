@@ -68,10 +68,14 @@ release is the user's, PR text) apply as written. This file adds ferrule's.
 - `make test-hypothesis` runs every test marked `hypothesis`. Never pass it a fixed
   `--hypothesis-seed`. With a fixed seed, every shard of a sharded test draws the same examples.
   - A branch that touches the drawing pipeline (`src/ferrule/grid/`, compose, cut, place or the
-    page checks) runs it once on this machine before its pull request, on the grid files:
-    `make test-hypothesis PYTEST_ARGS="tests/test_grid.py tests/test_grid_return.py
-    tests/test_cut.py tests/test_shapes.py tests/test_stamp.py"`, about 10 minutes at `-n 6`.
-    Other branches don't need it.
+    page checks) needs one run of these tests before its pull request, on the grid files that
+    `.github/workflows/grid.yml` lists. GitHub does the run, so that it takes no slot on this
+    machine. Push the branch, then start the workflow with
+    `gh workflow run grid.yml --ref <branch>`, and read the result with
+    `gh run list --workflow grid.yml --branch <branch>`. Rebase a branch that has no
+    `grid.yml` on main first. The workflow opens no issue. Other branches don't need it. BOB
+    starts it. A builder doesn't push, and it doesn't run the grid files under
+    `make test-hypothesis` here.
   - The nightly workflow (`.github/workflows/nightly.yml`) runs all of it each night, on new
     examples. For each failing test function it opens one issue labeled `nightly` that
     lists the failing cases. If that issue is open already, it comments on it.

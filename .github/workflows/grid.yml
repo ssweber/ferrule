@@ -1,0 +1,51 @@
+name: Grid
+
+# Run the tests marked `hypothesis` of the files that check the pages, on the branch that starts
+# the run: `gh workflow run grid.yml --ref <branch>`. A branch that changes how a page is drawn
+# needs this run before its pull request (.claude/bob/profile.md).
+# Each file has a job of its own, so one failing file doesn't hide the result of the others.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new run on a branch replaces the run on its older commit.
+  group: grid-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hypothesis:
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [test_grid, test_grid_return, test_cut, test_shapes, test_stamp]
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout (official GitHub action)
+        uses: actions/checkout@v6
+        with:
+          # Important for versioning plugins:
+          fetch-depth: 0
+
+      - name: Install uv (official Astral action)
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.13.8"
+          enable-cache: auto
+
+      - name: Set up Python (using uv)
+        run: uv python install
+
+      - name: Install all dependencies
+        run: uv sync --locked --all-extras --dev
+
+      - name: Run the Hypothesis tests of one file
+        # The `nightly` profile draws new examples on each run.
+        run: make test-hypothesis PYTEST_ARGS="--hypothesis-profile=nightly tests/${{ matrix.file }}.py"
+        env:
+          PYTEST_WORKERS: auto
