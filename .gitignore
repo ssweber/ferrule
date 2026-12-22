@@ -186,6 +186,14 @@ cython_debug/
 *.pdf
 *.PDF
 
+# The pages and lists that `ferrule build` writes beside an example.
+examples/**/*.page-*.svg
+examples/**/*.wires.csv
+examples/**/*.terminals.csv
+examples/**/*.field.csv
+examples/**/*.io.csv
+examples/**/*.bom.csv
+
 # Local sandbox for spikes and mocks
 scratchpad/
 

@@ -29,7 +29,7 @@ from test_fitting import (
 from texts import printed
 
 import ferrule
-from ferrule import BuiltProject
+from ferrule import BuiltProject, cli
 
 PUMP = TUMBLER.parent.parent / "pump" / "pump.py"
 
@@ -129,6 +129,75 @@ def test_a_build_that_reads_its_lock_makes_the_same_choices(tmp_path: Path, name
     assert [t.key for t in second.terminals if t.origin == "derived"] == []
     assert [c.screw for c in second.chains if c.origin == "derived"] == []
     assert not ferrule.write_lock(second)
+
+
+TWO_ROWS = """from ferrule import *
+from ferrule.hardware.generic import ControlRelay, LimitSwitch
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+    R1, R2 = [ControlRelay(f"R{n}").spare("contact") for n in (1, 2)]
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1): load(R1)
+        with wire(LS2): load(R2)
+"""
+
+
+@pytest.mark.parametrize("before", [None, "", '[numbers]\n"LS1:14" = "1"\n'])
+def test_a_lock_that_changed_after_the_build_read_it_is_left_alone(
+    tmp_path: Path, before: str | None
+) -> None:
+    lock = tmp_path / "ferrule.lock"
+    if before is not None:
+        lock.write_text(before, encoding="utf-8")
+    built = build(tmp_path / "panel.py", TWO_ROWS)
+    # A person gives LS2 the number that the build gave LS1.
+    by_hand = '[numbers]\n"LS2:14" = "1"\n'
+    lock.write_text(by_hand, encoding="utf-8")
+    with pytest.raises(ferrule.LockChanged):
+        ferrule.write_lock(built)
+    assert lock.read_text(encoding="utf-8") == by_hand
+    again = build(tmp_path / "panel.py", TWO_ROWS)
+    assert ferrule.write_lock(again)
+    numbers = [p.name for p in again.points if p.anchor]
+    assert len(set(numbers)) == len(numbers)
+
+
+@pytest.mark.parametrize("before", [None, "", '[numbers]\n"LS1:14" = "1"\n'])
+def test_a_second_write_of_one_build_changes_nothing(tmp_path: Path, before: str | None) -> None:
+    lock = tmp_path / "ferrule.lock"
+    if before is not None:
+        lock.write_text(before, encoding="utf-8")
+    built = build(tmp_path / "panel.py", TWO_ROWS)
+    assert ferrule.write_lock(built)
+    written = lock.read_text(encoding="utf-8")
+    assert ferrule.write_lock(built) is False
+    assert lock.read_text(encoding="utf-8") == written
+
+
+# The second drawing has an error: LS1 is no load.
+@pytest.mark.parametrize("text", [TWO_ROWS, TWO_ROWS.replace("load(R2)", "load(LS1)")])
+def test_ferrule_build_writes_no_file_when_the_lock_changed_while_it_ran(
+    text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    path.write_text(text, encoding="utf-8")
+
+    def package(*args: object) -> object:
+        lock.write_text('[numbers]\n"LS2:14" = "1"\n', encoding="utf-8")
+        return cli_package(*args)  # ty: ignore[invalid-argument-type]
+
+    cli_package = cli.package
+    monkeypatch.setattr(cli, "package", package)
+    assert cli.main(["build", str(path)]) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ferrule.lock", "panel.py"]
+    assert "changed while the build ran, so the build wrote no file. Build again." in (
+        capsys.readouterr().out
+    )
+    monkeypatch.undo()
+    cli.main(["build", str(path)])
+    assert (tmp_path / "panel.wires.csv").exists()
 
 
 @pytest.mark.parametrize(

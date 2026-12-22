@@ -39,6 +39,7 @@ from ferrule.build import build as build
 from ferrule.built import BuiltProject as BuiltProject
 from ferrule.declare import Cable, Location, Project, Rail
 from ferrule.grammar import And, Or, Sheet, comment, feed, load, power, sense, wire
+from ferrule.lock import LockChanged as LockChanged
 from ferrule.lock import new_chains as new_chains
 from ferrule.lock import new_numbers as new_numbers
 from ferrule.lock import new_terminals as new_terminals

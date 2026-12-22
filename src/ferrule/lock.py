@@ -33,7 +33,8 @@ because the standard library has no TOML writer. When it adds entries to a
 lock that exists, it inserts the new lines at the end of their
 table and keeps every other line of the file as it was. It parses the result
 before writing it. If the result would not read back as the old entries plus
-the new ones, it writes nothing.
+the new ones, it writes nothing. When the file is not the one that the build
+read, it raises `LockChanged`.
 """
 
 from __future__ import annotations
@@ -337,6 +338,38 @@ def new_chains(built: BuiltProject) -> dict[str, tuple[str, ...]]:
     return {str(hub): tuple(map(str, path)) for hub, path in _chains(built).items()}
 
 
+class LockChanged(Exception):
+    """Raised when the lock is not the one that the build read.
+
+    Another wire may already have one of the new numbers, so build again.
+    """
+
+
+def reread(built: BuiltProject, path: Path) -> Lock:
+    """Read the lock at *path* again before the build writes a file.
+
+    Raise `LockChanged` when it is not the lock that *built* read. An
+    earlier `write_lock()` with the same *built* may have added its entries.
+    """
+    lock = read_lock(path)
+    ours: dict[str, dict[Key, Entry]] = {
+        "numbers": {**_numbers(built)},
+        "terminals": {**new_terminals(built)},
+        "chains": {**_chains(built)},
+    }
+    # The earlier call added its entries to the old text, or wrote a new file.
+    if lock.text not in (
+        built.lock_text,
+        add_entries(built.lock_text, ours),
+        render_lock(ours),
+    ):
+        raise LockChanged(
+            f"{path} is not the lock that the build read, or it changed since; "
+            "build again with this lock"
+        )
+    return lock
+
+
 def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     """Add the new numbers, terminals and chains of *built* to its lock file.
 
@@ -347,12 +380,17 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     The file is left alone when it can't be read, when the build has nothing
     to add, when it has an entry for a key that several wires share, and
     when the entries can't be added without changing the file's meaning.
+
+    Raise `LockChanged` when a person or another build changed the file after
+    *built* read it. The build chose its new numbers and terminals from the
+    older text, so the changed file may already use them. A second call with
+    the same *built* finds its own entries in the file, and returns False.
     """
     if path is None and built.file is None:
         return False
     target = Path(path) if path is not None else lock_path(built.file or "")
     # A missing file reads as an empty lock.
-    lock = read_lock(target)
+    lock = reread(built, target)
     if any(t.origin == "unkeyed" and t.key in lock.terminals for t in built.terminals):
         return False
     new: dict[str, dict[Key, Entry]] = {
