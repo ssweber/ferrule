@@ -62,6 +62,7 @@ from ferrule.checks.points import (
 )
 from ferrule.checks.polarity import polarity
 from ferrule.checks.protection import protection_current, wire_gauge
+from ferrule.checks.rated import rated_current
 from ferrule.checks.ratings import part_twice, rating_differs
 from ferrule.checks.references import reference_supply
 from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
@@ -78,7 +79,7 @@ from ferrule.checks.strips import (
 )
 from ferrule.checks.supplies import same_supply
 from ferrule.checks.unrated import rating_missing
-from ferrule.checks.volts import tolerance_unlisted, volts_mismatch, volts_missing
+from ferrule.checks.volts import lines_not_ac, tolerance_unlisted, volts_mismatch, volts_missing
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -131,12 +132,14 @@ CHECKS: tuple[Check, ...] = (
     same_supply,
     reference_supply,
     tolerance_unlisted,
+    lines_not_ac,
     volts_mismatch,
     signal_mismatch,
     polarity,
     rating_differs,
     part_twice,
     capacity,
+    rated_current,
     protection_current,
     wire_gauge,
     contactor_hp,

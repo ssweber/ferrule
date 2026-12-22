@@ -711,9 +711,13 @@ class Drive(Device):
     shows. The GS20 sheet prints the ground symbol where the type has PE, so
     that label is marked unconfirmed.
 
-    The build checks `volts_in=` against the supply of the input. It
-    checks no load against `volts_out=` or `amps=`. A motor that is too
-    large for the drive, or built for another voltage, gets no finding.
+    The build checks `volts_in=` against the supply of the input.
+    `volts_out=` is the AC voltage between two lines of the output, and a
+    motor that is built for another voltage is a `volts-mismatch`. For a
+    drive that you can set to several voltages, write the range, such as
+    "380..480vac". The motor must then fit one voltage in the range.
+    `amps=` is the current that each line of the output may carry. Motors
+    that draw more, by their `fla=`, are a `supply-current` finding.
     """
 
     drawn_as = "block"
@@ -742,9 +746,9 @@ class SoftStarter(Device):
     make needs a subclass with its own `labels`, as the module docstring
     shows.
 
-    `volts=` is the voltage of the control supply. The build checks no load
-    against `amps=`, the rating of the motor poles. A motor that is too
-    large for the starter gets no finding.
+    `volts=` is the voltage of the control supply. `amps=` is the current
+    that each motor pole may carry. A motor that draws more through a pole,
+    by its `fla=`, is a `pole-current` finding.
     """
 
     drawn_as = "block"
@@ -842,9 +846,9 @@ class SolidStateRelay(Device):
     make needs a subclass with its own `labels`, as the module docstring
     shows.
 
-    `volts=` is the voltage of the control input. The build checks no load
-    against `amps=`, the rating of the output. A load that is too large
-    for the relay gets no finding.
+    `volts=` is the voltage of the control input. `amps=` is the current
+    that the output may carry. Loads that draw more through it are a
+    `pole-current` finding.
     """
 
     drawn_as = "block"

@@ -172,7 +172,7 @@ def current_of(model: Model, name: str | None, poles: Collection[Pole], seen: se
     It is the largest of `Carried.sums`. The loads of the other sums are
     listed as not counted, and so is each returning load that is in none.
     """
-    _, unseen = _paths(model).downstream.fed(seen)
+    _, unseen = paths_in(model).downstream.fed(seen)
     found = carried_by(model, poles, seen)
     fed = {id(x) for x in found.fed}
     returning = {id(x): x for x in found.off if id(x) not in fed}
@@ -194,7 +194,7 @@ def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = No
     starts from the load side of each pole.
     """
     col = model.collected
-    paths = _paths(model)
+    paths = paths_in(model)
     downstream = paths.downstream
     crossed: set[frozenset[int]] = set()
     starts: set[int] = set()
@@ -222,8 +222,8 @@ def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = No
         # A load that goes off is on a path through one of the poles, so an end of it is in `may`.
         if not ends & near:
             continue
-        before = _supplied(ends, closed)
-        if before - _supplied(ends, opened):
+        before = supplied(ends, closed)
+        if before - supplied(ends, opened):
             off.append(load)
             fed = id(load) in reached
             returns = returns or not fed or any(closed.get(p) != opened.get(p) for p in back)
@@ -277,7 +277,7 @@ def _adds_to(
     return frozenset(ends) if sure else None
 
 
-def _paths(model: Model) -> Paths:
+def paths_in(model: Model) -> Paths:
     """Return the sources of *model* and the paths to them.
 
     The first call works them out and keeps them on the model.
@@ -412,7 +412,7 @@ def _ends(model: Model, rec: DeviceRec, part: str) -> tuple[set[int], set[int]]:
     return ends, back
 
 
-def _supplied(ends: set[int], at: dict[int, frozenset[Source]]) -> set[int]:
+def supplied(ends: set[int], at: dict[int, frozenset[Source]]) -> set[int]:
     """Return each point in *ends* with a supply to another one, when *at* holds the sources."""
     return {
         a

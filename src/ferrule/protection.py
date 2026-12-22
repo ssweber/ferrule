@@ -157,12 +157,19 @@ def _protections(model: Model) -> list[Protection]:
                     current = replace(current, left=(*current.left, unpassed))
                 currents.append(current)
                 points |= downstream.walk(start, crossings)
-            ratings = [v for v in rec.values if v.kind == "rating" and name in v.parts]
-            # The part's own rating wins over one that it shares with other parts.
-            rating = next((v for v in ratings if v.parts == (name,)), next(iter(ratings), None))
+            rating = rating_of(rec, name)
             amps = None if rating is None else normalize(rating.quantity, "A", None)
             found.append(Protection(rec, name, rating, amps, tuple(currents), frozenset(points)))
     return found
+
+
+def rating_of(rec: DeviceRec, part: str) -> Value | None:
+    """Return the value that states the rating of *part* of *rec*, or None.
+
+    A rating of the part alone replaces one that it shares with other parts.
+    """
+    ratings = [v for v in rec.values if v.kind == "rating" and part in v.parts]
+    return next((v for v in ratings if v.parts == (part,)), next(iter(ratings), None))
 
 
 def standard_rating(minimum: float, fuse: bool) -> float | None:

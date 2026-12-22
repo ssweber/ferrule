@@ -930,7 +930,12 @@ class Device:
     `rating-keyword` finding. `takes` may also map an option that the type
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
-    "neg", are a supply's output pair. A text option may also give the
+    "neg", are a supply's output pair. One Source part with three pins, such
+    as a drive's `"volts_out": ("volts", "output")`, is a three-phase output,
+    and the voltage is between any two of its lines. A winding with a center
+    tap is three Source parts, with a voltage for each pair:
+    `"volts": ("volts", "x1", "x2")`, `"left": ("volts", "x1", "x0")` and
+    `"right": ("volts", "x0", "x2")`. A text option may also give the
     analog signal of its parts, such as `"signal": ("signal", "out")` on a
     transmitter. The recorder reads it as a `Signal`, from text such as
     "4..20ma" or "0..10vdc".

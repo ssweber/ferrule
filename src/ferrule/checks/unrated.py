@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import Literal
 
 from ferrule.capacity import LeftOut
-from ferrule.checks._common import amps_text, joined
+from ferrule.checks._common import amps_text, at_least, joined
 from ferrule.findings import Finding, finding
 from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting
 from ferrule.opened import Carried, by_name, carried_by, poles_of
@@ -67,7 +66,7 @@ def _supply(model: Model, total: SupplyTotal) -> Finding | None:
     if total.total <= 0:
         return _note(rec, lead, left, False, _state_draws(tag, left, total.unit, volts, write))
     lead.append(f"Its loads add up to {amps_text(total.total / scale, unit)}.")
-    need = _at_least(FACTOR * total.total / scale)
+    need = at_least(FACTOR * total.total / scale)
     return _note(rec, lead, left, True, f"pick one rated {need} {unit} or more{write}")
 
 
@@ -127,7 +126,7 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
     lead.append(f"It carries {amps_text(worst.amps)} to {joined([x.text for x in worst.counted])}.")
     standard = standard_rating(guard.minimum, isinstance(part, Through) and part.protects == "fuse")
     unit = "A" if keyword is None else UNITS[keyword]
-    hint = f"pick one rated {_at_least(guard.minimum / scale)} {unit} or more{write}"
+    hint = f"pick one rated {at_least(guard.minimum / scale)} {unit} or more{write}"
     if standard is not None:
         hint += f". The next standard rating is {standard / scale:g} {unit} (NEC Table 240.6(A))"
     return _note(rec, lead, left.values(), True, hint)
@@ -201,7 +200,7 @@ def _contactor(model: Model, rec: DeviceRec) -> Finding | None:
     at = f" at {one}" if one is not None else f" at the voltage of {names}"
     if "single-phase" in kinds:
         at = f" for single-phase motors{at}"
-    return _note(rec, lead, [], False, f"pick one rated {_at_least(total)} hp or more{at}{write}")
+    return _note(rec, lead, [], False, f"pick one rated {at_least(total)} hp or more{at}{write}")
 
 
 def _kind(motor: MotorLoad) -> str:
@@ -233,7 +232,7 @@ def _overload(model: Model, rec: DeviceRec) -> Finding | None:
         if motor.fla is not None:
             current = amps_text(motor.fla)
             lead.append(f"It protects {names}, whose nameplate current is {current}.")
-            hint = f"pick one whose range holds {_at_least(motor.fla)} A, {write}"
+            hint = f"pick one whose range holds {at_least(motor.fla)} A, {write}"
             return _note(rec, lead, [], False, hint)
         lead.append(f"It protects {names}, which states no nameplate current.")
         if words := motor.current_keywords:
@@ -342,11 +341,3 @@ def _write(rec: DeviceRec, keyword: str | None, parts: Iterable[str]) -> str:
     if keyword is None:
         return f". {rec.type} has no keyword for the rating of {joined(list(parts))} alone"
     return f", and write its rating with {keyword}="
-
-
-def _at_least(value: float) -> str:
-    """Return *value* to four digits, rounded up, so that a part rated at the number is enough."""
-    step = 10.0 ** (math.floor(math.log10(value)) - 3)
-    steps = value / step
-    whole = round(steps) if math.isclose(steps, round(steps)) else math.ceil(steps)
-    return f"{whole * step:g}"
