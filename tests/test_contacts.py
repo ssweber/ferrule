@@ -236,6 +236,62 @@ def test_a_declaration_with_a_bad_list_points_at_it(
     assert caret_text(found) == f"{'aux' if kind == 'Contactor' else 'contacts'}={given}"
 
 
+TWICE = '{"13..14": "NO", "23..24": "NO", "13..14": "NC"}'
+ONCE = '{"13..14": "NO", "23..24": "NO", "33..34": "NC"}'
+
+
+@pytest.mark.parametrize(
+    ("declaration", "classes"),
+    [
+        (declared("Contactor", TWICE), ""),
+        (declared("ControlRelay", TWICE), ""),
+        (f'C1 = Contactor("C1").mount(AuxBlock(aux={TWICE}))', ""),
+        ('C1 = Odd("C1")', f"class Odd(Contactor, aux={TWICE}):\n    pass\n"),
+        ('C1 = Odd("C1", aux="NO")', f'class Odd(Contactor, aux=("NO", {TWICE})):\n    pass\n'),
+        # Two devices of one class, and a class below it, share the finding.
+        (
+            'C1 = Odd("C1")\nC2 = Odd("C2")\nC3 = Below("C3")',
+            f"class Odd(ControlRelay, contacts={TWICE}):\n    pass\nclass Below(Odd):\n    pass\n",
+        ),
+    ],
+)
+def test_a_contact_that_a_dict_writes_twice_is_reported_at_its_second_entry(
+    tmp_path: Path, declaration: str, classes: str
+) -> None:
+    text = drawing(declaration, classes=classes)
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "option-value"]
+    assert (found.level, caret_text(found)) == ("error", '"13..14"')
+    assert [frame.label for frame in found.frames] == [
+        "13..14 again, and Python keeps only the last entry",
+        "the first entry",
+    ]
+    again, first = (frame.where for frame in found.frames)
+    line = text.splitlines()[first.line - 1]
+    assert (first.line, first.col) == (again.line, line.index('"13..14"') + 1)
+    assert again.col == line.rindex('"13..14"') + 1
+    assert found.hint == "give each contact two numbers of its own, or remove one of the entries"
+
+
+@pytest.mark.parametrize(
+    ("declaration", "classes"),
+    [
+        (declared("Contactor", ONCE), ""),
+        ('C1 = Odd("C1")', f"class Odd(Contactor, aux={ONCE}):\n    pass\n"),
+        # Another contactor on the line has the same numbers.
+        (f'C1, C2 = Contactor("C1", aux={ONCE}), Contactor("C2", aux={ONCE})', ""),
+        # The call does not write the dict in place.
+        (declared("Contactor", "LISTED"), f"LISTED = {TWICE}\n"),
+        (f'C1 = Contactor("C1", **{{"aux": {TWICE}}})', ""),
+    ],
+)
+def test_a_dict_with_each_contact_once_or_in_another_place_is_not_reported(
+    tmp_path: Path, declaration: str, classes: str
+) -> None:
+    _, built = build_all(tmp_path, drawing(declaration, classes=classes))
+    assert "option-value" not in {f.code for f in built.findings}
+
+
 # ── a row names one contact ─────────────────────────────────────────────
 
 THREE = declared("Contactor", '"NO NO NC"')
@@ -369,6 +425,177 @@ def test_a_row_that_fits_no_single_contact_lists_the_real_ones(
     assert (found.code, found.frames[0].label, found.hint) == (code, message, hint)
     # The row lands on no contact of C1.
     assert not [end for wire in wires(built) for end in wire[:2] if end.startswith("C1:")]
+
+
+def adding(base: str, *names: str, line: str = "") -> str:
+    """Return a class Own of *base* whose define() adds a contact on 83-84, 93-94 and so on."""
+    added = ", ".join(f'"{name}": Contact(no=("{n}3", "{n}4"))' for n, name in enumerate(names, 8))
+    return (
+        f"from ferrule.parts import Contact\nclass Own({base}{line}):\n"
+        f"    def define(self):\n        return super().define() | {{{added}}}\n"
+    )
+
+
+COIL = '.spare("coil", "poles")'
+BY = "name one by its position or its numbers: "
+ONE_AND_83 = BY + "C1.{0}[1] is 13..14 and C1.{0}[2] is 83..84"
+# The class, the declaration, the row, the message and the hint.
+ADDED = {
+    "an index beside the listed one": (
+        adding("Contactor", "aux[2]", line=', aux="NO"'),
+        f'C1 = Own("C1"){COIL}',
+        "C1.aux",
+        "C1.aux names 2 NO contacts",
+        ONE_AND_83.format("aux"),
+    ),
+    "the bare name": (
+        adding("Contactor", "aux"),
+        f'C1 = Own("C1", aux="NC NO"){COIL}',
+        "C1.aux",
+        "C1.aux names 2 NO contacts",
+        BY + "C1.aux[2] is 23..24 and C1.aux[3] is 83..84",
+    ),
+    "the bare name and an index": (
+        adding("Contactor", "aux", "aux[2]"),
+        f'C1 = Own("C1"){COIL}',
+        "C1.aux",
+        "C1.aux names 2 NO contacts",
+        BY + "C1.aux[1] is 83..84 and C1.aux[2] is 93..94",
+    ),
+    "the index of the listed one": (
+        adding("Contactor", "aux[1]", line=', aux="NO"'),
+        f'C1 = Own("C1"){COIL}',
+        "C1.aux",
+        "C1.aux names 2 NO contacts",
+        BY + 'C1.aux["13..14"] and C1.aux["83..84"]',
+    ),
+    "a relay with an index": (
+        adding("ControlRelay", "contact[2]"),
+        'C1 = Own("C1").spare("coil")',
+        "C1.contact",
+        "C1.contact names 2 NO contacts",
+        ONE_AND_83.format("contact"),
+    ),
+    "a relay by its tag": (
+        adding("ControlRelay", "contact[2]"),
+        'C1 = Own("C1").spare("coil")',
+        "C1",
+        "C1 names 2 NO contacts",
+        ONE_AND_83.format("contact"),
+    ),
+    "a relay with the bare name": (
+        adding("ControlRelay", "contact"),
+        'C1 = Own("C1", contacts="NC NO").spare("coil")',
+        "C1.contact",
+        "C1.contact names 2 NO contacts",
+        BY + "C1.contact[2] is 23..24 and C1.contact[3] is 83..84",
+    ),
+    "a host with a front block": (
+        adding("Contactor", "aux[2]", line=', aux="NO"'),
+        f'C1 = Own("C1").mount(AuxBlock(aux="NO")){COIL}',
+        "C1.aux",
+        "C1.aux names 3 NO contacts",
+        BY + "C1.aux[1] is 13..14, C1.aux[2] is 83..84 and C1.aux[5] is 53..54",
+    ),
+    "a front block": (
+        adding("AuxBlock", "aux"),
+        f'C1 = Contactor("C1").mount(Own(aux="NC NO")){COIL}',
+        "C1.aux",
+        "C1.aux names 2 NO contacts",
+        BY + "C1.aux[6] is 63..64 and C1.aux[7] is 83..84",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", ADDED)
+def test_a_row_counts_the_contacts_that_a_class_adds(tmp_path: Path, name: str) -> None:
+    classes, device, contact, message, hint = ADDED[name]
+    path = tmp_path / "panel.py"
+    path.write_text(drawing(device, contact, classes), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    found = the_finding(built)
+    assert (found.code, found.message, found.hint) == ("bare-family", message, hint)
+    assert not [end for wire in wires(built) for end in wire[:2] if end.startswith("C1:")]
+
+
+TIMER = """
+from ferrule.device import Device
+from ferrule.parts import Contact, Load, Return
+
+class Timer(Device):
+    moves = {"coil": ("contact",)}
+    coil = Load("A1", Return("A2"), default=True)
+    contact = Contact(no=("13", "14"))
+
+    def define(self):
+        return super().define() | {"contact[2]": Contact(KIND=("23", "24"))}
+"""
+
+
+@pytest.mark.parametrize("kind", ["no", "nc"])
+def test_a_contact_with_the_bare_name_has_the_first_free_position(
+    tmp_path: Path, kind: str
+) -> None:
+    path = tmp_path / "panel.py"
+    text = drawing(
+        'C1 = Timer("C1").spare("23", "24", "coil")', "C1.contact[1]", TIMER.replace("KIND", kind)
+    )
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert not [f for f in built.findings if f.level == "error"]
+    ends = {end for wire in wires(built) for end in wire[:2] if end.startswith("C1:")}
+    assert ends == {"C1:13", "C1:14"}
+
+
+BESIDE = 'C1 = Own("C1", aux="NC NO").spare("coil", "poles"{})'
+
+
+@pytest.mark.parametrize(
+    ("contact", "pins", "spare"),
+    [
+        ("~C1.aux", ("11", "12"), ("aux[2]", "aux[3]")),
+        ("C1.aux[2]", ("23", "24"), ("aux[1]", "83..84")),
+        ("C1.aux[3]", ("83", "84"), ("aux[1..2]",)),
+        ('C1.aux["83..84"]', ("83", "84"), ("aux[1]", "aux[2]")),
+    ],
+)
+def test_a_contact_that_a_class_adds_under_the_bare_name_has_a_position(
+    tmp_path: Path, contact: str, pins: tuple[str, str], spare: tuple[str, ...]
+) -> None:
+    device = BESIDE.format("".join(f', "{key}"' for key in spare))
+    _, built = build_all(tmp_path, drawing(device, contact, adding("Contactor", "aux")))
+    assert through(built) == pins
+    assert built.findings == []
+
+
+@pytest.mark.parametrize(
+    "device", ['C1 = Own("C1")', 'C1 = Own("C1").mount(AuxBlock(aux="NO"))'], ids=["alone", "block"]
+)
+def test_the_coil_moves_each_contact_that_a_class_adds(tmp_path: Path, device: str) -> None:
+    classes = adding("Contactor", "aux[2]", line=', aux="NO"')
+    _, built = build_all(tmp_path, drawing(device, classes=classes))
+    (c1,) = [d for d in built.devices if d.tag == "C1"]
+    assert {p.name for p in c1.parts if p.name.startswith("aux")} <= set(c1.moves["coil"])
+
+
+def test_a_contact_that_moves_lists_by_its_name_has_one_coil(tmp_path: Path) -> None:
+    classes = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Contact, Load, Return\n"
+        'class K(Device):\n    moves = {"set": ("contact",), "reset": ("contact[2]",)}\n'
+        '    set = Load("A1", Return("A2"))\n    reset = Load("B1", Return("B2"))\n'
+        '    contact = Contact(no=("13", "14"))\n    def define(self):\n'
+        '        return super().define() | {"contact[2]": Contact(no=("23", "24"))}\n'
+    )
+    _, built = build_all(tmp_path, drawing('C1 = K("C1")', classes=classes))
+    (c1,) = [d for d in built.devices if d.tag == "C1"]
+    assert c1.moves == {"set": ("contact",), "reset": ("contact[2]",)}
+
+
+def test_a_lone_contact_that_a_class_adds_keeps_the_bare_name(tmp_path: Path) -> None:
+    device = f'C1 = Own("C1"){COIL}'
+    _, built = build_all(tmp_path, drawing(device, "C1.aux", adding("Contactor", "aux")))
+    assert through(built) == ("83", "84")
+    assert built.findings == []
 
 
 def test_a_contact_that_you_add_never_moves_the_row_of_a_front_block(tmp_path: Path) -> None:
@@ -731,6 +958,25 @@ RELAYS = {
         "A1 A2 COM BREAK MAKE",
     ),
 }
+# Relays with a load that is no coil: a lamp that comes before the coil, and the start of a timer.
+MORE_LOADS = {
+    "lamp": (
+        "from ferrule.device import Device\nfrom ferrule.parts import Attach, Load, Return\n"
+        'class K(Device):\n    moves = {"coil": ("contact",)}\n'
+        '    lamp = Load("X1", Return("X2"))\n    coil = Load("A1", Return("A2"))\n'
+        '    contact = Contact(no=("13", "14"))\n'
+        '    plug = Attach("A1", "A2", "13", "14", "X1", "X2", kind="relay", plug=True)\n',
+        "A1 A2 13 14 X1 X2",
+    ),
+    "timer": (
+        "from ferrule.device import Device\nfrom ferrule.parts import Attach, Load, Return\n"
+        'class K(Device):\n    moves = {"coil": ("contact",)}\n'
+        '    coil = Load("A1", Return("A2"))\n    start = Load("B1", Return("A2"))\n'
+        '    contact = Contact(no=("15", "18"), nc=("15", "16"))\n'
+        '    plug = Attach("A1", "A2", "B1", "15", "16", "18", kind="relay", plug=True)\n',
+        "A1 A2 B1 15 16 18",
+    ),
+}
 PLUGGED = 'C1 = K("C1").mount(Socket()).spare("coil")'
 
 
@@ -776,7 +1022,7 @@ def plugged(
     tmp_path: Path, relay: str, more: str, contact: str = ""
 ) -> tuple[RecordedProject, BuiltProject]:
     """Record and build the relay of `RELAYS` in the class Socket that *more* declares."""
-    classes = f"from ferrule.parts import Contact\n{RELAYS[relay][0]}{more}"
+    classes = f"from ferrule.parts import Contact\n{(RELAYS | MORE_LOADS)[relay][0]}{more}"
     path = tmp_path / "panel.py"
     path.write_text(drawing(PLUGGED, contact, classes), encoding="utf-8")
     project = ferrule.record(path)
@@ -870,6 +1116,120 @@ def test_a_plain_contact_on_screws_with_other_labels_lands_in_order(
     assert landings(project) == dict(zip(["A1", "A2", "13", "14"], pins, strict=True))
     assert through(built) == (pins[2], pins[3])
     assert {f.code for f in built.findings} <= {"unconnected-pin"}
+
+
+def on_module(screws: str, coil: str, more: str = "", kind: str = "coil") -> str:
+    """Return the class Socket with *screws*, and with a coil module across the screws of *coil*."""
+    pins = tuple(screws.split())
+    old = f'module = Attach("{pins[0]}", "{pins[1]}", kind="coil")'
+    listed = ", ".join(f'"{pin}"' for pin in coil.split())
+    return socket(pins, more).replace(old, f'module = Attach({listed}, kind="{kind}")')
+
+
+LATCHING = (
+    'class K(Device):\n    set = Load("A1", Return("A2"))\n'
+    '    reset = Load("B1", Return("B2"))\n    contact = Contact(no=("13", "14"))\n'
+    '    plug = Attach("A1", "A2", "B1", "B2", "13", "14", kind="relay", plug=True)\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("relay", "screws", "coil", "numbers", "on", "right"),
+    [
+        ("plain", "COM NO K1 K2", "K1 K2", "", "COM and NO", "13 14 A1 A2"),
+        ("plain", "K1 COM K2 NO", "K1 K2", "", "K1 and COM", "A1 13 A2 14"),
+        ("plain", "COM NO K1 K2", "K1 K2", "A1 A2 13 14", "COM and NO", "13 14 A1 A2"),
+        ("SPDT", "COM NC NO K1 K2", "K1 K2", "", "COM and NC", "11 12 14 A1 A2"),
+        # Only A2 and 11 are exchanged, so 14 and 12 stay where numbers= puts them.
+        ("SPDT", "COM NO NC K1 K2", "K1 K2", "A2 14 12 A1 11", "K1 and COM", "11 14 12 A1 A2"),
+        (
+            "timer",
+            "COM NC NO S K1 K2",
+            "K1 K2",
+            "A2 16 18 B1 A1 15",
+            "K1 and COM",
+            "15 16 18 B1 A1 A2",
+        ),
+        (
+            "lamp",
+            "COM NO L1 L2 K1 K2",
+            "K1 K2",
+            "A1 A2 X1 X2 13 14",
+            "COM and NO",
+            "13 14 X1 X2 A1 A2",
+        ),
+        ("lamp", "COM NO K1 K2 L1 L2", "K1 K2", "", "COM and NO", "13 14 A1 A2 X1 X2"),
+    ],
+)
+def test_a_coil_on_the_screws_of_a_contact_is_a_warning(
+    tmp_path: Path, relay: str, screws: str, coil: str, numbers: str, on: str, right: str
+) -> None:
+    more = f", numbers={tuple(numbers.split())}" if numbers else ""
+    text = on_module(screws, coil, more)
+    _, built = plugged(tmp_path, relay, text)
+    found = the_finding(built)
+    assert (found.code, found.level) == ("mount-misfit", "warning")
+    assert found.message == (
+        f"A1 and A2, the coil of C1, land on {on}, but the module face of C1's Socket says that "
+        "the coil is on K1 and K2"
+    )
+    assert caret_text(found) == "Socket()"
+    # The line in the hint builds, and it puts each pin where the hint says.
+    project, built = plugged(tmp_path, relay, pasted(found, text))
+    after = landings(project)
+    assert after == dict(zip(right.split(), screws.split(), strict=True))
+    labels = (RELAYS | MORE_LOADS)[relay][1].split()
+    puts = [f"{pin} on {after[pin]}" for pin in labels]
+    assert f"It puts {', '.join(puts[:-1])} and {puts[-1]}. " in found.hint
+    assert "mount-misfit" not in {f.code for f in built.findings}
+
+
+@pytest.mark.parametrize(
+    "classes",
+    [
+        on_module("K1 K2 COM NO", "K1 K2"),
+        on_module("COM NO K1 K2", "K1 K2", ', numbers=("13", "14", "A1", "A2")'),
+        # The kind of the module doesn't say that it is across the coil.
+        on_module("COM NO K1 K2", "K1 K2", kind="timer"),
+        # Each pin lands on the screw with its label.
+        on_module("13 14 A1 A2", "13 14"),
+    ],
+)
+def test_a_coil_on_its_own_screws_or_on_a_socket_that_names_none_is_no_warning(
+    tmp_path: Path, classes: str
+) -> None:
+    _, built = plugged(tmp_path, "plain", classes)
+    assert "mount-misfit" not in {f.code for f in built.findings}
+
+
+@pytest.mark.parametrize(("coil", "warns"), [("S0 S1", False), ("S2 S3", False), ("S4 S5", True)])
+def test_a_module_across_one_coil_of_a_latching_relay_is_right(
+    tmp_path: Path, coil: str, warns: bool
+) -> None:
+    classes = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Contact, Load, Return\n"
+        f"from ferrule.parts import Attach\n{LATCHING}{on_module('S0 S1 S2 S3 S4 S5', coil)}"
+    )
+    text = drawing('C1 = K("C1").mount(Socket())', classes=classes)
+    _, built = build_all(tmp_path, text)
+    assert ("mount-misfit" in {f.code for f in built.findings}) == warns
+
+
+def test_the_hint_for_a_latching_relay_moves_the_coil_that_the_module_is_across(
+    tmp_path: Path,
+) -> None:
+    # Only B2 and 13 are exchanged.
+    numbers = ', numbers=("A1", "A2", "B1", "13", "B2", "14")'
+    classes = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Contact, Load, Return\n"
+        f"from ferrule.parts import Attach\n{LATCHING}"
+        f"{on_module('S0 S1 S2 S3 S4 S5', 'S2 S3', numbers)}"
+    )
+    text = drawing('C1 = K("C1").mount(Socket())', classes=classes)
+    _, built = build_all(tmp_path, text)
+    found = next(f for f in built.findings if f.code == "mount-misfit")
+    assert found.message.startswith("B1 and B2, the coil `reset` of C1, land on S2 and S4, but")
+    assert 'numbers=("A1", "A2", "B1", "B2", "13", "14")' in found.hint
 
 
 def test_the_line_for_a_socket_that_renames_its_screws_builds(tmp_path: Path) -> None:

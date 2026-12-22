@@ -57,7 +57,7 @@ from dataclasses import dataclass, field, replace
 from itertools import groupby
 
 from ferrule.findings import Finding, Frame, Where, finding, site
-from ferrule.parts import Attach, Contact
+from ferrule.parts import Attach, Contact, Load
 from ferrule.project import DeviceRec, name_order
 
 # A face: the device, and the name of the face in its type.
@@ -262,6 +262,8 @@ def _labels(p: Pair) -> Finding | None:
     Two faces with different labels pair in order. The order can be wrong
     for a changeover contact, because sockets list its common, NC and NO
     screws in different orders. Plain contacts pair in order with no warning.
+    A coil that lands on the screws of a contact gets a warning of its own
+    (`_stray_coil`).
     """
     socket, plug = p.socket.attach[p.socket_face], p.plug.attach[p.plug_face]
     if not socket.pins or not plug.pins:
@@ -272,20 +274,92 @@ def _labels(p: Pair) -> Finding | None:
         # Two connectors that share a position fit, and either one can have more positions.
         if set(marks) != set(_labels_of(p.plug, plug)) and set(marks) & set(screws):
             return None
-        return _unnamed(p, marks, screws)
-    if socket.numbers is not None or sorted(marks) == sorted(screws) or not _changeover(p):
+        return _unnamed(p, marks, screws) or _stray_coil(p)
+    if socket.numbers is not None or sorted(marks) == sorted(screws):
         return None
+    stray = _stray_coil(p)
+    if stray is not None or not _changeover(p):
+        return stray
     lands = _and([f"{mark} lands on {screw}" for mark, screw in zip(marks, screws, strict=True)])
-    # The class can rename its screws in `labels`, and its face lists them by their first names.
-    first = {new: old for old, new in p.socket.relabeled.items()}
-    face = _face_text(p, [first.get(pin, pin) for pin in socket.pins], marks)
-    kind = p.socket.type
     return finding(
         "mount-misfit",
         p.request.site(f"on {p.plug.called}, {lands}, by their order alone"),
-        hint=f"write this line in {kind}, or in a subclass of your own if ferrule ships {kind}: "
-        f"{face}. It states what lands where now. When the socket's datasheet says otherwise, "
-        "change the order in numbers=",
+        hint=f"{_line_text(p, marks)}. It states what lands where now. {_DATASHEET}",
+        level="warning",
+    )
+
+
+def _stray_coil(p: Pair) -> Finding | None:
+    """Return the warning for a relay whose coil and contacts are on each other's screws.
+
+    A coil module plugs into a face of kind "coil". So when the socket has
+    one across screws of the relay's face, those screws are the coil's.
+    A socket with no such face doesn't say which screws are the coil's, and
+    gets no warning. A relay whose pins all land on the screws with their
+    own labels gets none either.
+
+    The coils of the relay are the parts that move others (`moves`). When its
+    type lists none, each load is a coil.
+    """
+    socket, plug = p.socket.attach[p.socket_face], p.plug.attach[p.plug_face]
+    under = {pin: screw for screw, pin in p.pins()}
+    screws, pins = p.socket.pins, p.plug.pins
+    if all(screws[screw].text == pins[pin].text for pin, screw in under.items()):
+        return None
+    modules = {
+        name: face.pins
+        for name, face in p.socket.attach.items()
+        if name != p.socket_face
+        and (face.kind, face.plug) == ("coil", False)
+        and face.pins
+        and set(face.pins) <= set(socket.pins)
+    }
+    held = list(dict.fromkeys(screw for face in modules.values() for screw in face))
+    coils = {
+        name: part.pin_names
+        for name, part in p.plug.parts.items()
+        if isinstance(part, Load)
+        and (name in p.plug.moves or not p.plug.moves)
+        and set(part.pin_names) <= under.keys()
+    }
+    # The module of a latching relay can be for either coil. A coil that has a pin on the
+    # module's screws comes first.
+    first = sorted(coils, key=lambda name: -sum(under[pin] in held for pin in coils[name]))
+    strays = [name for name in first if any(under[pin] not in held for pin in coils[name])]
+    of_coils = list(dict.fromkeys(pin for name in first for pin in coils[name]))
+    # A latching relay has two coils, and a module can be across only one of them.
+    if not strays or all(pin in of_coils for pin, screw in under.items() if screw in held):
+        return None
+    # The coil goes on its own screws. A socket that states numbers= says where each pin goes, so
+    # any other pin that is on none of the coil's screws stays there. The rest go on the other
+    # screws in their order.
+    going = of_coils[: len(held)]
+    stays = {
+        screw: pin
+        for pin, screw in under.items()
+        if socket.numbers is not None and screw not in held and pin not in going
+    }
+    order = [*going, *(p for p in plug.pins if p not in going and p not in stays.values())]
+    free = [screw for screw in socket.pins if screw not in held and screw not in stays]
+    lands = stays | dict(zip([*held, *free], order, strict=True))
+    coil = coils[strays[0]]
+    on = _and([screws[under[pin]].text for pin in coil])
+    its = _and([screws[screw].text for screw in held])
+    named = "coil" if strays[0] == "coil" else f"coil `{strays[0]}`"
+    faces, say = ("face", "says") if len(modules) == 1 else ("faces", "say")
+    those = "coil is" if len(coils) == 1 else "coils are"
+    marks = dict(zip(plug.pins, _marks(p.plug, plug), strict=True))
+    line = _line_text(p, [marks[lands[screw]] for screw in socket.pins])
+    placed = sorted(lands.items(), key=lambda pair: plug.pins.index(pair[1]))
+    puts = _and([f"{pins[pin].text} on {screws[screw].text}" for screw, pin in placed])
+    return finding(
+        "mount-misfit",
+        p.request.site(
+            f"{_and([pins[pin].text for pin in coil])}, the {named} of {p.plug.called}, land "
+            f"on {on}, but the {_and(list(modules))} {faces} of {p.socket.called} {say} that the "
+            f"{those} on {its}"
+        ),
+        hint=f"{line}. It puts {puts}. {_DATASHEET}",
         level="warning",
     )
 
@@ -325,6 +399,21 @@ def _unnamed(p: Pair, marks: Sequence[str], screws: Sequence[str]) -> Finding | 
     if others:
         hint += f". Declare {_and(others)} again too, with the pins of that class"
     return finding("mount-misfit", site, hint=hint, level="warning")
+
+
+_DATASHEET = "When the socket's datasheet says otherwise, change the order in numbers="
+
+
+def _line_text(p: Pair, numbers: Sequence[str]) -> str:
+    """Return the start of a hint that gives the line for the socket's face with *numbers*."""
+    # The class can rename its screws in `labels`, and its face lists them by their first names.
+    first = {new: old for old, new in p.socket.relabeled.items()}
+    pins = p.socket.attach[p.socket_face].pins
+    face = _face_text(p, [first.get(pin, pin) for pin in pins], numbers)
+    kind = p.socket.type
+    return (
+        f"write this line in {kind}, or in a subclass of your own if ferrule ships {kind}: {face}"
+    )
 
 
 def _changeover(p: Pair) -> bool:
