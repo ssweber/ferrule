@@ -96,7 +96,19 @@ CASES = {
         ROW,
         [f"PLC1:C0 is not on {V1_ON}", f"PLC1:C0 is not on {V2_ON}"],
     ),
-    # The build can't tell the voltage between two lines of a DC Rail.supply(), so no check starts.
+    "DC Rail.supply(), C0 on its line": (
+        'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
+        + click('("V1", "V2", "C0"): P').replace('"24vdc": DC_24V', '"24vdc": P'),
+        "with power(P, ret=N):\n    with wire(PLC1.y[1]): load(SV1)",
+        [f"PLC1:C0 is not on {BOTH_ON}"],
+    ),
+    # Two of three DC rails can be 24 V or 48 V apart, so no check starts.
+    "DC Rail.supply() of three rails, C0 on the line of V1": (
+        'P, M, N = Rail.supply("P", "M", neutral="N", volts="24vdc")\n'
+        + click('("V1", "V2", "C0"): P').replace('"24vdc": DC_24V', '"24vdc": P'),
+        "with power(P, ret=N):\n    with wire(PLC1.y[1]): load(SV1)",
+        [],
+    ),
     "DC Rail.supply(), C0 on its neutral": (
         'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
         + click('("V1", "V2"): P, "C0": N').replace('"24vdc": DC_24V', '"24vdc": P'),

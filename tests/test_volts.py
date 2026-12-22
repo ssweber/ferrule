@@ -115,6 +115,47 @@ def test_a_dc_load_between_plus_and_minus_has_the_supply_voltage(tmp_path: Path)
     assert mismatches(built) == []
 
 
+DC_RAILS = 'P, N = Rail.supply("P", "N", volts="24vdc")'
+
+
+@pytest.mark.parametrize(
+    "sheet", ["with power(P, ret=N): load(SV1)", "with power(N, ret=P): load(SV1)"]
+)
+def test_a_load_between_the_two_lines_of_a_dc_supply_has_its_voltage(
+    tmp_path: Path, sheet: str
+) -> None:
+    # The build does not say which line is positive, and either way round gives 24 VDC.
+    devices = 'SV1 = GasValve("SV1", watts=12, volts="24vdc")'
+    built = build(tmp_path, panel(devices, sheet, DC_RAILS))
+    assert seen(built, "SV1") == (dc(24), ("N", "P"), 0.5)
+    assert built.findings == []
+
+
+def test_a_load_between_two_of_three_dc_lines_has_no_known_voltage(tmp_path: Path) -> None:
+    # The lines can be +24 V, 0 V and -24 V, which give 24 V or 48 V.
+    rails = 'P, M, N = Rail.supply("P", "M", "N", volts="24vdc")'
+    devices = 'SV1 = GasValve("SV1", watts=12, volts="48vdc")'
+    built = build(tmp_path, panel(devices, "with power(P, ret=N): load(SV1)", rails))
+    assert seen(built, "SV1") == (None, (), NO_VOLTS)
+    assert mismatches(built) == []
+
+
+@pytest.mark.parametrize(
+    "rails",
+    [DC_RAILS, 'P, N = Rail.supply("P", neutral="N", volts="24vdc")'],
+    ids=["two", "neutral"],
+)
+def test_a_load_with_the_wrong_voltage_on_a_dc_supply_is_an_error(
+    tmp_path: Path, rails: str
+) -> None:
+    # 12 is half of 24, and a DC rail still gets no advice about split phase.
+    devices = 'SV1 = GasValve("SV1", volts="12vac")'
+    built = build(tmp_path, panel(devices, "with power(P, ret=N): load(SV1)", rails))
+    ((_, message, hint),) = mismatches(built)
+    assert message == "SV1 is built for 12 VAC but is wired across 24 VDC from N and P"
+    assert hint == 'change volts= to "24vdc", or wire SV1 across 12 VAC'
+
+
 def test_an_ac_load_between_two_phases_has_the_line_to_line_voltage(tmp_path: Path) -> None:
     devices = 'SV1 = GasValve("SV1", va=48, volts="480vac")'
     built = build(tmp_path, panel(devices, "with power(L1, ret=L2): load(SV1)"))

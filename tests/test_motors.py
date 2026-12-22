@@ -37,6 +37,14 @@ class Rated(Contactor):
         ("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"), default=True,
         rating=HP(5, volts="RATED"),
     )
+
+class Shunt(Device):
+    takes = {"hp": ("size", "windings"), "volts": ("volts", "windings")}
+    windings = Load("A1", "F1", Return("A2"), Return("F2"))
+
+class OnePole(Device):
+    contactor = True
+    poles = Through(("1", "2"), default=True, rating=HP(5, volts="RATED"))
 """
 
 STARTER = "with power(L1, L2, L3):\n    with wire(C1, OL1): load(MTR1)"
@@ -337,6 +345,54 @@ def test_a_rating_at_a_voltage_counts_only_in_the_motors_column(
 ) -> None:
     built = build(tmp_path, starter('hp=10, volts="460vac"', kind="Rated"), rated=rated)
     assert [f.code for f in without_ratings(built.findings)] == codes
+
+
+@pytest.mark.parametrize(
+    ("rated", "codes"),
+    [
+        ("230vac", ["contactor-unchecked"]),
+        ("480vac", ["contactor-unchecked"]),
+        ("230vdc", ["contactor-hp"]),
+    ],
+)
+def test_a_dc_motor_is_compared_with_a_dc_rating_only(
+    tmp_path: Path, rated: str, codes: list[str]
+) -> None:
+    # The NEC tables, and so the AC ratings, are for AC motors.
+    devices = (
+        'P, N = Rail.supply("P", "N", volts="230vdc")\n'
+        'C1 = OnePole("C1")\n'
+        'M1 = OnePhase("M1", hp=7.5, volts="230vdc")'
+    )
+    sheet = "with power(P, ret=N):\n    with wire(C1): load(M1)"
+    built = build(tmp_path, devices, sheet, rated=rated)
+    assert [f.code for f in without_ratings(built.findings)] == codes
+    assert [m.phases for m in built.motors] == [1]
+
+
+def test_a_motor_for_ac_and_dc_is_not_compared_with_an_ac_rating(tmp_path: Path) -> None:
+    devices = (
+        'P, N = Rail.supply("P", "N", volts="230vdc")\n'
+        'C1 = OnePole("C1")\n'
+        'M1 = OnePhase("M1", hp=7.5, volts="230vac/dc")'
+    )
+    sheet = "with power(P, ret=N):\n    with wire(C1): load(M1)"
+    built = build(tmp_path, devices, sheet, rated="230vac")
+    assert [f.code for f in without_ratings(built.findings)] == ["contactor-unchecked"]
+
+
+def test_a_dc_motor_with_four_fed_leads_is_not_three_phase(tmp_path: Path) -> None:
+    devices = (
+        'P, N = Rail.supply("P", "N", volts="230vdc")\n'
+        'FU1, FU2 = Fuse("FU1", amps=10), Fuse("FU2", amps=1)\n'
+        'M1 = Shunt("M1", hp=2, volts="230vdc").pin(("A2", "F2"), N)'
+    )
+    sheet = (
+        "with power(P):\n    with wire(FU1) as A: ...\n    with wire(FU2) as F: ...\n"
+        'M1.pin("A1", A).pin("F1", F)'
+    )
+    built = build(tmp_path, devices, sheet)
+    assert [m.phases for m in built.motors] == [1]
 
 
 def test_a_contactor_with_no_rating_in_the_motors_column_is_a_note(tmp_path: Path) -> None:

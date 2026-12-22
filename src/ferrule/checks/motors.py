@@ -28,7 +28,8 @@ def contactor_hp(model: Model) -> list[Finding]:
     voltage of the motors. A rating at a voltage, such as `HP(5,
     volts="480vac")` in a device type, counts only when its voltage falls in
     the column of NEC Table 430.250 or 430.248 that each motor's voltage
-    falls in. The contactor carries every motor that it switches, so their
+    falls in. For a DC motor, it counts only when it states the motor's own
+    voltage. The contactor carries every motor that it switches, so their
     horsepowers add up.
 
     When the build can't check a contactor that states a rating, the
@@ -110,7 +111,8 @@ def _at_voltage(value: Value, motor: MotorLoad) -> bool:
 
     A rating with no voltage applies at any. A rating at a voltage applies
     when it falls in the column of the NEC table that the motor's voltage
-    falls in.
+    falls in. DC has no column, so there it applies only when it states the
+    motor's own voltage.
     """
     rating = value.quantity
     if not isinstance(rating, HP):
@@ -119,6 +121,8 @@ def _at_voltage(value: Value, motor: MotorLoad) -> bool:
         return True
     if not isinstance(rating.volts, Voltage) or motor.volts is None or motor.phases is None:
         return False
+    if motor.volts.dc:
+        return rating.volts == motor.volts
     mine = column(motor.phases, motor.volts)
     return mine is not None and column(motor.phases, rating.volts) == mine
 
