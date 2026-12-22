@@ -35,6 +35,7 @@ from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import Placed, overlaps
 from ferrule.scene import Box, Circle, Font, Group, Item, Line, Polyline, Rect, Scene, Shape, Text
+from ferrule.strokes import fitted
 from ferrule.style import (
     LOOK_SIZES,
     PRESETS,
@@ -51,7 +52,7 @@ from ferrule.style import (
     module,
     pen,
 )
-from ferrule.svg import fitted, svg
+from ferrule.svg import svg
 
 PRESET_NAMES = tuple(PRESETS)
 

@@ -198,6 +198,14 @@ class TitleCell:
     text: str
 
 
+def page_title(title: str | None, continued: bool) -> str:
+    """Return the title that a page of a sheet prints, from the *title* of the sheet.
+
+    *continued* says that the page goes on from another page of its sheet.
+    """
+    return f"{title or ''} (continued)".lstrip() if continued else title or ""
+
+
 def title_cells(
     project: str,
     title: str | None,
@@ -222,10 +230,6 @@ def title_cells(
     split1 = left + (right - left) * st.title_split
     split2 = right - st.title_sheet_width
     inset = st.title_inset
-    title = title or ""
-    if continued:
-        # An extra page of a sheet goes on from the sheet before it.
-        title = f"{title} (continued)".lstrip()
     stated: list[TitleCell] = []
     x = split2
     for key, caption in reversed(TITLE_CAPTIONS.items()):
@@ -237,7 +241,7 @@ def title_cells(
         stated.insert(0, TitleCell(x, wide + 2 * inset, caption, text))
     return [
         TitleCell(left, split1 - left, "PROJECT", project),
-        TitleCell(split1, x - split1, "TITLE", title),
+        TitleCell(split1, x - split1, "TITLE", page_title(title, continued)),
         *stated,
         TitleCell(split2, right - split2, "SHEET", f"Sheet {label}"),
     ]

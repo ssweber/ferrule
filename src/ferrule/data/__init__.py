@@ -130,6 +130,20 @@ RULES: dict[str, Rule] = {
         {"font": "text", "ascent": "number", "descent": "number"},
         ({"font": "Helvetica"}, {"font": "Helvetica-Bold"}),
     ),
+    "descriptors": Rule(
+        ("corefonts",),
+        {
+            "font": "text",
+            "left": "number",
+            "bottom": "number",
+            "right": "number",
+            "top": "number",
+            "cap_height": "number",
+            "stem": "number",
+        },
+        ({"font": "Helvetica"}, {"font": "Helvetica-Bold"}),
+    ),
+    "symbol": Rule(("corefonts",), {"char": "text", "code": "number", "width": "number"}),
     "stems": Rule(
         ("stems",),
         {"font": "text", "stem": "number", "em": "above 0"},

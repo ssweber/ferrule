@@ -96,7 +96,7 @@ Each info says that a part has no rating yet. You can draw first and rate the pa
 ferrule build pump.py
 ```
 
-Open `pump.page-3.svg` in a browser. This is its top left corner:
+`pump.package.pdf` has all the pages, to print or to send. Each page is also an SVG file. Open `pump.page-3.svg` in a browser. This is its top left corner:
 
 ![The Control sheet, with the seal-in contact under the start button](../images/quickstart-control.svg)
 

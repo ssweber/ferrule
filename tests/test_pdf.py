@@ -1,0 +1,400 @@
+"""The PDF of the package: `ferrule.pdf`, and the file that `ferrule build` writes.
+
+pypdf reads each file back in strict mode, so a wrong place in the table of
+the objects is an error.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from functools import cache
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from pypdf import PdfReader
+from pypdf.generic import Destination
+
+import ferrule
+from ferrule import fonts
+from ferrule.cli import main
+from ferrule.data import rows
+from ferrule.grid.page import draw, package
+from ferrule.pdf import missing, pdf
+from ferrule.scene import (
+    Arc,
+    Box,
+    Circle,
+    Font,
+    Group,
+    Item,
+    Line,
+    Polygon,
+    Polyline,
+    Rect,
+    Scene,
+    Shape,
+    Text,
+)
+from ferrule.style import PRESETS, Style
+from ferrule.svg import svg
+
+EXAMPLES = Path(__file__).parent.parent / "examples"
+
+
+def read(data: bytes) -> PdfReader:
+    return PdfReader(BytesIO(data), strict=True)
+
+
+def content(shape: Item, style: Style | None = None, *, fit: bool = False) -> list[str]:
+    """Return the operators that draw *shape* alone on a page, after the two that set up the page."""
+    data = pdf([("1", Scene(100, 50, (shape,), fit_dashes=fit))], "T", style or PRESETS["us"])
+    stream = read(data).pages[0].get_contents()
+    assert stream is not None
+    lines = stream.get_data().decode("ascii").splitlines()
+    assert lines[0] == "1 0 0 -1 0 50 cm"
+    return lines[2:]
+
+
+def texts(scene: Scene | Group) -> list[str]:
+    """Return each text of *scene*, in drawing order."""
+    found: list[str] = []
+    for item in scene.items:
+        if isinstance(item, Group):
+            found += texts(item)
+        elif isinstance(item, Text):
+            found.append(item.text)
+    return found
+
+
+@cache
+def package_of(example: str, name: str) -> tuple[list[tuple[str, Scene]], str, bytes]:
+    """Return the bookmark and the scene of each page of *example*, its title, and its PDF."""
+    style = PRESETS[name]
+    built = ferrule.build(ferrule.record(EXAMPLES / example / f"{example}.py"))
+    pages = [(f"{p.label} {p.title}", draw(built, p)) for p in package(built, style).pages]
+    return pages, built.project, pdf(pages, built.project, style)
+
+
+WHOLE = [(example, name) for example in ("pump", "tumbler") for name in PRESETS]
+
+
+@pytest.mark.parametrize(("example", "name"), WHOLE)
+def test_the_file_has_each_page_in_order_with_its_size_and_bookmark(
+    example: str, name: str
+) -> None:
+    pages, title, data = package_of(example, name)
+    reader = read(data)
+    assert reader.metadata is not None and reader.metadata.title == title
+    assert [(float(p.mediabox.width), float(p.mediabox.height)) for p in reader.pages] == [
+        (scene.width, scene.height) for _, scene in pages
+    ]
+    marks = [mark for mark in reader.outline if isinstance(mark, Destination)]
+    assert [mark.title for mark in marks] == [bookmark for bookmark, _ in pages]
+    assert [reader.get_destination_page_number(mark) for mark in marks] == list(range(len(pages)))
+
+
+@pytest.mark.parametrize(("example", "name"), WHOLE)
+def test_a_reader_finds_each_text_of_a_page(example: str, name: str) -> None:
+    """The texts come out in drawing order, turned ones included, and the θ of a temperature switch too."""
+    pages, _, data = package_of(example, name)
+    for (_, scene), page in zip(pages, read(data).pages, strict=True):
+        found: list[str] = []
+
+        def visit(text: str, *_: object, found: list[str] = found) -> None:
+            found.append(text)
+
+        page.extract_text(visitor_text=visit)
+        assert "".join("".join(found).split()) == "".join("".join(texts(scene)).split())
+
+
+def test_the_table_of_the_objects_names_the_place_of_each() -> None:
+    _, _, data = package_of("pump", "us")
+    start = int(data.rsplit(b"startxref\n", 1)[1].split()[0])
+    table = data[start:].split(b"trailer")[0].splitlines(keepends=True)
+    assert table[0] == b"xref\n"
+    assert all(len(line) == 20 for line in table[2:])
+    for number, line in enumerate(table[3:], 1):
+        assert data[int(line[:10]) :].startswith(b"%d 0 obj\n" % number)
+
+
+def test_the_same_scenes_give_the_same_bytes_with_no_date_and_no_id() -> None:
+    pages, title, data = package_of("pump", "iec")
+    assert pdf(pages, title, PRESETS["iec"]) == data
+    assert not re.search(rb"/ID|/CreationDate|/ModDate", data)
+
+
+# ── The shapes ────────────────────────────────────────────────────────
+
+
+def test_each_shape_has_its_path_and_its_paint() -> None:
+    us = PRESETS["us"]
+    pen = [f"{us.pens.symbol.width:g} w", "0 J", "[] 0 d"]
+    square = ((0, 0), (5, 0), (5, 5))
+    shapes: dict[Shape, str] = {
+        Line(0, 0, 10, 2.5): "0 0 m 10 2.5 l S",
+        Polyline(square, "symbol"): "0 0 m 5 0 l 5 5 l S",
+        Polygon(square): "0 0 m 5 0 l 5 5 l h S",
+        Polygon(square, fill=True): "0 0 m 5 0 l 5 5 l h B",
+        Rect(1, 2, 3, 4): "1 2 3 4 re S",
+    }
+    for shape, drawn in shapes.items():
+        assert content(shape) == [*pen, drawn], shape
+
+
+@pytest.mark.parametrize(("start", "end"), [(0, 90), (180, 360), (-90, 90), (30, 375)])
+def test_an_arc_stays_on_its_circle(start: float, end: float) -> None:
+    *_, line = content(Arc(50, 25, 20, start, end))
+    assert line.endswith(" c S")
+    numbers = [float(n) for n in re.findall(r"-?[\d.]+", line)]
+    points = list(zip(numbers[::2], numbers[1::2], strict=True))
+    turns = [math.radians(start), math.radians(end)]
+    ends = [(50 + 20 * math.cos(t), 25 + 20 * math.sin(t)) for t in turns]
+    assert points[0] == pytest.approx(ends[0], abs=0.01)
+    assert points[-1] == pytest.approx(ends[1], abs=0.01)
+    swept = 0.0
+    for n in range(0, len(points) - 1, 3):
+        a, b, c, d = points[n : n + 4]
+        middle = [(p + 3 * q + 3 * r + s) / 8 for p, q, r, s in zip(a, b, c, d, strict=True)]
+        assert math.dist(middle, (50, 25)) == pytest.approx(20, abs=0.02)
+        turn = math.atan2(d[1] - 25, d[0] - 50) - math.atan2(a[1] - 25, a[0] - 50)
+        swept += math.degrees(turn) % 360
+    assert swept == pytest.approx(end - start, abs=0.2)
+
+
+def test_a_circle_closes_and_a_dot_is_filled() -> None:
+    assert content(Circle(10, 10, 2.5))[-1].endswith(" h S")
+    dot = content(Circle(10, 10, 2.5, fill=True))[-1]
+    assert dot.startswith("12.5 10 m ") and dot.endswith(" 12.5 10 c h B")
+
+
+@pytest.mark.parametrize("name", PRESETS)
+def test_the_two_writers_end_join_and_dash_each_line_alike(name: str) -> None:
+    style = PRESETS[name]
+    caps = {"butt": "0 J", "round": "1 J", "square": "2 J"}
+    bent = ((0, 13), (0, 0), (20, 0), (20, 13))
+    for drawn, style_ in ((name, style), ("no look", Style())):
+        for role, pen in style_.pens.items():
+            shapes: tuple[Shape, ...] = (Line(0, 0, 0, 13, role), Polyline(bent, role))
+            for shape in shapes:
+                for fit in (False, True):
+                    page = svg(Scene(100, 50, (shape,), fit_dashes=fit), style_)
+                    rule = re.search(rf"^\.{role}\{{(.*)\}}$", page, re.M)
+                    assert rule is not None
+                    # The style of the line itself comes last, and it overrides its role's rule.
+                    own = re.search(r' style="(.*)"', page)
+                    said = dict(re.findall(r"([\w-]+)=\"([^\"]*)\"", page.splitlines()[1]))
+                    stated = rule[1] + (f";{own[1]}" if own else "")
+                    said |= dict(each.split(":") for each in stated.split(";"))
+                    width, cap, dashes, _ = content(shape, style_, fit=fit)
+                    assert width == f"{said['stroke-width']} w", (drawn, role)
+                    assert cap == caps[said["stroke-linecap"]], (drawn, role)
+                    assert dashes == f"[{said.get('stroke-dasharray', '')}] 0 d", (drawn, role)
+                    assert (pen.dash is None) == (dashes == "[] 0 d")
+
+
+def test_the_pen_is_stated_again_only_when_it_changes() -> None:
+    wire, link = Line(0, 0, 9, 0, "line"), Line(0, 5, 9, 5, "link")
+    scene = Scene(100, 50, (wire, wire, link, Text(0, 0, "A", "tag"), link, wire))
+    stream = read(pdf([("1", scene)], "T", PRESETS["us"])).pages[0].get_contents()
+    assert stream is not None
+    lines = stream.get_data().decode("ascii").splitlines()
+    assert sum(line.endswith(" d") for line in lines) == 3
+    assert sum(line.endswith(" J") for line in lines) == 3
+
+
+# ── The texts ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("bold", [False, True])
+def test_the_file_states_the_widths_that_placed_the_texts(bold: bool) -> None:
+    style = PRESETS["us"]
+    page = read(pdf([("1", Scene(9, 9))], "T", style)).pages[0]
+    font = page["/Resources"]["/Font"]["/F2" if bold else "/F1"]  # ty: ignore[not-subscriptable]
+    assert font["/BaseFont"] == ("/Helvetica-Bold" if bold else "/Helvetica")
+    assert font["/FontDescriptor"]["/FontName"] == font["/BaseFont"]
+    role: Font = "title" if bold else "note"
+    assert style.types[role].bold == bold
+    chars = [row["char"] for row in rows("helvetica", "widths")]
+    for char in chars:
+        stated = font["/Widths"][char.encode("cp1252")[0] - 32]
+        size = style.types[role].size
+        assert stated * size / 1000 == pytest.approx(fonts.text_width(char, role, style)), char
+
+
+@pytest.mark.parametrize("anchor", ["start", "middle", "end"])
+@pytest.mark.parametrize("angle", [0, -90, 90, 30])
+def test_a_text_covers_the_box_that_placed_it(anchor: str, angle: float) -> None:
+    style = PRESETS["us"]
+    text = Text(50, 25, "OL1 (2)", "tag", anchor, angle)  # ty: ignore[invalid-argument-type]
+    (line,) = content(text)
+    assert line.endswith(f"/F2 {style.types.tag.size:g} Tf (OL1 \\(2\\)) Tj ET")
+    a, b, c, d, x, y = (float(n) for n in line.split(" Tm ")[0].removeprefix("BT ").split())
+    # The letters stand upright on a page that is turned over, and read along the angle.
+    assert (c, d) == pytest.approx((b, -a))
+    assert math.degrees(math.atan2(b, a)) == pytest.approx(angle, abs=1e-3)
+    width = fonts.text_width(text.text, "tag", style)
+    back = {"start": 0, "middle": width / 2, "end": width}[anchor]
+    assert (x + back * a, y + back * b) == pytest.approx((50, 25), abs=0.01)
+
+
+def test_each_character_of_the_encoding_and_of_symbol_comes_back() -> None:
+    chars = [row["char"] for row in rows("helvetica", "widths")]
+    greek = [row["char"] for row in rows("corefonts", "symbol")]
+    assert {"θ", "Ω", "μ", "Δ", "≤", "→", "″"} <= set(greek)
+    assert missing(Scene(9, 9, (Text(0, 0, "".join([*chars, *greek]), "tag"),))) == ""
+    plain = "50 °C ±5 % é µ"
+    scene = Scene(400, 50, (Text(5, 20, plain, "tag"), Text(5, 40, "θ ≤ 40", "mark")))
+    found = read(pdf([("1", scene)], "T")).pages[0].extract_text()
+    assert found.splitlines() == [plain, "θ ≤ 40"]
+
+
+def test_a_reader_finds_each_letter_and_sign_of_symbol() -> None:
+    codes = {row["char"]: row["code"] for row in rows("corefonts", "symbol")}
+    # Two characters can share a code, such as Δ and the sign of an increment. The first counts.
+    first = {code: min(c for c in codes if codes[c] == code) for code in codes.values()}
+    assert first[codes["Δ"]] == "Δ"
+    for start in range(0, len(first), 20):
+        chars = "".join(list(first.values())[start : start + 20])
+        page = read(pdf([("1", Scene(900, 50, (Text(5, 20, chars, "tag"),)))], "T")).pages[0]
+        assert page.extract_text() == chars
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("A   B", "A B"),
+        (" lead ", "lead"),
+        ("two\n\tlines", "two lines"),
+        ("soft\xadhyphen", "softhyphen"),
+        ("no\xa0break", "no\\240break"),
+        ("", ""),
+    ],
+)
+def test_a_text_has_the_spaces_that_a_browser_shows(text: str, shown: str) -> None:
+    (line,) = content(Text(50, 25, text, "tag", "middle"))
+    assert (f"({shown}) Tj" in line) == bool(shown)
+
+
+def test_a_line_through_no_points_draws_nothing() -> None:
+    assert content(Group(("part",), (Polyline((), "symbol"), Polygon((), "symbol")))) == []
+
+
+def test_a_greek_letter_is_centered_by_its_own_width() -> None:
+    (line,) = content(Text(50, 25, "θ", "mark", "middle"))
+    size = PRESETS["us"].types.mark.size
+    (row,) = [row for row in rows("corefonts", "symbol") if row["char"] == "θ"]
+    assert float(line.split()[5]) == pytest.approx(50 - row["width"] * size / 2000, abs=0.01)
+    assert line.endswith(f"/F3 {size:g} Tf (q) Tj ET")
+
+
+def test_a_character_that_no_font_of_the_file_has_prints_as_a_question_mark() -> None:
+    text = Text(0, 0, "Türöffner 開閉 ł", "tag")
+    assert missing(Scene(9, 9, (Group(("part",), (text,)),))) == "開閉ł"
+    (line,) = content(text)
+    assert "(T\\374r\\366ffner ?? ?) Tj" in line
+
+
+def test_a_line_break_and_a_combined_letter_print_as_in_the_svg() -> None:
+    (line,) = content(Text(0, 0, "a\tb\ne\u0301 \u2126", "tag"))
+    assert "(a b \\351 ) Tj /F3" in line and line.endswith("(W) Tj ET")
+
+
+def test_a_title_may_hold_any_character() -> None:
+    title, marks = "Türöffner (開閉)", ["2 Größe", "3 (a\\b)", "4"]
+    reader = read(pdf([(mark, Scene(9, 9)) for mark in marks], title))
+    assert reader.metadata is not None and reader.metadata.title == title
+    assert [m.title for m in reader.outline if isinstance(m, Destination)] == marks
+
+
+def test_a_page_leaves_out_what_only_a_browser_uses() -> None:
+    line = Line(0, 0, 9, 0)
+    group = Group(("part",), (line,), (("part", "K1"),), Box(0, 0, 20, 10), "#sheet-8")
+    assert content(group) == content(line)
+
+
+# ── The file that `ferrule build` writes ──────────────────────────────
+
+PANEL = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    S1 = LimitSwitch("S1", "{text}")
+    R1 = ControlRelay("R1").spare("contact")
+"""
+ROWS = """\
+with Sheet("Doors"):
+    with power(P, ret=N):
+        with wire(S1): load(R1)
+"""
+
+
+def write(folder: Path, text: str = "Door", rows: str = ROWS) -> Path:
+    path = folder / "panel.py"
+    path.write_text(PANEL.format(text=text) + rows, encoding="utf-8")
+    return path
+
+
+def test_build_writes_the_same_file_twice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["build", str(write(tmp_path))])
+    target = tmp_path / "panel.package.pdf"
+    assert f"Wrote {target}.\n" in capsys.readouterr().out
+    first = target.read_bytes()
+    reader = read(first)
+    assert len(reader.pages) == len(list(tmp_path.glob("panel.page-*.svg")))
+    assert "Doors" in reader.pages[0].extract_text()
+    main(["build", str(tmp_path / "panel.py")])
+    assert target.read_bytes() == first
+    assert "panel.package.pdf" not in capsys.readouterr().out
+
+
+def test_each_page_of_a_build_with_an_error_says_not_clean(tmp_path: Path) -> None:
+    path = write(tmp_path, rows=ROWS.replace("load(R1)", "load(S1)"))
+    assert main(["build", str(path)]) == 1
+    pages = read((tmp_path / "panel.package.pdf").read_bytes()).pages
+    assert pages
+    assert all("NOT CLEAN: the build found" in page.extract_text() for page in pages)
+
+
+def test_build_warns_about_a_character_that_the_pdf_lacks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = write(tmp_path, "Drzwi ł")
+    for command in ("check", "build"):
+        main([command, "--concise", str(path)])
+        found = [line for line in capsys.readouterr().out.splitlines() if "pdf-character" in line]
+        assert len(found) == 1
+        assert "warning[pdf-character]: on page 2, the fonts of the PDF lack ł, so" in found[0]
+    main(["check", str(write(tmp_path, "5 Ω"))])
+    assert "pdf-character" not in capsys.readouterr().out
+
+
+def test_build_removes_the_pdf_when_no_page_is_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["build", str(write(tmp_path))])
+    capsys.readouterr()
+    own = tmp_path / "panel.pdf"
+    own.write_bytes(b"the drawing that the user copies from")
+    main(["build", str(write(tmp_path, rows=""))])
+    target = tmp_path / "panel.package.pdf"
+    assert f"Removed {target}. This drawing has no pages.\n" in capsys.readouterr().out
+    assert not target.exists() and own.exists()
+
+
+def test_the_pages_draw_when_the_build_cannot_read_the_tables_of_the_fonts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file with no table of the descriptors states no widths, because PDF wants both or neither."""
+    monkeypatch.setattr("ferrule.pdf.rows", lambda file, table: [])
+    # The tests that follow need the table of Symbol, so its cache may not keep an empty one.
+    monkeypatch.setattr("ferrule.pdf._symbols", dict)
+    page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "CR1", "tag"),)))], "T")).pages[0]
+    assert page.extract_text() == "CR1"
+    font = page["/Resources"]["/Font"]["/F1"]  # ty: ignore[not-subscriptable]
+    assert not {"/Widths", "/FirstChar", "/LastChar", "/FontDescriptor"} & set(font)

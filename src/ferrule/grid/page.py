@@ -76,7 +76,7 @@ from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef, not_clean
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
-from ferrule.frame import Frame, border, title_cells, title_overflow
+from ferrule.frame import Frame, border, page_title, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
@@ -124,6 +124,11 @@ class Page:
     def continued(self) -> bool:
         """Whether the page goes on from another page of its sheet."""
         return self.placed.grid.piece != (0, 0)
+
+    @property
+    def title(self) -> str:
+        """The title that the page prints, such as "Motors (continued)", or "" for a sheet with none."""
+        return page_title(self.placed.grid.title, self.continued)
 
 
 @dataclass(frozen=True)
