@@ -27,7 +27,8 @@ the names in the hint.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
@@ -239,8 +240,19 @@ class StandIn:
     def __invert__(self) -> StandIn:
         return self
 
-    # Without this, Python would iterate a stand-in through `__getitem__` with no end.
-    __iter__ = None
+    def __iter__(self) -> Iterator[StandIn]:
+        """Return a stand-in for each name of a statement such as `K1, K2 = module.relay`.
+
+        Raise TypeError anywhere else, such as in a `for`, because nothing says how many
+        items the drawing meant.
+        """
+        # The names module imports this one.
+        from ferrule.names import unpacking
+
+        asked = unpacking(sys._getframe(1))
+        if asked is None:
+            raise TypeError("a StandIn has no items")
+        return iter([self] * asked[0])
 
     def __repr__(self) -> str:
         return "StandIn()"

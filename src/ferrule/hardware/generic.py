@@ -106,6 +106,7 @@ from ferrule.parts import (
     Transform,
 )
 from ferrule.positions import WordsText, contacts_of
+from ferrule.relays import RelayOption
 from ferrule.rules import check_interlock
 from ferrule.view import DeviceView
 
@@ -1660,11 +1661,16 @@ class RelayModule(Device):
     supplied jumpers link
     terminals 1 to 4 and 13 to 16.
 
+    `relays="R5..R8"` gives each relay a name of its own, and
+    `R5, R6, R7, R8 = module.relays` reads them (`ferrule.relays`).
+
     The sockets are from AutomationDirect, "RS Series Electromechanical Card
     Relays", page 2 (tREL-13), the internal wiring of the RS4N-DE: coil 5-1
     moves the NO contact 9-13, 6-2 moves 10-14, 7-3 moves 11-15 and 8-4
     moves 12-16. https://cdn.automationdirect.com/static/specs/emcardrelays.pdf
     """
+
+    relays: RelayOption = RelayOption(None)
 
     drawn_as = "block"
     links = (("1", "2", "3", "4"), ("13", "14", "15", "16"))

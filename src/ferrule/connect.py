@@ -1192,8 +1192,9 @@ class _Collector:
 
         A feed that names no Through part, or a side that the part lacks, has
         a finding of its own. The author may mean any Through part of the device,
-        so the pins of each one count as fed and as unresolved. The mistake is
-        then reported once.
+        so the pins of each one count as fed and as unresolved. When *el* names
+        one relay of a module, only its parts count. The mistake is then
+        reported once.
         """
         rec = el.device
         part = rec.parts.get(el.part) if el.part is not None else None
@@ -1204,6 +1205,8 @@ class _Collector:
                 self.fed.update(self.out.pin(rec, poles[i][0].name) for i, _ in routes)
                 return
         meant = [(rec, name) for name in rec.parts] + list(rec.names.values())
+        if el.relay is not None:
+            meant = [rec.names.get(name, (rec, name)) for name in el.relay.parts]
         for owner, name in meant:
             part = owner.parts[name]
             if isinstance(part, Through):

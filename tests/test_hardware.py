@@ -31,6 +31,7 @@ PUBLIC = (
     "ferrule.device",
     "ferrule.parts",
     "ferrule.positions",
+    "ferrule.relays",
     "ferrule.quantities",
     "ferrule.view",
     "ferrule.findings",

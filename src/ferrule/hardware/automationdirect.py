@@ -400,8 +400,9 @@ class RB105_DE(ControlRelay, contacts="NO"):
     plug = Attach("A1", "A2", "13", "14", kind="card-relay", plug=True)
 
     def define(self) -> dict[str, Decl]:
-        # Sam ruled on 2026-12-16 that rows keep naming a relay of an RS4N-DE as a channel,
-        # R5_8.ch[2]. The RS4N-DE marks no screw of a channel as the common (tREL-13), so a
+        # On the module, a row names the contact of a relay as a channel: R5_8.ch[2]. When
+        # `relays=` names the relays, a row can also write the relay by its name, such as R6.
+        # The RS4N-DE marks no screw of a channel as the common (tREL-13), so a
         # `.pin()` on the base says which side of the contact is fed. The channel takes the
         # contact's place, so a subclass that numbers a pin keeps the pins in order.
         ch = Contact(no=("13", "14"), default=True, symmetric=True)
@@ -418,7 +419,8 @@ class RS4N_DE(RelayModule):
     """A Fuji Electric RS4N-DE card relay module, which ships with four RB105-DE relays (R5-8).
 
     It mounts its relays itself, untagged, so each relay takes the tag of
-    the module, and the BOM lists them as included with it.
+    the module, and the BOM lists them as included with it. `relays="R5..R8"`
+    names the four, for the rows and the pages.
 
     The base is polarized. Each socket has a polarized load, `suppressor[n]`,
     on the screws of relay n's coil. If the rows put screw 4+n on the - side

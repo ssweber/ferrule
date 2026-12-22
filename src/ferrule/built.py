@@ -309,6 +309,10 @@ class BuiltPart:
 
     `turn` holds the positions of a selector switch and the ones that close
     the contact. It is None for any other part.
+
+    `relay` is the name that `relays=` gives the relay with this part, such
+    as "R5" on the module R5-8. The page prints it as the tag of the part.
+    It is None for any other part.
     """
 
     name: str
@@ -319,6 +323,7 @@ class BuiltPart:
     contact: bool = False
     delay: Delay | None = None
     turn: Turn | None = None
+    relay: str | None = None
 
 
 @dataclass(frozen=True)

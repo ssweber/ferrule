@@ -86,6 +86,12 @@ class Ends:
             if d.premade
             for name in d.points
         }
+        # The names of the relays that each pin of a module belongs to, such as R5 for R5-8:5.
+        self._relays: dict[PinId, set[str]] = {}
+        for d in built.devices:
+            for part in d.parts:
+                for pin in part.pins if part.relay is not None else ():
+                    self._relays.setdefault(PinId(d.tag, pin), set()).add(part.relay or "")
         # The ends that mounting joins to each end with no wire, such as ZL1:P1-2 to ZL1:12.
         self.ties: dict[NodeId, list[NodeId]] = {}
         for a, b in built.ties:
@@ -229,11 +235,20 @@ class Ends:
         """Return the tags of the devices of *pins*, and their descriptions.
 
         Each is one text, in the order of *pins*, with ", " between two
-        devices. A device with no description adds nothing to the second.
+        devices. A device with no description adds nothing to the second. A
+        pin of a relay that has a name in its module gives that name, as the
+        page does. A pin that several relays share gives the module's tag.
         """
-        tags = list(dict.fromkeys(pin.tag for pin in pins))
+        found = list(pins)
+        names = dict.fromkeys(self._relay(pin) or pin.tag for pin in found)
+        tags = dict.fromkeys(pin.tag for pin in found)
         texts = [d for tag in tags if (d := self.devices[tag].description)]
-        return ", ".join(tags), ", ".join(texts)
+        return ", ".join(names), ", ".join(texts)
+
+    def _relay(self, pin: PinId) -> str | None:
+        """Return the name of the one relay that has *pin*, or None."""
+        names = self._relays.get(pin, set())
+        return next(iter(names)) if len(names) == 1 else None
 
 
 def _every(devices: Iterable[BuiltDevice]) -> Iterable[BuiltDevice]:

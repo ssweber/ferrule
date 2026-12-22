@@ -13,7 +13,7 @@ import os
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.colors import Color, NoColor, read_colors
@@ -318,10 +318,16 @@ class ContactSide:
 
     @property
     def by_number(self) -> Code:
-        """The side by its printed numbers in the code of a hint: `~C1.aux["21..22"]`."""
+        """The side by its printed numbers in the code of a hint: `~C1.aux["21..22"]`.
+
+        The contact of a relay that the file binds to a name is `~K2.ch["31..32"]`.
+        """
         rec, name = self.owner.named_part(self.part)
-        tilde = "~" if self.nc else ""
-        return Code(tilde, rec.code, f'.{name.split("[")[0]}["{self.spans}"]')
+        spot = f'.{name.split("[")[0]}["{self.spans}"]'
+        code = Code(rec.code, spot)
+        if (relay := rec.relay_at(name)) is not None:
+            code = Code(Named(relay, code, spot))
+        return Code("~" if self.nc else "", code)
 
     @property
     def delay(self) -> Delay | None:
@@ -364,6 +370,89 @@ class Doubt:
             if side.name not in found or side.nc == nc:
                 found[side.name] = side
         return list(found.values())
+
+
+@dataclass(frozen=True, eq=False)
+class Relay:
+    """One relay of a module whose `relays=` names its relays, such as R5 on R5-8.
+
+    `rec` is the module, and `place` counts the relays of the module from 0.
+    The relay is the coil at that place (`DeviceRec.coils`) with the
+    contacts that the coil moves. The module has the parts, so each part
+    here has the name that rows use on the module: `coil[1]`.
+    """
+
+    rec: DeviceRec
+    name: str
+    place: int
+
+    @property
+    def coil(self) -> str | None:
+        """The coil, or None when the module has fewer relays than `relays=` names."""
+        return next(iter(self.parts), None)
+
+    @property
+    def parts(self) -> tuple[str, ...]:
+        """The coil, and then the contacts that it moves."""
+        coils = self.rec.coils
+        if self.place >= len(coils):
+            return ()
+        moving = self.rec.moving
+        coil = coils[self.place]
+        moved = self.rec.moves[moving[coil]]
+        return (coil, *(name for name, listed in moving.items() if listed in moved))
+
+    def contacts(self, family: str | None = None) -> list[ContactSide]:
+        """Return each side of each contact of the relay in *family*, or in every family with None.
+
+        The position of a contact counts the contacts of this relay alone.
+        """
+        parts = self.parts
+        found = [side for side in self.rec.contacts_in(family) if side.name in parts]
+        places: dict[str, list[str]] = {}
+        for side in found:
+            names = places.setdefault(side.name.split("[")[0], [])
+            if side.name not in names:
+                names.append(side.name)
+        return [
+            replace(side, position=places[side.name.split("[")[0]].index(side.name) + 1)
+            for side in found
+        ]
+
+    def spot(self, name: str) -> str:
+        """Return what a row writes after the relay to name its part *name*: `.coil`, or `.ch[2]`.
+
+        A part has an index only when the relay has several of its family.
+        """
+        family = name.split("[")[0]
+        same = [part for part in self.parts if part.split("[")[0] == family]
+        return f".{family}" if len(same) == 1 else f".{family}[{same.index(name) + 1}]"
+
+    @property
+    def text(self) -> str:
+        """The relay as a message names it: `R5`."""
+        return py_name(self.name)
+
+    @property
+    def code(self) -> Code:
+        """The relay in the code of a hint: the name that the file binds, or `module.relays[0]`."""
+        return Code(Named(self, Code(self.rec.code, f".relays[{self.place}]")))
+
+
+@dataclass(frozen=True)
+class RelaysRead:
+    """A line that reads `module.relays` and gets a stand-in, or leaves a relay without a name.
+
+    `had` counts the relays that the module had there. `asked` says what the
+    line asks for, such as "3 names for 4 relays". It is empty when the
+    module didn't have the relays that `relays=` names yet. `explained` says
+    that a finding about an earlier `.mount()` says why.
+    """
+
+    at: Where
+    had: int
+    asked: str = ""
+    explained: bool = False
 
 
 @dataclass(eq=False)
@@ -508,6 +597,12 @@ class DeviceRec:
     `AuxBlock(aux="NO")`, or None when the source can't be read.
     `places` is the strip or the cable that this is the record of. It knows
     how a row writes each terminal or core.
+    `relays` holds the relays that a module names with `relays=`, in the
+    order of the module. It is empty on a module that names none, and
+    `unnamed` is then the finding about names that can't be read, or None.
+    `reads` lists each `RelaysRead` of the module. `mount_lost` says that a
+    finding reports a `.mount()` call with this device. The device can then
+    hold less than the drawing says.
     """
 
     tag: str
@@ -574,6 +669,10 @@ class DeviceRec:
     call: str | None = None
     places: Strip | Cable | None = None
     conductors: dict[str, Color | None] = field(default_factory=dict)
+    relays: tuple[Relay, ...] = ()
+    unnamed: Finding | None = None
+    reads: list[RelaysRead] = field(default_factory=list)
+    mount_lost: bool = False
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
@@ -586,6 +685,47 @@ class DeviceRec:
         extension or a ZIPLink cable, plugs into a device.
         """
         return self.pigtail or (self.premade and len(self.attach) == 1)
+
+    @property
+    def moving(self) -> dict[str, str]:
+        """The name that `moves` has for each part, by the name that rows use, in physical order.
+
+        `moves` names a part of the device itself by its name in the built
+        project, and a part of a mounted block by the name that rows use.
+        """
+        return {
+            name: self.built_name(key) if owner is self else name
+            for name, (owner, key) in (self.names or {n: (self, n) for n in self.parts}).items()
+        }
+
+    @property
+    def coils(self) -> list[str]:
+        """The coil of each relay in the device, by the name that rows use, in physical order.
+
+        A relay is a Load part that moves other parts.
+        """
+        return [
+            name
+            for name, listed in self.moving.items()
+            if listed in self.moves and self.part_at(name).role == "Load"
+        ]
+
+    def part_at(self, name: str) -> Part:
+        """Return the part that rows name *name* on this device, a block's part included."""
+        owner, key = self.names.get(name, (self, name))
+        return owner.parts[key]
+
+    def relay_at(self, name: str) -> Relay | None:
+        """Return the relay of `relays` that has part *name*, a name that rows use on this device."""
+        return next((relay for relay in self.relays if name in relay.parts), None)
+
+    def relay_of(self, name: str) -> Relay | None:
+        """Return the relay that has this device's own part *name*, or None when no `relays=` names it.
+
+        A relay in a socket has its name on the module that holds it.
+        """
+        rec, called = self.named_part(name)
+        return rec.relay_at(called)
 
     @property
     def host(self) -> DeviceRec | None:
@@ -733,9 +873,21 @@ class DeviceRec:
         )
 
     def part_text(self, name: str) -> str:
-        """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
+        """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1.
+
+        The part of a relay that has a name on its module is `R5.coil`.
+        """
         rec, called = self.named_part(name)
+        if (relay := rec.relay_at(called)) is not None:
+            return relay.text + relay.spot(called)
         return py_name(rec.tag) + dotted(quoted_index(called))
+
+    def listed_part(self, name: str) -> str:
+        """Return part *name* in a list of the built project: `R5-8.coil[1]`, or `R5.coil`."""
+        rec, called = self.named_part(name)
+        if (relay := rec.relay_at(called)) is not None:
+            return relay.name + relay.spot(called)
+        return f"{self.tag}.{self.tag_part(name)}"
 
     def part_code(self, name: str) -> Code:
         """Return part *name* in the code of a hint: `starter.aux[2]`.
@@ -744,7 +896,10 @@ class DeviceRec:
         `seal = M1.aux`, the code has that name.
         """
         rec, called = self.named_part(name)
-        return Code(Named((rec, called), Code(rec.code, rec.spot(called))))
+        code = Code(rec.code, rec.spot(called))
+        if (relay := rec.relay_at(called)) is not None:
+            code = Code(Named(relay, code, relay.spot(called)))
+        return Code(Named((rec, called), code))
 
     def spot(self, name: str) -> str:
         """Return what a row writes after the name of the device to name part *name*: `.aux[2]`."""
@@ -853,6 +1008,8 @@ class Element:
     None when the element has no labels. `doubt` says which contacts the row
     names when its words fit no single one of them. `part` is then None.
     `color` is what `color=` states in the same call as the labels, or None.
+    `relay` is the relay of a module that the row names alone, such as the
+    R5 of `load(R5)`. `via` is then its name.
     """
 
     device: DeviceRec
@@ -868,6 +1025,7 @@ class Element:
     labels_at: Where | None = None
     doubt: Doubt | None = None
     color: LineColors | None = None
+    relay: Relay | None = None
 
     @property
     def bank_or_part(self) -> str | None:
@@ -882,7 +1040,9 @@ class Element:
     def text(self) -> str:
         """The element as the row wrote it, without labels: `~OL1.trip`."""
         name = py_name(self.device.tag)
-        if self.via is not None:
+        if self._in_relay:
+            name = self.device.part_text(self.part or "")
+        elif self.via is not None:
             name = self.via
         elif not self.bare:
             name = part_name(self.device.tag, self.part or "None")
@@ -900,8 +1060,22 @@ class Element:
         return Code(self.written) if self.written else self.code
 
     @property
+    def _in_relay(self) -> bool:
+        """Whether the row names a part of a relay that `relays=` names, as in `load(module.coil[1])`.
+
+        The messages name such a part as they do for `load(R5.coil)`. A row
+        that names the relay alone is not one.
+        """
+        named = self.part is not None and self.relay is None
+        return named and self.device.relay_of(self.part or "") is not None
+
+    @property
     def plain_code(self) -> Code:
         """`code` without the `~` and the wire numbers."""
+        if self.relay is not None:
+            return self.relay.code
+        if self._in_relay:
+            return self.device.part_code(self.part or "")
         rec = self.via_device or self.device
         if self.via is not None:
             code = Code(rec.code, self.via.removeprefix(py_name(rec.tag)))
@@ -1326,9 +1500,14 @@ class RecordedProject:
         hint: Words,
         problem: str = "",
         level: Level = "error",
-    ) -> None:
-        """Add a finding with *code* at *sites*. A bare Where is a site with an unlabeled caret."""
-        self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
+    ) -> Finding:
+        """Add a finding with *code* at *sites*, and return it.
+
+        A bare Where is a site with an unlabeled caret.
+        """
+        found = finding(code, *sites, hint=hint, problem=problem, level=level)
+        self.findings.append(found)
+        return found
 
     def report_colon(
         self,

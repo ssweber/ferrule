@@ -39,6 +39,8 @@ NOT_FOUND = object()
 _Span = tuple[Any, Any, Any, Any]
 _positions: weakref.WeakKeyDictionary[CodeType, list[_Span]] = weakref.WeakKeyDictionary()
 _BEFORE_WITH = dis.opmap.get("BEFORE_WITH")
+_UNPACK, _UNPACK_STAR = dis.opmap.get("UNPACK_SEQUENCE"), dis.opmap.get("UNPACK_EX")
+_EXTENDED_ARG = dis.opmap.get("EXTENDED_ARG")
 
 
 def _by_line() -> defaultdict[int, list[Any]]:
@@ -195,6 +197,28 @@ def declared_text(project: RecordedProject, frame: FrameType | None, name: str) 
             if isinstance(node, ast.Name) and not isinstance(frame.f_globals.get(node.id), type):
                 return None
     return call_text(project, frame, name)
+
+
+def unpacking(frame: FrameType) -> tuple[int, bool] | None:
+    """Return how many names *frame* is unpacking a value into, and whether one more has a `*`.
+
+    It is (4, False) for `R5, R6, R7, R8 = module.relays`, and (1, True) for
+    `R5, *rest = module.relays`. An `__iter__` calls it with the frame that
+    called it. Return None when that frame iterates for another reason, such
+    as a `for` or a `list()`. The instruction tells the count, so the source
+    is not needed.
+    """
+    raw, at = frame.f_code.co_code, frame.f_lasti
+    if at < 0 or raw[at] not in (_UNPACK, _UNPACK_STAR):
+        return None
+    count, before, shift = raw[at + 1], at - 2, 8
+    while before >= 0 and raw[before] == _EXTENDED_ARG:
+        count |= raw[before + 1] << shift
+        before, shift = before - 2, shift + 8
+    if raw[at] == _UNPACK:
+        return count, False
+    # The low byte counts the names before the `*`, and the rest counts the names after it.
+    return (count & 0xFF) + (count >> 8), True
 
 
 def receiver_text(project: RecordedProject, frame: FrameType) -> str | None:

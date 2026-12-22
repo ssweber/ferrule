@@ -278,6 +278,7 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
                 is_contact_set(part),
                 delay=part.delay,
                 turn=part.turn if isinstance(part, Contact) else None,
+                relay=None if (relay := rec.relay_of(name)) is None else relay.name,
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
@@ -614,8 +615,18 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         pins = _shown(owner, part.pin_names, rec.tag)
         symbol = _part_symbol(rec, name, part)
         contact = is_contact_set(part)
+        relay = rec.relay_at(name)
         out.append(
-            BuiltPart(name, part.role, pins, symbol, part.address, contact, delay=part.delay)
+            BuiltPart(
+                name,
+                part.role,
+                pins,
+                symbol,
+                part.address,
+                contact,
+                delay=part.delay,
+                relay=None if relay is None else relay.name,
+            )
         )
     return out
 

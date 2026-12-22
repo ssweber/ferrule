@@ -147,9 +147,14 @@ def _unused(
     moves it, the finding says that a trip would stop nothing.
     """
     device = py_name(rec.tag)
-    movers = [f"{device}.{name}" for name, _ in idle]
+
+    def text(name: str) -> str:
+        relay = rec.relay_at(name)
+        return f"{device}.{name}" if relay is None else relay.text + relay.spot(name)
+
+    movers = [text(name) for name, _ in idle]
     moved = list(dict.fromkeys(name for _, names in idle for name in names))
-    texts = [f"{device}.{name}" for name in moved]
+    texts = [text(name) for name in moved]
     keys = ", ".join(f'"{name}"' for name in moved)
     one, only = len(movers) == 1, len(moved) == 1
     if in_rows:
@@ -163,7 +168,9 @@ def _unused(
         _guards(parts[name]) for mover, names in idle for name in names if not _load(parts[mover])
     ):
         label += f". A trip of {device} would stop nothing"
-    use = Code(rec.code, f".{moved[0]}") if only else "one of them"
+    relay = rec.relay_at(moved[0])
+    contact = Code(rec.code, f".{moved[0]}") if relay is None else rec.part_code(moved[0])
+    use = contact if only else "one of them"
     stays = "it stays" if only else "they stay"
     spare = Code(rec.code, f".spare({keys})")
     hint = Hint("use ", use, " in a row, or declare ", spare, f" if {stays} unwired")

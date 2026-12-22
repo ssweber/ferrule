@@ -50,7 +50,7 @@ A power supply makes new points. `power_supply.pos("24vdc")` is its positive out
 with panel:
     plc = (C0_10DD2E_D("PLC1")
            .pin({("C1", "C2", "C0", "0V"): DC_0V, ("V1", "V2", "24vdc"): DC_24V, Earth: PE})
-           .spare("X3", "X4", "X5", "X6", "X7", "X8", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH"))
+           .spare("X3", "X4", "X5", "X6", "X7", "X8", "Y4", "Y5", "Y6", "ETH"))
 ```
 
 Every pin needs an answer. A row lands on it, `.pin()` says what it connects to, or `.spare()` says that you left it empty on purpose. ferrule reports a pin with no answer.
@@ -242,6 +242,37 @@ A contact that closes in two positions has both words, joined with an underscore
 
 Put a position of two words in a list: `positions=["LOW SPEED", "OFF", "HIGH SPEED"]`. A row then writes `low_speed`.
 
+## Relay modules
+
+```python
+from ferrule.hardware.automationdirect import RS4N_DE
+from ferrule.hardware.generic import Horn
+
+with panel:
+    relay_module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[3..4]", "ch[3..4]")
+    horn_relay, beacon_relay, R7, R8 = relay_module.relays
+
+with machine:
+    horn   = Horn("AS1", "Box jam")
+    beacon = PilotLight("PL6", "Box jam", color="red")
+
+with Sheet("Alarms"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(plc.y[2]):                      load(horn_relay)
+        with wire(plc.y[3]):                      load(beacon_relay)
+    with power(L, ret=N):
+        with wire(horn_relay):                    load(horn)
+        with wire(beacon_relay):                  load(beacon)
+```
+
+![The Alarms sheet, with the coils R5 and R6 in the first two rows and their contacts in the other two](../images/concepts-alarms.svg)
+
+An `RS4N_DE` holds four relays, and it is one part with one tag. `relays=` names the relays in the order of the module, and `relay_module.relays` gives you each one. A row then names it as it names any relay: `load(horn_relay)` is the coil, and `wire(horn_relay)` is the contact. The drawing prints R5 at both.
+
+The screws belong to the module. Write `.pin()` and `.spare()` on it, and look for `R5-8:5` in the wire list.
+
+When the names don't count up, list them: `relays="R5 R6 R9 R10"`.
+
 ## The names of a device
 
 ```python
@@ -268,7 +299,7 @@ M1  Contactor
 | File | What is in it |
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-7` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-8` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color and gauge |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

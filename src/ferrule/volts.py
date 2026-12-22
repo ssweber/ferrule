@@ -227,14 +227,19 @@ class LoadVolts:
         """How a finding names this load, as a row would name the part.
 
         A device's only part, or its default part, is the bare tag, such as
-        "SV1". Any other part is "R5_8.coil[1]". A draw through a host's bus
-        is never a bare tag, so it reads "AI2.logic".
+        "SV1". Any other part is "R5_8.coil[1]". The coil of a relay that
+        has a name on its module is that name, "R5". A draw through a host's
+        bus is never a bare tag, so it reads "AI2.logic".
         """
+        if (relay := self.rec.relay_of(self.part)) is not None:
+            return relay.text
         return py_name(self.rec.tag) if self._bare else self.rec.part_text(self.part)
 
     @property
     def code(self) -> Code:
         """`text` in the code of a hint, with the name that the drawing file binds."""
+        if (relay := self.rec.relay_of(self.part)) is not None:
+            return relay.code
         return self.rec.code if self._bare else self.rec.part_code(self.part)
 
     @property

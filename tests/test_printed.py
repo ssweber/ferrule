@@ -75,6 +75,7 @@ NAMED = {
     "ice cube relay": 'CR1 = ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT(), AD_BSMM_24())',
     "relay base": 'R5_8 = RS4N_DE("R5-8")',
     "relay base with one relay": 'R1 = RelayModule("R1").mount(socket1=RB105_DE())',
+    "relay base that names its relays": 'R5_8 = RS4N_DE("R5-8", relays="R5..R8")',
     "ignition control": 'IC1 = IgnitionControl("IC1")',
     "breaker": 'CB1 = Breaker("CB1", poles=2)',
     "disconnect": 'DS1 = Disconnect("DS1")',

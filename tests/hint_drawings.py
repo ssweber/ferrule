@@ -918,5 +918,125 @@ with Sheet("S"):
         with wire(~ES1.contact[2]): sense(SR1.s22)
 """,
     ),
+    (
+        "contacts-unused",
+        "relay of a module",
+        """\
+with MAIN:
+    module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[2..4]")
+    pump, R6, R7, R8 = module.relays
+with Sheet("S"):
+    with power(L1, ret=N): load(pump)
+""",
+    ),
+    (
+        "wrong-verb",
+        "contact of a relay of a module",
+        """\
+with MAIN:
+    module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[2..4]")
+    pump, R6, R7, R8 = module.relays
+with Sheet("S"):
+    with power(L1, ret=N):
+        load(pump)
+        load(pump.ch)
+""",
+    ),
+    (
+        "unknown-part",
+        "relay of a module",
+        """\
+with MAIN:
+    P1, N1 = Rail.supply("P1", neutral="N1", volts="24vdc")
+    PL1 = PilotLight("PL1")
+    module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[2..4]")
+    pump, R6, R7, R8 = module.relays
+with Sheet("S"):
+    with power(P1, ret=N1):
+        load(pump)
+        with wire(pump.contact): load(PL1)
+""",
+    ),
+    (
+        "show-item",
+        "relay of a module",
+        """\
+with MAIN:
+    P1, N1 = Rail.supply("P1", neutral="N1", volts="24vdc")
+    module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[1..4]")
+    pump, R6, R7, R8 = module.relays
+with Sheet("S", show=[pump]):
+    with power(P1, ret=N1): load(pump)
+""",
+    ),
+    (
+        "no-default",
+        "relay of a module",
+        """\
+with MAIN:
+    module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[2..4]")
+    pump, R6, R7, R8 = module.relays
+with Sheet("S"):
+    with power(L1, ret=N): load(pump)
+    with power(L1): feed(pump)
+""",
+    ),
+    (
+        "option-value",
+        "too few names for the relays of a module",
+        """\
+with MAIN:
+    P1, N1 = Rail.supply("P1", neutral="N1", volts="24vdc")
+    module = RS4N_DE("R5-8", relays="R5..R8").spare("coil[2..4]", "ch[1..4]")
+    R5, R6, R7 = module.relays
+with Sheet("S"):
+    with power(P1, ret=N1): load(module.coil[1])
+""",
+    ),
+    (
+        "option-value",
+        "names of relays with tags",
+        """\
+with MAIN:
+    P1, N1 = Rail.supply("P1", neutral="N1", volts="24vdc")
+    pump = RB105_DE("K1")
+    module = RelayModule("K1-2", relays="K1").mount(socket1=pump)
+    module.spare("2", "3", "4", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16")
+with Sheet("S", show=[module]):
+    with power(P1, ret=N1): load(pump)
+""",
+    ),
+    (
+        "option-value",
+        "names set after the declaration",
+        """\
+with MAIN:
+    P1, N1 = Rail.supply("P1", neutral="N1", volts="24vdc")
+    module = RS4N_DE("R5-8").spare("coil[2..4]", "ch[1..4]")
+    module.relays = "R5..R8"
+    pump, R6, R7, R8 = module.relays
+with Sheet("S"):
+    with power(P1, ret=N1): load(pump)
+""",
+    ),
+    (
+        "option-value",
+        "names of a module's relays",
+        """\
+with MAIN: module = RS4N_DE("R5-8", relays="R5..R7").spare()
+""",
+    ),
+    (
+        "option-value",
+        "module that names no relays",
+        """\
+with MAIN:
+    P1, N1 = Rail.supply("P1", neutral="N1", volts="24vdc")
+    module = RS4N_DE("R5-8").spare("coil[2..4]", "ch[1..4]")
+    pump, R6, R7, R8 = module.relays
+with Sheet("S"):
+    with power(P1, ret=N1): load(pump)
+""",
+    ),
 ]
 """The code of each drawing's finding, which case it is, and the lines after `HEAD`."""
