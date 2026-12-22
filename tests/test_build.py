@@ -918,12 +918,16 @@ def test_a_hand_edit_that_contradicts_the_sheets(tmp_path: Path) -> None:
         "The row numbers the point 40, and the lock numbers it 7. 7 stays unused."
     )
     assert [Path(f.where.file).name for f in finding.frames] == ["panel.py", "ferrule.lock"]
-    assert 'delete "LS1:14" from the lock' in finding.hint
+    assert finding.hint == (
+        "to keep 7, remove 40 from the row; to keep 40, delete the entry with "
+        f'ferrule unlock "{path}" --table numbers "LS1:14"'
+    )
     finding = found(built.findings, "lock-contradicts", lock, line + 1)
     assert finding.level == "error"
     assert finding.message == "R1:A2 is on the rail DC_0V"
     assert caret_text(finding) == "R1:A2"
-    assert 'delete the entry "R1:A2"' in finding.hint
+    command = f'ferrule unlock "{path}" --table numbers "R1:A2"'
+    assert finding.hint == f"delete the entry with {command}"
 
 
 def test_a_number_written_on_a_locked_point(tmp_path: Path) -> None:
@@ -965,7 +969,11 @@ def test_lock_entries_on_one_point_or_one_number(tmp_path: Path) -> None:
     ls2 = next(i for i, x in enumerate(lines, 1) if x.startswith('"LS2:14"'))
     assert "its own number" in found(built.findings, "number-two-points", lock, ls2).hint
     two = found(built.findings, "two-numbers", lock, len(lines) + 1)
-    assert 'delete "R1:A1" or "LS1:14"' in two.hint
+    command = f'ferrule unlock "{path}" --table numbers'
+    assert two.hint == (
+        f'keep one entry for the point: delete the entry with {command} "R1:A1", or '
+        f'delete the entry with {command} "LS1:14"'
+    )
 
 
 def test_a_stale_lock_entry_is_a_warning(tmp_path: Path) -> None:

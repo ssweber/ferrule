@@ -100,7 +100,7 @@ from ferrule.connect import (
 )
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId, keyable
-from ferrule.lock import Lock
+from ferrule.lock import Lock, counted
 from ferrule.parts import Contact, Through, is_contact_set
 from ferrule.places import Ends, wire_places
 from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject, SpareDecl
@@ -116,7 +116,6 @@ if TYPE_CHECKING:
     from ferrule.volts import Voltages
 
 Origin = Literal["rail", "inline", "lock", "derived"]
-_DIGITS = "0123456789"
 # The connections that a device makes between its own pins, or between its pins and a host's.
 _TIES = ("mount", "jumper", "join")
 # A finding lists this many paths at most for each contact that feeds the place.
@@ -2516,10 +2515,11 @@ def _name_points(model: Model) -> None:
     if model.project.numbering != "sequential":
         return
     # A number is never used again, and a gap is never filled. Otherwise one number could
-    # stand on the markers of two wires in the history of one panel.
+    # stand on the markers of two wires in the history of one panel. That holds for a number
+    # that `ferrule unlock` freed too, and the lock has the highest of those.
     used = [label.text for label in model.collected.labels]
     used += list(model.lock.numbers.values())
-    nxt = 1 + max((int(n) for n in used if n and all(c in _DIGITS for c in n)), default=0)
+    nxt = 1 + max([model.lock.highest_freed, *map(counted, used)])
     for point in model.points:
         if point.wired and point.name is None:
             point.name, point.origin, point.where = str(nxt), "derived", None

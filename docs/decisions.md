@@ -17,6 +17,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **An earth rail is declared.** The build never works it out from the pins on it, because one wrong pin could then make a supply rail look like earth.
 - **A connector that fixes which core carries which pin is a device that you mount**, such as a cordset. If a row chooses the core, it is a `Cable`.
 - **The keyword is `connector=`.** Sam refused "plug", "qd" and "connection". A plug is a relay in a socket.
+- **A part that joins terminals keeps the notation of its place.** A comb between two banks is `J=Comb()`, in the order of the strip. The comb that ships with a module is `jumpered=True` on the `.pin()` of the module. A snubber is mounted on its coil. Sam refused a mount that names the terminals, such as `.mount(KN_COMB("3..4"))`.
 
 ## Parts
 

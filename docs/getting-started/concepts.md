@@ -201,6 +201,14 @@ M1  Contactor
 
 Keep the lock with the drawing file, and give each drawing a folder of its own. To change a number, edit it in the lock.
 
+To let the build choose again, free the entry:
+
+```bash
+ferrule unlock conveyor.py CR1:A1
+```
+
+Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a terminal such as `TB1:2`. The next build then chooses a number or a terminal for it. ferrule never reuses a wire number that you freed, because a wire in the panel may still have that marker.
+
 `ferrule.toml` sets how the pages look. `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages.
 
 ## Next steps

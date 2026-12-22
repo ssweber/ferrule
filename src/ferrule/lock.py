@@ -24,6 +24,13 @@ by one pin on its point, as a number is. The build writes no gauge:
     [gauges]
     "FU1:2" = "16 AWG"
 
+`ferrule unlock` deletes the entry of a number, a terminal or a chain
+(`ferrule.unlock`). A wire number is never used again, because a marker with
+it may still be in the panel. So the command also records the highest number
+that it ever deleted, above the tables. The next new number is higher:
+
+    highest_freed = "27"
+
 The lock holds no setting of the project and no place on a page. So when you
 delete the lock, the build derives the numbers and the terminals again, and
 nothing else changes.
@@ -48,7 +55,7 @@ from typing import Any
 
 from ferrule.built import BuiltProject
 from ferrule.data import listed_size
-from ferrule.findings import Finding, Level, Where, finding, site
+from ferrule.findings import Finding, Level, Where, finding, shown, site
 from ferrule.ids import PinId, keyable, pin_key
 
 LOCK_NAME = "ferrule.lock"
@@ -57,8 +64,13 @@ _HEADER = """\
 # ferrule.lock: the wire numbers that the build derived, the terminals that it
 # picked, the chains that it made, and any you set by hand. The build adds
 # entries and never changes one. To change a number, a terminal or a chain,
-# edit its entry. To let the build choose again, delete its entry.
+# edit its entry. To let the build choose again, run `ferrule unlock`. That
+# command writes highest_freed, so that the build never uses a freed number again.
 """
+_FREED = "highest_freed"
+_DIGITS = "0123456789"
+_LINE = re.compile(r"[^\r\n]*(?:\r*\n|\r)|[^\r\n]+")
+_VALUE = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|[^\s#]+)""")
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 _TABLE = re.compile(r"\s*\[")
 _TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
@@ -86,7 +98,8 @@ class Lock:
     key against the drawing.
     `gauges` maps a pin to the size of the wires on its point in AWG, such
     as "16" for an entry "16 AWG". `chains` maps a full screw to the screws
-    of its chain, in order.
+    of its chain, in order. `highest_freed` is the highest number that
+    `ferrule unlock` deleted, or 0.
     `lines` holds the line of each number and terminal, `chain_lines` the
     line of each chain, and `gauge_lines` the line of each gauge. `tables`
     holds the line of each table.
@@ -102,6 +115,7 @@ class Lock:
     terminals: dict[str, str] = field(default_factory=dict)
     gauges: dict[PinId, str] = field(default_factory=dict)
     chains: dict[PinId, tuple[PinId, ...]] = field(default_factory=dict)
+    highest_freed: int = 0
     lines: dict[PinId | str, int] = field(default_factory=dict)
     gauge_lines: dict[PinId, int] = field(default_factory=dict)
     chain_lines: dict[PinId, int] = field(default_factory=dict)
@@ -128,6 +142,28 @@ class Lock:
             table, self.lines
         )
         return lines.get(key, self.tables.get(table, 0))
+
+
+def counted(number: str) -> int:
+    """Return the wire number *number* as the build counts it, or 0 for one such as "27A".
+
+    The build derives only numbers of plain digits.
+    """
+    return int(number) if number and all(c in _DIGITS for c in number) else 0
+
+
+def unlock_command(drawing: str, table: str, key: str) -> str | None:
+    """Return the command that deletes the entry *key* of *table* from the lock beside *drawing*.
+
+    Return None when a shell would read the path or the key as other text.
+    The command could then free another entry.
+    """
+    path = shown(drawing)
+    if any(c in path + key for c in '"$`'):
+        return None
+    # Behind `--`, a tag such as -K1 is not read as an option.
+    end = "-- " if key.startswith("-") else ""
+    return f'ferrule unlock "{path}" --table {table} {end}"{key}"'
 
 
 def lock_path(drawing: str | Path) -> Path:
@@ -223,6 +259,14 @@ def read_lock(path: str | Path | None) -> Lock:
         else:
             lock.chains[pin] = screws
             _keep_line(lock.chain_lines, pin, lines["chains"], key)
+    if _FREED in data:
+        value = data.pop(_FREED)
+        plain = isinstance(value, str | int) and not isinstance(value, bool)
+        lock.highest_freed = counted(str(value)) if plain else 0
+        if not lock.highest_freed:
+            label = f"{value!r} is not a wire number"
+            hint = f'write the highest number that you freed, such as {_FREED} = "27"'
+            _report(lock, "lock-value", top.get(_FREED, 0), label, hint, token=_FREED)
     if any(f.code == "lock-value" for f in lock.findings):
         # Adding to the file could repeat a key that the build skipped. The build
         # writes no gauge, so a mistake in [gauges] can't cause that.
@@ -450,6 +494,78 @@ def add_entries(text: str, new: dict[str, dict[Key, Entry]]) -> str | None:
                 return None
             expected[name] = {**table, **read}
     return result if after == expected else None
+
+
+def without_entry(text: str, table: str, key: str) -> str | None:
+    """Return the lock *text* without the entry *key* of *table*, or None if that is not safe.
+
+    When the entry is a number that the build could derive, `highest_freed`
+    in the result is at least that number. The rest of the file stays as it
+    was, to the byte. The result must read back as the old lock
+    without the entry. That fails when the file writes the table as an
+    inline or dotted table.
+    """
+    mark, text = ("\ufeff", text[1:]) if text.startswith("\ufeff") else ("", text)
+    expected = _loads(text)
+    value = expected[table].pop(key)
+    lines = _LINE.findall(text)
+    cut = _cut(lines, key, expected)
+    if cut is None:
+        return None
+    if table == "numbers":
+        freed = counted(str(value))
+        if freed > counted(str(expected.get(_FREED, ""))):
+            cut = _freed(cut, freed)
+            expected[_FREED] = str(freed)
+    result = "".join(cut)
+    try:
+        return mark + result if _loads(result) == expected else None
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def _cut(lines: list[str], key: str, expected: dict[str, Any]) -> list[str] | None:
+    """Return *lines* without the entry *key* whose removal makes them read as *expected*, or None.
+
+    Several tables can have the key, and the value of a chain can run over
+    several lines. So this tries each line that starts with the key, and
+    removes the lines whose removal leaves exactly *expected*.
+    """
+    for start, line in enumerate(lines):
+        found = _KEY.match(line)
+        if found is None or _key_text(found) != key:
+            continue
+        for end in range(start + 1, len(lines) + 1):
+            left = lines[:start] + lines[end:]
+            try:
+                after = _loads("".join(left))
+            except tomllib.TOMLDecodeError:
+                continue  # The rest of the entry's value is still there.
+            if after == expected:
+                return left
+            break  # This line is the entry of another table.
+    return None
+
+
+def _freed(lines: list[str], number: int) -> list[str]:
+    """Return *lines* with `highest_freed` set to *number*, above the first table."""
+    table = next((i for i, line in enumerate(lines) if _TABLE.match(line)), len(lines))
+    for i, line in enumerate(lines[:table]):
+        found = _KEY.match(line)
+        if found is not None and _key_text(found) == _FREED:
+            # The user may have a comment behind the value.
+            rest = _VALUE.sub(f' "{number}"', line[found.end() :], count=1)
+            return [*lines[:i], line[: found.end()] + rest, *lines[i + 1 :]]
+    # A comment that stands on the table stays there.
+    while table and lines[table - 1].lstrip().startswith("#"):
+        table -= 1
+    end = lines[0][len(lines[0].rstrip("\r\n")) :] if lines else "\n"
+    return [*lines[:table], f'{_FREED} = "{number}"{end}', end, *lines[table:]]
+
+
+def _loads(text: str) -> dict[str, Any]:
+    """Parse the TOML *text* with any line ends, as `read_lock()` reads the file."""
+    return tomllib.loads(text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
 def _insert(text: str, new: dict[str, dict[Key, Entry]]) -> str:
