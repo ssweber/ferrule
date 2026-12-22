@@ -19,6 +19,7 @@ import ferrule
 from ferrule.built import BuiltLoad, BuiltProject
 from ferrule.findings import Finding
 from ferrule.ids import PinId, RailId, SupplyId
+from ferrule.parts import Load, Source, replaces
 from ferrule.quantities import (
     Ambiguous,
     Amps,
@@ -1621,6 +1622,68 @@ def test_two_joined_outputs_are_one_shared_output(tmp_path: Path, common: str) -
         joined = text.replace("    x0, x1", '    zero = Joins("X0", "X3")\n    x0, x1')
         found = build(tmp_path, joined).findings
         assert [f.code for f in found].count("reference-supply") == 1
+
+
+@pytest.mark.parametrize("part_class", [False, True], ids=["default", "part-class"])
+def test_a_voltage_that_the_type_states_stays_beside_another_pair(
+    tmp_path: Path, part_class: bool
+) -> None:
+    sheet = "with power(T1.x1, ret=T1.x0): load(H1)"
+    text = taps(SHARED, 'H1 = Horn("H1", volts="24vac")', sheet)
+    text = text.replace('Taps("T1", volts_x0x1="120vac", ', 'Taps("T1", ')
+    if part_class:
+        mine = 'class Mine(Taps):\n    part = "T-1"\n    volts_x0x1 = "120vac"\n\n\n'
+        text = text.replace("class Card(", f"{mine}class Card(").replace('Taps("T1"', 'Mine("T1"')
+    else:
+        text = text.replace("volts_x0x1: str | None = None", 'volts_x0x1: str | None = "120vac"')
+    built = build(tmp_path, text)
+    assert [m for _, m, _ in mismatches(built)] == [
+        "H1 is built for 24 VAC but is wired across 120 VAC from T1"
+    ]
+    # The declaration's 24 VAC is about another pair, so it doesn't differ from the 120 VAC.
+    assert "rating-differs" not in {f.code for f in built.findings}
+
+
+@pytest.mark.parametrize(
+    ("kind", "names", "other", "expected"),
+    [
+        ("volts", "x0 x2", "x0 x1", False),
+        ("rating", "x0 x2", "x0 x1", False),
+        ("volts", "x1 x0", "x0 x1", True),
+        ("volts", "x0", "x0 x1", True),
+        ("rating", "x0 x1", "x1", True),
+        ("volts", "x0 x1 x2", "x0 x1", True),
+        ("volts", "coil", "coil lamp", True),
+        ("volts", "coil fan", "coil lamp", True),
+        ("volts", "fan", "coil lamp", False),
+        # A signal describes each output that puts it out.
+        ("signal", "x0 x2", "x0 x1", True),
+    ],
+)
+def test_a_value_of_two_outputs_leaves_the_value_of_another_pair(
+    kind: str, names: str, other: str, expected: bool
+) -> None:
+    parts = {name: Source(name.upper()) for name in ("x0", "x1", "x2")}
+    loads = {name: Load(f"{name}1", f"{name}2") for name in ("coil", "lamp", "fan")}
+    assert replaces({**parts, **loads}, kind, names.split(), other.split()) == expected
+
+
+@pytest.mark.parametrize("pair", ['"x0", "x1"', '"x1", "x0"'])
+def test_a_rating_of_another_pair_is_no_rating_of_this_one(tmp_path: Path, pair: str) -> None:
+    text = taps(
+        SHARED,
+        'H1 = Horn("H1", volts="120vac", ma=50)\nH2 = Horn("H2", volts="24vac", ma=50)\n'
+        "for each in (S1, S2): each.spare()",
+        "with power(T1.x1, ret=T1.x0): load(H1)\nwith power(T1.x2, ret=T1.x0): load(H2)",
+    )
+    text = text.replace('("volts", "x0", "x1")', f'("volts", {pair})')
+    text = text.replace("takes = {", 'takes = {"amps": ("rating", "x0", "x2"), ', 1)
+    text = text.replace('Taps("T1", ', 'Taps("T1", amps=1, ')
+    text = text.replace(', volts_x0x2="24vac")', ', volts_x0x2="24vac").spare("X3")')
+    notes = [f.message for f in build(tmp_path, text).findings if f.code == "rating-missing"]
+    assert [note.split(" states")[0] for note in notes] == [
+        f"T1's output {pair.replace(', ', '/').replace(chr(34), '')}"
+    ]
 
 
 def test_a_polarity_hint_on_a_shared_output_names_the_outputs(tmp_path: Path) -> None:

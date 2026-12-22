@@ -1107,6 +1107,29 @@ def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) ->
     return [n for n, p in pins.items() if p.label == name]
 
 
+def is_output_pair(parts: Mapping[str, Part], names: Collection[str]) -> bool:
+    """Say whether *names* are two supply outputs of *parts*, so that one value describes the pair."""
+    return len(names) == 2 and all(isinstance(parts.get(name), Source) for name in names)
+
+
+def replaces(
+    parts: Mapping[str, Part], kind: str, names: Collection[str], other: Collection[str]
+) -> bool:
+    """Say whether a value of *kind* stated for *names* replaces one for *other*.
+
+    It does when they share a part. But a voltage or a rating of two supply
+    outputs describes the pair, so it does not replace the value of another
+    pair that shares one of the outputs.
+    """
+    if (
+        kind in ("volts", "rating")
+        and is_output_pair(parts, names)
+        and is_output_pair(parts, other)
+    ):
+        return set(names) == set(other)
+    return not set(names).isdisjoint(other)
+
+
 def own_power(part: Part, pins: Mapping[str, Pin]) -> bool:
     """Say whether *part* is a device's own power: a Load whose other pins than its Return pins
     are all Supply pins, such as `Load(Supply("BN"), Return("BU"))`.
