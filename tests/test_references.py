@@ -102,6 +102,14 @@ CASES = {
         "with power(P, ret=N):\n    with wire(PLC1.y[1]): load(SV1)",
         [f"PLC1:C0 is not on {BOTH_ON}"],
     ),
+    # C0 gets 240 VAC or 120 VAC from V1's supply, so it is on the other side of it either way.
+    "AC Rail.supply(), C0 on L2 or on the neutral": (
+        'L4, L5, X = Rail.supply("L4", "L5", neutral="X", volts="120/240vac")\n'
+        'S1, S2 = LimitSwitch("S1"), LimitSwitch("S2")\n' + click('("V1", "V2"): L4'),
+        "with power(L5):\n    with wire(S1) as F: ...\n"
+        'S2.pin("13", X).pin("14", F)\nPLC1.pin("C0", F)\n' + ROW,
+        [],
+    ),
     # Two of three DC rails can be 24 V or 48 V apart, so no check starts.
     "DC Rail.supply() of three rails, C0 on the line of V1": (
         'P, M, N = Rail.supply("P", "M", neutral="N", volts="24vdc")\n'

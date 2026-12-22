@@ -262,8 +262,9 @@ CASES: dict[str, Case] = {
         {("D1:3", "R1:A2")},
     ),
     "supply output": (
+        'X1, X2 = Rail.supply("X1", "X2", volts="480vac")\n'
         f'T1 = Transformer("T1", primary="480vac", secondary="24vac")\n{R1}\n{R2}',
-        "with power(P, N1): load(T1)\n"
+        "with power(X1, X2): load(T1)\n"
         'with power(T1["X1"], ret=T1["X2"]): load(R1)\n'
         'with power(R1["A1"], ret=R1["A2"]): load(R2)',
         {'T1["X1"]': "T1.x1", 'T1["X2"]': "T1.x2", 'R1["A1"]': "T1.x1", 'R1["A2"]': "T1.x2"},

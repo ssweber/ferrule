@@ -122,8 +122,8 @@ from test_ret import NESTED as RET_NESTED
 from test_ret import NO_RETURN as RET_NONE
 from test_ret import ORDER_CASES as RET_CASES
 from test_ret import PIN_ELSEWHERE as RET_PIN
+from test_ret import RAILS, TWO_LINE_RET, TWO_RETS
 from test_ret import SWITCHED as RET_SWITCHED
-from test_ret import TWO_LINE_RET, TWO_RETS
 from test_ret import TWO_LINES as RET_LINES
 from test_screws import GOOD as SCREW_GOOD
 from test_screws import MISTAKE_TEXTS as SCREW_MISTAKES
@@ -731,10 +731,14 @@ REDECLARED: dict[str, tuple[str, list[tuple[str, str]]]] = {
         ORDERS["screw, a return to a screw whose own ret= is in conflict in error"],
         [
             (
-                'P, N2, N1 = Rail.supply("P", "N2", neutral="N1", volts="24vdc")',
-                'N2, P, N1 = Rail.supply("N2", "P", neutral="N1", volts="24vdc")',
+                RAILS,
+                "; ".join(reversed(RAILS.split("; "))),
             )
         ],
+    ),
+    "rails of one supply": (
+        ORDERS["screw, supply output"],
+        [('X1, X2 = Rail.supply("X1", "X2", ', 'X2, X1 = Rail.supply("X2", "X1", ')],
     ),
     "devices on one screw": (
         ORDERS["chain, rows that name the screw"],

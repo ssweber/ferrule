@@ -56,7 +56,7 @@ def reference_supply(model: Model) -> list[Finding]:
             if not feeds or point_voltage(feeds) is None or not all(map(_measured, feeds)):
                 continue
             if ref in model.point_of:
-                if across(model, worked.feeds, rec, (part.pin, part.ref)) is not None:
+                if across(model, worked.feeds, rec, (part.pin, part.ref)):
                     continue
                 where, marked = _ref_at(model, rec, ref), False
             elif ref in model.spared:

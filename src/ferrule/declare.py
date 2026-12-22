@@ -311,13 +311,14 @@ class Rail:
         and a long form also gives the voltage from a line to the neutral
         (`supply_voltage()`). With one line, a short form is the voltage to
         the neutral too. A load sees a voltage only between rails of one
-        supply. A supply with no `volts=` builds, and the `volts-missing`
-        check notes it. A voltage that doesn't fit the supply is a
-        `rating-value` finding, and the lines then have no voltage. A supply
-        with no lines is a `rail-supply` finding. A name that is not a
-        non-empty str is a `rail-name` finding, and a name with a colon is a
-        `name-colon` finding. A name used twice is a `duplicate-tag` finding.
-        Any other keyword is a finding, and the supply is declared without it.
+        supply. A supply with no `volts=` builds, and so does a DC supply of
+        three or more rails. The `volts-missing` check notes both. A voltage
+        that doesn't fit the supply is a `rating-value` finding, and the
+        lines then have no voltage. A supply with no lines is a
+        `rail-supply` finding. A name that is not a non-empty str is a
+        `rail-name` finding, and a name with a colon is a `name-colon`
+        finding. A name used twice is a `duplicate-tag` finding. Any other
+        keyword is a finding, and the supply is declared without it.
         """
         at = where()
         for keyword in wrong:

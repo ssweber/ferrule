@@ -16,11 +16,16 @@ import ferrule
 from ferrule.built import BuiltBranches, BuiltPartRef, BuiltProject, BuiltRailRef
 from ferrule.project import PowerBlock
 
+RAILS = (
+    'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); '
+    'P2, N2 = Rail.supply("P2", neutral="N2", volts="24vdc")'
+)
+
 
 def panel(devices: str, sheet: str, after: str = "") -> str:
     """Return a drawing file with the rails P, N1 and N2, *devices* in Main, and *sheet* in S.
 
-    P and N2 are the two lines of one 24 VDC supply, and N1 is its 0 V.
+    P and N1 are the + and 0 V of one 24 VDC supply. N2 is the 0 V of another one.
 
     Line 6 holds the first device, and the sheet starts on the line after the last.
     """
@@ -28,7 +33,7 @@ def panel(devices: str, sheet: str, after: str = "") -> str:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'MAIN = Location("Main")\n'
-        'P, N2, N1 = Rail.supply("P", "N2", neutral="N1", volts="24vdc")\n'
+        f"{RAILS}\n"
         "with MAIN:\n"
         + "".join(f"    {line}\n" for line in devices.splitlines())
         + 'with Sheet("S"):\n'
@@ -303,7 +308,7 @@ def test_ret_takes_a_named_point(tmp_path: Path) -> None:
 
 
 def test_ret_on_the_earth_rail_is_a_circuit_on_earth(tmp_path: Path) -> None:
-    text = BASIC.replace('"N1", volts="24vdc")\n', '"N1", volts="24vdc"); PE = Rail.earth("PE")\n')
+    text = BASIC.replace('"N2", volts="24vdc")\n', '"N2", volts="24vdc"); PE = Rail.earth("PE")\n')
     path, built = build_text(tmp_path, text.replace("ret=N1", "ret=PE"), "panel.py")
     finding = found(built.findings, "earth-rail-circuit", path, 10)
     assert caret_text(finding) == "PE"

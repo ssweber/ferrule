@@ -41,9 +41,10 @@ def wires(built: BuiltProject) -> set[tuple[str, str, str | None]]:
 
 # The wires on a bank have the name of the supply output that feeds it.
 SUPPLY = panel(
+    'X1, X2 = Rail.supply("X1", "X2", volts="480vac"); '
     f'T1 = Transformer("T1", primary="480vac", secondary="115vac")\n{BANKS}\n{LS1}\n{LS2}\n'
     f"{R1.replace('.spare', '.pin(Return, TB.N).spare')}\n{R2}\nHOT = TB.P",
-    "with power(P, N1): load(T1)\n"
+    "with power(X1, X2): load(T1)\n"
     'with power(T1.x1("hot")): feed(HOT)\n'
     'with power(T1.x2("neutral")): feed(TB.N)\n'
     "with power(HOT, ret=TB.N):\n"
