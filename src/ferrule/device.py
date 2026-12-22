@@ -2064,10 +2064,28 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     or a set, and a value that the option's annotation does not allow. Raise
     it too for a plain attribute or an annotation in the body that restates
     an inherited option, because the class line is where a part class
-    narrows it.
+    narrows it. For a part that the body writes under the name of an
+    inherited option, the error says to return it from `define()`, or to
+    give it another name when the option builds no part of its name.
     """
     name_of = cls.__name__
     options = _narrowable(cls)
+    for name, value in vars(cls).items():
+        # The class line refuses a part, so the error for a part gives another way.
+        if name in options and isinstance(value, Decl):
+            # An option with no default leaves nothing under its name on the class.
+            above = (vars(base)[name] for base in cls.__mro__[1:] if name in vars(base))
+            builds_part = isinstance(next(above, None), PartOption)
+            raise TypeError(
+                f"{name_of}.{name}: {name} is an option that {name_of} inherits, "
+                + (
+                    f"and the device builds the part {name} from it. To give {name_of} a part of "
+                    f'its own, return it from define(): return {{**super().define(), "{name}": '
+                    f"...}}. Remove {name} = {shown(value)} from the body."
+                    if builds_part
+                    else f"so a row can't name a part by it. Give {shown(value)} another name."
+                )
+            )
     annotated = inspect.get_annotations(cls)
     for name in annotated:
         # `fields()` still holds the inherited fields here, because @dataclass runs on the
