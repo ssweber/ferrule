@@ -19,6 +19,7 @@ the module that defines them. Each of these modules lists them in its
 
 - `ferrule.device`: `Device`, the base of every type, and its options.
 - `ferrule.parts`: the parts and pins of a type, such as `Load` and `Contact`.
+- `ferrule.positions`: the contacts of a selector switch, from its positions.
 - `ferrule.quantities`: the ratings and draws, such as `VA(12)`.
 - `ferrule.view`, `ferrule.findings` and `ferrule.rules`: what a type's
   `check(view)` method reads, returns and calls.

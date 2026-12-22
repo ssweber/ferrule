@@ -104,6 +104,9 @@ class Labels:
       stand over the symbol and under it.
     - `core(drawing, across, line, style)` returns the slot of the marking
       of a cable's core. *across* is where the core runs.
+    - `lever(style)` returns where the word of a position stands beside the
+      lever of a selector switch: on which side across the lines, and how
+      far from its place along them.
     - `stub_gap(half, reach, style)` returns how far the pin names beside a
       stub stand from its pin, back along the lines and out across them.
       The chevrons of the molded plugs on the stub reach *half* to each
@@ -117,6 +120,7 @@ class Labels:
     sides: Callable[[LabelStyle], Sides]
     stack_before: bool
     core: Callable[[Drawing, float, int, Style], Slot]
+    lever: Callable[[Style], tuple[Way, float]]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
     box_gap: Callable[[Style], float]
 
@@ -159,7 +163,7 @@ class Labels:
 
     def slots(self, drawing: Drawing, style: Style) -> tuple[Slot, ...]:
         """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
-        names = self._names(drawing, style)
+        names = [*self._names(drawing, style), *self._positions(drawing, style)]
         stack = _stack_before if self.stack_before else _over_and_under
         return (*stack(drawing, names, self.sides(style.labels), style), *names)
 
@@ -244,6 +248,25 @@ class Labels:
                     self._slot("pin", self._at(p.x, p.y), (1, 0), gap, style, p.name, p.line)
                     for p in spares
                 ]
+
+    def _positions(self, drawing: Drawing, style: Style) -> list[Slot]:
+        """Return the slot of the word of each position of a selector switch, by the end of its lever.
+
+        The words of the first and the last position stand beside the lever,
+        and the word of a middle one past its tip.
+        """
+        slots: list[Slot] = []
+        side, gap = self.lever(style)
+        last = len(drawing.stops) - 1
+        for line, (x, y) in enumerate(drawing.stops):
+            along: Way = -1 if line == 0 else 1
+            way, off = (
+                ((along, side), (gap, 0.0))
+                if line in (0, last)
+                else ((0, -1), (0.0, style.label_gap))
+            )
+            slots.append(self._slot("position", self._at(x, y), way, off, style, None, line))
+        return slots
 
     def _pins(self, drawing: Drawing, style: Style, inside: bool) -> list[Slot]:
         """Return the slot of each name of a pin on a line.
@@ -330,7 +353,7 @@ def _column(
     top: float,
     anchor: Anchor,
     style: Style,
-    clear: SlotName | None = None,
+    clear: tuple[SlotName, ...] = (),
 ) -> tuple[Slot, ...]:
     """Return a slot for each of *names*, one under the other, with the top of the first at *top*."""
     slots: list[Slot] = []
@@ -357,7 +380,8 @@ def _over_and_under(
     Both are centered on the width of the symbol. The group over the ink
     grows up, away from the ink. It stands `label_gap` over the ink, and
     `text_gap` over the highest of *names* too. The group under the ink
-    starts under the lowest of *names*.
+    starts under the lowest of *names*. The words about the spring return of
+    a selector switch stand beside its tag.
     """
     above, below = STACK[drawing.names]
     middle, box = drawing.width / 2, drawing.box
@@ -369,6 +393,8 @@ def _over_and_under(
     for name in reversed(above):
         after = over[-1].name if over else None
         over.append(Slot(name, middle, head, "middle", grow="up", after=after))
+    if drawing.stops:
+        over.append(Slot("spring", middle, head, "start", grow="up", after="tag", beside=True))
     foot = max(box.y + box.h, *(slot.y for slot in names))
     return (*over, *_column(below, middle, foot + style.label_gap, "middle", style))
 
@@ -433,15 +459,21 @@ def _stack_before(
 
     The stack stands clear of the pin names that are left of the lines
     (`Slot.clear`). On a terminal, it starts under the marking that is left
-    of it, with the room that a descender takes.
+    of it, with the room that a descender takes. On a selector switch, the
+    words about its spring return stand under its tag, and the stack stands
+    clear of the words of its positions.
     """
     above, below = STACK[drawing.names]
     left, top = drawing.box.x - style.label_gap, drawing.box.y
     if drawing.names == "marking":
         marked = [slot.y + style.text_gap for slot in names if slot.anchor == "end"]
         return _column((*above, *below), left, max([top, *marked]), "end", style)
-    clear = drawing.names != "inside" and sides.pin < 0
-    return _column((*above, *below), left, top, "end", style, "pin" if clear else None)
+    clear: tuple[SlotName, ...] = ()
+    if drawing.names != "inside" and sides.pin < 0:
+        clear = ("pin",)
+    if drawing.stops:
+        above, clear = (*above, "spring"), (*clear, "position")
+    return _column((*above, *below), left, top, "end", style, clear)
 
 
 def _core_beside(drawing: Drawing, across: float, line: int, style: Style) -> Slot:
@@ -504,6 +536,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             sides=_level_sides,
             stack_before=False,
             core=_core_over,
+            lever=lambda style: (0, style.pin_gap),
             # The stub runs down, and the names stand left of it. They move down past the plugs.
             stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
             box_gap=lambda style: style.text_gap,
@@ -513,6 +546,10 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             sides=_upright_sides,
             stack_before=True,
             core=_core_beside,
+            # The words of the first and the last position stand over and under the word past
+            # the tip, so each needs the room of a descender. They end where the lever does,
+            # so that a long word stays off the contact.
+            lever=lambda style: (-1, style.pin_gap + _descent("position", style)),
             # The stub runs to the right, and the names stand over it. The name of a return
             # stands at the end of the stub, so they rise over the plugs and do not move past them.
             stub_gap=lambda half, reach, style: (style.pin_gap + half, style.pin_gap),

@@ -336,6 +336,7 @@ DEFINED = {
     "Sensor2W": [('contacts="NC"', "BN")],
     "Cordset": [("connector=M12_4", "BK")],
     "Extension": [("connector=M8_3", "4")],
+    "Selector": [('positions="OFF ON", contacts="ON"', "14")],
     "ContactBlock": [('contacts="NO"', "3"), ('contacts="NC"', "2")],
     "ZL_C0_CBL20": [("", "P1-1")],
 }

@@ -37,6 +37,7 @@ RECORDER = {
     "mount",
     "names",
     "parts",
+    "positions",
     "printed",
     "project",
     "quantities",
@@ -57,8 +58,9 @@ RECORDER = {
 # reads the built project. It measures text with the fonts module, it takes the types of a box
 # and of a text role from the scene, its sizes from the style and the form of a reference from
 # the xref module. It puts the stubs and the jumpers of a page's figures on a board. The under
-# module reads the rating and the description that a part prints under its symbol. It imports
-# quantities for the rating. The ladder sheet returns a page that the grid draws. The scene
+# module reads the rating and the positions of a selector switch that a part prints with its
+# symbol. It imports quantities for the rating, and positions for the type of the positions.
+# The ladder sheet returns a page that the grid draws. The scene
 # imports nothing. The style reads the scene's role names and the two directions of a page, and
 # the SVG writer reads only the scene and the style. The fonts module measures text from a data
 # file, for the grid and the figures, and the symbols module measures the text inside a symbol
@@ -112,7 +114,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "settings": {"style", "tomlkeys"},
     "config": {"carets", "findings", "settings", "style", "tomlkeys"},
     "figures": {"board", "built", "fonts", "scene", "style", "symbols", "xref"},
-    "under": {"built", "quantities", "style", "symbols"},
+    "under": {"built", "positions", "quantities", "style", "symbols"},
     "xref": {"built", "fonts", "scene", "style"},
     "ladder": {"built", "grid", "scene", "style"},
     "grid": set(),

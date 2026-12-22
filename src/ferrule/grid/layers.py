@@ -18,8 +18,8 @@ The anchors:
 
 The layers:
 
-- "labels": the tag, the rating and the description of a part, and the
-  words of a name.
+- "labels": the tag, the rating and the description of a part, the
+  positions of a selector switch, and the words of a name.
 - "pins": the name of each pin, and the strip and the screw of a
   terminal. Terminals of one strip that stand side by side can print
   the strip once, at the first of them (`_run_tags`).
@@ -58,7 +58,11 @@ RefMark = Literal["no", "nc", "figure"]
 
 @dataclass(frozen=True)
 class AtSlot:
-    """Slot *name* of the symbol of glyph *glyph*. A "pin" slot is the one of pin *pin* on line *line*."""
+    """Slot *name* of the symbol of glyph *glyph*.
+
+    A "pin" slot is the one of pin *pin* on line *line*, and a "position"
+    slot is the one of the position that *line* counts.
+    """
 
     glyph: int
     name: symbols.SlotName
@@ -69,7 +73,9 @@ class AtSlot:
         """Say whether *slot* of the glyph's symbol is the slot that this anchor names."""
         if slot.name != self.name:
             return False
-        return self.name != "pin" or (slot.pin, slot.line) == (self.pin, self.line)
+        if self.name not in ("pin", "position"):
+            return True
+        return (slot.pin, slot.line) == (self.pin, self.line)
 
 
 @dataclass(frozen=True)
@@ -263,7 +269,9 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     name in the middle of a line whose two pins have one name. A symbol
     prints its tag and the name of each pin otherwise, and the
     description, after the rating when its entry is `rated`, and then the
-    notes on its spare leads (`Glyph.notes`). A pin on a connector prints as
+    notes on its spare leads (`Glyph.notes`). A contact of a selector switch
+    prints the positions that close it before all of these, and the word of
+    each position by the lever. A pin on a connector prints as
     `Style.labels.leads` says, and a lead that meets a molded plug prints
     its number and its color.
     """
@@ -300,6 +308,15 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
         if last is not None and last != first:
             found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
     if glyph.device is not None:
+        if (turn := under.turn_of(glyph.device, glyph.part)) is not None:
+            found += [
+                Entry("labels", AtSlot(index, "position", None, line), mark)
+                for line, mark in enumerate(turn.marks)
+            ]
+            if turn.springs:
+                found.append(Entry("labels", AtSlot(index, "spring"), turn.spring_words()))
+            text = " ".join(turn.closing(glyph.nc))
+            found.append(Entry("labels", AtSlot(index, "description"), text))
         rating = under.rating_of(glyph.device, glyph.part, glyph.symbol)
         if rating:
             found.append(Entry("labels", AtSlot(index, "description"), rating))
@@ -333,11 +350,13 @@ def _capsule(index: int, glyph: Glyph) -> list[Entry]:
     return found
 
 
-_OPTIONAL: frozenset[symbols.SlotName] = frozenset({"tag", "port", "description", "screw"})
+_OPTIONAL: frozenset[symbols.SlotName] = frozenset(
+    {"tag", "spring", "position", "port", "description", "screw"}
+)
 """The slots that a symbol may leave out by design.
 
-Without them it prints no tag, no description and no rating, or no
-screw. A symbol that lacks a slot of another name, such as the name of a
+Without them it prints no tag, no description and no rating, no position,
+or no screw. A symbol that lacks a slot of another name, such as the name of a
 pin, does not match its glyph. Placing that text raises `LookupError`.
 """
 

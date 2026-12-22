@@ -38,6 +38,7 @@ from ferrule.quantities import tolerance as read_tolerance
 if TYPE_CHECKING:
     from ferrule.device import Ref
     from ferrule.findings import Where
+    from ferrule.positions import Turn
 
 # What a file that writes its own device type imports from this module. The pin functions,
 # such as Return, are not here, because a drawing writes them and `ferrule` exports them.
@@ -453,6 +454,10 @@ class Contact(Through):
 
     `delay` is the delay of a contact that a timer moves, and None for any
     other. The device states it, in `on_delay=` or `off_delay=`.
+
+    `turn=` holds the positions of a selector switch and the ones that close
+    the contact. It is None for any other contact. `Selector` gives it to
+    each contact that the switch lists (`ferrule.positions`).
     """
 
     contact = True
@@ -472,7 +477,9 @@ class Contact(Through):
         until_mounted: bool = False,
         position: int | None = None,
         digits: Mapping[str, str] | None = None,
+        turn: Turn | None = None,
     ) -> None:
+        self.turn = turn
         self.solid_state = solid_state
         self.until_mounted = until_mounted
         self.position = position

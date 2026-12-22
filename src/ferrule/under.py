@@ -1,9 +1,10 @@
-"""The rating or the delay that a part prints under its symbol, above its description.
+"""What a part prints with its symbol besides its tag, its pins and its description.
 
-`Under` reads both from the built project. The entry of a symbol says
-whether the symbol prints a rating (`symbols.Entry.rated`). A coil that
-moves timed contacts prints their delay. The layers of `ferrule.grid` read
-the text here.
+`Under` reads three things from the built project: the rating of a part,
+the delay that the coil of a timer prints, and the positions of the
+contacts of a selector switch. The entry of a symbol says whether the
+symbol prints a rating (`symbols.Entry.rated`). The layers of
+`ferrule.grid` read all three here.
 """
 
 from __future__ import annotations
@@ -12,16 +13,20 @@ from collections.abc import Sequence
 
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
+from ferrule.positions import Turn
 from ferrule.quantities import AmpRange, Amps
 from ferrule.style import Style
 
 
 class Under:
-    """The rating or the delay that each part of a built project prints under its symbol."""
+    """The rating, the delay or the positions that each part of a built project prints with its symbol."""
 
     def __init__(self, built: BuiltProject, style: Style) -> None:
         self.style = style
         self.devices = {d.tag: d for d in built.devices}
+        self.turns = {
+            (d.tag, p.name): p.turn for d in built.devices for p in d.parts if p.turn is not None
+        }
         self.ratings = {(p.device, p.part): p.rating for p in built.protections}
         self.delays = {
             (d.tag, mover): text
@@ -29,6 +34,10 @@ class Under:
             for mover, moved in d.moves.items()
             if (text := _delay_text(d, mover, moved))
         }
+
+    def turn_of(self, tag: str, part: str | None) -> Turn | None:
+        """Return the positions that work part *part* of device *tag*, or None when no selector does."""
+        return None if part is None else self.turns.get((tag, part))
 
     def rating_of(self, tag: str, part: str | None, symbol: str) -> str | None:
         """Return the rating that part *part* of device *tag* prints at *symbol*, such as "5 A", or None.

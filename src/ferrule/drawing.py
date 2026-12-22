@@ -39,7 +39,19 @@ from ferrule.style import Style
 PinName = Literal["in", "out", "earth", "return", "spare"]
 StubName = Literal["earth", "return"]
 """A stub that a sheet can draw from a symbol, by the name of its pin. It leaves the symbol across the lines."""
-SlotName = Literal["tag", "port", "cable", "description", "refs", "pin", "strip", "screw", "rail"]
+SlotName = Literal[
+    "tag",
+    "spring",
+    "port",
+    "cable",
+    "description",
+    "refs",
+    "pin",
+    "position",
+    "strip",
+    "screw",
+    "rail",
+]
 Names = Literal["outside", "inside", "marking", "cable"]
 """Where a symbol prints the names of its pins.
 
@@ -54,11 +66,13 @@ Names = Literal["outside", "inside", "marking", "cable"]
 
 FONTS: dict[SlotName, Font] = {
     "tag": "tag",
+    "spring": "description",
     "port": "port",
     "cable": "cable",
     "description": "description",
     "refs": "xref",
     "pin": "pin",
+    "position": "pin",
     "strip": "pin",
     "screw": "pin",
     "rail": "rail",
@@ -110,7 +124,9 @@ class Slot:
     slot in the middle of each line, with `pin` None, for a line whose two
     pins have one name. A terminal has "strip" and "screw" for the name of
     its strip and of its screw. "rail" is the name of a return, at the end
-    of the stub from pin "return".
+    of the stub from pin "return". A selector switch has a "position" slot
+    for the word of each position, by its lever, and `line` counts them from
+    left to right. Its "spring" slot says which positions spring back.
 
     `grow` says which way a second line of text goes. A slot that grows
     down has its first line at `y`, and a slot that grows up has its last
@@ -141,8 +157,8 @@ class Slot:
     prints nothing itself.
 
     `clear` names the slots whose texts stand between this slot and the
-    symbol, or None. Only a slot that is anchored at its end has a
-    `clear`. A symbol does not hold the texts, so `x` is where the slot
+    symbol. It is empty when no text does. Only a slot that is anchored at
+    its end has a `clear`. A symbol does not hold the texts, so `x` is where the slot
     stands when none of them prints. `Symbol.cleared()` takes the boxes
     of the texts and moves the slot left, until it ends
     `Style.label_gap` left of the leftmost box.
@@ -157,7 +173,7 @@ class Slot:
     grow: Literal["up", "down"] = "down"
     after: SlotName | None = None
     into: SlotName | None = None
-    clear: SlotName | None = None
+    clear: tuple[SlotName, ...] = ()
     beside: bool = False
     angle: float = 0.0
 
@@ -235,6 +251,10 @@ class Drawing:
     the pins on the lines, and it is an error to list an "earth" or a
     "return" there.
 
+    `stops` has the place by the lever of a selector switch where the word
+    of each position goes, from left to right. It is empty for any other
+    symbol.
+
     The function that draws a symbol draws it with its lines running to
     the right, and `turned()` returns it on the page. A text among the
     shapes, such as the "M" of a motor, has the anchor "middle".
@@ -246,6 +266,7 @@ class Drawing:
     pins: tuple[Pin, ...]
     names: Names = "outside"
     leads: Mapping[StubName, Line] = field(default_factory=dict)
+    stops: tuple[tuple[float, float], ...] = ()
 
     def __post_init__(self) -> None:
         for pin in self.pins:
@@ -312,6 +333,7 @@ def turned(drawing: Drawing, style: Style) -> Drawing:
         tuple(pin(each) for each in drawing.pins),
         drawing.names,
         {name: line(lead) for name, lead in drawing.leads.items()},
+        points(*drawing.stops),
     )
 
 

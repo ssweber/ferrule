@@ -23,7 +23,8 @@ run.
 
 A symbol says where its text goes, and the sheet says what the text is. Each
 `Slot` has a name: "tag", "description", "refs" and "pin", "port" on a box,
-"cable" on a cable, and "strip" and "screw" on a terminal. A symbol has a slot for each text that a sheet prints
+"cable" on a cable, "position" and "spring" on a selector switch, and
+"strip" and "screw" on a terminal. A symbol has a slot for each text that a sheet prints
 with it, and for no other. So a box has no "description" slot, and a
 terminal has no "tag" and no "pin" slot. `Drawing.names` says which texts a
 symbol has, and they are the same on both pages. The entry of a symbol says
@@ -190,18 +191,22 @@ class Symbol:
         *texts* holds the box of each text that the sheet prints at the
         slots of each name, in the symbol's coordinates. Such a slot is
         anchored at its end. It moves left, until it ends
-        `Style.label_gap` left of the leftmost of those boxes. The slots
-        of a stub move too.
+        `Style.label_gap` left of the leftmost of those boxes. It ends twice
+        as far from the word of a position, because a word of the stack on
+        the same line would read as one text with it. The slots of a stub
+        move too.
         """
 
         def moved(slot: Slot) -> Slot:
-            if slot.clear is None:
+            if not slot.clear:
                 return slot
             assert slot.anchor == "end", slot
-            held = texts.get(slot.clear)
-            if not held:
-                return slot
-            return replace(slot, x=min(slot.x, min(b.x for b in held) - style.label_gap))
+            ends = [
+                box.x - style.label_gap * (2 if name == "position" else 1)
+                for name in slot.clear
+                for box in texts.get(name, ())
+            ]
+            return replace(slot, x=min(slot.x, *ends)) if ends else slot
 
         def stub(found: Stub | None) -> Stub | None:
             if found is None:
@@ -1069,6 +1074,93 @@ def _mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     return _push(y, w, nc, style, head=True)
 
 
+def _lever(c: float, foot: float, top: float, way: int, k: SymbolSizes) -> list[Shape]:
+    """Return the lever of a selector switch: a rod from (c, foot) up to (c, top), and an arrow from there.
+
+    *way* is -1 for a lever that leans left, 1 for one that leans right and
+    0 for one that points up.
+    """
+    tip = (c + way * k.lever, top - k.lever)
+    # One step along the lever, and the middle of the base of its arrowhead.
+    long = math.hypot(way, 1)
+    dx, dy = way / long, -1 / long
+    base = (tip[0] - dx * k.lever_head, tip[1] - dy * k.lever_head)
+    half = _HEAD_ASPECT * k.lever_head
+    head = (
+        tip,
+        (base[0] - dy * half, base[1] + dx * half),
+        (base[0] + dy * half, base[1] - dx * half),
+    )
+    return [Line(c, foot, c, top), Line(c, top, *base), Polygon(head, "symbol", fill=True)]
+
+
+# How far the arrowhead of a selector's lever reaches to each side, for its length. Measured on
+# the table "Selectors" of Square D's Wiring Diagram Book.
+_HEAD_ASPECT = 0.42
+
+
+Turned = Callable[[float, bool, Style], tuple[list[Shape], float, list[Shape], float, float]]
+"""A function that draws one contact of a selector switch on the line at 0, for the width w.
+
+It returns the contact, the y of the part of it that moves, the actuator, the
+y where the rod of the lever starts, and the y where it ends.
+"""
+
+
+def _bridged(
+    w: float, nc: bool, style: Style
+) -> tuple[list[Shape], float, list[Shape], float, float]:
+    """Return the ANSI contact of a selector switch: the posts and the bridge of a pushbutton.
+
+    Table 1, "Selectors", of Square D's Wiring Diagram Book puts a lever in
+    place of the push rod.
+    """
+    k = style.sizes
+    c, reach = w / 2, k.post + k.post_radius
+    bridge = k.post_radius if nc else -k.bridge_rise
+    shapes = [*_posts(0, w, k), Line(c - reach, bridge, c + reach, bridge)]
+    return shapes, bridge, [], bridge, -k.bridge_rise - k.lever_rod
+
+
+def _selector(contact: Turned, way: int, closed: bool) -> Entry:
+    """Return the entry of a selector switch whose lever points *way*, drawn as *contact* draws it.
+
+    *closed* says that the drawn position closes the NO side of the contact.
+    The NC side is then drawn open. A lever that points up is one of three
+    positions, and a lever that leans is one of two. One lever works the
+    contact of each line, so it stands over the first line, and a dashed link
+    joins the others to it.
+    """
+
+    def draw(lines: int, nc: bool, style: Style) -> Drawing:
+        k = style.sizes
+        w = snap(k.width, style)
+        c, ys = w / 2, line_ys(lines, style)
+        one, moving, actuator, foot, top = contact(w, nc != closed, style)
+        shapes = [move(piece, 0, y) for y in ys for piece in one]
+        if lines > 1:
+            shapes.append(Line(c, moving, c, ys[-1] + moving, "link"))
+        shapes += [*actuator, *_lever(c, foot, top, way, k)]
+        tip, side = top - k.lever, k.lever
+        stops = ((c - side, tip), (c + side, tip))
+        if not way:
+            # The words beside a lever that points up stand lower than the word over its tip.
+            side /= 2
+            stops = ((c - side, tip + side), (c, tip), (c + side, tip + side))
+        return replace(finish(shapes, w, line_pins(ys, w), style), stops=stops)
+
+    return Entry(draw, per_line=False, nc=True)
+
+
+def _selectors(contact: Turned) -> dict[str, Entry]:
+    """Return the entry of each way that a selector's lever points, open and closed (`Turn.symbol`)."""
+    return {
+        f"selector{name}{'_closed' if closed else ''}": _selector(contact, way, closed)
+        for name, way in (("", 0), ("_left", -1), ("_right", 1))
+        for closed in (False, True)
+    }
+
+
 def _returned(draw: Draw, bottom: Callable[[SymbolSizes, bool], float]) -> Draw:
     """Return *draw* with pin "return" under the middle of its body, on one line.
 
@@ -1663,6 +1755,24 @@ def _iec_mushroom(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     return _iec_push(y, w, nc, style, head=True)
 
 
+def _iec_turned(
+    w: float, nc: bool, style: Style
+) -> tuple[list[Shape], float, list[Shape], float, float]:
+    """Return the IEC contact of a selector switch, with the actuator that turns it.
+
+    A dashed link runs from the blade up to the bar of a push actuator, with
+    one tail toward the contact and one away from it. The lever stands on
+    the bar, because the actuator alone does not say which position is drawn.
+    """
+    k = style.sizes
+    shapes, (mx, my), _ = _lean(0, w, nc, k)
+    bar = -(0 if nc else k.blade_tilt) - k.push_gap
+    a, t = k.push_half, k.push_tail
+    turned = ((mx - a, bar + t), (mx - a, bar), (mx + a, bar), (mx + a, bar - t))
+    actuator: list[Shape] = [Line(mx, my, mx, bar, "link"), Polyline(turned, "symbol")]
+    return shapes, my, actuator, bar, bar - k.lever_rod
+
+
 def _iec_overload(y: float, w: float, style: Style) -> list[Shape]:
     """Return an IEC thermal overload: a box, with a step in the line through it."""
     k = style.sizes
@@ -1797,6 +1907,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "temp_switch": Entry(_poles_nc(_temp), per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
+        **_selectors(_bridged),
         # The outside advisor of the ladder sheet found no mark for a speed switch on the
         # Tumbler drawings or on the published packages that it compared.
         "speed_switch": _CONTACT,
@@ -1888,6 +1999,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "temp_switch": Entry(_iec_temp_switch, per_line=True, nc=True),
         "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
+        **_selectors(_iec_turned),
         "speed_switch": _IEC_CONTACT,
         "prox": Entry(
             _returned(_poles_nc(_iec_prox), lambda k, nc: _sensor_top(nc, k) + 2 * k.sensor_half),
