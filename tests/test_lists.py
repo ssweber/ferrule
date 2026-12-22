@@ -504,7 +504,7 @@ def test_tumbler_field_list_of_the_hmi_panel(tumbler: BuiltProject) -> None:
         ("HMIPanel", "HMI1:2", "0vdc", "", "0vdc", "MainPanel", "PWS1", ""),
         ("HMIPanel", "HMI1:3", "PE", "", "PE", "MainPanel", "", ""),
         ("HMIPanel", "TB5:1", "24vdc", "", "24vdc", "MainPanel", "PWS1", ""),
-        ("HMIPanel", "TB5:4", "16", "", "R5-8:12", "MainPanel", "R5-8", ""),
+        ("HMIPanel", "TB5:4", "16", "", "R5-8:12", "MainPanel", "R8", ""),
     ]
 
 
@@ -555,10 +555,11 @@ def test_tumbler_io_list_matches_sheets_4_and_5(tumbler: BuiltProject) -> None:
         ("PLC1", "x[7]", "X007", "", "X7", "", "spare", ""),
         ("PLC1", "x[8]", "X008", "", "X8", "", "spare", ""),
         # The common V1 is not a terminal of an output.
-        ("PLC1", "y[1]", "Y001", "", "Y1", "9", "R5-8", ""),
-        ("PLC1", "y[2]", "Y002", "", "Y2", "10", "R5-8", ""),
-        ("PLC1", "y[3]", "Y003", "", "Y3", "11", "R5-8", ""),
-        ("PLC1", "y[4]", "Y004", "", "Y4", "12", "R5-8", ""),
+        # Each coil has the name that `relays=` gives its relay in R5-8.
+        ("PLC1", "y[1]", "Y001", "", "Y1", "9", "R5", ""),
+        ("PLC1", "y[2]", "Y002", "", "Y2", "10", "R6", ""),
+        ("PLC1", "y[3]", "Y003", "", "Y3", "11", "R7", ""),
+        ("PLC1", "y[4]", "Y004", "", "Y4", "12", "R8", ""),
         ("PLC1", "y[5]", "Y005", "", "Y5", "", "spare", ""),
         ("PLC1", "y[6]", "Y006", "", "Y6", "", "spare", ""),
     ]

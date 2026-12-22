@@ -775,7 +775,7 @@ def test_ret_by_another_name_adds_no_wire_to_tumblers_run(tmp_path: Path) -> Non
     text = tumbler()
     assert text.count("with power(DC_24V):") > 1
     lines = text.splitlines(keepends=True)
-    row = next(i for i, line in enumerate(lines) if "load(R5_8.coil[1])" in line)
+    row = next(i for i, line in enumerate(lines) if "load(R5)" in line)
     block = max(i for i in range(row) if lines[i].lstrip().startswith("with power(DC_24V):"))
     lines[block] = lines[block].replace("power(DC_24V)", "power(DC_24V, ret=DC_0V)")
     _, built = build_text(tmp_path, "".join(lines))

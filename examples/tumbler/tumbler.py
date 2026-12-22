@@ -64,9 +64,10 @@ with MAIN:
                   Earth:                       PE})  # GRD is unconnected on the PDF
             .spare("X7", "X8", "Y5", "Y6"))
     AI2  = C0_04THM("AI2", "Therm card", cpu=PLC1).spare("tc[2]", "tc[3]", "tc[4]", "Common-1", "Common-2", "Common-3")  # Commons unconnected (shields not landed)
-    R5_8 = (RS4N_DE("R5-8")
+    R5_8 = (RS4N_DE("R5-8", relays="R5..R8")
             .pin("1..4", DC_0V, jumpered=True)       # coil commons
             .pin(("15", "14", "13"), AC_24V_A, jumpered=True))   # ch 1-3 contact commons, fed at 15
+    R5, R6, R7, R8 = R5_8.relays
     R4   = TumblerRelay("R4", "SailRelay")
 
     TB1  = Strip("TB1")                              # Sheet 3's numbers for these three strips have
@@ -133,22 +134,22 @@ with Sheet("PLC"):
         with wire(C1.aux("5")):             sense(PLC1.x[5])    # RotateFB
         with wire(C2.aux("6")):             sense(PLC1.x[6])    # BlowerFB
 
-        with wire(PLC1.y[1]("9")):          load(R5_8.coil[1])
-        with wire(PLC1.y[2]("10")):         load(R5_8.coil[2])
-        with wire(PLC1.y[3]("11")):         load(R5_8.coil[3])
-        with wire(PLC1.y[4]("12")):         load(R5_8.coil[4])
+        with wire(PLC1.y[1]("9")):          load(R5)
+        with wire(PLC1.y[2]("10")):         load(R6)
+        with wire(PLC1.y[3]("11")):         load(R7)
+        with wire(PLC1.y[4]("12")):         load(R8)
 
 with Sheet("PLC - Therm Card"):
     with power(TH1("22,21")):               sense(AI2.tc[1])
 
 with Sheet("Control"):
     with power(AC_24V_A, ret=AC_24V_B):
-        with wire(R5_8.ch[1]("13"), ~OL1.trip("17")):    load(C1)
-        with wire(R5_8.ch[2]("14"), ~OL2.trip("18")):    load(C2)
-        with wire(R5_8.ch[3]("15")) as CALL_HEAT:        ...   # continues on Burner Loop
+        with wire(R5("13"), ~OL1.trip("17")):    load(C1)
+        with wire(R6("14"), ~OL2.trip("18")):    load(C2)
+        with wire(R7("15")) as CALL_HEAT:        ...   # continues on Burner Loop
 
     with power(DC_24V):
-        with wire(R5_8.ch[4]("16")) as HORN:             ...   # continues on HMI
+        with wire(R8("16")) as HORN:             ...   # continues on HMI
 
 with Sheet("HMI"):
     with power(DC_24V, ret=DC_0V):

@@ -906,7 +906,7 @@ def test_tumbler_supplies_carry_the_plc_and_the_relay_coils() -> None:
     # so does LS4's own power, because the PDF gives the prox no current.
     assert facts(built, "PWS1") == (
         round(0.12 + 0.025 + 4 * 0.2 / 24, 9),
-        ("AI2.logic", "PLC1.logic", *(f"R5-8.coil[{n}]" for n in range(1, 5))),
+        ("AI2.logic", "PLC1.logic", *(f"R{n}.coil" for n in range(5, 9))),
         (
             "AS1.horn: states no draw",
             "HMI1.power: states no draw",
