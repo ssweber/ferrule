@@ -25,6 +25,7 @@ from ferrule.device import (
     to_element,
 )
 from ferrule.findings import Where, site
+from ferrule.hints import Code, Hint, Named, New, Words, spread
 from ferrule.markings import (
     PartLine,
     Places,
@@ -36,15 +37,16 @@ from ferrule.markings import (
 )
 from ferrule.parts import Core, Pin
 from ferrule.project import (
+    DECLARE_EARTH,
     NUMBERINGS,
     DeviceRec,
     Element,
     Numbering,
     RecordedProject,
     TitleBlock,
+    earth_rails,
     misused_point,
     part_name,
-    py_name,
 )
 from ferrule.quantities import Voltage, accepted, shown, supply_voltage
 
@@ -166,6 +168,11 @@ class Location:
     def __exit__(self, *exc: object) -> None:
         current()._locations.pop()
 
+    @property
+    def code(self) -> Code:
+        """The location in the code of a hint."""
+        return Code(Named(self, self.name))
+
     def __repr__(self) -> str:
         return f"Location({self.name!r})"
 
@@ -236,9 +243,9 @@ class Rail:
         self.to_neutral: Voltage | None = None
         self.supply_names: tuple[str, ...] = ()
         examples = {
-            "earth": 'Rail.earth("PE")',
-            "line": 'Rail.supply("L1", "L2", volts="480vac")',
-            "neutral": 'neutral="N"',
+            "earth": Code('Rail.earth("PE")'),
+            "line": Code('Rail.supply("L1", "L2", volts="480vac")'),
+            "neutral": Code('neutral="N"'),
         }
         if dead or spoiled(given):
             # A finding reports the name already. The rail is left out, with every row
@@ -251,9 +258,11 @@ class Rail:
         if self._written is None:
             self.name = f"<{shown(given)}>"
             whom = {"line": "each line", "neutral": "the neutral", "earth": "the rail"}[role]
-            hint = f"give {whom} a name in quotes, such as {examples[role]}"
+            hint = Hint(f"give {whom} a name in quotes, such as ", examples[role])
             token = "neutral=" if role == "neutral" else '""' if given == "" else shown(given)
             label = f"{shown(given)} is not a rail name"
+            if given is None and role == "earth":
+                token, label = "", "the rail has no name"
             project.report("rail-name", site(at, label, token), hint=hint)
             project.rails.append(self)
             return
@@ -280,20 +289,26 @@ class Rail:
         project.rails.append(self)
 
     @classmethod
-    def earth(cls, name: str, *more: object, **wrong: object) -> Rail:
+    def earth(cls, name: str | None = None, *more: object, **wrong: object) -> Rail:
         """Declare an earth rail, such as `PE = Rail.earth("PE")`.
 
         Earth pins land on it, and the supplies are bonded to it. An earth
-        rail takes one name and no keyword. A second name is a `rail-kind`
+        rail takes one name and no keyword. A call with no name is a
+        `rail-name` finding. A second name is a `rail-kind`
         finding, and the build declares the rail with the first name only.
         Each keyword is a finding too.
         """
         at = where()
         if more:
+            second = str(more[0]) if isinstance(more[0], str) and more[0].strip() else "PE"
+            call = f" = Rail.earth({json.dumps(second, ensure_ascii=False)})"
             current().report(
                 "rail-kind",
                 site(at, "Rail.earth() takes one name"),
-                hint='declare each earth rail in a call of its own, such as PE = Rail.earth("PE")',
+                hint=Hint(
+                    "declare each earth rail in a call of its own, such as ",
+                    Code(New(second), call),
+                ),
             )
         for keyword in wrong:
             _wrong_keyword("earth", keyword, at)
@@ -351,22 +366,28 @@ class Rail:
                 rail.voltage, rail.to_neutral = read.line, read.neutral
         return tuple(rails)
 
+    @property
+    def code(self) -> Code:
+        """The rail in the code of a hint."""
+        return Code(Named(self, self.name))
+
     def __repr__(self) -> str:
         return f"<Rail {self.name!r}>"
 
     def __invert__(self) -> Rail:
-        misused_point(self.name, "rail", None)
+        misused_point(self.name, "rail", None, self.code)
         return self
 
     def __call__(self, *labels: object) -> Rail:
-        misused_point(self.name, "rail", labels)
+        misused_point(self.name, "rail", labels, self.code)
         return self
 
 
-KIND_HINT = (
-    "declare the lines of one supply in one call, such as "
-    'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"), '
-    'and earth with PE = Rail.earth("PE")'
+KIND_HINT = Hint(
+    "declare the lines of one supply in one call, such as ",
+    Code('L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")'),
+    ", and earth with ",
+    Code('PE = Rail.earth("PE")'),
 )
 """The fixed hint of `rail-kind` on the plain call. Each of its two declarations builds."""
 
@@ -378,14 +399,20 @@ def _wrong_keyword(form: str, keyword: str, at: Where) -> None:
     supply, and any other keyword, is a `rail-kind` finding. Each hint is
     fixed text that says what to remove.
     """
+    project = current()
     if form == "earth" and keyword == "volts":
-        label, code, hint = "an earth rail has no voltage", "rating-value", "remove volts="
+        label, code = "an earth rail has no voltage", "rating-value"
     elif form == "supply" and keyword == "earth":
         label, code = "Rail.supply() declares no earth rail", "rail-kind"
-        hint = 'remove earth=, and declare earth with PE = Rail.earth("PE")'
     else:
-        label, code, hint = f"Rail.{form}() takes no {keyword}=", "rail-kind", f"remove {keyword}="
-    current().report(code, site(at, label, f"{keyword}="), hint=hint)
+        label, code = f"Rail.{form}() takes no {keyword}=", "rail-kind"
+
+    def hint() -> Words:
+        if keyword != "earth" or form != "supply" or earth_rails(project):
+            return f"remove {keyword}="
+        return Hint("remove earth=, and declare earth with ", DECLARE_EARTH)
+
+    project.report_named(code, site(at, label, f"{keyword}="), hint=hint)
 
 
 @dataclass(frozen=True)
@@ -508,6 +535,7 @@ class Cable(Places):
         self._keys: dict[int | str, str] = {}
         pins = self._read(project)
         self._rec = DeviceRec(
+            places=self,
             tag=tag,
             type="Cable",
             description=self.description,
@@ -542,8 +570,10 @@ class Cable(Places):
             project.report(
                 "pin-what",
                 site(at, "names no core"),
-                hint="write the marking of each spare core, such as "
-                f"{py_name(self.tag)}.spare({example})",
+                hint=Hint(
+                    "write the marking of each spare core, such as ",
+                    Code(self._rec.code, f".spare({example})"),
+                ),
             )
         places = _arg_places(project, "spare", len(markings))
         for marking, place in zip(markings, places, strict=True):
@@ -575,7 +605,7 @@ class Cable(Places):
                 project.report(
                     "pin-what",
                     site(at, "a core, not its marking", marking.text),
-                    hint=f"write {_token(named[0])}",
+                    hint=Hint("write ", Code(_token(named[0]))),
                 )
                 return None
         if not isinstance(marking, int | str) or isinstance(marking, bool):
@@ -589,8 +619,9 @@ class Cable(Places):
             return self._keys[marking]
         # A marking may be written in the wrong way, such as "6" for 6.
         alike = [mark for mark in self._keys if str(mark) == str(marking)]
+        hint: Words
         if alike:
-            hint = f"write {_token(alike[0])}"
+            hint = Hint("write ", Code(_token(alike[0])))
         elif self._keys:
             hint = f"mark one of its cores: {_runs(list(self._keys))}"
         else:
@@ -610,16 +641,18 @@ class Cable(Places):
         """
         if shield is None:
             return None
+        ends = self.ends or ()
+        places = [end if isinstance(end, Location) else end.device.location for end in ends]
         if not isinstance(shield, Location):
+            ground = next((Code("shield=", p.code) for p in places if p is not None), "shield=MAIN")
             project.report(
                 "cable-shield",
                 site(self.where, f"{shown(shield)} is not a Location", "shield="),
-                hint="name the Location where the drain is grounded, such as shield=MAIN",
+                hint=Hint("name the Location where the drain is grounded, such as ", ground),
             )
             return None
         if self.ends is None:
             return shield
-        places = [end if isinstance(end, Location) else end.device.location for end in self.ends]
         if any(place is shield for place in places):
             return shield
         names = list(dict.fromkeys(place.name for place in places if place is not None))
@@ -666,26 +699,26 @@ class Cable(Places):
     def _is_link(self) -> bool:
         return self.ends is not None and not isinstance(self.ends[0], Location)
 
-    def _use(self, each: str = "") -> str:
+    def _use(self, each: str = "") -> Hint:
         """Return what to write in place of the bare cable, or of a core that it does not have."""
         if self._is_link():
-            return (
+            return Hint(
                 "use a cable between two Locations, because the cores of a link between ports "
                 "have no names"
             )
-        names = [part_name(self.tag, key) for key in self._rec.pins]
-        if not names:
-            return "give the cable its cores, such as cores=4"
-        if isinstance(self._cores, int) and len(names) > 1:
-            return f"name one core{each}: {names[0]} to {names[-1]}"
-        return f"name one core{each}: {', '.join(names)}"
+        codes = [self._part_code(key) for key in self._rec.pins]
+        if not codes:
+            return Hint("give the cable its cores, such as cores=4")
+        if isinstance(self._cores, int) and len(codes) > 1:
+            return Hint(f"name one core{each}: ", codes[0], " to ", codes[-1])
+        return Hint(f"name one core{each}: ", spread(codes))
 
-    def _bare(self, verb: str, other: str) -> str:
+    def _bare(self, verb: str, other: str) -> Hint:
         """Return the hint for the bare cable in *verb*, which accepts *other* too."""
         if self._is_link():
-            return f"rows do not name the cores of a link between ports; {other}"
+            return Hint(f"rows do not name the cores of a link between ports; {other}")
         if verb in ("load", "sense") and self._rec.pins:
-            return "end the row on a core with feed(); " + self._use()
+            return Hint("end the row on a core with feed(); ", self._use())
         return self._use()
 
     def __repr__(self) -> str:

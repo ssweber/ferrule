@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from ferrule.checks._common import joined
 from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
+from ferrule.hints import Hint, Words
 from ferrule.parts import Load
 from ferrule.project import DeviceRec, part_name
 from ferrule.quantities import Voltage
@@ -26,8 +27,8 @@ class _Wrong:
 
     low: str
     high: str
-    fix_plus: str
-    fix_minus: str
+    fix_plus: Words
+    fix_minus: Words
 
 
 def polarity(model: Model) -> list[Finding]:
@@ -107,7 +108,7 @@ def polarity(model: Model) -> list[Finding]:
         )
         recs = list({id(rec): rec for rec in map(_declared, (load.rec for load in loads))}.values())
         frames = [site(rec.where, label if i == 0 else "", rec.type) for i, rec in enumerate(recs)]
-        hint = f"wire {plus} to {wrong.fix_plus}, and {minus} to {wrong.fix_minus}"
+        hint = Hint(f"wire {plus} to ", wrong.fix_plus, f", and {minus} to ", wrong.fix_minus)
         found.append(finding("polarity", *frames, hint=hint))
     return found
 
@@ -156,7 +157,8 @@ def _reversed(
             if sum(pair.rec is rec for pair in pairs.values()) > 1:
                 # A supply with a plus, a common and a minus has no one - output.
                 plus, minus = (part_name(rec.tag, part) for part in pairs[key].parts)
-                found.append((key, _Wrong(minus, plus, plus, minus)))
+                fixes = (rec.part_code(part) for part in pairs[key].parts)
+                found.append((key, _Wrong(minus, plus, *fixes)))
                 continue
             minus_out, plus_out = f"the - output of {rec.tag}", f"the + output of {rec.tag}"
             found.append((key, _Wrong(minus_out, "its + output", plus_out, "its - output")))

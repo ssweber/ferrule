@@ -81,7 +81,7 @@ CASES = {
         ),
         "wire-outside-power",
         "wire(LS1)",
-        "put it in one: with power(DC_24V): with wire(...): ...",
+        "put it in one: with power(...), wire(...): ...",
     ),
     "an option value that the type does not allow": (
         "with MAIN:\n    C1 = Contactor('C1', aux='NX')  # here\n"
@@ -107,7 +107,7 @@ CASES = {
         + "    with power(DC_24V, ret=DC_0V):\n        with wire(LS9):\n            load(R1)\n",
         "outside-location",
         "LimitSwitch('LS9')",
-        'declare it inside one: with MAIN: LS9 = LimitSwitch("LS9", ...)',
+        "declare it inside one, such as with MAIN: LS9 = LimitSwitch('LS9')",
     ),
     "a strip outside a Location block": (
         "TB3 = Strip('TB3', T=Terminals(4))  # here\n"
@@ -115,7 +115,7 @@ CASES = {
         + "    with power(DC_24V, ret=DC_0V):\n        with wire(TB3[1]):\n            load(R1)\n",
         "outside-location",
         "Strip('TB3', T=Terminals(4))",
-        'declare it inside one: with MAIN: TB3 = Strip("TB3")',
+        "declare it inside one, such as with MAIN: TB3 = Strip('TB3', T=Terminals(4))",
     ),
     "a group name that Python cannot use": (
         "with MAIN:\n    TB2 = Strip('TB2', **{'2x': Bank(3)})  # here\n" + ROWS,

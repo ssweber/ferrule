@@ -536,7 +536,7 @@ def test_a_second_name_on_rail_earth_is_a_finding(tmp_path: Path) -> None:
             "rail-kind",
             4,
             "Rail.earth() takes one name",
-            'declare each earth rail in a call of its own, such as PE = Rail.earth("PE")',
+            'declare each earth rail in a call of its own, such as G = Rail.earth("G")',
         )
     ]
     # The rail keeps the first name.
@@ -649,7 +649,7 @@ def test_a_build_with_an_error_does_not_note_a_supply_with_no_voltage(tmp_path: 
 
 
 ONE_LINE_HINT = (
-    'declare the return in the same call, such as P, N = Rail.supply("P", neutral="N", '
+    'declare the return in the same call, such as X, N = Rail.supply("X", neutral="N", '
     'volts="24vdc")'
 )
 
@@ -678,7 +678,7 @@ def test_the_declaration_in_the_supply_one_line_hint_builds_with_no_finding(
     example = ONE_LINE_HINT.partition("such as ")[2]
     built = build(tmp_path, panel("pass", "pass", example))
     assert built.findings == []
-    assert [(r.name, r.neutral) for r in built.rails] == [("P", False), ("N", True)]
+    assert [(r.name, r.neutral) for r in built.rails] == [("X", False), ("N", True)]
 
 
 LINE_HINT = 'give each line a name in quotes, such as Rail.supply("L1", "L2", volts="480vac")'
@@ -834,7 +834,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_pat
         "a colon makes 'R2:A1' read like a pin",
     )
     assert found.where is not None and found.where.line == 7
-    assert found.hint.startswith('write the name without a colon, such as .pos("R2A1"). ')
+    assert found.hint.startswith('write the name without a colon, such as PWS1.pos("R2A1"). ')
     # The output's wire to R1 starts at the supply's name, which prints like the pin R2:A1.
     assert {w.start for w in built.wires if w.end == PinId("R1", "A1")} == {SupplyId("R2:A1")}
     assert {p.name for p in built.points if PinId("PWS1", "+") in p.pins} == {"R2:A1"}
@@ -847,7 +847,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_and_the_output_keeps_it(tmp_pat
         ("PWS1", "", ', ret=PWS1.neg("M:1")', 9),
         # The name is written only as the target of a .pin(), on line 7.
         ("PWS1", '.pin("A2", PWS1.neg("M:1"))', "", 7),
-        # A tag with a colon has no variable of its own name, so the hint names the part.
+        # The hint has the name in the file, also when no name can be the tag.
         ("PWS:1", "", ', ret=PWS1.neg("M:1")', 9),
     ],
     ids=["ret", "pin", "tag with a colon"],
@@ -866,7 +866,7 @@ def test_a_supply_name_with_a_colon_is_a_warning_in_ret_and_in_a_pin(
     ]
     assert found.level == "warning"
     assert found.where is not None and found.where.line == line
-    assert found.hint.startswith('write the name without a colon, such as .neg("M1"). ')
+    assert found.hint.startswith('write the name without a colon, such as PWS1.neg("M1"). ')
     assert SupplyId("M:1") in {w.start for w in built.wires} | {w.end for w in built.wires}
 
 
@@ -918,7 +918,7 @@ def test_a_supply_name_with_a_colon_on_any_source_part_is_a_warning(
     assert found.where is not None
     assert text.splitlines()[found.where.line - 1].strip().startswith("DC, OV =")
     # The hint names the Source part, also where the file wrote a bare name.
-    assert found.hint.startswith('write the name without a colon, such as .out("R1A2"). ')
+    assert found.hint.startswith('write the name without a colon, such as PS.out("R1A2"). ')
     # The output's point keeps the name, and its id is the + pin, not the coil's pin R1:A2.
     (point,) = [p for p in built.points if "PS:+" in printed(p.pins)]
     assert (point.name, point.id) == ("R1:A2", PinId("PS", "+"))
@@ -944,7 +944,7 @@ def test_a_bare_supply_name_with_a_colon_is_a_warning_only_where_it_names_an_out
     built = build(tmp_path, panel(devices, sheet, TWO_DEFAULTS))
     (found,) = [f for f in built.findings if f.code == "name-colon"]
     assert (found.level, found.frames[0].token) == ("warning", '"W:1"')
-    assert found.hint.startswith('write the name without a colon, such as .out("W1"). ')
+    assert found.hint.startswith('write the name without a colon, such as PS.out("W1"). ')
 
 
 @pytest.mark.parametrize(

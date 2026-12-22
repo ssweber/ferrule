@@ -9,7 +9,9 @@ wires: that is the build's job.
 from __future__ import annotations
 
 import json
+import os
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Literal
@@ -23,6 +25,18 @@ from ferrule.findings import (
     Where,
     finding,
     site,
+)
+from ferrule.hints import (
+    Code,
+    Hint,
+    Named,
+    Names,
+    New,
+    Unrecorded,
+    Words,
+    code_list,
+    py_name,
+    spread,
 )
 from ferrule.ids import PinId
 from ferrule.parts import Attach, Contact, Group, Jumper, Part, Pin, Terminal
@@ -63,14 +77,19 @@ class TitleBlock:
         return {f.name: text for f in fields(self) if (text := getattr(self, f.name)) is not None}
 
 
-def py_name(tag: str) -> str:
-    """Return the Python name a drawing file most likely binds *tag* to (`R5-8` is `R5_8`)."""
-    return re.sub(r"\W", "_", tag)
+def file_key(file: str) -> str:
+    """Return *file* as the key of `RecordedProject._names`, the same for each way to write a path."""
+    return os.path.normcase(os.path.abspath(file))
 
 
 def part_name(tag: str, part: str) -> str:
     """Return how a row names *part* of the device *tag*: `M1.aux`, or `TB4[9]` for a terminal."""
-    return py_name(tag) + (part if part.startswith("[") else f".{part}")
+    return py_name(tag) + dotted(part)
+
+
+def dotted(part: str) -> str:
+    """Return what a row writes after the name of a device to name *part*: `.aux`, or `[9]`."""
+    return part if part.startswith("[") else f".{part}"
 
 
 def quoted_index(part: str) -> str:
@@ -109,13 +128,93 @@ def lines_text(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"({', '.join(names)})"
 
 
+def lines_code(places: Sequence[tuple[DeviceRec, str, Code]], words: Sequence[str | None]) -> Code:
+    """Return *places* in the code of a hint, one for each line, as `lines_text()` writes them.
+
+    A place is a part of a strip or a cable, with its record and the code that
+    names it. *words* are what the row writes for each place. The hint repeats
+    them when the row writes them all.
+    """
+    if words and all(words):
+        return Code(lines_text([text for text in words if text]))
+    numbered = [re.fullmatch(r"\[(\d+)\]", part) for _, part, _ in places]
+    if len(places) > 1 and all(numbered) and len({id(rec) for rec, _, _ in places}) == 1:
+        return Code(places[0][0].code, f"[{', '.join(m[1] for m in numbered if m)}]")
+    codes = [code for _, _, code in places]
+    return codes[0] if len(codes) == 1 else Code("(", code_list(codes), ")")
+
+
+def labels_code(labels: Sequence[str]) -> str:
+    """Return the call that writes *labels*, as a drawing file writes it: `("9,10")`."""
+    return f"({json.dumps(','.join(labels), ensure_ascii=False)})" if labels else ""
+
+
+def labeled_code(rec: DeviceRec, part: str | None, plain: Code, labels: tuple[str, ...]) -> Code:
+    """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* on it.
+
+    A name that the file binds to the part with these labels, as in
+    `DC_24V = PWS1.pos("24vdc")`, stands for the whole.
+    """
+    if not labels:
+        return plain
+    code = Code(plain, labels_code(labels))
+    return code if part is None else Code(Named((*rec.named_part(part), labels), code))
+
+
+def declare_inside(project: RecordedProject, declared: object, tag: str, call: str | None) -> Hint:
+    """Return the hint that declares *declared*, with the tag *tag*, inside a Location block.
+
+    *call* is its declaration as the file writes it, or None when the source
+    can't be read. The example is the location with the most devices. A
+    drawing with no location gets one.
+    """
+    call = call or f"{type(declared).__name__}({json.dumps(tag, ensure_ascii=False)}, ...)"
+    code = Code(Named(Unrecorded(declared), tag), f" = {call}")
+    if project.locations:
+        held = Counter(rec.location_name for rec in project.devices)
+        location = min(
+            project.locations, key=lambda each: (-held[each.name], name_order(each.name))
+        )
+        return Hint("declare it inside one, such as ", Code("with ", location.code, ": ", code))
+    place = New("MAIN")
+    return Hint(
+        "declare a location, ",
+        Code(place, ' = Location("Main")'),
+        ", and declare it inside: ",
+        Code("with ", place, ": ", code),
+    )
+
+
+def earth_rails(project: RecordedProject) -> list[Rail]:
+    """Return the earth rails of the drawing, in the order of their names."""
+    return sorted((r for r in project.rails if r.is_earth), key=lambda r: name_order(r.name))
+
+
+EARTH = New("PE")
+"""The name that a hint gives to an earth rail that it declares."""
+
+DECLARE_EARTH = Code(EARTH, " = Rail.earth(", New("PE", quoted=True), ")")
+"""The declaration of an earth rail, in the code of a hint."""
+
+
+def connect_earth(project: RecordedProject, device: Code) -> Hint:
+    """Return the `.pin()` that connects the earth pin of *device* to each earth rail.
+
+    A drawing with no earth rail gets the declaration of one too.
+    """
+    rails = earth_rails(project)
+    if rails:
+        return spread([Code(device, ".pin(Earth, ", r.code, ")") for r in rails], last=" or ")
+    return Hint(DECLARE_EARTH, " and ", Code(device, ".pin(Earth, ", EARTH, ")"))
+
+
 def is_supply(rec: DeviceRec) -> bool:
     """Say whether *rec* is a supply: a device with a Transform part, whose labeled outputs name rails."""
     return any(part.role == "Transform" for part in rec.parts.values())
 
 
 def colon_finding(
-    name: str, at: Where, token: str, example: str, *, label: str = "", hint: str = ""
+    name: str, at: Where, token: str, example: str | Code, *, label: str = "", hint: str = ""
 ) -> Finding | None:
     """Return a `name-colon` warning when *name* has a colon, or None when it has none.
 
@@ -133,8 +232,11 @@ def colon_finding(
         "name-colon",
         site(at, label or f"a colon makes {shown(name)} read like a pin", token),
         hint=hint
-        or f"write the name without a colon, such as {example}. "
-        "The wire list and the pages print a pin as tag:pin, such as R1:A1",
+        or Hint(
+            "write the name without a colon, such as ",
+            Code(example),
+            ". The wire list and the pages print a pin as tag:pin, such as R1:A1",
+        ),
         level="warning",
     )
 
@@ -175,13 +277,21 @@ class ContactSide:
     poles: tuple[tuple[Pin, Pin], ...]
 
     @property
-    def text(self) -> str:
-        """How a row writes the contact, with no `~`: `C1.aux[2]`.
+    def code(self) -> Code:
+        """The side in the code of a hint, with its `~`: `~C1.aux[2]`.
 
         A later `.mount()` call can change it, so a hint reads it once the file has run.
         """
-        text = self.owner.part_text(self.part)
-        return f'{text.split("[")[0]}["{self.spans}"]' if ".." in text else text
+        if ".." in self.owner.named_part(self.part)[1]:
+            return self.by_number
+        return Code("~" if self.nc else "", self.owner.part_code(self.part))
+
+    @property
+    def by_number(self) -> Code:
+        """The side by its printed numbers in the code of a hint: `~C1.aux["21..22"]`."""
+        rec, name = self.owner.named_part(self.part)
+        tilde = "~" if self.nc else ""
+        return Code(tilde, rec.code, f'.{name.split("[")[0]}["{self.spans}"]')
 
     @property
     def ends(self) -> tuple[tuple[str, str], ...]:
@@ -351,6 +461,10 @@ class DeviceRec:
     (`pin_id`). `included_with` is the device whose part class mounted this
     one in its own `__post_init__`, such as the RS4N-DE that ships with
     four relays. The BOM lists this device as included with that one.
+    `call` is the declaration as the file writes it, such as
+    `AuxBlock(aux="NO")`, or None when the source can't be read.
+    `places` is the strip or the cable that this is the record of. It knows
+    how a row writes each terminal or core.
     """
 
     tag: str
@@ -411,6 +525,8 @@ class DeviceRec:
     labels_by: str = ""
     labels_findings: tuple[Finding, ...] = ()
     labels_missing: tuple[tuple[str, Finding], ...] = ()
+    call: str | None = None
+    places: Strip | Cable | None = None
 
     def __repr__(self) -> str:
         return f"DeviceRec({self.tag!r})"
@@ -514,16 +630,15 @@ class DeviceRec:
         return self.tag if self.tagged else f"the {self.type}"
 
     @property
-    def code(self) -> str:
-        """How a hint that writes code names this device: `R5_8`, or `RelaySocket()`.
+    def code(self) -> Code:
+        """The device in the code of a hint: the name that the drawing file binds to it.
 
-        A device that borrows its tag, or has none, is bound to no name that
-        the build knows. So code in a hint writes a call of its type, and
-        the hint stays valid Python.
+        With no such name it is the tag, such as `R5_8`. A device that borrows its
+        tag, or has none, is then a call of its type, such as `RelaySocket()`,
+        because its tag names another device or nothing.
         """
-        if self.lender is None and self.tagged:
-            return py_name(self.tag)
-        return f"{self.type}()"
+        own = self.lender is None and self.tagged
+        return Code(Named(self, self.tag if own else Code(f"{self.type}()")))
 
     def tag_part(self, name: str) -> str:
         """Return the name of part *name* under the tag that the build prints.
@@ -564,7 +679,46 @@ class DeviceRec:
     def part_text(self, name: str) -> str:
         """Return how a row names part *name*: `M1.aux[2]` for the part of a block on M1."""
         rec, called = self.named_part(name)
-        return f"{py_name(rec.tag)}.{quoted_index(called)}"
+        return py_name(rec.tag) + dotted(quoted_index(called))
+
+    def part_code(self, name: str) -> Code:
+        """Return part *name* in the code of a hint: `starter.aux[2]`.
+
+        When the drawing file binds a name to the part itself, as in
+        `seal = M1.aux`, the code has that name.
+        """
+        rec, called = self.named_part(name)
+        return Code(Named((rec, called), Code(rec.code, rec.spot(called))))
+
+    def spot(self, name: str) -> str:
+        """Return what a row writes after the name of the device to name part *name*: `.aux[2]`."""
+        if self.places is not None:
+            return self.places._spot(name)
+        return dotted(quoted_index(name))
+
+    @property
+    def row_rec(self) -> DeviceRec | None:
+        """The device on which rows name the parts and pins of this one, or None.
+
+        A device that borrows its tag is named on the device that lends it.
+        But the name of a strip or a cable names its own terminals or cores,
+        and not the pins of a cord that plugs into it.
+        """
+        rec = self
+        while rec.lender is not None:
+            if rec.lender.places is not None:
+                return None
+            rec = rec.lender
+        return rec
+
+    @property
+    def row_code(self) -> Code:
+        """`row_rec` in the code of a hint. A device that no row can name is a call of its type."""
+        return (self.row_rec or self).code
+
+    def screw_code(self, name: str) -> Code:
+        """Return pin *name* in the code of a hint, as `power()` starts at a screw: `R1["A1"]`."""
+        return Code(self.row_code, f"[{json.dumps(self.written(name), ensure_ascii=False)}]")
 
     def named_part(self, name: str) -> tuple[DeviceRec, str]:
         """Return the device on which a row names part *name*, and the name of the part there.
@@ -674,6 +828,34 @@ class Element:
             name = part_name(self.device.tag, self.part or "None")
         return ("~" if self.nc else "") + name
 
+    @property
+    def code(self) -> Code:
+        """The element in the code of a hint: `~starter_overload.trip("17")`."""
+        code = labeled_code(self.device, self.part, self.plain_code, self.labels)
+        return Code("~" if self.nc else "", code)
+
+    @property
+    def words(self) -> Code:
+        """What the row writes, for a hint that replaces it. It is `code` when that can't be read."""
+        return Code(self.written) if self.written else self.code
+
+    @property
+    def plain_code(self) -> Code:
+        """`code` without the `~` and the wire numbers."""
+        rec = self.via_device or self.device
+        if self.via is not None:
+            code = Code(rec.code, self.via.removeprefix(py_name(rec.tag)))
+        elif self.bare or self.part is None:
+            return self.device.code
+        else:
+            # A marking in quotes names one terminal. A number can name the place on a strip part.
+            text = self.part.startswith('["')
+            code = Code(self.device.code, self.part if text else self.device.spot(self.part))
+        # A name that the file binds to the part itself stands for the whole.
+        if self.part is None or self.doubt is not None:
+            return code
+        return Code(Named(self.device.named_part(self.part), code))
+
     def __repr__(self) -> str:
         labels = f"({','.join(self.labels)})" if self.labels else ""
         return f"Element({self.text}{labels})"
@@ -712,37 +894,44 @@ class Point:
     line: int
     where: Where
 
+    @property
+    def code(self) -> Code:
+        """The point in the code of a hint: the name after `as`."""
+        return Code(Named(self, self.name or "NAME"))
+
     def __repr__(self) -> str:
         return f"Point({self.name})"
 
     def __invert__(self) -> Point:
-        misused_point(self.name or "this point", "named point", None)
+        misused_point(self.name or "this point", "named point", None, self.code)
         return self
 
     def __call__(self, *labels: object) -> Point:
-        misused_point(self.name or "this point", "named point", labels)
+        misused_point(self.name or "this point", "named point", labels, self.code)
         return self
 
 
-def misused_point(name: str, kind: str, used: object | None, write: str = "") -> None:
+def misused_point(name: str, kind: str, used: object | None, write: Code | Hint) -> None:
     """Report `~` (*used* is None) or a wire number *used* on a rail or a named point.
 
-    *write* is what the hint says to write in its place, *name* when it is empty.
+    *write* is what the hint says to write in its place: its code, when the
+    file has no words that can be read, or a hint of its own.
     """
-    from ferrule.context import current, where
+    from ferrule.context import current, receiver, where
 
-    write = write or f"write {name}"
+    if isinstance(write, Code):
+        write = Hint("write ", receiver(write))
     if used is None:
         current().report(
             "nc-point",
             site(where(), f"{name} is a {kind}, not a contact"),
-            hint=f"remove the ~ and {write}",
+            hint=Hint("remove the ~ and ", write),
         )
     else:
         current().report(
             "label-point",
             site(where(), f"wire number on a {kind}"),
-            hint=f'{write}, and number the wire where it leaves a part, such as LS1("1")',
+            hint=Hint(write, ', and number the wire where it leaves a part, such as LS1("1")'),
         )
 
 
@@ -964,7 +1153,9 @@ class RecordedProject:
         self._blocks: list[PowerBlock | WireBlock] = []
         self._called: list[Any] = []
         self._families: list[tuple[Any, int, Where]] = []
-        self._hints: list[tuple[Finding, Callable[[], str]]] = []
+        self._hints: list[tuple[Finding, Callable[[], Words]]] = []
+        # The names that each file of the drawing binds once it has run, by `file_key`.
+        self._names: dict[str, Names] = {}
         self._tried: set[PowerBlock | WireBlock] = set()
         self._locations: list[Location] = []
         self._comment: _Comment | None = None
@@ -994,6 +1185,17 @@ class RecordedProject:
         # The blocks that record nothing, because a finding reports a mistake in their
         # header, or in the header of a block around them (`grammar._Block`).
         self._spoiled: set[PowerBlock | WireBlock] = set()
+
+    def names(self, file: str) -> Names:
+        """Return the names that *file* binds, for the code in a hint.
+
+        A file that is no part of the drawing, such as the lock, has the names of
+        the drawing file. So does every file of a project that `record()` did not run.
+        """
+        found = self._names.get(file_key(file))
+        if found is None and self.file is not None:
+            found = self._names.get(file_key(self.file))
+        return found or Names()
 
     def refuse(self, err: RecordError) -> None:
         """Report *err*, the mistake that stops the recorder from recording a statement.
@@ -1038,7 +1240,7 @@ class RecordedProject:
         self,
         code: str,
         *sites: Frame | Where,
-        hint: str,
+        hint: Words,
         problem: str = "",
         level: Level = "error",
     ) -> None:
@@ -1046,7 +1248,14 @@ class RecordedProject:
         self.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
     def report_colon(
-        self, name: str, at: Where, token: str, example: str, *, label: str = "", hint: str = ""
+        self,
+        name: str,
+        at: Where,
+        token: str,
+        example: str | Code,
+        *,
+        label: str = "",
+        hint: str = "",
     ) -> None:
         """Add a `name-colon` warning when *name* has a colon (`colon_finding()`)."""
         found = colon_finding(name, at, token, example, label=label, hint=hint)
@@ -1086,7 +1295,7 @@ class RecordedProject:
         self,
         code: str,
         *sites: Frame | Where,
-        hint: Callable[[], str],
+        hint: Callable[[], Words],
         problem: str = "",
         level: Level = "error",
     ) -> None:

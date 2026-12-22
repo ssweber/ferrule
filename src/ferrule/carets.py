@@ -1,4 +1,4 @@
-"""Fill in the source line and the caret of each frame of a finding.
+"""Fill in the source line and the caret of each frame of a finding, and the names in its hint.
 
 A frame arrives with a Where and, when one token on the line is wrong, the
 text of that token. `place()` reads the line and finds the caret:
@@ -20,6 +20,9 @@ text of that token. `place()` reads the line and finds the caret:
    of the Where, when the Where has a column.
 4. Otherwise the frame shows the line with no caret. Its label then becomes
    the finding's problem line, so that the label is still printed.
+
+The code in a hint names a device as the file that the finding points at
+names it (`ferrule.hints`).
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ferrule.findings import Finding, Frame, Where
+from ferrule.hints import Names
 
 Read = Callable[[str], str | None]
 # A way to place the nodes of an expression.
@@ -42,14 +46,23 @@ _Spot = tuple[int, int, int, str]  # line, 0-based column, end column (character
 _Spots = tuple[dict[int, list[_Spot]], dict[tuple[int, int], tuple[int, int]]]
 
 
-def place(findings: Iterable[Finding], read: Read) -> list[Finding]:
+def place(
+    findings: Iterable[Finding], read: Read, names: Callable[[str], Names] | None = None
+) -> list[Finding]:
     """Return *findings* with the source line and caret of each frame filled in.
 
     *read* returns the text of a file, or None when it can't be read. A frame
-    that already has its lines is left as it is.
+    that already has its lines is left as it is. *names* returns the names
+    that a file binds, for the code in the hints. Without it, a hint names
+    each device by its tag.
     """
     index = _Index(read)
-    return [_place(found, index) for found in findings]
+    placed = []
+    for found in findings:
+        if names is not None and found.fix is not None:
+            found = replace(found, hint=found.fix.text(names(found.where.file)))
+        placed.append(_place(found, index))
+    return placed
 
 
 def line_of(cls: type, name: str) -> Where | None:

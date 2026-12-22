@@ -30,13 +30,13 @@ look a part up as a row does, because that can report a finding.
 from __future__ import annotations
 
 import inspect
-import keyword
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from ferrule.context import user_frame
 from ferrule.device import Device, ScrewRef, _family, default_part, spoiled
+from ferrule.hints import Code, Names, is_name
 from ferrule.parts import Contact, Load, Part, Pin, Terminal, Through
-from ferrule.project import ContactSide, DeviceRec, Verb, py_name
+from ferrule.project import ContactSide, DeviceRec, Verb
 from ferrule.strips import Strip
 
 Line = tuple[str, str, str, str]
@@ -60,16 +60,11 @@ def name_in(names: Mapping[str, object], rec: DeviceRec) -> str | None:
     last value it showed. The variable of a loop counts while the loop runs.
     """
     for name, value in names.items():
-        if name.startswith("_") or not _is_name(name):
-            continue
         # A device that a finding left out has no record.
         if isinstance(value, Device | Strip) and vars(value).get("_rec") is rec:
-            return name
+            if is_name(name) and not name.startswith("_"):
+                return name
     return None
-
-
-def _is_name(text: str) -> bool:
-    return text.isidentifier() and not keyword.iskeyword(text)
 
 
 def _names_here() -> Mapping[str, object]:
@@ -154,7 +149,7 @@ def _part_lines(names: Mapping[str, object], rec: DeviceRec) -> list[Line]:
             out += _contact_lines(names, sides)
             continue
         verb = _VERBS.get(part.role)
-        code = _code(names, owner, key, owner.part_text(key), verb)
+        code = _code(names, owner, key, owner.part_code(key), verb)
         if verb and code:
             code = f"{verb}({code})"
         what = "" if verb else part.role.lower()
@@ -168,9 +163,7 @@ def _contact_lines(names: Mapping[str, object], sides: Sequence[ContactSide]) ->
     for side in sides:
         name = side.owner.named_part(side.part)[1] if not out else ""
         what = ("changeover, " if len(sides) > 1 else "") + ("NC" if side.nc else "NO")
-        code = _code(names, side.owner, side.part, side.text, "wire", side.nc)
-        if side.nc and code:
-            code = f"~{code}"
+        code = _code(names, side.owner, side.part, side.code, "wire", side.nc)
         out.append((name, _poles(side.ends), what, code))
     return out
 
@@ -179,40 +172,33 @@ def _code(
     names: Mapping[str, object],
     owner: DeviceRec,
     key: str,
-    text: str,
+    code: Code,
     verb: Verb | None,
     nc: bool = False,
 ) -> str:
-    """Return the code that names part *key* of *owner*, from *text*, which names it by its tag.
+    """Return *code*, which names part *key* of *owner*, with the name of the device in *names*.
 
     It is the name of the device alone when *verb* reads that as the part.
     """
     rec, name = owner.named_part(key)
     bare = verb is not None and default_part(rec, verb, nc) == name
-    return _named(names, rec, py_name(rec.tag) if bare else text)
+    return _named(names, rec, Code("~" if nc else "", rec.row_code) if bare else code)
 
 
-def _named(names: Mapping[str, object], rec: DeviceRec, text: str) -> str:
-    """Return *text* with the name that *rec* has in *names* in place of its tag.
+def _named(names: Mapping[str, object], rec: DeviceRec, code: Code) -> str:
+    """Return *code* with the name that *rec* has in *names*, or with its tag.
 
-    Return "" when it has none there and its tag can't stand in, and for a
+    Return "" when it has no name there and its tag can't stand in, and for a
     device that rows can't name.
     """
-    while rec.lender is not None:
-        # The parts of a device that borrows its tag are named on the lender. But the tag of a
-        # strip names its terminals, and not the pins of a cable that plugs into it.
-        if rec.lender.type == "Strip":
-            return ""
-        rec = rec.lender
-    if not rec.tagged:
+    on = rec.row_rec
+    if on is None or not on.tagged:
         return ""
-    name = name_in(names, rec)
-    if name is None:
-        # The tag of this device can be the Python name of another one.
-        if rec.tag in names or not _is_name(rec.tag):
-            return ""
-        name = rec.tag
-    return name + text.removeprefix(py_name(rec.tag))
+    name = name_in(names, on)
+    # The tag of this device can be the Python name of another one.
+    if name is None and (on.tag in names or not is_name(on.tag)):
+        return ""
+    return code.text(Names({} if name is None else {on: name}))
 
 
 def _pin_lines(names: Mapping[str, object], device: Device) -> list[Line]:
@@ -233,7 +219,7 @@ def _pin_lines(names: Mapping[str, object], device: Device) -> list[Line]:
         what = pin.function or ("spare" if pin.spare else "")
         # A block with no tag of its own names its pin as its host prints it.
         written = rec.written(name) if owner is rec else name
-        code = _named(names, rec, ScrewRef(device, written, owner, own).text)
+        code = _named(names, rec, ScrewRef(device, written, owner, own).code)
         out.append(("", owner.number(owner.pins[own]), what, code))
     return out
 
@@ -274,7 +260,7 @@ def _terminal_lines(names: Mapping[str, object], strip: Strip) -> list[Line]:
             marks = ", ".join(text for text, _, _ in lines)
             what = f"bank of {sizes[group]}" if group in sizes else "bank"
             what += f", comb to {combs[group]}" if group in combs else ""
-            bar = (marks, what, _named(names, strip._rec, strip._written(group)))
+            bar = (marks, what, _named(names, strip._rec, strip._part_code(group)))
             lines = [bar, *((text, "in the bank", code) for text, _, code in lines)]
         out += [(group if not at else "", *line) for at, line in enumerate(lines)]
     return out
@@ -311,6 +297,6 @@ def _first_to_last(run: Sequence[Mark]) -> str:
 def _run_code(names: Mapping[str, object], strip: Strip, run: Sequence[Mark]) -> str:
     keys = [key for key, _ in run]
     if len(keys) == 1:
-        return _named(names, strip._rec, strip._row_name(keys[0]))
-    ends = [_named(names, strip._rec, strip._written(key)) for key in (keys[0], keys[-1])]
+        return _named(names, strip._rec, strip._row_code(keys[0]))
+    ends = [_named(names, strip._rec, strip._part_code(key)) for key in (keys[0], keys[-1])]
     return " to ".join(filter(None, ends))

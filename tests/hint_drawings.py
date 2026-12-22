@@ -1,0 +1,708 @@
+"""Drawings with one mistake each, whose hints hold code.
+
+`tests/test_hint_code.py` pastes that code into the drawing. Each drawing is the
+code of its finding, a word for the case when a code has several, and the lines
+after `HEAD`.
+"""
+
+from __future__ import annotations
+
+HEAD = """\
+from dataclasses import dataclass
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Contact, Input, Jumper, Load, Pin, Port, Source, Through, Transform
+MAIN = Location("Main")
+FIELD = Location("Field")
+L1, L2, L3, N = Rail.supply("L1", "L2", "L3", neutral="N", volts="208y/120vac")
+"""
+
+DRAWINGS: list[tuple[str, str, str]] = [
+    (
+        "unconnected-pin",
+        "earth pin",
+        """\
+PE = Rail.earth("PE")
+with FIELD: MTR1 = Motor("MTR1")
+with Sheet("S"):
+    with power(L1, L2, L3): load(MTR1)
+""",
+    ),
+    (
+        "unconnected-pin",
+        "no earth rail",
+        """\
+with FIELD: MTR1 = Motor("MTR1")
+with Sheet("S"):
+    with power(L1, L2, L3): load(MTR1)
+""",
+    ),
+    (
+        "unconnected-pin",
+        "contact",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(CR1["13"]): load(CR1)
+""",
+    ),
+    (
+        "device-unused",
+        "relay",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+""",
+    ),
+    (
+        "spare-earth",
+        "motor",
+        """\
+PE = Rail.earth("PE")
+with FIELD: MTR1 = Motor("MTR1").spare("PE")
+with Sheet("S"):
+    with power(L1, L2, L3): load(MTR1)
+""",
+    ),
+    (
+        "no-default",
+        "contact and coil",
+        """\
+with MAIN: M1 = Contactor("M1", aux="NO")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, Rail.earth("PE"))
+with Sheet("S"):
+    with power(L1, ret=N), wire(M1.aux): load(M1)
+    with power(L1, L2, L3): feed(M1)
+    with power(M1.poles): load(MTR1)
+""",
+    ),
+    (
+        "no-nc",
+        "contact",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(~PB1): load(CR1)
+""",
+    ),
+    (
+        "no-no",
+        "contact",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NC")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(PB1): load(CR1)
+""",
+    ),
+    (
+        "nc-point",
+        "rail",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(~L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "label-point",
+        "rail",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1("7"), ret=N): load(CR1)
+""",
+    ),
+    (
+        "bare-strip",
+        "row of three lines",
+        """\
+PE = Rail.earth("PE")
+with MAIN: TB = Strip("TB", T=Terminals(6))
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(TB): load(MTR1)
+""",
+    ),
+    (
+        "bare-strip",
+        "three poles",
+        """\
+PE = Rail.earth("PE")
+with MAIN:
+    TB = Strip("TB", T=Terminals(6))
+    CB1 = Breaker("CB1", poles=3)
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3): feed(CB1)
+    with power(CB1):
+        with wire(TB): load(MTR1)
+""",
+    ),
+    (
+        "bare-strip",
+        "row of one line",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(6))
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TB): load(CR1)
+""",
+    ),
+    (
+        "unknown-part",
+        "run with a prefix",
+        """\
+PE = Rail.earth("PE")
+with MAIN: TB = Strip("TB", T=Terminals(["A1", "A2", "A3"]))
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(TB["A1..A3"]): load(MTR1)
+""",
+    ),
+    (
+        "unknown-part",
+        "place",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(["A1"]))
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TB["A2"]): load(CR1)
+""",
+    ),
+    (
+        "unknown-pin",
+        "tag",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").pin("CR1:A1", L1).pin("A2", N)
+""",
+    ),
+    (
+        "pin-target",
+        "terminal",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(["spare"]))
+    CR1 = ControlRelay("CR1").pin("A1", TB.spare).pin("A2", N)
+with Sheet("S"):
+    with power(L1): feed(TB["spare"])
+""",
+    ),
+    (
+        "pin-extra",
+        "point",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").pin({"A1": L1}, N).pin("A2", N)
+""",
+    ),
+    (
+        "earth-on-supply",
+        "breaker",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").pin("A2", N)
+PE = Rail.earth("PE")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, N)
+with Sheet("S"):
+    with power(L1): load(CR1)
+    with power(L1, L2, L3): load(MTR1)
+""",
+    ),
+    (
+        "rail-name",
+        "earth with no name",
+        """\
+PE = Rail.earth()
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3): load(MTR1)
+""",
+    ),
+    (
+        "name-colon",
+        "strip",
+        """\
+with MAIN:
+    TB = Strip("TB:1", T=Terminals(2))
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TB[1]): load(CR1)
+""",
+    ),
+    (
+        "supply-one-line",
+        "one line",
+        """\
+OV = Rail.supply("0V", volts="24vdc")
+""",
+    ),
+    (
+        "rail-kind",
+        "plain call",
+        """\
+P24 = Rail("0V")
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "untagged",
+        "a required option",
+        """\
+with MAIN: AUX = AuxBlock(aux="NO")
+""",
+    ),
+    (
+        "pin-clash",
+        "a required option",
+        """\
+@dataclass(kw_only=True)
+class Block(Device):
+    parts_on_host = True
+    turns: int
+    timed = Contact(no=(Pin("13", label="63"), Pin("14", label="64")))
+    plug = Attach(kind="aux-front", plug=True)
+with MAIN:
+    M1 = Contactor("M1", aux="NO").mount(Block(turns=3)).spare("poles", "aux")
+with Sheet("S"):
+    with power(L1, ret=N): load(M1)
+""",
+    ),
+    (
+        "mount-item",
+        "tag",
+        """\
+with MAIN:
+    AUX1 = AuxBlock("AUX1", aux="NO").spare()
+    M1 = Contactor("M1").mount("AUX1")
+with Sheet("S"):
+    with power(L1, ret=N): load(M1)
+""",
+    ),
+    (
+        "show-item",
+        "not a list",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(4))
+    CR1 = ControlRelay("CR1")
+with Sheet("S", show=TB):
+    with power(L1, ret=N), wire(TB[1]): load(CR1)
+""",
+    ),
+    (
+        "outside-location",
+        "relay",
+        """\
+CR1 = ControlRelay("CR1", "Pump on").pin("A1", L1).pin("A2", N)
+""",
+    ),
+    (
+        "not-through",
+        "coil in a wire",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(PB1, CR1.coil): ...
+""",
+    ),
+    (
+        "wrong-verb",
+        "coil in a feed",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N): feed(CR1.coil)
+""",
+    ),
+    (
+        "wrong-verb",
+        "contact in a load",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N): load(PB1)
+""",
+    ),
+    (
+        "point-in-header",
+        "rail",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(L2): load(CR1)
+""",
+    ),
+    (
+        "not-fed",
+        "terminal",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(2))
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(TB[1], ret=N): load(CR1)
+""",
+    ),
+    (
+        "guard-not-in-series",
+        "overload",
+        """\
+PE = Rail.earth("PE")
+with MAIN:
+    OL1 = Overload("OL1")
+    M1 = Contactor("M1").mount(OL1)
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(M1.poles, OL1): load(MTR1)
+    with power(L1, ret=N): load(M1)
+""",
+    ),
+    (
+        "line-count",
+        "too few terminals",
+        """\
+PE = Rail.earth("PE")
+with MAIN: TB = Strip("TB", T=Terminals(6))
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire((TB[1], TB[2])): load(MTR1)
+""",
+    ),
+    (
+        "row-outside-sheet",
+        "row",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "endpoint-outside-row",
+        "load",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").pin("A1", L1).pin("A2", N)
+with Sheet("S"): load(CR1)
+""",
+    ),
+    (
+        "unused-point",
+        "point",
+        """\
+with MAIN:
+    PB1 = Pushbutton("PB1", contacts="NO")
+    CR1 = ControlRelay("CR1").pin("A1", L1).pin("A2", N)
+with Sheet("S"):
+    with power(L1), wire(PB1) as ON: ...
+""",
+    ),
+    (
+        "part-type",
+        "load",
+        """\
+from ferrule.parts import Load
+with MAIN: CR1 = ControlRelay("CR1").pin("A1", L1).pin("A2", N)
+with Sheet("S"):
+    with power(L1): Load(CR1)
+""",
+    ),
+    (
+        "label-args",
+        "two numbers",
+        """\
+PE = Rail.earth("PE")
+with MAIN: CB1 = Breaker("CB1", poles=3)
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(CB1("1", "2", "3")): load(MTR1)
+""",
+    ),
+    (
+        "rating-value",
+        "volts",
+        """\
+(P,) = Rail.supply("P", volts=24)
+""",
+    ),
+    (
+        "strip-item",
+        "a keyword of another spelling",
+        """\
+with MAIN:
+    TB = Strip("TB", part=KN_T12, colour="red", T=Terminals(2))
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(TB[1]): load(CR1)
+""",
+    ),
+    (
+        "pin-what",
+        "terminal",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(2)).spare(1)
+    TB.spare(TB[2])
+""",
+    ),
+    (
+        "bare-family",
+        "two closed contacts",
+        """\
+with MAIN:
+    ES1 = EStop("ES1", contacts="NC NC")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(~ES1): load(CR1)
+""",
+    ),
+    (
+        "contacts-unused",
+        "contactor",
+        """\
+with MAIN: M1 = Contactor("M1", aux="NO")
+with Sheet("S"):
+    with power(L1, ret=N): load(M1)
+""",
+    ),
+    (
+        "volts-missing",
+        "three rails",
+        """\
+P, M, N1 = Rail.supply("P", "M", "N1", volts="24vdc")
+with FIELD: H1 = Horn("H1", volts="24vdc")
+with Sheet("S"):
+    with power(P, ret=N1): load(H1)
+""",
+    ),
+    (
+        "no-earth-rail",
+        "panel",
+        """\
+with MAIN: HMI1 = HMI("HMI1").pin(Earth, L1).spare("power")
+""",
+    ),
+    (
+        "bad-item",
+        "screw",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1")
+    CR2 = ControlRelay("CR2").spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N): load(CR1)
+    with power(L1, ret=N), wire(CR1["13"]): load(CR2)
+""",
+    ),
+    (
+        "not-source",
+        "coil",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(CR1.coil): load(CR1)
+""",
+    ),
+    (
+        "cable-shield",
+        "not a location",
+        """\
+C1 = Cable("C1", cores=2, ends=(MAIN, FIELD), shield="Main").spare(1, 2)
+""",
+    ),
+    (
+        "not-started",
+        "terminal",
+        """\
+with MAIN: TB = Strip("TB", T=Terminals(2))
+with Sheet("S"):
+    with power(L1): feed(TB[1])
+""",
+    ),
+    (
+        "not-tapped",
+        "terminal in a block",
+        """\
+with MAIN:
+    TB = Strip("TB", T=Terminals(2))
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L2): feed(TB[1])
+    with power(L1, ret=N):
+        with power(TB[1]): load(CR1)
+""",
+    ),
+    (
+        "contact-twice",
+        "contact in two rows",
+        """\
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    CR1 = ControlRelay("CR1")
+    CR2 = ControlRelay("CR2")
+with Sheet("S"):
+    with power(L1, ret=N):
+        with wire(LS1): load(CR1)
+        with wire(LS1): load(CR2)
+""",
+    ),
+    (
+        "chained",
+        "five coils",
+        """\
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    CR1 = ControlRelay("CR1")
+    CR2 = ControlRelay("CR2")
+    CR3 = ControlRelay("CR3")
+    CR4 = ControlRelay("CR4")
+    CR5 = ControlRelay("CR5")
+with Sheet("S"):
+    with power(L1, ret=N), wire(LS1):
+        for relay in (CR1, CR2, CR3, CR4, CR5): load(relay)
+""",
+    ),
+    (
+        "screw-full",
+        "return",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1").pin(Return, N)
+    CR2 = ControlRelay("CR2")
+    CR3 = ControlRelay("CR3")
+with Sheet("S"):
+    with power(L1): load(CR1)
+    with power(L1, ret=CR1["A2"]):
+        load(CR2)
+        load(CR3)
+""",
+    ),
+    (
+        "terminal-full",
+        "bank",
+        """\
+with MAIN:
+    TB = Strip("TB", A=Bank(4))
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N), wire(Or(And(TB[2], LS1), And(TB[2], LS2))): load(CR1)
+""",
+    ),
+    (
+        "mount-misfit",
+        "socket",
+        """\
+with MAIN:
+    CR1 = ControlRelay("CR1", contacts="NC").mount(RelaySocket()).spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "block-sheet",
+        "module",
+        """\
+PE = Rail.earth("PE")
+with MAIN: PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).spare()
+""",
+    ),
+    (
+        "wire-outside-power",
+        "limit switch",
+        """\
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with wire(LS1): load(CR1)
+""",
+    ),
+    (
+        "not-a-block",
+        "wire",
+        """\
+with MAIN:
+    LS1 = LimitSwitch("LS1")
+    CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N):
+        wire(LS1); load(CR1)
+""",
+    ),
+    (
+        "power-as",
+        "rail",
+        """\
+with MAIN: CR1 = ControlRelay("CR1")
+with Sheet("S"):
+    with power(L1, ret=N) as FEED: load(CR1)
+""",
+    ),
+    (
+        "symmetric-fed",
+        "contact",
+        """\
+with MAIN:
+    K1 = RS4N_DE("K1").pin("13", L2).pin(Return, N)
+    CR1 = ControlRelay("CR1").spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N), wire(K1.ch[1]): load(CR1)
+""",
+    ),
+    (
+        "pin-two-points",
+        "ret=",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").pin(Return, L2).spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "pin-two-points",
+        "row",
+        """\
+with MAIN: CR1 = ControlRelay("CR1").pin("A1", L2).spare("contact")
+with Sheet("S"):
+    with power(L1, ret=N): load(CR1)
+""",
+    ),
+    (
+        "linked-apart",
+        "ret=",
+        """\
+with MAIN: K1 = RS4N_DE("K1").pin("1..4", L2, jumpered=True).spare("ch[1..4]")
+with Sheet("S"):
+    with power(L1, ret=L2):
+        load(K1.coil[1])
+        load(K1.coil[3])
+        load(K1.coil[4])
+    with power(L1, ret=N): load(K1.coil[2])
+""",
+    ),
+    (
+        "ret-two-points",
+        "source",
+        """\
+class Supplied(Device):
+    coil = Load("A1", Return("A2"), default=True)
+    out = Source("V")
+    link = Jumper("A2", "V")
+with MAIN: K1 = Supplied("K1")
+with Sheet("S"):
+    with power(L1, ret=N): load(K1)
+""",
+    ),
+]
+"""The code of each drawing's finding, which case it is, and the lines after `HEAD`."""

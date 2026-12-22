@@ -12,21 +12,26 @@ A finding prints like a compiler diagnostic, in the shape that pyrung uses:
 
 A finding is structured data: a code, a level, one frame per site, an
 optional problem line and a hint. The text is derived from that structure.
+A hint that names something of the drawing in code is a `Hint` or a `Code`
+(`ferrule.hints`). Its text has the Python names of the drawing file.
 A frame holds the site's location, the source line as written, the caret's
 span and a short caret label. When no single token is wrong, or the finding
 has several sites, the problem line leads and the carets carry no label.
 
 The recorder and the checks build each frame from a Where and, when one
 token on the line is wrong, the text of that token. `carets.place()` then
-reads the source and fills in the line, the caret and the column.
+reads the source and fills in the line, the caret and the column, and writes
+the names in the hint.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
+
+from ferrule.hints import Hint, Words
 
 # What a file that writes its own device type imports from this module.
 __all__ = ["Finding", "finding", "site"]
@@ -100,7 +105,10 @@ class Finding:
 
     `code` is a stable name for the kind of finding, for tests and filters.
     `frames` lists the sites. The first is where the finding points. `problem`
-    leads when no caret label says what is wrong. `hint` is the fix.
+    leads when no caret label says what is wrong. `hint` is the fix. `fix` is
+    the hint before the names of the drawing file are written in it. It is
+    None for a hint of plain text. Until `carets.place()` writes the names,
+    `hint` names each device by its tag.
     """
 
     code: str
@@ -108,6 +116,12 @@ class Finding:
     frames: tuple[Frame, ...]
     problem: str = ""
     hint: str = ""
+    fix: Hint | None = field(default=None, compare=False, repr=False)
+
+    def hinted(self, hint: Words) -> Finding:
+        """Return the finding with *hint* in place of its own."""
+        fix = None if isinstance(hint, str) else Hint(hint)
+        return replace(self, hint=str(hint), fix=fix)
 
     @property
     def where(self) -> Where:
@@ -154,11 +168,11 @@ def site(where: Where, label: str = "", token: str = "") -> Frame:
 
 
 def finding(
-    code: str, *sites: Frame | Where, hint: str, problem: str = "", level: Level = "error"
+    code: str, *sites: Frame | Where, hint: Words, problem: str = "", level: Level = "error"
 ) -> Finding:
     """Return a finding with *code* at *sites*. A bare Where is a site with an unlabeled caret."""
     frames = tuple(s if isinstance(s, Frame) else Frame(s) for s in sites)
-    return Finding(code, level, frames, problem, hint)
+    return Finding(code, level, frames, problem).hinted(hint)
 
 
 class RecordError(Exception):
@@ -177,9 +191,9 @@ class RecordError(Exception):
     adds each of them once.
     """
 
-    def __init__(self, code: str, where: Where, label: str, hint: str, token: str = "") -> None:
+    def __init__(self, code: str, where: Where, label: str, hint: Words, token: str = "") -> None:
         super().__init__(f"{where}: {label} (hint: {hint})")
-        self.finding = Finding(code, "error", (Frame(where, label, token),), hint=hint)
+        self.finding = finding(code, Frame(where, label, token), hint=hint)
         self.related: tuple[Finding, ...] = ()
 
     @property

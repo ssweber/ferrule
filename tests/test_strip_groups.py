@@ -296,7 +296,7 @@ MISTAKES = {
         "tag=Bank(6)",
         "tag",
         "a group can't be called 'tag'",
-        "give the group another name, because X1.tag means something else",
+        "give the group another name, because .tag means something else on X1",
     ),
     "a group called part": (
         "part=Bank(6)",
@@ -428,7 +428,7 @@ def test_a_mistake_in_a_call_is_one_finding(tmp_path: Path, name: str) -> None:
             5,
             "maker",
             "a group can't be called 'maker'",
-            "give the group another name, because A.maker means something else",
+            "give the group another name, because .maker means something else on A",
         ),
         (
             "_stated = Bank(2)",

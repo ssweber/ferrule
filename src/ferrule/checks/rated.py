@@ -7,6 +7,7 @@ from typing import assert_never
 
 from ferrule.checks._common import amps_text, at_least, joined, rating_at
 from ferrule.findings import Finding, finding
+from ferrule.hints import Code, Hint, spread
 from ferrule.phasors import Sum
 from ferrule.project import py_name
 from ferrule.quantities import VA, Ambiguous, Unusable
@@ -41,9 +42,10 @@ def rated_current(model: Model) -> list[Finding]:
             case int() | float() as amps if _over(part.most.amps, amps):
                 label, fix = _too_much(part, part.most, amps, "may ")
                 verb = "supplies" if part.supplies else "carries"
-                hint = (
-                    f"{_reason(part)}. Check the current by hand. If it is too high, {fix}. "
-                    f"If {py_name(part.rec.tag)} never {verb} that much, leave it as it is"
+                hint = Hint(
+                    _reason(part),
+                    f". Check the current by hand. If it is too high, {fix}. "
+                    f"If {py_name(part.rec.tag)} never {verb} that much, leave it as it is",
                 )
                 at = rating_at(part.rating, label)
                 found.append(finding(code, at, hint=hint, level="warning"))
@@ -55,15 +57,15 @@ def rated_current(model: Model) -> list[Finding]:
                         f"{motors} {'states' if one else 'state'} no nameplate current, so the "
                         f"build did not check the rating of {_text(part)} against {'it' if one else 'them'}"
                     )
-                    whose = f"{motors}'s nameplate" if one else "each nameplate"
-                    hint = f"write the full-load current on {whose} with fla="
+                    whose = Hint(part.unstated[0].code, "'s") if one else "each"
+                    hint = Hint("write the full-load current on ", whose, " nameplate with fla=")
                     at = rating_at(part.rating, label)
                     found.append(finding(code, at, hint=hint, level="info"))
             case Unusable() if isinstance(part.rating.quantity, Ambiguous):
                 pass
             case Unusable(reason=reason):
                 label = f"the build can't check {_text(part)}'s rating against its loads: {reason}"
-                hint = f"state {_text(part)}'s rating in amps, such as amps=10"
+                hint = Hint("state ", _code(part), "'s rating in amps, such as amps=10")
                 found.append(finding("rating-value", rating_at(part.rating, label), hint=hint))
             case other:
                 assert_never(other)
@@ -78,14 +80,22 @@ def _over(amps: float, rating: float) -> bool:
 def _text(part: Rated) -> str:
     """Return how a finding names the part: the tag when the device has no other part of its kind."""
     rec = part.rec
-    if rec.lender is None and len(part.parts) > 1:
-        return py_name(rec.tag)
-    name = part.parts[0]
+    return py_name(rec.tag) if _bare(part) else rec.part_text(part.parts[0])
+
+
+def _code(part: Rated) -> Code:
+    """Return `_text()` in the code of a hint, with the name that the drawing file binds."""
+    return part.rec.code if _bare(part) else part.rec.part_code(part.parts[0])
+
+
+def _bare(part: Rated) -> bool:
+    """Say whether the device alone names *part*."""
+    rec, name = part.rec, part.parts[0]
+    if rec.lender is not None:
+        return False
     kind = type(rec.parts[name])
     alone = sum(isinstance(x, kind) for x in rec.parts.values()) == 1
-    if rec.lender is None and (alone or rec.parts[name].default):
-        return py_name(rec.tag)
-    return rec.part_text(name)
+    return len(part.parts) > 1 or alone or rec.parts[name].default
 
 
 def _too_much(part: Rated, current: Sum, rating: float, may: str) -> tuple[str, str]:
@@ -106,39 +116,44 @@ def _too_much(part: Rated, current: Sum, rating: float, may: str) -> tuple[str, 
     )
 
 
-def _reason(part: Rated) -> str:
+def _reason(part: Rated) -> Hint:
     """Return the sentence that says why the current is unsure."""
-    loads = joined([x.text for x in part.doubtful])
+    loads = spread([x.code for x in part.doubtful], last=" and ")
     match part.doubt:
         case "no supply":
-            return (
-                f"the build finds no supply across {loads}, because it follows no supply "
-                "through another load"
+            return Hint(
+                "the build finds no supply across ",
+                loads,
+                ", because it follows no supply through another load",
             )
         case "other supply":
-            return f"{loads} can also get power another way"
+            return Hint(loads, " can also get power another way")
         case "pins":
-            return (
-                f"no load on all three pins of {part.rec.part_text(part.parts[0])} shows that "
-                "they are three lines, so the build can't tell the current that the rating allows"
+            return Hint(
+                "no load on all three pins of ",
+                part.rec.part_code(part.parts[0]),
+                " shows that they are three lines, so the build can't tell the current that the "
+                "rating allows",
             )
         case "unknown angles":
-            return (
-                f"the build can't tell the angles between the currents of {loads}, so it adds "
-                "them in full"
+            return Hint(
+                "the build can't tell the angles between the currents of ",
+                loads,
+                ", so it adds them in full",
             )
         case "voltages":
-            return (
-                f"{loads} gets several voltages, so the build can't tell the current in each "
-                "of its leads"
+            return Hint(
+                loads,
+                " gets several voltages, so the build can't tell the current in each of its leads",
             )
         case "angles":
             them = "both" if len(part.doubtful) == 2 else "all of them"
-            return (
-                f"the currents of {loads} are not in phase, and the build assumes one power "
-                f"factor for {them}"
+            return Hint(
+                "the currents of ",
+                loads,
+                f" are not in phase, and the build assumes one power factor for {them}",
             )
         case "together":
-            return f"the build can't tell whether {loads} are on at the same time"
+            return Hint("the build can't tell whether ", loads, " are on at the same time")
         case other:
             assert_never(other)

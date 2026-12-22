@@ -10,7 +10,8 @@ file if you give one, in three passes:
    wires, the names and the terminals from the complete list.
 3. Each check in `CHECKS` (checks/) reads the resolved model and returns its
    findings. With no error, each check in `ADVICE` does too. `place()`
-   (carets.py) then reads the source line and the caret of each finding.
+   (carets.py) then reads the source line and the caret of each finding, and
+   writes the names of the drawing file in its hint.
 
 With a nickname file, `join_nicknames()` (nicknames.py) also joins the
 file's names to the I/O channels of the built project, and compares them.
@@ -145,6 +146,7 @@ def build(
     findings = place(
         [*recorded, *checked, *named.findings],
         reader(texts),
+        project.names,
     )
     # A source used in several rows can repeat a finding word for word.
     unique = list(dict.fromkeys(findings))

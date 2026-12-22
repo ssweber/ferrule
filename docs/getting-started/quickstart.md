@@ -71,12 +71,12 @@ ferrule check pump.py
   |  pump           = Motor("MTR1", "Pump")
   |                   ^^^^^^^^^^^^^^^^^^^^^ MTR1:PE (Earth) is unconnected
   |
-  = hint: connect it with MTR1.pin(Earth, PE); an earth pin can't be a spare
+  = hint: connect it with pump.pin(Earth, PE); an earth pin can't be a spare
 
 1 error, 0 warnings.
 ```
 
-The file never says where the motor's ground wire goes, and ferrule doesn't guess a connection. The message names the line, the pin and the fix. Hints use the tag, so put the `.pin(...)` on the line that declares `MTR1`:
+The file never says where the motor's ground wire goes, and ferrule doesn't guess a connection. The message names the line, the pin and the fix. Put the `.pin(...)` on the line that declares the pump:
 
 ```python
     pump           = Motor("MTR1", "Pump").pin(Earth, PE)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Mapping
 from dataclasses import replace
@@ -11,7 +12,7 @@ from ferrule.checks.ratings import class_names
 from ferrule.data import tolerance, unlisted, with_tolerances
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.project import py_name
+from ferrule.hints import Code, Hint, New, Words, py_name, spread
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.resolve import Model
 from ferrule.volts import Across, Lines, has_lines, untold, voltages
@@ -104,7 +105,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
             wrong = load.misfits(fits)
             if not wrong:
                 continue
-            text = load.text
+            text, code = load.text, load.code
             built = f"{own}"
             if band is not None:
                 built += f" {band} ({volts_range(*widened(own, band))})"
@@ -123,15 +124,16 @@ def volts_mismatch(model: Model) -> list[Finding]:
                     f"{says}{text} is built for {built}, but it can get {got}; the build can't "
                     f"check the voltage that it can get from {unchecked}"
                 )
-                steps = list(dict.fromkeys(x.fix for x in maybe if x.fix))
-                steps.append(
-                    f"if contacts switch {text} to {wrong[0].voltage} on purpose, leave it as it is"
-                    if len(wrong) == 1
-                    else f"if contacts switch {text} to those voltages on purpose, leave it as it is"
-                )
-                steps.append(f"otherwise change the wiring so that {text} gets only {own}")
+                steps: list[Words] = list(dict.fromkeys(x.fix for x in maybe if x.fix))
+                to = f"{wrong[0].voltage}" if len(wrong) == 1 else "those voltages"
+                steps += [
+                    Hint("if contacts switch ", code, f" to {to} on purpose, leave it as it is"),
+                    Hint("otherwise change the wiring so that ", code, f" gets only {own}"),
+                ]
                 at = site(where, label, written_as)
-                found.append(finding("volts-mismatch", at, hint="; ".join(steps), level="warning"))
+                found.append(
+                    finding("volts-mismatch", at, hint=spread(steps, "; "), level="warning")
+                )
                 continue
             if fits:
                 label = f"{says}{text} is built for {built}, but it can also get {got}"
@@ -140,24 +142,33 @@ def volts_mismatch(model: Model) -> list[Finding]:
                     if part_class is None
                     else "use a part that is built for both"
                 )
-                hint = (
+                hint: Words = Hint(
                     "if contacts switch it to that voltage on purpose, such as for a brake or a low "
-                    f"heat, leave it as it is; if {text} must take both, {both}; otherwise change "
-                    f"the wiring so that {text} gets only {own}"
+                    "heat, leave it as it is; if ",
+                    code,
+                    f" must take both, {both}; otherwise change the wiring so that ",
+                    code,
+                    f" gets only {own}",
                 )
                 at = site(where, label, written_as)
                 found.append(finding("volts-mismatch", at, hint=hint, level="warning"))
                 continue
             if all(not x.rails and x.pairs <= guessed for x in wrong):
-                outputs = joined(
-                    sorted({lines[k].rec.part_text(lines[k].part) for x in wrong for k in x.pairs})
-                )
+                outputs = {
+                    lines[k].rec.part_text(lines[k].part): lines[k].rec.part_code(lines[k].part)
+                    for x in wrong
+                    for k in x.pairs
+                }
                 label = f"{says}{text} is built for {built}, but it may get {got}"
-                hint = (
-                    f"the build takes the three pins of {outputs} as the lines of a three-phase "
+                hint = Hint(
+                    "the build takes the three pins of ",
+                    spread([outputs[name] for name in sorted(outputs)], last=" and "),
+                    " as the lines of a three-phase "
                     "supply, and no load on all three shows that. If they are the ends and the "
                     "tap of a winding, write three Source parts in the type, with a voltage for "
-                    f"each pair. Otherwise change the wiring so that {text} gets only {own}"
+                    "each pair. Otherwise change the wiring so that ",
+                    code,
+                    f" gets only {own}",
                 )
                 at = site(where, label, written_as)
                 found.append(finding("volts-mismatch", at, hint=hint, level="warning"))
@@ -167,20 +178,21 @@ def volts_mismatch(model: Model) -> list[Finding]:
             if part_class is None:
                 label = f"{text} is built for {built} but {wired}"
                 ways = [
-                    w for x in wrong for w in fixes(text, written_as, own, nearest(own, x), band)
+                    w for x in wrong for w in fixes(code, written_as, own, nearest(own, x), band)
                 ]
             else:
                 label = f"{says}{text} is built for {built}, but {text} {wired}"
-                ways = [w for x in wrong for w in class_fixes(text, own, band, nearest(own, x))]
+                ways = [w for x in wrong for w in class_fixes(code, own, band, nearest(own, x))]
             ways += [way for x in wrong for way in range_fixes(own, widest, x, lines)]
             # Two voltages can give the same clause. The clauses that change volts= come first.
-            hint = ", or ".join(
-                sorted(dict.fromkeys(ways), key=lambda way: not way.startswith("change "))
+            clauses = sorted(
+                dict.fromkeys(ways), key=lambda way: not str(way).startswith("change ")
             )
+            hint = spread(clauses, ", or ")
             # With two wrong voltages, the advice about one rail doesn't cover the other one.
             rail = rail_hint(wrong[0].short_line, own, wrong[0].voltage, band)
             if rail is not None and len(wrong) == 1:
-                hint = f"{rail}; otherwise {hint}"
+                hint = Hint(f"{rail}; otherwise ", hint)
             at = site(where, label, written_as)
             found.append(finding("volts-mismatch", at, hint=hint))
     return found
@@ -218,8 +230,10 @@ def volts_missing(model: Model) -> list[Finding]:
                     lines[0].where,
                     problem=f"{named} is the only rail of its supply, so nothing checks the "
                     "loads on it.",
-                    hint="declare the return in the same call, such as "
-                    'P, N = Rail.supply("P", neutral="N", volts="24vdc")',
+                    hint=Hint(
+                        "declare the return in the same call, such as ",
+                        _with_return(model, lines[0]),
+                    ),
                     level="info",
                 )
             )
@@ -227,6 +241,8 @@ def volts_missing(model: Model) -> list[Finding]:
         volts = lines[0].voltage
         if volts is not None:
             if volts.dc and len(names) > 2:
+                first, last = lines[0], _rails(model, names)[-1]
+                pair = f'{_quoted(first)}, neutral={_quoted(last)}, volts="{written(volts)}"'
                 found.append(
                     finding(
                         "volts-missing",
@@ -234,10 +250,12 @@ def volts_missing(model: Model) -> list[Finding]:
                         problem=f"{joined(list(names))} are {len(names)} rails of one DC supply, "
                         "and the build can't tell the voltage between two of them, so nothing "
                         "checks the loads on them.",
-                        hint="if the loads use only two of these rails, declare those two alone "
-                        "and write the voltage between them, such as "
-                        f'P, N = Rail.supply("P", neutral="N", volts="{written(volts)}"); '
-                        "if they use more, nothing clears this note",
+                        hint=Hint(
+                            "if the loads use only two of these rails, declare those two alone "
+                            "and write the voltage between them, such as ",
+                            Code(first.code, ", ", last.code, f" = Rail.supply({pair})"),
+                            "; if they use more, nothing clears this note",
+                        ),
                         level="info",
                     )
                 )
@@ -254,6 +272,27 @@ def volts_missing(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def _rails(model: Model, names: tuple[str, ...]) -> list[Rail]:
+    """Return the rails of the supply that has *names*, the neutral last."""
+    rails = [rail for rail in model.project.rails if rail.supply_names == names]
+    return sorted(rails, key=lambda rail: names.index(rail.name))
+
+
+def _with_return(model: Model, line: Rail) -> Code:
+    """Return the declaration of the supply of *line* with a return, whose name no rail has."""
+    volts = "24vdc" if line.voltage is None else written(line.voltage)
+    back = New("N", quoted=True)
+    return Code(
+        *(line.code, ", ", New("N")),
+        *(f" = Rail.supply({_quoted(line)}, neutral=", back, f', volts="{volts}")'),
+    )
+
+
+def _quoted(rail: Rail) -> str:
+    """Return the name of *rail* as a declaration writes it."""
+    return json.dumps(rail.name, ensure_ascii=False)
 
 
 def _example(lines: int, neutral: bool) -> str:
@@ -343,20 +382,20 @@ def describes(value: Value, part: str) -> bool:
     return value.kind in ("volts", "tolerance") and part in value.parts and len(value.parts) != 2
 
 
-def class_fixes(text: str, own: Voltage, band: Tolerance | None, volts: Voltage) -> list[str]:
-    """Return each change that lets part *text*, built for *own* by its part class, hold *volts*.
+def class_fixes(code: Code, own: Voltage, band: Tolerance | None, volts: Voltage) -> list[Words]:
+    """Return each change that lets part *code*, built for *own* by its part class, hold *volts*.
 
     The voltage is a fact about the part, so the fix is another wiring or
     another part. A `volts=` on the declaration would contradict the class,
     which is the warning `rating-differs`.
     """
-    found = [f"wire {text} across {own}"] if holds(own, own, band) else []
+    found = [Hint("wire ", code, f" across {own}")] if holds(own, own, band) else []
     return [*found, f"use a part that is built for {volts}"]
 
 
 def range_fixes(
     own: Voltage, band: Tolerance | None, across: Across, lines: Mapping[tuple[int, int], Lines]
-) -> list[str]:
+) -> list[Words]:
     """Return the range to write on a drive whose stated voltage is above *own*, as a hint clause.
 
     A drive can be set below its highest voltage, and never above it.
@@ -433,9 +472,9 @@ def holds(own: Voltage, volts: Voltage, band: Tolerance | None = None) -> bool:
 
 
 def fixes(
-    text: str, keyword: str, own: Voltage, volts: Voltage, band: Tolerance | None
-) -> list[str]:
-    """Return each change to the drawing that lets part *text* hold *volts*, as hint clauses.
+    code: Code, keyword: str, own: Voltage, volts: Voltage, band: Tolerance | None
+) -> list[Words]:
+    """Return each change to the drawing that lets part *code* hold *volts*, as hint clauses.
 
     *own* is what `keyword` states, and *band* is the part's tolerance.
     Every clause clears the error if you follow it, and no clause names
@@ -443,18 +482,21 @@ def fixes(
     A changed voltage that the band can't hold also names the tolerance
     that it needs.
     """
-    found = []
+    found: list[Words] = []
     if volts != own:
-        found.append(f'change {keyword} to "{written(volts)}"')
+        change = f'change {keyword} to "{written(volts)}"'
         if band is not None and not holds(volts, volts, band):
-            found[-1] += f" and write tolerance={python(wider(volts, volts, band))}"
+            change += f" and write tolerance={python(wider(volts, volts, band))}"
+        found.append(change)
         if holds(own, own, band):
-            found.append(f"wire {text} across {own}")
+            found.append(Hint("wire ", code, f" across {own}"))
     if band is not None:
         need = wider(own, volts, band)
         # tolerance() refuses an end over 1, so the hint offers no wider tolerance.
         if max(need.minus, need.plus) <= 1 and holds(own, volts, need):
-            found.append(f"write tolerance={python(need)} if {text}'s datasheet allows it")
+            found.append(
+                Hint(f"write tolerance={python(need)} if ", code, "'s datasheet allows it")
+            )
         if holds(own, volts):
             found.append("write tolerance=0 to compare the stated voltages only")
     return found

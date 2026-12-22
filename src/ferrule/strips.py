@@ -37,6 +37,7 @@ from ferrule.device import (
     spoiled,
 )
 from ferrule.findings import UnknownName, Where, count, site
+from ferrule.hints import Code, Hint, Named, Words, code_list, py_name, spread
 from ferrule.markings import (
     NOTE_HINT,
     GroupTerminalRef,
@@ -51,13 +52,14 @@ from ferrule.markings import (
     _token,
     dot_name,
 )
-from ferrule.names import call_node, node_where
+from ferrule.names import call_node, declared_text, node_where
 from ferrule.parts import Attach, Connector, Pin, Terminal
 from ferrule.project import (
     DeviceRec,
     RecordedProject,
+    declare_inside,
+    dotted,
     part_name,
-    py_name,
 )
 from ferrule.quantities import Wrong, number, one_line, shown
 
@@ -803,7 +805,9 @@ class Strip(Places):
                     self.where,
                     "declared outside a Location block, so nothing says where it is mounted",
                 ),
-                hint=f'declare it inside one: with MAIN: {py_name(tag)} = Strip("{tag}")',
+                hint=declare_inside(
+                    project, self, tag, declared_text(project, user_frame(), cls.__name__)
+                ),
             )
             self._dead = True
             return
@@ -836,6 +840,7 @@ class Strip(Places):
         if self._own_groups:
             self._check_count(project, read, None if groups else cls)
         self._rec = DeviceRec(
+            places=self,
             tag=tag,
             type="Strip",
             description=None,
@@ -1303,7 +1308,7 @@ class Strip(Places):
                 return
             # Two strips of one class give one finding, so it names the class and no strip.
             strip = type(self).__name__ if place.in_class else self.tag
-            hint = f"give the group another name, because {strip}.{name} means something else"
+            hint = f"give the group another name, because .{name} means something else on {strip}"
         project.report(
             "strip-item",
             site(place.name, f"a group can't be called {name!r}"),
@@ -1874,24 +1879,26 @@ class Strip(Places):
         singles = {name: name for name in self._single}
         return super()._found() | singles | marks | dots
 
-    def _row_name(self, key: str) -> str:
-        """Return how a row names the part *key*.
+    def _row_code(self, key: str) -> Code:
+        """Return how a row names the part *key*, in the code of a hint.
 
         It is `ZL1.X3` for a card's label, `TB5.V24` for the one terminal of
         the group V24, and `ZL1[14]` for any other terminal.
         """
         names = [name for name, part in self._dots.items() if part == key]
         names += [name for name, part in self._single.items() if part == key]
-        return part_name(self.tag, names[0]) if names else self._written(key)
+        if not names:
+            return self._part_code(key)
+        return Code(Named((self._rec, key), Code(self._rec.code, dotted(names[0]))))
 
-    def _written(self, key: str) -> str:
+    def _spot(self, key: str) -> str:
         """Return how brackets name the part *key*: on a strip part, by its place.
 
         A strip part with its own groups marks its terminal 5 as 105, say. Its
-        part is "[105]", but `TB[105]` names place 105, so this returns `TB[5]`.
+        part is "[105]", but `TB[105]` names place 105, so this returns `[5]`.
         """
         place = self._place_of(key)
-        return part_name(self.tag, key if place is None else f"[{place}]")
+        return dotted(key) if place is None else f"[{place}]"
 
     def _place_of(self, key: str) -> int | None:
         """Return the place that a number names as the terminal *key* on a strip part, or None.
@@ -1914,18 +1921,21 @@ class Strip(Places):
                 "unknown-part",
                 where(),
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
-                f"write {' or '.join(self._written(key) for key in keys)}",
+                Hint("write ", spread([self._part_code(key) for key in keys], " or ")),
             )
         if _faces(type(self)) and not self._own_groups and not self._labeled:
             # The card's labels come with the mount that joins the strip to the card.
             first, last = sorted(self._places)[0], sorted(self._places)[-1]
-            tag = py_name(self.tag)
             self._unknown(
                 f".{name}",
                 where(),
-                f"mount the cable and its card on {tag} before this row, so that its terminals "
-                f"take the card's labels, or name the terminal by its place, {tag}[{first}] "
-                f"to {tag}[{last}]",
+                Hint(
+                    f"mount the cable and its card on {py_name(self.tag)} before this row, so that "
+                    "its terminals take the card's labels, or name the terminal by its place, ",
+                    Code(self._rec.code, f"[{first}]"),
+                    " to ",
+                    Code(self._rec.code, f"[{last}]"),
+                ),
             )
         self._no_terminal(name, f".{name}")
         super()._wrong_name(name)
@@ -1941,7 +1951,7 @@ class Strip(Places):
                 "unknown-part",
                 where(),
                 f"{self.tag} has {count(len(self._blocks[spot]), 'terminal')} at position {spot}",
-                f"write one level{each}: {self._levels_at(spot)}",
+                Hint(f"write one level{each}: ", spread(self._levels_at(spot))),
             )
         super()._wrong(item)
 
@@ -1955,24 +1965,25 @@ class Strip(Places):
             return
         keys = self._loose.get(name, [])
         kind = "a comb" if name in self._comb_names else "a group of separate terminals"
-        hint = f"name one of them: {self._run(keys)}" if keys else self._use()
+        hint = Hint("name one of them: ", self._run(keys)) if keys else self._use()
         if name in self._single:
-            kind, hint = "the name of a group", f"write {py_name(self.tag)}.{name}"
+            kind = "the name of a group"
+            hint = Hint("write ", Code(self._rec.code, f".{name}"))
         label = f"{py_name(self.tag)}{written} is {kind}"
         raise UnknownName("unknown-part", where(), label, hint)
 
-    def _levels_at(self, position: object) -> str:
-        """Return how a row names each terminal of the block at *position*, or an empty string.
+    def _levels_at(self, position: object) -> list[Code]:
+        """Return how a row names each terminal of the block at *position*, or an empty list.
 
         Only a strip with levels has several there: `X1["5.1"], X1["5.2"]`.
         """
         marks = self._blocks.get(position, {}) if type(position) is int else {}
-        return ", ".join(self._written(self._key_of(mark)) for _, mark in sorted(marks.items()))
+        return [self._part_code(self._key_of(mark)) for _, mark in sorted(marks.items())]
 
-    def _run(self, keys: Sequence[str]) -> str:
+    def _run(self, keys: Sequence[str]) -> Hint:
         """Return *keys*, the terminals of one group in order, as a hint names them."""
-        last = f" to {self._written(keys[-1])}" if len(keys) > 1 else ""
-        return f"{self._written(keys[0])}{last}"
+        ends = [self._part_code(key) for key in dict.fromkeys((keys[0], keys[-1]))]
+        return spread(ends, " to ")
 
     def mount(self, *devices: Any, **faces: Any) -> Self:
         """Mount devices on a face of this strip, as `Device.mount` does: `ZL1.mount(...)`.
@@ -2011,8 +2022,10 @@ class Strip(Places):
             project.report(
                 "pin-what",
                 site(at, "names no terminal"),
-                hint="write the marking of each terminal that has one side empty, such as "
-                f"{py_name(self.tag)}.spare({example})",
+                hint=Hint(
+                    "write the marking of each terminal that has one side empty, such as ",
+                    Code(self._rec.code, f".spare({example})"),
+                ),
             )
         places = _arg_places(project, "spare", len(markings))
         for marking, place in zip(markings, places, strict=True):
@@ -2025,7 +2038,7 @@ class Strip(Places):
         """Return the terminal that `.spare()` names with *marking*, or None after a finding."""
         token = marking.text if isinstance(marking, TerminalRef) else _token(marking)
 
-        def wrong(code: str, label: str, hint: str) -> None:
+        def wrong(code: str, label: str, hint: Words) -> None:
             project.report(code, site(at, label, token), hint=hint)
 
         if isinstance(marking, GroupTerminalRef) and marking.device is self and marking.part:
@@ -2037,7 +2050,7 @@ class Strip(Places):
             listed = [m for m in self._spare_marks() if named.get(m) == marking.part]
             if listed:
                 written = _token(self._as_written(listed[0]))
-                wrong("pin-what", "a terminal, not its marking", f"write {written}")
+                wrong("pin-what", "a terminal, not its marking", Hint("write ", Code(written)))
                 return None
         if (
             isinstance(marking, bool)
@@ -2085,13 +2098,14 @@ class Strip(Places):
         listed = self._spare_marks()
         # A marking may be written in the wrong way, such as "6" for 6.
         alike = [m for m in listed if str(m) == str(marking)]
+        hint: Words
         if alike:
-            hint = f"write {_token(self._as_written(alike[0]))}"
+            hint = Hint("write ", Code(_token(self._as_written(alike[0]))))
         elif type(marking) is int and marking in self._blocks:
             hint = f"write one level: {', '.join(map(_token, self._blocks[marking].values()))}"
         elif isinstance(marking, str) and marking in self._single:
             # Text is a marking, as in brackets, so the name of a group goes after a dot.
-            hint = f"write {py_name(self.tag)}.{marking}"
+            hint = Hint("write ", Code(self._rec.code, f".{marking}"))
         elif isinstance(marking, str) and marking in self._loose:
             own = [m for m in listed if self._keys.get(m) in self._loose[marking]]
             hint = f"mark one terminal of the group: {_runs(list(map(self._as_written, own)))}"
@@ -2125,33 +2139,32 @@ class Strip(Places):
             found += [m for m in bank.marks if m in self._marks and bank.marks.count(m) == 1]
         return found
 
-    def _method_hint(self) -> str:
+    def _method_hint(self) -> Hint:
         """Return the hint for `TB.spare`, the method, where a terminal goes."""
         key = self._key_of("spare")
         if self._find(key) is not None:
-            return f"write {self._written(key)}"
+            return Hint("write ", self._part_code(key))
         return self._use()
 
-    def _use(self, each: str = "") -> str:
+    def _use(self, each: str = "") -> Hint:
         """Return what to write in place of a name that the strip does not have."""
-        name = py_name(self.tag)
         if not self._rec.parts:
-            return (
-                f'list its terminals: {name} = {type(self).__name__}("{self.tag}", T=Terminals(10))'
-            )
+            tag = json.dumps(self.tag, ensure_ascii=False)
+            call = f" = {type(self).__name__}({tag}, T=Terminals(10))"
+            return Hint("list its terminals: ", Code(self._rec.code, call))
         numbers = self._rec.separate
-        runs = self._bank_names()
+        runs: list[Words] = [*self._bank_codes()]
         # Brackets on a strip part name places, whatever the markings.
         if self._blocks:
             runs += [self._run(keys) for keys in self._loose.values() if keys]
         elif not self._by_place and not self._names_places:
-            runs += [part_name(self.tag, key) for key in numbers]
+            runs += [self._part_code(key) for key in numbers]
         elif numbers:
             # Several Terminals() groups can leave a gap that a bank fills.
             runs.append(self._run(numbers))
-        return f"name one terminal or bank{each}: {', '.join(runs)}"
+        return Hint(f"name one terminal or bank{each}: ", spread(runs))
 
-    def _index_hint(self, ref: TerminalRef, index: object) -> str:
+    def _index_hint(self, ref: TerminalRef, index: object) -> Hint:
         """Return the hint for a bank with an index after it, such as `TB4.P[3]`.
 
         Brackets count the terminals across the strip, so when `TB4[3]` is a
@@ -2162,25 +2175,27 @@ class Strip(Places):
             key = self._key_of(index)
         part = self._rec.parts.get(key)
         if isinstance(part, Terminal) and ref.part is not None and part.in_bank == ref.part:
-            return (
-                f"write {self._written(key)} for terminal {index}, or {ref.code} for any "
-                "terminal of the bank"
+            return Hint(
+                "write ",
+                self._part_code(key),
+                f" for terminal {index}, or ",
+                ref.code,
+                " for any terminal of the bank",
             )
         return super()._index_hint(ref, index)
 
-    def _bank_names(self) -> list[str]:
-        """Return each bank of the strip as a row names it: `TB.P`."""
-        name = py_name(self.tag)
+    def _bank_codes(self) -> list[Code]:
+        """Return each bank of the strip as a row names it, in the code of a hint: `TB.P`."""
         # A bank whose name a dot can't write has a finding of its own, and the hint skips it.
         return [
-            f"{name}.{bank.name}"
+            self._part_code(bank.name)
             for bank in self._banks
             if _bank_name(bank.name) and not hasattr(type(self), bank.name)
         ]
 
     def _whole_hint(
         self, named: set[str], tied: set[str], near: str | None = None, lines: int = 1
-    ) -> str:
+    ) -> Hint:
         """Return the hint for a row that names the whole strip: its banks and free terminals.
 
         *named* holds the parts that rows name, and *tied* those that `.mount()`
@@ -2194,37 +2209,44 @@ class Strip(Places):
         if not self._rec.parts:
             return self._use()
         name = py_name(self.tag)
+        goes = "the row goes" if lines == 1 else "each line goes"
         tied_hint = (
             f"mounting ties each terminal of {name} to a pin of the device plugged into it, so "
-            "name the terminal of the pin that the row goes to{}, or land the row on another strip"
+            f"name the terminal of the pin that {goes} to"
         )
+        other = ", or land the row on another strip"
         if near is not None:
-            return tied_hint.format(f", {self._row_name(near)}")
-        banks = self._bank_names()
+            return Hint(tied_hint, ", ", self._row_code(near), other)
+        banks = self._bank_codes()
         free = [
-            self._row_name(key)
+            self._row_code(key)
             for key in self._rec.separate
             if key not in named and key not in tied and key not in self._spares
         ]
         if lines > 1:
             places = [*free, *banks][:lines]
+            if len(places) < lines and tied:
+                return Hint(tied_hint, other)
             if len(places) < lines:
-                return (
+                return Hint(
                     f"the row has {lines} lines, and {name} has {count(len(places), 'free place')}"
                     f", so add a group of Terminals(...) to {name}"
                 )
-            return f"the row has {lines} lines, so name a place for each: ({', '.join(places)})"
+            pasted = Code("(", code_list(places), ")")
+            return Hint(f"the row has {lines} lines, so name a place for each: ", pasted)
         # A long strip would make a long hint, so it lists the first few free terminals.
         more = f". {name} has {count(len(free), 'free terminal')}" if len(free) > _LISTED else ""
         names = [*banks, *free[:_LISTED]]
         if not names and tied:
-            return tied_hint.format("")
+            return Hint(tied_hint, other)
         if not names:
-            return f"add a group of Terminals(...) to {name}, because rows name all its terminals"
+            return Hint(
+                f"add a group of Terminals(...) to {name}, because rows name all its terminals"
+            )
         kinds = " or ".join(
             kind for kind, some in (("a bank", banks), ("a free terminal", free)) if some
         )
-        return f"name {kinds}: {', '.join(names)}{more}"
+        return Hint(f"name {kinds}: ", spread(names), more)
 
     def __repr__(self) -> str:
         """The strip as a declaration writes it, with its tag alone: `Strip("TB1")`."""
@@ -2470,7 +2492,7 @@ def _faces(cls: type) -> dict[str, Attach]:
     return found
 
 
-def strip_method(item: object) -> tuple[str, str] | None:
+def strip_method(item: object) -> tuple[str, Hint] | None:
     """Return the label and the hint for a method of a strip, such as `TB.spare`, in place of a terminal.
 
     It is None when *item* is not such a method.

@@ -705,7 +705,7 @@ ON_SOURCE = typed('K = Supplied("K")', "with power(P, ret=N1): load(K)")
 def test_ret_joins_no_rail_to_a_source_that_the_device_ties(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, ON_SOURCE, "panel.py")
     assert messages(built) == [("ret-two-points", "ret= puts K:A2 on N1, and K:A2 is tied to K:V.")]
-    assert built.findings[0].hint == "set ret= to the source K:V"
+    assert built.findings[0].hint == 'set ret= to the source K["V"]'
     assert point_of(built, "K:A2") != "N1"
     # ret= on that output agrees with the device, and it adds no wire.
     _, built = build_text(tmp_path, ON_SOURCE.replace("ret=N1", "ret=K.out"), "panel.py")

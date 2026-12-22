@@ -171,7 +171,7 @@ CHECKS = [
         "symmetric-fed",
         146,
         [(145, "power(AC_24V_A,", "power(DC_24V,")],
-        "start the row from 24vac-A",
+        "start the row from AC_24V_A",
     ),
     ("jumper-span", 69, [(69, '("15", "14", "13")', '("15", "13")')], "add 14"),
     (
@@ -186,7 +186,7 @@ CHECKS = [
         "pin-two-points",
         62,
         [(62, '("C1", "C2", "C0", "0V")', '("C1", "C2", "C0", "0V", "V1")')],
-        "remove V1 from the .pin(), or change the connection to 24vdc",
+        "remove V1 from the .pin(), or change the connection to DC_24V",
     ),
     ("number-two-points", 130, [(130, 'LS2("2")', 'LS2("1")')], "its own number"),
     # The caret is on DC_0V, on line 44 of the .pin() that starts on line 42.
@@ -1647,7 +1647,7 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
     assert finding.message == "~OL1.trip is not in series with C1.coil"
     assert caret_text(finding) == 'Overload("OL1", "RotateTOR")'
     assert finding.hint == (
-        "put ~OL1.trip in series with C1.coil: wire(..., ~OL1.trip): load(C1.coil)"
+        "put ~OL1.trip in series with C1.coil: with wire(..., ~OL1.trip): load(C1.coil)"
     )
 
 
@@ -1975,7 +1975,7 @@ def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
     finding = found(built.findings, "pin-two-points", path, 6)
     assert finding.message == "R1:A1 is already on LS1:14"
     assert caret_text(finding) == "DC_24V"
-    assert finding.hint == "remove A1 from the .pin(), or change the connection to LS1:14"
+    assert finding.hint == 'remove A1 from the .pin(), or change the connection to LS1["14"]'
     # The declaration adds no wire, so the fuse-bypass short is not built.
     assert ("DC_24V", "DC_24V", "R1:A1") not in printed(
         [(w.number, w.start, w.end) for w in built.wires]
@@ -2130,7 +2130,8 @@ def test_a_rail_is_earth_only_when_declared(tmp_path: Path) -> None:
     assert finding.message == "PWS1:- is already on DC_0V"
     finding = found(built.findings, "no-earth-rail", path, 8)
     assert finding.message == "no earth rail for earth pin HMI1:FG"
-    assert 'PE = Rail.earth("PE")' in finding.hint
+    # The file binds PE to the supply rail, so the hint gives the earth rail another name.
+    assert 'PE2 = Rail.earth("PE2")' in finding.hint
 
 
 def test_a_pin_moved_to_earth_that_is_not_a_source_is_on_two_points(tmp_path: Path) -> None:

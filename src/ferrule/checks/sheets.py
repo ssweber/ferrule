@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.project import py_name
+from ferrule.hints import Hint
 from ferrule.resolve import Model
 from ferrule.sheets import Drawing, sheet_numbers
 from ferrule.symbols import NAMES
@@ -52,7 +52,7 @@ def block_sheet(model: Model) -> list[Finding]:
         finding(
             "block-sheet",
             site(rec.where, f"no row names {rec.tag} and no show= lists it"),
-            hint=f"list {py_name(rec.tag)} in the show= of the sheet where it should be drawn",
+            hint=Hint("list ", rec.code, " in the show= of the sheet where it should be drawn"),
             level="warning",
         )
         for rec in model.project.devices

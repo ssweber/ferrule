@@ -8,11 +8,19 @@ from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, what_at
 from ferrule.checks.connectors import open_faces
-from ferrule.connect import Connection, groups, side_text
+from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.hints import Code, Hint, code_list, spread
 from ferrule.markings import NOTE_HINT
 from ferrule.parts import Through
-from ferrule.project import DeviceRec, Element, name_order, part_name, py_name
+from ferrule.project import (
+    DeviceRec,
+    Element,
+    RecordedProject,
+    connect_earth,
+    name_order,
+    part_name,
+)
 from ferrule.resolve import Meet, Model, OtherStart
 from ferrule.spares import lead_notes, lead_of
 
@@ -27,8 +35,11 @@ def device_unused(model: Model) -> list[Finding]:
         finding(
             "device-unused",
             site(rec.where, "no row, .pin() or cable uses it"),
-            hint=f"use it in a row, or declare {py_name(rec.tag)}.spare() if it is "
-            "installed and not wired",
+            hint=Hint(
+                "use it in a row, or declare ",
+                Code(rec.row_code, ".spare()"),
+                " if it is installed and not wired",
+            ),
         )
         for rec in model.project.devices
         if not _checked(model, rec) and (rec.lender is None or _checked(model, rec.lender))
@@ -141,31 +152,38 @@ def unconnected_pins(model: Model) -> list[Finding]:
                 or model.id(node) in spares
             ):
                 continue
-            found.append(_unconnected(rec, name))
+            found.append(_unconnected(model.project, rec, name))
     return found
 
 
-def _unconnected(rec: DeviceRec, name: str) -> Finding:
+def _unconnected(project: RecordedProject, rec: DeviceRec, name: str) -> Finding:
     pin = rec.pins[name]
-    device = py_name(rec.tag)
+    device = rec.row_code
+    spare = Code(device, f".spare({json.dumps(rec.written(name), ensure_ascii=False)})")
     what = f" ({pin.function})" if pin.function else ""
     port = next(
         (k for k, part in rec.parts.items() if part.role == "Port" and name in part.pin_names),
         None,
     )
     if port is not None:
-        hint = (
-            f'connect it with a cable, Cable("name", ends=({device}.{port}, ...)), '
-            f'or declare {device}.spare("{rec.written(name)}") if nothing plugs into it'
+        hint = Hint(
+            "connect it with a cable, ",
+            Code('Cable("name", ends=(', device, f".{port}, ...))"),
+            ", or declare ",
+            spare,
+            " if nothing plugs into it",
         )
     elif pin.function == "Earth":
-        hint = f"connect it with {device}.pin(Earth, PE); an earth pin can't be a spare"
+        connect = connect_earth(project, device)
+        hint = Hint("connect it with ", connect, "; an earth pin can't be a spare")
     else:
-        written = rec.written(name)
-        key = pin.function or f'"{written}"'
-        hint = (
-            f"connect it in a row, or declare {device}.pin({key}, point), "
-            f'or {device}.spare("{written}") if it stays unwired'
+        key = pin.function or json.dumps(rec.written(name), ensure_ascii=False)
+        hint = Hint(
+            "connect it in a row, or declare ",
+            Code(device, f".pin({key}, point)"),
+            ", or ",
+            spare,
+            " if it stays unwired",
         )
     return finding(
         "unconnected-pin",
@@ -201,7 +219,9 @@ def screw_full(model: Model) -> list[Finding]:
         where = f"a subclass of {rec.type}" if rec.shipped else f"the type {rec.type}"
         other = _screw_with_room(model, node, on)
         start = (
-            "" if other is None else f"start one of the wires at another screw, such as {other}, "
+            ""
+            if other is None
+            else Hint("start one of the wires at another screw, such as ", other, ", ")
         )
         found.append(
             finding(
@@ -210,8 +230,13 @@ def screw_full(model: Model) -> list[Finding]:
                 *dict.fromkeys(sorted((connection_at(c) for c in wires), key=_spot)),
                 problem=f"{model.text(node)} has {len(wires)} wires, and the screw accepts "
                 f"{pin.accepts}.",
-                hint=f"move a wire to a terminal, {start}or write "
-                f"{kind}({label}, wires={len(wires)}) in {where} if the screw accepts that many",
+                hint=Hint(
+                    "move a wire to a terminal, ",
+                    start,
+                    "or write ",
+                    Code(f"{kind}({label}, wires={len(wires)})"),
+                    f" in {where} if the screw accepts that many",
+                ),
                 level="warning",
             )
         )
@@ -228,23 +253,25 @@ def chained(model: Model) -> list[Finding]:
     for chain in model.chains:
         hub = model.collected.nodes[chain.hub]
         assert hub.device is not None and hub.pin is not None
-        screw = f"{py_name(hub.device.tag)}[{json.dumps(hub.pin, ensure_ascii=False)}]"
         path = ", ".join(model.text(node) for node in chain.path)
         found.append(
             finding(
                 "chained",
                 connection_at(chain.first.connection),
                 problem=f"{model.text(chain.hub)} is chained to {path}.",
-                hint="if you'd rather not chain these wires, put a terminal or a distribution "
-                "block before these devices, or start each wire at the screw with "
-                f"power({screw}); the screw then gets a screw-full warning",
+                hint=Hint(
+                    "if you'd rather not chain these wires, put a terminal or a distribution "
+                    "block before these devices, or start each wire at the screw with ",
+                    Code("power(", hub.device.screw_code(hub.pin), ")"),
+                    "; the screw then gets a screw-full warning",
+                ),
                 level="info",
             )
         )
     return found
 
 
-def _screw_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -> str | None:
+def _screw_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -> Code | None:
     """Return how a row names a screw that a wire from *node* reaches and that has room for one more.
 
     The screw is written as in `power(R1["A1"])`. Of several screws, the
@@ -263,8 +290,8 @@ def _screw_with_room(model: Model, node: int, on: dict[int, list[Connection]]) -
     if not found:
         return None
     far = min(found, key=lambda n: n.key)
-    assert far.device is not None
-    return f"{py_name(far.device.tag)}[{json.dumps(far.pin, ensure_ascii=False)}]"
+    assert far.device is not None and far.pin is not None
+    return far.device.screw_code(far.pin)
 
 
 def link_left_out(model: Model) -> list[Finding]:
@@ -316,17 +343,19 @@ def contact_twice(model: Model) -> list[Finding]:
         earlier = first.setdefault(_side(el), el)
         if earlier is el or {id(el), id(earlier)} <= model.shared:
             continue
-        text = side_text(el)
+        text, side = side_text(el), side_code(el.device, el.part or "", el.nc)
         if _side(el) not in fed:
-            hint = (
-                f"use another part, or end the first wire header at {text}, name that point with "
-                "`as NAME`, and start this row from power(NAME)"
+            hint = Hint(
+                "use another part, or end the first wire header at ",
+                side,
+                ", name that point with `as NAME`, and start this row from power(NAME)",
             )
         elif _side(el) not in passed:
-            hint = f"feed {text} from one row only, or use another part"
+            hint = Hint("feed ", side, " from one row only, or use another part")
         else:
-            hint = (
-                f"use another part, or keep one feed() and start the other rows from power({text})"
+            hint = Hint(
+                "use another part, or keep one feed() and start the other rows from ",
+                Code("power(", side, ")"),
             )
         found.append(
             finding(
@@ -357,15 +386,20 @@ def not_started(model: Model) -> list[Finding]:
         if other in started and other not in fed:
             right = text[1:] if nc else f"~{text}"
             problem = f"power() starts only from {right}, and this feed() names {text}."
-            hint = f"write feed({right})"
+            hint = Hint("write ", Code("feed(", side_code(el.device, part or "", not nc), ")"))
         else:
             problem = f"No power() starts from {text}."
-            hint = f"start a row from it with power({text})"
-            if load.through:
-                hint += f", and pass through {joined(load.through)} in a wire() header"
-            unused = _spare_text(model, load)
+            start = Code("power(", side_code(el.device, part or "", nc), ")")
+            through = (
+                f", and pass through {joined(load.through)} in a wire() header"
+                if load.through
+                else ""
+            )
+            hint = Hint("start a row from it with ", start, through)
+            unused = _spare_codes(model, load)
             if unused:
-                hint += f", or declare {unused} if its load side is left open"
+                spares = spread(unused, last=" and ")
+                hint = Hint(hint, ", or declare ", spares, " if its load side is left open")
         found.append(finding("not-started", el.where, problem=problem, hint=hint))
     return found
 
@@ -465,16 +499,17 @@ def _pole_text(rec: DeviceRec | None, pole: set[str | None]) -> str:
     )
 
 
-def _spare_text(model: Model, load: _LoadSide) -> str:
-    """Return the `.spare()` that leaves *load* open, or nothing when a wire reaches an end."""
+def _spare_codes(model: Model, load: _LoadSide) -> list[Code]:
+    """Return each `.spare()` that leaves *load* open, or nothing when a wire reaches an end."""
     if any(n in model.wired for n in load.open):
-        return ""
-    names: dict[str, list[str]] = {}
+        return []
+    names: dict[Code, list[str]] = {}
     for n in load.open:
         node = model.collected.nodes[n]
-        assert node.device is not None
-        names.setdefault(py_name(node.device.tag), []).append(f'"{node.pin}"')
-    return joined([f"{device}.spare({', '.join(pins)})" for device, pins in names.items()])
+        assert node.device is not None and node.pin is not None
+        pin = json.dumps(node.device.written(node.pin), ensure_ascii=False)
+        names.setdefault(node.device.row_code, []).append(pin)
+    return [Code(device, ".spare(", code_list(pins), ")") for device, pins in names.items()]
 
 
 def rows_joined(model: Model) -> list[Finding]:

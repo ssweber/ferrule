@@ -62,7 +62,7 @@ def _unbroken(host: DeviceView, name: str, other: DeviceView) -> Finding:
     return finding(
         "interlock-not-in-series",
         site(where, f"no NC contact of {other.tag} is in series with {coil}"),
-        hint=f"put an NC contact of {other.tag} in series with {coil}",
+        hint=f"put an NC contact of {other.tag} in series with the coil of {host.tag}",
         level="warning",
     )
 

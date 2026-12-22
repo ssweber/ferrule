@@ -10,7 +10,8 @@ from types import CodeType, FrameType
 from typing import TYPE_CHECKING
 
 from ferrule.findings import Where
-from ferrule.names import span
+from ferrule.hints import Code
+from ferrule.names import receiver_text, span
 
 if TYPE_CHECKING:
     from ferrule.project import RecordedProject
@@ -69,6 +70,16 @@ def where(skip: Collection[CodeType] = ()) -> Where:
     if found is None or found[0] != line:
         return Where(file, line)
     return Where(file, line, found[1], found[2])
+
+
+def receiver(code: Code) -> Code:
+    """Return what the file writes the running `~`, call or index on, or *code* when it can't be read.
+
+    It is `relays[0]` for `~relays[0]` and for `relays[0]("7")`.
+    """
+    frame = user_frame()
+    text = None if frame is None else receiver_text(current(), frame)
+    return Code(text) if text else code
 
 
 def _skipped(frame: FrameType) -> bool:

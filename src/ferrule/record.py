@@ -2,22 +2,43 @@
 
 from __future__ import annotations
 
+import ast
+import importlib
+import linecache
 import os
 import site
 import sys
 import sysconfig
 import types
+from collections.abc import Mapping
 from pathlib import Path
 
 from ferrule.carets import place, reader
 from ferrule.context import _active
 from ferrule.declare import Cable, Location, Rail
-from ferrule.device import Device
+from ferrule.device import Device, Ref
 from ferrule.grammar import finish
-from ferrule.project import RecordedProject
+from ferrule.hints import Names, Unrecorded, is_name, py_name
+from ferrule.markings import Places
+from ferrule.names import bindings
+from ferrule.project import Point, RecordedProject, file_key
 from ferrule.strips import Strip
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+STAR_MODULES = (
+    "ferrule",
+    "ferrule.device",
+    "ferrule.parts",
+    "ferrule.quantities",
+    "ferrule.rules",
+    "ferrule.view",
+    "ferrule.findings",
+    "ferrule.contacts",
+    "ferrule.hardware.generic",
+    "ferrule.hardware.automationdirect",
+)
+"""The modules whose `__all__` lists names for a drawing file to import."""
 
 
 def record(path: str | os.PathLike[str], *, source: str | None = None) -> RecordedProject:
@@ -28,6 +49,8 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     imports from its own folder (other sheet files) run again for each record.
     A mistake in the drawing becomes a finding in `project.findings`, with
     its source line and caret filled in. Only a Python error stops the run.
+    The project keeps the names that each file binds once it has run, so that
+    a hint names a device as the file does.
     """
     file = Path(path).resolve()
     text = file.read_text(encoding="utf-8-sig") if source is None else source.lstrip("﻿")
@@ -49,6 +72,20 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     try:
         exec(compile(text, str(file), "exec"), module.__dict__)
         finish(project)
+        project._names[file_key(str(file))] = _names(vars(module), text)
+        for name in set(sys.modules) - before - {file.stem}:
+            sheet = sys.modules[name]
+            at = getattr(sheet, "__file__", None) or ""
+            # A finding can point at a file that the drawing shares with others, outside its folder.
+            if at.endswith(".py") and not _installed(at):
+                linecache.checkcache(at)
+                read = "".join(linecache.getlines(at))
+                project._names[file_key(at)] = _names(vars(sheet), read)
+    except NameError as err:
+        line = _import_line(err.name)
+        if line is not None:
+            err.add_note(f"Add this line at the top of the file: {line}")
+        raise
     finally:
         _active.reset(token)
         if added:
@@ -59,8 +96,79 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
                 del sys.modules[name]
         if previous is not None:
             sys.modules[file.stem] = previous
-    project.findings = place(project.findings, reader(project._sources))
+    project.findings = place(project.findings, reader(project._sources), project.names)
     return project
+
+
+def _names(namespace: Mapping[str, object], text: str) -> Names:
+    """Return the names that the hints for one file use: its *namespace* once *text* has run.
+
+    A reader pastes code far above the end of the file. So a name counts for a
+    thing only when the file binds it once, and no loop or function binds it. A
+    name that starts with `_` counts when the thing has no other name.
+
+    No name counts in a file that somebody saved with a syntax error while it ran.
+    """
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return Names({}, frozenset(namespace))
+    times = bindings(tree)
+    own = frozenset(times)
+    stars: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.names[0].name != "*":
+            continue
+        sheet = sys.modules.get(node.module or "")
+        if node.level or sheet is None:
+            # The import can bind each name of the file, so none is sure.
+            return Names({}, frozenset(namespace) | own)
+        for name in getattr(sheet, "__all__", vars(sheet)):
+            alone = node in tree.body and name not in own
+            if alone and namespace.get(name) is getattr(sheet, name):
+                stars.add(name)
+            else:
+                # The file binds the name too, or deletes it, or may not run the import.
+                times[name] += 2
+    bound: dict[object, str] = {}
+    for name in sorted(namespace, key=lambda name: name.startswith("_")):
+        if (times[name] or name in stars) and times[name] < 2 and is_name(name) and name != "_":
+            what = _thing(namespace[name])
+            if what is not None:
+                bound.setdefault(what, name)
+    # A hint that declares a rail gives it one name in both places, so not the tag of another rail.
+    tags = {py_name(what.name) for what in bound if isinstance(what, Rail)}
+    return Names(bound, frozenset(namespace) | frozenset(times) | tags)
+
+
+def _thing(value: object) -> object | None:
+    """Return the thing of the drawing that *value* is, as `Names.bound` has it, or None.
+
+    A part with a `~`, or a family of contacts that a row picks one of, is
+    not the part itself, so it is none.
+    """
+    match value:
+        case Rail() | Point() | Location():
+            return value
+        case Device() | Places():
+            return vars(value).get("_rec") or Unrecorded(value)
+        case Ref() if value.part is not None and not value.nc:
+            named = value.device._rec.named_part(value.part)
+            return (*named, value.labels) if value.labels else named
+        case _:
+            return None
+
+
+def _import_line(name: str | None) -> str | None:
+    """Return the line that imports *name* from the first ferrule module that lists it, or None.
+
+    The modules are imported here, and not at the top, because the recorder
+    needs no catalog.
+    """
+    for module in STAR_MODULES:
+        if name in importlib.import_module(module).__all__:
+            return f"from {module} import {name}"
+    return None
 
 
 def _drawing_modules(folder: str) -> list[str]:
@@ -80,10 +188,13 @@ def _in_folder(module: types.ModuleType, folder: str) -> bool:
     file = getattr(module, "__file__", None)
     if not file:
         return False
+    return _norm(file).startswith(_norm(folder) + os.sep) and not _installed(file)
+
+
+def _installed(file: str) -> bool:
+    """Say whether *file* belongs to Python, to ferrule or to another installed package."""
     path = _norm(file)
-    if not path.startswith(_norm(folder) + os.sep):
-        return False
-    return not any(path.startswith(root + os.sep) for root in _installed_roots())
+    return any(path.startswith(root + os.sep) for root in _installed_roots())
 
 
 def _installed_roots() -> set[str]:

@@ -15,6 +15,7 @@ from ferrule.checks._common import (
     share_text,
 )
 from ferrule.findings import Finding, Level, finding, site
+from ferrule.hints import Hint, spread
 from ferrule.project import Element, part_name, py_name
 from ferrule.quantities import VA, Ambiguous, Amps, Unusable, Value, Watts
 from ferrule.resolve import Model
@@ -95,15 +96,17 @@ def _point(
     part = current.part or ""
     text = part_name(rec.tag, part)
     used = next((el for el in rows if el.device is rec and el.part == part), None)
-    loads = joined([load.text for load in current.counted])
+    loads = spread([load.code for load in current.counted], last=" and ")
     carries = f"{text} {carried_text(current)}"
     per = f"{amps_text(rating.amps)} per point"
     if level == "error":
         label = f"{carries}, over its rating of {per}"
-        hint = f"drive {loads} through an interposing relay"
+        hint = Hint("drive ", loads, " through an interposing relay")
     else:
         label = f"{carries}, {share_text(current.amps, rating.amps)} of its rating of {per}"
-        hint = f"drive {loads} through an interposing relay to stay under 80% of the rating"
+        hint = Hint(
+            "drive ", loads, " through an interposing relay to stay under 80% of the rating"
+        )
     if used is None:
         at = site(rec.where, label)
     else:
