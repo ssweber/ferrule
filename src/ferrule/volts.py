@@ -63,14 +63,16 @@ class Feed:
     """A rail, a neutral or a supply output that a point traces back to.
 
     `name` is the rail's name or the supply's tag. `node` is the rail, or
-    the first pin of the supply output. `voltage` is a line's voltage to
+    the first pin of the supply output, or of the outputs that the device
+    joins inside. `voltage` is a line's voltage to
     another line, or the voltage between a supply's two outputs. It is None
     only on a neutral. `to_neutral` is the line's voltage to the neutral when
     the rail states one. The two outputs of one supply have the same `pair`,
     and `high` is True on the output that the type's voltage keyword lists
-    first, which is the + output when the type writes ("pos", "neg"). A rail has no pair. `supply` names
-    the rails that one `Rail.supply()` declares, and is empty on a supply
-    output.
+    first, which is the + output when the type writes ("pos", "neg"). An
+    output of two pairs, such as a center tap, has one feed for each pair.
+    A rail has no pair. `supply` names the rails that one `Rail.supply()`
+    declares, and is empty on a supply output.
     """
 
     name: str
@@ -221,11 +223,13 @@ class Untold:
     """A supply that can feed a load, while the build can't tell the voltage between its outputs.
 
     That is a `Rail.supply()` that states no voltage, two of three DC rails,
-    or a device with no stated voltage between the two outputs. `names` are
-    the names of the two rails, or the tag of the device. `voltage` is what
-    the drawing states for the supply, if it does: "24vdc" on three DC rails
-    says that the supply is DC. `fix` is the advice that lets the build tell
-    the voltage, or empty when nothing does.
+    or a device with no stated voltage between the two outputs. An example
+    is X1 and X2 of a transformer that states only X1-X0 and X2-X0. `names`
+    are the names of the two rails, or the tag of the device. `voltage` is
+    what the drawing states for the supply, if it does: "24vdc" on three DC
+    rails says that the supply is DC. It is None for a device that states
+    both AC and DC. `fix` is the advice that lets the build tell the voltage,
+    or empty when nothing does.
     """
 
     names: tuple[str, ...]
@@ -271,6 +275,12 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
     """Return, for each load of `voltages()`, the supplies that `Untold` describes."""
     col = model.collected
     outputs = _outputs(model, voltages(model).pairs)
+    # The pairs that shared outputs link, such as those of each tap of one winding.
+    linked: list[set[tuple[int, int] | None]] = []
+    for found in outputs.values():
+        pairs = {f.pair for f in found}
+        met = [group for group in linked if group & pairs]
+        linked = [group for group in linked if not group & pairs] + [pairs.union(*met)]
     reached = spread(model, {p.index: frozenset(p.sources) for p in model.points if p.sources})
 
     def supply(a: int, b: int) -> Untold | None:
@@ -287,20 +297,25 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
             )
             return Untold(names, volts, fix)
         a, b = model.joined.get(a, a), model.joined.get(b, b)
-        # Two outputs with a stated voltage are of one pair, or no voltage is between them.
-        if x.device is None or x.device is not y.device or a == b or {a, b} <= outputs.keys():
+        if x.device is None or x.device is not y.device or a == b:
+            return None
+        one, two = ({f.pair for f in outputs.get(n, ())} for n in (a, b))
+        # Two outputs of one pair have its voltage. Two of different pairs have a voltage between
+        # them only when shared outputs link the pairs, and no keyword states how much.
+        if one & two or (one and two and not any(one & p and two & p for p in linked)):
             return None
         rec = x.device
         parts = {n for n, part in rec.parts.items() if {x.pin, y.pin} & {*part.pin_names}}
-        stated = (v.quantity for v in rec.values if v.kind == "volts" and parts & {*v.parts})
-        volts = next((q for q in stated if isinstance(q, Voltage)), None)
+        on_parts = [v.quantity for v in rec.values if v.kind == "volts" and parts & {*v.parts}]
+        stated = [q for q in on_parts if isinstance(q, Voltage)]
+        volts = stated[0] if len({(q.ac, q.dc) for q in stated}) == 1 else None
         # A keyword that names one part, such as a drive's volts_out=, gives no voltage between two.
         pairs = [
             k
             for k, (kind, on) in rec.takes.items()
             if kind == "volts" and len(on) == 2 == len({*on} & parts)
         ]
-        fix = f"write {pairs[0]}= on {py_name(rec.tag)}" if pairs and not volts else ""
+        fix = f"write {pairs[0]}= on {py_name(rec.tag)}" if pairs and not stated else ""
         return Untold((rec.tag,), volts, fix)
 
     found = []
@@ -319,15 +334,17 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
     return found
 
 
-def _outputs(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, Feed]:
-    """Return the feed of each supply output in *stated*, by the output's pin."""
+def _outputs(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, set[Feed]]:
+    """Return the feeds of each supply output in *stated*, one for each of its pairs, by the output's pin."""
     col = model.collected
-    outputs: dict[int, Feed] = {}
+    outputs: dict[int, set[Feed]] = {}
     for key, pair in stated.items():
         for name in pair.parts:
-            nodes = [col.pin(pair.rec, pin) for pin in pair.rec.parts[name].pin_names]
+            pins = [col.pin(pair.rec, pin) for pin in pair.rec.parts[name].pin_names]
+            nodes = [model.joined.get(n, n) for n in pins]
             feed = Feed(pair.rec.tag, nodes[0], pair.voltage, key, name == pair.parts[0])
-            outputs |= {model.joined.get(n, n): feed for n in nodes}
+            for node in nodes:
+                outputs.setdefault(node, set()).add(feed)
     return outputs
 
 
@@ -357,8 +374,8 @@ def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozen
             rail = col.nodes[node].rail
             if rail is not None and (rail.voltage is not None or rail.neutral):
                 found.add(_rail_feed(rail, node))
-            elif model.joined.get(node, node) in outputs:
-                found.add(outputs[model.joined.get(node, node)])
+            else:
+                found |= outputs.get(model.joined.get(node, node), set())
         if found:
             fed[point.index] = frozenset(found)
     return spread(model, fed)

@@ -53,7 +53,11 @@ def reference_supply(model: Model) -> list[Finding]:
                 continue
             index = model.point_of.get(pin)
             feeds = worked.feeds.get(index) if index is not None else None
-            if not feeds or point_voltage(feeds) is None or not all(map(_measured, feeds)):
+            if not feeds or not all(map(_measured, feeds)):
+                continue
+            # Contacts can feed the pin from outputs or lines of different voltages. One output
+            # can have a voltage of its own to each of two others, and it is still one output.
+            if point_voltage(feeds) is None and len({feed.node for feed in feeds}) > 1:
                 continue
             if ref in model.point_of:
                 if across(model, worked.feeds, rec, (part.pin, part.ref)):
