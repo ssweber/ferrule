@@ -691,16 +691,15 @@ class Cable(Places):
         return f"Cable({self.tag!r})"
 
 
-def _ends(
-    cable: Cable, ends: tuple[Any, ...]
-) -> tuple[Location, Location] | tuple[Element, Element] | None:
+def _ends(cable: Cable, ends: object) -> tuple[Location, Location] | tuple[Element, Element] | None:
     if spoiled(ends):
         # A finding reports the port already, and the cable has no ends.
         return None
-    if len(ends) == 2 and all(isinstance(e, Location) for e in ends):
-        return (ends[0], ends[1])
-    if len(ends) == 2 and all(isinstance(e, Ref | Device) for e in ends):
-        a, b = (to_element(e, "wire") for e in ends)
+    pair = tuple(ends) if isinstance(ends, tuple | list) else ()
+    if len(pair) == 2 and all(isinstance(e, Location) for e in pair):
+        return (pair[0], pair[1])
+    if len(pair) == 2 and all(isinstance(e, Ref | Device) for e in pair):
+        a, b = (to_element(e, "wire") for e in pair)
         if all(e.part is not None and e.device.parts[e.part].role == "Port" for e in (a, b)):
             return (a, b)
     current().report(
