@@ -5,7 +5,9 @@ Every voltage and draw in these drawings is made up, except Tumbler's, which its
 
 from __future__ import annotations
 
+import itertools
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -1508,6 +1510,125 @@ def test_the_voltage_that_the_advice_asks_for_settles_the_level(tmp_path: Path) 
     for volts, level in (("24vdc", "warning"), ("48vdc", "error")):
         rail = f'Q, Z = Rail.supply("Q", neutral="Z", volts="{volts}")'
         assert levels(beside_120(tmp_path, rail, "", ("Q", "Z"), "24vdc")) == [level]
+
+
+TWO_CONTACTS = 'S1, S2 = LimitSwitch("S1"), LimitSwitch("S2")\n'
+
+
+def taps(pairs: Sequence[tuple[str, str, str]], devices: str, sheet: str) -> str:
+    """Return a drawing where T1 states a voltage between each two of its outputs X0 to X3 in *pairs*.
+
+    Each pair is (one output, the other one, the voltage), and `takes`
+    lists the pairs in that order. `Card` measures V1 against C1.
+    """
+    names = [f"volts_{first}{second}" for first, second, _ in pairs]
+    entries = ", ".join(
+        f'"{name}": ("volts", "{first}", "{second}")'
+        for name, (first, second, _) in zip(names, pairs, strict=True)
+    )
+    given = ", ".join(f'{name}="{pair[2]}"' for name, pair in zip(names, pairs, strict=True))
+    types = (
+        "from dataclasses import dataclass\n"
+        "from ferrule.device import Device\n"
+        "from ferrule.parts import Joins, Reference, Source\n\n\n"
+        "@dataclass(kw_only=True)\n"
+        "class Taps(Device):\n"
+        + "".join(f"    {name}: str | None = None\n" for name in names)
+        + f"    takes = {{{entries}}}\n"
+        '    x0, x1, x2, x3 = Source("X0"), Source("X1"), Source("X2"), Source("X3")\n\n\n'
+        "class Card(Device):\n"
+        '    measured = Reference("V1", "C1")\n\n\n'
+    )
+    return types + panel(f'{TWO_CONTACTS}T1 = Taps("T1", {given})\n{devices}', sheet)
+
+
+# X1 to X0 is 120 VAC, and X2 to X0 is 24 VAC.
+SHARED = [("x0", "x1", "120vac"), ("x0", "x2", "24vac")]
+# A winding with 12 VAC between each tap and the next one.
+CHAIN = [("x0", "x1", "12vac"), ("x1", "x2", "12vac"), ("x2", "x3", "12vac")]
+MIXED = [("x0", "x1", "24vac"), ("x0", "x2", "24vdc")]
+UNCHECKED = "the build can't check the voltage that it can get from T1"
+# S1 puts one output on the wire A of H1, and S2 puts another one there.
+SWITCHED = (
+    "with power(T1.{}):\n    with wire(S1) as A: ...\nwith power(A, ret=T1.{}): load(H1)\n"
+    'S2.pin("13", T1.{}).pin("14", A)'
+)
+
+
+@pytest.mark.parametrize(
+    ("pairs", "volts", "outputs", "label"),
+    [
+        (
+            SHARED,
+            "120vac",
+            ("x1", "x0", "x2"),
+            "H1 is built for 120 VAC, but it can also get 24 VAC from T1",
+        ),
+        (
+            SHARED,
+            "240vac",
+            ("x2", "x1", "x0"),
+            f"H1 is built for 240 VAC, but it can get 120 VAC from T1; {UNCHECKED}",
+        ),
+        (
+            CHAIN,
+            "36vac",
+            ("x3", "x0", "x1"),
+            f"H1 is built for 36 VAC, but it can get 12 VAC from T1; {UNCHECKED}",
+        ),
+        (
+            MIXED,
+            "48vdc",
+            ("x2", "x1", "x0"),
+            f"H1 is built for 48 VDC, but it can get 24 VAC from T1; {UNCHECKED}",
+        ),
+    ],
+    ids=["either-tap", "across-two-pairs", "across-a-chain", "ac-and-dc"],
+)
+def test_each_voltage_of_pairs_that_share_an_output_counts(
+    tmp_path: Path,
+    pairs: list[tuple[str, str, str]],
+    volts: str,
+    outputs: tuple[str, str, str],
+    label: str,
+) -> None:
+    for order in itertools.permutations(pairs):
+        text = taps(order, f'H1 = Horn("H1", volts="{volts}")', SWITCHED.format(*outputs))
+        built = build(tmp_path, text)
+        assert levels(built) == ["warning"]
+        assert [m for _, m, _ in mismatches(built)] == [label]
+
+
+SPLIT = [("x1", "x0", "24vdc"), ("x0", "x2", "12vdc")]
+
+
+@pytest.mark.parametrize(("first", "second", "count"), [("x0", "x0", 1), ("x0", "x1", 0)])
+def test_a_reference_on_a_shared_output_is_checked(
+    tmp_path: Path, first: str, second: str, count: int
+) -> None:
+    card = f'K1 = Card("K1").pin("V1", T1.{first}).pin("C1", T1.{second})'
+    for order in itertools.permutations(SPLIT):
+        found = build(tmp_path, taps(order, card, "pass")).findings
+        assert [f.code for f in found].count("reference-supply") == count
+
+
+@pytest.mark.parametrize("common", ["X0", "X3"])
+def test_two_joined_outputs_are_one_shared_output(tmp_path: Path, common: str) -> None:
+    pairs = [("x1", "x0", "24vdc"), ("x2", "x3", "12vdc")]
+    card = f'K1 = Card("K1").pin("V1", T1.x0).pin("C1", T1["{common}"])'
+    for order in itertools.permutations(pairs):
+        text = taps(order, card, "pass")
+        joined = text.replace("    x0, x1", '    zero = Joins("X0", "X3")\n    x0, x1')
+        found = build(tmp_path, joined).findings
+        assert [f.code for f in found].count("reference-supply") == 1
+
+
+def test_a_polarity_hint_on_a_shared_output_names_the_outputs(tmp_path: Path) -> None:
+    relay = 'K1 = SolidStateRelay("K1", volts="24vdc").pin("3", T1.x0).pin("4", T1.x1)'
+    for order in itertools.permutations(SPLIT):
+        found = build(tmp_path, taps(order, relay, "pass")).findings
+        (hint,) = [f.hint for f in found if f.code == "polarity"]
+        assert hint == "wire K1:3 to T1.x1, and K1:4 to T1.x0"
 
 
 # Two outputs on x1-x2 and x3-x4, and a supply with two screws on each output.

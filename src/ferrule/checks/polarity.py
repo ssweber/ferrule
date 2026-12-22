@@ -9,7 +9,7 @@ from ferrule.checks._common import joined
 from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.parts import Load
-from ferrule.project import DeviceRec
+from ferrule.project import DeviceRec, part_name
 from ferrule.quantities import Voltage
 from ferrule.resolve import Model
 from ferrule.volts import Feed, LoadVolts, Pair, voltages
@@ -152,8 +152,13 @@ def _reversed(
     high = _sides(on_minus, True) - _sides(on_minus, False)
     for key in sorted(low & high):
         if _dc(pairs[key].voltage):
-            supply = pairs[key].rec.tag
-            minus_out, plus_out = f"the - output of {supply}", f"the + output of {supply}"
+            rec = pairs[key].rec
+            if sum(pair.rec is rec for pair in pairs.values()) > 1:
+                # A supply with a plus, a common and a minus has no one - output.
+                plus, minus = (part_name(rec.tag, part) for part in pairs[key].parts)
+                found.append((key, _Wrong(minus, plus, plus, minus)))
+                continue
+            minus_out, plus_out = f"the - output of {rec.tag}", f"the + output of {rec.tag}"
             found.append((key, _Wrong(minus_out, "its + output", plus_out, "its - output")))
     # Each rail that can feed the + point is below each rail that can feed the - point, and
     # all of them are rails of one supply, so that one 0 V measures each level.
