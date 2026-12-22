@@ -610,7 +610,9 @@ class RelaySocket(Device):
     the pin on each screw in `numbers=`:
     `relay = Attach("K1", "K2", "COM", "NO", "NC", kind="relay",
     numbers=("A1", "A2", "11", "14", "12"))`. The build warns about a
-    changeover contact that lands on other labels with no `numbers=`.
+    changeover contact that lands on other labels with no `numbers=`. It
+    also warns when the coil lands on other screws than those of a face of
+    kind "coil".
 
     This generic socket has the screws of a relay with one NO contact. A
     relay with other contacts fits it too, and keeps its own numbers, such

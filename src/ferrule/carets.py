@@ -36,6 +36,8 @@ from pathlib import Path
 from ferrule.findings import Finding, Frame, Where
 
 Read = Callable[[str], str | None]
+# A way to place the nodes of an expression.
+_At = Callable[[ast.expr | ast.keyword], Where]
 _Spot = tuple[int, int, int, str]  # line, 0-based column, end column (characters), text
 _Spots = tuple[dict[int, list[_Spot]], dict[tuple[int, int], tuple[int, int]]]
 
@@ -67,9 +69,7 @@ def line_of(cls: type, name: str) -> Where | None:
     )
 
 
-def assigned_value(
-    cls: type, name: str
-) -> tuple[ast.expr, Callable[[ast.expr | ast.keyword], Where]] | None:
+def assigned_value(cls: type, name: str) -> tuple[ast.expr, _At] | None:
     """Return the value that the body of *cls* assigns to *name*, and a way to place its nodes.
 
     The function returned gives the Where of a node of the value, with its
@@ -81,8 +81,25 @@ def assigned_value(
     if found is None:
         return None
     file, lines, _, value = found
-    if value is None:
+    return None if value is None else (value, _placed(file, lines))
+
+
+def class_keyword(cls: type, name: str) -> tuple[ast.expr, _At] | None:
+    """Return the value of the keyword *name* on the class line of *cls*, and a way to place its nodes.
+
+    `class A(Contactor, aux="NO")` has the keyword `aux`. Return None when
+    the source of the class can't be found, or when its line has no such keyword.
+    """
+    found = _statement(cls)
+    if found is None:
         return None
+    file, lines, stmt = found
+    value = next((k.value for k in stmt.keywords if k.arg == name), None)
+    return None if value is None else (value, _placed(file, lines))
+
+
+def _placed(file: str, lines: list[str]) -> _At:
+    """Return the function that gives the Where of a node in *file*, whose lines are *lines*."""
 
     def at(node: ast.expr | ast.keyword) -> Where:
         start = _chars(lines, node.lineno, node.col_offset)
@@ -92,33 +109,45 @@ def assigned_value(
             stop = len(lines[node.lineno - 1].rstrip())
         return Where(file, node.lineno, start + 1, max(stop - start, 1))
 
-    return value, at
+    return at
 
 
 def keys_of(cls: type, name: str) -> list[tuple[str, Where]]:
     """Return each key of the dict that the body of *cls* assigns to *name*, and where it is.
 
+    `keys_in` says which keys count. Return no keys when `line_of` finds no
+    assignment.
+    """
+    found = assigned_value(cls, name)
+    return [] if found is None else keys_in(*found)
+
+
+def keys_in(value: ast.expr, at: _At) -> list[tuple[str, Where]]:
+    """Return each key of the dict *value*, and where it is. *at* places a node of the source.
+
     The keys come in the order written, and a key written twice comes
     twice. The span of each key is the key as written, with its quotes, in
     characters. Only a key written as text counts. Return no keys when
-    `line_of` finds no assignment, or when the value is not a dict written
-    in place.
+    *value* is not a dict written in place.
     """
-    found = _assigned(cls, name)
-    if found is None:
-        return []
-    file, lines, _, value = found
     if not isinstance(value, ast.Dict):
         return []
-    out: list[tuple[str, Where]] = []
-    for key in value.keys:
-        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-            continue
-        start = _chars(lines, key.lineno, key.col_offset)
-        end = key.end_col_offset if key.end_lineno == key.lineno else None
-        span = _chars(lines, key.lineno, end) - start if end is not None else 0
-        out.append((key.value, Where(file, key.lineno, start + 1, span)))
-    return out
+    return [
+        (key.value, at(key))
+        for key in value.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    ]
+
+
+def written_again(places: Iterable[tuple[str, Where]]) -> list[tuple[str, Where, Where]]:
+    """Return each name that *places* lists again, with its first place and the later one.
+
+    Python keeps only the last value of a name that a class body assigns
+    twice, or of a key that a dict writes twice. So only the source shows
+    the earlier one.
+    """
+    first: dict[str, Where] = {}
+    return [(name, first[name], at) for name, at in places if first.setdefault(name, at) is not at]
 
 
 def repeated(cls: type) -> list[tuple[str, Where, Where]]:
@@ -126,20 +155,12 @@ def repeated(cls: type) -> list[tuple[str, Where, Where]]:
 
     Return nothing when the class's source can't be found.
     """
-    body = _body(cls)
-    if body is None:
+    found = _statement(cls)
+    if found is None:
         return []
-    file, lines, stmts = body
-    first: dict[str, Where] = {}
-    out = []
-    for t, value in _targets(stmts):
-        if value is None:
-            continue
-        at = Where(file, t.lineno, _chars(lines, t.lineno, t.col_offset) + 1, len(t.id))
-        if t.id in first:
-            out.append((t.id, first[t.id], at))
-        first.setdefault(t.id, at)
-    return out
+    file, lines, stmt = found
+    at = _placed(file, lines)
+    return written_again((t.id, at(t)) for t, value in _targets(stmt.body) if value is not None)
 
 
 def lines_of(text: str) -> list[str]:
@@ -160,15 +181,16 @@ def _chars(lines: list[str], line: int, col: int) -> int:
 
 def _assigned(cls: type, name: str) -> tuple[str, list[str], ast.Name, ast.expr | None] | None:
     """Return the file, its lines, the target and the value where the body of *cls* assigns *name*."""
-    body = _body(cls)
-    if body is None:
+    found = _statement(cls)
+    if found is None:
         return None
-    file, lines, stmts = body
-    return next(((file, lines, t, value) for t, value in _targets(stmts) if t.id == name), None)
+    file, lines, stmt = found
+    targets = _targets(stmt.body)
+    return next(((file, lines, t, value) for t, value in targets if t.id == name), None)
 
 
-def _body(cls: type) -> tuple[str, list[str], list[ast.stmt]] | None:
-    """Return the file of *cls*, its lines and the statements of the class body, or None."""
+def _statement(cls: type) -> tuple[str, list[str], ast.ClassDef] | None:
+    """Return the file of *cls*, its lines and its class statement, or None."""
     file = getattr(sys.modules.get(cls.__module__), "__file__", None)
     try:
         lines, classes = _classes(file, os.stat(file).st_mtime_ns) if file else ([], {})
@@ -176,7 +198,7 @@ def _body(cls: type) -> tuple[str, list[str], list[ast.stmt]] | None:
         return None
     first = getattr(cls, "__firstlineno__", None)  # Python 3.13 and later
     found = [n for n, top in classes.get(cls.__qualname__, ()) if first in (None, top)]
-    return (str(file), lines, found[0].body) if len(found) == 1 else None
+    return (str(file), lines, found[0]) if len(found) == 1 else None
 
 
 def _targets(stmts: list[ast.stmt]) -> Iterator[tuple[ast.Name, ast.expr | None]]:

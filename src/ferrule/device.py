@@ -25,6 +25,7 @@ import ast
 import copy
 import functools
 import inspect
+import itertools
 import json
 import re
 import sys
@@ -46,7 +47,14 @@ from typing import (
     overload,
 )
 
-from ferrule.carets import assigned_value, keys_of, line_of
+from ferrule.carets import (
+    assigned_value,
+    class_keyword,
+    keys_in,
+    keys_of,
+    line_of,
+    written_again,
+)
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, recording, user_frame, where
 from ferrule.findings import (
@@ -1151,6 +1159,7 @@ class Device:
         }
         for name, stated in self._from_class.items():
             setattr(self, name, stated.raw)
+        _check_repeated_contacts(self)
         # A value that the class does not allow leaves the device out before the value is parsed.
         # The list of contacts is parsed first, because the class states its values parsed too.
         _read_contacts(self, at)
@@ -1272,6 +1281,8 @@ class Device:
             )
             project._labels.append((owner, rec, typed, missing))
         self._rec = rec
+        # The device has no blocks yet. `.mount()` names the parts again.
+        _name_parts(self, {}, set())
         _colon_pins(project, cls, defs, rec, at)
         leads = {} if self.leads is None else self.leads
         if not isinstance(leads, Mapping):
@@ -2588,6 +2599,39 @@ def _read_contacts(device: Device, at: Where) -> None:
     setattr(device, name, found)
 
 
+def _check_repeated_contacts(device: Device) -> None:
+    """Report each contact that a dict of *device* writes again, such as `{"13..14": ..., "13..14": ...}`.
+
+    The dict is in the declaration, or on the nearest class line that has
+    the option. Report nothing when the source can't be read, when the dict
+    is written in another place, such as in a variable, or when the
+    declaration calls the class by another name.
+    """
+    cls = type(device)
+    if cls.contact_list is None:
+        return
+    option = cls.contact_list.option
+    project = current()
+    lined = next((k for k in cls.__mro__ if option in vars(k).get("_lined", ())), None)
+    listed = [None if lined is None else class_keyword(lined, option)]
+    frame = user_frame(_assemblers(cls))
+    found = None if frame is None else call_node(project, frame, cls.__name__)
+    if frame is not None and found is not None:
+        source, call = found
+        at = functools.partial(node_where, source, frame.f_code.co_filename)
+        listed += [(k.value, at) for k in call.keywords if k.arg == option]
+    for value, at in filter(None, listed):
+        # A class line can allow several lists, in a tuple.
+        for one in value.elts if isinstance(value, ast.Tuple) else [value]:
+            for ends, first, again in written_again(keys_in(one, at)):
+                project.report(
+                    "option-value",
+                    site(again, f"{ends} again, and Python keeps only the last entry"),
+                    site(first, "the first entry"),
+                    hint="give each contact two numbers of its own, or remove one of the entries",
+                )
+
+
 def _listed_contacts(device: Device) -> Contacts | None:
     """Return the contacts that *device* lists, or None when it lists none."""
     listing = type(device).contact_list
@@ -2716,14 +2760,16 @@ def _moved_parts(
     """Return *moves* with the parts in *parts* that each moved name means.
 
     A moved name is a part, or a family such as `aux`, which means each part
-    of it. A name that the device does not have is left out.
+    of it that *moves* does not list by its own name. A name that the device
+    does not have is left out.
     """
+    listed = {name for moved in moves.values() for name in moved}
     return {
         mover: tuple(
             part
             for name in moved
             for part in parts
-            if part == name or (name not in parts and part.startswith(f"{name}["))
+            if part == name or (_family(part) == name and part not in listed)
         )
         for mover, moved in moves.items()
     }
@@ -3855,19 +3901,16 @@ def _relabels(
     by = owner.__name__
     names: dict[str, str] = {}
     found: list[Finding] = []
-    written: set[str] = set()
-    for key, spot in keys_of(owner, "labels"):
-        if key in written:
-            found.append(
-                finding(
-                    "labels-twice",
-                    site(spot, f"{key} again"),
-                    problem=f"{by}.labels lists the key {key} twice, and Python keeps only its "
-                    f"last label, {given[key]}.",
-                    hint=f"write {key} once",
-                )
+    for key, _, spot in written_again(keys_of(owner, "labels")):
+        found.append(
+            finding(
+                "labels-twice",
+                site(spot, f"{key} again"),
+                problem=f"{by}.labels lists the key {key} twice, and Python keeps only its "
+                f"last label, {given[key]}.",
+                hint=f"write {key} once",
             )
-        written.add(key)
+        )
     first: dict[str, str] = {}
     held = {end for one in contacts.listed for end in one.ends} if contacts is not None else set()
     renamed_contacts = [key for key in given if key in held and key in pins]
@@ -4808,6 +4851,9 @@ def _blocks(
 def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Finding]:
     """Give *host* a name for each part of the blocks in its stack, and return the clashes.
 
+    A device with no blocks keeps the names of its type, unless one of its
+    contacts has the bare name of a family with other contacts (`_grown`).
+
     The blocks keep their parts and pins. *host* only gains names for them.
     A block keeps the names of its own stack too. So a row that names a part
     on the block means the same part whether it comes before or after the
@@ -4842,15 +4888,15 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
     rec = host._rec
     blocks = _blocks(rec, stacks)
     found: list[Finding] = []
-    if not blocks:
+    entries: list[tuple[str, Part, DeviceRec]] = [
+        (key, part, rec) for key, part in rec.parts.items()
+    ]
+    if not blocks and not _grown(entries, rec):
         return found
     pins = dict(rec.pins)
     owners: dict[str, tuple[DeviceRec, str]] = {name: (rec, name) for name in rec.pins}
     # A pin of the host that sits in a block's socket prints as the block's pin under it.
     printed = {pin.text: rec.called for name, pin in rec.pins.items() if name not in rec.seats}
-    entries: list[tuple[str, Part, DeviceRec]] = [
-        (key, part, rec) for key, part in rec.parts.items()
-    ]
     # Renaming a part keeps its key and its place, so the loop below keeps these places.
     listed = entries + [(key, part, brec) for _, brec in blocks for key, part in brec.parts.items()]
     places = _places(listed, rec)
@@ -5057,24 +5103,48 @@ def _places(entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec) -> 
     A contact that states its position has it on the host too
     (`Contact.position`). So a contact that you add to a contactor never
     moves the contacts of its front block, and the two can have one
-    position. An indexed part of the host has its index. Every other part,
-    such as the contact of a contact block, has the next position after the
-    host's own parts and the parts before it.
+    position. An indexed part of the host has its index. A part of the host
+    with the bare name, such as `contact` beside `contact[2]`, has the first
+    position that no other part of the host has. Every other part, such as
+    the contact of a contact block, has the next position after the host's
+    own parts and the parts before it.
     """
     last: dict[str, int] = {}
-    for key, _, owner in entries:
+    taken: dict[str, set[int]] = {}
+    for key, part, owner in entries:
         if owner is host:
-            last[_family(key)] = max(last.get(_family(key), 0), _index(key))
+            family = _family(key)
+            last[family] = max(last.get(family, 0), _index(key))
+            stated = part.position if isinstance(part, Contact) else None
+            taken.setdefault(family, set()).add(_index(key) if stated is None else stated)
     out: list[int] = []
     for key, part, owner in entries:
         family = _family(key)
         place = part.position if isinstance(part, Contact) else None
-        if place is None:
-            indexed = owner is host and "[" in key
-            place = _index(key) if indexed else last.get(family, 0) + 1
+        if place is None and owner is host:
+            free = next(i for i in itertools.count(1) if i not in taken[family])
+            place = _index(key) if "[" in key else free
+        elif place is None:
+            place = last.get(family, 0) + 1
         last[family] = max(last.get(family, 0), place)
         out.append(place)
     return out
+
+
+def _grown(entries: Sequence[tuple[str, Part, DeviceRec]], host: DeviceRec) -> set[str]:
+    """Return the families of *host* whose parts are named by their positions.
+
+    One kind is a family that a block adds to. The other is a family where
+    a contact of *host* has the bare name `aux` beside other contacts, such
+    as the contacts `aux` and `aux[2]`. `C1.aux` means the only contact that
+    fits, so it can't be the name of one of them.
+    """
+    contacts = Counter(_family(key) for key, part, _ in entries if isinstance(part, Contact))
+    return {
+        _family(key)
+        for key, part, owner in entries
+        if owner is not host or (isinstance(part, Contact) and contacts[key] > 1)
+    }
 
 
 def _family_keys(
@@ -5085,19 +5155,17 @@ def _family_keys(
 ) -> list[str]:
     """Return the name that each part in *entries* has on *host*, in the same order.
 
-    *places* are the positions of the parts (`_places`). A family that no
-    block adds to keeps its names. In a family that one does, a lone part
-    has the plain name, unless the family is in *indexed*. Otherwise the
-    index of a part is its position. When several contacts have the same
+    *places* are the positions of the parts (`_places`). A family that is
+    not in `_grown` keeps its names. In a family that is, a lone part has
+    the plain name, unless the family is in *indexed*. Otherwise the index
+    of a part is its position. When several contacts have the same
     position, the index of each is its printed numbers, such as
     `aux[53..54]`. When they print the same numbers too, which is a
     `label-clash`, the index of each is the position and a count, such as
     `aux[5, 2]`.
     """
     families = [_family(key) for key, _, _ in entries]
-    grown = {
-        family for family, entry in zip(families, entries, strict=True) if entry[2] is not host
-    }
+    grown = _grown(entries, host)
     count = Counter(families)
     sharing = Counter(zip(families, places, strict=True))
     spans = [_span(part) for _, part, _ in entries]

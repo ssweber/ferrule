@@ -738,10 +738,11 @@ class Attach:
     a part. Mounting joins each pin of the plug to the pin of the socket
     with the same label. When the labels of the two faces differ, it joins
     the pins in the order that each face lists them. It then warns if the
-    plug has a changeover contact. The point that two joined pins make has
-    no wire and no number, and a wire that reaches it lands on the socket's
-    pin. A face with no pins fits mechanically, as a contact block does. The
-    kind decides what fits, so `Attach("1L1", "3L2", "5L3", kind="iec-3p-load",
+    plug has a changeover contact, or if a coil lands on other screws than
+    those of the socket's face of kind "coil". The point that two joined
+    pins make has no wire and no number, and a wire that reaches it lands on
+    the socket's pin. A face with no pins fits mechanically, as a contact
+    block does. The kind decides what fits, so `Attach("1L1", "3L2", "5L3", kind="iec-3p-load",
     plug=True)` on an overload fits a contactor's `Attach("2T1", "4T2",
     "6T3", kind="iec-3p-load")` and nothing else.
 
