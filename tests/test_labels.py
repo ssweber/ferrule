@@ -87,9 +87,6 @@ class ClashSwitch(LimitSwitch):
 class SwapSwitch(LimitSwitch):
     labels = {"13": "14", "14": "13"}
 
-class RepeatSwitch(LimitSwitch):
-    labels = {"13": "1", "14": "2", "13": "3"}
-
 class SharedThm(C0_04THM):
     labels = {"Common-1": "Common"}
 
@@ -454,15 +451,18 @@ def test_a_name_that_no_missing_key_gives_brings_no_second_labels_pin(tmp_path: 
 
 
 def test_a_key_written_twice_points_at_the_second(tmp_path: Path) -> None:
-    project = record(tmp_path, 'LS1 = RepeatSwitch("LS1").spare()')
-    (found,) = coded(project, "labels-twice")
-    assert found.frames[0].label == "13 again"
+    repeats = (
+        'class RepeatSwitch(LimitSwitch):\n    labels = {"13": "1", "14": "2", "13": "3"}\n'
+        'LS1 = RepeatSwitch("LS1").spare()'
+    )
+    project = record(tmp_path, repeats)
+    assert coded(project, "labels-twice") == []
+    (found,) = coded(project, "key-twice")
     line = found.frames[0].lines[0]
     assert found.frames[0].caret == (0, line.rindex('"13"'), 4)
-    assert found.problem == (
-        "RepeatSwitch.labels lists the key 13 twice, and Python keeps only its last label, 3."
+    assert found.message == (
+        '"13" again, and Python keeps only the last entry, so the earlier "13": "1" is lost'
     )
-    assert found.hint == "write 13 once"
     assert list(project.device("LS1").pins) == ["3", "2"]
 
 

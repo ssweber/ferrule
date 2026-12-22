@@ -47,14 +47,7 @@ from typing import (
     overload,
 )
 
-from ferrule.carets import (
-    assigned_value,
-    class_keyword,
-    keys_in,
-    keys_of,
-    line_of,
-    written_again,
-)
+from ferrule.carets import assigned_value, keys_of, line_of
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, receiver, recording, user_frame, where
 from ferrule.findings import (
@@ -922,7 +915,7 @@ class Device:
     are. A pin that gets a new label is confirmed, because the class states
     it. A key that no device of the class has is `labels-pin`. A label that
     two keys give, or that is the name or the printed label of a pin that
-    keeps its name, is `labels-twice`, and so is a key written twice.
+    keeps its name, is `labels-twice`.
 
     A subclass sets `terminals` when the drawing order of its pins differs
     from the order its parts list them, `links` for the pin rows that its
@@ -1197,7 +1190,6 @@ class Device:
         }
         for name, stated in self._from_class.items():
             setattr(self, name, stated.raw)
-        _check_repeated_contacts(self)
         # A value that the class does not allow leaves the device out before the value is parsed.
         # The list of contacts is parsed first, because the class states its values parsed too.
         _read_contacts(self, at)
@@ -1342,9 +1334,19 @@ class Device:
                 # A key that names no pin is left out with its color.
                 project.refuse(err)
                 continue
-            rec.leads[pin] = project.text(
-                color, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads="
-            )
+            given = project.text(color, at, example=f'leads={{"{key}": "WHT/BRN"}}', token="leads=")
+            if given is None:
+                rec.leads.setdefault(pin, None)
+                continue
+            before = rec.leads.get(pin)
+            if before not in (None, given):
+                project.report(
+                    "key-twice",
+                    site(self._lead_at(key, at), f"a second color for the pin {pin}"),
+                    problem=f"Two keys of leads= name the pin {pin}, so its color {before} is lost.",
+                    hint=f"write the color of {pin} once",
+                )
+            rec.leads[pin] = given
         for other in project.devices if tagged else ():
             if other.tagged and other.tag == tag:
                 token = f'"{tag}"'
@@ -1960,6 +1962,22 @@ class Device:
             token,
             members,
         )
+
+    def _lead_at(self, key: str, at: Where) -> Where:
+        """Return where the declaration at *at* writes *key* in `leads=`.
+
+        Return the place of `leads=` when its value is no dict that writes the
+        key, such as a variable, and *at* when the call does not write `leads=`.
+        """
+        name = type(self).__name__
+        frame = user_frame(_assemblers(type(self)))
+        found = None if frame is None else call_node(current(), frame, name)
+        word = next((k for k in found[1].keywords if k.arg == "leads"), None) if found else None
+        if frame is None or found is None or word is None:
+            return at
+        keys = word.value.keys if isinstance(word.value, ast.Dict) else []
+        keys = [k for k in keys if isinstance(k, ast.Constant) and k.value == key]
+        return node_where(found[0], frame.f_code.co_filename, keys[-1] if keys else word)
 
     def _lead_pin(self, key: str, at: Where) -> str:
         """Return the pin a `leads=` key names."""
@@ -2646,39 +2664,6 @@ def _read_contacts(device: Device, at: Where) -> None:
     if isinstance(found, Wrong):
         raise OptionError("option-value", at, found.message, found.hint, token=found.token)
     setattr(device, name, found)
-
-
-def _check_repeated_contacts(device: Device) -> None:
-    """Report each contact that a dict of *device* writes again, such as `{"13..14": ..., "13..14": ...}`.
-
-    The dict is in the declaration, or on the nearest class line that has
-    the option. Report nothing when the source can't be read, when the dict
-    is written in another place, such as in a variable, or when the
-    declaration calls the class by another name.
-    """
-    cls = type(device)
-    if cls.contact_list is None:
-        return
-    option = cls.contact_list.option
-    project = current()
-    lined = next((k for k in cls.__mro__ if option in vars(k).get("_lined", ())), None)
-    listed = [None if lined is None else class_keyword(lined, option)]
-    frame = user_frame(_assemblers(cls))
-    found = None if frame is None else call_node(project, frame, cls.__name__)
-    if frame is not None and found is not None:
-        source, call = found
-        at = functools.partial(node_where, source, frame.f_code.co_filename)
-        listed += [(k.value, at) for k in call.keywords if k.arg == option]
-    for value, at in filter(None, listed):
-        # A class line can allow several lists, in a tuple.
-        for one in value.elts if isinstance(value, ast.Tuple) else [value]:
-            for ends, first, again in written_again(keys_in(one, at)):
-                project.report(
-                    "option-value",
-                    site(again, f"{ends} again, and Python keeps only the last entry"),
-                    site(first, "the first entry"),
-                    hint="give each contact two numbers of its own, or remove one of the entries",
-                )
 
 
 def _listed_contacts(device: Device) -> Contacts | None:
@@ -3942,11 +3927,9 @@ def _relabels(
     the keys that name none of *pins*. A key is `labels-twice` when an
     earlier key gives its label, or when its label is the name or the
     printed label of a pin that keeps its name. Its pin then keeps its name.
-    A key that the class body writes twice is `labels-twice` too, because
-    Python keeps only its last label. *contacts* are the contacts that the
-    device lists. A key that is one of their numbers is `labels-contact`,
-    and its pin keeps its name. Each finding points at the key in the
-    class that writes `labels`.
+    *contacts* are the contacts that the device lists. A key that is one of
+    their numbers is `labels-contact`, and its pin keeps its name. Each
+    finding points at the key in the class that writes `labels`.
     """
     given = cls.labels
     if not given:
@@ -3955,16 +3938,6 @@ def _relabels(
     by = owner.__name__
     names: dict[str, str] = {}
     found: list[Finding] = []
-    for key, _, spot in written_again(keys_of(owner, "labels")):
-        found.append(
-            finding(
-                "labels-twice",
-                site(spot, f"{key} again"),
-                problem=f"{by}.labels lists the key {key} twice, and Python keeps only its "
-                f"last label, {given[key]}.",
-                hint=f"write {key} once",
-            )
-        )
     first: dict[str, str] = {}
     held = {end for one in contacts.listed for end in one.ends} if contacts is not None else set()
     renamed_contacts = [key for key in given if key in held and key in pins]

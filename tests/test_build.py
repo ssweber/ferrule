@@ -1599,7 +1599,7 @@ def test_a_pin_places_the_point_that_a_jumper_ties(
 def test_two_pins_on_the_ends_of_a_jumper(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, JUMPERED_RETURNS["two points"], "panel.py")
     assert [f.message for f in built.findings] == [
-        f"Two .pin()s put K:{pin} on N1 and on N2, so it is on neither." for pin in ("3", "A2")
+        "K joins 3 and A2 inside, and two .pin()s put them on N1 and on N2, so they are on neither."
     ]
     # Neither .pin() stands, so the jumper is on no rail.
     point = next(p for p in built.points if "K:A2" in printed(p.pins))

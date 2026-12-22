@@ -253,6 +253,9 @@ ONCE = '{"13..14": "NO", "23..24": "NO", "33..34": "NC"}'
             'C1 = Odd("C1")\nC2 = Odd("C2")\nC3 = Below("C3")',
             f"class Odd(ControlRelay, contacts={TWICE}):\n    pass\nclass Below(Odd):\n    pass\n",
         ),
+        # The call does not write the dict in place.
+        (declared("Contactor", "LISTED"), f"LISTED = {TWICE}\n"),
+        (f'C1 = Contactor("C1", **{{"aux": {TWICE}}})', ""),
     ],
 )
 def test_a_contact_that_a_dict_writes_twice_is_reported_at_its_second_entry(
@@ -260,17 +263,17 @@ def test_a_contact_that_a_dict_writes_twice_is_reported_at_its_second_entry(
 ) -> None:
     text = drawing(declaration, classes=classes)
     _, built = build_all(tmp_path, text)
-    (found,) = [f for f in built.findings if f.code == "option-value"]
-    assert (found.level, caret_text(found)) == ("error", '"13..14"')
+    (found,) = [f for f in built.findings if f.code in ("key-twice", "option-value")]
+    assert (found.code, found.level, caret_text(found)) == ("key-twice", "error", '"13..14"')
     assert [frame.label for frame in found.frames] == [
-        "13..14 again, and Python keeps only the last entry",
-        "the first entry",
+        '"13..14" again, and Python keeps only the last entry, so the earlier "13..14": "NO" '
+        "is lost",
+        "the lost entry",
     ]
     again, first = (frame.where for frame in found.frames)
     line = text.splitlines()[first.line - 1]
     assert (first.line, first.col) == (again.line, line.index('"13..14"') + 1)
     assert again.col == line.rindex('"13..14"') + 1
-    assert found.hint == "give each contact two numbers of its own, or remove one of the entries"
 
 
 @pytest.mark.parametrize(
@@ -280,16 +283,13 @@ def test_a_contact_that_a_dict_writes_twice_is_reported_at_its_second_entry(
         ('C1 = Odd("C1")', f"class Odd(Contactor, aux={ONCE}):\n    pass\n"),
         # Another contactor on the line has the same numbers.
         (f'C1, C2 = Contactor("C1", aux={ONCE}), Contactor("C2", aux={ONCE})', ""),
-        # The call does not write the dict in place.
-        (declared("Contactor", "LISTED"), f"LISTED = {TWICE}\n"),
-        (f'C1 = Contactor("C1", **{{"aux": {TWICE}}})', ""),
     ],
 )
-def test_a_dict_with_each_contact_once_or_in_another_place_is_not_reported(
+def test_a_dict_with_each_contact_once_is_not_reported(
     tmp_path: Path, declaration: str, classes: str
 ) -> None:
     _, built = build_all(tmp_path, drawing(declaration, classes=classes))
-    assert "option-value" not in {f.code for f in built.findings}
+    assert not {"option-value", "key-twice"} & {f.code for f in built.findings}
 
 
 # ── a row names one contact ─────────────────────────────────────────────

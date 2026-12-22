@@ -13,7 +13,7 @@ import types
 from collections.abc import Mapping
 from pathlib import Path
 
-from ferrule.carets import place, reader
+from ferrule.carets import keys_twice, place, reader
 from ferrule.context import _active
 from ferrule.declare import Cable, Location, Rail
 from ferrule.device import Device, Ref
@@ -72,15 +72,14 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     try:
         exec(compile(text, str(file), "exec"), module.__dict__)
         finish(project)
-        project._names[file_key(str(file))] = _names(vars(module), text)
-        for name in set(sys.modules) - before - {file.stem}:
+        _read(project, module, str(file), text)
+        for name in sorted(set(sys.modules) - before - {file.stem}):
             sheet = sys.modules[name]
             at = getattr(sheet, "__file__", None) or ""
             # A finding can point at a file that the drawing shares with others, outside its folder.
             if at.endswith(".py") and not _installed(at):
                 linecache.checkcache(at)
-                read = "".join(linecache.getlines(at))
-                project._names[file_key(at)] = _names(vars(sheet), read)
+                _read(project, sheet, at, "".join(linecache.getlines(at)))
     except NameError as err:
         line = _import_line(err.name)
         if line is not None:
@@ -100,19 +99,34 @@ def record(path: str | os.PathLike[str], *, source: str | None = None) -> Record
     return project
 
 
-def _names(namespace: Mapping[str, object], text: str) -> Names:
-    """Return the names that the hints for one file use: its *namespace* once *text* has run.
+def _read(project: RecordedProject, module: types.ModuleType, file: str, text: str) -> None:
+    """Add to *project* what the source *text* of *file* shows once *module* has run.
 
-    A reader pastes code far above the end of the file. So a name counts for a
-    thing only when the file binds it once, and no loop or function binds it. A
-    name that starts with `_` counts when the thing has no other name.
+    That is the names that the file binds, and each key that a dict writes
+    twice. Nothing of a file counts when somebody saved it with a syntax error
+    while it ran.
 
-    No name counts in a file that somebody saved with a syntax error while it ran.
+    `record()` calls this for the drawing file and for each module that the
+    drawing imports. It leaves out a module of an installed package. It also
+    leaves out a module outside the drawing's folder that Python has imported
+    before, such as in an earlier `record()` of the same process.
     """
     try:
         tree = ast.parse(text)
     except SyntaxError:
-        return Names({}, frozenset(namespace))
+        project._names[file_key(file)] = Names({}, frozenset(vars(module)))
+        return
+    project._names[file_key(file)] = _names(vars(module), tree)
+    project.findings += keys_twice(file, text, tree)
+
+
+def _names(namespace: Mapping[str, object], tree: ast.Module) -> Names:
+    """Return the names that the hints for one file use: its *namespace* once *tree* has run.
+
+    A reader pastes code far above the end of the file. So a name counts for a
+    thing only when the file binds it once, and no loop or function binds it. A
+    name that starts with `_` counts when the thing has no other name.
+    """
     times = bindings(tree)
     own = frozenset(times)
     stars: set[str] = set()

@@ -204,31 +204,53 @@ def _written(model: Model, index: int) -> str:
 
 
 def _disagree(model: Model, conflicts: list[Conflict]) -> Finding:
-    """Return the one finding for `.pin()`s that put one pin on different points."""
-    pin = model.text(conflicts[0].pin)
-    name = _written(model, conflicts[0].pin)
-    # Each .pin() is counted once, even when two share a place: without
-    # columns, two .pin()s on one line have the same Where.
-    pins: dict[object, tuple[Where, str]] = {}
+    """Return the finding for the `.pin()`s that put one pin on different points.
+
+    They can also name different pins that a jumper, a `Joins` or mounting
+    ties into one point. Each of those pins has conflicts of its own and gets
+    the same finding, and the build keeps one of two equal findings.
+    """
+    nodes = model.collected.nodes
+    here = conflicts[0].pin
+    # Each entry of a .pin() is listed once, with its place, its point and the pin that it
+    # names. Two can share a place: without columns, two .pin()s on one line have the same Where.
+    entries: dict[object, tuple[Where, str, int]] = {}
+    # One .pin({...}) can put the pin on several points, with "14" and 14, or "1..3" and "2".
+    # The entries of one call share the object that is its place.
+    calls: set[object] = set()
     for conflict in conflicts:
-        pins[id(conflict.decl)] = (target_at(conflict.decl), target_text(conflict.decl))
-        if conflict.by is not None:
-            pins[id(conflict.by)] = (target_at(conflict.by), target_text(conflict.by))
-        elif conflict.cause_where is not None:
-            pins.setdefault(conflict.cause_where, (conflict.cause_where, conflict.other))
+        decl, by, other = conflict.decl, conflict.by, conflict.by_pin
+        calls.add(id(decl.where))
+        entries[id(decl)] = (target_at(decl), target_text(decl), here)
+        if by is not None and other is not None:
+            named = by.device is nodes[here].device and nodes[here].pin in by.pins
+            entries[id(by)] = (target_at(by), target_text(by), here if named else other)
+            calls.add(id(by.where))
     # Sorted by place, so that the finding does not depend on the order of the file.
-    order = sorted(pins.values(), key=lambda p: (p[0].file, p[0].line, p[0].col, p[1]))
-    points = list(dict.fromkeys(text for _, text in order))
-    count = "Two" if len(order) == 2 else str(len(order))
+    order = sorted(entries.values(), key=lambda e: (e[0].file, e[0].line, e[0].col, e[1]))
+    points = list(dict.fromkeys(text for _, text, _ in order))
+    # The pins stand in the order of their points: "joins 3 and A2 ... on N1 and on N2".
+    ends = list(dict.fromkeys(end for *_, end in order))
+    one = len(calls) == 1
+    put = "one .pin() puts" if one else f"{'two' if len(calls) == 2 else len(calls)} .pin()s put"
     on = " and on ".join(points) if len(points) == 2 else joined(points)
     neither = "neither" if len(points) == 2 else "none of them"
-    return finding(
-        "pin-two-points",
-        # Two .pin()s at one place show one frame.
-        *dict.fromkeys(where for where, _ in order),
-        problem=f"{count} .pin()s put {pin} on {on}, so it is on {neither}.",
-        hint=f"keep {name} in one .pin() only",
-    )
+    problem = f"{put[0].upper()}{put[1:]} {model.text(here)} on {on}, so it is on {neither}."
+    name = _written(model, here)
+    hint = f"write {name} once in the .pin()" if one else f"keep {name} in one .pin() only"
+    if len(ends) > 1:
+        rec = nodes[here].device
+        if rec is not None and all(nodes[end].device is rec for end in ends):
+            pins = joined([_written(model, end) for end in ends])
+            problem = f"{rec.tag} joins {pins} inside"
+        else:
+            pins = joined([model.text(end) for end in ends])
+            problem = f"{pins} are tied together"
+        problem += f", and {put} them on {on}, so they are on {neither}."
+        hint = f"connect {pins} to one point"
+    # Two .pin()s at one place show one frame.
+    frames = dict.fromkeys(where for where, *_ in order)
+    return finding("pin-two-points", *frames, problem=problem, hint=hint)
 
 
 def _point_code(model: Model, at: Node | Point) -> Words:

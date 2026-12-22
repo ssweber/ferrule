@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
-from ferrule.findings import Finding, Frame, Where
+from ferrule.findings import Finding, Frame, Where, finding, site
 from ferrule.hints import Names
 
 Read = Callable[[str], str | None]
@@ -97,20 +97,6 @@ def assigned_value(cls: type, name: str) -> tuple[ast.expr, _At] | None:
     return None if value is None else (value, _placed(file, lines))
 
 
-def class_keyword(cls: type, name: str) -> tuple[ast.expr, _At] | None:
-    """Return the value of the keyword *name* on the class line of *cls*, and a way to place its nodes.
-
-    `class A(Contactor, aux="NO")` has the keyword `aux`. Return None when
-    the source of the class can't be found, or when its line has no such keyword.
-    """
-    found = _statement(cls)
-    if found is None:
-        return None
-    file, lines, stmt = found
-    value = next((k.value for k in stmt.keywords if k.arg == name), None)
-    return None if value is None else (value, _placed(file, lines))
-
-
 def _placed(file: str, lines: list[str]) -> _At:
     """Return the function that gives the Where of a node in *file*, whose lines are *lines*."""
 
@@ -128,22 +114,14 @@ def _placed(file: str, lines: list[str]) -> _At:
 def keys_of(cls: type, name: str) -> list[tuple[str, Where]]:
     """Return each key of the dict that the body of *cls* assigns to *name*, and where it is.
 
-    `keys_in` says which keys count. Return no keys when `line_of` finds no
-    assignment.
-    """
-    found = assigned_value(cls, name)
-    return [] if found is None else keys_in(*found)
-
-
-def keys_in(value: ast.expr, at: _At) -> list[tuple[str, Where]]:
-    """Return each key of the dict *value*, and where it is. *at* places a node of the source.
-
     The keys come in the order written, and a key written twice comes
     twice. The span of each key is the key as written, with its quotes, in
     characters. Only a key written as text counts. Return no keys when
-    *value* is not a dict written in place.
+    `line_of` finds no assignment, or when the value is not a dict written
+    in place.
     """
-    if not isinstance(value, ast.Dict):
+    value, at = assigned_value(cls, name) or (None, None)
+    if at is None or not isinstance(value, ast.Dict):
         return []
     return [
         (key.value, at(key))
@@ -152,28 +130,73 @@ def keys_in(value: ast.expr, at: _At) -> list[tuple[str, Where]]:
     ]
 
 
-def written_again(places: Iterable[tuple[str, Where]]) -> list[tuple[str, Where, Where]]:
-    """Return each name that *places* lists again, with its first place and the later one.
+# What a key is made of when each read of it gives an equal key.
+_STEADY = (
+    *(ast.Constant, ast.Name, ast.Tuple, ast.expr_context, ast.JoinedStr, ast.FormattedValue),
+    *(ast.BinOp, ast.operator, ast.UnaryOp, ast.USub),
+)
 
-    Python keeps only the last value of a name that a class body assigns
-    twice, or of a key that a dict writes twice. So only the source shows
-    the earlier one.
+
+def keys_twice(file: str, text: str, tree: ast.Module) -> list[Finding]:
+    """Return a `key-twice` error for each key that a dict in *file* writes more than once.
+
+    Python keeps only the last entry of a key, so the earlier ones are lost.
+    Only the source, *text*, still shows them. *tree* is its syntax tree. The
+    finding points at the last entry, and each lost entry has a frame. It
+    does not matter whether the values are equal.
+
+    Two limits:
+
+    - A key counts when it is made of constants, names, tuples, f-strings and
+      operators. An attribute, an index, a call, a `~` or a lambda can give
+      another object each time, so a key that has one never counts.
+    - Keys are compared as the file writes them. A key written in two ways,
+      such as `K` and `"14"`, is not found.
     """
-    first: dict[str, Where] = {}
-    return [(name, first[name], at) for name, at in places if first.setdefault(name, at) is not at]
+    at = _placed(file, lines_of(text))
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Dict):
+            continue
+        entries: dict[str, list[tuple[ast.expr, ast.expr]]] = {}
+        for key, value in zip(node.keys, node.values, strict=True):
+            if key is not None and all(isinstance(n, _STEADY) for n in ast.walk(key)):
+                entries.setdefault(ast.dump(key), []).append((key, value))
+        for *lost, (key, _) in entries.values():
+            if lost:
+                gone = " and ".join(f"{_code(text, k)}: {_code(text, v)}" for k, v in lost)
+                label = (
+                    f"{_code(text, key)} again, and Python keeps only the last entry, so the "
+                    f"earlier {gone} {'is' if len(lost) == 1 else 'are'} lost"
+                )
+                hint = "give each entry a key of its own, or remove one of them"
+                frames = (site(at(k), "the lost entry") for k, _ in lost)
+                found.append(finding("key-twice", site(at(key), label), *frames, hint=hint))
+    return found
+
+
+def _code(text: str, node: ast.expr) -> str:
+    """Return *node* as the file *text* writes it, on one line of at most 60 characters."""
+    code = ast.get_source_segment(text, node)
+    if code is None or "\n" in code:
+        code = ast.unparse(node)
+    return code if len(code) <= 60 else code[:57] + "..."
 
 
 def repeated(cls: type) -> list[tuple[str, Where, Where]]:
-    """Return each name that the body of *cls* assigns again, with the two places.
+    """Return each name that the body of *cls* assigns again, with its first place and the later one.
 
-    Return nothing when the class's source can't be found.
+    Python keeps only the last value of the name, so only the source shows the
+    earlier one. Return nothing when the class's source can't be found.
     """
     found = _statement(cls)
     if found is None:
         return []
     file, lines, stmt = found
     at = _placed(file, lines)
-    return written_again((t.id, at(t)) for t, value in _targets(stmt.body) if value is not None)
+    places = [(t.id, at(t)) for t, value in _targets(stmt.body) if value is not None]
+    first: dict[str, Where] = {}
+    return [(name, first[name], at) for name, at in places if first.setdefault(name, at) is not at]
 
 
 def lines_of(text: str) -> list[str]:

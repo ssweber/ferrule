@@ -148,7 +148,8 @@ class Conflict:
     or `"pin"`, with `cause_where` and `by` for a `.pin()`. `"cut"` marks a
     pin that its jumpered run no longer reaches. `"ret"` marks a pin that the
     `.pin()` keeps, when the `ret=` at `cause_where` names the point `other`.
-    `asked` is then the pin that the `ret=` puts there. `at` is the node or
+    `asked` is then the pin that the `ret=` puts there. `by_pin` is the pin
+    that `by` names, which can be another pin tied to `pin`. `at` is the node or
     the named point that has the name `other`, when a hint writes it as code.
     For `"symmetric-fed"`, `row` is the row that lands on the side the
     `.pin()` feeds.
@@ -162,6 +163,7 @@ class Conflict:
     cause_where: Where | None = None
     row: Connection | None = None
     by: PinDecl | None = None
+    by_pin: int | None = None
     asked: int | None = None
     at: Node | Point | None = None
 
@@ -1322,9 +1324,15 @@ class _Resolver:
         assert decl is not None
         kind = "linked-apart" if id(decl) in self.runs else "pin-two-points"
         where = by.connection.where if isinstance(by, Claim) else by
-        other_decl = by.connection.decl if isinstance(by, Claim) else None
+        other, by_pin = (by.connection.decl, by.pin) if isinstance(by, Claim) else (None, None)
         self.conflicts.append(
-            Conflict(kind, pin, decl, _name_at(at), cause, cause_where=where, by=other_decl, at=at)
+            Conflict(
+                *(kind, pin, decl, _name_at(at), cause),
+                cause_where=where,
+                by=other,
+                by_pin=by_pin,
+                at=at,
+            )
         )
 
     def _describe(
