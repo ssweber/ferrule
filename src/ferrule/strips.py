@@ -1626,7 +1626,9 @@ class Strip(Places):
                     blamed = lists.get(str(mark), g).wrong
                     key = self._mark(mark, blamed, "remove one of them" if again else clash)
                     # A marking that another terminal has is a finding, and the name still works.
-                    if g.size == 1 and (named := key or self._keys.get(mark)):
+                    # A marking that is not text or a number is a finding too, and names nothing.
+                    known = self._keys.get(mark) if isinstance(mark, int | str) else None
+                    if g.size == 1 and (named := key or known):
                         self._single[g.name] = named
                     if key is None:
                         continue

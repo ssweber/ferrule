@@ -1015,7 +1015,15 @@ class Device:
             project._labels.append((owner, rec, typed, missing))
         self._rec = rec
         _colon_pins(project, cls, defs, rec, at)
-        for key, color in (self.leads or {}).items():
+        leads = {} if self.leads is None else self.leads
+        if not isinstance(leads, Mapping):
+            project.report(
+                "option-value",
+                site(at, f"{shown(leads)} is not a dict", "leads="),
+                hint='write the color of each lead in a dict, such as leads={"1": "WHT/BRN"}',
+            )
+            leads = {}
+        for key, color in leads.items():
             if not isinstance(key, str):
                 # A key that is not text names no pin, so the color is left out.
                 project.stated_name(key, at, example='leads={"1": "WHT/BRN"}')
