@@ -977,6 +977,9 @@ class Device:
     `WordsText | None` when a declaration can leave it out.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
+    A type sets `estop = True` when it is an emergency stop. The build then
+    warns when the device breaks only one channel of a safety relay, even if
+    another one breaks the other channel (`ferrule.checks.channels`).
     A type sets `premade = True` when it is a pre-made cable, whose
     connector fixes which core carries which pin. Its pieces may be in two
     Locations.
@@ -996,6 +999,19 @@ class Device:
     that part at each of them. A type that cannot state which coil moves
     which contact sets nothing, and its parts print no references until
     the state table says.
+    A type sets `channels` when it is a safety relay with two channels. The
+    tuple has a dict for each channel, which maps each input that the channel
+    needs to the test output that feeds it:
+    `channels = ({"s12": "s11"}, {"s52": "s11", "s22": "s21"})`. Each name is
+    a part of the type, an Input and a Source. A relay that detects no short
+    between its channels can feed both from one output:
+    `channels = ({"s12": "s11"}, {"s22": "s11"})`. `channels` holds the
+    channels of one safety circuit. A relay with two circuits can't state
+    them. The build warns when a device breaks one channel and has no contact
+    in the other (`one-channel`), and when an output feeds an input that has
+    another output of its own (`wrong-test-output`). An input is left out
+    when an option leaves out its part or the part of its output. Any other
+    value of `channels` raises TypeError.
     A rule that no flag on a part covers is a `check(view)` static method.
 
     `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
@@ -1085,9 +1101,11 @@ class Device:
     contact_list: ClassVar[ContactList | tuple[ContactList, ...] | None] = None
     word_lists: ClassVar[Mapping[str, str]] = {}
     contactor: ClassVar[bool] = False
+    estop: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
+    channels: ClassVar[tuple[Mapping[str, str], ...]] = ()
     _class_defs: ClassVar[dict[str, Decl]] = {}
     # Each family that the class declares with `Each`. The map is an attribute of the class. A
     # cache keyed by class would keep the classes of every drawing file in memory.
@@ -1290,6 +1308,7 @@ class Device:
             for name, group in groups.items()
         }
         _check_moved_parts(cls, parts)
+        channels = _channels(cls, parts)
         self._parts = parts
         self._pins = pins
         # Each naming pass starts again from these, because a mounted block can replace a
@@ -1336,9 +1355,11 @@ class Device:
             part_symbols={k: e.symbol for k, e in cls._families.items() if e.symbol is not None}
             | self._part_symbols(),
             contactor=cls.contactor,
+            estop=cls.estop,
             premade=cls.premade,
             pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
             moves=_moved_parts(cls.moves, parts),
+            channels=channels,
             shipped=cls.__module__.startswith("ferrule.hardware"),
             values=values,
             ratings=ratings,
@@ -3791,6 +3812,51 @@ def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
                     f"{cls.__name__}.moves: the type has no part {part!r} for {mover!r} to move. "
                     f"Name one of its parts: {', '.join(parts)}."
                 )
+
+
+def _channels(cls: type[Device], parts: Mapping[str, Part]) -> tuple[dict[str, str], ...]:
+    """Return the type's `channels`, without the inputs that an option leaves out.
+
+    Raise TypeError when `channels` is no tuple of two or more dicts, when an
+    input stands in two of them, or when a name is not an Input part or a
+    Source part that the type can have.
+    """
+    stated: object = cls.channels
+    if stated == ():
+        return ()
+    example = '({"s12": "s11"}, {"s22": "s21"})'
+    if not (
+        isinstance(stated, tuple)
+        and len(stated) > 1
+        and all(isinstance(each, Mapping) and each for each in stated)
+        and all(isinstance(name, str) for each in stated for pair in each.items() for name in pair)
+    ):
+        raise TypeError(
+            f"{cls.__name__}.channels is {stated!r}. Write a tuple with a dict for each of two or "
+            f"more channels, from each input to the test output that feeds it: {example}."
+        )
+    options, builds = _part_options(cls), cls.define is not Device.define
+    names = Counter(name for each in cls.channels for name in each)
+    for name, role in [
+        *((name, "Input") for name in names),
+        *((name, "Source") for each in cls.channels for name in each.values()),
+    ]:
+        left_out = name not in parts and (name in options or builds)
+        if not left_out and (name not in parts or parts[name].role != role):
+            raise TypeError(
+                f"{cls.__name__}.channels: {name!r} is not {'an' if role == 'Input' else 'a'} "
+                f"{role} part of the type. Write each input with the test output that feeds it, "
+                f"such as {example}."
+            )
+        if names[name] > 1:
+            raise TypeError(
+                f"{cls.__name__}.channels: {name!r} stands in two channels. "
+                "Write each input in the one channel that needs it."
+            )
+    return tuple(
+        {name: output for name, output in each.items() if name in parts and output in parts}
+        for each in cls.channels
+    )
 
 
 def _check_takes(cls: type, takes: Mapping[str, object]) -> None:

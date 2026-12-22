@@ -908,10 +908,17 @@ class SafetyRelay(Device):
     """Two input channels, reset, three NO outputs and an NC auxiliary.
 
     The terminals describe wiring only. The build does not verify the
-    safety function or the reset circuit.
+    safety function or the reset circuit. It warns when a device breaks one
+    channel and not the other, and when S11 feeds S22 or S21 feeds S12 or S52.
+
+    The first channel needs S12, and the second one both S52 and S22. One
+    contact between S11 and the two inputs S12 and S52, with S21 joined to
+    S22, breaks both channels.
 
     The labels are those of Rockwell's MSR127TP. A relay of another make
     needs a subclass with its own `labels`, as the module docstring shows.
+    Its `channels` then name the same parts. A relay with other inputs states
+    `channels` of its own.
 
     With two channels on four wires, S52 is joined to S11. One contact of
     the e-stop is between S11 and S12, and the other between S21 and S22.
@@ -933,6 +940,10 @@ class SafetyRelay(Device):
     drawn_as = "block"
     west = "A1 S11 S52 S12 S21 S22 S34 A2"
     east = "13 14 23 24 33 34 41 42"
+    # The block diagram on page 5-27 of Rockwell's catalog S117-CA001A-EN-P: K1 is between S12
+    # and S21, and K2 between S52 and S22.
+    # https://vecto-bsp-virginia.s3.us-east-1.amazonaws.com/product/3807/documents/440r-n23126.pdf/440rn23126.pdf
+    channels = ({"s12": "s11"}, {"s52": "s11", "s22": "s21"})
     takes = _load_keywords("supply")
     supply = Load("A1", Return("A2"), symbol="box", default=True)
     s11 = Source("S11")
@@ -1492,6 +1503,7 @@ class EStop(_Operator):
     mounted on it draw the mushroom too.
     """
 
+    estop = True
     unmounted_contacts: ClassVar[str | None] = "NC"
 
     contact = Each(symbol="mushroom")

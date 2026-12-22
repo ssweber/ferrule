@@ -23,6 +23,7 @@ from ferrule.hints import Code, Hint, Named, Names, New, code_list, py_name, spr
 
 BLOCK = "the code is the form of a block, and the reader fills in each `...`"
 MOVES = "the part moves to another place in the row, or to a row of its own"
+SERIES = "the reader puts the contact in the row of the input"
 UNMARKED = "the code goes in the power() of the row, and the caret marks another part of the row"
 
 CHOICES = {
@@ -39,6 +40,10 @@ CHOICES = {
     ("not-started", "terminal"): "the reader writes the row that the terminal starts",
     ("not-tapped", "terminal in a block"): BLOCK,
     ("not-through", "coil in a wire"): MOVES,
+    ("one-channel", "an unused contact"): SERIES,
+    ("one-channel", "a spare contact"): SERIES,
+    ("one-channel", "both contacts in one channel"): SERIES,
+    ("one-channel", "the only contact"): "the reader adds a contact to the declaration",
     ("power-as", "rail"): BLOCK,
     ("ret-two-points", "source"): UNMARKED,
     ("row-outside-sheet", "row"): BLOCK,
@@ -47,6 +52,8 @@ CHOICES = {
     ("unused-point", "point"): "the reader writes the row that the point starts",
     ("wire-outside-power", "limit switch"): BLOCK,
     ("wrong-verb", "contact in a load"): BLOCK,
+    ("wrong-test-output", "an unused output"): "the reader starts the row of the input again",
+    ("wrong-test-output", "a spare output"): "the reader starts the row of the input again",
 }
 """The hints whose code does not clear the finding as it stands, and why.
 
