@@ -16,7 +16,7 @@ from __future__ import annotations
 import ast
 import copy
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any, Literal, Self, assert_never
 
@@ -191,7 +191,13 @@ class Sheet(_Block):
     ) -> None:
         super().__init__()
         self.title = title
-        self.show = list(show)
+        # One item with no brackets, such as show=TB1, is a finding, and the sheet still shows it.
+        self._bare = isinstance(show, str) or not isinstance(show, Iterable)
+        self.show = [show] if self._bare else list(show)
+        self._show_arg = Written()
+        frame = user_frame()
+        if self._bare and frame is not None:
+            self._show_arg = call_keyword(current(), frame, "Sheet", "show") or Written()
         self.number = number
 
     def __enter__(self) -> Sheet:
@@ -231,6 +237,13 @@ class Sheet(_Block):
                     hint="list only strips, cables, devices drawn as blocks and their groups "
                     "in show=",
                 )
+        if self._bare and show:
+            written = self._show_arg.text or _text(self.show[0])
+            project.report(
+                "show-item",
+                site(self._show_arg.at or self.where, "show= takes a list", written),
+                hint=f"write show=[{written}]",
+            )
         self._block = SheetBlock(
             project.text(self.title, self.where, example='Sheet("PLC")'),
             _sheet_number(project, self.number, self.where),

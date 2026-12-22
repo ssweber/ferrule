@@ -448,6 +448,9 @@ class RefList:
         self.labels = labels
         self.nc = nc
 
+    # Without this, Python would iterate a family through `__getitem__`, which has no end.
+    __iter__ = None
+
     @stands_in
     def __getitem__(self, index: int) -> Ref:
         if isinstance(index, tuple | list | range | slice):
