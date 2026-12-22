@@ -26,6 +26,7 @@ the names in the hint.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -74,6 +75,15 @@ def location(where: Where, shown: Callable[[str], str]) -> str:
         if where.col:
             text += f":{where.col}"
     return text
+
+
+def shown(path: str) -> str:
+    """Return *path* relative to the working folder when it is inside it."""
+    try:
+        relative = os.path.relpath(path)
+    except ValueError:  # another drive on Windows
+        return path
+    return path if relative.startswith("..") else relative
 
 
 def _name(file: str) -> str:

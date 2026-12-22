@@ -1,6 +1,10 @@
-"""The `ferrule` command: `ferrule check FILE` and `ferrule build FILE`.
+"""The `ferrule` command: `ferrule check FILE`, `ferrule build FILE` and `ferrule unlock FILE POINT`.
 
-Both commands record the drawing file, run the full build and draw every
+`unlock` deletes one entry of `ferrule.lock` (`ferrule.unlock`), and writes no
+other file. Its exit code is 0 when it deleted the entry, 1 when it changed
+nothing, and 2 when the file does not exist.
+
+The other two commands record the drawing file, run the full build and draw every
 page of the package (`ferrule.grid.page`). They draw in the style preset
 that ferrule.toml or pyproject.toml names (`ferrule.config`), or in `us`
 with an info that says so. Drawing the pages adds their findings, such as
@@ -32,7 +36,7 @@ no longer gives.
 list then prints each channel's nickname, and the build warns about each
 wired channel without one and each nickname on a channel that no row wires.
 
-Each command prints every finding as a diagnostic with its source line and
+`check` and `build` print every finding as a diagnostic with its source line and
 caret, then a count. `--concise` prints one line per finding instead,
 `file:line:col: level[code]: message`, and `--json` prints the findings'
 structure. The exit code is 1 when there are errors, page errors included,
@@ -46,7 +50,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -55,9 +58,10 @@ from typing import TextIO
 from ferrule.bom import bom_csv
 from ferrule.build import build
 from ferrule.built import BuiltProject, finding_dict
+from ferrule.carets import place, reader
 from ferrule.config import preset
 from ferrule.fieldlist import field_list_csv
-from ferrule.findings import Finding, count
+from ferrule.findings import Finding, count, shown
 from ferrule.grid.page import Package, draw, package
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
@@ -66,19 +70,22 @@ from ferrule.lock import (
     new_chains,
     new_numbers,
     new_terminals,
+    read_lock,
     reread,
     write_lock,
 )
+from ferrule.project import RecordedProject
 from ferrule.record import record
 from ferrule.style import Style
 from ferrule.svg import svg
 from ferrule.terminallist import terminal_list_csv
+from ferrule.unlock import UNLOCKED, unlock
 from ferrule.wirelist import wire_list_csv
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the `ferrule` command with *argv* and return its exit code."""
-    args = _parser().parse_args(argv)
+    args = _parser().parse_args(_dash_last(sys.argv[1:] if argv is None else argv))
     file: Path = args.file
     # A finding prints a line of the drawing file, which may hold any character,
     # such as an ohm sign in a comment. A pipe on Windows encodes as cp1252, so a
@@ -89,15 +96,9 @@ def main(argv: list[str] | None = None) -> int:
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
         return 2
-    # Recording imports the drawing file's sheet modules. Without this, Python
-    # would write __pycache__ folders next to them, and check must write nothing.
-    writes_bytecode = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        project = record(file)
-    finally:
-        sys.dont_write_bytecode = writes_bytecode
-    built = build(project, nicknames=args.nicknames)
+    if args.command == "unlock":
+        return _unlock(file, args.point, args.table)
+    built = build(_record(file), nicknames=args.nicknames)
     style = preset(file)
     pages = package(built, style.style)
     findings = [*style.findings, *built.findings, *pages.findings]
@@ -112,10 +113,75 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if errors or (args.strict and warnings) or not written else 0
 
 
+def _dash_last(argv: list[str]) -> list[str]:
+    """Return *argv* with a POINT such as -K1:13 behind `--`, so that it is not read as an option."""
+    if argv[:1] != ["unlock"] or "--" in argv:
+        return argv
+    points = [a for a in argv if a.startswith("-") and not a.startswith("--") and a != "-h"]
+    return [a for a in argv if a not in points] + (["--", *points] if points else [])
+
+
+def _record(file: Path) -> RecordedProject:
+    """Record the drawing *file*, and write no `__pycache__` folder.
+
+    Recording imports the drawing file's sheet modules. Python would write
+    the folders next to them, but `check` must write nothing, and `unlock`
+    only the lock.
+    """
+    writes_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        return record(file)
+    finally:
+        sys.dont_write_bytecode = writes_bytecode
+
+
+def _unlock(file: Path, point: str, table: str | None) -> int:
+    """Delete the entry of the lock beside *file* that *point* means, and return the exit code."""
+    path = lock_path(file)
+    name = shown(str(path))
+    if not path.is_file():
+        print(f"There is no {name}, so there is nothing to free.")
+        return 1
+    before = path.read_bytes()
+    lock = read_lock(path)
+    if not lock.ok:
+        _print_findings(place(lock.findings, reader({str(path): lock.text})), "full")
+        print(f"Did not change {name}. Correct it first.")
+        return 1
+    project = None
+    # The user may need this command because the drawing doesn't run. The lock alone still
+    # says which entry a wire number means. A call of sys.exit() in the drawing raises SystemExit.
+    try:
+        project = _record(file)
+    except (Exception, SystemExit) as err:
+        print(
+            f"{shown(str(file))} stopped with a Python error ({type(err).__name__}: {err}). "
+            "Until it runs, name an entry by its wire number, or with --table and its key."
+        )
+    answer = unlock(str(file), project, lock, before.decode(), point, table)
+    print(answer.message)
+    if answer.lock is None:
+        return 1
+    try:
+        if path.read_bytes() != before:
+            print(f"Did not write {name}, because it changed meanwhile. Run the command again.")
+            return 1
+        path.write_bytes(answer.lock.encode())
+    except PermissionError:
+        print(
+            f"Could not write {name}, so nothing changed. "
+            "If a program has it open, close it and run the command again."
+        )
+        return 1
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
-        description="Check or build a control panel described in a ferrule drawing file.",
+        description="Check or build a control panel described in a ferrule drawing file, "
+        "or free an entry of its lock.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (
@@ -163,6 +229,24 @@ def _parser() -> argparse.ArgumentParser:
                 help="folder for the pages and the lists, where each drawing needs a file name of its own "
                 "(default: the drawing file's folder)",
             )
+    text = (
+        "Delete the entry of a wire number, a terminal or a chain from ferrule.lock, so that the "
+        "next build derives it again. A wire number that you free is never used again."
+    )
+    command = commands.add_parser("unlock", help=text, description=text)
+    command.add_argument("file", type=Path, help="the drawing file, such as tumbler.py")
+    command.add_argument(
+        "point",
+        metavar="POINT",
+        help="what the drawing prints: a wire number, the name of a point, a pin such as CR1:A1, "
+        "or a terminal such as TB1:3",
+    )
+    command.add_argument(
+        "--table",
+        choices=UNLOCKED,
+        default=None,
+        help="read POINT as the key of an entry in this table of the lock",
+    )
     return parser
 
 
@@ -172,10 +256,10 @@ def _print_findings(findings: list[Finding], form: str) -> None:
         return
     for finding in findings:
         if form == "concise":
-            print(finding.concise(_shown))
+            print(finding.concise(shown))
         else:
             # A blank line after each diagnostic keeps them apart.
-            print(finding.render(_shown), end="\n\n")
+            print(finding.render(shown), end="\n\n")
     counts = [count(sum(f.level == "error" for f in findings), "error")]
     counts.append(count(sum(f.level == "warning" for f in findings), "warning"))
     infos = sum(f.level == "info" for f in findings)
@@ -204,7 +288,7 @@ def _write_outputs(
             changed = write_lock(built, lock)
     except LockChanged:
         print(
-            f"{_shown(str(lock))} changed while the build ran, so the build wrote no file. "
+            f"{shown(str(lock))} changed while the build ran, so the build wrote no file. "
             "Build again.",
             file=stream,
         )
@@ -214,7 +298,7 @@ def _write_outputs(
         written = False
     if built.errors:
         print(
-            f"Did not write {_shown(str(lock))}. "
+            f"Did not write {shown(str(lock))}. "
             "Fix the errors, and the next build adds the new numbers.",
             file=stream,
         )
@@ -224,7 +308,7 @@ def _write_outputs(
             added += f", {count(len(picked), 'new terminal')}"
         if chains := new_chains(built):
             added += f", {count(len(chains), 'new chain')}"
-        print(f"Wrote {_shown(str(lock))}: {added}.", file=stream)
+        print(f"Wrote {shown(str(lock))}: {added}.", file=stream)
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     files = {
@@ -252,7 +336,7 @@ def _write_outputs(
             written = False
             continue
         marked = ", marked not clean" if notes.get(name, built.not_clean_note) else ""
-        print(f"Wrote {_shown(str(target))}{marked}.", file=stream)
+        print(f"Wrote {shown(str(target))}{marked}.", file=stream)
     # A reader would take a page that only an earlier build had for a page of this build.
     page_file = re.compile(re.escape(file.stem) + r"\.page-\d+(\.\d+)?\.svg")
     for old in sorted(folder.iterdir()):
@@ -262,13 +346,13 @@ def _write_outputs(
             old.unlink()
         except OSError:
             print(
-                f"Could not remove {_shown(str(old))}. This drawing has no such page. "
+                f"Could not remove {shown(str(old))}. This drawing has no such page. "
                 "If a program such as Excel has it open, close it and build again.",
                 file=stream,
             )
             written = False
         else:
-            print(f"Removed {_shown(str(old))}. This drawing has no such page.", file=stream)
+            print(f"Removed {shown(str(old))}. This drawing has no such page.", file=stream)
     return written
 
 
@@ -276,16 +360,7 @@ def _not_written(target: Path, stream: TextIO) -> None:
     # A read-only file raises the same PermissionError as a held one, so the
     # line can't say for sure that a program holds the file.
     print(
-        f"Could not write {_shown(str(target))}. "
+        f"Could not write {shown(str(target))}. "
         "If a program such as Excel has it open, close it and build again.",
         file=stream,
     )
-
-
-def _shown(path: str) -> str:
-    """Return *path* relative to the working folder when it is inside it."""
-    try:
-        relative = os.path.relpath(path)
-    except ValueError:  # another drive on Windows
-        return path
-    return path if relative.startswith("..") else relative
