@@ -128,6 +128,9 @@ class Places:
     _keys: dict[int | str, str]
     _ref: ClassVar[type[TerminalRef]] = TerminalRef
 
+    # Without this, Python would iterate a strip through `__getitem__`, which has no end.
+    __iter__ = None
+
     def __getattr__(self, name: str) -> Ref:
         if name.startswith("_") or ("_rec" not in self.__dict__ and not spoiled(self)):
             raise AttributeError(name)

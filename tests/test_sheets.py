@@ -1116,6 +1116,72 @@ def test_a_block_listed_twice_in_one_show_is_reported(tmp_path: Path) -> None:
     assert ferrule.build(project).sheets[2].show == ("PWS1",)
 
 
+# The names in the file differ from the tags, so a hint must repeat what the file writes.
+@pytest.mark.parametrize(
+    ("item", "text"),
+    [
+        ("psu", "PWS9"),
+        ("tb", "TB-2"),
+        ("cbl", "CBL1"),
+        ("strips[0]", "TB3"),
+        ("plc.outputs", "PLC1.outputs"),
+    ],
+)
+@pytest.mark.parametrize("gap", ["", "\n    "], ids=["one-line", "own-line"])
+def test_one_item_in_show_with_no_list_is_reported_and_shown(
+    tmp_path: Path, item: str, text: str, gap: str
+) -> None:
+    drawing = SHOWN.replace(
+        "L2, L3 = ",
+        '    psu = PowerSupply("PWS9")\n    tb = Strip("TB-2")\n    strips = [Strip("TB3")]\n'
+        '    plc = C0_10DD2E_D("PLC1", "PLC")\n'
+        'cbl = Cable("CBL1", cores=2, ends=(MAIN, Location("Field")))\nL2, L3 = ',
+    ).replace("import *", "import *\nfrom ferrule.hardware.automationdirect import *", 1)
+
+    def shown(name: str, written: str) -> tuple[Any, list[list[str]]]:
+        path = tmp_path / f"{name}.py"
+        path.write_text(drawing.format(b="", c=f",{gap} show={written}"), encoding="utf-8")
+        project = ferrule.record(path)
+        return project.findings, [[x.tag for x in s.show] for s in project.sheets]
+
+    findings, sheets = shown("bare", item)
+    assert shown("listed", f"[{item}]") == ([], sheets)
+    assert sheets == [[], [], [text]]
+    (finding,) = findings
+    assert (finding.code, finding.message, finding.hint) == (
+        "show-item",
+        "show= takes a list",
+        f"write show=[{item}]",
+    )
+    (frame,) = finding.frames
+    line = (tmp_path / "bare.py").read_text(encoding="utf-8").splitlines()[frame.where.line - 1]
+    assert f" show={item}" in line
+    assert frame.token == item
+
+
+@pytest.mark.parametrize("item", ["TB1", "CBL1", "PLC1.y"])
+def test_a_loop_over_a_strip_a_cable_or_a_family_ends(tmp_path: Path, item: str) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(
+        "from ferrule import *\nfrom ferrule.hardware.automationdirect import *\n"
+        'MAIN = Location("Main")\nwith MAIN:\n    TB1 = Strip("TB1")\n'
+        '    PLC1 = C0_10DD2E_D("PLC1", "PLC")\n'
+        'CBL1 = Cable("CBL1", cores=2, ends=(MAIN, Location("Field")))\n'
+        f"for each in {item}: ...\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(TypeError, match="not iterable"):
+        ferrule.record(path)
+
+
+@pytest.mark.parametrize("item", ["C1", "LS1.contact", '"PWS1"', "None", "5"])
+def test_one_item_that_a_sheet_cannot_show_gets_one_finding(tmp_path: Path, item: str) -> None:
+    path = tmp_path / "panel.py"
+    path.write_text(SHOWN.format(b="", c=f", show={item}"), encoding="utf-8")
+    (finding,) = ferrule.record(path).findings
+    assert (finding.code, finding.message) == ("show-item", "not a strip, a cable or a block")
+
+
 def test_show_rejects_a_device_that_is_not_a_block(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     path.write_text(SHOWN.format(b="", c=", show=[C1]"), encoding="utf-8")
