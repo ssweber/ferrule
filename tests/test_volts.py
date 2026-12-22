@@ -1427,6 +1427,150 @@ def test_the_warning_names_only_the_supply_that_is_wrong(tmp_path: Path) -> None
     ]
 
 
+# A supply that can feed H1 between A and B through S3 and S4, and whose voltage the build can't
+# tell. Each has its rails, its device, its two outputs, how a finding names it, and the advice.
+UNTOLD = {
+    "three DC rails": (
+        'Q, M, Z = Rail.supply("Q", "M", "Z", volts="24vdc")',
+        "",
+        ("Q", "Z"),
+        "Q and Z",
+        "",
+    ),
+    "a supply that states no voltage": (
+        'Q, Z = Rail.supply("Q", neutral="Z")',
+        "",
+        ("Q", "Z"),
+        "Q and Z",
+        "write volts= in the Rail.supply() that declares Q; ",
+    ),
+    "a device that states no voltage": (
+        'PE = Rail.earth("PE")',
+        'PWS1 = PowerSupply("PWS1").pin(Earth, PE).spare("L1", "L2")',
+        ("PWS1.pos", "PWS1.neg"),
+        "PWS1",
+        "write volts_out= on PWS1; ",
+    ),
+}
+
+
+def beside_120(
+    tmp_path: Path, supply: str, device: str, two: tuple[str, str], volts: str
+) -> BuiltProject:
+    """Build a drawing where 120 VAC or *supply* can feed H1, built for *volts*."""
+    rails = f'{supply}\nP, N = Rail.supply("P", neutral="N", volts="120vac")'
+    devices = f'{CONTACTS}\n{device}\nH1 = Horn("H1", volts="{volts}")'
+    sheet = EITHER.replace("Q", two[0]).replace("Z", two[1])
+    return build(tmp_path, panel(devices, sheet, rails))
+
+
+@pytest.mark.parametrize(("supply", "device", "two", "names", "fix"), UNTOLD.values(), ids=UNTOLD)
+def test_a_supply_whose_voltage_the_build_cannot_tell_may_be_the_right_one(
+    tmp_path: Path, supply: str, device: str, two: tuple[str, str], names: str, fix: str
+) -> None:
+    built = beside_120(tmp_path, supply, device, two, "24vdc")
+    assert levels(built) == ["warning"]
+    assert [(m, h) for _, m, h in mismatches(built)] == [
+        (
+            "H1 is built for 24 VDC, but it can get 120 VAC from N and P; the build can't check "
+            f"the voltage that it can get from {names}",
+            f"{fix}if contacts switch H1 to 120 VAC on purpose, leave it as it is; otherwise "
+            "change the wiring so that H1 gets only 24 VDC",
+        )
+    ]
+
+
+def test_each_supply_gets_its_advice_once_and_a_drive_gets_none(tmp_path: Path) -> None:
+    rails = f'A1, A2, A3 = Rail.supply("A1", "A2", "A3")\n{RAILS}\nPE = Rail.earth("PE")'
+    sheet = (
+        "with power({power}):\n    with wire(C1): load(MTR1)\n"
+        'C2.pin("1L1", L1).pin("3L2", L2).pin("5L3", L3)\n'
+        'C2.pin("2T1", MTR1["T1"]).pin("4T2", MTR1["T2"]).pin("6T3", MTR1["T3"])'
+    )
+    devices = (
+        'C1, C2 = Contactor("C1").spare("coil"), Contactor("C2").spare("coil")\n'
+        'VFD1 = Drive("VFD1").pin(Earth, PE).spare("L1", "L2", "L3")\n'
+        'MTR1 = Motor("MTR1", volts="240vac").pin(Earth, PE)'
+    )
+    for power, fix in (
+        ("A1, A2, A3", "write volts= in the Rail.supply() that declares A1; "),
+        ("VFD1.output", ""),
+    ):
+        built = build(tmp_path, panel(devices, sheet.replace("{power}", power), rails))
+        assert levels(built) == ["warning"]
+        assert [h for _, _, h in mismatches(built)] == [
+            f"{fix}if contacts switch MTR1 to 480 VAC on purpose, leave it as it is; otherwise "
+            "change the wiring so that MTR1 gets only 240 VAC"
+        ]
+
+
+def test_the_voltage_that_the_advice_asks_for_settles_the_level(tmp_path: Path) -> None:
+    for volts, level in (("24vdc", "warning"), ("48vdc", "error")):
+        rail = f'Q, Z = Rail.supply("Q", neutral="Z", volts="{volts}")'
+        assert levels(beside_120(tmp_path, rail, "", ("Q", "Z"), "24vdc")) == [level]
+
+
+# Two outputs on x1-x2 and x3-x4, and a supply with two screws on each output.
+OUTPUTS = (
+    "from dataclasses import dataclass\n"
+    "from ferrule.device import Device\n"
+    "from ferrule.parts import Source\n\n\n"
+    "@dataclass(kw_only=True)\n"
+    "class Taps(Device):\n"
+    "    low: str | None = None\n"
+    "    high: str | None = None\n"
+    '    takes = {"low": ("volts", "a", "b"), "high": ("volts", "c", "d")}\n'
+    '    a, b, c, d = Source("X1"), Source("X2"), Source("X3"), Source("X4")\n\n\n'
+    "@dataclass(kw_only=True)\n"
+    "class Twin(Device):\n"
+    "    volts_out: str | None = None\n"
+    '    takes = {"volts_out": ("volts", "pos", "neg")}\n'
+    '    pos, neg = Source("+1", "+2"), Source("-1", "-2")\n\n\n'
+)
+# Each supply can't be the right one for H1, whatever its voltage is.
+NEVER_RIGHT = {
+    "a DC supply for an AC load": (
+        'Q, M, Z = Rail.supply("Q", "M", "Z", volts="24vdc")',
+        "",
+        ("Q", "Z"),
+        "240vac",
+    ),
+    "one output of each of two pairs": (
+        "",
+        'T1 = Taps("T1", low="24vac", high="48vac").spare("X2", "X3")',
+        ("T1.a", "T1.d"),
+        "240vac",
+    ),
+    "two screws of one output": (
+        "",
+        'PS1 = Twin("PS1", volts_out="24vdc").spare("neg")',
+        ('PS1["+1"]', 'PS1["+2"]'),
+        "24vdc",
+    ),
+    "one output of a device that states no voltage": (
+        'PE = Rail.earth("PE")',
+        'PWS1 = PowerSupply("PWS1").pin(Earth, PE).spare("L1", "L2", "neg")',
+        ("PWS1.pos", "PWS1.pos"),
+        "24vdc",
+    ),
+    "one rail of a supply": (
+        'Q, Z = Rail.supply("Q", "Z")',
+        "",
+        ("Q", "Q"),
+        "24vdc",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("supply", "device", "two", "volts"), NEVER_RIGHT.values(), ids=NEVER_RIGHT
+)
+def test_a_supply_that_cannot_be_the_right_one_leaves_the_error(
+    tmp_path: Path, supply: str, device: str, two: tuple[str, str], volts: str
+) -> None:
+    assert levels(beside_120(tmp_path, OUTPUTS + supply, device, two, volts)) == ["error"]
+
+
 @pytest.mark.parametrize(
     ("volts", "messages"),
     [

@@ -11,7 +11,7 @@ from ferrule.declare import Rail
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.resolve import Model
-from ferrule.volts import voltages
+from ferrule.volts import untold, voltages
 
 
 def volts_mismatch(model: Model) -> list[Finding]:
@@ -28,6 +28,10 @@ def volts_mismatch(model: Model) -> list[Finding]:
     motor is right, for example. A part with three or more points can get
     several voltages from one supply at once, and `LoadVolts.misfits()` says
     when that is right.
+
+    A supply whose voltage the build can't tell (`untold()`) may be the right
+    one for the part. So the others are then only a warning too, unless the
+    part is built for AC and that supply is DC, or the other way around.
 
     The check counts the swing of the supply as well as the tolerance of the
     part. A 230 V motor on 208 V is a real fault in the field, but 208 V is
@@ -59,7 +63,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
         return []
     found = []
     names = class_names(model)
-    for load in voltages(model).loads:
+    for load, unknown_from in zip(voltages(model).loads, untold(model), strict=True):
         if not load.each:
             continue
         rec = load.rec
@@ -99,6 +103,23 @@ def volts_mismatch(model: Model) -> list[Finding]:
                 gets.append(f"{across} from {joined(list(each.sources))}")
             got = ", and ".join(gets)
             says = "" if part_class is None else f"{names[part_class]} says that "
+            maybe = [x for x in unknown_from if x.voltage is None or same_kind(own, x.voltage)]
+            if not fits and maybe:
+                unchecked = joined(sorted({name for x in maybe for name in x.names}))
+                label = (
+                    f"{says}{text} is built for {built}, but it can get {got}; the build can't "
+                    f"check the voltage that it can get from {unchecked}"
+                )
+                steps = list(dict.fromkeys(x.fix for x in maybe if x.fix))
+                steps.append(
+                    f"if contacts switch {text} to {wrong[0].voltage} on purpose, leave it as it is"
+                    if len(wrong) == 1
+                    else f"if contacts switch {text} to those voltages on purpose, leave it as it is"
+                )
+                steps.append(f"otherwise change the wiring so that {text} gets only {own}")
+                at = site(where, label, written_as)
+                found.append(finding("volts-mismatch", at, hint="; ".join(steps), level="warning"))
+                continue
             if fits:
                 label = f"{says}{text} is built for {built}, but it can also get {got}"
                 both = (
@@ -299,6 +320,11 @@ def rail_hint(
     return None
 
 
+def same_kind(own: Voltage, volts: Voltage) -> bool:
+    """Say whether a part built for *own* takes AC if *volts* is AC, and DC if it is DC."""
+    return (own.ac or not volts.ac) and (own.dc or not volts.dc)
+
+
 def holds(own: Voltage, volts: Voltage, band: Tolerance | None = None) -> bool:
     """Say whether a part built for *own*, with tolerance *band*, may be wired across *volts*.
 
@@ -306,7 +332,7 @@ def holds(own: Voltage, volts: Voltage, band: Tolerance | None = None) -> bool:
     across it. With a band, the part's range, widened by the band, must
     hold the lowest and highest voltage that the supply gives (`swing()`).
     """
-    kind = (own.ac or not volts.ac) and (own.dc or not volts.dc)
+    kind = same_kind(own, volts)
     if band is None:
         return kind and own.low <= volts.low and volts.high <= own.high
     (low, high), (least, most) = widened(own, band), swing(volts)
