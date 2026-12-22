@@ -120,6 +120,24 @@ class Screws:
         """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""
         return self.bar_of.get(pin, pin)
 
+    def exact(self, pin: NodeId) -> NodeId:
+        """Return *pin* when it is a terminal or a bank, and the place of any other pin (`one`).
+
+        So the plug pins whose wires land on one flying lead stay one place,
+        and each terminal of a jumper bar is a place of its own.
+        """
+        return pin if pin in self.bank_of else self.one(pin)
+
+    def between(self, one: NodeId, two: NodeId) -> set[NodeId]:
+        """Return the terminals that the jumper bar of *one* and *two* passes between the two.
+
+        Only the terminals that wires end at count, as they do for a bar of
+        the build (`BuiltWire.kind`). The bar can go on through a comb.
+        """
+        low, high = sorted(map(self.place, (one, two)))
+        bar = self.one(one)
+        return {pin for pin in self.ends if self.one(pin) == bar and low < self.place(pin) < high}
+
     def place(self, pin: NodeId) -> float:
         """Return where *pin* stands on its strip, or -1 when it is no terminal of one.
 

@@ -24,6 +24,53 @@ _KINDS = {
 }
 
 
+_RAIL = 'P, N = Rail.supply("P", "N")\nwith Location("Main"):\n'
+_SUPPLY_HEAD = """L, M = Rail.supply("L", "M")
+PE = Rail.earth("PE")
+with Location("Main"):
+    PS1 = PowerSupply("PS1").pin(Earth, PE)
+"""
+_SUPPLY_SHEET = 'with Sheet("F"):\n    with power(L, ret=M): load(PS1)\n'
+_FUSE_HEAD = """P0, N = Rail.supply("P", "N")
+with Location("Main"):
+    FU1 = Fuse("FU1")
+    R900 = ControlRelay("R900").spare("contact")
+"""
+_FUSE_ROWS = "    with power(P0, ret=N):\n        with wire(FU1) as P: load(R900)\n"
+_STRIP_HEAD = """P0, N = Rail.supply("P", "N")
+with Location("Main"):
+    TC = Strip("TC", A=Bank(40))
+"""
+_FIRST = 'with Sheet("A"):\n'
+# What stands at the head of each block from P: the lines that declare it, and those that take the
+# place of the first line of sheet A.
+SOURCES = {
+    "a rail": (_RAIL, _FIRST),
+    "a named output of a supply": (
+        _SUPPLY_HEAD + '    P, N = PS1.pos("P"), PS1.neg("N")\n',
+        _SUPPLY_SHEET + _FIRST,
+    ),
+    "a pin of a supply": (_SUPPLY_HEAD + "    P, N = PS1.pos, PS1.neg\n", _SUPPLY_SHEET + _FIRST),
+    "a name of sheet A": (_FUSE_HEAD, _FIRST + _FUSE_ROWS),
+    "a name of another sheet": (_FUSE_HEAD, 'with Sheet("F"):\n' + _FUSE_ROWS + _FIRST),
+    "a bank of another strip": (
+        _STRIP_HEAD,
+        'with Sheet("F"):\n    with power(P0, ret=N): feed(TC.A)\nP = TC.A\n' + _FIRST,
+    ),
+    "a terminal of another strip": (
+        _STRIP_HEAD,
+        'with Sheet("F"):\n    with power(P0, ret=N): feed(TC[1])\nP = TC[2]\n' + _FIRST,
+    ),
+}
+
+
+def fed_from(source: str, text: str) -> str:
+    """Return the drawing *text* of `_drawing()` with P from *source*, a key of `SOURCES`."""
+    head, first = SOURCES[source]
+    assert text.count(_RAIL) == text.count(_FIRST) == 1
+    return text.replace(_RAIL, head).replace(_FIRST, first)
+
+
 def _drawing(strip: str, sheets: str) -> str:
     """Return a drawing of *sheets* with the strip TB of *strip*, and each device that the sheets use."""
     used = sorted(set(re.findall(r"\b(LS|PX|R)(\d+)\b", sheets)))

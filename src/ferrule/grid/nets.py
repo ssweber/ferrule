@@ -48,6 +48,11 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "unplaced": a terminal symbol for a terminal that the build did not
   place on the sheet.
 - "unlisted": a port claims a wire that its list of drawn ends omits.
+- "strayed": the line of a device's wire ends at the wrong terminal of the
+  right jumper bar.
+- "barless": a line between two terminals of a jumper bar that stands for
+  no wire, and for no bar whose terminals the sheet draws. The rules for
+  these two follow the rules for a stretch.
 - "twice": a second symbol for one terminal on the sheet. The rules
   for terminal symbols follow the rules for a page cut.
 
@@ -150,6 +155,38 @@ terminal each wire lands on. The rules for terminal symbols still ask
 for a symbol or a name of each terminal where the sheet puts the end of
 a wire.
 
+A head is a cell where a line gets its supply from off the row. It is the
+name of a rail or of a point, an arrow from another sheet, or the pin that a
+block starts from. The cell shows it (`_Lines.heads`): a line leaves the
+cell, and no line runs into it at the W side. A name inside a row is a head
+too, for the line that leaves it.
+
+Each row that uses a bank starts at the rail, though the jumper bar can feed
+its terminal with no wire from the rail to it. So a line from a head
+is right at each terminal of a bar that the head feeds, whatever stands at
+the head. Two terminals that are fed this way need no line between them.
+Two rules tell the terminals apart (`Screws.exact`):
+
+- The wire of a device in a row lands on one terminal, and a line has to
+  join the device to that terminal. More lines to other terminals of the bar
+  are right. When the lines join the device only to other terminals, the
+  wire is "strayed". A name that gives a terminal counts as that terminal,
+  such as "TB-1 / P".
+- A line can join terminals of one bar with nothing on it that feeds the
+  bar: no pin with a wire into the bar, and no name that is a head. The
+  line then stands for a wire between two of the terminals, or for the bars
+  between them. For the bars, the sheet has to draw each terminal that a
+  wire ends at between the two. Otherwise the line is "barless". A line
+  from TB:1 to TB:4 is one example, when TB:2 is drawn only on another
+  sheet. A reader takes it for one jumper from TB:1 to TB:4. How such a
+  line should look is an open question of issue #304.
+
+A name or an arrow where a line ends feeds nothing, because the line goes on
+from there to another place.
+
+The plug pins whose wires land on one flying lead stay one place in both
+rules, because a field box has one wire for the lead.
+
 The sheet also asks for this:
 
 - A cell or a stub for each earth pin and each Return pin of a device on
@@ -239,6 +276,13 @@ The check has these limits:
 - A name that gives only the rail stands for everything that feeds a bar
   on the rail's point. So the check accepts the bare name `P` before a
   terminal that another bank of P feeds.
+- "barless" accepts each line that starts at a name, also at a name that
+  gives a terminal of the same bar, such as "TB-1 / P". It then does not ask
+  which terminals the bar passes.
+- "strayed" asks only about a wire between a pin of a device and a terminal
+  of a bank. For a wire from another terminal or a core, the page does not
+  show which terminal the row uses. So the check misses such a line at the
+  wrong terminal of the right bar.
 - "undrawn" accepts a pin that the sheet draws twice when one of the two
   cells has the line.
 - When one line ends at both sides of a terminal, "undrawn" asks for only
@@ -267,6 +311,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
+from itertools import product
 from typing import TYPE_CHECKING
 
 from ferrule.built import (
@@ -729,7 +774,9 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             ends = (name, asked.returns[name])
             found += open_cells.get(name) or [Fault("undrawn", text, ends=ends)]
     lines = stretches(pages)
-    found += _unjoined(pages, lines, built, sheet, here, asked, screws)
+    drawn = _Lines(pages, lines, here, screws)
+    found += _unjoined(drawn, built, sheet, asked)
+    found += _barless(drawn, built)
     found += _unfed(pages, lines, built, screws)
     found += [Fault("undrawn", str(pin), ends=(pin,)) for pin in _unstubbed(pages, built)]
     for k, (track, column), cell in every:
@@ -1365,6 +1412,7 @@ class _Lines:
         screws: Screws,
     ) -> None:
         self.pages = pages
+        self.lines = lines
         self.screws = screws
         self.here = set(map(screws.one, here))
         self.at = {place: line for line in lines for place in line.ends}
@@ -1393,6 +1441,20 @@ class _Lines:
                 if port.pin is None:
                     self.named.setdefault(port.point, set()).add(i)
 
+    def heads(self, line: Stretch) -> list[Port]:
+        """Return the port of each head that *line* starts at.
+
+        The module docstring says what a head is.
+        """
+
+        def starts(place: Place) -> bool:
+            """Say whether a line leaves the cell of *place* there, and none runs into the cell."""
+            k, at, side = place
+            name = self.pages[k].cells[at].token == "name"
+            return side != "W" and (name or (k, at, "W") not in self.at)
+
+        return [port for place, port in line.ends.items() if starts(place)]
+
     def lost(self, ends: tuple[NodeId, NodeId], point: NodeId | None) -> NodeId | None:
         """Return the end of *ends* that the pages do not join to the other end, or None.
 
@@ -1411,14 +1473,46 @@ class _Lines:
                 return end
         return None
 
+    def strays(self, ends: tuple[NodeId, NodeId]) -> bool:
+        """Say whether lines join a device to other terminals of a jumper bar, and none to the right one.
+
+        One of *ends* is the device's and the other the terminal, or the answer
+        is False. The module docstring states the rule. The answer is False too
+        when no line joins the two, not even at another terminal.
+        """
+        exact, banks = self.screws.exact, self.screws.bank_of
+        one, two = map(exact, ends)
+        device = two if one in banks else one
+        if not isinstance(device, PinId) or not (one in banks or two in banks):
+            return False
+        on_one, on_two = (self.of.get(self.screws.one(end), set()) for end in ends)
+        near = False
+        for i in on_one & on_two:
+            heads = self.heads(self.lines[i]) if i < len(self.lines) else []
+            starts, stops = ([p for p in self.held[i] if _on(p, end, self.screws)] for end in ends)
+            for p, q in product(starts, stops):
+                if p is q:
+                    continue
+                if (p in heads and two in banks) or (q in heads and one in banks):
+                    return False
+                if one in map(exact, _labels(p)) and two in map(exact, _labels(q)):
+                    return False
+                near = True
+        return near
+
     def fault(
-        self, text: str, end: NodeId, ends: tuple[NodeId, ...], wire: WireId | None = None
+        self,
+        text: str,
+        end: NodeId,
+        ends: tuple[NodeId, ...],
+        wire: WireId | None = None,
+        kind: str = "undrawn",
     ) -> Fault:
-        """Return an "undrawn" fault at the first cell that draws *end*."""
+        """Return a fault of *kind* at the first cell that draws *end*."""
         if end not in self.stands:
-            return Fault("undrawn", text, wire=wire, ends=ends)
+            return Fault(kind, text, wire=wire, ends=ends)
         k, at = self.stands[end]
-        return Fault("undrawn", text, at, self.pages[k].label, wire=wire, ends=ends)
+        return Fault(kind, text, at, self.pages[k].label, wire=wire, ends=ends)
 
 
 def _has_name(line: Stretch | None, point: NodeId | None) -> bool:
@@ -1430,22 +1524,13 @@ def _has_name(line: Stretch | None, point: NodeId | None) -> bool:
     )
 
 
-def _unjoined(
-    pages: Sequence[Grid],
-    lines: Sequence[Stretch],
-    built: BuiltProject,
-    sheet: BuiltSheet,
-    here: Collection[NodeId],
-    asked: _Asked,
-    screws: Screws,
-) -> list[Fault]:
+def _unjoined(drawn: _Lines, built: BuiltProject, sheet: BuiltSheet, asked: _Asked) -> list[Fault]:
     """Return a fault for each wire and each mounting that the lines of the sheet do not draw.
 
-    The module docstring states the rules. *lines* holds the stretches of
-    the sheet, *here* the pins that the sheet names or its pages draw, and
-    *asked* what the sheet asks for.
+    The module docstring states the rules. *drawn* holds the lines of the
+    sheet, and *asked* what the sheet asks for.
     """
-    drawn = _Lines(pages, lines, here, screws)
+    screws = drawn.screws
     wires = {wire.id: wire for wire in built.wires}
 
     def leads(line: Stretch | None, wire: BuiltWire, pin: NodeId) -> bool:
@@ -1462,7 +1547,7 @@ def _unjoined(
     landings = {each.lands for each in cords}
     found: list[Fault] = []
     unfed: set[WireId] = set()
-    for k, page in enumerate(pages):
+    for k, page in enumerate(drawn.pages):
         for at, cell in sorted(page.cells.items()):
             port = cell.w
             if port is None or port.pin is None:
@@ -1488,6 +1573,8 @@ def _unjoined(
         end = drawn.lost(ends, wire.point)
         if end is not None:
             found.append(drawn.fault(str(wire.id), end, ends, wire.id))
+        elif drawn.strays(ends):
+            found.append(drawn.fault(str(wire.id), ends[1], ends, wire.id, "strayed"))
     cores: set[NodeId] = {cord.pin for each in cords for cord in each.cords}
     cores |= {each.core for cable in built.free_pins for each in cable.pins}
     for tie in _ties(built, drawn.stands):
@@ -1498,6 +1585,51 @@ def _unjoined(
             end = drawn.lost(tie, drawn.point[tie[0]])
             if end is not None:
                 found.append(drawn.fault(f"the line between {tie[0]} and {tie[1]}", end, tie))
+    return found
+
+
+def _barless(drawn: _Lines, built: BuiltProject) -> list[Fault]:
+    """Return a fault for each line between two terminals of a jumper bar that stands for no bar.
+
+    The module docstring states the rule. *drawn* holds the lines of the
+    sheet.
+    """
+    screws = drawn.screws
+    wired = {wire.drawn or (wire.start, wire.end) for wire in built.wires if wire.kind != "bar"}
+    feeds = {
+        (start, screws.one(end)) for start, end in wired if screws.one(start) != screws.one(end)
+    }
+
+    def joins(one: NodeId, two: NodeId) -> bool:
+        """Say whether the build joins the two terminals by a wire, or by bars that the pages show."""
+        if (one, two) in wired or (two, one) in wired:
+            return True
+        return {one, two} <= screws.ends and screws.between(one, two) <= drawn.stands.keys()
+
+    found: list[Fault] = []
+    for line in drawn.lines:
+        # The terminals on the line, by their bar.
+        bars: dict[NodeId, dict[NodeId, Place]] = {}
+        for place in sorted(line.ends):
+            pin = line.ends[place].pin
+            if pin is not None and pin in screws.bank_of:
+                bars.setdefault(screws.one(pin), {}).setdefault(pin, place)
+        for bar, terminals in bars.items():
+            # What feeds the bar is right at each of its terminals.
+            if any(port.pin is None for port in drawn.heads(line)) or any(
+                (name, bar) in feeds for port in line.ends.values() for name in _labels(port)
+            ):
+                continue
+            first, *left = sorted(terminals, key=screws.place)
+            reached = [first]
+            while on := [two for two in left if any(joins(one, two) for one in reached)]:
+                reached += on
+                left = [two for two in left if two not in on]
+            if left:
+                k, at, _ = terminals[left[0]]
+                text = f"the line from {first} to {left[0]}"
+                page = drawn.pages[k].label
+                found.append(Fault("barless", text, at, page, ends=(first, left[0])))
     return found
 
 

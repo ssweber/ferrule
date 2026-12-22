@@ -1,4 +1,7 @@
-"""The check of a page takes the terminals of a jumper bar for one place."""
+"""The check of a page lets a rail feed any terminal of a jumper bar.
+
+The wire of a device has to end at its own terminal.
+"""
 
 from __future__ import annotations
 
@@ -7,12 +10,13 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import combinations
 
 import pytest
 import test_shapes as shapes
-from bank_shapes import BANKS, COMBS, _drawing, _sheets, random_banks
-from crossed import HYPOTHESIS
-from terminal_faults import BANK_COUNTS, BANK_FAULTS, faults
+from bank_shapes import BANKS, COMBS, SOURCES, _drawing, _sheets, fed_from, random_banks
+from crossed import HYPOTHESIS, cross
+from terminal_faults import BANK_COUNTS, BANK_FAULTS, Known, faults
 from test_grid import lost_lines
 from ways import STYLES
 
@@ -22,6 +26,7 @@ from ferrule.grid.cells import Grid, Port
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import package
+from ferrule.grid.screws import Screws
 from ferrule.grid.text import dump
 from ferrule.ids import BankId, NodeId, PinId, TerminalId, WireId
 from ferrule.style import PRESETS
@@ -65,10 +70,10 @@ def _built(text: str) -> BuiltProject:
     return built
 
 
-def _pages(built: BuiltProject) -> Iterator[tuple[BuiltSheet, Grid]]:
+def _pages(built: BuiltProject, style: str = "us") -> Iterator[tuple[BuiltSheet, Grid]]:
     """Yield each page of a drawing whose sheets take one page each, with its sheet."""
     sheets = {str(sheet.number): sheet for sheet in built.sheets}
-    for page in package(built, PRESETS["us"]).pages:
+    for page in package(built, STYLES[style]).pages:
         found = page.placed.grid
         if found.label in sheets:
             yield sheets[found.label], found
@@ -178,12 +183,17 @@ def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
                     seed == 113 and text == "TB:2>LS15:13 at LS15:13"
                 ), (seed, text)
             else:
-                known = {"twice": r"TB:\d+ drawn \d+ times", "unplaced": r"TB:[A-Z]+"}
+                known = {
+                    "twice": r"TB:\d+ drawn \d+ times",
+                    "unplaced": r"TB:[A-Z]+",
+                    "barless": r"the line from TB:\w+ to TB:\w+",
+                }
                 assert kind in known and re.fullmatch(known[kind], text), (seed, kind, text)
             counts[kind] += 1
             lines.append(f"{seed} {kind} {text}")
     digest = hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()[:8]
-    found = (counts["twice"], counts["unlisted"], counts["unplaced"], digest)
+    kinds = ("twice", "unlisted", "unplaced", "barless")
+    found = (*(counts[kind] for kind in kinds), digest)
     assert found == BANK_COUNTS[first], "\n".join(lines)
 
 
@@ -259,7 +269,7 @@ _TWO_BANKS = _drawing(
 )
 
 
-def test_a_line_to_another_terminal_of_the_bar_is_true() -> None:
+def test_a_device_drawn_at_another_terminal_of_the_bar_is_strayed_and_not_false() -> None:
     """Sheet B draws the line from P to LS3 through TB:2, and TB:4 is on the same bar.
 
     The row names TB:2, so the sheet still asks for its cell. No wire of the
@@ -270,6 +280,7 @@ def test_a_line_to_another_terminal_of_the_bar_is_true() -> None:
     moved = _to(page, TerminalId("TB", "2"), TerminalId("TB", "4"))
     assert [(f.kind, f.text) for f in check_pages([moved], built, sheet)] == [
         ("undrawn", "TB:2"),
+        ("strayed", "TB:2>LS3:13"),
         ("unplaced", "TB:4"),
     ]
 
@@ -283,7 +294,7 @@ def test_a_line_to_a_terminal_of_another_bank_is_false() -> None:
 
 
 def test_a_comb_makes_two_banks_one_bar() -> None:
-    """The same two banks with a comb between them let the line to TB:5 stand for TB:2.
+    """The same two banks with a comb between them make the line to TB:5 "strayed" and not "false".
 
     The sheet still asks for the cell of TB:2. The bar into TB:2 starts at
     TB:1, so the sheet places TB:1 too. No wire of the sheet ends at TB:5,
@@ -297,26 +308,270 @@ def test_a_comb_makes_two_banks_one_bar() -> None:
     for number, more in (("1", []), ("5", [("unplaced", "TB:5")])):
         moved = _to(page, pin, TerminalId("TB", number))
         faults = check_pages([moved], built, sheet)
-        assert [(f.kind, f.text) for f in faults] == [("undrawn", str(pin)), *more]
+        assert [(f.kind, f.text) for f in faults] == [
+            ("undrawn", str(pin)),
+            ("strayed", "TB:2>LS3:13"),
+            *more,
+        ]
 
 
 def test_a_symbol_of_a_bank_that_no_wire_ends_at_is_unplaced() -> None:
-    """The line through a symbol of the bank TB:A stands for the line through TB:2.
+    """The line through a symbol of the bank TB:A does not stand for the line through TB:2.
 
-    So the lines of the page are true. Before #285, a drawing with a bank on
-    a ZIPLink module drew such a symbol, `ZL1:N`, beside `ZL1-13`.
+    Before #285, a drawing with a bank on a ZIPLink module drew such a symbol,
+    `ZL1:N`, beside `ZL1-13`.
     """
     built = _built(_TWO_BANKS)
     (_, (sheet, page)) = _pages(built)
     wrong = _to(page, TerminalId("TB", "2"), BankId("TB", "A"))
     assert [(f.kind, f.text) for f in check_pages([wrong], built, sheet)] == [
         ("undrawn", "TB:2"),
+        ("strayed", "TB:2>LS3:13"),
         ("unplaced", "TB:A"),
     ]
     (warning,) = mismatches(built, sheet, [wrong])
     assert warning.message.endswith(
         "TB:2 is not drawn; TB:A is drawn as a terminal, but no wire of this sheet ends at it"
     )
+
+
+def _sheet(built: BuiltProject, title: str) -> tuple[BuiltSheet, Grid]:
+    """Return the sheet with *title* and its one page."""
+    ((sheet, page),) = [each for each in _pages(built) if each[1].title == title]
+    return sheet, page
+
+
+def _bar_faults(pages: list[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[Known]:
+    """Return the faults of *pages* that tell the terminals of a jumper bar apart."""
+    found = check_pages(pages, built, sheet)
+    return [(f.kind, f.text) for f in found if f.kind in ("strayed", "barless")]
+
+
+@pytest.mark.parametrize(
+    ("text", "title"),
+    [
+        # P lands on TB:6, and its rail runs into TB-7 too.
+        pytest.param(random_banks(87), "B", id="a rail into the next terminal"),
+        # P lands on TB:2, and the sheet draws rows at TB-2 and TB-6.
+        pytest.param(random_banks(3), "B", id="a rail into a later terminal"),
+        # The name of X stands for TB:1, which only sheet A draws.
+        pytest.param(
+            _drawing(
+                "A=Bank(4)",
+                _sheets(
+                    "P > N / with wire(TB[1]) as X: load(R9)",
+                    "X > N / with wire(LS1): load(R2)",
+                ),
+            ),
+            "B",
+            id="a name for a terminal of another sheet",
+        ),
+        pytest.param(
+            BANKS["bank, rows that each bring a switched line to a terminal"],
+            "A",
+            id="two switched lines that feed one bar",
+        ),
+    ],
+)
+def test_a_line_from_what_feeds_a_bar_is_right_at_each_terminal(text: str, title: str) -> None:
+    built = _built(text)
+    sheet, page = _sheet(built, title)
+    assert _bar_faults([page], built, sheet) == []
+
+
+# Rows that use the bar at another terminal than the one that the wire from P lands on.
+FED = {
+    "two rows, each at a terminal of its own": (
+        "P > N / with wire(TB[2], LS1): load(R1)",
+        "P > N / with wire(TB[1], LS3): load(R3) / with wire(TB[3], LS4): load(R4)",
+    ),
+    "two rows at a terminal that the bar feeds": (
+        "P > N / with wire(TB[2], LS1): load(R1)",
+        "P > N / with wire(TB.A, LS3): load(R3) / with wire(TB.A, LS4): load(R4)",
+    ),
+    "a row below a block that starts at the terminal of the wire": (
+        "P > N / with wire(TB[2], LS1): load(R1)",
+        "TB[2] > N / load(R2) / P > N / with wire(TB.A, LS3): load(R3) / load(R4)",
+    ),
+    "one sheet": (
+        "P > N / with wire(TB[2], LS1): load(R1)"
+        " / TB[2] > N / load(R2) / P > N / with wire(TB[3], LS3): load(R3)",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "style"),
+    cross({name: name for name in FED}, {each: each for each in SOURCES}, {s: s for s in STYLES}),
+)
+def test_whatever_stands_at_the_head_may_enter_any_terminal_of_the_bar(
+    name: str, source: str, style: str
+) -> None:
+    """The page of each source has no fault, and each device moved to TB:6 is "strayed"."""
+    built = _built(fed_from(source, _drawing("A=Bank(6)", _sheets(*FED[name]))))
+    moved = 0
+    for sheet, page in _pages(built, style):
+        assert _bar_faults([page], built, sheet) == [], dump(page)
+        for wire in built.wires:
+            if wire.sheet != sheet.number or not str(wire.end).startswith("LS"):
+                continue
+            wrong = _to(page, wire.start, TerminalId("TB", "6"))
+            assert ("strayed", str(wire.id)) in _bar_faults([wrong], built, sheet)
+            moved += 1
+    assert moved >= 2
+
+
+@pytest.mark.parametrize(
+    ("first", "source", "style"),
+    cross(
+        [
+            pytest.param(n, id=str(n), marks=[HYPOTHESIS] if n >= 20 else [])
+            for n in range(0, 40, 5)
+        ],
+        {each: each for each in SOURCES if each != "a rail"},
+        {s: s for s in ("us", "iec")},
+    ),
+)
+def test_a_random_bank_gets_the_faults_of_a_rail_from_each_source(
+    first: int, source: str, style: str
+) -> None:
+    """The faults are those of the page with a rail, unless a block starts at a terminal of the bar.
+
+    From a rail, such a block starts at a name, such as "TB-1 / P". When the
+    point of P has no name to print, the block starts at the symbol of the
+    terminal, and a line from there can be "barless".
+    """
+    compared = 0
+    for seed in range(first, first + 5):
+        text = random_banks(seed)
+        own = {part[0] for part in text.split('with Sheet("')[1:] if "power(TB" in part}
+        found: list[set[tuple[str, bool, str, str]]] = []
+        for each in ("a rail", source):
+            built = ferrule.build(shapes._record(fed_from(each, text)))
+            if built.errors:
+                break
+            # A cut can put a sheet on several pages, and not at the same place for each source.
+            pages = package(built, STYLES[style]).pages
+            found.append(
+                {
+                    (str(sheet.title), sheet.title in own, *fault)
+                    for sheet in built.sheets
+                    if sheet.title != "F"
+                    for fault in _bar_faults(
+                        [page.placed.grid for page in pages if page.number == sheet.number],
+                        built,
+                        sheet,
+                    )
+                }
+            )
+        if len(found) < 2:
+            continue
+        rail, other = found
+        assert rail <= other, seed
+        assert {fault[1:3] for fault in other - rail} <= {(True, "barless")}, seed
+        compared += 1
+    assert compared
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize("place", ["TT[1]", "TU[1]", "HR.BN"])
+def test_a_place_that_two_sheets_use_may_reach_the_bar_at_any_terminal(
+    place: str, style: str
+) -> None:
+    """The wire from *place* lands on TB:1, and sheet B draws it at TB:2, which its row uses.
+
+    TT:1 is a terminal of no bank, TU:1 one of a bank, and HR.BN a core.
+    """
+    text = _drawing(
+        "A=Bank(6)",
+        _sheets(
+            f"P > N / with wire({place}, TB[1], LS1): load(R1)",
+            f"P > N / with wire({place}, TB.A, LS2): load(R2)",
+        ),
+    )
+    strips = '    TT = Strip("TT", T=Terminals(8, wires=4))\n    TU = Strip("TU", A=Bank(4))\n'
+    cable = (
+        'HR = Cable("CBL1", "Run", cores=["BN", "BU"], '
+        'ends=(Location("Panel"), Location("Field")))\n'
+    )
+    text = text.replace("    TB = Strip(", strips + "    TB = Strip(", 1)
+    text = text.replace('with Location("Main"):', cable + 'with Location("Main"):', 1)
+    built = _built(text)
+    assert any(
+        str(wire.end) == "TB:1" and str(wire.start)[:2] in ("TT", "TU", "CB")
+        for wire in built.wires
+    )
+    for sheet, page in _pages(built, style):
+        assert "strayed" not in {kind for kind, *_ in _bar_faults([page], built, sheet)}, dump(page)
+
+
+def test_a_device_in_a_row_must_reach_the_terminal_of_its_wire() -> None:
+    """The page draws TB:3 in place of TB:2. The line from LS9 is wrong, and one from P is not."""
+    for row, wires in (
+        ("with wire(TB[2], LS1): load(R1)", ["TB:2>LS1:13"]),
+        ("with wire(LS9, TB[2], LS1): load(R1)", ["LS9:14>TB:2", "TB:2>LS1:13"]),
+    ):
+        built = _built(_drawing("A=Bank(4)", _sheets(f"P > N / {row}")))
+        ((sheet, page),) = _pages(built)
+        wrong = _to(page, TerminalId("TB", "2"), TerminalId("TB", "3"))
+        assert _bar_faults([wrong], built, sheet) == [("strayed", wire) for wire in wires]
+
+
+def test_a_line_past_a_terminal_that_no_page_of_the_sheet_draws_is_barless() -> None:
+    """The line from TB:1 to TB:4 passes TB:2 and TB:3, which only another sheet draws.
+
+    How the page should show such a bar is question (b) of #304, so the
+    user is not told.
+    """
+    built = _built(random_banks(87))
+    sheet, page = _sheet(built, "A")
+    assert _bar_faults([page], built, sheet) == [("barless", "the line from TB:1 to TB:4")]
+    assert mismatches(built, sheet, [page]) == []
+
+
+def test_an_arrow_on_a_line_between_two_terminals_feeds_neither() -> None:
+    """The arrow of X leaves the line from TB:1 to TB:3, which passes TB:2 of sheet B."""
+    rows = "P > N / with wire(TB[1]) as X: /     with wire(TB.A, LS1): load(R1)"
+    built = _built(
+        _drawing("A=Bank(4)", _sheets(rows, "TB[2] > N / load(R2) / load(R4) / X > N / load(R3)"))
+    )
+    sheet, page = _sheet(built, "A")
+    assert "arrow" in {cell.token for cell in page.cells.values()}
+    assert _bar_faults([page], built, sheet) == [("barless", "the line from TB:1 to TB:3")]
+
+
+@pytest.mark.parametrize(("number", "strayed"), [("2", False), ("1", True)])
+def test_a_name_that_gives_another_terminal_of_the_bar_does_not_stand_for_the_device_s_terminal(
+    number: str, strayed: bool
+) -> None:
+    """The wire of LS3 starts at TB:2, and a name in the place of that symbol gives the terminal."""
+    built = _built(_TWO_BANKS)
+    sheet, page = _sheet(built, "B")
+    cells = {
+        at: replace(
+            cell, token="name", w=Port(None, cell.w.point, names=(TerminalId("TB", number),))
+        )
+        if cell.w is not None and cell.w.pin == TerminalId("TB", "2")
+        else cell
+        for at, cell in page.cells.items()
+    }
+    found = _bar_faults([replace(page, cells=cells)], built, sheet)
+    assert found == ([("strayed", "TB:2>LS3:13")] if strayed else [])
+
+
+@pytest.mark.parametrize("name", sorted(DRAWINGS))
+def test_the_check_reports_two_terminals_of_a_bar_that_change_places(name: str) -> None:
+    built = _built(DRAWINGS[name])
+    screws = Screws(built)
+    for sheet, page in _pages(built):
+        before = Counter(check_pages([page], built, sheet))
+        drawn = {c.w.pin for c in page.cells.values() if c.w and c.w.pin in screws.bank_of}
+        for one, two in combinations(sorted(filter(None, drawn)), 2):
+            if screws.one(one) != screws.one(two):
+                continue
+            aside = PinId("X", "X")
+            wrong = _to(_to(_to(page, one, aside), two, one), aside, two)
+            assert Counter(check_pages([wrong], built, sheet)) - before, (sheet.title, one, two)
 
 
 def test_a_line_between_two_pins_of_a_joins_is_false() -> None:

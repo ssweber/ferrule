@@ -2353,8 +2353,9 @@ def test_a_block_from_another_bank_on_a_later_sheet_draws_its_bars() -> None:
     ],
 )
 def test_a_name_of_a_bank_that_lists_another_bank_is_found(tmp_path: Path, rows: str) -> None:
-    # A name such as `TB-2 / P` gives the jumper bar that the line comes from. Each terminal of
-    # that bar is right, and a terminal of another bank on the same rail is wrong.
+    # A name such as `TB-2 / P` gives the jumper bar that the line comes from. A terminal of
+    # another bank on the same rail is wrong. Another terminal of that bar is right where the line
+    # runs into a terminal, and "strayed" where a device hangs on the name (#298).
     count = max(int(n) for n in re.findall(r"\bR(\d+)\b", rows))
     relays = "\n".join(
         f'    R{n} = ControlRelay("R{n}").spare("contact")' for n in range(1, count + 1)
@@ -2377,7 +2378,9 @@ def test_a_name_of_a_bank_that_lists_another_bank_is_found(tmp_path: Path, rows:
                 names = tuple(other if name in listed else name for name in cell.w.names)
                 cells = {**found.cells, at: replace(cell, w=replace(cell.w, names=names))}
                 faults = check(replace(found, cells=cells), built, sheet)
-                assert bool(faults) == (tag == "TC"), (tag, n, faults)
+                kinds = {fault.kind for fault in faults}
+                assert bool(kinds - {"strayed"}) == (tag == "TC"), (tag, n, faults)
+                assert other not in listed or not faults, (tag, n, faults)
                 tried += 1
     assert tried
 
