@@ -32,6 +32,7 @@ from collections.abc import Set
 from dataclasses import dataclass, replace
 from typing import Literal, TypeVar, assert_never
 
+from ferrule.declare import Rail
 from ferrule.parts import Load, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import (
@@ -216,6 +217,23 @@ def hosted(bus: BusPower) -> tuple[DeviceRec, str] | None:
 
 
 @dataclass(frozen=True)
+class Untold:
+    """A supply that can feed a load, while the build can't tell the voltage between its outputs.
+
+    That is a `Rail.supply()` that states no voltage, two of three DC rails,
+    or a device with no stated voltage between the two outputs. `names` are
+    the names of the two rails, or the tag of the device. `voltage` is what
+    the drawing states for the supply, if it does: "24vdc" on three DC rails
+    says that the supply is DC. `fix` is the advice that lets the build tell
+    the voltage, or empty when nothing does.
+    """
+
+    names: tuple[str, ...]
+    voltage: Voltage | None
+    fix: str
+
+
+@dataclass(frozen=True)
 class Voltages:
     """The feeds of each point, by the point's index, and the loads in declaration order.
 
@@ -249,11 +267,60 @@ def supply_pairs(model: Model) -> dict[tuple[int, int], Pair]:
     return stated
 
 
-def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozenset[Feed]]:
-    """Return the rails and the supply output pairs in *stated* that feed each point, by its index.
+def untold(model: Model) -> list[tuple[Untold, ...]]:
+    """Return, for each load of `voltages()`, the supplies that `Untold` describes."""
+    col = model.collected
+    outputs = _outputs(model, voltages(model).pairs)
+    reached = spread(model, {p.index: frozenset(p.sources) for p in model.points if p.sources})
 
-    A point that traces to no stated voltage and no neutral is left out.
-    """
+    def supply(a: int, b: int) -> Untold | None:
+        """Return the one supply that has *a* and *b* as two outputs, or None."""
+        x, y = col.nodes[a], col.nodes[b]
+        if x.rail is not None and y.rail is not None:
+            one, two = _rail_feed(x.rail, a), _rail_feed(y.rail, b)
+            if a == b or not one.supply or one.supply != two.supply or between(one, two):
+                return None
+            names = tuple(sorted((one.name, two.name)))
+            volts = one.voltage or two.voltage
+            fix = (
+                "" if volts else f"write volts= in the Rail.supply() that declares {one.supply[0]}"
+            )
+            return Untold(names, volts, fix)
+        a, b = model.joined.get(a, a), model.joined.get(b, b)
+        # Two outputs with a stated voltage are of one pair, or no voltage is between them.
+        if x.device is None or x.device is not y.device or a == b or {a, b} <= outputs.keys():
+            return None
+        rec = x.device
+        parts = {n for n, part in rec.parts.items() if {x.pin, y.pin} & {*part.pin_names}}
+        stated = (v.quantity for v in rec.values if v.kind == "volts" and parts & {*v.parts})
+        volts = next((q for q in stated if isinstance(q, Voltage)), None)
+        # A keyword that names one part, such as a drive's volts_out=, gives no voltage between two.
+        pairs = [
+            k
+            for k, (kind, on) in rec.takes.items()
+            if kind == "volts" and len(on) == 2 == len({*on} & parts)
+        ]
+        fix = f"write {pairs[0]}= on {py_name(rec.tag)}" if pairs and not volts else ""
+        return Untold((rec.tag,), volts, fix)
+
+    found = []
+    for load in voltages(model).loads:
+        carrier = load.carrier
+        points = [] if carrier is None else points_of(model, carrier[0], pins_of(*carrier))
+        met = {
+            supply(x, y)
+            for i, a in enumerate(points)
+            for b in points[i + 1 :]
+            for x in reached.get(a, ())
+            for y in reached.get(b, ())
+        }
+        named = [x for x in met if x is not None]
+        found.append(tuple(sorted(named, key=lambda x: (x.names, x.fix, str(x.voltage)))))
+    return found
+
+
+def _outputs(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, Feed]:
+    """Return the feed of each supply output in *stated*, by the output's pin."""
     col = model.collected
     outputs: dict[int, Feed] = {}
     for key, pair in stated.items():
@@ -261,22 +328,35 @@ def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozen
             nodes = [col.pin(pair.rec, pin) for pin in pair.rec.parts[name].pin_names]
             feed = Feed(pair.rec.tag, nodes[0], pair.voltage, key, name == pair.parts[0])
             outputs |= {model.joined.get(n, n): feed for n in nodes}
+    return outputs
+
+
+def _rail_feed(rail: Rail, node: int) -> Feed:
+    """Return the feed of *rail*, which is *node*."""
+    return Feed(
+        rail.name,
+        node,
+        rail.voltage,
+        neutral=rail.neutral,
+        to_neutral=rail.to_neutral,
+        supply=rail.supply_names,
+    )
+
+
+def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozenset[Feed]]:
+    """Return the rails and the supply output pairs in *stated* that feed each point, by its index.
+
+    A point that traces to no stated voltage and no neutral is left out.
+    """
+    col = model.collected
+    outputs = _outputs(model, stated)
     fed: dict[int, frozenset[Feed]] = {}
     for point in model.points:
         found = set()
         for node in point.sources:
             rail = col.nodes[node].rail
             if rail is not None and (rail.voltage is not None or rail.neutral):
-                found.add(
-                    Feed(
-                        rail.name,
-                        node,
-                        rail.voltage,
-                        neutral=rail.neutral,
-                        to_neutral=rail.to_neutral,
-                        supply=rail.supply_names,
-                    )
-                )
+                found.add(_rail_feed(rail, node))
             elif model.joined.get(node, node) in outputs:
                 found.add(outputs[model.joined.get(node, node)])
         if found:
@@ -375,6 +455,12 @@ def pins_of(rec: DeviceRec, name: str) -> tuple[str, ...]:
     return tuple(pins)
 
 
+def points_of(model: Model, rec: DeviceRec, pins: tuple[str, ...]) -> list[int]:
+    """Return the points that *pins* of *rec* are on."""
+    nodes = [model.collected.pin(rec, pin) for pin in pins]
+    return sorted({model.point_of[n] for n in nodes if n in model.point_of})
+
+
 def across(
     model: Model, fed: dict[int, frozenset[Feed]], rec: DeviceRec, pins: tuple[str, ...]
 ) -> tuple[Across, ...]:
@@ -385,8 +471,7 @@ def across(
     Counting points, not line names, keeps a coil across two reversing motor
     leads single-phase, although one lead carries L1 or L3.
     """
-    nodes = [model.collected.pin(rec, pin) for pin in pins]
-    points = sorted({model.point_of[n] for n in nodes if n in model.point_of})
+    points = points_of(model, rec, pins)
     lined = [p for p in points if any(f.pair is None and not f.neutral for f in fed.get(p, ()))]
     found: dict[Voltage, list[tuple[Feed, Feed, tuple[int, int]]]] = {}
     for i, a in enumerate(points):
