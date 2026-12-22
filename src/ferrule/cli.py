@@ -243,7 +243,8 @@ def _write_outputs(
         # A program that holds the file open, such as Excel on Windows, makes the
         # read or the write fail. The build still writes the other files.
         try:
-            if target.exists() and target.read_text(encoding="utf-8") == text:
+            # Another program may have saved the old file in another encoding.
+            if target.exists() and target.read_bytes() == text.encode():
                 continue
             target.write_text(text, encoding="utf-8", newline="\n")
         except PermissionError:
