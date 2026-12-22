@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from dataclasses import replace
 
 from ferrule.checks._common import joined
 from ferrule.checks.ratings import class_names
 from ferrule.data import tolerance, unlisted, with_tolerances
 from ferrule.declare import Rail
 from ferrule.findings import Finding, Where, finding, site
+from ferrule.project import py_name
 from ferrule.quantities import TableTolerance, Tolerance, Value, Voltage
 from ferrule.resolve import Model
-from ferrule.volts import untold, voltages
+from ferrule.volts import Across, Lines, has_lines, untold, voltages
 
 
 def volts_mismatch(model: Model) -> list[Finding]:
@@ -32,6 +35,14 @@ def volts_mismatch(model: Model) -> list[Finding]:
     A supply whose voltage the build can't tell (`untold()`) may be the right
     one for the part. So the others are then only a warning too, unless the
     part is built for AC and that supply is DC, or the other way around.
+
+    A drive whose `volts_out=` is a range can be set to any voltage in it.
+    So a motor is right when its own range, with the tolerance, holds one of
+    them (`Across.settable`).
+
+    The build reads an output with three pins as three-phase. When no load
+    on all three pins shows that (`Voltages.three_phase`), a wrong voltage
+    from it is only a warning.
 
     The check counts the swing of the supply as well as the tolerance of the
     part. A 230 V motor on 208 V is a real fault in the field, but 208 V is
@@ -63,6 +74,8 @@ def volts_mismatch(model: Model) -> list[Finding]:
         return []
     found = []
     names = class_names(model)
+    lines = voltages(model).lines
+    guessed = lines.keys() - voltages(model).three_phase
     for load, unknown_from in zip(voltages(model).loads, untold(model), strict=True):
         if not load.each:
             continue
@@ -87,7 +100,7 @@ def volts_mismatch(model: Model) -> list[Finding]:
                 # module ships is made by the module's declaration, which names the module.
                 declared = rec.included_with or rec
                 written_as, where = declared.type, declared.where
-            fits = {x.voltage for x in load.each if holds(own, x.voltage, widest)}
+            fits = {x.voltage for x in load.each if holds(own, nearest(own, x), widest)}
             wrong = load.misfits(fits)
             if not wrong:
                 continue
@@ -135,14 +148,31 @@ def volts_mismatch(model: Model) -> list[Finding]:
                 at = site(where, label, written_as)
                 found.append(finding("volts-mismatch", at, hint=hint, level="warning"))
                 continue
+            if all(not x.rails and x.pairs <= guessed for x in wrong):
+                outputs = joined(
+                    sorted({lines[k].rec.part_text(lines[k].part) for x in wrong for k in x.pairs})
+                )
+                label = f"{says}{text} is built for {built}, but it may get {got}"
+                hint = (
+                    f"the build takes the three pins of {outputs} as the lines of a three-phase "
+                    "supply, and no load on all three shows that. If they are the ends and the "
+                    "tap of a winding, write three Source parts in the type, with a voltage for "
+                    f"each pair. Otherwise change the wiring so that {text} gets only {own}"
+                )
+                at = site(where, label, written_as)
+                found.append(finding("volts-mismatch", at, hint=hint, level="warning"))
+                continue
             # A part with two points gets one of several voltages at a time.
             wired = f"is wired across {got}" if len(wrong) == 1 else f"can get {got}"
             if part_class is None:
                 label = f"{text} is built for {built} but {wired}"
-                ways = [w for x in wrong for w in fixes(text, written_as, own, x.voltage, band)]
+                ways = [
+                    w for x in wrong for w in fixes(text, written_as, own, nearest(own, x), band)
+                ]
             else:
                 label = f"{says}{text} is built for {built}, but {text} {wired}"
-                ways = [w for x in wrong for w in class_fixes(text, own, band, x.voltage)]
+                ways = [w for x in wrong for w in class_fixes(text, own, band, nearest(own, x))]
+            ways += [way for x in wrong for way in range_fixes(own, widest, x, lines)]
             # Two voltages can give the same clause. The clauses that change volts= come first.
             hint = ", or ".join(
                 sorted(dict.fromkeys(ways), key=lambda way: not way.startswith("change "))
@@ -267,6 +297,36 @@ def tolerance_unlisted(model: Model) -> list[Finding]:
     return found
 
 
+def lines_not_ac(model: Model) -> list[Finding]:
+    """Warn about each output with three pins whose stated voltage is not AC, as `rating-value`.
+
+    The build reads the voltage between two of three pins only as AC
+    (`volts.supply_lines()`), so it checks no load against a DC voltage.
+    """
+    found = []
+    for rec in model.project.devices:
+        for value in rec.values:
+            volts = value.quantity
+            if value.kind != "volts" or not isinstance(volts, Voltage) or not volts.dc:
+                continue
+            if len(value.parts) != 1 or not has_lines(rec.parts.get(value.parts[0])):
+                continue
+            keyword = f"{value.keyword or 'volts'}="
+            label = (
+                f"{rec.part_text(value.parts[0])} has three pins, and the build can't tell the "
+                f"voltage between two of them from {volts}, so it checks no load against it"
+            )
+            ac = written(replace(volts, ac=True, dc=False))
+            hint = (
+                f'if the pins are the three lines of an AC output, write {keyword}"{ac}"; '
+                "otherwise write one Source part for each side in the type, such as pos and neg, "
+                "with the voltage for the pair"
+            )
+            at = site(Where(value.file, value.line), label, keyword)
+            found.append(finding("rating-value", at, hint=hint, level="warning"))
+    return found
+
+
 def _banded(values: list[Value]) -> bool:
     """Say whether *values* hold a tolerance."""
     return any(value.kind == "tolerance" for value in values)
@@ -294,6 +354,25 @@ def class_fixes(text: str, own: Voltage, band: Tolerance | None, volts: Voltage)
     return [*found, f"use a part that is built for {volts}"]
 
 
+def range_fixes(
+    own: Voltage, band: Tolerance | None, across: Across, lines: Mapping[tuple[int, int], Lines]
+) -> list[str]:
+    """Return the range to write on a drive whose stated voltage is above *own*, as a hint clause.
+
+    A drive can be set below its highest voltage, and never above it.
+    """
+    at = replace(across.voltage, low=own.high, high=own.high)
+    if len(across.pairs) != 1 or own.high >= across.voltage.low or not holds(own, at, band):
+        return []
+    (key,) = across.pairs
+    if key not in lines:
+        return []
+    rec = lines[key].rec
+    keyword = rec.values[key[1]].keyword or "volts"
+    span = written(replace(across.voltage, low=own.high))
+    return [f'write {keyword}="{span}" if {py_name(rec.tag)} can be set to {at}']
+
+
 def rail_hint(
     line: str | None, own: Voltage, volts: Voltage, band: Tolerance | None = None
 ) -> str | None:
@@ -318,6 +397,20 @@ def rail_hint(
     if abs(load * 2 - rail) <= 0.01 * rail:
         return f'if {line} is split phase, write volts="{load:g}/{rail:g}vac" {supply}'
     return None
+
+
+def nearest(own: Voltage, across: Across) -> Voltage:
+    """Return the voltage that a part built for *own* gets, when *across* gives it.
+
+    It is the stated voltage. When that is a range that a drive can be set
+    to, it is the voltage in the range that is nearest to *own*.
+    """
+    volts = across.voltage
+    if not across.settable:
+        return volts
+    # The two ranges meet, or one end of the drive's range is the nearest voltage.
+    at = min(max(own.low, volts.low), volts.high)
+    return replace(volts, low=at, high=at)
 
 
 def same_kind(own: Voltage, volts: Voltage) -> bool:

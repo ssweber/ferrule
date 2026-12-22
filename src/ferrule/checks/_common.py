@@ -126,6 +126,14 @@ def amps_text(amps: float, unit: str = "A") -> str:
     return f"{round(amps, 4):g} {unit}"
 
 
+def at_least(value: float) -> str:
+    """Return *value* to four digits, rounded up, so that a part rated at the number is enough."""
+    step = 10.0 ** (math.floor(math.log10(value)) - 3)
+    steps = value / step
+    whole = round(steps) if math.isclose(steps, round(steps)) else math.ceil(steps)
+    return f"{whole * step:g}"
+
+
 def share_text(amps: float, rating: float) -> str:
     """Return *amps* as a whole percentage of *rating*: "90%"."""
     return f"{round(100 * amps / rating):g}%"

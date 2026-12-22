@@ -5,6 +5,8 @@ is between (`volts.supply_pairs()`). A load counts on a pair when the voltage
 across the load comes from that pair alone (`Across.pairs`). Every load
 counts as on at once, because ferrule knows no duty cycle. A total uses the
 voltage that the supply states, so a swing of the supply changes no total.
+An output with three lines, such as a drive's, is no pair. rated.py works
+out the current of each of its lines.
 
 - On DC, the total is in amps.
 - On AC, the total is in volt-amps.
@@ -89,6 +91,8 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             # Only this pair gives the voltage. A pair that shares a point, such as
             # a second supply on the same 0 V, carries none of the load's current.
             (key,) = across.pairs
+            if key in worked.lines:
+                continue
             share = (
                 None if load.draw is None else normalize(load.draw, unit[key], found[key].voltage)
             )
@@ -109,7 +113,7 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             else [model.collected.pin(carrier[0], pin) for pin in pins_of(*carrier)]
         )
         points = {model.point_of[n] for n in nodes if n in model.point_of}
-        near = {f.pair for p in points for f in worked.feeds.get(p, ()) if f.pair is not None}
+        near = {f.pair for p in points for f in worked.feeds.get(p, ()) if f.pair in found}
         if carrier is None:
             # Only a draw through a bus with no host that fits has no carrier.
             assert load.bus is not None and isinstance(load.bus.host, Unusable)
@@ -120,8 +124,8 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
         elif across is None:
             why = "the build can't tell the voltage across it"
         else:
-            near |= across.pairs
-            givers = [texts[p] for p in across.pairs]
+            near |= across.pairs & found.keys()
+            givers = [texts[p] if p in texts else worked.lines[p].rec.tag for p in across.pairs]
             givers += ["rails " + "/".join(rails) for rails in across.rails]
             givers.sort()
             if len(givers) == 1:

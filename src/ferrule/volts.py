@@ -11,6 +11,11 @@ A point gets its voltage from the rails and supply outputs that feed it:
   supplies state the same voltage.
 - The two outputs of a supply, such as PWS1's + and -, have the voltage that
   the supply's options state between them.
+- One output part can have three pins, such as U, V and W of a drive. The
+  build reads them as the three lines of one three-phase supply, so its AC
+  voltage is the voltage between any two of them. Only a load on all three
+  pins shows that this is right (`Voltages.three_phase`). When the stated
+  voltage is a range, the device can be set to any voltage in it.
 - A point that has no rail or supply output of its own gets them from each
   point that it reaches through the poles of Through parts. A contact
   carries the voltage of its source whether it is open or closed, so
@@ -33,7 +38,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, TypeVar, assert_never
 
 from ferrule.declare import Rail
-from ferrule.parts import Load, lone_returns
+from ferrule.parts import Load, Part, Source, lone_returns
 from ferrule.project import BusPower, DeviceRec, py_name
 from ferrule.quantities import (
     NUMBERS,
@@ -73,6 +78,9 @@ class Feed:
     output of two pairs, such as a center tap, has one feed for each pair.
     A rail has no pair. `supply` names the rails that one `Rail.supply()`
     declares, and is empty on a supply output.
+
+    `line` is True on a pin of an output with three lines, such as a
+    drive's. The three pins have the same `pair`, and each has its own `node`.
     """
 
     name: str
@@ -83,6 +91,7 @@ class Feed:
     neutral: bool = False
     to_neutral: Voltage | None = None
     supply: tuple[str, ...] = ()
+    line: bool = False
 
 
 Spot = tuple[tuple[int, int] | tuple[str, ...], tuple[int, int], tuple[str, str]]
@@ -102,6 +111,9 @@ class Across:
     as `Feed.pair` writes it. `rails` holds each `Rail.supply()` that gives
     it, written as the names of its rails. `spots` holds each two points that
     have the voltage between them, with the supply that gives it.
+
+    `settable` is True when `voltage` is the range that a drive can be set to.
+    The part then gets one voltage in the range.
     """
 
     voltage: Voltage
@@ -111,6 +123,7 @@ class Across:
     pairs: frozenset[tuple[int, int]] = frozenset()
     rails: frozenset[tuple[str, ...]] = frozenset()
     spots: frozenset[Spot] = frozenset()
+    settable: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,6 +136,15 @@ class Pair:
 
     rec: DeviceRec
     parts: tuple[str, str]
+    voltage: Voltage
+
+
+@dataclass(frozen=True)
+class Lines:
+    """An output with three lines: a Source part of three pins, and the AC voltage between them."""
+
+    rec: DeviceRec
+    part: str
     voltage: Voltage
 
 
@@ -174,6 +196,20 @@ class LoadVolts:
             if names:
                 found.append(replace(x, sources=tuple(sorted(names))))
         return found
+
+    @property
+    def mixed(self) -> bool:
+        """Whether the part has other voltages between some two of its points than between others.
+
+        A heater on L1, L2 and N has. A motor that gets 460 VAC from a drive
+        or 480 VAC from its bypass has not, because it has one of the two
+        between any two of its points.
+        """
+        between: dict[tuple[int, int], set[Voltage]] = {}
+        for across in self.each:
+            for _, points, _ in across.spots:
+                between.setdefault(points, set()).add(across.voltage)
+        return len({frozenset(x) for x in between.values()}) > 1
 
     @property
     def carrier(self) -> tuple[DeviceRec, str] | None:
@@ -242,20 +278,28 @@ class Voltages:
     """The feeds of each point, by the point's index, and the loads in declaration order.
 
     `pairs` maps the key of each supply output pair, as `Feed.pair` writes
-    it, to the pair, in declaration order.
+    it, to the pair, in declaration order. `lines` does the same for each
+    output with three pins.
     """
 
     feeds: dict[int, frozenset[Feed]]
     loads: list[LoadVolts]
     pairs: dict[tuple[int, int], Pair]
+    lines: dict[tuple[int, int], Lines]
+
+    @property
+    def three_phase(self) -> frozenset[tuple[int, int]]:
+        """The outputs in `lines` that a load on all three pins shows to be three-phase."""
+        found = {k for load in self.loads for x in load.each if x.three_phase for k in x.pairs}
+        return frozenset(found & self.lines.keys())
 
 
 def voltages(model: Model) -> Voltages:
     """Return the voltages of *model*. The first call works them out and keeps them on the model."""
     if model.voltages is None:
-        stated = supply_pairs(model)
-        fed = feeds(model, stated)
-        model.voltages = Voltages(fed, loads(model, fed), stated)
+        stated, lines = supply_pairs(model), supply_lines(model)
+        fed = feeds(model, stated, lines)
+        model.voltages = Voltages(fed, loads(model, fed), stated, lines)
     return model.voltages
 
 
@@ -271,10 +315,38 @@ def supply_pairs(model: Model) -> dict[tuple[int, int], Pair]:
     return stated
 
 
+def has_lines(part: Part | None) -> bool:
+    """Say whether *part* is an output with three lines: a Source of three pins with no function."""
+    return (
+        isinstance(part, Source)
+        and len(part.pins) == 3
+        and all(pin.function is None for pin in part.pins)
+    )
+
+
+def supply_lines(model: Model) -> dict[tuple[int, int], Lines]:
+    """Return each output with three lines that states an AC voltage, keyed as `supply_pairs()` keys a pair.
+
+    A DC voltage gives nothing. As with three DC rails, the build can't tell
+    the voltage between two of the pins.
+    """
+    stated: dict[tuple[int, int], Lines] = {}
+    for index, rec in enumerate(model.project.devices):
+        for number, value in enumerate(rec.values):
+            if value.kind != "volts" or len(value.parts) != 1:
+                continue
+            (name,) = value.parts
+            volts = value.quantity
+            if isinstance(volts, Voltage) and volts.ac and not volts.dc:
+                if has_lines(rec.parts.get(name)):
+                    stated[(index, number)] = Lines(rec, name, volts)
+    return stated
+
+
 def untold(model: Model) -> list[tuple[Untold, ...]]:
     """Return, for each load of `voltages()`, the supplies that `Untold` describes."""
     col = model.collected
-    outputs = _outputs(model, voltages(model).pairs)
+    outputs = _outputs(model, voltages(model).pairs, voltages(model).lines)
     # The pairs that shared outputs link, such as those of each tap of one winding.
     linked: list[set[tuple[int, int] | None]] = []
     for found in outputs.values():
@@ -309,11 +381,14 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
         on_parts = [v.quantity for v in rec.values if v.kind == "volts" and parts & {*v.parts}]
         stated = [q for q in on_parts if isinstance(q, Voltage)]
         volts = stated[0] if len({(q.ac, q.dc) for q in stated}) == 1 else None
-        # A keyword that names one part, such as a drive's volts_out=, gives no voltage between two.
+        # A keyword that names one part gives a voltage only between three lines, as a drive's does.
         pairs = [
             k
             for k, (kind, on) in rec.takes.items()
-            if kind == "volts" and len(on) == 2 == len({*on} & parts)
+            if kind == "volts"
+            and (
+                len(on) == 2 == len({*on} & parts) or {*on} == parts and has_lines(rec.parts[on[0]])
+            )
         ]
         fix = f"write {pairs[0]}= on {py_name(rec.tag)}" if pairs and not stated else ""
         return Untold((rec.tag,), volts, fix)
@@ -334,8 +409,13 @@ def untold(model: Model) -> list[tuple[Untold, ...]]:
     return found
 
 
-def _outputs(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, set[Feed]]:
-    """Return the feeds of each supply output in *stated*, one for each of its pairs, by the output's pin."""
+def _outputs(
+    model: Model, stated: dict[tuple[int, int], Pair], lines: dict[tuple[int, int], Lines]
+) -> dict[int, set[Feed]]:
+    """Return the feeds of each supply output in *stated* and *lines*, by the output's pin.
+
+    An output has one feed for each pair that it is in.
+    """
     col = model.collected
     outputs: dict[int, set[Feed]] = {}
     for key, pair in stated.items():
@@ -345,6 +425,12 @@ def _outputs(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, set
             feed = Feed(pair.rec.tag, nodes[0], pair.voltage, key, name == pair.parts[0])
             for node in nodes:
                 outputs.setdefault(node, set()).add(feed)
+    for key, output in lines.items():
+        for pin in output.rec.parts[output.part].pin_names:
+            node = col.pin(output.rec, pin)
+            node = model.joined.get(node, node)
+            feed = Feed(output.rec.tag, node, output.voltage, key, line=True)
+            outputs.setdefault(node, set()).add(feed)
     return outputs
 
 
@@ -360,13 +446,15 @@ def _rail_feed(rail: Rail, node: int) -> Feed:
     )
 
 
-def feeds(model: Model, stated: dict[tuple[int, int], Pair]) -> dict[int, frozenset[Feed]]:
-    """Return the rails and the supply output pairs in *stated* that feed each point, by its index.
+def feeds(
+    model: Model, stated: dict[tuple[int, int], Pair], lines: dict[tuple[int, int], Lines]
+) -> dict[int, frozenset[Feed]]:
+    """Return the rails and the supply outputs in *stated* and *lines* that feed each point, by its index.
 
     A point that traces to no stated voltage and no neutral is left out.
     """
     col = model.collected
-    outputs = _outputs(model, stated)
+    outputs = _outputs(model, stated, lines)
     fed: dict[int, frozenset[Feed]] = {}
     for point in model.points:
         found = set()
@@ -440,14 +528,15 @@ def tells(line: Feed) -> bool:
 def between(a: Feed, b: Feed) -> Voltage | None:
     """Return the voltage between *a* and *b*, or None when the build can't tell it.
 
-    - The two outputs of one supply have the supply's voltage between them.
+    - The two outputs of one supply have the supply's voltage between them,
+      and so do any two lines of one output with three.
     - Two AC lines of one `Rail.supply()` have its voltage between them.
     - The two rails of a DC `Rail.supply()` have its voltage between them,
       whichever is positive. Three or more DC rails give none.
     - An AC line and the neutral of its own supply have the line's voltage
       to neutral between them.
     """
-    if a.pair is not None and a.pair == b.pair and a.high != b.high:
+    if a.pair is not None and a.pair == b.pair and a.node != b.node:
         return a.voltage
     if a.pair is not None or b.pair is not None or a.node == b.node:
         return None
@@ -489,7 +578,11 @@ def across(
     leads single-phase, although one lead carries L1 or L3.
     """
     points = points_of(model, rec, pins)
-    lined = [p for p in points if any(f.pair is None and not f.neutral for f in fed.get(p, ()))]
+    lined = [
+        p
+        for p in points
+        if any(f.line or (f.pair is None and not f.neutral) for f in fed.get(p, ()))
+    ]
     found: dict[Voltage, list[tuple[Feed, Feed, tuple[int, int]]]] = {}
     for i, a in enumerate(points):
         for b in points[i + 1 :]:
@@ -518,6 +611,7 @@ def across(
                 frozenset(fa.pair for fa, _, _ in met if fa.pair is not None),
                 frozenset(fa.supply for fa, _, _ in met if fa.pair is None),
                 frozenset((fa.pair or fa.supply, at, (fa.name, fb.name)) for fa, fb, at in met),
+                volts.low != volts.high and all(fa.line for fa, _, _ in met),
             )
         )
     return tuple(each)
@@ -608,6 +702,7 @@ def keywords_for(
 def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
     """Return each Load part, each other part with a voltage or draw, and each `Bus`.
 
+    The voltage of a Source is what it supplies, so it makes the part no load.
     They come in declaration order. A device's Bus draws come after its
     parts. A part's draw is the first one that the drawing, the device type
     or the part class states for it. The voltages across a Bus draw are the
@@ -622,7 +717,11 @@ def loads(model: Model, fed: dict[int, frozenset[Feed]]) -> list[LoadVolts]:
     for rec in model.project.devices:
         for name, part in rec.parts.items():
             own, draw = stated(rec, name)
-            if not isinstance(part, Load) and not own and draw is None:
+            if (
+                not isinstance(part, Load)
+                and draw is None
+                and (not own or isinstance(part, Source))
+            ):
                 continue
             pins = pins_of(rec, name)
             each = across(model, fed, rec, pins)

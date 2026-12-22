@@ -632,6 +632,11 @@ class Source(_Ends):
     `minus=True` marks the minus output of a DC supply. The minus outputs of
     several supplies may be one point.
 
+    One Source part with three pins, such as U, V and W of a drive, is the
+    three lines of one three-phase supply. A winding with a center tap is
+    three Source parts, such as `x1`, `x0` and `x2`, with a voltage for each
+    pair (`Device.takes`).
+
     `address=` is the PLC address of an output channel that the type writes
     as a Source part, such as "Y001".
 

@@ -1483,7 +1483,7 @@ def test_a_supply_whose_voltage_the_build_cannot_tell_may_be_the_right_one(
     ]
 
 
-def test_each_supply_gets_its_advice_once_and_a_drive_gets_none(tmp_path: Path) -> None:
+def test_each_supply_gets_its_advice_once(tmp_path: Path) -> None:
     rails = f'A1, A2, A3 = Rail.supply("A1", "A2", "A3")\n{RAILS}\nPE = Rail.earth("PE")'
     sheet = (
         "with power({power}):\n    with wire(C1): load(MTR1)\n"
@@ -1497,7 +1497,7 @@ def test_each_supply_gets_its_advice_once_and_a_drive_gets_none(tmp_path: Path) 
     )
     for power, fix in (
         ("A1, A2, A3", "write volts= in the Rail.supply() that declares A1; "),
-        ("VFD1.output", ""),
+        ("VFD1.output", "write volts_out= on VFD1; "),
     ):
         built = build(tmp_path, panel(devices, sheet.replace("{power}", power), rails))
         assert levels(built) == ["warning"]
