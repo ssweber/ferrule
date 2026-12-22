@@ -329,6 +329,8 @@ DEFINED = {
     "C0_16TD2": [("", "V1")],
     "Contactor": [('aux="NO"', "A2")],
     "AuxBlock": [('aux="NO NC"', "53")],
+    "TimerRelay": [('on_delay="5 s"', "18"), ('off_delay="5 s", contacts="SPDT"', "24")],
+    "TimerBlock": [('on_delay="5 s"', "55"), ('off_delay="5 s"', "57")],
     "Motor": [('speed_switch="NO"', "T1")],
     "Sensor": [("", "BK"), ('contacts="NO NC"', "BK")],
     "Sensor2W": [('contacts="NC"', "BN")],

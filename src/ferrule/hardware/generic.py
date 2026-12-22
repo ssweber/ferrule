@@ -626,11 +626,15 @@ class ControlRelay(Device):
             ]
             pins = ("A1", "A2", *of_contacts)
             contacts["plug"] = Attach(*pins, kind="relay", plug=True)
-        # The contacts follow the coil, so a subclass that numbers a pin keeps the pins in order.
-        out: dict[str, Decl] = {}
-        for name, decl in parts.items():
-            out |= {name: decl} | (contacts if name == "coil" else {})
-        return out
+        return _after_coil(parts, contacts)
+
+
+def _after_coil(parts: dict[str, Decl], contacts: dict[str, Decl]) -> dict[str, Decl]:
+    """Return *parts* with *contacts* after the coil, so a subclass that numbers a pin keeps the pins in order."""
+    out: dict[str, Decl] = {}
+    for name, decl in parts.items():
+        out |= {name: decl} | (contacts if name == "coil" else {})
+    return out
 
 
 @dataclass(kw_only=True)
@@ -677,7 +681,7 @@ class TimerRelay(Device):
     contact = Each(indexed=False)
 
     def define(self) -> dict[str, Decl]:
-        return super().define() | self.contact_parts()
+        return _after_coil(super().define(), self.contact_parts())
 
     def _part_symbols(self) -> dict[str, str]:
         way = "off" if self.option("on_delay") is None else "on"
