@@ -247,11 +247,11 @@ class Sheet(_Block):
             if isinstance(item, Strip | Cable):
                 show.append(item)
             elif isinstance(item, Device) and item._rec.drawn_as == "block":
-                if _show_block(project, show, item._rec, None, self.where, _text(item)):
+                if _show_block(project, show, item._rec, None, self.where, arg):
                     show.append(item._rec)
             elif isinstance(item, GroupRef) and item.device._rec.drawn_as == "block":
                 rec = item.device._rec
-                if _show_block(project, show, rec, item.name, self.where, _text(item)):
+                if _show_block(project, show, rec, item.name, self.where, arg):
                     show.append(ShownGroup(rec, item.name))
             elif isinstance(item, Ref) and (relay := _relay_of(item)) is not None:
                 # One finding is enough for show=module.relays.
@@ -266,7 +266,11 @@ class Sheet(_Block):
             else:
                 project.report(
                     "show-item",
-                    site(self.where, "not a strip, a cable or a block", _text(item)),
+                    site(
+                        arg.at or self.where,
+                        "not a strip, a cable or a block",
+                        arg.text or _text(item),
+                    ),
                     hint="list only strips, cables, devices drawn as blocks and their groups "
                     "in show=",
                 )
@@ -311,8 +315,8 @@ def _show_block(
     show: list[Strip | Cable | DeviceRec | ShownGroup],
     rec: DeviceRec,
     group: str | None,
-    at: Where,
-    token: str,
+    sheet: Where,
+    arg: Written,
 ) -> bool:
     """Say whether this sheet's `show=` places *rec*, or its group *group*, reporting it when not.
 
@@ -320,9 +324,12 @@ def _show_block(
     of a block, such as `PLC1.outputs`, is drawn on the first sheet whose
     `show=` lists the group. A later listing of the same
     block or the same group, on this sheet or another, is a finding and
-    places nothing. A block and one of its groups may both be listed.
+    places nothing. A block and one of its groups may both be listed. *arg*
+    is how the drawing writes the item, and *sheet* is the line of the sheet.
     """
     name = rec.tag if group is None else f"{rec.tag}.{group}"
+    code = rec.code if group is None else Code(rec.code, ".", group)
+    at, token = arg.at or sheet, arg.text or name
 
     def same(item: object) -> bool:
         if group is None:
@@ -333,7 +340,7 @@ def _show_block(
         project.report(
             "show-item",
             site(at, f"{name} is listed twice", token),
-            hint=f"list {token} once",
+            hint=Hint("list ", code, " once"),
         )
         return False
     for other in project.sheets:
@@ -347,7 +354,7 @@ def _show_block(
                     if other.title is None
                     else f"{other.title!r} shows it first",
                 ),
-                hint=f"list {token} in the show= of one sheet",
+                hint=Hint("list ", code, " in the show= of one sheet"),
             )
             return False
     return True
