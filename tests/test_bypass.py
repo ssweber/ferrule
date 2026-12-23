@@ -79,6 +79,7 @@ DEVICES = {
     "FS": 'FS = Faulting("FS").spare("A1", "A2", "ST", "Run")',
     "PM": 'PM = Meter("PM").spare("A1", "A2")',
     "DS": 'DS = Disconnect("DS")',
+    "MS": 'MS = Disconnect("MS", main=True)',
     "CB": 'CB = Breaker("CB", poles=3)',
     "FD": 'FD = FusedDisconnect("FD")',
     "V1": DRIVE,
@@ -113,6 +114,12 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
     "a line contactor ahead of the soft starter": ("", (LINES, "K SS"), (LINES, "B"), ""),
     "a line contactor ahead of both": (ahead("K"), (X, "SS"), (X, "B"), ""),
     "a breaker ahead of both": (ahead("CB"), (X, "SS"), (X, "B"), ""),
+    "a disconnect ahead of a breaker beside a contactor": (
+        ahead("MS"),
+        (X, "CB"),
+        (X, "B"),
+        "error",
+    ),
     "a disconnect and a line contactor ahead": (ahead("DS", "K"), (X, "SS"), (X, "B"), ""),
     "a breaker ahead of each": ("", (LINES, "CB SS"), (LINES, "FD B"), ""),
     "a reversing pair ahead of both": (PAIR_AHEAD, (X, "SS"), (X, "B"), ""),
@@ -314,11 +321,13 @@ def test_a_breaker_or_heaters_of_a_contactor_stay_closed(
 
 @pytest.mark.parametrize("starter", ["B", "SS"])
 @pytest.mark.parametrize("switch", ["DS", "FD", "CB DS"])
+@pytest.mark.parametrize("main", ["", "MS"])
 def test_a_disconnect_may_bypass_a_starter_at_the_motor(
-    tmp_path: Path, switch: str, starter: str
+    tmp_path: Path, main: str, switch: str, starter: str
 ) -> None:
     # A person closes such a disconnect by hand, and the build can't see that it is open.
-    circuit = ("", (LINES, switch), (LINES, starter), "")
+    start = X if main else LINES
+    circuit = (ahead(main) if main else "", (start, switch), (start, starter), "")
     text = drawing(circuit, PLACES["the motor"], WRITTEN["rows"])
     assert answer(build_text(tmp_path, text, "panel.py")[1]) == ""
 
@@ -372,6 +381,26 @@ def test_the_error_shows_the_contactor_and_the_fuse(tmp_path: Path) -> None:
     fuse, contactor = [text.splitlines()[frame.where.line - 1] for frame in found.frames]
     assert "FU1 = " in fuse
     assert "wire(F.poles)" in contactor
+    assert found.hint == (
+        "put a contactor in series with FU1, or connect FU1 to a point that F does not feed"
+    )
+
+
+@pytest.mark.parametrize("point", LANDS.values(), ids=LANDS)
+@pytest.mark.parametrize("main", ["DS", "FD", "CB"])
+def test_a_switch_ahead_of_both_hides_no_fuse(tmp_path: Path, main: str, point: str) -> None:
+    text = fused("X3", point).replace("power(L1, L2, L3)", "power(X1, X2, X3)")
+    calls = f'FU1.pin("1", X3).pin("2", {point})\n'
+    text = text.replace(f'.pin("1", X3).pin("2", {point})', "")
+    text = text.replace(
+        'with Sheet("S"):\n', f'    {DEVICES[main]}\nwith Sheet("S"):\n{ahead(main)}'
+    )
+    _, built = build_text(tmp_path, text + calls, "panel.py")
+    (found,) = answers(built)
+    assert (found.level, found.code) == ("error", "rows-joined")
+    behind = point in (LANDS["behind the overload"], LANDS["the motor"])
+    way = f"{main}, FU1 and OL1.poles" if behind else f"{main} and FU1"
+    assert found.message.startswith(f"L3 reaches F:2T1 through {way}. ")
     assert found.hint == (
         "put a contactor in series with FU1, or connect FU1 to a point that F does not feed"
     )

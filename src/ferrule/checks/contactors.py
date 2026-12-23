@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from itertools import combinations
 
 from ferrule.checks._common import connection_at, joined
-from ferrule.feeders import Feeders
+from ferrule.feeders import Feeders, Side
 from ferrule.findings import Finding, Where, finding
 from ferrule.project import DeviceRec
 from ferrule.resolve import Model
@@ -80,7 +80,8 @@ def kept_live(model: Model) -> list[Finding]:
 
     Fuses, breakers and overloads lead from its load side to a line of the
     supply that also feeds its line side. Neither way passes another
-    contactor.
+    contactor. The way may pass a disconnect that stands ahead of the
+    contactor too, such as the main one.
 
     A right drawing can have something else there, so it gets no finding: a
     disconnect, with or without fuses, that a person closes to bypass the
@@ -91,28 +92,36 @@ def kept_live(model: Model) -> list[Finding]:
     of a part, and reports them as `rows-joined` or `contact-twice`.
     """
     feeders = Feeders(model.project, model.collected)
-    at = model.point_of
+    at, sides = model.point_of, feeders.sides
 
     def names(poles: Iterable[Pole]) -> str:
-        return joined([*dict.fromkeys(feeders.sides[frozenset(pole)].text for pole in poles)])
+        return joined([*dict.fromkeys(sides[frozenset(pole)].text for pole in poles)])
 
     found = []
     for rec, pins in feeders.starters:
-        ways: list[tuple[int, str, tuple[Pole, ...]]] = []
+        ways: list[tuple[int, str, tuple[Pole, ...], list[Pole]]] = []
         for a, b in model.collected.poles:
             # One point on both sides is a `bypassed` finding.
             if b in pins and {a, b} <= at.keys() and at[a] != at[b]:
-                ahead, behind = _lines(model, feeders, a), _lines(model, feeders, b)
-                same = [way for supply, way in behind.items() if supply in ahead and way[1]]
-                ways += [(b, *way) for way in same[:1]]
+                ahead = _lines(model, feeders.closed, a)
+                passed = {
+                    id(sides[frozenset(pole)].rec) for _, way in ahead.values() for pole in way
+                }
+                stay = [x for x in feeders.closed if not x[2].by_hand or id(x[2].rec) in passed]
+                for supply, (line, way) in _lines(model, stay, b).items():
+                    if supply in ahead and way:
+                        # What also stands ahead of the contactor is not at fault.
+                        own = [p for p in way if id(sides[frozenset(p)].rec) not in passed]
+                        ways.append((b, line, way, own or [*way]))
+                        break
         if not ways:
             continue
         texts = [
             f"{line} reaches {model.text(b)} through {names(reversed(way))}."
-            for b, line, way in ways
+            for b, line, way, _ in ways
         ]
-        part = names(way[-1] for _, _, way in ways)
-        beside = {n for _, _, way in ways for pole in way for n in pole}
+        part = names(own[-1] for *_, own in ways)
+        beside = {n for *_, own in ways for pole in own for n in pole}
         lands = [connection_at(c) for c in model.connections if beside & {c.a, c.b}]
         found.append(
             finding(
@@ -128,23 +137,18 @@ def kept_live(model: Model) -> list[Finding]:
 
 
 def _lines(
-    model: Model, feeders: Feeders, pin: int
+    model: Model, closed: list[tuple[int, int, Side]], pin: int
 ) -> dict[tuple[str, ...], tuple[str, tuple[Pole, ...]]]:
-    """Return the nearest line of each supply that fuses, breakers and overloads join to *pin*.
+    """Return the nearest line of each supply that the poles *closed* join to *pin*.
 
-    With each line stand the poles on the way to it.
-
-    The key is the names of the supply's rails.
+    With each line stand the poles on the way to it. The key is the names of
+    the supply's rails.
     """
     at = model.point_of
     ways: dict[int, tuple[Pole, ...]] = {at[pin]: ()}
     walk = [at[pin]]
-    # Fuses in a device that can be the main switch are those of a disconnect.
-    sides = [(a, b, feeders.sides[frozenset((a, b))]) for a, b in feeders.carried]
-    stay = [(a, b) for a, b, x in sides if x.part.protects != "fuse" or x.rec.main is None]
-    both_ways = [*stay, *((b, a) for a, b in stay)]
     for point in walk:
-        for a, b in both_ways:
+        for a, b, _ in closed:
             if at.get(a) == point and at.get(b, point) not in ways:
                 ways[at[b]] = (*ways[point], (a, b))
                 walk.append(at[b])
