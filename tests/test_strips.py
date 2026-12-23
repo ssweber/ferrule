@@ -587,7 +587,7 @@ def test_a_terminal_passes_its_circuit_on(tmp_path: Path) -> None:
     assert "rows-joined" not in {f.code for f in built.findings}
 
 
-def test_contactors_cannot_meet_at_a_terminal(tmp_path: Path) -> None:
+def test_contactors_may_meet_at_a_terminal(tmp_path: Path) -> None:
     text = panel(
         THREE.replace("\nCB1", '\nC2 = Contactor("C2").pin(Return, N1)\nCB1'),
         "with power(L1, L2, L3):\n    with wire(C1) as (A, B, C): ...\n"
@@ -597,7 +597,9 @@ def test_contactors_cannot_meet_at_a_terminal(tmp_path: Path) -> None:
         "with power(TB[1], TB[2], TB[3]): load(MTR1)",
     )
     _, built = build_text(tmp_path, text, "panel.py")
-    assert [f.code for f in built.findings].count("rows-joined") == 3
+    codes = [f.code for f in built.findings]
+    assert "rows-joined" not in codes
+    assert codes.count("contactors-both-on") == 1
 
 
 # ── mistakes ────────────────────────────────────────────────────────────

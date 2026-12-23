@@ -9,17 +9,19 @@ each wire from a named screw to the screw's true start. Only step 7 puts
 the wires back on their screws. The steps:
 
 1. Meetings. A row that lands on the line side of a part, or on a terminal,
-   brings a circuit there. These rows are judged before they are joined. When two different
-   circuits reach the same line-side pins, none of these rows lands on those
-   pins, and the model lists the rows in `meets`, for a check to report.
+   brings a circuit there. These rows are judged before they are joined.
+   When two different circuits reach the same line-side pins, none of these
+   rows lands on those pins, and the model lists the rows in `meets`, for a
+   check to report.
    `feed()` rows from different contactors may meet. Those rows stand, and
-   the model lists the parts that they feed in `shared`. A terminal starts
-   no circuit of its own. Terminals that a comb or a row joins are judged as
-   one place, and the one circuit that reaches the place goes on from it.
-   Rows that reach a place from one wire, by different paths of switch
-   contacts, also stand. The model lists them in `paths_meet`, unless every
-   row that reaches the place is a branch of one `Or`. A jumper row between
-   two terminals does not reach the place.
+   the model lists the elements that they end on in `shared`. A terminal
+   starts no circuit of its own. Terminals that a comb or a row joins are
+   judged as one place, and the one circuit that reaches the place goes on
+   from it. Rows from different contactors may meet at such a place too
+   (feeders.py). Rows that reach a place from one wire, by different paths
+   of switch contacts, also stand. The model lists them in `paths_meet`,
+   unless every row that reaches the place is a branch of one `Or`. A jumper
+   row between two terminals does not reach the place.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -100,6 +102,7 @@ from ferrule.connect import (
     run_connections,
     side_name,
 )
+from ferrule.feeders import Feeders
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId, keyable
 from ferrule.lock import Lock, counted
@@ -810,6 +813,7 @@ class _Resolver:
         circuit, inside = self._joined_starts(rest, point, starts)
         own = self._own_starts(rows, rest, point, starts)
         ways = self._ways(rows)
+        self.feeders = Feeders(self.project, col)
         landed_on, circuit = self._terminals([c for c in drawn if c.line], rest, circuit, ways)
         for n in landed_on:
             own.setdefault(point.find(n), n)
@@ -845,8 +849,9 @@ class _Resolver:
         circuits of *first* with those rows joined.
 
         Terminals that a comb or a row joins are one place. The rows of a
-        place pass when they bring one circuit, or when their paths lead back
-        to one wire (`_paths`). A place that passes is joined to its rows. That
+        place pass when they bring one circuit, when only contactors feed the
+        place (`Feeders.contactors_meet`), or when their paths lead back to
+        one wire (`_paths`). A place that passes is joined to its rows. That
         can make two other rows one circuit, so this repeats until nothing
         changes. The rows of every other place are left out.
 
@@ -905,6 +910,7 @@ class _Resolver:
             tops = {c.row_or for c in rows}
             return len(tops) == 1 and None not in tops
 
+        contactors = {at for at in landed if self.feeders.contactors_meet(landed[at][0].b)}
         barred: set[int] = set()
         while True:
             circuit, left = first.copy(), set(landed)
@@ -913,6 +919,8 @@ class _Resolver:
             while True:
                 join(circuit, passed, left)
                 passed = {at for at in left if len({circuit.find(c.a) for c in landed[at]}) == 1}
+                if not passed:
+                    passed = left & contactors
                 if not passed:
                     passed = {at for at in left - barred if paths(circuit, at, left)}
                     met |= passed
