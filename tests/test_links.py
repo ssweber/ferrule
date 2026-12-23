@@ -1,8 +1,7 @@
 """The links of the pages: a click on a cross-reference opens the page that it names.
 
 The tests read the references from the texts of a drawn page, as a reader
-does. So a reference that the code that draws the links overlooks fails a
-test.
+does. If `draw()` misses the link of a reference, a test fails.
 """
 
 from __future__ import annotations

@@ -336,9 +336,11 @@ def test_a_letter_that_windows_1252_lacks_prints_in_helvetica(role: Font) -> Non
     """The file states the widths of pypdf's copy of Adobe's metrics, and a reader finds each letter."""
     style = PRESETS["us"]
     font = "Helvetica-Bold" if style.types[role].bold else "Helvetica"
-    adobe = CORE_FONT_METRICS[font].character_widths
+    adobe = dict(CORE_FONT_METRICS[font].character_widths)
+    # The Romanian letters are printed with the glyphs that Adobe lists for Ţ and ţ.
+    adobe |= {"Ț": adobe["Ţ"], "ț": adobe["ţ"]}
     letters = "".join(fonts.letters())
-    assert set("łŁčČężźśńőűřůěşğıİ") <= set(letters)
+    assert set("łŁčČężźśńőűřůěşğıİțȚ") <= set(letters)
     # These are all the characters of Helvetica that no other font of the file has.
     others = {char for char in adobe if len(char) == 1 and not char.encode("cp1252", "ignore")}
     assert others - {row["char"] for row in SYMBOL} - set("\u2215\uf6c3") <= set(letters)
@@ -530,6 +532,8 @@ def test_the_pages_draw_when_the_build_cannot_read_the_tables_of_the_fonts(
     monkeypatch.setattr("ferrule.pdf.rows", lambda file, table: [])
     monkeypatch.setattr("ferrule.fonts.symbols", dict)
     monkeypatch.setattr("ferrule.fonts.letters", dict)
+    # The widths are cached, and the tests that follow need those of Symbol.
+    monkeypatch.setattr("ferrule.fonts._widths", dict)
     assert missing(Scene(9, 9, (Text(0, 0, "ł θ é", "tag"),))) == "łθ"
     page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "CR1", "tag"),)))], "T")).pages[0]
     assert page.extract_text() == "CR1"

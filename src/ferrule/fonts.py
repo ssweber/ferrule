@@ -3,10 +3,12 @@
 The SVG writer names Helvetica as the first font, and the PDF writer sets
 its texts in it and states the width of each character. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
-That table has the characters of Windows-1252. The other letters of
-Helvetica, such as ł and č, are in `data/corefonts.toml`. The PDF writer
-takes a Greek letter, such as θ, from the font Symbol. A text counts such a
-character at its width in Symbol, from the same file.
+`data/helvetica.toml` has the characters of Windows-1252.
+`data/corefonts.toml` has the other letters of Helvetica, such as ł and č,
+and the characters that the PDF writer takes from the font Symbol, such as
+θ. Their widths are those of the PDF. A browser can take a Greek letter from
+another font and show it wider.
+
 A browser and the PDF show two spaces as one. `printed()` returns the text
 that they show, and `text_width()` measures that text. The placement of a
 page uses the widths to keep each text clear of the others. `stem()` returns

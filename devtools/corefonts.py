@@ -74,9 +74,10 @@ LETTERS = """\
 columns = ["char", "glyph", "regular", "bold", "source"]
 rows = ["""
 
-# Two Greek letters that Adobe's list of glyph names gives to a sign of the same shape: the
-# increment and the micro sign.
-GREEK = {"Delta": "\u0394", "mu": "\u03bc"}
+# Adobe's list of glyph names gives one character to each glyph. These glyphs stand for a
+# second character too: the Greek letters Δ and μ beside the increment and the micro sign, and
+# the Romanian Ț and ț, with a comma, beside Ţ and ţ, with a cedilla.
+SECOND = {"Delta": "\u0394", "mu": "\u03bc", "Tcommaaccent": "\u021a", "tcommaaccent": "\u021b"}
 
 
 def main() -> int:
@@ -97,7 +98,7 @@ def main() -> int:
     for code, width, glyph in re.findall(r"^C (\d+) ; WX (\d+) ; N (\w+) ;", text, re.M):
         # The PDF writer looks a character up in its composed form, NFC.
         char = unicodedata.normalize("NFC", adobe_glyphs[f"/{glyph}"])
-        for each in (char, GREEK.get(glyph, char)):
+        for each in (char, SECOND.get(glyph, char)):
             # A character of the private use area is a piece of a tall bracket, or a sign
             # that Windows-1252 has too.
             if unicodedata.category(each) == "Co" or each.encode("cp1252", "ignore"):
@@ -109,6 +110,7 @@ def main() -> int:
     lines.append(LETTERS)
     regular, bold = widths
     chars = {unicodedata.normalize("NFC", adobe_glyphs[f"/{glyph}"]): glyph for glyph in regular}
+    chars |= {SECOND[glyph]: glyph for glyph in regular if glyph in SECOND}
     for char, glyph in sorted(chars.items()):
         if char in symbol or unicodedata.category(char) == "Co" or char.encode("cp1252", "ignore"):
             continue

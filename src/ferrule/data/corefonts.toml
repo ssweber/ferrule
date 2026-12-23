@@ -249,6 +249,8 @@ rows = [
     ["ż", "zdotaccent", 500, 500, "matplotlib-afm"],
     ["Ș", "Scommaaccent", 667, 667, "matplotlib-afm"],
     ["ș", "scommaaccent", 500, 556, "matplotlib-afm"],
+    ["Ț", "Tcommaaccent", 611, 611, "matplotlib-afm"],
+    ["ț", "tcommaaccent", 278, 333, "matplotlib-afm"],
     ["ˇ", "caron", 333, 333, "matplotlib-afm"],
     ["˘", "breve", 333, 333, "matplotlib-afm"],
     ["˙", "dotaccent", 333, 333, "matplotlib-afm"],

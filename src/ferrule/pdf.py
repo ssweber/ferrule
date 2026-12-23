@@ -236,13 +236,14 @@ def _lines(values: Iterable[str]) -> str:
     return "\n".join(" ".join(line) for line in _runs(values, 16))
 
 
-def _unicode() -> str:
-    """Return the table with the character of each code of Symbol, which a reader uses to search a text.
+def _unicode(name: str, codes: dict[str, int]) -> str:
+    """Return the table *name* with the character of each of *codes*, which a reader uses to search a text.
 
-    Without it, a reader takes the Δ for the sign of an increment. Of two
+    Without it, a reader takes the character from the name of the glyph, so it
+    takes the Δ for the sign of an increment, and the Romanian ț for ţ. Of two
     characters with one code, the table has the first in Unicode, the letter.
     """
-    chars = {code: char for char, (code, _) in sorted(fonts.symbols().items(), reverse=True)}
+    chars = {code: char for char, code in sorted(codes.items(), reverse=True)}
     pairs = [
         f"<{code:02X}> <{char.encode('utf-16-be').hex().upper()}>"
         for code, char in sorted(chars.items())
@@ -257,7 +258,7 @@ def _unicode() -> str:
             "12 dict begin",
             "begincmap",
             "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
-            "/CMapName /Symbol-Unicode def",
+            f"/CMapName /{name}-Unicode def",
             "/CMapType 2 def",
             "1 begincodespacerange",
             "<00> <FF>",
@@ -282,7 +283,8 @@ def _font(file: _File, key: str) -> int:
     head = f"/Type /Font /Subtype /Type1 /BaseFont /{font}"
     if font == "Symbol":
         # Symbol has an encoding of its own.
-        return file.add(f"<< {head} /ToUnicode {file.add_stream(_unicode())} 0 R >>")
+        table = _unicode(font, {char: code for char, (code, _) in fonts.symbols().items()})
+        return file.add(f"<< {head} /ToUnicode {file.add_stream(table)} 0 R >>")
     codes = _CODES
     if key in _LETTERS:
         codes = _letters()
@@ -290,6 +292,7 @@ def _font(file: _File, key: str) -> int:
         head += (
             " /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding"
             f" /Differences [{_FIRST} {glyphs}] >>"
+            f" /ToUnicode {file.add_stream(_unicode('Letters', codes))} 0 R"
         )
     else:
         head += " /Encoding /WinAnsiEncoding"
