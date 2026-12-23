@@ -15,9 +15,13 @@ from test_strips import build_any
 from test_wire_colors import HEAD, PANEL, REACHES, REVIEWED, SPARE, page_texts
 from ways import WAYS
 
+from ferrule import Cable
+from ferrule.bom import bom
 from ferrule.built import BuiltProject
 from ferrule.details import Details, Gauge, LineValues, read_gauge, read_kind
 from ferrule.findings import Where
+from ferrule.hardware.automationdirect import ZL_C0_CBL20, ZL_C0_CBL20_1, ZL_C0_CBL20_2
+from ferrule.hardware.generic import M12_4, Cordset
 from ferrule.lock import read_lock
 from ferrule.project import labels_code
 from ferrule.wirelist import wire_list, wire_list_csv
@@ -368,6 +372,286 @@ def test_no_fuse_check_reads_a_gauge_on_a_core(tmp_path: Path) -> None:
     row = 'with wire(FU1("4", gauge="18 AWG"), LS2("5")): load(R1)'
     rows = f'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V):\n        {row}\n'
     assert detail_codes(built_of(tmp_path, text + rows)) == [("gauge-unused", "warning")]
+
+
+# ── The size of a cable's cores ─────────────────────────────────────────
+
+# FU1 feeds LS1 and LS2 through a cable each. The class of the cables states the size.
+SIZED = """\
+class Tray(Cable):
+    gauge = "{size}"
+    cores = ["BN", "BU"]
+W1 = Tray("W1", ends=(MAIN, FIELD))
+W2 = Tray("W2", ends=(MAIN, FIELD))
+with MAIN: TB = Strip("TB", T=Terminals(8))
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V), wire(FU1("5")):
+        with wire(TB[1], W1.BN, LS1("6"), W1.BU, TB[2]): load(R1)
+        with wire(TB[3], W2.BN, LS2("7"), W2.BU, TB[4]): load(R2)
+"""
+
+
+def sized(tmp_path: Path, size: str, amps: float, old: str = "", new: str = "") -> BuiltProject:
+    """Build `SIZED` with cores of *size* behind a fuse of *amps*, and with *new* in place of *old*."""
+    text = PANEL.replace('Fuse("FU1")', f'Fuse("FU1", amps={amps})') + SIZED.format(size=size)
+    assert old in text
+    return built_of(tmp_path, text.replace(old, new, 1))
+
+
+def test_a_wire_on_a_core_has_the_size_that_the_class_of_the_cable_states(tmp_path: Path) -> None:
+    built = sized(tmp_path, "18 AWG", 5)
+    assert detail_codes(built) == []
+    listed = {ends: said[1] for ends, said in details(built).items()}
+    assert {ends for ends, size in listed.items() if size} == {
+        ends for ends in listed if any(end.startswith(("W1:", "W2:")) for end in ends)
+    }
+    assert set(listed.values()) == {"", "18 AWG"}
+    assert [cable.gauge for cable in built.cables] == ["18 AWG", "18 AWG"]
+    # The class states no description, so the BOM has the size there.
+    assert ("", "Cable", "", "18 AWG", "1", "W1") in bom(built)
+    # No page prints the size, because no row states it.
+    assert not any(wire.mark for wire in built.wires)
+
+
+def test_a_size_that_a_row_states_on_a_core_alone_is_a_warning(tmp_path: Path) -> None:
+    old, new = 'LS1("6"), W1.BU, TB[2]', 'LS1("6", gauge="16 AWG"), W1.BU'
+    built = sized(tmp_path, "18 AWG", 5, old, new)
+    # The wire from W1:BU to R1 is on the core too.
+    assert [problem for _, _, problem in unused(built)] == [
+        "Wire 6 is 18 AWG and not 16 AWG, because it is the core W1:BU."
+    ]
+    built = sized(tmp_path, "16 AWG", 5, old, new)
+    assert unused(built) == []
+
+
+def test_a_supply_that_states_the_size_of_its_cores_is_no_finding(tmp_path: Path) -> None:
+    text = """\
+class Tray(Cable): gauge = "18 AWG"
+L1, N = Rail.supply("L1", neutral="N", volts="24vdc", gauge="{}")
+W1 = Tray("W1", cores=["BN", "BU"], ends=(MAIN, FIELD))
+with FIELD: SV1 = GasValve("SV1", leads={{"1": "BK", "2": "BK"}})
+with Sheet("S"):
+    with power(L1, ret=N), wire(W1.BN): load(SV1)
+"""
+    assert unused(built_of(tmp_path, HEAD + text.format("18 AWG"))) == []
+    assert [code for code, *_ in unused(built_of(tmp_path, HEAD + text.format("14 AWG")))] == [
+        "gauge-unused"
+    ]
+
+
+def test_a_wire_between_cores_of_two_sizes_has_both(tmp_path: Path) -> None:
+    text = """\
+class Thin(Cable): gauge = "18 AWG"
+class Thick(Cable): gauge = "16 AWG"
+BOX = Location("Box")
+W1 = Thin("W1", cores=["BN"], ends=(MAIN, BOX))
+W2 = Thick("W2", cores=["BN"], ends=(BOX, FIELD))
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V), wire(FU1("5"), W1.BN, W2.BN, LS1("6")): load(R1)
+"""
+    fused = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=8)')
+    built = built_of(tmp_path, fused + text)
+    assert details(built)["W1:BN", "W2:BN"] == ("BRN", "18 AWG, 16 AWG", "")
+    # A fuse of 10 A at most may protect 16 AWG, and one of 7 A at most 18 AWG.
+    (error,) = [f for f in built.findings if f.code == "wire-gauge"]
+    assert [frame.label for frame in error.frames] == ["18 AWG cores", "FU1 is rated 8 A"]
+
+
+@pytest.mark.parametrize("turned", [False, True], ids=["as written", "turned"])
+def test_the_fuse_check_reads_the_size_of_the_cores(tmp_path: Path, turned: bool) -> None:
+    first, second = (f'{w} = Tray("{w}", ends=(MAIN, FIELD))\n' for w in ("W1", "W2"))
+    old, new = first + second, second + first if turned else first + second
+    built = sized(tmp_path, "18 AWG", 10, old, new)
+    # The two cables are one finding, because one fuse is too large for both.
+    assert detail_codes(built) == [("wire-gauge", "error")]
+    (error,) = [f for f in built.findings if f.code == "wire-gauge"]
+    assert error.problem == (
+        "FU1 protects 18 AWG wire at 10 A, and NEC 240.4(D) allows 7 A at most on 18 AWG copper."
+    )
+    assert error.hint == "use a cable with 16 AWG cores, or use a FU1 rated 7 A or less"
+    assert [frame.label for frame in error.frames] == ["18 AWG cores"] * 2 + ["FU1 is rated 10 A"]
+    assert caret_text(error).startswith('Tray("W2"' if turned else 'Tray("W1"')
+    assert detail_codes(sized(tmp_path, "18 AWG", 7, old, new)) == []
+    assert detail_codes(sized(tmp_path, "16 AWG", 10, old, new)) == []
+
+
+@pytest.mark.parametrize("size", ["18 AWG", "8 AWG"])
+def test_a_gauge_and_a_cable_of_one_size_under_one_fuse_are_one_finding(
+    tmp_path: Path, size: str
+) -> None:
+    text = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=10)')
+    text = text.replace('pos("24vdc")', f'pos("24vdc", gauge="{size}")')
+    built = built_of(tmp_path, text + SIZED.format(size=size))
+    code = "wire-gauge" if size == "18 AWG" else "gauge-unchecked"
+    (finding,) = [f for f in built.findings if f.code in ("wire-gauge", "gauge-unchecked")]
+    assert finding.code == code
+    assert [frame.label for frame in finding.frames][:3] == [size, f"{size} cores", f"{size} cores"]
+    if code == "wire-gauge":
+        assert finding.hint == (
+            'write gauge="16 AWG" and use a cable with 16 AWG cores, or use a FU1 rated 7 A or less'
+        )
+
+
+# PX1 plugs into an extension, and the extension into a cordset. No wire lands on the extension.
+EXTENDED = """\
+class Ext(Extension, connector=M12_4): gauge = "18 AWG"
+class Cord(Cordset, connector=M12_4): gauge = "16 AWG"
+with FIELD: PX1 = Sensor("PX1", connector=M12_4).mount([Ext(), Cord()])
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V), wire(FU1("5"), PX1("6")): load(R1)
+"""
+# A ZIPLink cable carries wire 10 from the module ZL1 to the card.
+ZIPLINK = """\
+from ferrule.hardware.automationdirect import *
+with MAIN:
+    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE).pin("C1", DC_0V)
+    PLC1.spare("ETH", "24vdc", "0V", "X2", "X3", "X4", "C2", "X5", "X6", "X7", "X8", "V1")
+    PLC1.spare("Y1", "Y2", "Y3", "Y4", "V2", "Y5", "Y6", "C0")
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])
+with Sheet("S"):
+    with power(DC_24V), wire(FU1("9"), LS1("10")): sense(PLC1.x[1])
+"""
+
+
+@pytest.mark.parametrize(
+    ("text", "code", "caret"),
+    [(EXTENDED, "wire-gauge", "Ext()"), (ZIPLINK, "gauge-unchecked", "ZL_C0_CBL20()")],
+    ids=["an extension", "a ZIPLink cable"],
+)
+def test_the_fuse_check_reads_a_cable_that_plugs_in_at_both_ends(
+    tmp_path: Path, text: str, code: str, caret: str
+) -> None:
+    fused = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=10)')
+    built = built_of(tmp_path, fused + text)
+    assert [f for f, _ in detail_codes(built)] == [code]
+    (finding,) = [f for f in built.findings if f.code == code]
+    assert caret_text(finding) == caret
+    # A row that no fuse protects gives no finding.
+    row = text.replace('FU1("5")', 'LS3("5")').replace('FU1("9")', 'LS3("9")')
+    assert detail_codes(built_of(tmp_path, fused + row)) == []
+
+
+def test_a_thin_core_gets_the_note_and_no_warning(tmp_path: Path) -> None:
+    built = sized(tmp_path, "22 AWG", 2)
+    assert detail_codes(built) == [("gauge-unchecked", "info")]
+    (note,) = [f for f in built.findings if f.code == "gauge-unchecked"]
+    assert note.hint == "check by hand that 22 AWG wire may be protected at 2 A"
+
+
+def test_a_core_that_no_fuse_protects_gets_no_finding(tmp_path: Path) -> None:
+    built = sized(tmp_path, "22 AWG", 2, 'wire(FU1("5"))', 'wire(LS3("5"))')
+    assert detail_codes(built) == []
+
+
+PREMADE = {
+    "a cordset": (
+        "class Cord(Cordset, connector=M12_4):{}\n"
+        'with FIELD: PX1 = Sensor("PX1", connector=M12_4).mount(Cord())\n',
+        {"PX1:BN", "PX1:BU", "PX1:BK"},
+    ),
+    # The pins of a field box are the cores of its cable.
+    "a field box": (
+        "class Box(FieldBox, connector=M12_4):{}\n"
+        '    BN, BU, WH = Pin("BN", wires=1), Pin("BU", wires=1), Pin("WH")\n'
+        '    port1 = Attach("BN", "BU", "WH", kind="connector", numbers=["1", "3", "4"])\n'
+        '    port2 = Attach("BN", "BU", kind="connector", numbers=["1", "3"])\n'
+        "with FIELD:\n"
+        '    PX1 = Sensor("PX1", connector=M12_4)\n'
+        '    BOX1 = Box("BOX1").mount(port1=PX1)\n',
+        {"BOX1:BN", "BOX1:BU", "BOX1:WH"},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", PREMADE)
+def test_the_class_of_a_premade_cable_states_the_size_of_its_cores(
+    tmp_path: Path, case: str
+) -> None:
+    text, cores = PREMADE[case]
+    head = "from ferrule.parts import Attach, Pin\n"
+    rows = (
+        'with Sheet("S"):\n    with power(DC_24V, ret=DC_0V), wire(FU1("5"), PX1("6")): load(R1)\n'
+    )
+    fused = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=10)')
+    said = '\n    part = "P-1"\n    gauge = "18 AWG"'
+    built = built_of(tmp_path, head + fused + text.format(said) + rows)
+    sizes = {end: said[1] for ends, said in details(built).items() for end in ends}
+    assert {end: sizes[end] for end in cores} == dict.fromkeys(cores, "18 AWG")
+    assert detail_codes(built) == [("wire-gauge", "error")]
+    assert [(row[3], row[5]) for row in bom(built) if row[0] == "P-1"] == [
+        ("18 AWG", min(cores).partition(":")[0])
+    ]
+    plain = built_of(tmp_path, head + fused + text.format('\n    part = "P-1"') + rows)
+    assert {row.gauge for row in wire_list(plain)} == {""}
+    assert detail_codes(plain) == []
+
+
+class Series(Cable):
+    gauge = "18 AWG"
+
+
+class Four(Series):
+    part = "S-4"
+    cores = 4
+
+
+class Other(Four):
+    part = "S-4-X"
+
+
+class SameCable(Four):
+    description = "the same part"
+
+
+class CordSeries(Cordset, connector=M12_4):
+    gauge = "22 AWG"
+
+
+class Cord2(CordSeries):
+    part = "C-2"
+
+
+class Cord5(Cord2):
+    part = "C-5"
+
+
+@pytest.mark.parametrize(
+    ("cls", "size"),
+    [
+        (Cable, None),
+        (Series, "18 AWG"),
+        (Four, "18 AWG"),
+        # Another part number has a size of its own, or none.
+        (Other, None),
+        (SameCable, "18 AWG"),
+        (Cordset, None),
+        (Cord2, "22 AWG"),
+        (Cord5, None),
+        (ZL_C0_CBL20, "24 AWG"),
+        (ZL_C0_CBL20_1, "24 AWG"),
+        (ZL_C0_CBL20_2, "24 AWG"),
+    ],
+)
+def test_a_class_inherits_the_size_of_a_series_and_not_of_another_part(
+    cls: type[Cable] | type[Cordset], size: str | None
+) -> None:
+    assert cls._gauge == (None if size is None else read_gauge(size))
+    assert cls.gauge == size
+
+
+@pytest.mark.parametrize("base", [Cable, Cordset])
+@pytest.mark.parametrize("wrong", ["18", 18, "17 AWG", "", "18 AWG,16 AWG"])
+def test_a_wrong_size_in_a_class_raises(base: type, wrong: object) -> None:
+    with pytest.raises(
+        TypeError, match=r"^Bad\.gauge: .* is not a wire size\. Write one size in AWG"
+    ):
+        type("Bad", (base,), {"gauge": wrong})
+
+
+@pytest.mark.parametrize("base", [Cable, Cordset])
+def test_an_annotated_size_in_a_class_raises(base: type) -> None:
+    with pytest.raises(TypeError, match="write it as a plain class attribute"):
+        type("Bad", (base,), {"gauge": "18 AWG", "__annotations__": {"gauge": "str"}})
 
 
 def test_a_pin_keeps_the_details_of_the_number_that_it_does_not_state(tmp_path: Path) -> None:

@@ -1,8 +1,9 @@
-"""The protection checks: each protective part against its load, and each `gauge=` against its protection."""
+"""The protection checks: each protective part against its load, and each stated size against its protection."""
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from typing import assert_never
 
 from ferrule.checks._common import (
@@ -16,7 +17,7 @@ from ferrule.checks._common import (
 )
 from ferrule.data import Source, awg_order, protection_max
 from ferrule.details import Gauge
-from ferrule.findings import Finding, Level, Where, finding, site
+from ferrule.findings import Finding, Frame, Level, Where, finding, site
 from ferrule.hints import Hint, spread
 from ferrule.phasors import largest
 from ferrule.protection import (
@@ -30,7 +31,7 @@ from ferrule.protection import (
 )
 from ferrule.quantities import Ambiguous, Unusable, Value
 from ferrule.resolve import Model
-from ferrule.wire_details import Stated, place, settled
+from ferrule.wire_details import Stated, core_sizes, place, settled
 
 
 def protection_current(model: Model) -> list[Finding]:
@@ -97,13 +98,17 @@ def _over(guard: Protection, rating: Value, amps: float) -> Finding:
 
 
 def wire_gauge(model: Model) -> list[Finding]:
-    """Report each `gauge=` that is too thin for the part that protects its wires.
+    """Report each size of a wire that is too thin for the part that protects it.
+
+    A `gauge=` states the size, or the class of a cable states it for its
+    cores. The cores of a cable that plugs in at both ends count too, where
+    the build knows what the cable joins.
 
     The checks assume copper wire. NEC 240.4(D) gives the largest rating
     that may protect a copper wire of 18 AWG to 10 AWG. Each part with a
-    rating in amps that protects a wire with a stated gauge gets one finding
-    at most for each point and size, at the first place that states the size
-    there. A place that states it for several points gets one finding too:
+    rating in amps gets one finding at most for each size, with each place
+    that states the size for a wire that the part protects. The part may be
+    too large for all of them, and that is one mistake:
 
     - `wire-gauge`, an error, when the part's rating is over the limit of
       the gauge;
@@ -111,8 +116,11 @@ def wire_gauge(model: Model) -> list[Finding]:
       covers, so the build can't check it.
 
     A gauge thinner than the thinnest control wire of NFPA 79 §12.6 is a
-    `thin-gauge` warning, whatever protects the wire. A wire that no part with
-    a rating protects is not checked against its protection.
+    `thin-gauge` warning, whatever protects the wire. The cores of a cable
+    get none, because NFPA 79 §12.6.4 allows electronic I/O down to 30 AWG in
+    a jacketed cable, and the build can't tell which circuits those are. They
+    get the note instead. A wire that no part with a rating protects is not
+    checked against its protection.
 
     When the build can't read 240.4(D) from the data files, it checks no
     gauge against its protection. When it can't read the thinnest control
@@ -121,42 +129,62 @@ def wire_gauge(model: Model) -> list[Finding]:
     """
     # The points that each place covers with one size. All the lines of a supply have one place.
     stated: dict[tuple[Where, str], tuple[Stated, set[int]]] = {}
-    for wire, said in zip(model.wires, settled(model, "gauge"), strict=True):
-        if said is not None:
-            stated.setdefault((said.where, str(said.value)), (said, set()))[1].add(wire.point)
+    for wire, sizes in zip(model.wires, settled(model, "gauge"), strict=True):
+        for said in sizes:
+            if said.cable is None:
+                stated.setdefault((said.where, str(said.value)), (said, set()))[1].add(wire.point)
+    # A core carries the current of its point, also when no wire of the shop lands on it.
+    for node, said in core_sizes(model).items():
+        if (point := model.point_of.get(node)) is not None:
+            stated.setdefault((said.where, str(said.value)), (said, set()))[1].add(point)
     if not stated:
         return []
     guards = protections(model) if covered_sizes() else []
     least = thinnest()
     floor = None if least is None else awg_order(least[0])
     found: list[Finding] = []
-    # The points that an earlier finding of the part covers, by the part's place and the size.
-    done: dict[tuple[int, str], set[int]] = {}
+    # The places that state each size under each part, by the part's index and the size.
+    under: dict[tuple[int, str], list[Stated]] = {}
     for said, on in sorted(stated.values(), key=lambda each: place(each[0])):
         assert isinstance(said.value, Gauge), said
         gauge = said.value.awg
-        thin = floor is not None and awg_order(gauge) > floor
-        if least is not None and thin:
-            found.append(_thin(said, gauge, least))
-        limit = protection_max(gauge)
-        for index, guard in enumerate(guards):
-            amps, rating = rating_amps(guard), guard.rating
-            covered = done.setdefault((index, gauge), set())
-            points = on.intersection(guard.points) - covered
-            if not points or amps is None or rating is None:
+        if said.cable is None and least is not None and floor is not None:
+            if awg_order(gauge) > floor:
+                found.append(_thin(said, gauge, least))
                 continue
-            covered |= points
-            if limit is not None and load_level(amps, limit[0]) == "error":
-                found.append(_too_thin(guard, rating, amps, said, gauge, limit[0]))
-            elif limit is None and not thin:
-                found.append(_unchecked(guard, amps, said, gauge))
+        for index, guard in enumerate(guards):
+            if not on.isdisjoint(guard.points):
+                under.setdefault((index, gauge), []).append(said)
+    for (index, gauge), each in under.items():
+        guard, limit = guards[index], protection_max(gauge)
+        amps, rating = rating_amps(guard), guard.rating
+        if amps is None or rating is None:
+            continue
+        if limit is None:
+            found.append(_unchecked(guard, amps, each, gauge))
+        elif load_level(amps, limit[0]) == "error":
+            found.append(_too_thin(guard, rating, amps, each, gauge, limit[0]))
     return found
 
 
+def _size_at(said: Stated, gauge: str) -> Frame:
+    """Return the frame at the `gauge=` that states *gauge*, or at the declaration of the cable."""
+    if said.cable is None:
+        return site(said.where, f"{gauge} AWG", "gauge=")
+    return site(said.where, f"{gauge} AWG cores")
+
+
 def _too_thin(
-    guard: Protection, rating: Value, amps: float, said: Stated, gauge: str, limit: float
+    guard: Protection,
+    rating: Value,
+    amps: float,
+    stated: Sequence[Stated],
+    gauge: str,
+    limit: float,
 ) -> Finding:
-    """Return the finding for a stated gauge that *guard*'s rating is too large for.
+    """Return the finding for a gauge that *guard*'s rating is too large for.
+
+    *stated* has each `gauge=` that states it, and each cable whose class does.
 
     The hint offers the gauge that the rating needs, when NEC 240.4(D)
     gives one. It offers a smaller rating when 125 % of the load fits under
@@ -165,7 +193,11 @@ def _too_thin(
     fixes: list[str] = []
     match needed_gauge(amps):
         case str() as needed:
-            fixes.append(f'write gauge="{needed} AWG"')
+            wires = [f'write gauge="{needed} AWG"'] if any(e.cable is None for e in stated) else []
+            cables = (
+                [f"use a cable with {needed} AWG cores"] if any(e.cable for e in stated) else []
+            )
+            fixes.append(" and ".join(wires + cables))
         case Unusable():
             pass
         case other:
@@ -178,7 +210,7 @@ def _too_thin(
         )
     return finding(
         "wire-gauge",
-        site(said.where, f"{gauge} AWG", "gauge="),
+        *(_size_at(said, gauge) for said in stated),
         rating_at(rating, f"{guard.text} is rated {amps_text(amps)}"),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}, and NEC 240.4(D) "
         f"allows {amps_text(limit)} at most on {gauge} AWG copper.",
@@ -186,12 +218,15 @@ def _too_thin(
     )
 
 
-def _unchecked(guard: Protection, amps: float, said: Stated, gauge: str) -> Finding:
-    """Return the note for a stated gauge that NEC 240.4(D) has no limit for."""
+def _unchecked(guard: Protection, amps: float, stated: Sequence[Stated], gauge: str) -> Finding:
+    """Return the note for a gauge that NEC 240.4(D) has no limit for.
+
+    *stated* has each `gauge=` that states it, and each cable whose class does.
+    """
     sizes = joined(list(covered_sizes()))
     return finding(
         "gauge-unchecked",
-        site(said.where, f"{gauge} AWG", "gauge="),
+        *(_size_at(said, gauge) for said in stated),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}. The build checks "
         f"a wire against its protection only for {sizes} AWG copper, under NEC 240.4(D), so it "
         "did not check this wire.",

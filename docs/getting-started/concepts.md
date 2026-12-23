@@ -321,7 +321,7 @@ with Sheet("Oven"):
 
 On a supply, as in `Rail.supply("L", neutral="N", volts="120vac", gauge="14 AWG")`, they cover its whole circuit, the neutral too. On an output of a power supply, state them on the minus output too. The wire list then has them, and the pages don't.
 
-A factory lead and a core of a cable keep what they are. No `color=`, `gauge=` or `kind=` of a row or a supply covers them.
+A factory lead and a core of a cable keep what they are. No `color=`, `gauge=` or `kind=` of a row or a supply covers them. To state the size of the cores, write `gauge = "18 AWG"` in the class of the cable. The wire list then has it, and the build checks it against the fuse or breaker too.
 
 ## The names of a device
 

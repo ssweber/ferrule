@@ -17,7 +17,16 @@ from typing import (
 
 from ferrule.colors import color_of_marking
 from ferrule.context import current, where
-from ferrule.details import DETAILS, EXAMPLES, Detail, Details, LineValues, Value
+from ferrule.details import (
+    DETAILS,
+    EXAMPLES,
+    Detail,
+    Details,
+    Gauge,
+    LineValues,
+    Value,
+    class_gauge,
+)
 from ferrule.device import (
     Device,
     Ref,
@@ -527,7 +536,9 @@ class Cable(Places):
     `cores` too, in the same forms as the keyword. If a declaration of
     such a class writes `cores=` as well, the build reports `cable-cores`
     and keeps the class's cores. The BOM prints the part facts on the
-    cable's line.
+    cable's line. It may state `gauge`, the size of each core, such as
+    `gauge = "18 AWG"`. The wire list prints it, and the check of a fuse or
+    a breaker reads it. A wrong size raises TypeError.
 
     A rule decides between a `Cable` and a Device that you mount. If a
     connector fixes which core carries which pin, the piece is a Device
@@ -540,12 +551,16 @@ class Cable(Places):
     maker: ClassVar[str | None] = None
     catalog: ClassVar[str | None] = None
     cores: ClassVar[int | Sequence[int | str] | None] = None
+    gauge: ClassVar[str | None] = None
+    # The size that `gauge` states, read at the class statement.
+    _gauge: ClassVar[Gauge | None] = None
     _part_line: ClassVar[PartLine | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         check_fact_texts(cls)
         _note_part(cls)
+        cls._gauge = class_gauge(cls)
         stated = vars(cls).get("cores")
         if stated is not None and not (type(stated) is int and stated > 0 or _is_list(stated)):
             raise TypeError(
@@ -619,6 +634,7 @@ class Cable(Places):
             drawn_as=None,
             where=self.where,
             conductors={name: color_of_marking(pin.text) for name, pin in pins.items()},
+            gauge=type(self)._gauge,
         )
 
     def spare(self, *markings: int | str, note: object = None) -> Self:

@@ -659,6 +659,7 @@ def built_cables(cables: list[Cable]) -> list[BuiltCable]:
                 part=type(cable).part,
                 maker=type(cable).maker,
                 catalog=type(cable).catalog,
+                gauge=None if cable._rec.gauge is None else str(cable._rec.gauge),
             )
         )
     return out

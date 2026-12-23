@@ -173,10 +173,13 @@ class BuiltWire:
     (wire_colors.py), or None when the build can't tell it. `gauge` is the
     size that `gauge=` states for the wire, such as "14 AWG", and
     `wire_kind` is the kind that `kind=` states, such as "HIGH TEMP"
-    (wire_details.py). Each is None when the drawing states none. `mark`
-    holds the words that a page prints beside a slash across the wire, such
-    as "ORG", "14 AWG" and "HIGH TEMP". It has only what a row or a `.pin()`
-    states, and nothing that a supply states for its whole circuit.
+    (wire_details.py). Each is None when the drawing states none. The gauge
+    of a wire that is a core of a cable is the size that the cable's class
+    states. Where cores of two sizes meet, it has both, such as
+    "18 AWG, 16 AWG". `mark` holds the words that a page prints beside a
+    slash across the wire, such as "ORG", "14 AWG" and "HIGH TEMP". It has
+    only what a row or a `.pin()` states, and nothing that a supply states
+    for its whole circuit or that a cable states for its cores.
 
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:
@@ -709,7 +712,8 @@ class BuiltCable:
     location where the shield's drain is grounded, or None. It is None too
     when `shield=` is not one of the cable's locations. A finding reports
     that. `part`, `maker` and `catalog` are the part facts that the cable's
-    class states, or None.
+    class states, or None. `gauge` is the size that the class states for the
+    cores, such as "18 AWG", or None.
     """
 
     tag: str
@@ -723,6 +727,7 @@ class BuiltCable:
     part: str | None = None
     maker: str | None = None
     catalog: str | None = None
+    gauge: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1053,7 +1058,8 @@ class BuiltDevice:
     such as a module that fits no face. Its `tag` is then the name of its
     type in angle brackets, and the BOM counts it under no tag.
 
-    `premade` is True for a pre-made cable, such as a cordset.
+    `premade` is True for a pre-made cable, such as a cordset. `gauge` is
+    then the size that its class states for the cores, or None.
     """
 
     tag: str
@@ -1086,6 +1092,7 @@ class BuiltDevice:
     settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
     premade: bool = False
+    gauge: str | None = None
 
 
 @dataclass(frozen=True)

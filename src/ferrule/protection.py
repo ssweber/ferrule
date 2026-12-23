@@ -17,7 +17,8 @@ such as the poles of a `Breaker` or the path of a `Fuse`:
 - The rating is the part's stated rating in amps, from the keyword that the
   type maps to the part, such as `amps=`, or from the part's `rating=`.
 
-The size of a wire is what `gauge=` states for it (wire_details.py).
+The size of a wire is what `gauge=` states for it, or what the class of a
+cable states for its cores (wire_details.py).
 
 Nothing here reports a finding. The checks in checks/protection.py read
 the result.

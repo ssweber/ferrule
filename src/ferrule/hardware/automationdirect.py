@@ -778,6 +778,8 @@ class ZL_C0_CBL20(BreakoutCable):
     part = "ZL-C0-CBL20"
     maker = "AutomationDirect"
     catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 0.5 m"
+    # Page tZIP-53, the cable's row.
+    gauge = "24 AWG"
 
     def define(self) -> dict[str, Decl]:
         names = tuple(f"P1-{n}" for n in range(1, 21))
@@ -791,11 +793,13 @@ class ZL_C0_CBL20(BreakoutCable):
 
 
 # The same row on page tZIP-53 gives the lengths: no suffix is 0.5 m, -1 is 1.0 m, -2 is 2.0 m.
+# All three are 24 AWG.
 class ZL_C0_CBL20_1(ZL_C0_CBL20):
     """A ZL_C0_CBL20 that is 1.0 m long."""
 
     part = "ZL-C0-CBL20-1"
     catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 1.0 m"
+    gauge = "24 AWG"
 
 
 class ZL_C0_CBL20_2(ZL_C0_CBL20):
@@ -803,6 +807,7 @@ class ZL_C0_CBL20_2(ZL_C0_CBL20):
 
     part = "ZL-C0-CBL20-2"
     catalog = "ZIPLink cable for module with 20 terminals to 24-pin connector, 24 AWG, 2.0 m"
+    gauge = "24 AWG"
 
 
 # The catalog text is composed from the heading and the "Technical Specifications" table of

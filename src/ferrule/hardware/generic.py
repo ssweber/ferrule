@@ -1198,9 +1198,16 @@ class PremadeCable(Device):
     in two Locations, so `mount-location` does not report it, and the field
     list prints it in its Cable column. A cable whose rows choose the cores
     is a `Cable` instead.
+
+    A part class may state `gauge`, the size of each core, such as
+    `gauge = "22 AWG"`, as the class of a `Cable` does. The check of a fuse
+    or a breaker reads it, also when both ends of the cable plug in. The wire
+    list prints it for a wire that lands on a core. A cable with a plug at
+    each end has no such wire.
     """
 
     premade = True
+    gauge = None
 
 
 @dataclass(kw_only=True)

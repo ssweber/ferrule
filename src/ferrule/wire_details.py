@@ -17,7 +17,8 @@ that states a detail decides it for a wire, and each detail is decided on its ow
 
 None of the three covers a conductor that a maker made, such as a lead or a
 core of a cable, because no drawing chooses that wire
-(`DetailedWire.exceptions`).
+(`DetailedWire.exceptions`). The class of a cable can state the size of its
+cores, and a wire on a core has that size.
 
 The details of 1 and 2 are the exceptions. The pages print them, and no
 others. `reaches()` is the only place that decides which wires an exception
@@ -35,12 +36,11 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule.colors import Color
 from ferrule.connect import Connection, SupplyLine
 from ferrule.details import DETAILS, Detail, LineValues, Value
 from ferrule.findings import Where
 from ferrule.ids import CoreId
-from ferrule.project import PinDecl, is_supply, name_order
+from ferrule.project import DeviceRec, PinDecl, is_supply, name_order
 from ferrule.resolve import Model, ModelPoint, ModelWire
 from ferrule.volts import spread
 
@@ -50,7 +50,8 @@ class Stated:
     """A detail that the drawing states, the keyword that states it, and the `.pin()` when it is one.
 
     `line` is the line of the supply that states it for its whole circuit.
-    It is None on an exception.
+    `cable` is the cable whose class states it for its cores, and `where` is
+    then the declaration of the cable. An exception has neither.
     """
 
     detail: Detail
@@ -58,11 +59,17 @@ class Stated:
     written: LineValues
     decl: PinDecl | None = None
     line: SupplyLine | None = None
+    cable: DeviceRec | None = None
 
     @property
     def where(self) -> Where:
         """The call that states the detail."""
         return self.written.where
+
+    @property
+    def exception(self) -> bool:
+        """Whether a row or a `.pin()` states the detail."""
+        return self.line is None and self.cable is None
 
 
 @dataclass
@@ -84,21 +91,22 @@ class DetailedWire:
     """A wire, and each thing that states one detail of it.
 
     `own` holds the ends of the wire that are a conductor of a maker, with
-    the color that its marking names. The color is None when the marking is no
-    color, and always when the detail is not the color. `pinned` is what
+    the value that the conductor has. That is the color that its marking
+    names, or the size that the class of its cable states. It is None when
+    the maker's part states none. `pinned` is what
     the `.pin()`s that make the wire state, and `numbered` what a row states
     for it beside a number or on a contact.
     """
 
     wire: ModelWire
-    own: dict[int, Color | None]
+    own: dict[int, Value | None]
     pinned: list[Stated]
     numbered: list[Stated]
 
     @property
-    def made(self) -> list[Color]:
-        """The colors of the conductors of a maker that the wire is."""
-        return [color for color in self.own.values() if color is not None]
+    def made(self) -> list[Value]:
+        """The values of the conductors of a maker that the wire is."""
+        return [value for value in self.own.values() if value is not None]
 
     @property
     def exceptions(self) -> list[Stated]:
@@ -114,18 +122,43 @@ class DetailedWire:
         return not self.own and not self.exceptions
 
 
-def settled(model: Model, detail: Literal["gauge", "kind"]) -> list[Stated | None]:
+def settled(model: Model, detail: Literal["gauge", "kind"]) -> list[tuple[Stated, ...]]:
     """Return what states the *detail* of each wire of *model*, in the order of `model.wires`.
 
     When several places state one value, it is the first of them in the
-    file. When they state different values, it is None, and `two_details()`
-    in checks/details.py reports them.
+    file. When they state different values, it is empty, and `two_details()`
+    in checks/details.py reports them. A wire that ends on the cores of two
+    cables has what the class of each one states.
     """
     circuits = _circuits(model, of_supplies(model, detail))
-    return [
-        _one(circuits.get(each.wire.point, ()) if each.takes_circuit else each.exceptions)
-        for each in detailed_wires(model, detail)
-    ]
+    cores = core_sizes(model) if detail == "gauge" else {}
+    found: list[tuple[Stated, ...]] = []
+    for each in detailed_wires(model, detail):
+        if each.own:
+            found.append(tuple(dict.fromkeys(cores[node] for node in each.own if node in cores)))
+            continue
+        one = _one(circuits.get(each.wire.point, ()) if each.takes_circuit else each.exceptions)
+        found.append(() if one is None else (one,))
+    return found
+
+
+def _records(model: Model) -> list[DeviceRec]:
+    """Return the record of each device and of each cable of *model*."""
+    return [*model.project.devices, *(cable._rec for cable in model.project.cables)]
+
+
+def core_sizes(model: Model) -> dict[int, Stated]:
+    """Return the size of each core whose cable's class states one, by the core's node.
+
+    A cable with a plug at each end, such as an extension, has no loose
+    core. Each of its pins is a core.
+    """
+    found: dict[int, Stated] = {}
+    for rec in _records(model):
+        if (size := rec.gauge) is not None:
+            said = Stated("gauge", size, LineValues((size,), str(size), rec.where), cable=rec)
+            found |= {model.collected.pin(rec, pin): said for pin in rec.conductors or rec.pins}
+    return found
 
 
 def _circuits(model: Model, stated: Mapping[int, Sequence[Stated]]) -> dict[int, frozenset[Stated]]:
@@ -319,11 +352,13 @@ def names_supply(wire: ModelWire) -> bool:
 def detailed_wires(model: Model, detail: Detail) -> list[DetailedWire]:
     """Return each wire of *model* with what states its *detail*, in the order of `model.wires`."""
     col = model.collected
-    own = {
+    own: dict[int, Value | None] = {
         col.pin(rec, pin): color if detail == "color" else None
-        for rec in (*model.project.devices, *(cable._rec for cable in model.project.cables))
+        for rec in _records(model)
         for pin, color in rec.conductors.items()
     }
+    if detail == "gauge":
+        own |= {node: said.value for node, said in core_sizes(model).items()}
     pinned: dict[int, list[Stated]] = {}
     numbered: dict[int, list[Stated]] = {}
     for each in reaches(model):

@@ -246,9 +246,9 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
             color=color.text,
-            gauge=None if gauge is None else str(gauge.value),
-            wire_kind=None if kind is None else str(kind.value),
-            mark=_mark(color, gauge, kind),
+            gauge=_values(gauge),
+            wire_kind=_values(kind),
+            mark=_mark(color, *gauge, *kind),
         )
         for w, wire_id, asker, (a, b), color, gauge, kind in zip(
             model.wires,
@@ -327,6 +327,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             settings=dict(rec.settings),
             tagged=rec.tagged or rec.lender is not None,
             premade=rec.premade,
+            gauge=None if rec.gauge is None else str(rec.gauge),
         )
 
     # A device that takes its tag from a strip, such as a ZIPLink cable, is listed on its own.
@@ -858,13 +859,15 @@ def _listed(symbol: str) -> str:
     return symbol if symbol in NAMES else BOX
 
 
-def _mark(color: WireColor, *details: Stated | None) -> tuple[str, ...]:
+def _values(stated: Sequence[Stated]) -> str | None:
+    """Return the values of *stated* as the wire list prints them, or None when there are none."""
+    return ", ".join(dict.fromkeys(str(each.value) for each in stated)) or None
+
+
+def _mark(color: WireColor, *details: Stated) -> tuple[str, ...]:
     """Return the words that a page prints beside a wire: each detail that is an exception."""
     words = [color.text] if color.stated and color.text else []
-    return (
-        *words,
-        *(str(each.value) for each in details if each is not None and each.line is None),
-    )
+    return (*words, *(str(each.value) for each in details if each.exception))
 
 
 def _protection(model: Model, found: Protection) -> BuiltProtection:
