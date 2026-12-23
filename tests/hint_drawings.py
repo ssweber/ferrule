@@ -676,6 +676,20 @@ with Sheet("S"):
 """,
     ),
     (
+        "chained",
+        "two contactors and a motor",
+        """\
+PE = Rail.earth("PE")
+with MAIN:
+    F = Contactor("F").spare("coil")
+    R = Contactor("R").spare("coil")
+with FIELD: MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(F.poles): load(MTR1)
+    with power(L3, L2, L1), wire(R.poles): load(MTR1)
+""",
+    ),
+    (
         "screw-full",
         "return",
         """\

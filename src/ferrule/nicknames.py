@@ -355,7 +355,7 @@ def join_nicknames(built: BuiltProject, read: Nicknames, declared: Mapping[str, 
         [channel] = those
         row = read.rows.get(address)
         on = sorted(
-            (w for pin in channel.ids for _, w in ends.at(pin)), key=lambda w: (w.file, w.line)
+            (w for pin in channel.ids for _, w in ends.asked(pin)), key=lambda w: (w.file, w.line)
         )
         if row is not None:
             joined.channel_names.setdefault(channel.device.tag, {})[channel.part.name] = row.name

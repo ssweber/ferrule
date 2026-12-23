@@ -11,9 +11,9 @@ wire:
     [terminals]
     "TB2:P LS1:13" = "3"
 
-The lock also holds each chain that the build made from a full screw.
-The key is the full screw, and the value lists the
-screws that the chain runs through after it, in order:
+The lock also holds each chain that the build made from a screw
+(`ferrule.chain`). The key is that screw, and the value lists the screws
+that the chain runs through after it, in order:
 
     [chains]
     "SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]
@@ -89,7 +89,7 @@ class Lock:
     Its key stays text, because only the drawing can tell where the strip's
     tag ends and what kind of end each name is. `terminals.pick` reads the
     key against the drawing.
-    `chains` maps a full screw to the screws of its chain, in order.
+    `chains` maps the screw of a chain to the screws that the chain passes, in order.
     `highest_freed` is the highest number that `ferrule unlock` deleted, or 0.
     `lines` holds the line of each number and terminal, and `chain_lines` the
     line of each chain. `tables` holds the line of each table.
@@ -231,7 +231,7 @@ def read_lock(path: str | Path | None) -> Lock:
     for key, value in _table(lock, data, "chains", _CHAINS_FIX).items():
         pin, screws = pin_key(key), _screws(value)
         if pin is None:
-            hint = 'key each chain by its full screw, such as "SS1:2" = ["R1:A1", "R2:A1"]'
+            hint = 'key each chain by the screw that it starts from, such as "SS1:2" = ["R1:A1", "R2:A1"]'
             not_a("chains", key, "not a pin", hint)
         elif screws is None:
             hint = f'write the screws of the chain as a list, such as "{key}" = ["R1:A1", "R2:A1"]'
@@ -317,7 +317,7 @@ def _numbers(built: BuiltProject) -> dict[PinId, str]:
 
 
 def _chains(built: BuiltProject) -> dict[PinId, tuple[PinId, ...]]:
-    """Return the chains that *built* made and its lock did not have, keyed by each full screw.
+    """Return the chains that *built* made and its lock did not have, keyed by each chain's screw.
 
     A chain that names a pin whose name has a colon is left out, because the
     lock can't key an entry by that pin (`ids.keyable`).
@@ -348,7 +348,7 @@ def new_terminals(built: BuiltProject) -> dict[str, str]:
 def new_chains(built: BuiltProject) -> dict[str, tuple[str, ...]]:
     """Return the chains that *built* made and its lock did not have, as the lock writes them.
 
-    The key is the text of each full screw, and the value lists the text of
+    The key is the text of each chain's screw, and the value lists the text of
     each screw of the chain.
     """
     return {str(hub): tuple(map(str, path)) for hub, path in _chains(built).items()}

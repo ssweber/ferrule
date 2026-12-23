@@ -29,6 +29,7 @@ UNMARKED = "the code goes in the power() of the row, and the caret marks another
 CHOICES = {
     ("block-sheet", "module"): "the reader picks the sheet that draws the device",
     ("chained", "five coils"): "the reader picks where each wire of the chain starts",
+    ("chained", "two contactors and a motor"): "the reader starts the row of one contactor again",
     ("contact-twice", "contact in two rows"): "the reader names the end of the first row",
     ("endpoint-outside-row", "load"): BLOCK,
     ("guard-not-in-series", "overload"): BLOCK,

@@ -605,9 +605,9 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
     texts: dict[int, str] = {}
     options, plan = chain_module._options, chain_module._plan
 
-    def record(hub, nodes, on, screws):  # noqa: ANN001, ANN202
+    def record(hub, nodes, on, screws, known):  # noqa: ANN001, ANN202
         texts[hub] = nodes[hub].text
-        return options(hub, nodes, on, screws)
+        return options(hub, nodes, on, screws, known)
 
     def no_plan_for_ss1(found, on, screws):  # noqa: ANN001, ANN202
         return None if texts[found.hub] == "SS1:14" else plan(found, on, screws)

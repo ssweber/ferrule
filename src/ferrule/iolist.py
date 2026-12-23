@@ -15,10 +15,9 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRow,
-    BuiltWire,
     part_refs,
 )
-from ferrule.ends import Ends, end_order, other_end
+from ferrule.ends import Ends, end_order
 from ferrule.ids import PinId
 from ferrule.project import name_order, part_name
 from ferrule.tables import csv_text
@@ -156,7 +155,7 @@ def io_list(built: BuiltProject) -> list[Row]:
     name, its terminals, the wire number on each terminal, the devices
     that the wires reach through terminals and cores (`Ends.beyond()`) and
     their descriptions. A wire on the terminal that a ZIPLink cable ties
-    to a channel's pin counts as a wire on the pin (`Ends.at()`). Several
+    to a channel's pin counts as a wire on the pin (`Ends.asked()`). Several
     terminals, wires or devices have ", "
     between them. A channel whose terminals are all spares has "spare" for
     its device.
@@ -176,14 +175,15 @@ def io_list(built: BuiltProject) -> list[Row]:
     rows: list[Row] = []
     for channel in channels(built):
         device, part, pins = channel.device, channel.part, channel.pins
+        own = {end for pin in channel.ids for end in (pin, *ends.tied(pin))}
         wires = list(dict.fromkeys(names.get(device.points.get(pin), "") for pin in pins))
         reached = sorted(
             {
                 far
                 for pin in channel.ids
-                for end, wire in ends.at(pin)
-                for far in _reached(ends, end, wire)
-                if far not in channel.ids
+                for end, wire in ends.asked(pin)
+                for far in ends.beyond(end, wire)
+                if far not in own
             },
             key=end_order,
         )
@@ -208,11 +208,6 @@ def io_list(built: BuiltProject) -> list[Row]:
             )
         )
     return rows
-
-
-def _reached(ends: Ends, end: NodeId, wire: BuiltWire) -> list[PinId]:
-    """Return the device pins that *wire* reaches from *end*, leaving out *end* itself."""
-    return [p for p in ends.beyond(other_end(wire, end), wire) if p != end]
 
 
 def io_list_csv(built: BuiltProject) -> str:

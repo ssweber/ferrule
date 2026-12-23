@@ -128,9 +128,9 @@ class BuiltWire:
     they point at the declaration with the smallest file and line. The
     order of the rows does not change them. `sheet` is the number of the
     sheet that holds that row or `ret=`, as `BuiltSheet.number` gives it.
-    It is None when only a declaration asks for the wire. `chain` names the full screw,
+    It is None when only a declaration asks for the wire. `chain` names a screw,
     such as SS1:2, when the build ran this wire as part of a chain from
-    that screw. `drawn` is
+    that screw (`BuiltChain`). `drawn` is
     then the start and the end of the wire as the rows draw it, as a branch
     from that screw. A mounted plug pin carries no wire, so a wire that a
     row draws to one ends at the socket pin that holds it, and `drawn`
@@ -267,9 +267,10 @@ class BuiltTerminal:
 
 @dataclass(frozen=True)
 class BuiltChain:
-    """A chain that the build made from a full screw.
+    """A chain that the build made from a screw (`ferrule.chain`).
 
-    `screw` is the full screw, such as SS1:2, and the chain's key in the
+    `screw` is the full screw, such as SS1:2, or the screw that devices of
+    another location feed, such as M1:T1. It is the chain's key in the
     lock. `path` lists the screws that the chain runs through after it, in
     order. `origin` is one of these:
 

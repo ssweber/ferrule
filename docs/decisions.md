@@ -38,6 +38,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **Ground blocks share the DIN rail, and the build never bonds them to earth.** Land a wire on one to bond it.
 - **Two jumper bars never join.** A comb in the screw clamps spans the seam.
 - **Motor leads land on the overload**, with no terminal between.
+- **Contactors that feed one motor meet in the panel**, and one set of wires goes out. The same holds for relay contacts that feed one lamp on the door. Switches on the machine each keep their own wire to the panel. A terminal, a cable core, one overload after both contactors, or a screw that a row names decides where the wires meet instead.
 - **Signal wires land on the ZIPLink module.** Only the power leads of a sensor land on the common banks.
 - **The panels are for internal use and not UL 508A listed.** So ferrule enters and checks no UL table. Control wire is 18 or 16 AWG. The checks assume copper.
 - **The color of a wire is stated once, at the source.** A wire keeps it through contacts, fuses and terminals. It changes where the circuit does, such as after a power supply. An exception beside the wire number, as in `LS2("14", color="VIO")`, covers every wire with that number. An exception on a `.pin()` covers only the wires that this `.pin()` makes. A factory lead keeps its own color.
