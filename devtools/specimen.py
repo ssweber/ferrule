@@ -161,6 +161,13 @@ def draw() -> list[Cell]:
                     svg = _cell(sym, caption + way, label, stub, STYLE, upright)
                     cells.append(Cell(name, row, column, svg))
                     column += 1
+            # An older commit that this script draws has no `Entry.through`.
+            for lines in LINES if getattr(entry, "through", None) else ():
+                sym = symbols.symbol(names[0], lines, through=True, **kw)
+                caption = f"{lines} line" + ("s" if lines > 1 else "") + ", with a return"
+                svg = _cell(sym, caption + way, label, None, STYLE, upright)
+                cells.append(Cell(f"{names[0]}-{lines}-through{up}", row, column, svg))
+                column += 1
     row = len(rows)
     for column, nc in enumerate((False, True)):
         shapes = symbols.ref_mark(0, 0, nc)

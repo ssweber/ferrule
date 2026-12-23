@@ -627,23 +627,40 @@ class ControlRelay(Device):
     contact = Each(indexed=False)
 
     def define(self) -> dict[str, Decl]:
-        parts = super().define()
-        contacts = self.contact_parts()
-        if "plug" not in parts:
-            # The plug has every pin of the relay: the coil's, then those of the contacts.
-            of_family = [p for n, p in (contacts | parts).items() if n.split("[")[0] == "contact"]
-            # The pins of a contact are in the order of their numbers, 11-12-14, as a maker's
-            # sheet lists them. A socket whose screws have other labels pairs them in order.
-            # The plug states no numbers=, because a class can rename a pin in `labels`, and
-            # the socket pairs by the label that the pin prints.
-            of_contacts = [
-                pin
-                for part in of_family
-                for pin in sorted(getattr(part, "pin_names", ()), key=lambda pin: (len(pin), pin))
-            ]
-            pins = ("A1", "A2", *of_contacts)
-            contacts["plug"] = Attach(*pins, kind="relay", plug=True)
-        return _after_coil(parts, contacts)
+        return _after_coil(super().define(), self.contact_parts())
+
+    def _own_faces(self, defs: Mapping[str, Decl]) -> dict[str, Attach]:
+        return _relay_plug(defs)
+
+
+def _relay_plug(defs: Mapping[str, Decl]) -> dict[str, Attach]:
+    """Return the plug that fits a relay socket, or nothing when the class declares one of its own.
+
+    Its own plug has the name `plug`, or it has the pins of the coil and of a
+    contact, under any name and of any kind. It can lack another contact, one
+    that has screws on the relay itself. A plug for something else, such as
+    an LED clip on the coil, stands beside the one that this returns. The
+    plug has every pin of the relay: the coil's, then those of the contacts,
+    then those of the inputs that a part class adds.
+    """
+    coil = defs.get("coil")
+    pins = list(coil.pin_names) if isinstance(coil, Load) else []
+    needed = [{*pins, *part.pin_names} for part in defs.values() if isinstance(part, Contact)]
+    if "plug" in defs or any(
+        any(some <= face.pins_in(defs) for some in needed or [{*pins}])
+        for face in defs.values()
+        if isinstance(face, Attach) and face.plug
+    ):
+        return {}
+    for role in (Contact, Input):
+        # The pins of a contact are in the order of their numbers, 11-12-14, as a maker's
+        # sheet lists them. A socket whose screws have other labels pairs them in order.
+        # The plug states no numbers=, because a class can rename a pin in `labels`, and
+        # the socket pairs by the label that the pin prints.
+        for part in defs.values():
+            if isinstance(part, role):
+                pins += sorted(part.pin_names, key=lambda pin: (len(pin), pin))
+    return {"plug": Attach(*pins, kind="relay", plug=True)}
 
 
 def _after_coil(parts: dict[str, Decl], contacts: dict[str, Decl]) -> dict[str, Decl]:
@@ -684,6 +701,11 @@ class TimerRelay(Device):
     A timer whose supply is always on starts from an input of its own. Its
     part class adds the input, `start = Input("B1")`. Then `load(TR1)` is the
     supply, and `sense(TR1.start)` is the input.
+
+    A plug-in timer fits a socket as a `ControlRelay` does. The generic
+    `RelaySocket` has no screws for its timed contacts, so write a class
+    for the socket: `TimerRelay("TR1", on_delay="5 s").mount(TimerSocket())`
+    with `relay = Attach("A1", "A2", "15", "16", "18", kind="relay")`.
     """
 
     # ABB, "Time relays CT-C, CT-S, CT-D", page 37, "Connection diagrams": A1-A2 is the supply,
@@ -704,6 +726,9 @@ class TimerRelay(Device):
     def define(self) -> dict[str, Decl]:
         return _after_coil(super().define(), self.contact_parts())
 
+    def _own_faces(self, defs: Mapping[str, Decl]) -> dict[str, Attach]:
+        return _relay_plug(defs)
+
     def _part_symbols(self) -> dict[str, str]:
         way = "off" if self.option("on_delay") is None else "on"
         return {"coil": f"{way}_delay_coil"}
@@ -711,7 +736,7 @@ class TimerRelay(Device):
 
 @dataclass(kw_only=True)
 class RelaySocket(Device):
-    """A socket for a plug-in relay, with a screw under each pin of the relay.
+    """A socket for a plug-in relay or timer, with a screw under each pin of the relay.
 
     You mount it on the relay, and you leave out its tag:
     `ControlRelay("CR1").mount(RelaySocket())`. The socket then takes the

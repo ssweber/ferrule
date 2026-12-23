@@ -10,8 +10,9 @@ device refers to.
 from __future__ import annotations
 
 import copy
+import json
 import math
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence, Set
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
@@ -200,6 +201,67 @@ def _not_a_wire_count(kind: str, wires: object) -> None:
         site(where(), problem, "wires="),
         hint="write how many wires the screw accepts, such as wires=4",
     )
+
+
+def _as_tuple(given: object) -> object:
+    """Return the numbers in *given* as a tuple of texts, or *given* itself when it is no list."""
+    # A text is one number, and the items of a set or a dict have no order to pair pins by.
+    if isinstance(given, str | bytes | Set | Mapping) or not isinstance(given, Iterable):
+        return given
+    return tuple(str(number) for number in given)
+
+
+def _face_numbers(
+    entries: Sequence[str], named: Sequence[Sequence[str]], given: object
+) -> tuple[tuple[str, ...] | None, Wrong | None]:
+    """Return a number for each pin of a face from *given*, and the mistake in *given*.
+
+    *named* holds the pins that each of *entries* names. *given* is right
+    when each entry names one pin, and *given* is a tuple with one number
+    for each pin and each number once. `Attach` makes a tuple of any list.
+    A pin with no number, or with the number of an earlier pin, gets a
+    stand-in that no other face has, and `Pair.pins` finds its mate.
+    """
+    pins = list(dict.fromkeys(pin for one in named for pin in one))
+    numbers = given if isinstance(given, tuple) else ()
+    twice = [n for n in dict.fromkeys(numbers) if numbers.count(n) > 1]
+    several = next((i for i, one in enumerate(named) if len(one) > 1), None)
+    if not isinstance(given, tuple):
+        problem = f"numbers={shown(given)} is not a list of numbers"
+    elif several is not None:
+        those = f"{', '.join(named[several][:-1])} and {named[several][-1]}"
+        problem = f"{entries[several]} names the pins {those}, and one number goes with one pin"
+    elif len(numbers) != len(pins):
+        have = f"{len(pins)} pin{'s' * (len(pins) != 1)}"
+        problem = f"the face has {have} and {len(numbers)} number{'s' * (len(numbers) != 1)}"
+    elif twice:
+        problem = f"{' and '.join(twice)} {'stands' if len(twice) == 1 else 'stand'} twice or more"
+    else:
+        return numbers, None
+    if not pins:
+        hint = "list the pins of the face in Attach(...), or leave out numbers="
+        return None, Wrong(problem, hint, "numbers=")
+    # An entry of one pin can be the pin's label, so the hint keeps it as the file writes it.
+    texts = [
+        text
+        for entry, one in zip(entries, named, strict=True)
+        for text in ([entry] if len(one) == 1 else one)
+    ]
+    listed = ", ".join(json.dumps(text, ensure_ascii=False) for text in dict.fromkeys(texts))
+    hint = f"write one number for each pin of Attach({listed}, ...), and each number once"
+    if not isinstance(given, tuple):
+        example = '["1"]' if len(pins) == 1 else '["1", "2"]'
+        hint += f", in a list such as numbers={example}"
+    # The number that stands beside each pin.
+    if several is not None and len(numbers) == len(entries):
+        beside = {one[0]: n for one, n in zip(named, numbers, strict=True) if len(one) == 1}
+    else:
+        beside = dict(zip(pins, numbers, strict=False))
+    held: list[str] = []
+    for pin in pins:
+        number = beside.get(pin)
+        held.append(f"<{pin}>" if number is None or number in held else number)
+    return tuple(held), Wrong(problem, hint, "numbers=")
 
 
 def _load_circuit(kind: str, given: object) -> LoadCircuit | None:
@@ -872,25 +934,45 @@ class Attach:
         self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
         self.kind = kind
         self.plug = plug
-        self.numbers: tuple[str, ...] | None = None
-        if numbers is not None:
-            self.numbers = tuple(str(n) for n in numbers)
-            if len(self.numbers) != len(self.pins) or len(set(self.numbers)) != len(self.numbers):
-                raise TypeError(f"{self!r}: give one number for each pin, and each number once.")
         self.attr: str | None = None
+        # What the call states in numbers=, and its place. Only `resolved()` knows the pins, so it
+        # checks the numbers. A class body can run once for many drawings, so the recorder reports
+        # the mistake for each device that has the face (`ferrule.device.report_numbers`).
+        self._stated: object = _as_tuple(numbers)
+        self.numbers = self._stated if isinstance(self._stated, tuple) else None
+        self.wrong: Wrong | None = None
+        self.at: Where | None = None
+        if numbers is not None:
+            # `ferrule.context` needs this module, so the import waits for a call.
+            from ferrule.context import where
+
+            self.at = where()
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
 
-    def resolved(self, pins: Sequence[str]) -> Attach:
-        """Return a copy of this attachment point that lists *pins*, the pins its entries name."""
-        if self.numbers is not None and len(pins) != len(self.numbers):
-            raise TypeError(
-                f"{self!r}: an entry of a face with numbers= names {len(pins)} pins for "
-                f"{len(self.numbers)} numbers. Name one pin in each entry."
-            )
-        out = Attach(*pins, kind=self.kind, plug=self.plug, numbers=self.numbers)
-        out.attr = self.attr
+    @property
+    def misnumbered(self) -> bool:
+        """Whether a finding reports the numbers, so that mounting says nothing more about them."""
+        return self.wrong is not None
+
+    def pins_in(self, defs: Mapping[str, Decl]) -> set[str]:
+        """Return the pins of *defs* that the entries name: a pin, a label or a part."""
+        parts = {name: decl for name, decl in defs.items() if isinstance(decl, Part)}
+        pins = {pin.name: pin for part in parts.values() for pin in part.pins}
+        pins |= {pin.name: pin for pin in defs.values() if isinstance(pin, Pin)}
+        return {name for entry in self.pins for name in pins_named(parts, pins, entry)}
+
+    def resolved(self, named: Sequence[Sequence[str]]) -> Attach:
+        """Return a copy of this face that lists its pins. *named* holds the pins of each entry.
+
+        `wrong` of the copy holds the mistake in `numbers=`, if there is one.
+        """
+        out = copy.copy(self)
+        out.pins = tuple(dict.fromkeys(pin for one in named for pin in one))
+        # A face with a mistake keeps the first one when `labels` renames its pins.
+        if self._stated is not None and self.wrong is None:
+            out.numbers, out.wrong = _face_numbers(self.pins, named, self._stated)
         return out
 
     def by_number(self, other: Attach) -> list[tuple[str, str]]:

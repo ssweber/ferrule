@@ -43,7 +43,8 @@ def test_the_page_draws_each_variant_that_the_rule_tests_check(
         # Each is drawn on a level path and on an upright path.
         assert {drawn, f"{drawn}-up"} <= names
     stubs = {"motor-1-earth", "prox-1-ret", "motor-1-earth-up", "prox-1-ret-up"}
-    assert stubs | {"ref_mark", "ref_mark-nc"} <= names
+    returns = {"motor-1-through", "motor-1-through-up"}
+    assert stubs | returns | {"ref_mark", "ref_mark-nc"} <= names
     specimen.write(cells, tmp_path)
     ET.parse(tmp_path / "symbols.svg")
     assert len(list((tmp_path / "cells").glob("*.svg"))) == len(cells)

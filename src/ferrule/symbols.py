@@ -290,6 +290,10 @@ class Entry:
     `spread` draws the symbol as one box over the rows of a span, whose
     lines stand as far apart as their rows. It is None
     for a symbol that joins no span. `spread()` calls it.
+
+    `through` draws the symbol with a pin "out" on each line too, for a
+    symbol that `draw` gives no pin on its right. It is a motor with a
+    `Return` pin, such as a 24 VDC motor. It is None for every other symbol.
     """
 
     draw: Draw
@@ -297,6 +301,7 @@ class Entry:
     nc: bool = False
     rated: bool = False
     spread: Spread | None = None
+    through: Draw | None = None
 
 
 @cache
@@ -307,6 +312,7 @@ def symbol(
     style: Style = STYLE,
     labels: LabelStyle = STYLE.labels,
     plugs: Plugs = (),
+    through: bool = False,
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
@@ -314,7 +320,8 @@ def symbol(
     name that the set does not list returns the set's symbol "box". The
     lines of the symbol run the way that `Style.direction` says. *plugs* puts
     a chevron at a pin for each molded plug that it goes through
-    (`plugged()`).
+    (`plugged()`). *through* is True for a part with a pin on the right of
+    a line. Every symbol then has pin "out" on each line (`Entry.through`).
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -322,7 +329,8 @@ def symbol(
     if style.labels != labels:
         style = replace(style, labels=labels)
     found = entry(name, style.symbol_set)
-    return _symbol(found.draw(max(lines, 1), nc and found.nc, style), plugs, style)
+    draw = (found.through or found.draw) if through else found.draw
+    return _symbol(draw(max(lines, 1), nc and found.nc, style), plugs, style)
 
 
 @cache
@@ -701,7 +709,9 @@ def _ring(ys: list[float], w: float, r: float, right: bool = True) -> tuple[list
     return shapes, cy
 
 
-def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape], float]:
+def _bent(
+    ys: list[float], w: float, r: float, pad: float, right: bool
+) -> tuple[list[Shape], float]:
     """Return a ring of radius *r* centered on the lines, with a lead from the left of each line, and its center's y.
 
     When the ring reaches each line within 60° above or below its middle,
@@ -710,7 +720,8 @@ def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape],
     outer leads meet the ring 60° above and 60° below its middle. The leads
     between them meet the ring in the order of the lines, at heights spread
     evenly between those two. The leads of an IEC transformer bend the same
-    way. The ring has no pin on its right.
+    way. When *right* is True, the same leads run from the right of each
+    line too, mirrored.
     """
     c = w / 2
     cy = (ys[0] + ys[-1]) / 2
@@ -722,8 +733,12 @@ def _bent(ys: list[float], w: float, r: float, pad: float) -> tuple[list[Shape],
         left = c - math.sqrt(r * r - (meet - cy) ** 2)
         if meet == y:
             shapes.append(Line(0, y, left, y))
+            if right:
+                shapes.append(Line(w - left, y, w, y))
         else:
             shapes.append(Polyline(((0, y), (pad, y), (left, meet)), "symbol"))
+            if right:
+                shapes.append(Polyline(((w - left, meet), (w - pad, y), (w, y)), "symbol"))
     shapes.append(Circle(c, cy, r))
     return shapes, cy
 
@@ -788,15 +803,21 @@ Body = Callable[[float, float, float, Style], list[Shape]]
 """A function that draws inside a ring, from the ring's middle x, its center's y and its radius."""
 
 
-def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = True) -> Draw:
+def _round(
+    smallest: Callable[[SymbolSizes], float],
+    body: Body,
+    right: bool = True,
+    earth: bool = False,
+) -> Draw:
     """Return a round symbol, such as a coil, that grows to reach every line.
 
     *smallest* returns its smallest radius. *right* is False for a symbol
-    with no pin on its right, such as a motor. Such a symbol has pin
-    "earth" on its bottom. Its width is an even number of grid steps, so that
-    the pin, under the middle of the ring, is on the grid.
+    with no pin on its right, such as a three-phase motor. *earth* is True
+    for a symbol with pin "earth" on its bottom, such as any motor. Its
+    width is an even number of grid steps, so that the pin, under the
+    middle of the ring, is on the grid.
 
-    In a style with a look, a symbol with no pin on its right keeps its
+    In a style with a look, a symbol with pin "earth" keeps its
     smallest ring on any number of lines. The lead of each line that the
     ring does not reach bends in to meet it (`_bent`).
     """
@@ -804,16 +825,21 @@ def _round(smallest: Callable[[SymbolSizes], float], body: Body, right: bool = T
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
         ys = line_ys(lines, style)
-        bends = style.look is not None and not right
+        bends = style.look is not None and earth
         r = smallest(k) if bends else max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
         w = max(k.width, 2 * (r + k.round_pad))
-        w = snap(w, style) if right else 2 * snap(w / 2, style)
-        shapes, cy = _bent(ys, w, r, k.round_pad) if bends else _ring(ys, w, r, right)
+        w = 2 * snap(w / 2, style) if earth else snap(w, style)
+        shapes, cy = _bent(ys, w, r, k.round_pad, right) if bends else _ring(ys, w, r, right)
         shapes += body(w / 2, cy, r, style)
         found = finish(shapes, w, line_pins(ys, w, out=right), style)
-        return found if right else stubbed(found, "earth", cy + r, style)
+        return stubbed(found, "earth", cy + r, style) if earth else found
 
     return draw
+
+
+def _motor(right: bool) -> Draw:
+    """Return a motor: a ring with an "M", pin "earth", and pin "out" on each line when *right* is True."""
+    return _round(lambda k: k.motor_radius, _motor_mark, right, earth=True)
 
 
 Span = Callable[[list[float], float, Style], list[Shape]]
@@ -1974,7 +2000,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "on_delay_coil": _COIL,
         "off_delay_coil": _COIL,
         **_PILOTS,
-        "motor": Entry(_round(lambda k: k.motor_radius, _motor_mark, right=False), per_line=False),
+        "motor": Entry(_motor(right=False), per_line=False, through=_motor(right=True)),
         "valve": Entry(_spans(_valve), per_line=False),
         "horn": Entry(_spans(_horn), per_line=False),
         "transformer": Entry(_transformer, per_line=False),

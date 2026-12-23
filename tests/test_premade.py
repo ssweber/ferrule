@@ -955,6 +955,22 @@ def test_the_fix_for_a_plug_face_on_a_strip_builds(tmp_path: Path) -> None:
     assert ends(built) >= LANDED
 
 
+@pytest.mark.parametrize(
+    ("face", "problem"),
+    [
+        ('"1", "2", kind="home", numbers=5', "numbers=5 is not a list of numbers"),
+        ('"1", "2", kind="home", numbers=("1", "1")', "1 stands twice or more"),
+        # A face that lists no terminals numbers each terminal by its place.
+        ('kind="home", numbers=("1", "2")', "the face has 0 pins and 2 numbers"),
+    ],
+)
+def test_wrong_numbers_on_a_strip_are_one_error(tmp_path: Path, face: str, problem: str) -> None:
+    text = CABLE_PLUG.replace('Attach(kind="home", plug=True)', f"Attach({face})")
+    _, built = build_all(tmp_path, text)
+    errors = [f for f in built.findings if f.level == "error"]
+    assert [(f.code, f.message) for f in errors] == [("attach-numbers", problem)]
+
+
 def test_a_cable_with_no_plug_on_that_strip_is_told_to_have_one(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, PLUGGED_STRIP)
     errors = [f for f in built.findings if f.level == "error"]

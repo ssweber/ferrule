@@ -74,10 +74,7 @@ def findings(text: str) -> list[tuple[str, str, str]]:
 
 
 def of_names(text: str, *follow: str) -> tuple[str, str, str]:
-    """Return the finding of *text*, which is its only one but for one of each code of *follow*.
-
-    A drawing without `relays=` gets these too, because the mistake leaves a row out.
-    """
+    """Return the finding of *text*, which is its only one but for one of each code of *follow*."""
     found = findings(text)
     assert sorted(code for code, _, _ in found if code in follow) == sorted(follow)
     (one,) = [each for each in found if each[0] not in follow]
@@ -413,7 +410,7 @@ USED = ("load(R5)", "with wire(R5): load(L1)")
 @pytest.mark.parametrize("given", ["R5, R6, R7, R8", "R8..R5", ""])
 def test_names_that_cant_be_read_are_one_finding_and_the_file_runs_on(given: str) -> None:
     text = drawing(f"{MODULE}\n{NAMES}".replace("R5..R8", given), *USED)
-    assert of_names(text, "block-sheet")[0] == "option-value"
+    assert of_names(text)[0] == "option-value"
 
 
 @pytest.mark.parametrize(
@@ -427,12 +424,12 @@ def test_names_that_cant_be_read_are_one_finding_and_the_file_runs_on(given: str
 def test_a_module_with_another_number_of_relays_is_one_finding(given: str, label: str) -> None:
     text = drawing(f"{MODULE}\n{NAMES}".replace("R5..R8", given), *USED)
     hint = 'name each relay once, in the order of the module, such as relays="R5..R8"'
-    assert of_names(text, "block-sheet") == ("option-value", label, hint)
+    assert of_names(text) == ("option-value", label, hint)
 
 
 def test_a_module_that_names_no_relays_says_how() -> None:
     text = drawing(f'module = RS4N_DE("R5-8"){SPARE}\n{NAMES}', *USED)
-    assert of_names(text, "block-sheet") == (
+    assert of_names(text) == (
         "option-value",
         "no names, and R5-8 has 4 relays",
         "name each relay once, in the order of the module, such as "
@@ -461,7 +458,7 @@ def test_a_relay_in_show_is_a_finding_that_names_the_module(show: str, caret: st
 
 def test_an_index_past_the_names_adds_no_python_error() -> None:
     text = drawing(MODULE.replace("R5..R8", "R5..R7"), "load(module.relays[3])", "load(L1)")
-    assert of_names(text, "block-sheet")[0] == "option-value"
+    assert of_names(text)[0] == "option-value"
 
 
 def test_a_module_outside_a_location_is_one_finding() -> None:
@@ -511,7 +508,7 @@ ABOVE = "mount the relays on K1-2 with .mount() above this line"
 def test_relays_that_are_read_before_they_are_mounted_are_one_finding(
     declared: str, want: tuple[str, str, str]
 ) -> None:
-    assert of_names(drawing(declared, *K_USED), "block-sheet") == want
+    assert of_names(drawing(declared, *K_USED)) == want
 
 
 def test_a_relay_mounted_after_the_names_are_given_needs_a_name() -> None:
@@ -560,7 +557,7 @@ NAMED = 'module = RS4N_DE("K1-4", relays="K1..K4")\n'
 def test_every_way_to_unpack_the_relays_runs_after_a_mistake(names: str | None, read: str) -> None:
     option = "" if names is None else f', relays="{names}"'
     module = f"module = {FOUR.format(option)}\n"
-    assert of_names(drawing(module + read, *K_USED), "block-sheet")[0] == "option-value"
+    assert of_names(drawing(module + read, *K_USED))[0] == "option-value"
     # The same module outside a Location is left out whole.
     text = drawing("pass", *K_USED, before=f"{module}{read}\n")
     assert of_names(text)[0] == "outside-location"
@@ -570,7 +567,7 @@ def test_every_way_to_unpack_the_relays_runs_after_a_mistake(names: str | None, 
 def test_a_list_of_the_relays_has_one_for_each_relay(option: str) -> None:
     module = f"module = {FOUR.format(option)}\nK1, K2, K3, K4 = list(module.relays)"
     module += '\nmodule.spare("coil[2..4]", "ch[1]", "ch[3..4]")'
-    codes = [] if "K4" in option else ["block-sheet", "option-value"]
+    codes = [] if "K4" in option else ["option-value"]
     assert sorted(code for code, _, _ in findings(drawing(module, *K_USED))) == codes
 
 
@@ -606,7 +603,7 @@ def test_a_star_takes_the_relays_that_no_name_takes() -> None:
 
 def test_a_misspelled_relays_unpacks_after_its_finding() -> None:
     text = drawing(f"{NAMED}K1, K2, K3, K4 = module.relay", *K_USED)
-    assert of_names(text, "block-sheet")[:2] == (
+    assert of_names(text)[:2] == (
         "unknown-part",
         "RS4N_DE has no part 'relay'",
     )
@@ -629,8 +626,7 @@ def test_a_relay_that_is_not_mounted_is_the_only_finding(mounted: str, read: str
     declared = PAIR.format(', relays="K1 K2"') + f".mount({mounted}).spare({empty}){read}"
     # Screws 1 and 5 are the coil of the relay that is mounted.
     rows = K_USED if read else ("load(module.coil)", "load(L1)")
-    follow = ["block-sheet"] if read else []
-    found = of_names(drawing(declared, *rows), *follow)
+    found = of_names(drawing(declared, *rows))
     assert found[0] in ("unknown-part", "mount-item", "mount-misfit")
 
 
@@ -711,7 +707,7 @@ FED = '.pin("1", N).pin("5", P).spare("coil[2..4]", "ch[1..4]")'
             (),
             ["block-sheet", "unknown-part"],
         ),
-        (f'module = RS4N_DE("K1-4"){FED}', ("load(module.nope)",), ["block-sheet", "unknown-part"]),
+        (f'module = RS4N_DE("K1-4"){FED}', ("load(module.nope)",), ["unknown-part"]),
         (
             'CR1 = ControlRelay("CR1").mount(RelaySocket("S1"))',
             ("load(CR1)", "feed(CR1)"),
@@ -732,6 +728,44 @@ def test_a_drawing_without_the_option_keeps_each_true_finding(
     assert sorted(code for code, _, _ in found) == codes
 
 
+# Each row names the module, and a mistake keeps the row off the sheet. The value is the code
+# of that mistake.
+ROW_MISTAKES = {
+    "with power(P, ret=N): load(module.coyl[1])": "unknown-part",
+    "with power(P, ret=N): load(module.coil[7])": "unknown-part",
+    "with power(P, ret=N): load(module.coil)": "bare-family",
+    'with power(P, ret=N): load(module.coil[1], "x")': "endpoint-count",
+    "with power(L1.nope, ret=N): load(module.coil[1])": "unknown-part",
+    "with power(P, ret=N), wire(module.ch[1], L1.nope): load(L1)": "unknown-part",
+    "load(module.coil[1])": "endpoint-outside-row",
+    "with MAIN: load(module.coil[1])": "row-in-location",
+}
+
+
+@pytest.mark.parametrize("row", ROW_MISTAKES)
+def test_a_block_whose_only_row_has_a_mistake_is_not_reported_too(row: str) -> None:
+    declared = f'module = RS4N_DE("K1-4"){FED}'
+    text = drawing(declared, "load(L1)")
+    assert [code for code, _, _ in findings(text)] == ["block-sheet"]
+    wrong = f"{text}    {row}\n"
+    if row.startswith("with MAIN"):
+        wrong = f"{text}{row}\n"
+    assert [code for code, _, _ in findings(wrong)] == [ROW_MISTAKES[row]]
+
+
+@pytest.mark.parametrize("shown", ["module.coil[1]", "module.coyl[1]"])
+def test_a_block_that_show_names_with_a_mistake_is_not_reported_too(shown: str) -> None:
+    text = drawing(f'module = RS4N_DE("K1-4"){FED}', "load(L1)")
+    ((code, _, _),) = findings(text.replace('Sheet("S")', f'Sheet("S", show=[{shown}])'))
+    assert code == ("show-item" if shown == "module.coil[1]" else "unknown-part")
+
+
+def test_a_block_in_a_row_outside_a_sheet_is_not_reported_too() -> None:
+    text = drawing(f'module = RS4N_DE("K1-4"){FED}', "load(L1)")
+    text += "with power(P, ret=N): load(module.coil[1])\n"
+    assert of_names(text)[0] == "row-outside-sheet"
+
+
 # ── Relays that have tags already ──────────────────────────────────────
 
 # The screws of the two sockets that `BOTH` leaves empty.
@@ -744,7 +778,7 @@ def test_relays_with_tags_have_names_already(one: str, two: str, option: str) ->
     mounted = f'.mount(socket1=RB105_DE("{one}"), socket2=RB105_DE("{two}"))'
     text = drawing(PAIR.format(option) + mounted + READ, *K_USED)
     left = "relays= and " if option else ""
-    assert of_names(text, "block-sheet") == (
+    assert of_names(text) == (
         "option-value",
         f"K1-2 holds {one} and {two}, and a tag is a name already",
         "write each of these relays in the rows by the name of its own declaration, "
@@ -795,7 +829,7 @@ def test_a_module_can_name_only_the_relays_without_a_tag() -> None:
     right = declared.format(', relays="K2"') + "(K2,) = module.relays"
     assert findings(drawing(right, *rows)) == []
     wrong = declared.format(', relays="K1 K2"') + "K1, K2 = module.relays"
-    assert of_names(drawing(wrong, *rows), "block-sheet") == (
+    assert of_names(drawing(wrong, *rows)) == (
         "option-value",
         "K1-2 holds Q1, and a tag is a name already",
         "write each of these relays in the rows by the name of its own declaration, "
@@ -813,8 +847,7 @@ def test_names_set_after_the_declaration_are_one_finding(option: str, read: str)
     module = f'module = RS4N_DE("K1-4"{option}).spare("coil[2..4]", "ch[1]", "ch[3..4]")'
     rows = K_USED if read else ("load(module.coil[1])", "with wire(module.ch[2]): load(L1)")
     text = drawing(f'{module}\nmodule.relays = "K1..K4"\n{read}', *rows)
-    follow = ["block-sheet"] if read and not option else []
-    assert of_names(text, *follow) == (
+    assert of_names(text) == (
         "option-value",
         "K1-4 is declared already, so this names no relay",
         'name the relays in the declaration, such as RS4N_DE("K1-4", relays="K1..K4")',
@@ -850,7 +883,7 @@ def test_names_that_do_not_fit_the_module_clash_with_nothing() -> None:
     text = drawing(
         f'{MODULE}\n{NAMES}\nR9 = ControlRelay("R9").spare()'.replace("R5..R8", "R5..R9"), *USED
     )
-    assert of_names(text, "block-sheet")[1] == "5 names, and R5-8 has 4 relays"
+    assert of_names(text)[1] == "5 names, and R5-8 has 4 relays"
 
 
 def test_feed_takes_the_contact_of_a_relay_and_not_its_name() -> None:

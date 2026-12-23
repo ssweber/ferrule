@@ -664,11 +664,14 @@ def _numbers(rec: DeviceRec) -> dict[str, str]:
     A sensor's pin prints as the lead that it sits on at the end of its
     chain, such as BK on a cordset or 4 on an extension, so the map uses
     that name. Only the sensor's own connector counts, so a cordset that
-    gives a sensor's color to another pin can't change its number.
+    gives a sensor's color to another pin can't change its number. A face
+    whose `numbers=` has a mistake holds stand-ins, so the map leaves it out.
     """
     found: dict[str, str] = {}
     for face in rec.attach.values():
-        if face.kind == "connector" and face.plug and face.numbers is not None:
+        if face.kind != "connector" or not face.plug or face.misnumbered:
+            continue
+        if face.numbers is not None:
             for pin, number in zip(face.pins, face.numbers, strict=True):
                 found[rec.pin_id(pin).pin] = number
     return found

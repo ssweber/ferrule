@@ -15,6 +15,7 @@ from test_strips import wires
 from test_tagged_cords import check_clean, texts
 
 from ferrule.built import BuiltProject
+from ferrule.parts import Attach
 from ferrule.strips import Strip
 from ferrule.style import PRESETS
 from ferrule.terminallist import terminal_list
@@ -226,6 +227,47 @@ def test_two_home_runs_on_one_bank_are_one_finding(tmp_path: Path) -> None:
     )
     assert caret_text(found) == 'HomeRun("CBL2")'
     assert found.hint.startswith("plug one cable into each terminal or bank of BOX1")
+
+
+NUMBERS = '["P", "N", "1.4", "2.4", "3.4", "4.4"]'
+WRONG_NUMBERS = {
+    "one twice": ('["P", "N", "1.4", "2.4", "3.4", "3.4"]', "3.4 stands twice or more"),
+    "two twice": ('["P", "P", "1.4", "2.4", "3.4", "3.4"]', "P and 3.4 stand twice or more"),
+    "one too few": ('["P", "N", "1.4", "2.4", "3.4"]', "the face has 6 pins and 5 numbers"),
+    "one too many": (
+        '["P", "N", "1.4", "2.4", "3.4", "4.4", "5"]',
+        "the face has 6 pins and 7 numbers",
+    ),
+}
+
+
+@pytest.mark.parametrize("face", ["home run", "box"])
+@pytest.mark.parametrize("wrong", WRONG_NUMBERS)
+def test_a_wrong_list_of_numbers_is_one_finding(tmp_path: Path, wrong: str, face: str) -> None:
+    given, problem = WRONG_NUMBERS[wrong]
+    before, after = FIELD_BOX.split("class Box4")
+    if face == "home run":
+        before = before.replace(f"numbers={NUMBERS}", f"numbers={given}")
+    else:
+        after = after.replace(f"numbers={NUMBERS}", f"numbers={given}", 1)
+    text = f"{before}class Box4{after}"
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.level != "info"]
+    assert (found.code, found.level, found.message) == ("attach-numbers", "error", problem)
+    assert caret_text(found) == f"numbers={given}"
+    pins = "BN BU WH GN YE GY" if face == "home run" else "P N 1.4 2.4 3.4 4.4"
+    listed = ", ".join(f'"{pin}"' for pin in pins.split())
+    assert found.hint == (
+        f"write one number for each pin of Attach({listed}, ...), and each number once"
+    )
+
+
+def test_a_wrong_list_of_numbers_outside_a_drawing_is_kept_as_a_fact() -> None:
+    face = Attach("1", "2", kind="relay", numbers=("13", "13"))
+    assert not face.misnumbered
+    wrong = face.resolved([("1",), ("2",)]).wrong
+    assert wrong is not None
+    assert wrong.message == "13 stands twice or more"
 
 
 def parallel(text: str) -> str:

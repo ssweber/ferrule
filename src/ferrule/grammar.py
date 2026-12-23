@@ -36,6 +36,7 @@ from ferrule.device import (
     family_members,
     is_point,
     leave_out,
+    leave_out_lost,
     meant_sides,
     report_labels,
     report_untagged,
@@ -246,11 +247,11 @@ class Sheet(_Block):
             if isinstance(item, Strip | Cable):
                 show.append(item)
             elif isinstance(item, Device) and item._rec.drawn_as == "block":
-                if _show_block(project, show, item._rec, None, self.where, _text(item)):
+                if _show_block(project, show, item._rec, None, self.where, arg):
                     show.append(item._rec)
             elif isinstance(item, GroupRef) and item.device._rec.drawn_as == "block":
                 rec = item.device._rec
-                if _show_block(project, show, rec, item.name, self.where, _text(item)):
+                if _show_block(project, show, rec, item.name, self.where, arg):
                     show.append(ShownGroup(rec, item.name))
             elif isinstance(item, Ref) and (relay := _relay_of(item)) is not None:
                 # One finding is enough for show=module.relays.
@@ -265,10 +266,17 @@ class Sheet(_Block):
             else:
                 project.report(
                     "show-item",
-                    site(self.where, "not a strip, a cable or a block", _text(item)),
+                    site(
+                        arg.at or self.where,
+                        "not a strip, a cable or a block",
+                        arg.text or _text(item),
+                    ),
                     hint="list only strips, cables, devices drawn as blocks and their groups "
                     "in show=",
                 )
+                if isinstance(item, Ref) and item.device._rec.drawn_as == "block":
+                    # The sheet would show the block if show= listed it whole.
+                    project.cover(devices=[item.device._rec])
         if self._bare and show:
             written = self._show_arg.text or _text(self.show[0])
             shown = Code("show=[", written_code(self.show[0], self._show_arg), "]")
@@ -307,8 +315,8 @@ def _show_block(
     show: list[Strip | Cable | DeviceRec | ShownGroup],
     rec: DeviceRec,
     group: str | None,
-    at: Where,
-    token: str,
+    sheet: Where,
+    arg: Written,
 ) -> bool:
     """Say whether this sheet's `show=` places *rec*, or its group *group*, reporting it when not.
 
@@ -316,9 +324,12 @@ def _show_block(
     of a block, such as `PLC1.outputs`, is drawn on the first sheet whose
     `show=` lists the group. A later listing of the same
     block or the same group, on this sheet or another, is a finding and
-    places nothing. A block and one of its groups may both be listed.
+    places nothing. A block and one of its groups may both be listed. *arg*
+    is how the drawing writes the item, and *sheet* is the line of the sheet.
     """
     name = rec.tag if group is None else f"{rec.tag}.{group}"
+    code = rec.code if group is None else Code(rec.code, ".", group)
+    at, token = arg.at or sheet, arg.text or name
 
     def same(item: object) -> bool:
         if group is None:
@@ -329,7 +340,7 @@ def _show_block(
         project.report(
             "show-item",
             site(at, f"{name} is listed twice", token),
-            hint=f"list {token} once",
+            hint=Hint("list ", code, " once"),
         )
         return False
     for other in project.sheets:
@@ -343,7 +354,7 @@ def _show_block(
                     if other.title is None
                     else f"{other.title!r} shows it first",
                 ),
-                hint=f"list {token} in the show= of one sheet",
+                hint=Hint("list ", code, " in the show= of one sheet"),
             )
             return False
     return True
@@ -477,6 +488,9 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         _dangling(project, self._block)
         if _close(project, self._block):
             return
+        if not project._stack:
+            # The row is on no sheet, so it places no block, and a finding says so.
+            project.cover(devices=[el.device for el in elements(self._block)])
         if not self._block.body and self._block not in project._tried:
             project.report(
                 "empty-power",
@@ -749,6 +763,7 @@ def finish(project: RecordedProject) -> None:
             seen.add((found.code, found.problem, found.frames))
             project.findings.append(found)
     project._related = []
+    leave_out_lost(project)
     report_untagged(project)
     _report_families(project)
     _name_again(project)
@@ -775,11 +790,16 @@ def finish(project: RecordedProject) -> None:
 
 
 def _name_again(project: RecordedProject) -> None:
-    """Write again each hint that names a part, now that every block has its host."""
-    hints = {id(found): hint for found, hint in project._hints}
+    """Write again each hint that names a part, now that every block has its host.
+
+    A finding that another one explains by now goes away (`report_named`).
+    """
+    gone = {id(found) for found, _, explained in project._hints if explained()}
+    hints = {id(found): hint for found, hint, _ in project._hints if id(found) not in gone}
     project.findings = [
         found.hinted(hints[id(found)]()) if id(found) in hints else found
         for found in project.findings
+        if id(found) not in gone
     ]
     project._hints = []
 
@@ -1020,6 +1040,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         return
     if project._locations:
         _in_location(project, f"{verb}()", at)
+        leave_out(project, items, verb)
         return
     if not isinstance(parent, PowerBlock | WireBlock):
         project.report(
@@ -1030,6 +1051,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
                 Code(f"with power(...): {verb}(...)"),
             ),
         )
+        leave_out(project, items, verb)
         return
     item = items[0] if len(items) == 1 else None
     element: Element | Lines
@@ -1073,6 +1095,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
             site(at, f"{count} items, and a row ends on one"),
             hint=f"write one {verb}() for each, in the body of the block that feeds it",
         )
+        leave_out(project, items, verb)
         return
     elif not isinstance(item, Ref | Device | Strip):
         _bad_item(project, verb, item, args[0].at or at)
@@ -1508,6 +1531,8 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
                 f"part for {verb}()",
             ),
             hint=lambda: _no_default(rec, verb, element.relay),
+            # The finding about a lost relay explains why its socket has no part.
+            explained=lambda: bool(rec.missing) and not (rec.names or rec.parts),
         )
         return
     part = rec.parts[element.part]

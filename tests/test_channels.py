@@ -62,6 +62,15 @@ def drawing(field: str, rows: str, spare: str = "", relay: str = RELAY, head: st
     )
 
 
+def way(kind: str, tag: str, other: str, end: str) -> str:
+    """Return the hint that names both ways to put a second contact in series with *end*."""
+    article = "an" if kind == "NC" else "a"
+    return (
+        f"add {article} {kind} contact to {tag}, or use {other} with a second {kind} contact, "
+        f"and put that contact in series with {end}"
+    )
+
+
 # The circuits that the makers print.
 # Rockwell catalog S117-CA001A-EN-P, page 5-27, "Typical Wiring Diagrams" of the MSR127:
 # https://vecto-bsp-virginia.s3.us-east-1.amazonaws.com/product/3807/documents/440r-n23126.pdf/440rn23126.pdf
@@ -336,7 +345,7 @@ with power(SR1.s21), wire(~ES1): sense(SR1.s22)
             (
                 only("S22", "S12"),
                 ["~ES1", "SR1.s12"],
-                "add an NC contact to ES1, and put it in series with SR1.s12",
+                way("NC", "ES1", "an e-stop", "SR1.s12"),
             )
         ],
     ),
@@ -403,7 +412,7 @@ with power(P, ret=N), wire(~ES1.contact[2]): load(CR1)
             (
                 only("S12", "S52", "S22"),
                 ["~ES1.contact[1]", "SR1.s22"],
-                "add an NC contact to ES1, and put it in series with SR1.s22",
+                way("NC", "ES1", "an e-stop", "SR1.s22"),
             )
         ],
     ),
@@ -453,12 +462,12 @@ with power(SR1.s21), wire(~ES2): sense(SR1.s22)
             (
                 only("S12", "S52", "S22"),
                 ["~ES1", "SR1.s22"],
-                "add an NC contact to ES1, and put it in series with SR1.s22",
+                way("NC", "ES1", "an e-stop", "SR1.s22"),
             ),
             (
                 only("S22", "S12", tag="ES2"),
                 ["~ES2", "SR1.s12"],
-                "add an NC contact to ES2, and put it in series with SR1.s12",
+                way("NC", "ES2", "an e-stop", "SR1.s12"),
             ),
         ],
     ),
@@ -474,7 +483,7 @@ with power(SR1.s21), wire(LS2): sense(SR1.s22)
             (
                 only("S12", "S52", "S22"),
                 ["~ES1", "SR1.s22"],
-                "add an NC contact to ES1, and put it in series with SR1.s22",
+                way("NC", "ES1", "an e-stop", "SR1.s22"),
             )
         ],
     ),
@@ -510,12 +519,12 @@ with power(SR1.s21), wire(CR1): sense(SR1.s22)
             (
                 only("S12", "S52", "S22"),
                 ["~ES1.contact[1]", "SR1.s22"],
-                "add an NC contact to ES1, and put it in series with SR1.s22",
+                way("NC", "ES1", "an e-stop", "SR1.s22"),
             ),
             (
                 only("S22", "S12", tag="CR1"),
                 ["CR1", "SR1.s12"],
-                "add a NO contact to CR1, and put it in series with SR1.s12",
+                way("NO", "CR1", "a relay", "SR1.s12"),
             ),
         ],
     ),
@@ -555,7 +564,7 @@ with power(SR1.s21), wire(~ES1.contact[2], ~K1.aux[2]): sense(SR1.s22)
             (
                 only("S22", "S12", tag="K1"),
                 ["~K1.aux[2]", "SR1.s12"],
-                "add an NC contact to K1, and put it in series with SR1.s12",
+                way("NC", "K1", "a contactor", "SR1.s12"),
             )
         ],
     ),
@@ -574,7 +583,7 @@ with power(SR1.s21), wire(~ES1.contact[2], ~K1.aux[2]): sense(SR1.s22)
             (
                 only("S22", "S12", tag="K1"),
                 ["~K1.aux[2]", "SR1.s12"],
-                "add an NC contact to K1, and put it in series with SR1.s12",
+                way("NC", "K1", "a contactor", "SR1.s12"),
             )
         ],
     ),
@@ -590,7 +599,7 @@ with power(SR1.s21), wire(~GS1.contact[2], LS1): sense(SR1.s22)
             (
                 only("S22", "S12", tag="LS1"),
                 ["LS1", "SR1.s12"],
-                "add a NO contact to LS1, and put it in series with SR1.s12",
+                way("NO", "LS1", "a device", "SR1.s12"),
             )
         ],
     ),
@@ -686,8 +695,8 @@ def test_a_mistake_in_one_channel_warns(tmp_path: Path, text: str, expected: lis
 @pytest.mark.parametrize(
     ("contacts", "used", "hint"),
     [
-        ("HAND AUTO", "SS1.hand", "add a NO contact to SS1, and put it in series with SR1.s22"),
-        ("HAND AUTO", "~SS1.hand", "add an NC contact to SS1, and put it in series with SR1.s22"),
+        ("HAND AUTO", "SS1.hand", way("NO", "SS1", "a selector switch", "SR1.s22")),
+        ("HAND AUTO", "~SS1.hand", way("NC", "SS1", "a selector switch", "SR1.s22")),
         ("AUTO HAND HAND", "SS1.hand[2]", "put SS1.hand[3] in series with SR1.s22"),
     ],
 )
@@ -701,6 +710,151 @@ with power(SR1.s21), wire(~ES1.contact[2]): sense(SR1.s22)
 """
     _, built = build_all(tmp_path, drawing(ES1 + switch, rows))
     assert [f.hint for f in built.findings if f.code == "one-channel"] == [hint]
+
+
+MODULE = "    R1 = RS4N_DE('R1-4').spare('coil[2..4]', 'ch[2..4]')\n"
+FIXED = """from ferrule.hardware.automationdirect import RB105_DE, RS4N_DE
+from ferrule.parts import Attach
+class OneStop(EStop, contacts="NC"): pass
+class OneAux(Contactor, aux="NC"): pass
+class MyStop(Device):
+    estop = True
+    contact = Contact(nc=("11", "12"), default=True)
+    blocks = Attach(kind="contact-block")
+class Twin(Device):
+    one = Contact(no=("13", "14"))
+    two = Contact(no=("23", "24"))
+"""
+TWO_NO = '    R1 = ControlRelay("R1", contacts="NO NO")\n'
+
+
+@pytest.mark.parametrize(
+    ("declared", "used", "other", "better", "pair"),
+    [
+        (MODULE, "R1.ch[1]", "a relay", TWO_NO, "R1.contact[1] R1.contact[2]"),
+        (
+            '    R1 = RB105_DE("R1")\n',
+            "R1",
+            "a relay",
+            TWO_NO,
+            "R1.contact[1] R1.contact[2]",
+        ),
+        *(
+            (
+                f'    R1 = {kind}("R1")\n',
+                "R1",
+                "a device",
+                '    R1 = Twin("R1")\n',
+                "R1.one R1.two",
+            )
+            for kind in ("LimitSwitch", "Sensor2W")
+        ),
+        (
+            '    R1 = MyStop("R1")\n',
+            "~R1",
+            "an e-stop",
+            '    R1 = EStop("R1", contacts="NC NC")\n',
+            "~R1.contact[1] ~R1.contact[2]",
+        ),
+    ],
+    ids=["a module", "a relay", "a switch", "a sensor", "an e-stop"],
+)
+def test_the_hint_names_a_device_with_two_contacts(
+    tmp_path: Path, declared: str, used: str, other: str, better: str, pair: str
+) -> None:
+    coil = {TWO_NO: "R1", MODULE: "R1.coil[1]"}
+
+    def rows(field: str, first: str, second: str) -> str:
+        fed = coil.get(field, "R1" if "RB105" in field else "")
+        load = f"with power(P, ret=N): load({fed})\n" if fed else ""
+        return (
+            f"\n{load}with power(SR1.s11), wire({first}): sense(SR1.s12)\n"
+            f"with power(SR1.s21){second}: sense(SR1.s22)\n"
+        )
+
+    one = drawing(declared, rows(declared, used, ""), head=FIXED)
+    _, built = build_all(tmp_path, one)
+    (found,) = [f for f in built.findings if f.code == "one-channel"]
+    kind = "NC" if used.startswith("~") else "NO"
+    assert found.hint == way(kind, "R1", other, "SR1.s22")
+    # A drawing with the device that the hint names has no finding.
+    first, second = pair.split()
+    two = drawing(better, rows(better, first, f", wire({second})"), head=FIXED)
+    assert codes(tmp_path, two) == []
+
+
+BLOCK = 'ContactBlock(contacts="NC")'
+OPERATOR = ("~ES1", "~ES1.contact[1]", "~ES1.contact[2]")
+
+
+@pytest.mark.parametrize(
+    ("declared", "other", "mounted", "names"),
+    [
+        ('OneStop("ES1")', "an e-stop", f'OneStop("ES1").mount({BLOCK})', OPERATOR),
+        # The face of a type of the drawing's own.
+        ('MyStop("ES1")', "an e-stop", f'MyStop("ES1").mount({BLOCK})', OPERATOR),
+        (
+            'GCX3226_24("ES1").spare("lamp")',
+            "an e-stop",
+            f'GCX3226_24("ES1").mount({BLOCK}).spare("lamp")',
+            OPERATOR,
+        ),
+        # The free face is on the back of the block.
+        (
+            f'EStop("ES1").mount({BLOCK})',
+            "an e-stop",
+            f'EStop("ES1").mount([{BLOCK}, {BLOCK}])',
+            OPERATOR,
+        ),
+        (
+            'Pushbutton("ES1", contacts="NC")',
+            "a device",
+            f'Pushbutton("ES1", contacts="NC").mount({BLOCK})',
+            OPERATOR,
+        ),
+        (
+            'OneAux("ES1").spare("coil", "poles")',
+            "a contactor",
+            'OneAux("ES1").mount(AuxBlock(aux="NC")).spare("coil", "poles")',
+            ("~ES1.aux", '~ES1.aux["11..12"]', '~ES1.aux["51..52"]'),
+        ),
+    ],
+    ids=[
+        "an e-stop",
+        "an own type",
+        "a lit e-stop",
+        "a stack of blocks",
+        "a pushbutton",
+        "a contactor",
+    ],
+)
+def test_the_hint_adds_a_contact_to_a_device_that_takes_a_block(
+    tmp_path: Path, declared: str, other: str, mounted: str, names: tuple[str, str, str]
+) -> None:
+    head = f"from ferrule.hardware.automationdirect import GCX3226_24\n{FIXED}"
+    alone, first, second = names
+    rows = (
+        "\nwith power(SR1.s11), wire({}): sense(SR1.s12)\nwith power(SR1.s21){}: sense(SR1.s22)\n"
+    )
+    one = drawing(f"    ES1 = {declared}\n", rows.format(alone, ""), head=head)
+    _, built = build_all(tmp_path, one)
+    hints = [f.hint for f in built.findings if f.code == "one-channel"]
+    assert hints == [way("NC", "ES1", other, "SR1.s22")]
+    # A drawing with the block has no finding.
+    two = drawing(f"    ES1 = {mounted}\n", rows.format(first, f", wire({second})"), head=head)
+    assert codes(tmp_path, two) == []
+
+
+def test_the_hint_adds_a_contact_to_a_sensor_that_can_have_two(tmp_path: Path) -> None:
+    rows = """
+with power(P, ret=N): load(PX1)
+with power(SR1.s11), wire(PX1): sense(SR1.s12)
+with power(SR1.s21): sense(SR1.s22)
+"""
+    _, built = build_all(tmp_path, drawing('    PX1 = Sensor("PX1")\n', rows))
+    hints = [f.hint for f in built.findings if f.code == "one-channel"]
+    # The output of the sensor feeds S12 from its own 24 V supply, and S11 feeds S52.
+    assert hints == [way("NO", "PX1", "a device", "SR1.s52")]
 
 
 # ── a type of the drawing's own ─────────────────────────────────────────

@@ -181,14 +181,14 @@ def earth_bonds(model: Model) -> list[Finding]:
 def conflicting_pins(model: Model) -> list[Finding]:
     """Report each `.pin()` that disagrees with something else about where a pin goes.
 
-    `.pin()`s that disagree with each other about one pin make one finding
-    for that pin, with a frame for each `.pin()`.
+    `.pin()`s that disagree with each other about one pin, or about pins
+    that are tied together, make one finding, with a frame for each `.pin()`.
     """
     found = []
     disagree: dict[int, list[Conflict]] = {}
     for conflict in model.conflicts:
-        if conflict.cause == "pin" and conflict.kind != "symmetric-fed":
-            disagree.setdefault(conflict.pin, []).append(conflict)
+        if conflict.tied is not None:
+            disagree.setdefault(conflict.tied, []).append(conflict)
         else:
             found.append(_conflict(model, conflict))
     found += [_disagree(model, conflicts) for conflicts in disagree.values()]
@@ -206,31 +206,23 @@ def _written(model: Model, index: int) -> str:
 def _disagree(model: Model, conflicts: list[Conflict]) -> Finding:
     """Return the finding for the `.pin()`s that put one pin on different points.
 
-    They can also name different pins that a jumper, a `Joins` or mounting
-    ties into one point. Each of those pins has conflicts of its own and gets
-    the same finding, and the build keeps one of two equal findings.
+    They can also name different pins that a jumper or mounting ties into
+    one point. The finding then names each of those pins. *conflicts* has one
+    conflict for each `.pin()`.
     """
     nodes = model.collected.nodes
     here = conflicts[0].pin
-    # Each entry of a .pin() is listed once, with its place, its point and the pin that it
+    # Each entry of a .pin() is listed once, with its place, its point and the pins that it
     # names. Two can share a place: without columns, two .pin()s on one line have the same Where.
-    entries: dict[object, tuple[Where, str, int]] = {}
+    entries = [(target_at(c.decl), target_text(c.decl), c.named) for c in conflicts]
     # One .pin({...}) can put the pin on several points, with "14" and 14, or "1..3" and "2".
     # The entries of one call share the object that is its place.
-    calls: set[object] = set()
-    for conflict in conflicts:
-        decl, by, other = conflict.decl, conflict.by, conflict.by_pin
-        calls.add(id(decl.where))
-        entries[id(decl)] = (target_at(decl), target_text(decl), here)
-        if by is not None and other is not None:
-            named = by.device is nodes[here].device and nodes[here].pin in by.pins
-            entries[id(by)] = (target_at(by), target_text(by), here if named else other)
-            calls.add(id(by.where))
+    calls = {id(c.decl.where) for c in conflicts}
     # Sorted by place, so that the finding does not depend on the order of the file.
-    order = sorted(entries.values(), key=lambda e: (e[0].file, e[0].line, e[0].col, e[1]))
+    order = sorted(entries, key=lambda e: (e[0].file, e[0].line, e[0].col, e[1]))
     points = list(dict.fromkeys(text for _, text, _ in order))
     # The pins stand in the order of their points: "joins 3 and A2 ... on N1 and on N2".
-    ends = list(dict.fromkeys(end for *_, end in order))
+    ends = list(dict.fromkeys(end for *_, named in order for end in named))
     one = len(calls) == 1
     put = "one .pin() puts" if one else f"{'two' if len(calls) == 2 else len(calls)} .pin()s put"
     on = " and on ".join(points) if len(points) == 2 else joined(points)
@@ -310,8 +302,6 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
                 point,
             ),
         )
-    # Another .pin()'s point is named as that .pin() writes it.
-    other = target_text(conflict.by) if conflict.by is not None else conflict.other
     if conflict.cause == "ret" and conflict.cause_where is not None:
         # Neither place alone is wrong, so the finding shows both.
         run = conflict.kind == "linked-apart"
@@ -336,7 +326,7 @@ def _conflict(model: Model, conflict: Conflict) -> Finding:
     if conflict.kind == "linked-apart":
         return finding(
             "linked-apart",
-            site(what_at(decl), f"{cause} puts {pin} on {other}"),
+            site(what_at(decl), f"{cause} puts {pin} on {conflict.other}"),
             hint=Hint(f"leave {name} out of the jumpered pins, or {change} to ", point),
         )
     return finding(
