@@ -21,7 +21,7 @@ HEAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.device import Device
-from ferrule.parts import Contact, Load, Return, Through
+from ferrule.parts import Attach, Contact, Load, Return, Through
 
 POLES = (("1L1", "2T1"), ("3L2", "4T2"), ("5L3", "6T3"))
 
@@ -39,6 +39,18 @@ class Heated(Contactor):
     moves = {"coil": ("poles", "aux"), "heaters": ("trip",)}
     heaters = Through(("H1", "H2"), ("H3", "H4"), ("H5", "H6"), symbol="overload_heater")
     trip = Contact(nc=("95", "96"))
+
+class BreakerBlock(Device):
+    parts_on_host = True
+    breaker = Through(("Q1", "Q2"), ("Q3", "Q4"), ("Q5", "Q6"), symbol="breaker", protects="breaker")
+    plug = Attach(kind="aux-front", plug=True)
+
+class HeaterBlock(Device):
+    parts_on_host = True
+    moves = {"heaters": ("trip",)}
+    heaters = Through(("H1", "H2"), ("H3", "H4"), ("H5", "H6"), symbol="overload_heater")
+    trip = Contact(nc=("95", "96"))
+    plug = Attach(kind="aux-front", plug=True)
 
 class Faulting(SoftStarter):
     moves = {"poles": ("run",)}
@@ -61,6 +73,8 @@ DEVICES = {
     **{tag: f'{tag} = Tripping("{tag}").spare("coil", "trip")' for tag in ("TC1", "TC2")},
     "CS": 'CS = Combination("CS").spare("coil")',
     "HS": 'HS = Heated("HS").spare("coil", "trip")',
+    "BB": 'BB = Contactor("BB").mount(BreakerBlock()).spare("coil")',
+    "HB": 'HB = Contactor("HB").mount(HeaterBlock()).spare("coil", "trip")',
     "SS": 'SS = SoftStarter("SS").spare("A1", "A2", "ST", "Run")',
     "FS": 'FS = Faulting("FS").spare("A1", "A2", "ST", "Run")',
     "PM": 'PM = Meter("PM").spare("A1", "A2")',
@@ -267,18 +281,20 @@ def test_the_warning_names_the_control_supply_of_the_soft_starter(tmp_path: Path
     )
 
 
+BREAKER_AHEAD = (
+    "    with power(L1, L2, L3), wire({0}.breaker) as (X1, X2, X3): ...\n"
+    "    with power(X1, X2, X3), wire({0}.poles): feed(TB[1, 2, 3])\n",
+    "    with power(TB[1, 2, 3]): load(M1)\n",
+)
+HEATERS_BEHIND = (
+    "    with power(L1, L2, L3), wire({0}.poles): feed(TB[1, 2, 3])\n",
+    "    with power(TB[1, 2, 3]), wire({0}.heaters): load(M1)\n",
+)
 OWN_PARTS = {
-    "a breaker ahead of the poles": (
-        "CS",
-        "    with power(L1, L2, L3), wire(CS.breaker) as (X1, X2, X3): ...\n"
-        "    with power(X1, X2, X3), wire(CS.poles): feed(TB[1, 2, 3])\n",
-        "    with power(TB[1, 2, 3]): load(M1)\n",
-    ),
-    "heaters behind the poles": (
-        "HS",
-        "    with power(L1, L2, L3), wire(HS.poles): feed(TB[1, 2, 3])\n",
-        "    with power(TB[1, 2, 3]), wire(HS.heaters): load(M1)\n",
-    ),
+    "a breaker ahead of the poles": ("CS", *BREAKER_AHEAD),
+    "a block with a breaker ahead of the poles": ("BB", *BREAKER_AHEAD),
+    "heaters behind the poles": ("HS", *HEATERS_BEHIND),
+    "a block with heaters behind the poles": ("HB", *HEATERS_BEHIND),
 }
 
 
@@ -287,7 +303,8 @@ OWN_PARTS = {
 def test_a_breaker_or_heaters_of_a_contactor_stay_closed(
     tmp_path: Path, case: tuple[str, str, str], second: str
 ) -> None:
-    tag, one, after = case
+    tag = case[0]
+    one, after = (text.format(tag) for text in case[1:])
     beside = DEVICES["B"] if "B.poles" in second else 'FU1 = Fuse("FU1")'
     end = "feed(TB[1, 2, 3])" if "B.poles" in second else "feed(TB[1])"
     head = HEAD + f"    {DEVICES[tag]}\n    {beside}\n" + 'with Sheet("S"):\n'
@@ -296,9 +313,12 @@ def test_a_breaker_or_heaters_of_a_contactor_stay_closed(
 
 
 @pytest.mark.parametrize("starter", ["B", "SS"])
-def test_a_disconnect_may_bypass_a_starter_at_the_motor(tmp_path: Path, starter: str) -> None:
+@pytest.mark.parametrize("switch", ["DS", "FD", "CB DS"])
+def test_a_disconnect_may_bypass_a_starter_at_the_motor(
+    tmp_path: Path, switch: str, starter: str
+) -> None:
     # A person closes such a disconnect by hand, and the build can't see that it is open.
-    circuit = ("", (LINES, "DS"), (LINES, starter), "")
+    circuit = ("", (LINES, switch), (LINES, starter), "")
     text = drawing(circuit, PLACES["the motor"], WRITTEN["rows"])
     assert answer(build_text(tmp_path, text, "panel.py")[1]) == ""
 

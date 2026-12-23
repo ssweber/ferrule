@@ -86,19 +86,19 @@ class Side:
         """The `id()` of the contactor or the soft starter whose main poles these are, or None.
 
         The poles of a block are those of the device that names its parts. A
-        breaker, fuses or heaters that a starter has beside its main poles
-        are no poles of it, because they stay closed. When a starter has no
-        other poles, the ones that protect the motor or trip a contact open.
+        breaker, fuses or heaters stay closed, so they are no poles of the
+        starter that has them, or whose block has them. But when a starter
+        has no other poles, the ones that protect the motor or trip a contact
+        are its main poles.
         """
         host = self.rec.named_on or self.rec
         if self.part.contact or not (host.contactor or host.soft_starter):
             return None
-        poles = [
-            name
-            for name, part in self.rec.parts.items()
-            if isinstance(part, Through) and not part.contact and not _protects(self.rec, name)
-        ]
-        return id(host) if not poles or self.name in poles else None
+        if _protects(self.rec, self.name):
+            own = [n for n, p in host.parts.items() if isinstance(p, Through) and not p.contact]
+            if self.rec is not host or not all(_protects(host, name) for name in own):
+                return None
+        return id(host)
 
     @cached_property
     def carries(self) -> bool:

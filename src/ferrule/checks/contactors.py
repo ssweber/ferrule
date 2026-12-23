@@ -83,8 +83,8 @@ def kept_live(model: Model) -> list[Finding]:
     contactor.
 
     A right drawing can have something else there, so it gets no finding: a
-    disconnect that a person closes to bypass the contactor, a second supply,
-    a battery, a transformer or a drive.
+    disconnect, with or without fuses, that a person closes to bypass the
+    contactor, a second supply, a battery, a transformer or a drive.
 
     The check reads only the connections that the resolver kept. The resolver
     already drops rows that would do this at a terminal or at the line side
@@ -139,7 +139,10 @@ def _lines(
     at = model.point_of
     ways: dict[int, tuple[Pole, ...]] = {at[pin]: ()}
     walk = [at[pin]]
-    both_ways = [*feeders.carried, *((b, a) for a, b in feeders.carried)]
+    # Fuses in a device that can be the main switch are those of a disconnect.
+    sides = [(a, b, feeders.sides[frozenset((a, b))]) for a, b in feeders.carried]
+    stay = [(a, b) for a, b, x in sides if x.part.protects != "fuse" or x.rec.main is None]
+    both_ways = [*stay, *((b, a) for a, b in stay)]
     for point in walk:
         for a, b in both_ways:
             if at.get(a) == point and at.get(b, point) not in ways:
