@@ -363,8 +363,8 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
         before, text=table, types=replace(before.types, **{role: Type(size, level.bold)})
     )
     found, roles = faults(style)
-    # No page prints a "note" yet. The drawings print every other kind of text.
-    assert roles == {role for role, _ in TextLevels().items()} - {"note"}
+    # The drawings print every kind of text.
+    assert roles == {role for role, _ in TextLevels().items()}
     added = {
         each: dict(new)
         for each, faults_of in found.items()

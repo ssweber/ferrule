@@ -333,6 +333,8 @@ class Pitch:
     # and the least room for the labels that stand beside a symbol on an upright path.
     lane: int = 2
     label_room: int = 8
+    # The most width that the text of a `comment()` takes on a page.
+    comment: int = 24
 
 
 @dataclass(frozen=True)
@@ -724,8 +726,8 @@ class Style:
     # The foot of the page: the depth of the band between the return rail and the end of the
     # room for the rows, in grid units. The return rail of each block then
     # stands at one place on every page, and the loads stand in line before it. So a reader
-    # finds them at the same height on each page. A page whose circuits or contact lists are
-    # too long for that is the exception, and its rail stands where they fit. None draws no
+    # finds them at the same height on each page. The rail of a page stands elsewhere when
+    # its circuits, or its lists and comments, are too long for that place. None draws no
     # such band, and the rows end halfway along the page or further.
     foot: int | None = None
 
@@ -795,6 +797,12 @@ class Style:
     # contact at `contact_scale` of its size in the rows, with its hinge at the left.
     contact_images: Literal["auto", "off"] = "auto"
     contact_scale: float = 0.6
+
+    # Which end of the lines the texts of `comment()` stand at. "end" is a column right of the
+    # return rail on a level page, and a band along the foot of an upright one. "start" is a
+    # column left of the first rail, or a band along the head. No text is wider than
+    # `Pitch.comment`.
+    comments: Literal["end", "start"] = "end"
 
     # The set of symbols that the sheets draw, a key of `ferrule.symbols.SYMBOLS`, and
     # the sizes that its symbols are built from.
@@ -921,6 +929,11 @@ class Style:
     def label_room(self) -> float:
         """The least room for the labels that stand beside a symbol on an upright path."""
         return self.pitch.label_room * self.pitch.unit
+
+    @property
+    def comment_width(self) -> float:
+        """The most width that the text of a `comment()` takes on a page."""
+        return self.pitch.comment * self.pitch.unit
 
     @property
     def figure_pitch(self) -> float:

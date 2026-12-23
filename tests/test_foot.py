@@ -27,7 +27,7 @@ from ferrule.built import BuiltProject
 from ferrule.figures import width
 from ferrule.frame import Frame
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
-from ferrule.grid.layers import AtList, AtSlot, Entry, layers
+from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, layers
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, place, size
@@ -183,7 +183,7 @@ def test_each_block_has_one_rail_for_a_return(text: str, style: Style) -> None:
         assert [key for key, n in names.items() if n > 1] == []
 
 
-def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_and_lists(
+def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_lists_and_comments(
     example: BuiltProject,
 ) -> None:
     loads: set[float] = set()
@@ -201,7 +201,7 @@ def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_and
             (
                 b.y + b.h
                 for put in found.puts
-                if not isinstance(found.entries[put.entry].at, AtList)
+                if not isinstance(found.entries[put.entry].at, AtList | AtComment)
                 for t in put.texts
                 for b in [fonts.box(t, STYLE)]
             ),

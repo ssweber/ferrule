@@ -50,7 +50,7 @@ A level page and an upright page come from the same code. Only `ferrule.flow` kn
 - **A label by a line or a symbol.** Say where it stands along the lines and across them, as a method of `Labels` in `ferrule.labels`. `_off()` turns that place into the x, the baseline and the anchor of a text. When only the side of the line differs between the two pages, add the side to `Sides`. Add a field to `Labels` only when the rule itself differs.
 - **A text that names one line.** Give it an entry in `grid/layers.py` and a slot in `Labels`. The placement then makes room for it.
 
-The contact list of a coil stands past the end of the coil's line, at an `AtList` anchor. The placement makes room for it across the lines and along them, so the cut counts it. A block at an `AtEnd` anchor stands in the same band. The placement reserves no room for that one, so it can run over the next track or over a list.
+The contact list of a coil stands past the end of the coil's line, at an `AtList` anchor. The placement makes room for it across the lines and along them, so the cut counts it. The text of a `comment()` stands past the lists, at an `AtComment` anchor, and it gets its room in the same way. Any other block of text by a row can use that anchor too.
 
 A test in `tests/test_layers.py` finds most code that asks which way the lines run. It can't find all of it. These pass the test and are still wrong:
 

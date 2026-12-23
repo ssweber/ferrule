@@ -46,7 +46,17 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
-from ferrule.grid.layers import AtCell, AtEnd, AtLead, AtPort, AtRoom, AtSlot, Entry, layers
+from ferrule.grid.layers import (
+    AtCell,
+    AtComment,
+    AtLead,
+    AtList,
+    AtPort,
+    AtRoom,
+    AtSlot,
+    Entry,
+    layers,
+)
 from ferrule.grid.nets import check
 from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
@@ -1059,7 +1069,7 @@ def test_the_slots_of_a_stub_print_the_pin_and_the_rail_beside_its_end(tmp_path)
         AtLead(0, 2),
         AtCell(0, 0),
         AtRoom(7),
-        AtEnd(-1),
+        AtComment(-1),
     ],
     ids=str,
 )
@@ -1092,15 +1102,15 @@ def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
         Entry("references", AtSlot(0, "refs"), "3.2", mark="nc"),
         Entry("labels", AtRoom(1), "a note under the row"),
         Entry("labels", AtRoom(1), "a second note"),
-        Entry("references", AtEnd(1), "2.4"),
-        Entry("references", AtEnd(1), "3.6"),
+        Entry("comments", AtComment(1), "2.4"),
+        Entry("comments", AtComment(1), "3.6"),
         Entry("links", AtCell(1, 1), to=AtCell(1, 1)),
     )
     found = place(held, items, directed(STYLE, flow))
     reference, note, note2, end, end2, link = found.puts
     assert reference.shapes and reference.texts[0].text == "3.2"
-    # The notes stand past the line of their track and inside the track, and the texts at the
-    # end of the line stand past the last column.
+    # The notes stand past the line of their track and inside the track, and the comments stand
+    # past the last column.
     row, last = found.tracks[1], found.columns[-1]
     for put in (note, note2):
         _, _, top, bottom = flow.spans(fonts.box(put.texts[0], STYLE))
@@ -1133,7 +1143,10 @@ def test_at_returns_the_place_of_each_kind_of_anchor(tumbler, flow: Flow) -> Non
     assert found.at(AtSlot(index, "description")) == (described.x, described.y)
     glyph = found.grid.glyphs[index]
     assert found.at(AtCell(glyph.track, glyph.column)) == found.middle(glyph.track, glyph.column)
-    assert found.at(AtEnd(0)) == found.xy(found.columns[-1].end, found.tracks[0].at)
+    end = found.xy(found.columns[-1].end, found.tracks[glyph.track].at)
+    assert found.at(AtList(index)) == end
+    with pytest.raises(LookupError):
+        found.at(AtComment(glyph.track))
     assert flow.across(*found.at(AtRoom(0))) >= found.tracks[0].end
     with pytest.raises(LookupError):
         found.at(AtSlot(index, "strip"))

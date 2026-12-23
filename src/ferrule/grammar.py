@@ -713,7 +713,7 @@ def feed(*items: Any) -> None:
 
 
 def comment(text: str) -> None:
-    """Describe the next row. The renderer puts it in the row's description column."""
+    """Describe the next row. The page prints *text* beside that row, as it is typed."""
     project = current()
     at = where()
     parent = project._stack[-1] if project._stack else None

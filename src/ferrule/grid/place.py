@@ -59,9 +59,10 @@ room before its line and room after it.
 
 The last run of each row is long, so the loads stand in line at the
 return rail. In a style with a foot rail (`Style.foot`), the return
-rail stands at one place on every page, and only contact lists stand in
-the band past it. The rail of a page stands elsewhere when the page's
-circuits or its lists are too long for that place (`_Placer._stretch`).
+rail stands at one place on every page, and only contact lists and
+comments stand in the band past it. The rail of a page stands elsewhere
+when the page's circuits, or its lists and comments, are too long for that
+place (`_Placer._stretch`).
 In any other style, the column where the rows end stands halfway along
 the page or further. A wire number stands at the middle of its run:
 the straight line into a glyph, back to the pin, the corner or the hop
@@ -76,12 +77,31 @@ column, at the track of the coil. It takes room in both directions, so the
 cut of a sheet counts it:
 
 - Across the lines, the tracks grow until each list ends before the line of
-  the next track and before the next list (`_fit_lists`). Only lists stand
-  past the last column, so a list can use the room beside the texts of the
-  rows around it.
+  the next track and before the next list (`_fit_past`). No text of a row
+  stands past the last column, so a list can use the room beside the texts
+  of the rows around it.
 - Along the lines, the page keeps a tail past its last column, as long as
   its longest list. The return rail moves back for the tail when the room
   past the rail is shorter (`_stretch`).
+
+The texts of `comment()` (`ferrule.grid.comments`) take their room in the
+same way. They stand past the lists, clear of the longest one, and
+`_fit_past` keeps them clear of each other. So the lists and the comments
+of a page never share a place. When `Style.comments` is "start", the
+comments stand before the first column, and the columns start past them
+(`_ahead`).
+
+A comment breaks into lines when the bands that stand side by side have
+their sizes, as any text that wraps does (`_wrap_comments`):
+
+- In a column beside the rows, the comments of a page share one width. It
+  is the room that the columns and the lists leave, and at most
+  `Style.comment_width`.
+- In a band under the rows, each comment has the room around its own track
+  (`_around_tracks`). The band is as deep as the deepest comment of the
+  page.
+
+A page with no comment has neither the column nor the band.
 
 `Style.labels` sets where three texts stand. On an upright page a wire
 number is turned to read up its line, and it stands on the side of the
@@ -128,8 +148,8 @@ row on their other side.
 
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
-lead, a cell, the room after a track, the end of a track or the contact
-list of a coil, which this module finds. `Placed.at()` returns the place
+lead, a cell, the room after a track, the contact list of a coil or the
+comments of a track, which this module finds. `Placed.at()` returns the place
 of any anchor. `place()` raises `LookupError` for an anchor that the page does not have, such as
 a slot that the glyph's symbol lacks. It raises `LookupError` too for a
 glyph whose symbol the set of the style does not list. The build gives
@@ -160,10 +180,11 @@ from ferrule.grid.cells import (
     fixed_tracks,
     lead_sides,
 )
+from ferrule.grid.comments import lay_comments, narrowest
 from ferrule.grid.layers import (
     Anchor,
     AtCell,
-    AtEnd,
+    AtComment,
     AtLead,
     AtList,
     AtPort,
@@ -301,9 +322,9 @@ class Placed:
         the middle of the slash of its mark. A cell is its middle.
         The room after a track is the corner where the first column
         starts and the track ends, or the last of the fixed tracks after
-        it. The end of a track is where its line meets the end of the
-        last column, and the list of a coil starts from the end of the
-        coil's track.
+        it. The list of a coil starts from where the line of the coil's
+        track meets the end of the last column. The place of a comment is
+        that of its first line of text.
         """
         match anchor:
             case AtSlot():
@@ -333,11 +354,15 @@ class Placed:
                     last += 1
                 first = self.columns[0].start if self.columns else 0.0
                 return self.xy(first, self.tracks[last].end)
-            case AtEnd():
-                end = self.columns[-1].end if self.columns else 0.0
-                return self.xy(end, self.tracks[anchor.track].at)
             case AtList():
-                return self.at(AtEnd(self.grid.glyphs[anchor.glyph].track + anchor.line))
+                end = self.columns[-1].end if self.columns else 0.0
+                track = self.grid.glyphs[anchor.glyph].track + anchor.line
+                return self.xy(end, self.tracks[track].at)
+            case AtComment():
+                for put in self.puts:
+                    if self.entries[put.entry].at == anchor:
+                        return put.texts[0].x, put.texts[0].y
+                raise LookupError(f"{anchor}: the track has no comment")
             case _:
                 assert_never(anchor)
 
@@ -674,20 +699,6 @@ def _slot(
     raise LookupError(f"{at}: the symbol of {glyph.text} ({glyph.symbol}) has no such slot")
 
 
-def _wrap(text: str, role: fonts.Font, width: float, style: Style) -> tuple[str, ...]:
-    """Return *text* as lines no wider than *width*. A word that is wider has a line of its own."""
-    lines: list[str] = []
-    line = ""
-    for word in text.split():
-        longer = f"{line} {word}" if line else word
-        if line and fonts.text_width(longer, role, style) > width:
-            lines.append(line)
-            line = word
-        else:
-            line = longer
-    return (*lines, line) if line else (text,)
-
-
 def _around(texts: tuple[Text, ...], style: Style) -> Box:
     """Return the box around *texts*."""
     return _whole([fonts.box(t, style) for t in texts])
@@ -802,6 +813,28 @@ class _Placer:
         self._fit_symbols()
         # Each line of a contact list, by the index of its entry, from the end of its track.
         self.rows = self._lists()
+        # The tracks where the page draws no symbol and no line along the track. A cut between two
+        # columns leaves such tracks. A comment needs no room beside them.
+        self.empty = frozenset(range(tracks)) - {
+            track
+            for (track, _), cell in grid.cells.items()
+            if cell.glyph is not None or "E" in cell.sides or "W" in cell.sides
+        }
+        # The entries of the comments that stand together, by the track that they stand at. Each
+        # comment is in `notes` by the index of its entry. Its place counts from where the
+        # comments start along the lines, and from the line of that track across them.
+        self.said = self._comments()
+        self.narrow = {
+            track: narrowest((entries[i].text for i in held), style)
+            for track, held in self.said.items()
+        }
+        # Each comment is as narrow as it gets until `_wrap_comments()` gives it its width.
+        self.notes = self._noted(self.narrow)
+        # The room that the comments take along the lines. It starts at the least that any width
+        # gives, because the sizes only grow (`size`). The narrowest comment takes the least on a
+        # level page, and the widest one on an upright page.
+        widest = self._noted(dict.fromkeys(self.said, style.comment_width))
+        self.depth = min(self._deep(self.notes), self._deep(widest))
         self.above = [st.row_clear] * tracks
         self.below = [st.row_clear] * tracks
         for t, fixed in enumerate(self.fixed):
@@ -982,7 +1015,7 @@ class _Placer:
             case AtCell():
                 if (at.track, at.column) not in grid.cells:
                     raise LookupError(f"{at}: the grid has no cell there")
-            case AtRoom() | AtEnd():
+            case AtRoom() | AtComment():
                 if not 0 <= at.track < len(grid.tracks):
                     raise LookupError(f"{at}: the grid has no track {at.track}")
             case _:
@@ -1011,6 +1044,30 @@ class _Placer:
                 back = self._down(first, track) - self._down(track, first)
                 rows[index] = row.moved(*self.flow.xy(0.0, -back))
         return rows
+
+    def _comments(self) -> dict[int, list[int]]:
+        """Return the entries of the comments that stand together, by the track that they stand at.
+
+        Tracks a fixed space apart share one place, as they do in `_lists`.
+        The comments there stand at the first of those tracks that has one.
+        """
+        said = [(e.at.track, i) for i, e in enumerate(self.entries) if isinstance(e.at, AtComment)]
+        held: dict[int, list[tuple[int, int]]] = {}
+        for track, index in sorted(said):
+            held.setdefault(self._ends(track)[0], []).append((track, index))
+        return {found[0][0]: [index for _, index in found] for found in held.values()}
+
+    def _noted(self, widths: Mapping[int, float]) -> dict[int, Row]:
+        """Return each comment, by the index of its entry, in the width of its track in *widths*."""
+        found: dict[int, Row] = {}
+        for track, held in self.said.items():
+            texts = [self.entries[index].text for index in held]
+            found |= zip(held, lay_comments(texts, widths[track], self.st), strict=True)
+        return found
+
+    def _deep(self, notes: Mapping[int, Row]) -> float:
+        """Return how far *notes* reach along the lines from where the comments start."""
+        return max((self.flow.spans(row.box)[1] for row in notes.values()), default=0.0)
 
     def _symbol(
         self, index: int, offsets: tuple[tuple[float, float], ...] | None = None
@@ -1207,7 +1264,7 @@ class _Placer:
                 if entry.wrap:
                     width = max(self._room(index, slot), self.wide.get(i, 0.0)) if wrapped else 0.0
                     lines.setdefault(slot, []).extend(
-                        (i, t) for t in _wrap(text, slot.font, width, st)
+                        (i, t) for t in fonts.wrapped(text, slot.font, width, st)
                     )
                 else:
                     lines.setdefault(slot, []).append((i, text))
@@ -1425,12 +1482,21 @@ class _Placer:
         """
         self._fit_columns(laid)
         self._fit_numbers(laid)
+        self._wrap_comments()
         self._stretch()
 
     def _size_tracks(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the tracks until everything that stands in them fits."""
         self._fit_tracks(laid)
-        self._fit_lists()
+        lists = []
+        for index, row in self.rows.items():
+            at = self.entries[index].at
+            assert isinstance(at, AtList)
+            lists.append((self.grid.glyphs[at.glyph].track + at.line, row))
+        # The lists and the comments stand beside each other, so each has the room of its own.
+        self._fit_past(lists)
+        notes = [(t, self.notes[i]) for t, held in self.said.items() for i in held]
+        self._fit_past(notes, self.empty)
         self._fit_rooms()
 
     def _fit_columns(self, laid: dict[int, list[_Laid]]) -> None:
@@ -1696,44 +1762,122 @@ class _Placer:
     def _starts(self, sizes: list[float], kind: Literal["columns", "tracks"]) -> list[float]:
         """Return where each column, or each track, of *sizes* starts, from the corner of the room."""
         along, _, across, _ = self.flow.spans(self.room)
-        at = along if kind == "columns" else across
+        at = along + self._ahead() if kind == "columns" else across
         found = []
         for size in sizes:
             found.append(at)
             at += size
         return found
 
+    def _ahead(self) -> float:
+        """Return how far the first column starts past the start of the room, for the comments before it."""
+        if not self.said or self.st.comments == "end":
+            return 0.0
+        return self._snap(self.depth + self.st.lane)
+
     def _tail(self) -> float:
+        """Return how far the contact lists and the comments of the page reach past its last column, along the lines."""
+        past = self._past_lists()
+        if not self.said or self.st.comments == "start":
+            return past
+        return past + self.st.lane + self.depth + self.st.label_gap / 2
+
+    def _past_lists(self) -> float:
         """Return how far the contact lists of the page reach past its last column, along the lines."""
         ends = [self.flow.spans(row.box)[1] for row in self.rows.values()]
         return max(ends) + self.st.label_gap / 2 if ends else 0.0
 
-    def _fit_lists(self) -> None:
-        """Grow the tracks until each contact list stands clear of the other lists and of the lines of other tracks.
+    def _comments_start(self, end: float) -> float:
+        """Return where the comments start along the lines, when the last column ends at *end*."""
+        first, last, _, _ = self.flow.spans(self.room)
+        if self.st.comments == "start":
+            return first
+        clear = end + self._past_lists() + self.st.lane
+        return self.labels.commented(clear, last - self.depth - self.st.label_gap / 2)
 
-        The first list starts after the start of the first track, and the
-        last one ends before the end of the last track. Tracks that stand a
-        fixed space apart count as one here, as in `_fit_tracks`.
+    def _wrap_comments(self) -> None:
+        """Give each comment the width that it has on the page, and break it into lines.
+
+        A text reads from left to right on both pages, so its width comes
+        from the bands that stand side by side. Their sizes are done when
+        the columns are.
         """
-        # How far the list of each such group reaches over its first line and under its last.
+        if self.said:
+            widths, _ = self.flow.xy(self._along_page, self._around_tracks)
+            self.notes = self._noted(widths())
+            self.depth = self._deep(self.notes)
+
+    def _along_page(self) -> dict[int, float]:
+        """Return the width of the comments of each track, when they stand in one column beside the rows.
+
+        They all have the room that the columns and the lists leave along
+        the lines, and no less than their widest word.
+        """
+        st = self.st
+        first, last, _, _ = self.flow.spans(self.room)
+        used = sum(self._full(c) for c in range(self.grid.columns)) + self._past_lists()
+        # `_ahead()` ends on the grid, so what is left of a grid unit is no room.
+        free = math.floor((last - first - used) / st.grid + 1e-9) * st.grid
+        wide = min(st.comment_width, free - st.lane - st.label_gap / 2)
+        return dict.fromkeys(self.said, max(wide, *self.narrow.values()))
+
+    def _around_tracks(self) -> dict[int, float]:
+        """Return the width of the comments of each track, when they stand side by side under the rows.
+
+        A comment is centered on the line of its track. It ends
+        `Style.row_clear` before the next line that the page draws on either
+        side, and before the comment there. Two comments share the room
+        between them evenly, but for a word that needs more than half of it.
+        """
+        clear = self.st.row_clear
+        sizes = [a + b for a, b in zip(self.above, self.below, strict=True)]
+        starts = self._starts(sizes, "tracks")
+        lines = [start + above for start, above in zip(starts, self.above, strict=True)]
+        _, _, first, last = self.flow.spans(self.room)
+        last = max(last, starts[-1] + sizes[-1])
+        said = sorted(self.said)
+        inked = [track for track in range(len(lines)) if track not in self.empty]
+        found: dict[int, float] = {}
+        for k, track in enumerate(said):
+            top, bottom = self._ends(track)
+            before = max((lines[t] for t in inked if t < top), default=first)
+            after = min((lines[t] for t in inked if t > bottom), default=last)
+            least = self.narrow[track] / 2
+            halves = [lines[track] - before - clear, after - lines[track] - clear]
+            for other in (*said[max(k - 1, 0) : k], *said[k + 1 : k + 2]):
+                between = abs(lines[other] - lines[track]) - clear
+                halves.append(min(between / 2, between - self.narrow[other] / 2))
+            half = max(least, min(halves))
+            found[track] = min(self.st.comment_width, 2 * half)
+        return found
+
+    def _fit_past(self, rows: list[tuple[int, Row]], empty: frozenset[int] = frozenset()) -> None:
+        """Grow the tracks until each list, or each comment, is clear of the next one and of the lines of the other tracks.
+
+        *rows* holds the lines of the contact lists or the comments, each
+        with its track. They may stand beside a track of *empty*, which has
+        no line to keep clear of. The first of them starts after the start of the first
+        track, and the last one ends before the end of the last track.
+        Tracks that stand a fixed space apart count as one here, as in
+        `_fit_tracks`.
+        """
+        # How far the rows of each such group reach over its first line and under its last.
         held: dict[int, tuple[float, float]] = {}
-        for index, row in self.rows.items():
-            at = self.entries[index].at
-            assert isinstance(at, AtList)
-            track = self.grid.glyphs[at.glyph].track + at.line
+        for track, row in rows:
             top, bottom = self._ends(track)
             _, _, c0, c1 = self.flow.spans(row.box)
             up, down = -c0 - self._down(top, track), c1 - self._down(track, bottom)
             before = held.get(top, (0.0, 0.0))
             held[top] = max(before[0], up), max(before[1], down)
         clear = self.st.row_clear
-        # How far the last list reaches past the last line that the loop took.
+        # How far the last row reaches past the last line that the loop took.
         reach, last = 0.0, 0
         for top in (t for t, fixed in enumerate(self.fixed) if not fixed):
             bottom = self._ends(top)[1]
             space = self.above[top] + (self.below[last] if top else 0.0)
             up, down = held.get(top, (0.0, 0.0))
-            if top in held or reach > 0:
+            lined = not empty.issuperset(range(top, bottom + 1))
+            if top in held or (reach > 0 and lined):
                 short = self._snap(max(reach, 0.0) + up + clear - space)
                 if short > 0:
                     self.above[top] += short
@@ -1753,21 +1897,21 @@ class _Placer:
         are too long for that keeps its length, so its rail stands further
         on. Without `Style.foot`, the column
         where the rows end stands halfway along the page or further. In
-        both, the run stops growing where the contact lists would leave the
-        room.
+        both, the run stops growing where the contact lists or the comments
+        would leave the room.
         """
-        st, end = self.st, self.grid.end
+        st, end, tail = self.st, self.grid.end, self._tail()
         if not any(g.column == end and not g.across for g in self.grid.glyphs):
             return
         sizes = [self._full(c) for c in range(self.grid.columns)]
         starts = self._starts(sizes, "columns")
         _, last, _, _ = self.flow.spans(self.room)
         last = math.floor(round(last / st.grid, 9)) * st.grid
-        free = last - self._tail() - (starts[-1] + sizes[-1])
+        free = last - tail - (starts[-1] + sizes[-1])
         if st.foot is None:
             half = self.flow.along(st.page_width, st.page_height) / 2
             short = half - (starts[end] + sizes[end])
-            if self.rows:
+            if tail:
                 short = min(short, free)
         else:
             rail = self.grid.rail
@@ -1775,11 +1919,11 @@ class _Placer:
             # such a page stand in line with those of the other pages, so the rail counts as drawn.
             lead = max(self.before[rail], st.lane / 2) + self.body[rail] / 2
             short = last - st.foot * st.grid - (starts[rail] + lead)
-            # The longer run moves no column and no list past the end of the room.
+            # The longer run moves no column, no list and no comment past the end of the room.
             short = min(short, free)
         if short > 0:
             longer = self._snap(short)
-            if self.rows and longer > free + 1e-9:
+            if tail and longer > free + 1e-9:
                 # A list need not end on the grid, so the room before it can end off the grid.
                 longer = math.floor(free / st.grid + 1e-9) * st.grid
             self.before[end] += longer
@@ -1862,12 +2006,15 @@ class _Placer:
         return found
 
     def _cell(self, index: int) -> tuple[int, int]:
-        """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0)."""
+        """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0).
+
+        A comment hangs on no glyph, and it returns its track.
+        """
         at = self.entries[index].at
         if isinstance(at, OnGlyph | AtList):
             glyph = self.grid.glyphs[at.glyph]
             return glyph.track, glyph.column
-        return 0, 0
+        return (at.track, 0) if isinstance(at, AtComment) else (0, 0)
 
     def _rest(self) -> Placed:
         """Wrap each text, size the stacked bands from the lines of text, and return the page."""
@@ -1901,7 +2048,7 @@ class _Placer:
         return Band(on(start), on(at), on(at + body / 2), on(end), before, body, after)
 
     def _corner(self, columns: tuple[Band, ...], tracks: tuple[Band, ...]) -> tuple[float, float]:
-        """Return where the last column and the lists past it end, and where the last track does, on the page."""
+        """Return where the last column and what stands past it end, and where the last track does, on the page."""
         along = columns[-1].end + self._tail() if columns else 0.0
         across = tracks[-1].end if tracks else 0.0
         return self.flow.xy(along, across)
@@ -1972,9 +2119,14 @@ class _Placer:
         )
 
     def _put(self, found: Placed, index: int, entry: Entry) -> Put:
-        """Return entry *index*, which hangs on a cell, the room after a track, the end of a track or a list."""
+        """Return entry *index*, which hangs on a cell, the room after a track, a list or the comments of a track."""
         st = self.st
         at = entry.at
+        if isinstance(at, AtComment):
+            track = next(track for track, held in self.said.items() if index in held)
+            along = self._comments_start(found.columns[-1].end)
+            row = self.notes[index].moved(*self.flow.xy(along, found.tracks[track].at))
+            return Put(index, row.texts)
         size = st.types["note"].size
         step = size + st.text_gap
         # The entries of one anchor stand one under the other, in the order of the list.
@@ -1991,9 +2143,6 @@ class _Placer:
                 wide = fonts.text_width(entry.text, "note", st) + st.label_gap / 2
                 dx, dy = self.flow.xy(0.0, self.flow.across(wide, notes * step))
                 return Put(index, (Text(x - dx, y - dy + size + nth * step, entry.text, "note"),))
-            case AtEnd():
-                x, y = self.labels.end(self.flow.along(x, y), self.flow.across(x, y), st)
-                return Put(index, (Text(x, y + nth * step, entry.text, "note"),))
             case AtList():
                 row = self.rows[index].moved(x, y)
                 return Put(index, row.texts, row.shapes)

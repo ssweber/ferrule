@@ -29,7 +29,7 @@ from ferrule import figures, fonts, frame, symbols, xref
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
-from ferrule.grid.layers import AtEnd, AtSlot, Entry
+from ferrule.grid.layers import AtComment, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import Placed, overlaps, place, reworded
 from ferrule.grid.sheet import composed, placed
@@ -556,14 +556,14 @@ def test_a_sheet_with_no_rows_is_a_page_with_its_figures(
         assert len(groups(scene.items, "border")) == 1
 
 
-def test_the_band_at_the_end_of_a_track_is_empty_and_takes_an_entry(tumbler: BuiltProject) -> None:
-    """`AtEnd(track)` is the band past the last column. No layer uses it, and an entry there has a place."""
+def test_any_layer_can_put_a_text_with_the_comments(tumbler: BuiltProject) -> None:
+    """`AtComment(track)` is a place of a track, also when no `comment()` describes a row there."""
     sheet = next(s for s in ladders(tumbler) if s.number == 6)
     grid = composed(tumbler, sheet)
     put = placed(tumbler, sheet, STYLE)
-    assert not [entry for entry in put.entries if isinstance(entry.at, AtEnd)]
+    assert not [entry for entry in put.entries if isinstance(entry.at, AtComment)]
     track = next(glyph.track for glyph in grid.glyphs if glyph.kind == "end")
-    more = place(grid, (*put.entries, Entry("references", AtEnd(track), "1 2 3")), STYLE)
+    more = place(grid, (*put.entries, Entry("references", AtComment(track), "1 2 3")), STYLE)
     (text,) = more.puts[-1].texts
     assert text.x >= max(g.box.x + g.box.w for g in more.glyphs if g is not None)
     assert not overlaps(more)
