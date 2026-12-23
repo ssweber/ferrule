@@ -235,7 +235,10 @@ def test_tumbler_lists_the_ratings_of_its_part_classes() -> None:
             (("coil",), "volts", DC24, "volts", AD + "RB105_DE"),
             (("coil",), "draw", Watts(0.2), "watts", AD + "RB105_DE"),
         },
-        "T1": {(("x1", "x2"), "rating", VA(50), "va", AD + "PH50MLI")},
+        "T1": {
+            (("x1", "x2"), "rating", VA(50), "va", AD + "PH50MLI"),
+            (("x1", "x2"), "inrush", VA(259), "inrush_va", AD + "PH50MLI"),
+        },
     }
     assert sorted((rec.tag, rec.part_class) for rec in project.devices if rec.part) == [
         ("AI2", AD + "C0_04THM"),
@@ -265,7 +268,10 @@ def test_the_example_part_classes_state_their_ratings() -> None:
         "amps": 5,
         "volts_out": "24vdc",
     }
-    assert {name: stated.raw for name, stated in PH50MLI._stated.items()} == {"va": 50}
+    assert {name: stated.raw for name, stated in PH50MLI._stated.items()} == {
+        "va": 50,
+        "inrush_va": 259,
+    }
     assert C0_10DD2E_D._stated == {} and C0_04THM._stated == {}
 
 

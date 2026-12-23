@@ -33,9 +33,10 @@ def wire_id_of(built: BuiltProject, text: str) -> WireId:
 
 
 def without_ratings(findings: Iterable[Finding]) -> list[Finding]:
-    """Return *findings* without the `rating-missing` notes.
+    """Return *findings* without the `rating-missing` and `coil-inrush` notes.
 
     A test about something else draws its parts with no rating, and the build
-    notes what each one needs. `tests/test_unrated.py` tests the notes.
+    notes what each one needs. `tests/test_unrated.py` tests those notes, and
+    `tests/test_inrush.py` the note on the coils of a transformer.
     """
-    return [each for each in findings if each.code != "rating-missing"]
+    return [each for each in findings if each.code not in ("rating-missing", "coil-inrush")]

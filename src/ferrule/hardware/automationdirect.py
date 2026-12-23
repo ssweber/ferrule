@@ -579,6 +579,12 @@ class PH50MLI(Transformer):
     # The PH50MLI row on page tTXF-10 gives 50 VA. Read on 2026-12-16. The taps that the
     # drawing uses are its own choice, so each declaration states primary= and secondary=.
     va = 50
+    # The 50 VA row of "HPS Imperator Transformer Regulation Data Table" on page tTXF-2 of the
+    # same PDF, read on 2026-12-23. The table gives the inrush VA at a power factor of 40%: 330
+    # at 85% of the secondary voltage, 259 at 90% and 192 at 95%. Step 5 on that page says to use
+    # the 90% column when the supply voltage changes by no more than 5%, and the 95% column when
+    # it varies by up to 10%. The class assumes 5%.
+    inrush_va = 259
     # The taps are from "PH***MLI Schematic for 50, 75 and 100VA Units" on page tTXF-12 of the
     # same PDF, read on 2026-12-16. The class lists the sheet's unfused rows only. Supply lines
     # connect to terminals 1 and 3 for 480, 460 or 440 V, to 1 and 7 for 240, 230 or 220 V, and

@@ -25,8 +25,14 @@ host's part, the draw is listed on each pair that feeds a point of that
 part. When no pair feeds one, or the declaration names no host that fits,
 the draw is listed on every pair.
 
-Nothing here reports a finding. The capacity check (checks/capacity.py)
-reads the result.
+A coil on AC takes many times its sealed VA until its armature has closed.
+So the total of a transformer's output has two figures for that moment too
+(`Inrush`). They are plain sums, as in Hammond's way to size a transformer
+("HPS Imperator Control Transformer Selection", step 4, method B, page
+tTXF-2 of the PDF that `PH50MLI` cites in ferrule.hardware.automationdirect).
+
+Nothing here reports a finding. The checks read the result: capacity.py,
+unrated.py and inrush.py in checks/.
 """
 
 from __future__ import annotations
@@ -35,9 +41,35 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.capacity import LeftOut, Why, in_order, left_out, load_text
-from ferrule.quantities import Unusable, Value
+from ferrule.parts import Transform
+from ferrule.project import name_order
+from ferrule.quantities import VA, Unusable, Value
 from ferrule.resolve import Model
 from ferrule.volts import LoadVolts, Pair, normalize, pins_of, voltages
+
+
+@dataclass(frozen=True)
+class Inrush:
+    """What the coils on a transformer's output pair take for a moment, in VA.
+
+    In `one`, a single coil closes and counts with its inrush. Every other
+    load counts as it does in the total, so another coil counts with its
+    sealed VA. `closing` is the coil that makes this figure largest. In
+    `every`, each coil counts with its inrush. `coils` is how many state one.
+
+    No contact is read. So the figures can be too high by the draw of loads
+    that are never on together, such as the two coils of a reversing pair.
+    They are too low only by what the note names: a load that is not counted,
+    or a coil that states no inrush.
+
+    `limit` is the pair's `inrush_va=`, or None when nothing states one.
+    """
+
+    closing: LoadVolts
+    one: float
+    every: float
+    coils: int
+    limit: float | None
 
 
 @dataclass(frozen=True)
@@ -49,7 +81,8 @@ class SupplyTotal:
     rating in `unit`. It is an `Unusable` with the reason when the rating
     can't be given in `unit`, and None when nothing states a rating. `counted` holds
     the counted loads, and `left` the loads that are not counted, each with
-    its reason. Both are in the order of their text.
+    its reason. Both are in the order of their text. `inrush` is None when
+    the pair is no transformer's, or when no counted load states an inrush.
     """
 
     pair: Pair
@@ -59,6 +92,7 @@ class SupplyTotal:
     total: float
     counted: tuple[LoadVolts, ...]
     left: tuple[LeftOut, ...]
+    inrush: Inrush | None
 
 
 def supply_totals(model: Model) -> list[SupplyTotal]:
@@ -148,15 +182,42 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
         )
         limit = None if rating is None else normalize(rating.quantity, unit[key], pair.voltage)
         loads = sorted(counted[key], key=lambda x: load_text(x[0]))
+        total = sum((share for _, share in loads), 0.0)
         totals.append(
             SupplyTotal(
                 pair=pair,
                 unit=unit[key],
                 rating=rating,
                 limit=limit,
-                total=sum((share for _, share in loads), 0.0),
+                total=total,
                 counted=tuple({load_text(load): load for load, _ in loads}.values()),
                 left=tuple(in_order(listed[key])),
+                inrush=_inrush(pair, total, loads),
             )
         )
     return totals
+
+
+def _inrush(pair: Pair, total: float, loads: list[tuple[LoadVolts, float]]) -> Inrush | None:
+    """Return what the coils among *loads* take on *pair* for a moment, or None.
+
+    *loads* are the loads that *total* counts, each with its share.
+    """
+    # What each coil takes beyond its share of the total.
+    more = {
+        load: load.draw.inrush - share
+        for load, share in sorted(loads, key=lambda x: name_order(x[0].text))
+        if isinstance(load.draw, VA) and load.draw.inrush is not None
+    }
+    if not more or not any(isinstance(x, Transform) for x in pair.rec.parts.values()):
+        return None
+    limit = next(
+        (
+            v.quantity.sealed
+            for v in pair.rec.values
+            if v.kind == "inrush" and {*v.parts} == {*pair.parts} and isinstance(v.quantity, VA)
+        ),
+        None,
+    )
+    closing = max(more, key=lambda x: more[x])
+    return Inrush(closing, total + more[closing], total + sum(more.values()), len(more), limit)

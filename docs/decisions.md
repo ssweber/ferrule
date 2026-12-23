@@ -70,6 +70,7 @@ Some of these look like a missing check. They are not one.
 - **Two supplies have no voltage between them**, also when they state the same one. A high-leg delta is refused, because the build would have to guess.
 - **An unused contact on a device that works needs no note.** An unused coil, supply pin or PLC point always does.
 - **The note on a part with no rating is an info.** It gives no number when the build is in doubt.
+- **One coil closes at a time, with every other load on.** The build warns when that takes more VA than the maker's inrush figure for the transformer. The VA on the nameplate is not the limit. A drawing never says which coils close together, so what all the coils take at once is only a note.
 - **A list never leaves out a row in silence.** A strip with no part number still has its line on the BOM.
 - **A wire to or from a PLC point is electronic I/O** under NFPA 79 12.6.4, also when an output drives the coil of a relay. So a wire thinner than 18 AWG can be right there.
 

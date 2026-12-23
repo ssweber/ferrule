@@ -35,7 +35,7 @@ from ferrule.findings import Where, site
 # tolerance_of, because a declaration may write it as its tolerance=.
 __all__ = ["HP", "VA", "Amps", "Watts"]
 
-Kind = Literal["draw", "rating", "size", "setting", "volts", "tolerance", "signal"]
+Kind = Literal["draw", "rating", "inrush", "size", "setting", "volts", "tolerance", "signal"]
 T = TypeVar("T")
 
 
@@ -730,6 +730,7 @@ def quantity(keyword: str, given: object, kinds: tuple[type[Quantity], ...]) -> 
 NUMBERS: dict[str, tuple[Callable[[float], Quantity], float]] = {
     "watts": (Watts, 1.0),
     "va": (VA, 1.0),
+    "inrush_va": (VA, 1.0),
     "ma": (Amps, 0.001),
     "hp": (HP, 1.0),
     "fla": (Amps, 1.0),
@@ -796,6 +797,8 @@ class Value:
 
     - "draw", what the part draws;
     - "rating", what the part carries or supplies;
+    - "inrush", the volt-amps that a supply's output pair can give for a
+      moment, such as a transformer's `inrush_va=`;
     - "size", how big the part is, such as a motor's `hp=`. No total
       counts it;
     - "setting", the currents that the part can be set to trip at, as an

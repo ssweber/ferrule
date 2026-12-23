@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import replace
 from typing import Literal
 
 from ferrule.capacity import LeftOut
-from ferrule.checks._common import amps_text, at_least, joined
+from ferrule.checks._common import amps_text, at_least, joined, left_texts, pair_text
 from ferrule.findings import Finding, finding
 from ferrule.hints import Hint, Words, spread
 from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting
@@ -18,7 +18,7 @@ from ferrule.protection import FACTOR, Protection, protections, standard_rating
 from ferrule.quantities import Amps, Unusable, Voltage
 from ferrule.resolve import Model
 from ferrule.totals import SupplyTotal, supply_totals
-from ferrule.volts import UNITS, LoadVolts, keywords_for, voltages
+from ferrule.volts import UNITS, LoadVolts, keywords_for
 
 
 def rating_missing(model: Model) -> list[Finding]:
@@ -56,10 +56,8 @@ def _supply(model: Model, total: SupplyTotal) -> Finding | None:
     left = [x for x in total.left if x.why != "other source"]
     if _rated(rec, parts) or not (total.counted or left):
         return None
-    pairs = sum(pair.rec is rec for pair in voltages(model).pairs.values())
     tag = py_name(rec.tag)
-    output = "" if pairs == 1 else f"'s output {parts[0]}/{parts[1]}"
-    lead = [f"{tag}{output} states no rating."]
+    lead = [f"{pair_text(model, total.pair)} states no rating."]
     words = keywords_for(rec, "rating", parts, total.unit, volts)
     keyword, scale = words[0] if words else (None, 1.0)
     unit = total.unit if keyword is None else UNITS[keyword]
@@ -280,26 +278,15 @@ def _key(load: LoadVolts | MotorLoad) -> tuple[int, str]:
 
 
 def _note(
-    rec: DeviceRec, lead: list[str], left: Iterable[LeftOut], counted: bool, hint: Words
+    rec: DeviceRec, lead: list[str], left: Collection[LeftOut], counted: bool, hint: Words
 ) -> Finding:
     """Return the note at the declaration of *rec*, with a sentence for each reason in *left*.
 
     *counted* says whether the note gives a number that the loads in *left*
     could raise.
     """
-    by_reason: dict[str, list[str]] = {}
-    for x in left:
-        by_reason.setdefault(x.reason, []).append(x.name if x.load is None else x.load.text)
-    none = {x.reason for x in left if x.why == "no draw"}
     effect = "the total can be higher" if counted else "the build can't work out the rating"
-    said = []
-    for reason, names in by_reason.items():
-        if reason in none:
-            state = "states" if len(names) == 1 else "state"
-            said.append(f"{joined(names)} {state} no draw, so {effect}.")
-        else:
-            said.append(f"The build did not count {joined(names)}: {reason}. So {effect}.")
-    problem = " ".join([*lead, *said])
+    problem = " ".join([*lead, *left_texts(left, effect)])
     return finding("rating-missing", rec.where, problem=problem, hint=hint, level="info")
 
 
