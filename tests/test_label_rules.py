@@ -88,16 +88,22 @@ def test_only_an_upright_page_needs_room_for_the_labels_before_a_symbol() -> Non
     assert LABELS[UPRIGHT].room(STYLE) == STYLE.label_room
 
 
-def test_a_text_past_the_end_of_a_line_stands_clear_of_the_line() -> None:
-    """The text is level with a level line, and under the end of an upright one."""
+def test_a_comment_starts_beside_a_level_row_and_is_centered_under_an_upright_one() -> None:
+    """The comments start at 0 along the lines, and the line of the row runs at 0 across them."""
     for flow in (LEVEL, UPRIGHT):
-        x, y = LABELS[flow].end(*flow.xy(30, 40), STYLE)
-        box = fonts.box(Text(x, y, "2.4", "note"), STYLE)
-        assert box.x > 30
+        x, y, anchor = LABELS[flow].comment(STYLE)
+        box = fonts.box(Text(x, y, "Pump running", "note", anchor), STYLE)
         if flow == LEVEL:
-            assert box.y < 40 < box.y + box.h
+            assert box.x == 0 and box.y < 0 < box.y + box.h
         else:
-            assert box.y >= 40
+            assert box.x + box.w / 2 == pytest.approx(0) and box.y >= 0
+
+
+def test_the_comments_are_near_level_rows_and_at_the_foot_of_an_upright_page() -> None:
+    assert LABELS[LEVEL].commented(30, 40) == 30
+    assert LABELS[UPRIGHT].commented(30, 40) == 40
+    # The lists reach so far down that the foot of the page has no room left.
+    assert LABELS[UPRIGHT].commented(50, 40) == 50
 
 
 @SETTINGS

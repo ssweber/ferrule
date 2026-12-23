@@ -36,6 +36,9 @@ other (`ferrule.grid.stamp`). No later step works them out again.
 
 The composer notes the tracks of each block, row and end in `Grid.ranges`.
 `ferrule.grid.cut` reads them to find the tracks that a page may end at.
+The text of a `comment()` goes on the cell of the first symbol that its
+block, row or end draws (`Cell.comments`). A first item in a body stands on
+the track of the row around it, and its first symbol is further along.
 
 A line starts at the screw that the build starts its wire at,
 and a page draws that screw once. These rules say which cell
@@ -412,6 +415,22 @@ class _Ending:
 
 
 @dataclass(frozen=True)
+class _Said:
+    """The text of a `comment()`, with what the item under it draws.
+
+    `depth` counts the blocks and rows around the item, and `index` is its
+    place in `ranges`. `glyphs` holds the symbols that it draws at once,
+    and `pending` its places in the list of ends that wait.
+    """
+
+    text: str
+    depth: int
+    index: int
+    glyphs: range
+    pending: range
+
+
+@dataclass(frozen=True)
 class _Going:
     """The arrows of one name, which wait for the column where the rows end."""
 
@@ -474,6 +493,9 @@ class _Composer:
     cursor: int = 0
     # The tracks of each block, row and end, and how many blocks and rows the walk is inside.
     ranges: list[Range] = field(default_factory=list)
+    said: list[_Said] = field(default_factory=list)
+    # The glyphs that `_ends` draws for each place in `pending`.
+    drawn_at_end: dict[int, range] = field(default_factory=dict)
     level: int = 0
     # For each header around the item being composed: the first column right of it, and the
     # first track below it. No line from the left runs between the two (`_clear`).
@@ -707,10 +729,9 @@ class _Composer:
             if rails is None or set(rails) != set(names):
                 shared = {}
             names = rails or ()
+            began = len(self.glyphs), len(self.pending)
             start, top = self._power(block, (), top, self.group - 1, None, 0, shared)
-            self.ranges.append(
-                Range("block", start, top, 0, block.file, block.line, self._groups(block))
-            )
+            self._range(block, start, top, 0, began)
         for pin in sorted(self.headed):
             cell = self.pen.find(pin)
             if cell is not None:
@@ -731,6 +752,7 @@ class _Composer:
         cells, runs = stamp(
             self.built, done.cells, lambda index: self.glyphs[index].text, self.sheet.number
         )
+        cells = self._commented(cells)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
             label=str(self.sheet.number),
@@ -748,6 +770,44 @@ class _Composer:
             runs=runs,
         )
         return self._noted(self._plugged(self._cabled(self._spanned(found))))
+
+    def _range(
+        self, item: _Body, start: int, stop: int, depth: int, began: tuple[int, int]
+    ) -> None:
+        """Note the tracks of *item*, and its comment with the glyphs that the item draws.
+
+        *began* counts the glyphs and the waiting ends that the sheet had
+        before *item*.
+        """
+        kind = _KINDS[item.kind]
+        self.ranges.append(
+            Range(kind, start, stop, depth, item.file, item.line, self._groups(item))
+        )
+        if item.comment is not None:
+            glyphs, pending = began
+            drew = range(glyphs, len(self.glyphs)), range(pending, len(self.pending))
+            self.said.append(_Said(item.comment, depth, len(self.ranges) - 1, *drew))
+
+    def _commented(self, cells: dict[tuple[int, int], Cell]) -> dict[tuple[int, int], Cell]:
+        """Return *cells* with each comment on the cell of the first symbol that its item draws.
+
+        The first symbol is the leftmost one on the topmost track. Of the
+        comments on one cell, the outermost comes first. The range of an
+        item keeps the text when the comment has a cell.
+        """
+        first: dict[int, tuple[int, int]] = {}
+        for at, cell in cells.items():
+            if cell.glyph is not None:
+                first[cell.glyph] = min(at, first.get(cell.glyph, at))
+        found = dict(cells)
+        for said in sorted(self.said, key=lambda each: each.depth):
+            ends = (self.drawn_at_end.get(k, ()) for k in said.pending)
+            drew = [*said.glyphs, *(glyph for each in ends for glyph in each)]
+            at = min((first[glyph] for glyph in drew if glyph in first), default=None)
+            if at is not None:
+                self.ranges[said.index] = replace(self.ranges[said.index], comment=said.text)
+                found[at] = replace(found[at], comments=(*found[at].comments, said.text))
+        return found
 
     # ── Spans ──────────────────────────────────────────────────────────
 
@@ -1916,12 +1976,10 @@ class _Composer:
             else:
                 self.level += 1
                 taken = tall if inline and j == 0 else 0
+                began = len(self.glyphs), len(self.pending)
                 at, end = self._item(item, feeds, at, column, ret, depth, taken)
                 self.level -= 1
-                kind = _KINDS[item.kind]
-                self.ranges.append(
-                    Range(kind, at, end, self.level + 1, item.file, item.line, self._groups(item))
-                )
+                self._range(item, at, end, self.level + 1, began)
             below = max(below, end)
         self.bank_lines = outer
         self.headers.pop()
@@ -2561,14 +2619,17 @@ class _Composer:
         # The last track that a line reaches each right rail on, and the returns that reach none.
         reached: dict[_Ret, int] = {}
         apart: list[_Return] = []
-        for waiting in sorted(self.pending, key=lambda waiting: waiting.track):
+        for k, waiting in sorted(enumerate(self.pending), key=lambda each: each[1].track):
+            first_glyph = len(self.glyphs)
             if isinstance(waiting, _Going):
                 self._arrow(waiting, end)
+                self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
                 continue
             lines = self._lines(waiting)
             column = end - self.group * self._deep(lines, waiting.ats)
             ats, _, chained = self._into(lines, waiting.ats, column, "end")
             outs = self._part(waiting.item, ats, waiting.track, end, "end", chained)
+            self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
             if not waiting.load:
                 continue
             # The track of the first contact of each odd return of the load, by its pin.

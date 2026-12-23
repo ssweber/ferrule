@@ -15,8 +15,9 @@ The anchors:
 - `AtWire`: the slash across the wire at a pin of a glyph's symbol.
 - `AtCell`: the middle of a cell.
 - `AtRoom`: the band between a track and the next track.
-- `AtEnd`: the band past the last column, beside a track.
 - `AtList`: the contact list of a coil, past the last column.
+- `AtComment`: the place of a row's comment, in the column or the band of
+  the comments of the page.
 
 The layers:
 
@@ -36,6 +37,8 @@ The layers:
   reference names a place on a page of the whole package.
 - "stubs": the stub from an earth pin to an earth mark or from a Return
   pin to the name of its point, with the names of the stub's pins.
+- "comments": the text of each `comment()`, on the track of the first
+  symbol of its row (`Cell.comments`).
 - "links": a dashed line between two cells. `layers()` returns none.
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
@@ -59,7 +62,7 @@ from ferrule.ids import BankId, PinId, WireId
 from ferrule.style import Style
 from ferrule.under import Under
 
-Layer = Literal["labels", "pins", "numbers", "marks", "references", "stubs", "links"]
+Layer = Literal["labels", "pins", "numbers", "marks", "references", "stubs", "comments", "links"]
 RefMark = Literal["no", "nc", "figure"]
 
 
@@ -131,8 +134,8 @@ class AtRoom:
 
 
 @dataclass(frozen=True)
-class AtEnd:
-    """The band past the last column of the grid, beside track *track*."""
+class AtComment:
+    """The place of the comments of track *track*, with the other comments of the page (`Style.comments`)."""
 
     track: int
 
@@ -146,7 +149,7 @@ class AtList:
 
 
 OnGlyph = AtSlot | AtPort | AtLead | AtWire
-Anchor = OnGlyph | AtCell | AtRoom | AtEnd | AtList
+Anchor = OnGlyph | AtCell | AtRoom | AtComment | AtList
 
 
 @dataclass(frozen=True)
@@ -184,7 +187,7 @@ class Entry:
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
-    """Return the entries of the labels, pins, numbers, stubs and marks of *grid*."""
+    """Return the entries of the labels, pins, numbers, stubs, marks and comments of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
     tags = _run_tags(grid, screws, style)
@@ -218,6 +221,12 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     found += [
         Entry("marks", at, words[wires[0]], stub=stubs.get((at.glyph, at.pin)))
         for at, wires in marked(grid, built).items()
+    ]
+    found += [
+        Entry("comments", AtComment(track), text, wrap=True)
+        for (track, _), cell in sorted(grid.cells.items(), key=lambda each: each[0])
+        for text in cell.comments
+        if text.strip()
     ]
     return tuple(found)
 

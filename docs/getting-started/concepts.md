@@ -115,7 +115,7 @@ with Sheet("Inputs"):
 
 `guard("101")` gives that wire a number. Leave it out, and the build numbers the wire.
 
-`comment()` describes the next row, and the I/O list prints it. A `#` comment stays in your file.
+`comment()` describes the next row. The page prints it beside that row, and the I/O list prints it too. A `#` comment stays in your file.
 
 `photoeye` is a three-wire sensor. The row names its output, and its 0 V lead lands on `ret=`.
 

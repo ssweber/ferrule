@@ -91,6 +91,7 @@ Some of these look like a missing check. They are not one.
 - **Each unused pin of a ZIPLink cable keeps its own line**, so that somebody can mark it up by hand.
 - **No setting hides a `note=`.** It tells the person who wires the panel what to do.
 - **A page prints no nickname from the PLC program.** The program owns the names of its I/O, and ferrule only reads them. A script can copy nicknames into `comment()`.
+- **The text of a `comment()` prints once, by its own row.** It stands right of the return rail on a ladder page, and in a band along the foot of an upright page.
 - **A description prints as it is typed.** Never change its case.
 - **A sheet is labeled "Sheet 4", with no "of 12".** A sheet that runs over makes pages 4, 4.1 and 4.2, and the later sheets keep their numbers.
 - **The layout of a panel, the routing of its wires and pictures of its DIN rail are out of scope.** Cables are drawn on the schematic, with no harness sheet.

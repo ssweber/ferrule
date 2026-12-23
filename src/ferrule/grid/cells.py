@@ -166,7 +166,9 @@ class Cell:
     an arrow. `e` is the port of the E side of a part. `number` is the text
     that stands over the wire into the cell: a wire number or a rail's
     name. `east` and `south` are the links that the cell owns, on its E
-    side and its S side, or None where the side is closed.
+    side and its S side, or None where the side is closed. `comments` holds
+    the text of each `comment()` whose block, row or end draws its first
+    symbol here, the outermost first.
     """
 
     token: Token
@@ -178,6 +180,7 @@ class Cell:
     number: str | None = None
     east: Link | None = None
     south: Link | None = None
+    comments: tuple[str, ...] = ()
 
     @property
     def ports(self) -> tuple[Port, ...]:
@@ -367,6 +370,9 @@ class Range:
     row or the end in the drawing file. `groups` holds each `Group` of a
     device whose parts the block, the row or the end draws, at any depth,
     as "PLC1.inputs". The cut reads it to find where a block may break.
+    `comment` is the text of the `comment()` that describes the block, the
+    row or the end. It is None when there is no comment, or when the sheet
+    draws no symbol of the item.
     """
 
     kind: Literal["block", "row", "end"]
@@ -376,6 +382,7 @@ class Range:
     file: str
     line: int
     groups: frozenset[str] = frozenset()
+    comment: str | None = None
 
 
 @dataclass(frozen=True)

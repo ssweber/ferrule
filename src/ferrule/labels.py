@@ -81,14 +81,12 @@ class Sides:
     a line reads at that angle too. `pin` is the side of a pin's name outside
     its symbol. Inside a box the name centers on the line. `marking` is
     the side of a terminal that its strip and its screw stand on, when
-    they print as one text. `end` is the side of a text past the end of a
-    line.
+    they print as one text.
     """
 
     number: Way
     pin: Way
     marking: Way
-    end: Way
     number_angle: float = 0.0
 
 
@@ -120,6 +118,10 @@ class Labels:
       starts, from the end of the coil's line: the x of its left edge and
       the y of its first line. Each picture ends *to_end* right of the
       left edge. The first line of the list reaches *up* over its own y.
+    - `commented(first, last)` returns where the comments past the end of
+      the lines start, along the lines. *first* is the first place clear
+      of the contact lists. A comment that starts after *last* leaves the
+      page.
     """
 
     flow: Flow
@@ -130,6 +132,7 @@ class Labels:
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
     box_gap: Callable[[Style], float]
     listed: Callable[[float, float, Style], tuple[float, float]]
+    commented: Callable[[float, float], float]
 
     def room(self, style: Style) -> float:
         """Return the least room that a symbol needs before its first line, across the lines, for its stack.
@@ -139,15 +142,15 @@ class Labels:
         """
         return style.label_room if self.stack_before else 0.0
 
-    def end(self, along: float, across: float, style: Style) -> tuple[float, float]:
-        """Return where the first text past the end of a line starts, for a line that ends at (*along*, *across*).
+    def comment(self, style: Style) -> tuple[float, float, Anchor]:
+        """Return the x, the baseline and the anchor of the first line of a row's comment.
 
-        It starts `label_gap` right of the end of the line on both pages.
+        The place counts from where the comments of the page start along the
+        lines, and from the line of the row across them. Beside a level row
+        the text starts there, level with the row. Under an upright row it
+        is centered on the row.
         """
-        gap = self._at(style.label_gap, 0)
-        way: tuple[Way, Way] = (1, self.sides(style.labels).end)
-        x, y, _ = _off(self.flow, (along, across), way, gap, style.types["note"].size)
-        return x, y
+        return _off(self.flow, (0, 0), (1, 0), (0, 0), style.types["note"].size)
 
     def number(self, middle: float, across: float, text: str, style: Style) -> Text:
         """Return wire number *text* beside its line.
@@ -403,7 +406,7 @@ def _column(
 
 def _level_sides(labels: LabelStyle) -> Sides:
     """Return the sides of a level line: a pin's name stands under it, and the other texts over it."""
-    return Sides(number=-1, pin=1, marking=-1, end=0)
+    return Sides(number=-1, pin=1, marking=-1)
 
 
 def _over_and_under(
@@ -478,7 +481,7 @@ def _upright_sides(labels: LabelStyle) -> Sides:
     side: Way = -1 if labels.upright_pins == "left" else 1
     number: Way = 1 if side < 0 else -1
     angle = _UP if labels.upright_numbers == "turned" else 0.0
-    return Sides(number=number, pin=side, marking=side, end=1, number_angle=angle)
+    return Sides(number=number, pin=side, marking=side, number_angle=angle)
 
 
 def _stack_before(
@@ -569,6 +572,8 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             box_gap=lambda style: style.text_gap,
             # The list stands right of the return rail, with its first contact level with the coil.
             listed=lambda to_end, up, style: (style.label_gap, 0.0),
+            # The comments are a column right of the lists, near the rows.
+            commented=lambda first, last: first,
         ),
         UPRIGHT: Labels(
             UPRIGHT,
@@ -587,6 +592,8 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             box_gap=lambda style: max(style.text_gap, _descent("pin", style)),
             # The list stands under the return rail, and the pictures end where the path does.
             listed=lambda to_end, up, style: (-to_end, style.label_gap + up),
+            # The comments are a band along the foot of the page.
+            commented=max,
         ),
     }
 )

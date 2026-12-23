@@ -109,7 +109,8 @@ between whole circuits, and none of them balances its pages.
    page, gets a page of its own and reaches past the frame of that page.
    When the page is too long across its rows, `cut()` returns a
    `row-not-drawn` error that points at the row. The error is
-   `block-too-tall` when the run holds no row.
+   `block-too-tall` when the run holds no row. When the sheet has no such
+   error without the texts of `comment()`, the error names them as the cause.
 
 Every page that ends before the end of the sheet gets an arrow at its
 foot under each line that goes on below it. A page that runs on past
@@ -293,6 +294,14 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
         assert set(more) > set(columns), f"the cut of sheet {grid.label} makes no progress"
         columns = more
     findings = _findings(grid, pages, over, found, columns, free)
+    if any(f.level == "error" for f in findings) and any(c.comments for c in grid.cells.values()):
+        cells = {at: replace(cell, comments=()) for at, cell in grid.cells.items()}
+        bare = cut(replace(grid, cells=cells), built, over)
+        own = {(f.code, f.where) for f in bare.findings if f.level == "error"}
+        findings = tuple(
+            _comments_blamed(f) if f.level == "error" and (f.code, f.where) not in own else f
+            for f in findings
+        )
     return Cut(pages, findings, tuple(found.cuts), tuple(columns), tuple(found.refused))
 
 
@@ -432,6 +441,15 @@ def _findings(
             )
         )
     return tuple(findings)
+
+
+def _comments_blamed(error: Finding) -> Finding:
+    """Return *error*, which the sheet does not have without its comments, with the comments as the cause."""
+    problem = (
+        "the text of comment() at this line, or near it, takes so much room that the rows here"
+        " don't fit on a sheet"
+    )
+    return replace(error, problem=problem).hinted("make the text shorter")
 
 
 def _too_tall(stretch: Range, label: str) -> Finding:

@@ -51,6 +51,9 @@ class Row:
 
     The references are the last of `texts`, in the role "xref". A contact
     with no reference has no such text.
+
+    The text of a `comment()` is a `Row` too (`ferrule.grid.comments`). It
+    has a `Text` for each of its lines and no shapes.
     """
 
     texts: tuple[Text, ...]

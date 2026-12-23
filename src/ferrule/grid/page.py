@@ -44,8 +44,11 @@ Where things stand on a page:
   a reference names.
 - The contact list of a coil stands past the last column of the rows, by the
   end of the coil's line (`ferrule.grid.lists`).
-- `AtEnd(track)` is the band past the last column of the rows, beside a
-  track. No layer puts anything there yet.
+- The comments of a page stand past its contact lists, or before its first
+  column when `Style.comments` says so. On a level page they are a column of
+  texts that start at one x, each level with the first line of its row. On an
+  upright page they are one band, each centered under the first line of its
+  row, along the foot of the room (`ferrule.grid.comments`).
 
 A reference names the middle of the symbol of a part, the end of the line
 at an arrow, and the terminal of a figure. A reference by line names the
@@ -60,7 +63,8 @@ build and a `wire-not-drawn` info for each sheet that leaves out a wire
 that ferrule does not draw yet (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
-each earth `.pin()` of a device whose symbols have no earth pin, and a
+each earth `.pin()` of a device whose symbols have no earth pin, a
+`comment-not-drawn` warning for each comment on a row that no page draws, a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `border-*` warning for each
 setting of `Style.border` that leaves a reader unable to follow a
@@ -73,11 +77,12 @@ still draw.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 
 from ferrule import figures, fonts, principles, symbols, xref
-from ferrule.built import BuiltProject, BuiltRailRef, not_clean
+from ferrule.built import BuiltEnd, BuiltPower, BuiltProject, BuiltRailRef, BuiltRow, not_clean
 from ferrule.coils import Moved
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
@@ -226,6 +231,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     findings += _crowded(built, pages)
     findings += _earths(built, list(grids.values()), style)
     findings += _notes_left(built, pages)
+    findings += _comments_left(built, grids)
     findings += _marks_left(built, pages)
     findings += _principles(built, style)
     findings += _borders(built, style)
@@ -619,6 +625,41 @@ def _notes_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
                 level="warning",
             )
         )
+    return found
+
+
+def _comments_left(built: BuiltProject, grids: Mapping[int, Grid]) -> list[Finding]:
+    """Return a warning for each `comment()` on a block or an end that its sheet does not draw.
+
+    A load, a sense or a feed takes no track when another row of the sheet
+    draws each terminal that it names. Nor does a block that holds only
+    such ends.
+    """
+
+    def inside(items: Iterable[BuiltPower | BuiltRow | BuiltEnd]) -> Iterator[tuple[str, int, str]]:
+        for item in items:
+            if item.comment and item.comment.strip():
+                yield item.file, item.line, item.comment
+            if not isinstance(item, BuiltEnd):
+                yield from inside(item.body)
+
+    found: list[Finding] = []
+    for sheet in built.sheets:
+        ranges = grids[sheet.number].ranges
+        drawn = Counter((each.file, each.line, each.comment or "") for each in ranges)
+        for file, line, text in (Counter(inside(sheet.blocks)) - drawn).elements():
+            found.append(
+                finding(
+                    "comment-not-drawn",
+                    Where(file, line),
+                    problem=f'no page prints the comment "{text}", because no page draws this row',
+                    hint=(
+                        "another row draws the same terminal. Put the comment above that row, or"
+                        " remove it"
+                    ),
+                    level="warning",
+                )
+            )
     return found
 
 

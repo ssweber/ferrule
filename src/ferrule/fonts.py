@@ -141,6 +141,20 @@ def text_width(text: str, role: Font, style: Style = STYLE) -> float:
     return sum(advance(char, kind.bold) for char in printed(text)) * kind.size / 1000
 
 
+def wrapped(text: str, role: Font, width: float, style: Style = STYLE) -> tuple[str, ...]:
+    """Return *text* as lines no wider than *width*. A word that is wider has a line of its own."""
+    lines: list[str] = []
+    line = ""
+    for word in text.split():
+        longer = f"{line} {word}" if line else word
+        if line and text_width(longer, role, style) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = longer
+    return (*lines, line) if line else (text,)
+
+
 def text_box(
     x: float,
     y: float,

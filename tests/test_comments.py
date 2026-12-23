@@ -1,0 +1,552 @@
+"""The texts of `comment()` on a page: each prints once, beside its own row, and nothing stands on it.
+
+`commented()` puts a comment on every row of a built drawing that can have
+one: each `power`, `wire`, `load`, `sense` and `feed`. `faults()` then reads
+the pages. It takes the pins of each row from the build, and the place of each
+comment from the texts that the page prints. The rules run over the
+composed drawings, in each direction of each symbol set.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from itertools import count
+from typing import TypeAlias
+
+import pytest
+from crossed import cross
+from test_build import TUMBLER
+from test_contact_list import LISTS, lines_of
+from test_contact_list import room_faults as list_faults
+from test_label_room import COMPOSED, build
+from ways import WAYS
+
+import ferrule
+from ferrule import fonts
+from ferrule.built import (
+    BuiltBankRef,
+    BuiltBranches,
+    BuiltEnd,
+    BuiltItem,
+    BuiltLines,
+    BuiltPartRef,
+    BuiltPointRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRailRef,
+    BuiltRow,
+)
+from ferrule.flow import LEVEL
+from ferrule.frame import Frame
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, fixed_tracks
+from ferrule.grid.layers import AtComment
+from ferrule.grid.page import Package, Page, package
+from ferrule.grid.place import overlaps, wires
+from ferrule.scene import Box, Text
+from ferrule.style import Style
+
+HEAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+Project("Comments")
+P, N = Rail.supply("P", "N")
+"""
+
+THREE_LINES = "the pump runs while the tank has water and no operator holds the stop button in"
+ONE_WORD = "W" * 60
+# Too long for the room that a row has anyway, beside a ladder row and under a path.
+LONG = " ".join([THREE_LINES] * 3) + " with the overtemperaturealarmcontactofthedrive closed"
+
+TEXTS: dict[str, Callable[[int], str]] = {
+    "short": lambda n: f"row {n}",
+    "three lines": lambda n: f"{n} {THREE_LINES}",
+    "one long word": lambda n: f"{n}{ONE_WORD}",
+}
+"""What `commented()` writes on row *n*. Each text of a drawing differs from the others."""
+
+
+def commented(built: BuiltProject, text: Callable[[int], str]) -> BuiltProject:
+    """Return *built* with a comment on every row that can have one."""
+    number = count(1)
+
+    def on(item: BuiltPower | BuiltRow | BuiltEnd) -> BuiltPower | BuiltRow | BuiltEnd:
+        said = text(next(number))
+        if isinstance(item, BuiltEnd):
+            return replace(item, comment=said)
+        return replace(item, comment=said, body=tuple(on(each) for each in item.body))
+
+    sheets = []
+    for sheet in built.sheets:
+        blocks = [on(block) for block in sheet.blocks]
+        sheets.append(replace(sheet, blocks=tuple(b for b in blocks if isinstance(b, BuiltPower))))
+    return replace(built, sheets=tuple(sheets))
+
+
+@dataclass(frozen=True)
+class Printed:
+    """One comment on a page: its entry, the track that it hangs on, and its lines of text."""
+
+    page: Page
+    entry: int
+    track: int
+    text: str
+    lines: tuple[Text, ...]
+
+    def box(self) -> Box:
+        """Return the box around the lines."""
+        boxes = [fonts.box(line, self.page.placed.style) for line in self.lines]
+        x, y = min(b.x for b in boxes), min(b.y for b in boxes)
+        right, foot = max(b.x + b.w for b in boxes), max(b.y + b.h for b in boxes)
+        return Box(x, y, right - x, foot - y)
+
+
+def printed(page: Page) -> list[Printed]:
+    """Return each comment of *page*."""
+    found = []
+    for put in page.placed.puts:
+        entry = page.placed.entries[put.entry]
+        if isinstance(entry.at, AtComment):
+            found.append(Printed(page, put.entry, entry.at.track, entry.text, put.texts))
+    return found
+
+
+def wanted(built: BuiltProject) -> Counter[str]:
+    """Return the text of each comment of *built*."""
+
+    def inside(item: BuiltPower | BuiltRow | BuiltEnd) -> list[str]:
+        body = () if isinstance(item, BuiltEnd) else item.body
+        return [*([item.comment] if item.comment else []), *(c for b in body for c in inside(b))]
+
+    return Counter(c for sheet in built.sheets for block in sheet.blocks for c in inside(block))
+
+
+Item: TypeAlias = BuiltPower | BuiltRow | BuiltEnd
+
+
+def items(built: BuiltProject) -> dict[str, Item]:
+    """Return each block, row and end of *built* that has a comment, by the text of the comment."""
+
+    def inside(item: Item) -> list[Item]:
+        return [item, *(b for each in getattr(item, "body", ()) for b in inside(each))]
+
+    every = [i for sheet in built.sheets for block in sheet.blocks for i in inside(block)]
+    return {item.comment: item for item in every if item.comment}
+
+
+def refs(item: Item | BuiltItem) -> list[BuiltItem]:
+    """Return each part, rail and named point in *item*: in its header, its sources and its body."""
+    match item:
+        case BuiltPower():
+            held: tuple[Item | BuiltItem, ...] = (*item.sources, *item.body)
+        case BuiltRow():
+            held = (*item.items, *item.body)
+        case BuiltEnd():
+            held = (item.item,)
+        case BuiltLines():
+            held = item.places
+        case BuiltBranches():
+            held = item.items
+        case _:
+            return [item]
+    return [ref for each in held for ref in refs(each)]
+
+
+def draws(page: Page, track: int, item: Item) -> bool:
+    """Say whether *page* draws a pin of *item* on *track*."""
+    parts = [ref for ref in refs(item) if isinstance(ref, BuiltPartRef | BuiltBankRef)]
+    pins = {str(at.pin) for ref in parts for line in ref.pins for at in line}
+    cells = page.placed.grid.cells.items()
+    return any(pins & {str(p.pin) for p in cell.ports} for (t, _), cell in cells if t == track)
+
+
+def starts(page: Page, track: int, item: Item) -> bool:
+    """Say whether *page* draws a symbol on *track* that *item* can start with.
+
+    That is a pin of the item, a name that it writes, or a part that the
+    build found no pins for. A piece that ferrule adds before a load or an
+    input, such as the end of a cable, counts too.
+    """
+    grid, held = page.placed.grid, refs(item)
+    tags = {ref.device for ref in held if isinstance(ref, BuiltPartRef | BuiltBankRef)}
+    # A block can start at the name of a supply's output too, and that output is a part.
+    named = isinstance(item, BuiltPower) or any(
+        isinstance(ref, BuiltRailRef | BuiltPointRef) for ref in held
+    )
+    kinds = {"derived", *(NAME_KINDS - CUT_KINDS if named else ())}
+    on = [cell for (t, _), cell in grid.cells.items() if t == track and cell.glyph is not None]
+    glyphs = [(cell, grid.glyphs[cell.glyph]) for cell in on if cell.glyph is not None]
+    return draws(page, track, item) or any(
+        glyph.kind in kinds or (glyph.device in tags and not cell.ports) for cell, glyph in glyphs
+    )
+
+
+def plain(text: str) -> str:
+    """Return *text* without its spaces and line breaks, which a break into lines changes."""
+    return "".join(text.split())
+
+
+def faults(built: BuiltProject, pages: Package, style: Style) -> list[str]:
+    """Return each comment that is missing, repeated, by another row, on other ink or out of the room."""
+    found: list[str] = []
+    said = [each for page in pages.pages for each in printed(page)]
+    left = [f.problem for f in pages.findings if f.code == "comment-not-drawn"]
+    for text, n in wanted(built).items():
+        prints = sum(1 for each in said if each.text == text)
+        unprinted = sum(1 for problem in left if f'"{text}"' in problem)
+        if prints + unprinted != n:
+            found.append(f"{text!r} prints {prints} times, and {unprinted} warnings name it")
+    flow, room = style.direction, Frame(style).rows
+    owner = items(built)
+    for page in pages.pages:
+        put, here = page.placed, printed(page)
+        mine = {each.entry for each in here}
+        found += [
+            f"page {page.label}: {each.text.text!r} stands on something"
+            for each in overlaps(put)
+            if mine & {each.entry, each.other}
+        ]
+        # What a comment must stay clear of: every wire, symbol, figure, list and other comment.
+        others = [box for box, _, _ in wires(put)] + [sym.box for sym in put.glyphs]
+        others += [figure.ink for figure in page.figures]
+        others += [box for line in lines_of(page) for box in line.ink(style)]
+        fixed = fixed_tracks(put.grid)
+        inked = {
+            t
+            for (t, _), c in put.grid.cells.items()
+            if c.glyph is not None or set("EW") & {*c.sides}
+        }
+        across, along = put.grid.piece
+        sheet = page.label.partition(".")[0]
+        # The pages that hold the start of the same lines.
+        before = [
+            p
+            for p in pages.pages
+            if p.label.partition(".")[0] == sheet
+            and p.placed.grid.piece[0] == across
+            and p.placed.grid.piece[1] < along
+        ]
+        firsts: dict[int, float] = {}
+        for k, each in enumerate(here):
+            box = each.box()
+            name = f"page {page.label}: {each.text!r}"
+            if plain("".join(line.text for line in each.lines)) != plain(each.text):
+                found.append(f"{name} prints other words")
+            near = [other.box() for other in here[k + 1 :]]
+            if any(box.meets(other) for other in (*others, *near)):
+                found.append(f"{name} stands on other ink")
+            inside = room.x <= box.x and box.x + box.w <= room.x + room.w + 0.01
+            inside = inside and room.y <= box.y and box.y + box.h <= room.y + room.h + 0.01
+            if not inside:
+                found.append(f"{name} leaves the room")
+            # The page draws a symbol of the row on the comment's track, and no page before it does.
+            if not starts(page, each.track, owner[each.text]):
+                found.append(f"{name} stands by a track with no symbol of its row")
+            if any(draws(p, each.track, owner[each.text]) for p in before):
+                found.append(f"{name} stands on a page after the start of its row")
+            # It stands by its own line: past the line before it, and before the line after it.
+            top = bottom = each.track
+            while fixed[top]:
+                top -= 1
+            while bottom + 1 < len(fixed) and fixed[bottom + 1]:
+                bottom += 1
+            _, _, first, last = flow.spans(box)
+            if any(first < put.tracks[t].at for t in inked if t < top):
+                found.append(f"{name} reaches the row before")
+            if any(last > put.tracks[t].at for t in inked if t > bottom):
+                found.append(f"{name} reaches the row after")
+            # The first comment of a row stands at its line. The others stand under that one.
+            if top not in firsts:
+                firsts[top] = flow.spans(box)[0]
+                if first > put.tracks[bottom].at + style.types["note"].size:
+                    found.append(f"{name} stands off its row")
+        if len({round(first, 6) for first in firsts.values()}) > 1:
+            found.append(f"page {page.label}: the comments start at {sorted(firsts.values())}")
+    return found
+
+
+@pytest.mark.parametrize(
+    ("text", "way", "said"), cross(COMPOSED, {n: n for n in WAYS}, {n: n for n in TEXTS})
+)
+def test_a_comment_on_each_row_of_a_composed_drawing(text: str, way: str, said: str) -> None:
+    """Each comment prints once, on the page where its row starts, clear of all else."""
+    built, style = commented(build(text), TEXTS[said]), WAYS[way]
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert list_faults(pages, style) == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", LISTS)
+def test_the_comments_stand_past_the_contact_lists(name: str, way: str) -> None:
+    """A coil with a long list and a long comment has room for both."""
+    built, style = commented(build(LISTS[name]), TEXTS["three lines"]), WAYS[way]
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert list_faults(pages, style) == []
+    for page in pages.pages:
+        lists = [box for line in lines_of(page) for box in line.ink(style)]
+        ends = [style.direction.spans(box)[1] for box in lists]
+        for each in printed(page):
+            assert style.direction.spans(each.box())[0] > max(ends, default=0.0)
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", LISTS)
+def test_the_comments_have_room_when_the_lists_print_no_pictures(name: str, way: str) -> None:
+    built = commented(build(LISTS[name]), TEXTS["three lines"])
+    style = replace(WAYS[way], contact_images="off")
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert list_faults(pages, style) == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", LISTS)
+def test_a_style_can_put_the_comments_before_the_rows(name: str, way: str) -> None:
+    """`Style.comments` = "start" is the left of a level page and the head of an upright one."""
+    built = commented(build(LISTS[name]), TEXTS["three lines"])
+    style = replace(WAYS[way], comments="start")
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert list_faults(pages, style) == []
+    for page in pages.pages:
+        first = page.placed.columns[0].start
+        for each in printed(page):
+            assert style.direction.spans(each.box())[1] < first
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_comment_on_each_row_of_tumbler(way: str) -> None:
+    built = commented(ferrule.build(ferrule.record(TUMBLER)), TEXTS["three lines"])
+    style = WAYS[way]
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert list_faults(pages, style) == []
+
+
+SWITCHED = """\
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+with Location("Main"):
+    LS = [LimitSwitch(f"LS{k}", f"Guard {k}") for k in range(1, 21)]
+    L1 = PilotLight("L1")
+    L2 = PilotLight("L2")
+    TB = Strip("TB", T=Terminals(2, wires=4))
+    PLC1 = C0_10DD2E_D("PLC1")
+with Sheet("Guards"):
+    with power(P, ret=N):
+"""
+FIRST_ITEMS = {
+    "a load": """\
+        comment("LS1")
+        with wire(*LS):
+            comment("L1")
+            load(L1)
+            comment("L2")
+            load(L2)
+""",
+    "a sense": """\
+        comment("LS1")
+        with wire(*LS):
+            comment("PLC1")
+            sense(PLC1.x[1])
+""",
+    "a feed": """\
+        comment("LS1")
+        with wire(*LS):
+            comment("TB")
+            feed(TB[1])
+        with wire(TB[1]): load(L1)
+""",
+    "a nested wire": """\
+        comment("LS1")
+        with wire(*LS[:10]):
+            comment("LS11")
+            with wire(*LS[10:]):
+                load(L1)
+            comment("L2")
+            load(L2)
+""",
+    "three deep": """\
+        comment("LS1")
+        with wire(*LS[:7]):
+            comment("LS8")
+            with wire(*LS[7:14]):
+                comment("LS15")
+                with wire(*LS[14:]):
+                    comment("L1")
+                    load(L1)
+""",
+}
+"""Rows with an item that starts partway along the line. Each comment is the tag of the first part of its row."""
+SIZES = {"17 x 11": (1224, 792), "8.5 x 11": (612, 792), "11 x 8.5": (792, 612)}
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", FIRST_ITEMS)
+def test_the_comment_of_a_first_item_stands_on_the_page_of_that_item(
+    name: str, way: str, size: str
+) -> None:
+    """A cut goes through the line, and the item is on a page after the start of the line."""
+    wide, high = SIZES[size]
+    built = build(HEAD + SWITCHED + FIRST_ITEMS[name])
+    style = replace(WAYS[way], page_width=wide, page_height=high)
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    said = [(page, each) for page in pages.pages for each in printed(page)]
+    assert Counter(each.text for _, each in said) == wanted(built)
+    for page, each in said:
+        glyphs = page.placed.grid.glyphs
+        assert each.text in {g.device for g in glyphs if g.track == each.track}
+    assert len({page.label for page, _ in said}) > 1
+
+
+GUARDS = "The guards of the whole line are closed and the key switch is on"
+
+
+@pytest.mark.parametrize("way", ["iec", "us-upright"])
+def test_a_track_that_draws_nothing_on_a_page_takes_no_room_from_a_comment(way: str) -> None:
+    """The second load is on the next page. The comment has the same lines with it and without it."""
+    found = []
+    for loads in ("load(L1)", "load(L1); load(L2)"):
+        row = f"        comment({GUARDS!r})\n        with wire(*LS): {loads}\n"
+        pages = package(build(HEAD + SWITCHED + row), WAYS[way]).pages
+        ((each,), *others) = (printed(page) for page in pages)
+        assert others and not any(others)
+        found.append([line.text for line in each.lines])
+    assert found[0] == found[1] and len(found[0]) == 2
+
+
+def rows(n: int, comment: Callable[[int], str | None]) -> BuiltProject:
+    """Return a drawing of one block of *n* loads, with *comment* on each load that it returns a text for."""
+    lines = []
+    for k in range(1, n + 1):
+        said = comment(k)
+        lines += [f"        comment({said!r})"] if said is not None else []
+        lines += [f"        load(L{k})"]
+    lamps = "\n".join(f'    L{k} = PilotLight("L{k}")' for k in range(1, n + 1))
+    text = f'{HEAD}with Location("Main"):\n{lamps}\nwith Sheet("One"):\n    with power(P, ret=N):\n'
+    return build(text + "\n".join(lines) + "\n")
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_page_cut_counts_the_room_of_the_comments(way: str) -> None:
+    """Rows with a comment of many lines go onto more pages than the same rows with none."""
+    style = WAYS[way]
+    built, bare = rows(40, lambda k: f"{k} {LONG}"), rows(40, lambda k: None)
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert len(pages.pages) > len(package(bare, style).pages) > 1
+    assert min(len(each.lines) for page in pages.pages for each in printed(page)) >= 2
+    assert "page-crowded" not in {f.code for f in pages.findings}
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_an_error_that_only_the_comments_cause_names_the_comments(way: str) -> None:
+    """No sheet has room for a comment of 100 lines. The row has room without it."""
+    style = WAYS[way]
+    assert "error" not in {f.level for f in package(rows(2, lambda k: None), style).findings}
+    built = rows(2, lambda k: "\n".join(["a line"] * 100) if k == 1 else None)
+    errors = [f for f in package(built, style).findings if f.level == "error"]
+    assert errors
+    for error in errors:
+        assert "comment()" in error.problem and error.hint == "make the text shorter"
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_an_error_that_the_comments_do_not_cause_keeps_its_own_words(way: str) -> None:
+    """The `Or` of 90 branches has no room on a sheet, with the long comment and without it."""
+    names = [f"X{k}" for k in range(1, 91)]
+    text = (
+        HEAD
+        + 'with Location("Main"):\n'
+        + "".join(f'    {name} = LimitSwitch("{name}")\n' for name in names)
+        + '    A1, A2 = PilotLight("A1"), PilotLight("A2")\n'
+        + 'with Sheet("One"):\n    with power(P, ret=N):\n'
+        + f"        with wire(Or({', '.join(names)})): load(A1)\n"
+    )
+    long = "\n".join(["a line"] * 100)
+    bare = package(build(text + "        load(A2)\n"), WAYS[way]).findings
+    built = build(text + f"        comment({long!r})\n        load(A2)\n")
+    errors = [f.problem for f in package(built, WAYS[way]).findings if f.level == "error"]
+    own = {problem for problem in errors if "comment()" not in problem}
+    assert own and own <= {f.problem for f in bare if f.level == "error"}
+    assert len(own) < len(errors)
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_page_with_no_comment_has_no_room_for_one(way: str) -> None:
+    """The last load has a comment. The other pages draw as they do in a drawing with none."""
+    style = WAYS[way]
+    pages = package(rows(60, lambda k: "the last" if k == 60 else None), style).pages
+    bare = package(rows(60, lambda k: None), style).pages
+    assert len(pages) == len(bare) > 1
+    assert printed(pages[-1]) and not any(printed(page) for page in pages[:-1])
+    for a, b in zip(pages[:-1], bare[:-1], strict=True):
+        assert (a.placed.columns, a.placed.tracks, a.placed.puts) == (
+            b.placed.columns,
+            b.placed.tracks,
+            b.placed.puts,
+        )
+
+
+def lines(text: str, way: str = "us") -> list[str]:
+    """Return the lines that a page prints for the comment *text* on the only row."""
+    (page,) = package(rows(1, lambda k: text), WAYS[way]).pages
+    return [line.text for each in printed(page) for line in each.lines]
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_comment_prints_as_the_author_typed_it(way: str) -> None:
+    assert lines("Pump  running", way) == ["Pump  running"]
+    assert lines("Pump running\n  while the door is shut", way) == [
+        "Pump running",
+        "  while the door is shut",
+    ]
+    assert lines("first\n\nlast", way) == ["first", "last"]
+    assert lines("  ", way) == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_long_word_breaks_only_when_no_line_can_hold_it(way: str) -> None:
+    style = WAYS[way]
+    found = lines(ONE_WORD, way)
+    assert len(found) > 1 and "".join(found) == ONE_WORD
+    assert all(fonts.text_width(line, "note", style) <= style.comment_width for line in found)
+    assert lines("Overtemperature alarm contact", way)[0].split()[0] == "Overtemperature"
+
+
+def test_a_comment_is_level_with_its_row_on_a_level_page_and_centered_under_it_on_an_upright_one() -> (
+    None
+):
+    for way, style in WAYS.items():
+        (page,) = package(rows(3, lambda k: "Pump running" if k == 2 else None), style).pages
+        ((each,), put) = (printed(page), page.placed)
+        box, line = each.box(), put.tracks[each.track].at
+        middle = box.y + box.h / 2 if style.direction == LEVEL else box.x + box.w / 2
+        assert middle == pytest.approx(line, abs=1.0), way
+        # A comment has the size and the weight of a description.
+        assert style.types["note"] == style.types["description"]
+
+
+def test_a_comment_on_a_row_that_no_page_draws_gets_a_warning() -> None:
+    """The header of the second row draws the terminal, so the feed of it draws nothing."""
+    text = """\
+with Location("Main"):
+    TB = Strip("TB", T=Terminals(1, wires=4))
+    L1 = PilotLight("L1")
+with Sheet("One"):
+    with power(P, ret=N):
+        comment("said of nothing")
+        feed(TB[1])
+        with wire(TB[1]): load(L1)
+"""
+    built = build(HEAD + text)
+    pages = package(built)
+    (warning,) = [f for f in pages.findings if f.code == "comment-not-drawn"]
+    assert warning.level == "warning" and '"said of nothing"' in warning.problem
+    assert (HEAD + text).splitlines()[warning.where.line - 1].strip() == "feed(TB[1])"
+    assert not any(printed(page) for page in pages.pages)
