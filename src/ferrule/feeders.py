@@ -81,36 +81,29 @@ class Side:
         """
         return isinstance(self.part, Contact) and moved_in_panel(self.rec, self.name)
 
-    @property
+    @cached_property
     def starter(self) -> int | None:
         """The `id()` of the contactor or the soft starter whose main poles these are, or None.
 
-        The poles of a block are those of the device that names its parts.
+        The poles of a block are those of the device that names its parts. A
+        breaker, fuses or heaters that a starter has beside its main poles
+        are no poles of it, because they stay closed. When a starter has no
+        other poles, the ones that protect the motor or trip a contact open.
         """
         host = self.rec.named_on or self.rec
-        switches = host.contactor or host.soft_starter
-        return id(host) if switches and not self.part.contact else None
+        if self.part.contact or not (host.contactor or host.soft_starter):
+            return None
+        poles = [
+            name
+            for name, part in self.rec.parts.items()
+            if isinstance(part, Through) and not part.contact and not _protects(self.rec, name)
+        ]
+        return id(host) if not poles or self.name in poles else None
 
     @cached_property
     def carries(self) -> bool:
-        """True for a fuse, a breaker and the heaters of an overload.
-
-        The main poles of a starter open, also when they protect the motor or
-        trip a contact.
-        """
-        protects = self.part.protects is not None or trips(self.rec, self.name)
-        return protects and self.starter is None
-
-    @cached_property
-    def closed(self) -> bool:
-        """True for a part that is closed in normal running.
-
-        It is one that `carries` names, or the poles of a switch that can be
-        the main one of a panel, such as a disconnect. The type of such a
-        switch has the option `main: bool = Main()`.
-        """
-        main = self.rec.main is not None and not self.part.contact and self.starter is None
-        return self.carries or main
+        """True for a fuse, a breaker and the heaters of an overload."""
+        return self.starter is None and _protects(self.rec, self.name)
 
     @cached_property
     def kind(self) -> Literal["contact", "solid-state"] | None:
@@ -178,6 +171,12 @@ class _Feed:
         return self.side.starter if self.side else None
 
 
+def _protects(rec: DeviceRec, name: str) -> bool:
+    """Say whether part *name* of *rec* is a breaker, a fuse or the heaters of an overload."""
+    part = rec.parts[name]
+    return isinstance(part, Through) and (part.protects is not None or trips(rec, name))
+
+
 def _names(sides: Iterable[Side]) -> tuple[Side, ...]:
     """Return *sides* in the order of their names."""
     return tuple(sorted(sides, key=lambda side: name_order(side.text)))
@@ -188,8 +187,7 @@ class Feeders:
 
     `sides` finds the side of a part by the two pins of a pole. `carried`
     lists the line pin and the load pin of each pole of an overload, a
-    breaker or a fuse. `closed` lists them and those of the disconnects, in
-    the order of their names, each pole both ways round. `starters` lists each
+    breaker or a fuse, in the order of their names. `starters` lists each
     contactor and soft starter with the load pins of its main poles.
     """
 
@@ -204,9 +202,8 @@ class Feeders:
                             pins = frozenset((col.pin(rec, a.name), col.pin(rec, b.name)))
                             self.sides[pins] = side
         poles = [(a, b, self.sides[frozenset((a, b))]) for a, b in col.poles]
-        self.carried = [(a, b) for a, b, side in poles if side.carries]
-        closed = [(name_order(side.text), a, b) for a, b, side in poles if side.closed]
-        self.closed = [pole for _, a, b in sorted(closed) for pole in ((a, b), (b, a))]
+        carried = [(name_order(side.text), a, b) for a, b, side in poles if side.carries]
+        self.carried = [(a, b) for _, a, b in sorted(carried)]
         starters: dict[int, tuple[DeviceRec, set[int]]] = {}
         for _, b, side in poles:
             if side.starter is not None:

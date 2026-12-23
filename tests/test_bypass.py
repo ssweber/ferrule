@@ -32,6 +32,14 @@ class Tripping(Contactor):
     moves = {"coil": ("poles", "aux"), "poles": ("trip",)}
     trip = Contact(nc=("95", "96"))
 
+class Combination(Contactor):
+    breaker = Through(("L1", "X1"), ("L2", "X2"), ("L3", "X3"), symbol="breaker", protects="breaker")
+
+class Heated(Contactor):
+    moves = {"coil": ("poles", "aux"), "heaters": ("trip",)}
+    heaters = Through(("H1", "H2"), ("H3", "H4"), ("H5", "H6"), symbol="overload_heater")
+    trip = Contact(nc=("95", "96"))
+
 class Faulting(SoftStarter):
     moves = {"poles": ("run",)}
 
@@ -51,6 +59,8 @@ DEVICES = {
     **{tag: f'{tag} = Overload("{tag}").spare("95", "96", "97", "98")' for tag in ("OL1", "OL2")},
     **{tag: f'{tag} = Protected("{tag}").spare("coil")' for tag in ("PC1", "PC2")},
     **{tag: f'{tag} = Tripping("{tag}").spare("coil", "trip")' for tag in ("TC1", "TC2")},
+    "CS": 'CS = Combination("CS").spare("coil")',
+    "HS": 'HS = Heated("HS").spare("coil", "trip")',
     "SS": 'SS = SoftStarter("SS").spare("A1", "A2", "ST", "Run")',
     "FS": 'FS = Faulting("FS").spare("A1", "A2", "ST", "Run")',
     "PM": 'PM = Meter("PM").spare("A1", "A2")',
@@ -110,8 +120,6 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
     "contactors that protect the motor": ("", (LINES, "PC1"), (TURNED, "PC2"), "warning"),
     "one contactor that protects the motor": ("", (LINES, "PC1"), (LINES, "B"), "warning"),
     "contactors with a trip contact": ("", (LINES, "TC1"), (TURNED, "TC2"), "warning"),
-    "a disconnect beside a contactor": ("", (LINES, "DS"), (LINES, "B"), "error"),
-    "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), "error"),
     "a breaker beside a contactor": ("", (LINES, "CB"), (LINES, "B"), "error"),
     "the lines beside a contactor": ("", (LINES, ""), (LINES, "B"), "error"),
 }
@@ -119,6 +127,8 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
 # them at a terminal or at an overload.
 NO_STARTER: dict[str, tuple[str, Way, Way, str]] = {
     "a power meter": ("", (LINES, "PM"), (LINES, "B"), "error"),
+    "a disconnect": ("", (LINES, "DS"), (LINES, "B"), "error"),
+    "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), "error"),
     "a drive": (FEED_V1, (OUTPUT, ""), (LINES, "B"), "error"),
     "a drive beside a soft starter": (FEED_V1, (OUTPUT, ""), (LINES, "SS"), "error"),
     "a fused disconnect behind the same contactor": (ahead("K"), (X, "FD"), (X, "B"), "error"),
@@ -255,6 +265,42 @@ def test_the_warning_names_the_control_supply_of_the_soft_starter(tmp_path: Path
         "put an NC contact of SS in series with the coil of B and an NC contact of B in series "
         "with the control supply of SS"
     )
+
+
+OWN_PARTS = {
+    "a breaker ahead of the poles": (
+        "CS",
+        "    with power(L1, L2, L3), wire(CS.breaker) as (X1, X2, X3): ...\n"
+        "    with power(X1, X2, X3), wire(CS.poles): feed(TB[1, 2, 3])\n",
+        "    with power(TB[1, 2, 3]): load(M1)\n",
+    ),
+    "heaters behind the poles": (
+        "HS",
+        "    with power(L1, L2, L3), wire(HS.poles): feed(TB[1, 2, 3])\n",
+        "    with power(TB[1, 2, 3]), wire(HS.heaters): load(M1)\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("second", ["power(L3, L2, L1), wire(B.poles)", "power(L3), wire(FU1)"])
+@pytest.mark.parametrize("case", OWN_PARTS.values(), ids=OWN_PARTS)
+def test_a_breaker_or_heaters_of_a_contactor_stay_closed(
+    tmp_path: Path, case: tuple[str, str, str], second: str
+) -> None:
+    tag, one, after = case
+    beside = DEVICES["B"] if "B.poles" in second else 'FU1 = Fuse("FU1")'
+    end = "feed(TB[1, 2, 3])" if "B.poles" in second else "feed(TB[1])"
+    head = HEAD + f"    {DEVICES[tag]}\n    {beside}\n" + 'with Sheet("S"):\n'
+    _, built = build_text(tmp_path, f"{head}{one}    with {second}: {end}\n{after}", "panel.py")
+    assert answer(built) == ("warning" if "B.poles" in second else "error")
+
+
+@pytest.mark.parametrize("starter", ["B", "SS"])
+def test_a_disconnect_may_bypass_a_starter_at_the_motor(tmp_path: Path, starter: str) -> None:
+    # A person closes such a disconnect by hand, and the build can't see that it is open.
+    circuit = ("", (LINES, "DS"), (LINES, starter), "")
+    text = drawing(circuit, PLACES["the motor"], WRITTEN["rows"])
+    assert answer(build_text(tmp_path, text, "panel.py")[1]) == ""
 
 
 # ── a closed part from a line to the load side of a contactor ───────────

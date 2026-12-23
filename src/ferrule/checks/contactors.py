@@ -78,13 +78,13 @@ def contactors_both_on(model: Model) -> list[Finding]:
 def kept_live(model: Model) -> list[Finding]:
     """Report each contactor and soft starter whose load side is live while it is open.
 
-    Parts that stay closed, such as a fuse, lead from its load side to a line
-    of the supply that also feeds its line side. Neither way passes another
+    Fuses, breakers and overloads lead from its load side to a line of the
+    supply that also feeds its line side. Neither way passes another
     contactor.
 
-    Any other source on the load side gets no finding, because a right
-    drawing can have one there: a second supply, a battery, a transformer or
-    a drive.
+    A right drawing can have something else there, so it gets no finding: a
+    disconnect that a person closes to bypass the contactor, a second supply,
+    a battery, a transformer or a drive.
 
     The check reads only the connections that the resolver kept. The resolver
     already drops rows that would do this at a terminal or at the line side
@@ -130,15 +130,18 @@ def kept_live(model: Model) -> list[Finding]:
 def _lines(
     model: Model, feeders: Feeders, pin: int
 ) -> dict[tuple[str, ...], tuple[str, tuple[Pole, ...]]]:
-    """Return the nearest line of each supply that closed parts join to *pin*, and their poles.
+    """Return the nearest line of each supply that fuses, breakers and overloads join to *pin*.
+
+    With each line stand the poles on the way to it.
 
     The key is the names of the supply's rails.
     """
     at = model.point_of
     ways: dict[int, tuple[Pole, ...]] = {at[pin]: ()}
     walk = [at[pin]]
+    both_ways = [*feeders.carried, *((b, a) for a, b in feeders.carried)]
     for point in walk:
-        for a, b in feeders.closed:
+        for a, b in both_ways:
             if at.get(a) == point and at.get(b, point) not in ways:
                 ways[at[b]] = (*ways[point], (a, b))
                 walk.append(at[b])
