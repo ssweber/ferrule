@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
-from ferrule.checks._common import amps_text, joined, rating_at, share_text
+from ferrule.checks._common import (
+    amps_text,
+    at_least,
+    by_hand,
+    joined,
+    rating_at,
+    share_note,
+    share_text,
+    unsettled_text,
+)
+from ferrule.currents import STAR, WINDING, unsettled
 from ferrule.data import overload_max
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.motors import (
@@ -15,6 +26,7 @@ from ferrule.motors import (
     motors,
     motors_on,
     setting,
+    share,
 )
 from ferrule.opened import poles_of
 from ferrule.parts import Through
@@ -41,7 +53,16 @@ def contactor_hp(model: Model) -> list[Finding]:
     voltage. The contactor carries every motor that it switches, so their
     horsepowers add up. Motors whose current returns through the contactor
     add up only as `Carried.sums` says, and the check judges each sum alone.
-    It reports the first error, or else the first note.
+    It reports the first error, or else the first warning, or else the first
+    note. A motor counts with 1/√3 of its horsepower when each pole feeds one
+    winding of it in delta (`motors.share()`).
+
+    The star contactor of a motor counts a third of its horsepower. A rating
+    below that is a warning, because the check depends on which contacts
+    are closed. When too many contactors are around a motor whose type pairs
+    its windings, the build doesn't know whether they put it in delta. It then
+    counts the whole motor. A rating below that is a warning when 1/√3 of the
+    motor would fit it.
 
     When the build can't check a contactor that states a rating, the
     contactor gets the note `contactor-unchecked`. That happens when a motor
@@ -54,19 +75,38 @@ def contactor_hp(model: Model) -> list[Finding]:
         ratings = _hp_ratings(rec)
         if not (ratings and rec.contactor):
             continue
+        poles = contactor_poles(model, rec)
+        star = {m.key for m in driven if share(model, poles, m) == STAR}
         each = [
-            _judged(rec, ratings, sorted(mine, key=lambda m: name_order(m.text)))
-            for keys in motors_on(model, contactor_poles(model, rec))
+            _judged(
+                model,
+                rec,
+                ratings,
+                [
+                    (m, share(model, poles, m))
+                    for m in sorted(mine, key=lambda m: name_order(m.text))
+                ],
+            )
+            for keys in (*motors_on(model, poles), star)
             if (mine := [m for m in driven if m.key in keys])
         ]
         said = [x for x in each if x is not None]
-        found += sorted(said, key=lambda x: x.level != "error")[:1]
+        found += sorted(said, key=lambda x: ("error", "warning", "info").index(x.level))[:1]
     return found
 
 
-def _judged(rec: DeviceRec, ratings: list[Value], mine: list[MotorLoad]) -> Finding | None:
-    """Return what `contactor_hp` reports when the contactor *rec* switches the motors *mine*."""
+def _judged(
+    model: Model,
+    rec: DeviceRec,
+    ratings: list[Value],
+    switched: list[tuple[MotorLoad, float]],
+) -> Finding | None:
+    """Return what `contactor_hp` reports when the contactor *rec* switches the motors *switched*.
+
+    With each motor comes the share of its horsepower that counts.
+    """
     tag = py_name(rec.tag)
+    mine = [m for m, _ in switched]
     unsized = [m for m in mine if m.horsepower is None]
     if unsized:
         first = unsized[0].text
@@ -77,11 +117,20 @@ def _judged(rec: DeviceRec, ratings: list[Value], mine: list[MotorLoad]) -> Find
     if rating is None:
         return _off_column(tag, ratings[0], mine)
     assert isinstance(rating.quantity, HP)
-    total = sum(m.horsepower or 0 for m in mine)
+    total = sum((m.horsepower or 0) * part for m, part in switched)
     rated = rating.quantity.hp
     if total > rated and not math.isclose(total, rated):
-        return _under(rec, rating, rated, mine, total)
+        found = _under(rec, rating, rated, switched, total)
+        unsure = [m for m in mine if unsettled(model, m.rec, m.part)]
+        least = sum((m.horsepower or 0) * (WINDING if m in unsure else x) for m, x in switched)
+        return found if least > rated else _by_hand(found, unsure, tag)
     return None
+
+
+def _by_hand(found: Finding, unsure: list[MotorLoad], tag: str) -> Finding:
+    """Return the error *found* as a warning, because *tag* may feed one winding of each of *unsure*."""
+    hint = by_hand(unsettled_text([m.text for m in unsure]), found.hint, f"{tag} never carries")
+    return replace(found.hinted(hint), level="warning")
 
 
 def _hp_ratings(rec: DeviceRec) -> list[Value]:
@@ -143,12 +192,26 @@ def _at_voltage(value: Value, motor: MotorLoad) -> bool:
 
 
 def _under(
-    rec: DeviceRec, rating: Value, rated: float, mine: list[MotorLoad], total: float
+    rec: DeviceRec,
+    rating: Value,
+    rated: float,
+    switched: list[tuple[MotorLoad, float]],
+    total: float,
 ) -> Finding:
-    """Return the error for a contactor rated below the horsepower of the motors that it switches."""
+    """Return the finding for a contactor rated below the horsepower of the motors that it switches.
+
+    It is an error, or a warning for a star contactor.
+    """
     tag = py_name(rec.tag)
+    mine = [m for m, _ in switched]
     names = joined([m.text for m in mine])
-    which = f"which is {total:g} hp" if len(mine) == 1 else f"which are {total:g} hp together"
+    inside = any(part < 1 for _, part in switched)
+    verb = "count as" if inside else "are"
+    # A share is no round number. Rounded down, it would not be over a rating of the same number.
+    size = at_least(total) if inside else f"{total:g}"
+    which = f"which {verb} {size} hp together"
+    if len(mine) == 1:
+        which = f"which {'counts as' if inside else 'is'} {size} hp"
     frames = [rating_at(rating, f"rated {rated:g} hp")]
     for m in mine:
         if m.hp is not None:
@@ -156,8 +219,10 @@ def _under(
     return finding(
         "contactor-hp",
         *frames,
-        problem=f"{tag} is rated {rated:g} hp, and it switches {names}, {which}.",
-        hint=f"use a {tag} rated {total:g} hp or more",
+        problem=f"{tag} is rated {rated:g} hp, and it switches {names}, {which}."
+        + "".join(f" {share_note(tag, m.text, part)}" for m, part in switched if part < 1),
+        hint=f"use a {tag} rated {at_least(total)} hp or more",
+        level="warning" if any(part == STAR for _, part in switched) else "error",
     )
 
 
@@ -168,7 +233,9 @@ def overload_range(model: Model) -> list[Finding]:
     be set to, such as `amps=(2.5, 4)`. NEC 430.32(A)(1) bases the setting
     on the motor's nameplate full-load current (FLA), such as `fla=`:
 
-    - A range whose top is below the FLA is `overload-range`, an error.
+    - A range whose top is below the FLA is `overload-range`, an error. It is
+      a warning when the build doesn't know whether the motor is in delta, and
+      the range reaches the current of a winding.
     - A range whose bottom is above the percent of the FLA that 430.32(A)(1)
       allows on any motor, 115 %, is `overload-range` too. It is a warning
       up to the highest percent that the section allows, 125 %, because a
@@ -179,7 +246,10 @@ def overload_range(model: Model) -> list[Finding]:
 
     When the motor states no FLA, the overload gets the note
     `overload-unchecked`. An overload that protects more than one motor is
-    not checked. A motor whose current returns through the overload counts
+    not checked. When each pole of the overload feeds one winding of a motor in
+    delta, the current of a winding counts in place of the FLA. A range whose
+    bottom is too high for it is then a warning, because that depends on the
+    contacts that are closed. A motor whose current returns through the overload counts
     only when the overload feeds no motor. When the build can't read the
     430.32(A)(1) table from `nec.toml`, it makes only the first check. The
     table must have the rows of `OTHERS` and `RAISED` (`ferrule.data.RULES`).
@@ -193,7 +263,8 @@ def overload_range(model: Model) -> list[Finding]:
         stated = setting(rec)
         if stated is None or not isinstance(stated.quantity, AmpRange):
             continue
-        fed, *back = motors_on(model, poles_of(rec, stated.parts))
+        poles = poles_of(rec, stated.parts)
+        fed, *back = motors_on(model, poles)
         keys = fed or set().union(*back)
         mine = [m for m in driven if m.key in keys]
         if len(mine) != 1:
@@ -213,10 +284,16 @@ def overload_range(model: Model) -> list[Finding]:
             )
             continue
         nameplate = f"{motor.text}'s nameplate current of {amps_text(fla)}"
-        fix = f"use an overload whose range holds {amps_text(fla)}"
+        part = share(model, poles, motor)
+        if part < 1:
+            fla *= part
+            nameplate = f"the {at_least(fla)} A in each winding of {motor.text} in delta"
+        fix = f"use an overload whose range holds {at_least(fla)} A"
         if span.high < fla and not math.isclose(span.high, fla):
             label = f"{tag} can be set to {amps_text(span.high)} at most, below {nameplate}"
-            found.append(finding("overload-range", rating_at(stated, label), hint=fix))
+            low = finding("overload-range", rating_at(stated, label), hint=fix)
+            unsure = unsettled(model, motor.rec, motor.part) and span.high >= fla * WINDING
+            found.append(_by_hand(low, mine, tag) if unsure else low)
             continue
         hp = motor.horsepower
         if hp is not None and (hp < 1 or math.isclose(hp, 1)):
@@ -226,12 +303,12 @@ def overload_range(model: Model) -> list[Finding]:
         low = span.low
         if low < fla * others / 100 or math.isclose(low, fla * others / 100):
             continue
-        share = share_text(low, fla)
+        percent = share_text(low, fla)
         caret = rating_at(stated, f"can't be set below {amps_text(low)}")
-        problem = f"{tag} can't be set below {amps_text(low)}. That is {share} of {nameplate}"
+        problem = f"{tag} can't be set below {amps_text(low)}. That is {percent} of {nameplate}"
         if low < fla * most / 100 or math.isclose(low, fla * most / 100):
             hint = (
-                f"{fix}. NEC 430.32(A)(1) allows {share} only when {motor.text}'s nameplate "
+                f"{fix}. NEC 430.32(A)(1) allows {percent} only when {motor.text}'s nameplate "
                 "gives a service factor of 1.15 or more, or a temperature rise of 40 °C or less"
             )
             found.append(
@@ -239,5 +316,6 @@ def overload_range(model: Model) -> list[Finding]:
             )
         else:
             problem += f", and NEC 430.32(A)(1) allows {most:g}% at most."
-            found.append(finding("overload-range", caret, problem=problem, hint=fix))
+            level = "warning" if part < 1 else "error"
+            found.append(finding("overload-range", caret, problem=problem, hint=fix, level=level))
     return found

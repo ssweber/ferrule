@@ -81,6 +81,17 @@ with machine:
 
 When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on.
 
+```python
+from ferrule.hardware.generic import Motor
+from ferrule.quantities import tolerance_of
+
+class SixLeadMotor(Motor):
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"),
+                    symbol="motor", tolerance=tolerance_of("motor"))
+```
+
+A motor for a star-delta starter needs a type of your own too. This one accepts `hp=`, `fla=` and `volts=`, as `Motor` does. Write each winding as a pair, its start first. The build then checks a contactor that feeds one winding against the current of that winding. `tolerance_of("motor")` allows a 460 V motor on a 480 V supply.
+
 `from ferrule import *` doesn't give you `Device` or `Load`, because a drawing that uses only ferrule's types never writes them. Import them by name.
 
 ## Rows

@@ -438,7 +438,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
     ),
     "a starter inside the delta of a motor": (
         # Each pole feeds one lead of six. It carries 8.66 A, the nameplate current over √3. The
-        # build takes the nameplate current for each lead.
+        # type pairs no leads, so the build takes the nameplate current for each lead.
         STARTER + 'M1 = Motor6("M1", fla=15)',
         LINE + "    with wire(S1) as (A, B, C): ...\n"
         'M1.pin({"U1": A, "V1": B, "W1": C, "U2": L2, "V2": L3, "W2": L1})',
