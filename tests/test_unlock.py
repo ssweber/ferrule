@@ -189,13 +189,13 @@ def test_a_chain_is_freed_by_its_table_and_its_screw(
 @pytest.mark.parametrize("mark", ["", "\ufeff"])
 def test_every_other_byte_of_the_lock_stays(lock: Path, mark: str, end: str) -> None:
     text = (
-        "# mine\n\n# thick wires\n[gauges]\n'LS1:14'  =  \"16 AWG\"   # thick\n\n[numbers] # all\n"
+        "# mine\n\n# long chains\n[chains]\n'LS1:14'  =  [\"R1:A1\"]   # long\n\n[numbers] # all\n"
         '  "LS1:14"="1" # first\n"LS2:14" = 2\n# two below\n\n\n"LS3:14" = "3"'
     )
     lock.write_bytes((mark + text).replace("\n", end).encode())
-    assert unlock(lock, "LS1:14") == 0
+    assert unlock(lock, "1") == 0
     expected = text.replace('  "LS1:14"="1" # first\n', "").replace(
-        "# thick wires", 'highest_freed = "1"\n\n# thick wires'
+        "# long chains", 'highest_freed = "1"\n\n# long chains'
     )
     assert lock.read_bytes() == (mark + expected).replace("\n", end).encode()
     # A second number changes only the mark's value and its own line.

@@ -514,16 +514,33 @@ def _figure(
     def pitch(listed: Sequence[str]) -> float:
         """Return how far apart the terminals of a top or a bottom face are."""
         widths = [label_w(listed), name_w(listed), fonts.text_width(SPARE, "xref", st)]
-        if wide := mark_w(listed):
+        if wide := max((fonts.text_width(first_word(pin), "pin", st) for pin in listed), default=0):
             # The mark stands right of its stub, and the room counts on both sides.
             widths.append(2 * (st.sizes.core_slash_rise + st.pin_gap + wide))
         if any(is_named(pin) for pin in listed):
             widths.append(zone_w)
         return max(_grid(max(widths) + 2 * st.line_clear, st), 3 * st.grid)
 
+    def first_word(pin: str) -> str:
+        """Return the first word of the mark on the stub of *pin*, or "" with no mark."""
+        return marks.get(PinId(device.tag, pin), "").partition(" ")[0]
+
+    def past(pin: str) -> float:
+        """Return the room right of the terminal *pin* of a top or a bottom face, past its pitch.
+
+        The pitch has room for the first word of each mark. The other words
+        need room at their own terminal only. With the whole mark in the
+        pitch, one long mark would push each terminal of the face apart.
+        """
+        words = marks.get(PinId(device.tag, pin), "")
+        more = fonts.text_width(words, "pin", st) - fonts.text_width(first_word(pin), "pin", st)
+        return _grid(more, st) if more > 0 else 0.0
+
     inset = st.figure_label
     across = [inset + label_w(west) + st.grid + label_w(east) + (inset if east else st.grid)]
-    across += [len(listed) * pitch(listed) for listed in (north, south) if listed]
+    across += [
+        len(listed) * pitch(listed) + sum(map(past, listed)) for listed in (north, south) if listed
+    ]
     body_w = max(_grid(max(across), st), st.figure_body)
     band_top = st.figure_band if north else 0.0
     band_bottom = st.figure_band if south else 0.0
@@ -645,16 +662,11 @@ def _figure(
             continue
         step = pitch(listed)
         # Each terminal is on the grid, so the row can stand half a unit left of the middle.
-        start = _down((body_w - len(listed) * step) / 2, st) + _down(step / 2, st)
-        for k, pin in enumerate(listed):
-            add(
-                pin,
-                side,
-                start + k * step,
-                y,
-                step - 2 * st.line_clear,
-                longer(listed, along=False),
-            )
+        long = len(listed) * step + sum(map(past, listed))
+        x = _down((body_w - long) / 2, st) + _down(step / 2, st)
+        for pin in listed:
+            add(pin, side, x, y, step - 2 * st.line_clear, longer(listed, along=False))
+            x += step + past(pin)
 
     # The head: the tag, then the description and the part number.
     top = min(ink.y for ink in inks)

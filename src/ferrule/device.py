@@ -51,6 +51,7 @@ from ferrule.carets import assigned_value, keys_of, line_of
 from ferrule.colors import color_of_marking, near_marking
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, receiver, recording, user_frame, where
+from ferrule.details import NONE_STATED, Details
 from ferrule.findings import (
     STAND_IN,
     Finding,
@@ -98,7 +99,6 @@ from ferrule.project import (
     DeviceRec,
     Doubt,
     Element,
-    LineColors,
     PinDecl,
     RecordedProject,
     Relay,
@@ -109,7 +109,6 @@ from ferrule.project import (
     declare_inside,
     labeled_code,
     labels_code,
-    misplaced_color,
     misused_point,
     part_name,
     quoted_index,
@@ -340,14 +339,15 @@ def _called(args: tuple[object, ...]) -> tuple[str, ...]:
 
 
 def _marks(
-    ref: Ref, args: tuple[object, ...], color: object
-) -> tuple[tuple[str, ...], LineColors | None]:
-    """Return the wire numbers and the colors of *ref* after a call with *args* and *color*.
+    ref: Ref, args: tuple[object, ...], color: object, gauge: object, kind: object
+) -> tuple[tuple[str, ...], Details]:
+    """Return the wire numbers and the details of *ref* after a call with *args* and the keywords.
 
-    A call that states only one of the two keeps the other.
+    A call keeps the numbers and each detail that it doesn't state.
     """
-    labels = _called(args) if args or color is None else ref.labels
-    return labels, current().colors(color, where()) or ref.color
+    stated = (color, gauge, kind) != (None, None, None)
+    labels = _called(args) if args or not stated else ref.labels
+    return labels, current().details(color, gauge, kind, where()).over(ref.details)
 
 
 def _label_text(arg: object) -> bool:
@@ -385,11 +385,11 @@ class Ref:
     """A device, or one of its parts, as written in a row: `C1`, `~OL1.trip("17")`.
 
     `part` is None for the bare device name. `labels` are the wire numbers or
-    supply names written in the call, split at commas. `color` is what its
-    `color=` states, or None.
+    supply names written in the call, split at commas. `details` is what its
+    `color=`, `gauge=` and `kind=` state.
     """
 
-    __slots__ = ("color", "device", "labels", "nc", "part", "where")
+    __slots__ = ("details", "device", "labels", "nc", "part", "where")
 
     # The relay that a `RelayRef` names, or whose contacts a `ContactRef` names.
     relay: Relay | None = None
@@ -401,30 +401,38 @@ class Ref:
         labels: tuple[str, ...] = (),
         nc: bool = False,
         at: Where | None = None,
-        color: LineColors | None = None,
+        details: Details = NONE_STATED,
     ) -> None:
         self.device = device
         self.part = part
-        self.color = color
+        self.details = details
         self.labels = labels
         self.nc = nc
         self.where = at or where()
 
-    def __call__(self, *labels: str | int, color: str | None = None) -> Ref:
+    def __call__(
+        self,
+        *labels: str | int,
+        color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
+    ) -> Ref:
         """Label the wire that leaves this part, or name a supply output: `C1("L4,L5,L6")`.
 
-        `color=` states the color of every wire with that number, such as
-        `LS2("14", color="VIO")`. With no number, `LS2(color="VIO")`, the
-        build picks the number. On a wire that a supply names, such as
-        "0vdc", it covers only the wires at this contact's own screw. On a
-        supply output, it is the color of the circuit that starts there.
+        `color=`, `gauge=` and `kind=` state the color, the size and the kind
+        of every wire with that number, such as `LS2("14", color="VIO")` and
+        `TS1("22", gauge="14 AWG", kind="high temp")`. With no number,
+        `LS2(color="VIO")`, the build picks the number. On a wire that a
+        supply names, such as "0vdc", they cover only the wires at this
+        contact's own screw. On a supply output, they cover the circuit that
+        starts there.
         """
-        marks = _marks(self, labels, color)
+        marks = _marks(self, labels, color, gauge, kind)
         return Ref(self.device, self.part, marks[0], self.nc, where(), marks[1])
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of this contact."""
-        return Ref(self.device, self.part, self.labels, not self.nc, where(), self.color)
+        return Ref(self.device, self.part, self.labels, not self.nc, where(), self.details)
 
     @stands_in
     def __getitem__(self, index: object) -> Ref | StandIn:
@@ -463,11 +471,11 @@ class Ref:
     def code(self) -> Code:
         """The reference in the code of a hint, with its `~` and wire numbers: `~LS3("24")`."""
         rec = self.device._rec
-        code = labeled_code(rec, self.part, self.plain_code, self.labels, self.color)
+        code = labeled_code(rec, self.part, self.plain_code, self.labels, self.details)
         return Code("~" if self.nc else "", code)
 
     def __repr__(self) -> str:
-        return f"<{self.text}{labels_code(self.labels, self.color)}>"
+        return f"<{self.text}{labels_code(self.labels, self.details)}>"
 
 
 class ContactRef(Ref):
@@ -499,17 +507,17 @@ class ContactRef(Ref):
         index: str | None = None,
         named: ContactSide | None = None,
         doubt: Doubt | None = None,
-        color: LineColors | None = None,
+        details: Details = NONE_STATED,
         relay: Relay | None = None,
     ) -> None:
-        super().__init__(device, part, labels, nc, color=color)
+        super().__init__(device, part, labels, nc, details=details)
         self.relay = relay
         self.family = family
         self.index = index
         self.named = named
         self.doubt = doubt
 
-    def _marked(self, labels: tuple[str, ...], nc: bool, color: LineColors | None) -> ContactRef:
+    def _marked(self, labels: tuple[str, ...], nc: bool, details: Details) -> ContactRef:
         return ContactRef(
             self.device,
             self.family,
@@ -519,7 +527,7 @@ class ContactRef(Ref):
             index=self.index,
             named=self.named,
             doubt=self.doubt,
-            color=color,
+            details=details,
             relay=self.relay,
         )
 
@@ -533,14 +541,20 @@ class ContactRef(Ref):
         """What the row writes before the dot, in a message."""
         return py_name(self.device._rec.tag) if self.relay is None else self.relay.text
 
-    def __call__(self, *labels: str | int, color: str | None = None) -> ContactRef:
+    def __call__(
+        self,
+        *labels: str | int,
+        color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
+    ) -> ContactRef:
         """Label the wire that leaves the contact: `C1.aux("5")`, or `C1.aux("5", color="VIO")`."""
-        labels, stated = _marks(self, labels, color)
+        labels, stated = _marks(self, labels, color, gauge, kind)
         return self._marked(labels, self.nc, stated)
 
     def __invert__(self) -> ContactRef:
         """Use the normally closed side of the contact, or the only NC contact of the family."""
-        return self._marked(self.labels, not self.nc, self.color)
+        return self._marked(self.labels, not self.nc, self.details)
 
     @stands_in
     def __getitem__(self, index: object) -> ContactRef:
@@ -577,7 +591,7 @@ class ContactRef(Ref):
             index=str(index),
             named=one if numbered else None,
             doubt=Doubt(self.family, tuple(found), str(index)) if one is None else None,
-            color=self.color,
+            details=self.details,
             relay=self.relay,
         )
         _check_marks(self, part)
@@ -641,8 +655,11 @@ class ScrewRef(Ref):
         self.rec = rec
         self.pin = pin
 
-    def __call__(self, *labels: object, color: object = None) -> Ref:
-        misused_point(self.text, "device screw", labels, self.code, color)
+    def __call__(
+        self, *labels: object, color: object = None, gauge: object = None, kind: object = None
+    ) -> Ref:
+        details = {"color": color, "gauge": gauge, "kind": kind}
+        misused_point(self.text, "device screw", labels, self.code, **details)
         return self
 
     def __invert__(self) -> Ref:
@@ -702,10 +719,15 @@ class RefList:
         _check_marks(self, part)
         return part
 
-    def __call__(self, *labels: str | int, color: str | None = None) -> RefList:
+    def __call__(
+        self,
+        *labels: str | int,
+        color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
+    ) -> RefList:
         """Return the family with *labels*. A row must name one of its parts, and a finding says so."""
-        if color is not None:
-            current().findings.append(misplaced_color("a family of parts", where()))
+        current().misplaced("a family of parts", where(), color=color, gauge=gauge, kind=kind)
         return RefList(self.device, self.name, _read(labels) if labels else self.labels, self.nc)
 
     def __invert__(self) -> RefList:
@@ -1729,14 +1751,20 @@ class Device:
         # part can mean the family: `M1.aux` once a block adds `M1.aux[2]`.
         return self._lookup(name)
 
-    def __call__(self, *labels: str | int, color: str | None = None) -> Ref:
+    def __call__(
+        self,
+        *labels: str | int,
+        color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
+    ) -> Ref:
         """Label the wire that leaves the device's default part: `CB1("L10,L11,L12")`.
 
-        `color=` states its color, as on a part (`Ref`).
+        `color=`, `gauge=` and `kind=` state its details, as on a part (`Ref`).
         """
         if spoiled(self):
             return STAND_IN  # ty: ignore[invalid-explicit-return]
-        return Ref(self, None)(*labels, color=color)
+        return Ref(self, None)(*labels, color=color, gauge=gauge, kind=kind)
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of the device's contact."""
@@ -1811,21 +1839,24 @@ class Device:
         *,
         jumpered: bool = False,
         color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
     ) -> Self:
         """Connect pins that no row reaches: `.pin(Return, DC_0V)` or `.pin({Earth: PE, ...})`.
 
         *what* is a pin function, a pin label, a range such as `"1..4"`, a part
         name, a range of parts such as `"ch[1..4]"`, or a tuple of these.
         `jumpered=True` says the pins are linked by the jumpers supplied with
-        the device. `color=` states the color of the wires that this `.pin()`
-        makes, and of no other wire with the same number.
+        the device. `color=`, `gauge=` and `kind=` state the color, the size and
+        the kind of the wires that this `.pin()` makes, and of no other wire
+        with the same number.
         """
         if spoiled(self):
             return self
         project = current()
         at = where()
         project.use(self._rec, at, "pin")
-        stated = project.colors(color, at)
+        stated = project.details(color, gauge, kind, at)
         items = list(what.items()) if isinstance(what, dict) else [(what, point)]
         places, extra = _pin_places(project, len(items), isinstance(what, dict))
         if isinstance(what, dict) and point is not None:
@@ -1869,7 +1900,7 @@ class Device:
                         where=at,
                         what_at=what_at,
                         target_at=arg.at,
-                        color=stated,
+                        details=stated,
                     )
                 )
         return self
@@ -4934,7 +4965,7 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
             via=ref.text.removeprefix("~"),
             labels_at=ref.where if ref.labels else None,
             doubt=part,
-            color=ref.color,
+            details=ref.details,
             relay=ref.relay,
         )
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
@@ -4961,7 +4992,7 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
         via=via,
         via_device=via_device,
         labels_at=ref.where if ref.labels else None,
-        color=ref.color,
+        details=ref.details,
         relay=relay,
     )
 

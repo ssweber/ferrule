@@ -62,7 +62,7 @@ class Names:
     `bound` maps each thing of the drawing to a name that means this thing
     wherever the file has it. A device, a strip or a cable is its record there,
     or an `Unrecorded` when it has none. A part is the pair of the record and
-    the part's name, with the call that writes its wire numbers and its color
+    the part's name, with the call that writes its wire numbers and details
     after them when the file binds the part with such a call. `taken` holds
     every name that the file uses, so the code can't bind one to a thing of
     its own.

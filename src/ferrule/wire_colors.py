@@ -4,19 +4,11 @@ The first of these that applies is the color of a wire:
 
 1. The color of the conductor that it is, when a maker made that conductor: a
    lead that `leads=` names, a lead of a cordset or a pigtail, or a core of a
-   cable. The marking of some of them is no color, such as core 18.
-2. The color that `color=` states on the `.pin()` that makes the wire. It
-   covers no other wire.
-3. The color that `color=` states beside the wire number, or on a contact
-   whose number the build picks. It covers every wire with that number. When
-   a rail or a supply names the point, it covers only the wires at the
-   contact's own screw. The rest of the supply keeps its color.
-4. The color of the circuit. A conductor of a maker never gets this one,
-   because the build doesn't know its color.
-
-The colors of 2 and 3 are the exceptions. The pages print them, and no other
-color. `_exceptions()` is the only place that decides which wires an exception
-covers.
+   cable. The marking of some of them is no color, such as core 18, and such
+   a conductor has no color.
+2. The color that a `.pin()` or a row states with `color=`
+   (`ferrule.wire_details`).
+3. The color of the circuit.
 
 A circuit starts at a rail or at a supply output, and it goes on through the
 poles of Through parts, as the voltage does (volts.py). It never goes into a
@@ -41,8 +33,8 @@ it is on:
   switches the load says nothing about that.
 
 A wire has no color when the build can't tell the circuit, and when circuits
-of two colors reach it. That is no finding, because the build never guesses a
-color.
+of two colors reach it. That is a finding only when two supplies state
+colors for the wire and have none in common (`wire_details.conflicts`).
 """
 
 from __future__ import annotations
@@ -52,15 +44,13 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from ferrule.colors import Circuit, Color, ShopColors
-from ferrule.connect import Connection
-from ferrule.findings import Where
-from ferrule.ids import CoreId
 from ferrule.opened import paths_in
 from ferrule.parts import Load, LoadCircuit, Source
-from ferrule.project import DeviceRec, PinDecl, is_supply
+from ferrule.project import DeviceRec
 from ferrule.quantities import HP, Voltage
-from ferrule.resolve import Model, ModelPoint, ModelWire
+from ferrule.resolve import Model, ModelPoint
 from ferrule.volts import across, pins_of, points_of, spread, to_neutral, voltages
+from ferrule.wire_details import detailed_wires, of_supplies
 
 T = TypeVar("T")
 
@@ -82,243 +72,27 @@ _Start = Color | Circuit | Literal["ac", "dc"] | None
 class WireColor:
     """The color of a wire as the wire list prints it, or None when the build can't tell it.
 
-    `mark` holds the words that a page prints beside the wire. It is empty
-    unless `color=` states an exception for the wire.
+    `stated` is True when a `color=` on a row or on a `.pin()` states it.
     """
 
     text: str | None = None
-    mark: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class Stated:
-    """A color that a `color=` states, the call that states it, and the `.pin()` when it is one."""
-
-    color: Color
-    where: Where
-    decl: PinDecl | None = None
-
-
-@dataclass
-class _Exception:
-    """An exception, and the wires that it covers, by their index in `Model.wires`.
-
-    `nodes` are the places that its wires are on, and `name` is how a
-    finding names those wires at the start of a sentence.
-    """
-
-    said: Stated
-    wires: set[int]
-    nodes: set[int]
-    name: str
-
-
-@dataclass(frozen=True)
-class _Wire:
-    """A wire, and each thing that says its color.
-
-    `own` holds the ends of the wire that are a conductor of a maker, with
-    the conductor's color, or None when its marking is no color. `pinned`
-    is what the `.pin()`s that make the wire state, and `numbered` what
-    a row states for it beside a number or on a contact.
-    """
-
-    wire: ModelWire
-    own: dict[int, Color | None]
-    pinned: list[Stated]
-    numbered: list[Stated]
-
-    @property
-    def colors(self) -> list[Color]:
-        """The colors of the conductors of a maker that the wire is."""
-        return [color for color in self.own.values() if color is not None]
-
-    @property
-    def exceptions(self) -> list[Stated]:
-        """The exceptions that the wire takes. Two of them have two colors only by mistake."""
-        return [] if self.colors else self.pinned or self.numbered
+    stated: bool = False
 
 
 def wire_colors(model: Model, shop: ShopColors) -> list[WireColor]:
     """Return the color of each wire of *model*, in the order of `model.wires`."""
     circuits = _circuits(model, shop)
     found: list[WireColor] = []
-    for each in _wires(model):
-        if each.colors:
+    for each in detailed_wires(model, "color"):
+        if each.made:
             # A conductor of a maker at both ends has the color of each.
-            found.append(WireColor(", ".join(dict.fromkeys(map(str, each.colors)))))
+            found.append(WireColor(", ".join(dict.fromkeys(map(str, each.made)))))
             continue
         # The `two-colors` check reports two stated colors, and the wire then has none.
-        stated = _only(said.color for said in each.exceptions)
+        stated = _only(said.value for said in each.exceptions)
         color = stated if each.exceptions or each.own else circuits.get(each.wire.point)
-        mark = () if stated is None else (str(stated),)
-        found.append(WireColor(None if color is None else str(color), mark))
+        found.append(WireColor(None if color is None else str(color), stated is not None))
     return found
-
-
-def conflicts(model: Model) -> list[tuple[str, Stated, Stated]]:
-    """Return each two places that state different colors for one thing, with the name of the thing.
-
-    The first place comes first. The color of a row is an exception to the
-    color of the supply, and a color on a `.pin()` is an exception to both,
-    so two of different kinds never conflict.
-    """
-    groups = [(_name(model, index), group) for index, group in _of_supplies(model).items()]
-    for each in _wires(model):
-        name = _name(model, each.wire.point)
-        groups += [(name, each.numbered), (name, each.pinned)]
-    found: dict[tuple[str, Stated, Stated], None] = {}
-    for name, group in groups:
-        seen = {said.color for said in group[:1]}
-        for other in group[1:]:
-            if other.color not in seen:
-                seen.add(other.color)
-                # Two places can state colors for many wires of one number. That is one conflict.
-                found[name, group[0], other] = None
-    return list(found)
-
-
-def unused(model: Model) -> list[tuple[Stated, str]]:
-    """Return each exception that no wire takes, with a sentence that says why."""
-    wires = _wires(model)
-    found: list[tuple[Stated, str]] = []
-    for each in _exceptions(model):
-        said, on = each.said, [wires[index] for index in sorted(each.wires)]
-        if not model.unresolved.isdisjoint(each.nodes):
-            continue
-        if any(said in wire.exceptions or said.color in wire.colors for wire in on):
-            continue
-        why = f"No wire is {said.color}, because this place asks for no wire."
-        for wire in on[:1]:
-            node = next((node for node, color in wire.own.items() if color is not None), None)
-            if node is None:
-                has, reason = wire.pinned[0].color, "a .pin() states another color for it"
-            else:
-                kind = "core" if isinstance(model.id(node), CoreId) else "lead"
-                has, reason = wire.own[node], f"it is the {kind} {model.text(node)}"
-            why = f"{each.name} is {has} and not {said.color}, because {reason}."
-        found.append((said, why))
-    return found
-
-
-def _wires(model: Model) -> list[_Wire]:
-    """Return each wire of *model* with what says its color, in the order of `model.wires`."""
-    col = model.collected
-    own = {
-        col.pin(rec, pin): color
-        for rec in (*model.project.devices, *(cable._rec for cable in model.project.cables))
-        for pin, color in rec.conductors.items()
-    }
-    pinned: dict[int, list[Stated]] = {}
-    numbered: dict[int, list[Stated]] = {}
-    for each in _exceptions(model):
-        states = numbered if each.said.decl is None else pinned
-        for index in each.wires:
-            states.setdefault(index, []).append(each.said)
-    return [
-        _Wire(
-            wire,
-            {n: own[n] for n in (wire.connection.a, wire.connection.b) if n in own},
-            pinned.get(index, []),
-            numbered.get(index, []),
-        )
-        for index, wire in enumerate(model.wires)
-    ]
-
-
-def _exceptions(model: Model) -> list[_Exception]:
-    """Return each exception of *model* with the wires that it covers, in the order of the file.
-
-    A `.pin()` covers the wires that it asks for. A row covers every wire
-    with the number of its point. When the point belongs to a supply
-    (`_on_supply`), the row covers only the wires that the drawing asks for
-    at the screw where the line leaves the contact.
-    """
-    col = model.collected
-    found: dict[tuple[Stated, int | None], _Exception] = {}
-    for painted in col.painted:
-        if painted.source or painted.node not in model.point_of:
-            continue
-        point = model.points[model.point_of[painted.node]]
-        if _on_supply(model, point):
-            nodes = {painted.node}
-            on = {index for c, index in model.wire_of if painted.node in (c.a, c.b)}
-            name = f"The wire on {model.text(painted.node)}"
-        else:
-            nodes = set(point.nodes)
-            on = {index for index, wire in enumerate(model.wires) if wire.point == point.index}
-            name = _name(model, point.index)
-        said = Stated(painted.color, painted.where)
-        each = found.setdefault((said, point.index), _Exception(said, set(), set(), name))
-        each.wires |= on
-        each.nodes |= nodes
-    for decl in model.project.pin_decls:
-        said = _stated(decl)
-        pins = [col.pin(decl.device, name) for name in col.effective[id(decl)]]
-        if said is not None and pins:
-            on = {index for c, index in model.wire_of if _asked_by(c) is decl}
-            name = f"The wire on {model.text(pins[0])}"
-            found[said, None] = _Exception(said, on, set(pins), name)
-    return sorted(found.values(), key=lambda each: _place(each.said))
-
-
-def _on_supply(model: Model, point: ModelPoint) -> bool:
-    """Say whether *point* belongs to a supply, so that no row can color all of it.
-
-    A rail or the name of a supply output names such a point. An output
-    that the drawing gives no name is on one too, unless a row writes a wire
-    number there.
-    """
-    if point.origin in ("rail", "inline"):
-        return point.origin == "rail"
-    owners = [model.collected.nodes[node].device for node in point.sources]
-    return any(rec is not None and is_supply(rec) for rec in owners)
-
-
-def _asked_by(connection: Connection) -> PinDecl | None:
-    """Return the `.pin()` that asks for *connection*, or None when something else does.
-
-    A `.pin()` through contacts asks for the wire to each contact too. The
-    wire from the output of a supply to its name belongs to the supply.
-    """
-    place = connection.place
-    return None if place is None or connection.kind == "supply" else place.decl
-
-
-def _stated(decl: PinDecl | None) -> Stated | None:
-    """Return the color that *decl* states for its wires, or None when it states none."""
-    if decl is None or decl.color is None or (colors := decl.color.of(1)) is None:
-        return None
-    return None if colors[0] is None else Stated(colors[0], decl.color.where, decl)
-
-
-def _of_supplies(model: Model) -> dict[int, list[Stated]]:
-    """Return the colors that the supplies on each point state, by its index, in file order."""
-    col = model.collected
-    painted = [(each.node, each.color, each.where) for each in col.painted if each.source]
-    painted += [
-        (node.index, node.rail.color, node.rail.where)
-        for node in col.nodes
-        if node.rail is not None and node.rail.color is not None
-    ]
-    found: dict[int, list[Stated]] = {}
-    for node, color, where in painted:
-        if node in model.point_of:
-            said = found.setdefault(model.point_of[node], [])
-            if (one := Stated(color, where)) not in said:
-                said.append(one)
-    return {index: sorted(said, key=_place) for index, said in sorted(found.items())}
-
-
-def _place(said: Stated) -> tuple[str, int, int, str]:
-    """Return a sort key that puts what the drawing states in the order of the file."""
-    return (said.where.file, said.where.line, said.where.col, str(said.color))
-
-
-def _name(model: Model, index: int) -> str:
-    """Return how a finding names the wires on the point *index*, at the start of a sentence."""
-    name = model.points[index].name
-    return f"Wire {name}" if name else "One wire"
 
 
 # ── The color of a circuit ─────────────────────────────────────────────
@@ -327,14 +101,15 @@ def _name(model: Model, index: int) -> str:
 def _circuits(model: Model, shop: ShopColors) -> dict[int, Color | None]:
     """Return the color that the circuits on each point give its wires, by the point's index."""
     fed = voltages(model).feeds
-    stated = _of_supplies(model)
+    stated = of_supplies(model, "color")
     grounded = {bond.other for bond in model.bonds}
     volts = {rail.name: rail.voltage for rail in model.project.rails}
     starts: dict[int, frozenset[_Start]] = {}
     for point in model.points:
         if not point.sources:
             continue
-        found: set[_Start] = {said.color for said in stated.get(point.index, ())}
+        colors = (said.value for said in stated.get(point.index, ()))
+        found: set[_Start] = {color for color in colors if isinstance(color, Color)}
         if not found and not model.collected.earth.isdisjoint(point.sources):
             found = {"earth"}
         if not found:

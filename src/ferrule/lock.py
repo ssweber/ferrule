@@ -18,12 +18,6 @@ screws that the chain runs through after it, in order:
     [chains]
     "SS1:2" = ["R1:A1", "R2:A1", "R3:A1"]
 
-A person can also set the gauge of the wires on a point. Each gauge is keyed
-by one pin on its point, as a number is. The build writes no gauge:
-
-    [gauges]
-    "FU1:2" = "16 AWG"
-
 `ferrule unlock` deletes the entry of a number, a terminal or a chain
 (`ferrule.unlock`). A wire number is never used again, because a marker with
 it may still be in the panel. So the command also records the highest number
@@ -54,7 +48,6 @@ from pathlib import Path
 from typing import Any
 
 from ferrule.built import BuiltProject
-from ferrule.data import listed_size
 from ferrule.findings import Finding, Level, Where, finding, shown, site
 from ferrule.ids import PinId, keyable, pin_key
 
@@ -74,7 +67,7 @@ _VALUE = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|[^\s#]+)""")
 _KEY = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*=""")
 _TABLE = re.compile(r"\s*\[")
 _TABLE_NAME = re.compile(r"""\s*\[\[?\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))""")
-TABLES = ("numbers", "terminals", "chains", "gauges")
+TABLES = ("numbers", "terminals", "chains")
 _TABLE_LINE = {
     name: re.compile(rf"""\s*\[\s*(?:"{name}"|'{name}'|{name})\s*\]\s*(?:#.*)?$""")
     for name in TABLES
@@ -87,24 +80,21 @@ _AT_LINE = re.compile(r"\s*\(at line (\d+)(?:, column (\d+))?\)")
 class Lock:
     """What a lock file holds, with the line of each entry for findings.
 
-    The reader turns each key and screw of `[numbers]`, `[gauges]` and
-    `[chains]` into the `PinId` that it names (`ids.pin_key`). No code after
-    the reader parses their text.
+    The reader turns each key and screw of `[numbers]` and `[chains]` into
+    the `PinId` that it names (`ids.pin_key`). No code after the reader
+    parses their text.
 
     `numbers` maps a pin to the wire number of its point. `terminals` maps
     the text of a `[terminals]` key to the terminal, as the strip marks it.
     Its key stays text, because only the drawing can tell where the strip's
     tag ends and what kind of end each name is. `terminals.pick` reads the
     key against the drawing.
-    `gauges` maps a pin to the size of the wires on its point in AWG, such
-    as "16" for an entry "16 AWG". `chains` maps a full screw to the screws
-    of its chain, in order. `highest_freed` is the highest number that
-    `ferrule unlock` deleted, or 0.
-    `lines` holds the line of each number and terminal, `chain_lines` the
-    line of each chain, and `gauge_lines` the line of each gauge. `tables`
-    holds the line of each table.
+    `chains` maps a full screw to the screws of its chain, in order.
+    `highest_freed` is the highest number that `ferrule unlock` deleted, or 0.
+    `lines` holds the line of each number and terminal, and `chain_lines` the
+    line of each chain. `tables` holds the line of each table.
     `ok` is False when the file exists and the build could not read all of
-    it, apart from `[gauges]`. Then the build adds no entry to it.
+    it. Then the build adds no entry to it.
     `text` is the file's text, or "" when there is no file. Each byte that
     is not UTF-8 is escaped in it, such as `\\xe9`.
     """
@@ -113,11 +103,9 @@ class Lock:
     text: str = ""
     numbers: dict[PinId, str] = field(default_factory=dict)
     terminals: dict[str, str] = field(default_factory=dict)
-    gauges: dict[PinId, str] = field(default_factory=dict)
     chains: dict[PinId, tuple[PinId, ...]] = field(default_factory=dict)
     highest_freed: int = 0
     lines: dict[PinId | str, int] = field(default_factory=dict)
-    gauge_lines: dict[PinId, int] = field(default_factory=dict)
     chain_lines: dict[PinId, int] = field(default_factory=dict)
     tables: dict[str, int] = field(default_factory=dict)
     findings: list[Finding] = field(default_factory=list)
@@ -128,19 +116,13 @@ class Lock:
         table = "numbers" if isinstance(key, PinId) else "terminals"
         return Where(_file(self), self.line(key, table))
 
-    def gauge_where(self, key: PinId) -> Where:
-        """Return the file and line of the gauge for *key*."""
-        return Where(_file(self), self.line(key, "gauges"))
-
     def chain_where(self, key: PinId) -> Where:
         """Return the file and line of the chain for *key*."""
         return Where(_file(self), self.line(key, "chains"))
 
     def line(self, key: PinId | str, table: str) -> int:
         """Return the line of the entry for *key*, or of its *table* when the entry has no line."""
-        lines: Mapping[Any, int] = {"gauges": self.gauge_lines, "chains": self.chain_lines}.get(
-            table, self.lines
-        )
+        lines: Mapping[Any, int] = self.chain_lines if table == "chains" else self.lines
         return lines.get(key, self.tables.get(table, 0))
 
 
@@ -268,21 +250,8 @@ def read_lock(path: str | Path | None) -> Lock:
             hint = f'write the highest number that you freed, such as {_FREED} = "27"'
             _report(lock, "lock-value", top.get(_FREED, 0), label, hint, token=_FREED)
     if any(f.code == "lock-value" for f in lock.findings):
-        # Adding to the file could repeat a key that the build skipped. The build
-        # writes no gauge, so a mistake in [gauges] can't cause that.
+        # Adding to the file could repeat a key that the build skipped.
         lock.ok = False
-    for key, value in _table(lock, data, "gauges", _GAUGES_FIX).items():
-        pin, size = pin_key(key), _gauge(value)
-        if pin is None:
-            hint = 'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"'
-            not_a("gauges", key, "not a pin", hint)
-        elif size is None:
-            label = f"{value!r} is not a wire size"
-            hint = f'write the size as text in AWG, such as "{key}" = "16 AWG"'
-            not_a("gauges", key, label, hint)
-        else:
-            lock.gauges[pin] = size
-            _keep_line(lock.gauge_lines, pin, lines["gauges"], key)
     for key, value in data.items():
         hint = "remove it, or update ferrule"
         if key == "numbering":
@@ -304,9 +273,7 @@ def read_lock(path: str | Path | None) -> Lock:
 
 _NUMBERS_FIX = 'write the wire numbers as a table: [numbers], then "LS1:14" = "1"'
 _TERMINALS_FIX = 'write the terminals as a table: [terminals], then "TB2:P LS1:13" = "1"'
-_GAUGES_FIX = 'write the gauges as a table: [gauges], then "LS1:14" = "16 AWG"'
 _CHAINS_FIX = 'write the chains as a table: [chains], then "SS1:2" = ["R1:A1", "R2:A1"]'
-_AWG = re.compile(r"(\d+|\d/0) AWG")
 
 
 def _screws(value: object) -> tuple[PinId, ...] | None:
@@ -315,16 +282,6 @@ def _screws(value: object) -> tuple[PinId, ...] | None:
         return None
     screws = tuple(pin for s in value if isinstance(s, str) and (pin := pin_key(s)) is not None)
     return screws if len(screws) == len(value) else None
-
-
-def _gauge(value: object) -> str | None:
-    """Return the size that a gauge entry such as "16 AWG" gives, or None when it gives none.
-
-    The size must be one that an ampacity table in the data files lists
-    (`listed_size()`).
-    """
-    found = _AWG.fullmatch(value) if isinstance(value, str) else None
-    return found[1] if found and listed_size(found[1]) else None
 
 
 def _table(lock: Lock, data: dict[str, Any], name: str, fix: str) -> dict[str, Any]:
@@ -600,8 +557,8 @@ def _entry_lines(
     """Return the line of each key of the lock's tables, of each top-level key, and of each table.
 
     The first map holds the lines of each table's keys by the table's name.
-    A number, a chain and a gauge are each keyed by a pin, so each table
-    needs a map of its own.
+    A number and a chain are each keyed by a pin, so each table needs a map
+    of its own.
     """
     keys: dict[str, dict[str, int]] = {name: {} for name in TABLES}
     top: dict[str, int] = {}

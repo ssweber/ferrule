@@ -279,14 +279,14 @@ def test_a_broken_table_is_a_data_file_error_at_its_header(folder: Path) -> None
 
 
 def build_all(tmp_path: Path) -> list[BuiltProject]:
-    """Build the pump, a motor starter, and a fuse whose points the lock sets gauges on."""
+    """Build the pump, a motor starter, and a fuse whose wires have a stated gauge."""
     (tmp_path / "motor").mkdir()
     (tmp_path / "fuse").mkdir()
-    gauges = '[gauges]\n"SV2:1" = "18 AWG"\n"SV1:1" = "22 AWG"\n'
+    fuse, rows = test_protection.devices("amps=10"), test_protection.sized("22 AWG", "18 AWG")
     return [
         ferrule.build(ferrule.record(PUMP)),
         test_motors.build(tmp_path / "motor", STARTER),
-        test_protection.build(tmp_path / "fuse", test_protection.devices("amps=10"), lock=gauges),
+        test_protection.build(tmp_path / "fuse", fuse, rows),
     ]
 
 
@@ -431,7 +431,7 @@ def test_text_that_is_not_toml_hides_the_whole_file(folder: Path) -> None:
     # Each sentence once, and none that another one makes moot.
     assert message.endswith(
         " the build ignores the whole file. "
-        'The lock accepts any gauge, even one that no ampacity table lists, such as "17 AWG". '
+        'gauge= accepts any size, even one that no ampacity table lists, such as "17 AWG". '
         "The wire-gauge check compares no gauge with its protection. "
         "The build gives no standard rating or wire size for a fuse or a breaker. "
         "The build gives no full-load current from the NEC tables for a motor. "
@@ -453,7 +453,7 @@ def test_a_broken_source_hides_each_table_that_cites_it(folder: Path) -> None:
     assert rows("nec", "ampacity_mi_mtw") == ()
     assert rows("nec", "conductor_protection") != ()
     built = ferrule.build(ferrule.record(PUMP))
-    # The lock still reads the sizes of the two tables, and no check reads the tables.
+    # `gauge=` still reads the sizes of the two tables, and no check reads the tables.
     assert data_errors(built)[0].message == (
         "Source nec-310-16 has no page. Until you correct nec.toml, the build ignores each table "
         "that cites this source. No check reads an ampacity table."
@@ -483,7 +483,7 @@ def test_a_table_of_arrays_is_found_at_its_first_header(folder: Path) -> None:
     assert problem.line == header(folder, "nec", "[overload_max]")
 
 
-def test_a_gauge_in_the_lock_reads_when_no_ampacity_table_does(folder: Path) -> None:
+def test_a_size_reads_when_no_ampacity_table_does(folder: Path) -> None:
     edit(folder, "nec", 'page = "', 'pages = "')
     edit(folder, "nfpa79", '["30", 75, 0.5, "nfpa79-p45"]', '["30", 75, 0.5, "nfpa"]')
     assert [rows(name, table) for name, table in AMPACITY] == [(), (), ()]
@@ -541,7 +541,7 @@ def test_wire_gauge_checks_a_gauge_when_the_build_can_read_no_ampacity_table(
         ]
         for error in errors:
             assert "wire-gauge" not in error.message
-            # The lock accepts any size only when it can't tell which sizes a table writes.
+            # `gauge=` accepts any size only when ferrule can't tell which sizes a table writes.
             end = ANY_SIZE if spoil is out_of_line else f"the build ignores this table. {NO_READER}"
             assert error.message.endswith(end)
     assert "wire-gauge" in codes(builds[2])

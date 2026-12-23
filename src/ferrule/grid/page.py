@@ -615,8 +615,8 @@ def _marks_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
             "mark-not-drawn",
             Where(wire.file, wire.line),
             problem=f"no page prints {' '.join(wire.mark)} beside the wire from {wire.start} to {wire.end}",
-            hint="read the color of this wire in the wire list. To print it on a page, draw the wire "
-            "on a line of its own",
+            hint="find this wire in the wire list, which prints it. To print it on a page, draw the "
+            "wire on a line of its own",
             level="info",
         )
         for wire in wanted

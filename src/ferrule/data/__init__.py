@@ -20,7 +20,7 @@ In any table, an `awg` column holds a wire size as text, such as "18" or
 such as "1/2" or "7-1/2". `RULES` lists each table that ferrule reads: the
 kind of each column that ferrule reads from it, and the rows that ferrule
 looks up by key. A number is finite. `nec.toml` and `nfpa79.toml` hold the
-standards tables that size a wire and its protection. `listed_size()`,
+standards tables that size a wire and its protection. `listed_sizes()`,
 `protection_max()` and `standard_ratings()` read them. `motor_current()`,
 `motor_columns()` and `overload_max()` read the motor tables of `nec.toml`.
 `nfpa_colors()` reads the color of each kind of circuit from `nfpa79.toml`.
@@ -600,22 +600,31 @@ def awg_order(size: str) -> int:
     return int(size)
 
 
-def listed_size(size: str) -> bool:
-    """Say whether *size*, such as "16", is a wire size that an ampacity table lists.
+def listed_sizes() -> tuple[str, ...] | None:
+    """Return each wire size that an ampacity table lists, from the thinnest wire to the thickest.
 
     A size counts when an awg cell of an ampacity table writes it, even in
     a table that the readers treat as missing. So a problem in a data file
-    never makes a size in the lock an error. When the sizes of an ampacity
-    table are unsure (`unsure_sizes()`), any size that a data file may
-    write counts, such as "18" or "1/0".
+    never makes a stated size an error. Return None when the sizes of an
+    ampacity table are unsure (`unsure_sizes()`).
     """
     found: set[str] = set()
     for file, table in AMPACITY:
         cells = _cells(file, table)
         if cells is None:
-            return _is_awg(size)
+            return None
         found |= cells
-    return size in found
+    return tuple(sorted(found, key=awg_order, reverse=True))
+
+
+def listed_size(size: str) -> bool:
+    """Say whether *size*, such as "16", is a wire size that an ampacity table lists.
+
+    When the sizes of an ampacity table are unsure, any size that a data file
+    may write counts, such as "18" or "1/0".
+    """
+    sizes = listed_sizes()
+    return _is_awg(size) if sizes is None else size in sizes
 
 
 def unsure_sizes(file: str, table: str) -> bool:

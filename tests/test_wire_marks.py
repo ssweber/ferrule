@@ -1,4 +1,4 @@
-"""The mark of a wire on the pages: the slash across the wire and the stated color beside it."""
+"""The mark of a wire on the pages: the slash across the wire, with what the drawing states beside it."""
 
 from __future__ import annotations
 
@@ -63,9 +63,17 @@ COLORS = {
 }
 
 
-def drawn(*colored: str) -> str:
-    """Return the drawing with a stated color at each place of *colored*."""
-    return HEAD.format(**{k: f', color="{v}"' if k in colored else "" for k, v in COLORS.items()})
+# What a place states after its color, and the words that the mark then has after the color.
+MORE = {
+    "a color": ("", ""),
+    "all three": (', gauge="14 AWG", kind="High temp"', " 14 AWG HIGH TEMP"),
+}
+
+
+def drawn(*colored: str, more: str = "") -> str:
+    """Return the drawing with a stated color, and *more*, at each place of *colored*."""
+    stated = {k: f', color="{v}"{more}' if k in colored else "" for k, v in COLORS.items()}
+    return HEAD.format(**stated)
 
 
 @dataclass(frozen=True)
@@ -107,24 +115,28 @@ def apart(a: Box, b: Box) -> float:
     )
 
 
+@pytest.mark.parametrize("states", MORE)
 @pytest.mark.parametrize("way", WAYS)
 def test_each_wire_with_a_stated_color_has_a_slash_and_the_color_beside_it(
-    tmp_path: Path, way: str
+    tmp_path: Path, way: str, states: str
 ) -> None:
-    _, pages = pages_of(tmp_path, drawn(*COLORS), way)
+    more, words = MORE[states]
+    _, pages = pages_of(tmp_path, drawn(*COLORS, more=more), way)
     assert not [f for f in pages.findings if f.code in ("page-crowded", "mark-not-drawn")]
     printed = sorted(mark.words for page in pages.pages for mark in marks(page))
-    # A cable and a terminal cut the wire with number 16 into three.
-    assert printed == ["BRN", "GRN/YEL", "ORG", "ORG", "PNK", "TAN", "TAN", "TAN", "WHT/VIO", "YEL"]
+    # A cable and a terminal cut the wire with number 16 into three. Two of them are the core.
+    each = ["BRN", "GRN/YEL", "ORG", "ORG", "PNK", "TAN", "WHT/VIO", "YEL"]
+    assert printed == [color + words for color in each]
     for page in pages.pages:
         assert overlaps(page.placed) == []
 
 
+@pytest.mark.parametrize("states", MORE)
 @pytest.mark.parametrize("way", WAYS)
 def test_the_number_stands_alone_and_the_mark_is_clear_of_each_text(
-    tmp_path: Path, way: str
+    tmp_path: Path, way: str, states: str
 ) -> None:
-    _, pages = pages_of(tmp_path, drawn(*COLORS), way)
+    _, pages = pages_of(tmp_path, drawn(*COLORS, more=MORE[states][0]), way)
     for page in pages.pages:
         put = page.placed
         texts = [
@@ -141,9 +153,12 @@ def test_the_number_stands_alone_and_the_mark_is_clear_of_each_text(
                 assert apart(whole, box) > 0, (mark.words, text.text)
 
 
+@pytest.mark.parametrize("states", MORE)
 @pytest.mark.parametrize("way", WAYS)
-def test_the_slash_crosses_its_own_wire_between_two_symbols(tmp_path: Path, way: str) -> None:
-    _, pages = pages_of(tmp_path, drawn(*COLORS), way)
+def test_the_slash_crosses_its_own_wire_between_two_symbols(
+    tmp_path: Path, way: str, states: str
+) -> None:
+    _, pages = pages_of(tmp_path, drawn(*COLORS, more=MORE[states][0]), way)
     for page in pages.pages:
         put = page.placed
         for mark in marks(page):
@@ -186,13 +201,15 @@ def test_with_no_stated_color_nothing_on_a_page_moves(tmp_path: Path, way: str) 
     assert svg(draw(with_marks, pages.pages[0])) == svg(draw(plain, bare.pages[0]))
 
 
+@pytest.mark.parametrize("states", MORE)
 @pytest.mark.parametrize("way", WAYS)
 def test_a_wire_of_a_pin_that_no_row_draws_has_its_mark_on_the_figure(
-    tmp_path: Path, way: str
+    tmp_path: Path, way: str, states: str
 ) -> None:
+    more, words = MORE[states]
     # Pins on the left, the right and the bottom of the block, and a row that draws one more.
     text = (
-        drawn("ps1")
+        drawn("ps1", more=more)
         + """\
 from ferrule.hardware.automationdirect import C0_10DD2E_D
 with MAIN:
@@ -202,7 +219,7 @@ with MAIN:
     R8 = ControlRelay("R8").pin("A1", DC_24V).pin("A2", DC_0V)
 with Sheet("Inputs"):
     with power(DC_24V), wire(R8("21")): sense(PLC1.x[1])
-"""
+""".replace(', color="WHT/VIO"', f', color="WHT/VIO"{more}')
     )
     _, pages = pages_of(tmp_path, text, way)
     assert not [f for f in pages.findings if f.code in ("page-crowded", "mark-not-drawn")]
@@ -213,23 +230,30 @@ with Sheet("Inputs"):
             for terminal in figure.terminals:
                 if (mark := terminal.marking(page.placed.style)) is None:
                     continue
-                slash, words = mark
-                said[figure.device, terminal.pin] = words.text
+                slash, text_beside = mark
+                said[figure.device, terminal.pin] = text_beside.text
                 for one in (
                     symbols.ink((slash,), page.placed.style),
-                    fonts.box(words, page.placed.style),
+                    fonts.box(text_beside, page.placed.style),
                 ):
-                    assert all(apart(one, box) > 0 for box in boxes), (terminal.pin, words.text)
+                    assert all(apart(one, box) > 0 for box in boxes), (terminal.pin, said)
                     assert apart(one, figure.box) > 0
-    assert said == {("PS1", "PE"): "GRN/YEL"} | {
-        ("PLC1", pin): "WHT/VIO" for pin in ("C1", "C2", "C0", "0V")
+    assert said == {("PS1", "PE"): f"GRN/YEL{words}"} | {
+        ("PLC1", pin): f"WHT/VIO{words}" for pin in ("C1", "C2", "C0", "0V")
     }
 
 
-@pytest.mark.parametrize(("name", "way"), cross(SAMPLED_SHAPES, {way: way for way in WAYS}))
-def test_a_mark_on_each_wire_of_a_composed_drawing_stands_on_nothing(name: str, way: str) -> None:
+WORDS = {"a color": ("WHT/BLU",), "all three": ("WHT/BLU", "14 AWG", "HIGH TEMP")}
+
+
+@pytest.mark.parametrize(
+    ("name", "way", "words"), cross(SAMPLED_SHAPES, {way: way for way in WAYS}, WORDS)
+)
+def test_a_mark_on_each_wire_of_a_composed_drawing_stands_on_nothing(
+    name: str, way: str, words: tuple[str, ...]
+) -> None:
     built = ferrule.build(shapes._record(SHAPES[name]))
-    wires = tuple(replace(wire, mark=("WHT/BLU",)) for wire in built.wires)
+    wires = tuple(replace(wire, mark=words) for wire in built.wires)
     marked = replace(built, wires=wires)
     for sheet in ladders(built):
         plain, found = placed(built, sheet, WAYS[way]), placed(marked, sheet, WAYS[way])

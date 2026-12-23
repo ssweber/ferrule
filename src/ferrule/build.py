@@ -95,7 +95,6 @@ from ferrule.project import BusPower, DeviceRec, RecordedProject, name_order
 from ferrule.protection import (
     Protection,
     needed_gauge,
-    point_gauges,
     protections,
     rating_amps,
     standard_rating,
@@ -107,7 +106,8 @@ from ferrule.spares import lead_notes
 from ferrule.symbols import NAMES
 from ferrule.totals import SupplyTotal, supply_totals
 from ferrule.volts import point_voltage, voltages
-from ferrule.wire_colors import wire_colors
+from ferrule.wire_colors import WireColor, wire_colors
+from ferrule.wire_details import Stated, settled
 
 
 def build(
@@ -187,7 +187,6 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
     worked = voltages(model)
     fed = worked.feeds
     guarded = protections(model)
-    gauges, _ = point_gauges(model)
     rail_ids: dict[int, RailId | SupplyId] = {}
     for p in model.points:
         for n in p.rails:
@@ -208,7 +207,6 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
             supplies=tuple(sorted({f.name for f in fed.get(p.index, ())})),
             volts=point_voltage(fed.get(p.index, frozenset())),
             protection=tuple(sorted({g.rec.tag for g in guarded if p.index in g.points})),
-            gauge=_gauge(gauges.get(p.index, [])),
         )
         for p in model.points
     ]
@@ -245,14 +243,18 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
             color=color.text,
-            mark=color.mark,
+            gauge=None if gauge is None else str(gauge.value),
+            wire_kind=None if kind is None else str(kind.value),
+            mark=_mark(color, gauge, kind),
         )
-        for w, wire_id, asker, (a, b), color in zip(
+        for w, wire_id, asker, (a, b), color, gauge, kind in zip(
             model.wires,
             drawing.wire_ids,
             drawing.askers,
             model.places,
             wire_colors(model, shop),
+            settled(model, "gauge"),
+            settled(model, "kind"),
             strict=True,
         )
     ]
@@ -850,10 +852,13 @@ def _listed(symbol: str) -> str:
     return symbol if symbol in NAMES else BOX
 
 
-def _gauge(entries: list[tuple[PinId, str]]) -> str | None:
-    """Return the size that the lock entries of one point set, or None when they set none or differ."""
-    sizes = {size for _, size in entries}
-    return sizes.pop() if len(sizes) == 1 else None
+def _mark(color: WireColor, *details: Stated | None) -> tuple[str, ...]:
+    """Return the words that a page prints beside a wire: each detail that is an exception."""
+    words = [color.text] if color.stated and color.text else []
+    return (
+        *words,
+        *(str(each.value) for each in details if each is not None and each.line is None),
+    )
 
 
 def _protection(model: Model, found: Protection) -> BuiltProtection:
