@@ -694,11 +694,13 @@ def test_a_terminal_that_several_items_bring_one_wire_into_is_drawn_once(
 
 
 def test_a_block_that_draws_nothing_takes_no_track() -> None:
-    """A block whose only feed names a terminal that a block above feeds draws no name of its `ret=` rail."""
-    built = _built(DRAWINGS["bank, two feeds of one terminal"])
-    ((_, page),) = _pages(built)
-    names = [glyph for glyph in page.glyphs if glyph.text == "N"]
-    assert len(names) == 1, names
+    """A block whose only feed names a terminal that a block above feeds adds no track to the page."""
+    two = DRAWINGS["bank, two feeds of one terminal"]
+    second = two.rindex("    with power(P, ret=N)")
+    ((_, page),) = _pages(_built(two))
+    ((_, alone),) = _pages(_built(two[:second]))
+    assert two[second:].count("feed(") == 1
+    assert page.tracks == alone.tracks
 
 
 @pytest.mark.parametrize("name", sorted({**BANKS, **PAST}))
@@ -1266,14 +1268,6 @@ def test_a_line_between_two_pins_of_a_joins_is_false() -> None:
     assert "false" in {fault.kind for fault in faults}
 
 
-def test_a_return_to_one_terminal_prints_the_terminal() -> None:
-    """Each port of the box returns to a terminal that the drawing names, and the rail says which."""
-    built = _built(BANKS["bank, a box of terminals in the field"])
-    text = "\n".join(dump(page) for _, page in _pages(built))
-    assert [n for n in range(1, 5) if f"<BOX1-{n}.3 / 0V>" in text] == [1, 2, 3, 4]
-    assert "<BOX1 / 0V>" not in text
-
-
 def test_a_rail_from_a_bank_never_gives_a_terminal_outside_the_bank() -> None:
     """The return of R1 goes through TB:1 on its way to bank A, so TB-1 is no name of the rail."""
     built = _built(BANKS["bank, a return through a terminal of no bank"])
@@ -1282,13 +1276,15 @@ def test_a_rail_from_a_bank_never_gives_a_terminal_outside_the_bank() -> None:
     assert not any("<TB-1 / N>" in page for page in pages)
 
 
-def test_a_return_stub_of_an_iec_page_gives_the_terminal() -> None:
-    """An IEC page draws no right rail for a block without loads, so the stub gives the terminal."""
+@pytest.mark.parametrize("style", sorted(PRESETS))
+def test_a_return_stub_gives_the_terminal_that_the_drawing_names(style: str) -> None:
+    """A block without loads has no right rail on the page, so only the stub can say which terminal it is."""
     built = _built(BANKS["bank, a box of terminals in the field"])
     texts = {
         line.text
-        for page in package(built, PRESETS["iec"]).pages
+        for page in package(built, PRESETS[style]).pages
         for put in page.placed.puts
         for line in put.texts
     }
     assert {f"BOX1-{n}.3 / 0V" for n in range(1, 5)} <= texts
+    assert "BOX1 / 0V" not in texts

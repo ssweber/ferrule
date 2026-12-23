@@ -18,6 +18,7 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   missing reference.
 - `figure_faults()` checks the figures of the devices drawn as blocks.
 - `cut_faults()` checks the reference at each arrow and name of a page cut.
+- `idle_rails()` reports the name of a rail that no line starts or ends at.
 - `earth_faults()` checks the name beside each earth mark.
 - `silent_faults()` reports a text of a slot that prints nothing.
 - `spare_faults()` reports a line that runs into the stub of a spare core
@@ -664,6 +665,23 @@ def cut_faults(pages: Package, style: Style = STYLE) -> list[str]:
     return found
 
 
+def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
+    """Return a sentence for each name of a rail on *found* that no line starts or ends at.
+
+    A reader takes such a name to mean that a part of the block connects to
+    the rail. No part does. A drawing that the build rejects can keep such
+    a name left of the rows, because the name is all that the page draws of
+    the source (`_Composer._needless`).
+    """
+    return [
+        f"the rail {glyph.text!r} at {(glyph.track, glyph.column)} of page {found.label} has no line"
+        for glyph in found.glyphs
+        if glyph.kind == "rail"
+        and not any(found.cells[at].sides for at in cells_of(glyph))
+        and not (built.errors and glyph.column < found.rail)
+    ]
+
+
 def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
     """Return each earth mark whose name is wrong.
 
@@ -734,6 +752,7 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *unnamed_references(built, pages, style),
         *figure_faults(built, pages, style),
         *cut_faults(pages, style),
+        *(fault for page in pages.pages for fault in idle_rails(built, page.placed.grid)),
         *earth_faults(built, pages),
         *silent_faults(pages),
         *spare_faults(pages),

@@ -404,9 +404,7 @@ class Grid:
     `cells` holds each cell that is not blank, by (track, column). `end`
     is the column where the rows end. `rail` is the column of the return
     rail of a block that stands in no other block. It stands right of `end`,
-    and no line need run in it. `one_return` says whether a block draws its
-    returns as one rail, and so no name for a `ret=` rail that no load
-    reaches. `title` and `label` are the page's
+    and no line need run in it. `title` and `label` are the page's
     title and its number as the title band prints them. `stubs` holds the
     earth and return stubs of the page. `ranges` holds the tracks of each
     block, row and end of the sheet, for the page cut. A page that a cut
@@ -430,7 +428,6 @@ class Grid:
     glyphs: tuple[Glyph, ...]
     end: int
     rail: int
-    one_return: bool = False
     stubs: tuple[Stub, ...] = ()
     problems: tuple[Problem, ...] = ()
     ranges: tuple[Range, ...] = ()

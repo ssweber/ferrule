@@ -277,7 +277,7 @@ text.xref{font-size:7px}
     <line class="line" x1="612" y1="93.6" x2="619.2" y2="93.6" />
    </g>
   </g>
-  <g class="layer labels" data-glyph="3">
+  <g class="layer labels" data-glyph="4">
    <text class="rail" x="619.2" y="54.6" text-anchor="middle">N</text>
   </g>
  </g>
@@ -302,7 +302,7 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="1,5" data-device="AH1">
     <line class="line" x1="187.2" y1="93.6" x2="568.8" y2="93.6" />
    </g>
-   <g class="layer numbers" data-glyph="4" data-device="AH1">
+   <g class="layer numbers" data-glyph="3" data-device="AH1">
     <text class="number" x="370.8" y="90.6" text-anchor="middle">2</text>
    </g>
   </g>
@@ -354,16 +354,16 @@ text.xref{font-size:7px}
    <rect class="symbol" x="576" y="90" width="4.8" height="7.2" />
    <polygon class="symbol" points="580.8,90 590.4,87.3 590.4,99.9 580.8,97.2" />
   </g>
-  <g class="layer labels" data-glyph="4" data-device="AH1">
+  <g class="layer labels" data-glyph="3" data-device="AH1">
    <text class="tag" x="583.2" y="84.3" text-anchor="middle">AH1</text>
   </g>
-  <g class="layer pins" data-glyph="4" data-device="AH1">
+  <g class="layer pins" data-glyph="3" data-device="AH1">
    <text class="pin" x="567.8" y="100.6" text-anchor="end">A1</text>
   </g>
-  <g class="layer pins" data-glyph="4" data-device="AH1">
+  <g class="layer pins" data-glyph="3" data-device="AH1">
    <text class="pin" x="598.6" y="100.6">A2</text>
   </g>
-  <g class="layer labels" data-glyph="4" data-device="AH1">
+  <g class="layer labels" data-glyph="3" data-device="AH1">
    <text class="description" x="583.2" y="110.6" text-anchor="middle">Dock horn</text>
   </g>
  </g>

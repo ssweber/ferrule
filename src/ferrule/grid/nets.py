@@ -117,10 +117,9 @@ A sheet asks its pages for each of these:
   sheet then asks for the pin or that name. A bank that
   no wire ends at is an exception too. The wires that leave
   the pin do not ask for it alone: a name of its point would hold them.
-- A name for each rail that a block starts from or returns to. On a page
-  that draws one rail for the returns of a block (`Grid.one_return`),
-  the `ret=` rail needs a name only where a load returns to it. The rule
-  for Return pins asks for that name.
+- A name for each rail that a block starts from, when the block holds a
+  row or an end. The rail of a `ret=` needs a name only where a load
+  returns to it. The rule for Return pins asks for that name.
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
 - A net that joins the Return pin of each load with a name of the pin's
@@ -715,9 +714,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     cells = {p.pin for p in ports if p.pin is not None}
     given = {name for p in ports for name in p.names}
     given |= {name for stub in stubs for name in stub.to.names}
-    lone = not any(page.one_return for page in pages)
     screws = Screws(built)
-    asked = _asked(built, sheet, lone)
+    asked = _asked(built, sheet)
     # The symbol that a block starts at stands for no part of a header or an end.
     in_rows = {
         p.pin
@@ -1125,7 +1123,7 @@ def _cores_undrawn(
     return found
 
 
-def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
+def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     """Return what *sheet* asks its page to draw."""
     screws = Screws(built)
     strips = screws.strips
@@ -1227,9 +1225,13 @@ def _asked(built: BuiltProject, sheet: BuiltSheet, lone: bool) -> _Asked:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
-                for source in (*item.sources, item.ret if lone else None):
-                    if isinstance(source, BuiltRailRef):
-                        found.rails.add(RailId(source.name))
+                # Nothing starts at the rail of a block that holds no row and no end.
+                if any(not isinstance(each, BuiltPower) for each in item.body):
+                    found.rails.update(
+                        RailId(source.name)
+                        for source in item.sources
+                        if isinstance(source, BuiltRailRef)
+                    )
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
                 # never a cell. When a nested block starts from the same
