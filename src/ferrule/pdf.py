@@ -3,8 +3,11 @@
 `pdf()` draws the same scenes as `ferrule.svg`, and both read the rules of
 a stroke from `ferrule.strokes`. So a page of the PDF looks the same as its
 SVG file. The PDF leaves out what only a page in a browser uses: the
-classes, the data, the click areas and the links of the groups. The Greek
-letters look a little different, because they come from another font.
+classes, the data and the click areas of the groups. The Greek letters look
+a little different, because they come from another font.
+
+A click on a cross-reference opens its page (`Group.href`). The link is an
+area with no border and no ink.
 
 Texts are in Helvetica and Helvetica-Bold. Every PDF reader has these two
 fonts, so the file embeds none. It states the widths that placed the texts
@@ -34,6 +37,7 @@ from ferrule import fonts
 from ferrule.data import rows
 from ferrule.scene import (
     Arc,
+    Box,
     Circle,
     Group,
     Item,
@@ -86,11 +90,31 @@ def _flat(items: Iterable[Item]) -> Iterator[Shape]:
             yield item
 
 
+def _linked(items: Iterable[Item]) -> Iterator[tuple[Box, str]]:
+    """Yield the area of each link of *items* and the number of the page that it opens."""
+    for item in items:
+        if isinstance(item, Group):
+            if item.href is not None and item.box is not None:
+                yield item.box, item.href
+            yield from _linked(item.items)
+
+
+def _link(box: Box, height: float, leaf: int) -> str:
+    """Return the link over *box* of a page of *height* that opens the page of object *leaf*."""
+    # A link is not part of the drawing of the page, so its y counts up from the bottom.
+    corners = (box.x, height - box.y - box.h, box.x + box.w, height - box.y)
+    return (
+        f"<< /Type /Annot /Subtype /Link /Rect [{' '.join(num(v) for v in corners)}]"
+        f" /Border [0 0 0] /Dest [{leaf} 0 R /Fit] >>"
+    )
+
+
 def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) -> bytes:
     """Return a PDF file with a page for each scene of *pages*, in the sizes of *style*.
 
     Each scene comes after the text of its bookmark. *title* is the title
-    of the file, which a reader shows on its window.
+    of the file, which a reader shows on its window. A reference to a page
+    that is not in *pages* is no link.
     """
     file = _File()
     catalog, tree, outline = file.reserve(), file.reserve(), file.reserve()
@@ -98,13 +122,20 @@ def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) ->
     resources = " ".join(f"/{key} {_font(file, font)} 0 R" for key, font in _FONTS.items())
     leaves = [file.reserve() for _ in pages]
     marks = [file.reserve() for _ in pages]
+    leaf_of = {scene.page: leaf for (_, scene), leaf in zip(pages, leaves, strict=True)}
     for n, (name, scene) in enumerate(pages):
         content = file.add_stream(_content(scene, style))
+        links = [
+            file.add(_link(box, scene.height, leaf_of[page]))
+            for box, page in _linked(scene.items)
+            if page in leaf_of
+        ]
+        annotations = f" /Annots [{_lines(f'{link} 0 R' for link in links)}]" if links else ""
         file.put(
             leaves[n],
             f"<< /Type /Page /Parent {tree} 0 R"
             f" /MediaBox [0 0 {num(scene.width)} {num(scene.height)}]"
-            f" /Resources << /Font << {resources} >> >> /Contents {content} 0 R >>",
+            f" /Resources << /Font << {resources} >> >> /Contents {content} 0 R{annotations} >>",
         )
         before = f" /Prev {marks[n - 1]} 0 R" if n else ""
         after = f" /Next {marks[n + 1]} 0 R" if n + 1 < len(marks) else ""

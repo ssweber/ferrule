@@ -299,7 +299,13 @@ class Group:
     "OL1:96>C1:A1"). A writer writes each pair as an attribute, such as
     `data-part` in an SVG. One point or one wire can have a group on each of
     several sheets. `box` is the area that a click on the group lands in,
-    or None. `href` is the target of a link, such as "#sheet-8", or None.
+    or None.
+
+    `href` is the number of the page that a click on the group opens, such
+    as "4.1" (`Scene.page`), or None. A group with an `href` has a `box`
+    too, because a link in a PDF is a rectangle. A cross-reference is such
+    a group, with no shapes, over the text of the reference. A writer that
+    does not write that page writes no link.
     """
 
     classes: tuple[str, ...]
@@ -320,12 +326,17 @@ class Scene:
     `fit_dashes` is True when the writer fits the dashes of each dashed line
     to the length of the line, so that the line starts and ends on a dash
     (`ferrule.strokes`). The grid of `ferrule.grid` sets it.
+
+    `page` is the number of the page as it prints, such as "4.1", which a
+    link to the page names (`Group.href`). It is "" for a scene that is no
+    page of a package.
     """
 
     width: float
     height: float
     items: tuple[Item, ...] = field(default_factory=tuple)
     fit_dashes: bool = False
+    page: str = ""
 
 
 def refs(item: Scene | Group) -> list[tuple[str, str]]:

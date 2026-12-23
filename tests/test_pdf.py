@@ -406,7 +406,7 @@ def test_a_title_may_hold_any_character() -> None:
 
 def test_a_page_leaves_out_what_only_a_browser_uses() -> None:
     line = Line(0, 0, 9, 0)
-    group = Group(("part",), (line,), (("part", "K1"),), Box(0, 0, 20, 10), "#sheet-8")
+    group = Group(("part",), (line,), (("part", "K1"),), Box(0, 0, 20, 10))
     assert content(group) == content(line)
 
 

@@ -162,6 +162,17 @@ def text_box(
     return Box(x + min(xs), y + min(ys), max(xs) - min(xs), max(ys) - min(ys))
 
 
+def piece_box(text: Text, start: int, stop: int, style: Style = STYLE) -> Box:
+    """Return the box on the page of the characters of *text* from index *start* up to *stop*."""
+    piece = text.text[start:stop]
+    # The piece comes with the text before it, so that the space between the two counts.
+    before = text_width(text.text[:stop], text.role, style) - text_width(piece, text.role, style)
+    whole = text_width(text.text, text.role, style)
+    left = {"start": 0.0, "middle": -whole / 2, "end": -whole}[text.anchor]
+    dx, dy = turned(left + before, 0, text.angle)
+    return text_box(text.x + dx, text.y + dy, piece, text.role, "start", style, text.angle)
+
+
 def turned(dx: float, dy: float, angle: float) -> tuple[float, float]:
     """Return (*dx*, *dy*) turned by *angle*, clockwise in degrees."""
     turn = math.radians(angle)

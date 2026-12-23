@@ -13,6 +13,7 @@ for a page with a character that the fonts of the PDF lack.
 
 `check` writes nothing. `build` writes each page as an SVG file, such as
 `tumbler.page-4.1.svg`, and all the pages as one PDF, `tumbler.package.pdf`.
+A click on a cross-reference, such as (3-09), opens its page in both.
 It also writes five lists: the wire list, the terminal list, the field
 connection list, the I/O list and the BOM. The wire list reads the pages
 only for the page that prints each wire's number.
@@ -361,9 +362,8 @@ def _write_outputs(
     folder = out if out is not None else file.resolve().parent
     folder.mkdir(parents=True, exist_ok=True)
     drawn = list(zip(pages.pages, scenes, strict=True))
-    files = {
-        f"{file.stem}.page-{page.label}.svg": svg(scene, style).encode() for page, scene in drawn
-    }
+    names = {page.label: f"{file.stem}.page-{page.label}.svg" for page, _ in drawn}
+    files = {names[page.label]: svg(scene, style, names).encode() for page, scene in drawn}
     # The user may have a file pump.pdf, the drawing that they copy from. So this name is longer.
     whole = f"{file.stem}.package.pdf"
     if drawn:
