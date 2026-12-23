@@ -16,7 +16,7 @@ of these supplies as phasors:
 The build knows no angle in any other supply, such as a wye transformer that
 is written as four outputs.
 
-`total()` adds phasors when it knows the direction of every current, all in
+`most()` adds phasors when it knows the direction of every current, all in
 one supply. It then takes one power factor for all loads, because no
 drawing states one. Otherwise it adds the amps, and that sum is never too
 low.
@@ -27,7 +27,8 @@ from __future__ import annotations
 import cmath
 import math
 from collections.abc import Hashable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from itertools import combinations, pairwise
 from typing import Literal
 
 from ferrule.declare import Rail
@@ -39,18 +40,24 @@ Places = dict[Hashable, complex]
 """The potential of one source in each supply that it belongs to. A neutral is at 0."""
 
 
+Way = tuple[complex, Hashable]
+"""The direction of a current, with length 1, and the supply that it is in."""
+
+
 @dataclass(frozen=True)
 class Share:
     """The current of one load in a line or a pole.
 
-    `phasor` is the direction of the current in `supply`, with length 1. It
-    is None when the build can't tell the direction.
+    `ways` holds each direction that contacts can give the current. It is
+    empty when the build can't tell one of them.
     """
 
     load: LoadVolts
     amps: float
-    phasor: complex | None = None
-    supply: Hashable = None
+    ways: frozenset[Way] = frozenset()
+
+
+Angles = Literal["same", "known", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -63,43 +70,90 @@ class Sum:
 
     amps: float = 0.0
     loads: tuple[LoadVolts, ...] = ()
-    angles: Literal["same", "known", "unknown"] = "same"
+    angles: Angles = "same"
 
 
-def total(shares: Sequence[Share]) -> Sum:
-    """Return the sum of *shares*, as phasors when the build knows every direction."""
-    found = plain(shares)
-    if len(shares) < 2:
-        return found
-    known = [x.phasor for x in shares if x.phasor is not None]
-    if len(known) < len(shares) or len({x.supply for x in shares}) > 1:
-        return replace(found, angles="unknown")
-    if all(cmath.isclose(x, known[0], abs_tol=1e-9) for x in known):
-        return found
-    amps = abs(sum(x.amps * at for x, at in zip(shares, known, strict=True)))
-    return replace(found, amps=amps, angles="known")
+def most(shares: Sequence[Share]) -> Sum:
+    """Return the largest current that *shares* give when each load may be off, or on in any of its ways.
+
+    Take a direction. Each load adds the part of its current that is in that
+    direction, in the way that adds the most, or nothing. The largest sum
+    over all directions is the current. A load whose direction the build
+    can't tell adds all of its amps. So do two supplies, each with its own
+    sum.
+    """
+    lost = [x for x in shares if len({supply for _, supply in x.ways}) != 1]
+    supplies: dict[Hashable, list[Share]] = {}
+    for x in shares:
+        if all(x is not y for y in lost):
+            supplies.setdefault(next(iter(x.ways))[1], []).append(x)
+    found = [_most(supplies[key]) for key in sorted(supplies, key=str)]
+    found += [plain(lost)] if lost else []
+    loads = [x for each in found for x in each.loads]
+    angles = found[0].angles if len(found) == 1 else "unknown"
+    if lost and len(loads) > 1:
+        angles = "unknown"
+    return _sum(math.fsum(x.amps for x in found), loads, angles)
+
+
+def _most(shares: Sequence[Share]) -> Sum:
+    """Return the largest current of *shares*, which all have ways in one supply."""
+    groups: dict[frozenset[float], list[Share]] = {}
+    for x in shares:
+        groups.setdefault(frozenset(angle(at) for at, _ in x.ways), []).append(x)
+    ways = sorted({way for each in groups for way in each})
+    # The loads that add something, and their ways, are the same between two of these angles.
+    turns = {way + turn for way in ways for turn in (-math.pi / 2, math.pi / 2)}
+    turns |= {(a + b) / 2 + turn for a, b in combinations(ways, 2) for turn in (0, math.pi)}
+    edges = sorted({round(x % math.tau, 9) for x in turns})
+    sums = []
+    for low, high in pairwise([*edges, edges[0] + math.tau]):
+        middle = (low + high) / 2
+        # The first of two ways that are as good is the smaller one.
+        best = {each: max(sorted(each), key=lambda x: math.cos(middle - x)) for each in groups}
+        on = {each: way for each, way in best.items() if math.cos(middle - way) > 1e-6}
+        added = [(x, way) for each, way in on.items() for x in groups[each]]
+        if len({*on.values()}) > 1:
+            amps = abs(sum(cmath.rect(x.amps, way) for x, way in added))
+            sums.append(_sum(amps, [x.load for x, _ in added], "known"))
+        else:
+            sums.append(plain([x for x, _ in added]))
+    return largest(sums)
+
+
+def angle(way: complex) -> float:
+    """Return the angle of *way* in radians, rounded, from 0 up to a full turn."""
+    return round(cmath.phase(way) % math.tau, 9) % round(math.tau, 9)
 
 
 def plain(shares: Sequence[Share]) -> Sum:
     """Return the sum of the amps of *shares*, as if they were in phase."""
-    loads = sorted((x.load for x in shares), key=lambda x: name_order(x.text))
-    return Sum(math.fsum(x.amps for x in shares), tuple(loads))
+    return _sum(math.fsum(x.amps for x in shares), [x.load for x in shares], "same")
 
 
-def largest(sums: Iterable[Sum]) -> Sum:
-    """Return the largest of *sums*, or no current when there are none.
+def _sum(amps: float, loads: Iterable[LoadVolts], angles: Angles) -> Sum:
+    """Return the sum of *loads*, in the order of their names, with *amps* rounded to a microampere.
+
+    So two sums that are equal by hand are equal here.
+    """
+    return Sum(round(amps, 6), tuple(sorted(loads, key=lambda x: name_order(x.text))), angles)
+
+
+def rank(total: Sum) -> tuple[float, list[tuple[list[int | str], str]]]:
+    """Return the key that sorts sums from the largest to the smallest.
 
     The names of the loads decide between two equal sums, so that the order
     of the file does not.
     """
-    return min(
-        sums,
-        key=lambda x: (-round(x.amps, 9), [name_order(load.text) for load in x.loads]),
-        default=Sum(),
-    )
+    return -total.amps, [name_order(load.text) for load in total.loads]
 
 
-def direction(source: Places, others: Sequence[Places]) -> tuple[complex, Hashable] | None:
+def largest(sums: Iterable[Sum]) -> Sum:
+    """Return the largest of *sums*, or no current when there are none."""
+    return min(sums, key=rank, default=Sum())
+
+
+def direction(source: Places, others: Sequence[Places]) -> Way | None:
     """Return the direction of a current that flows from *source*, and its supply.
 
     *others* are the other sources of the load. The result is None when no

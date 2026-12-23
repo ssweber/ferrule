@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from typing import assert_never
 
 from ferrule.capacity import Current
 from ferrule.connect import Connection
+from ferrule.currents import Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
+from ferrule.hints import Hint, spread
 from ferrule.project import Element, PinDecl, Point, Switched
 from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
+from ferrule.volts import LoadVolts
 
 
 def connection_at(connection: Connection) -> Where:
@@ -77,7 +82,7 @@ def bond_text(model: Model, node: int) -> str:
 
 
 def carried_text(current: Current) -> str:
-    """Return what an output or a pole carries, such as "carries 0.4 A to SV1".
+    """Return what an output carries, such as "carries 0.4 A to SV1".
 
     It is "may carry" when the sum is `doubtful`.
     """
@@ -137,6 +142,60 @@ def at_least(value: float) -> str:
 def share_text(amps: float, rating: float) -> str:
     """Return *amps* as a whole percentage of *rating*: "90%"."""
     return f"{round(100 * amps / rating):g}%"
+
+
+def doubt_text(doubt: Doubt, doubtful: Sequence[LoadVolts]) -> Hint:
+    """Return the sentence that says why the current of the loads *doubtful* is unsure."""
+    loads = spread([x.code for x in doubtful], last=" and ")
+    match doubt:
+        case "no supply":
+            return Hint(
+                "the build finds no supply across ",
+                loads,
+                ". It follows no supply through another load",
+            )
+        case "other supply":
+            return Hint(loads, " can also get power another way")
+        case "unknown angles":
+            return Hint(
+                "the build can't tell the angles between the currents of ",
+                loads,
+                ", so it adds them in full",
+            )
+        case "voltages":
+            return Hint(
+                loads,
+                " gets several voltages, so the build can't tell the current in each of its leads",
+            )
+        case "angles":
+            them = "both" if len(doubtful) == 2 else "all of them"
+            return Hint(
+                "the currents of ",
+                loads,
+                f" are not in phase, and the build assumes one power factor for {them}",
+            )
+        case "together" if len(doubtful) == 1:
+            return Hint(
+                "the build finds no state of the contacts in which all of the current of ",
+                loads,
+                " surely flows here",
+            )
+        case "together":
+            return Hint("the build can't tell whether ", loads, " are on at the same time")
+        case other:
+            assert_never(other)
+
+
+def by_hand(reason: Hint, fix: str, never: str) -> Hint:
+    """Return the hint for a current that is unsure for *reason*.
+
+    *never* names the part and what it does, such as "F1 never carries".
+    """
+    return Hint(
+        reason,
+        f". Check the current by hand. If it is too high, {fix}. "
+        f"If {never} that much, leave it as it is",
+    )
 
 
 def rating_at(rating: Value, label: str) -> Frame:

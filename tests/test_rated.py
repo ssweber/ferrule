@@ -8,6 +8,7 @@ from __future__ import annotations
 import cmath
 import itertools
 import math
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,13 +43,20 @@ class Motor6(Device):
 class Reactor(Device):
     poles = Through(("A1", "A2"), ("B1", "B2"), ("C1", "C2"))
 
+class Frame(Device):
+    takes = {"fla": ("draw", "x")}
+    x = Load("P")
+
 class Star(Device):
     contactor = True
     poles = Through(("1", "S"), ("3", "S"), ("5", "S"))
 
 @dataclass(kw_only=True)
 class Inverter(Device):
-    takes = {"volts_out": ("volts", "motor"), "amps": ("rating", "motor"), "va": ("rating", "motor")}
+    takes = {
+        "fla": ("draw", "line"), "volts_out": ("volts", "motor"), "amps": ("rating", "motor"),
+        "va": ("rating", "motor"),
+    }
     volts_out: str | None = None
     line = Transform("1", "2", "3", default=True)
     motor = Source("4", "5", "6")
@@ -266,7 +274,8 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
     "a drive with a bypass contactor": (
         drive() + contactors("K1", "K2") + motors(20),
         FEED + OUT + "    with wire(K1): load(M1)\n" + LINE + "    with wire(K2): load(M1)",
-        [over("V1 may supply 20 A to M1", level="warning")],
+        # With K1 closed and K2 open, V1 supplies all of the 20 A.
+        [over("V1 supplies 20 A to M1")],
     ),
     "a drive that is large enough, with a bypass contactor": (
         drive() + contactors("K1", "K2") + motors(8),
@@ -408,15 +417,15 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
         [],
     ),
     "three windings of a star-delta motor, each with its own current": (
-        # In delta, each line carries 9.87 A. The contactors can put a winding on other lines,
-        # so the build can't tell the angles and adds the three in full.
+        # In delta, each line carries 9.87 A. In a star, it carries the current of one winding.
+        # K2 and K3 together would short the lines, so no line is on all three windings.
         STARTER + contactors("K1", "K2") + STAR + HEATERS.replace("AMPS", "5.7"),
         LINE + "    with wire(S1) as (A, B, C): ...\n"
         "with power(A, B, C):\n    with wire(K1) as (D, E, F): ...\n"
         "with power(B, C, A):\n    with wire(K2) as (G, H, I): ...\n"
         'K3.pin({"1": G, "3": H, "5": I, "S": TB[1]})\n'
         'H1.pin({"1": D, "2": G})\nH2.pin({"1": E, "2": H})\nH3.pin({"1": F, "2": I})',
-        [pole("S1 may carry 17.1 A for H1, H2 and H3", "warning")],
+        [],
     ),
     "a star-delta motor that is too large for its starter": (
         STARTER + contactors("K1", "K2") + STAR + 'M1 = Motor6("M1", fla=20)',
@@ -428,11 +437,12 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
         [pole("S1 carries 20 A for M1")],
     ),
     "a starter inside the delta of a motor": (
-        # Each pole feeds one lead of six, which carries less than the nameplate current.
+        # Each pole feeds one lead of six. It carries 8.66 A, the nameplate current over √3. The
+        # build takes the nameplate current for each lead.
         STARTER + 'M1 = Motor6("M1", fla=15)',
         LINE + "    with wire(S1) as (A, B, C): ...\n"
         'M1.pin({"U1": A, "V1": B, "W1": C, "U2": L2, "V2": L3, "W2": L1})',
-        [],
+        [pole("S1 may carry 15 A for M1", "warning")],
     ),
     "three heaters in delta that do not fit": (
         STARTER + HEATERS.replace("AMPS", "6"),
@@ -448,6 +458,16 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
         ),
         [pole("S1 may carry 12 A for H1", "warning")],
     ),
+    "three heaters in a star with one that is smaller": (
+        # The middle of the star is not at the potential of the neutral.
+        STARTER + HEATERS.replace("AMPS", "12").replace('"H3", fla=12', '"H3", fla=11'),
+        LINE
+        + "    with wire(S1) as (A, B, C): ...\n"
+        + "".join(
+            f'H{i}.pin({{"1": {x}, "2": TB[1]}})\n' for i, x in ((1, "A"), (2, "B"), (3, "C"))
+        ),
+        [pole("S1 may carry 12 A for H1", "warning")],
+    ),
     "loads on both halves and the whole of a center tap": (
         RELAY
         + 'T1 = Tapped("T1", volts="240vac", left="120vac", right="120vac")\n'
@@ -455,14 +475,14 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str, str]]]] = {
         'with power(T1["X1"]):\n    with wire(R1) as A: ...\n'
         "with power(A, T1.x0): load(H1)\nwith power(A, T1.x2): load(H2)\n"
         "with power(T1.x0, T1.x2): load(H3)",
-        [pole("R1 may carry 12 A for H1 and H2", "warning")],
+        [pole("R1 carries 12 A for H1 and H2")],
     ),
     "a relay in the 0 V of two supplies": (
         RELAY + 'H1 = Horn("H1", ma=6000)\nH2 = Horn("H2", ma=6000)\n'
         'PS1, PS2 = (PowerSupply(t, volts_out="24vdc").pin(Earth, PE) for t in ("PS1", "PS2"))',
         'PS1.pin("-", TB[1])\nPS2.pin("-", TB[1])\nwith power(TB[1]):\n    with wire(R1) as A: ...\n'
         "with power(PS1.pos, ret=A): load(H1)\nwith power(PS2.pos, ret=A): load(H2)",
-        [pole("R1 may carry 12 A for H1 and H2", "warning")],
+        [pole("R1 carries 12 A for H1 and H2")],
     ),
     "three poles in parallel": (
         # The build can't tell how the poles share the current.
@@ -546,26 +566,23 @@ OVERLOADS = "".join(
 )
 RELAYED = "with power({}):\n    with wire(R1) as A: ...\n"
 
+# A star of three heaters whose middle is no neutral, because one of them is smaller.
+UNEVEN = heaters(6, *STAR_POINT)[0].replace('"H3", fla=6', '"H3", fla=5')
+
 UNKNOWN: dict[str, tuple[str, str, float]] = {
     # The devices, the rows, and the current of the worst line or pole, worked out by hand.
     "a star with no neutral, and a motor": (
-        STARTER + heaters(6, *STAR_POINT)[0] + motors(6),
+        STARTER + UNEVEN + motors(6),
         BEHIND + heaters(6, *STAR_POINT)[1] + "with power(A, B, C): load(M1)",
         12,
     ),
     "a star with no neutral, and a motor, on a drive": (
-        drive() + REACTOR + heaters(6, *STAR_POINT)[0] + motors(6),
+        drive() + REACTOR + UNEVEN + motors(6),
         FEED
         + OUT
         + "    with wire(R1) as (A, B, C): ...\n"
         + heaters(6, *STAR_POINT)[1]
         + "with power(A, B, C): load(M1)",
-        12,
-    ),
-    "two motors on a starter with two feeds": (
-        STARTER + contactors("K1", "K2") + OVERLOADS + motors(6, 6),
-        TWO_FEEDS
-        + "with power(A, B, C):\n    with wire(OL1): load(M1)\n    with wire(OL2): load(M2)",
         12,
     ),
     "two heaters on a starter with two feeds": (
@@ -625,10 +642,11 @@ def test_a_sum_is_never_too_low_when_the_build_cannot_tell_an_angle(name: str) -
 
 
 @pytest.mark.parametrize("rails", ["X1, X2, X0", "Y1, Y2, Y0", "Q1, Q2, Q0"])
-def test_a_load_on_two_lines_and_the_neutral_is_left_out_of_the_neutral(rails: str) -> None:
+def test_a_load_on_two_lines_and_the_neutral_may_carry_its_amps_in_the_neutral(rails: str) -> None:
     one, two, neutral = rails.split(", ")
     devices, pins = heaters(12, (one, two, "A"))
-    assert not said(build(drawing(RELAY + devices, RELAYED.format(neutral) + pins)))
+    built = build(drawing(RELAY + devices, RELAYED.format(neutral) + pins))
+    assert said(built) == [pole("R1 may carry 12 A for H1", "warning")]
 
 
 @pytest.mark.parametrize("name", DRAWINGS)
@@ -662,7 +680,6 @@ def test_the_carets_are_on_the_stated_values_and_each_hint_says_what_to_do() -> 
 @pytest.mark.parametrize(
     ("name", "reason"),
     [
-        ("a drive with a bypass contactor", "M1 can also get power another way"),
         (
             "a drive with one motor of two",
             "the build can't tell whether M1 and M2 are on at the same time",
@@ -673,8 +690,8 @@ def test_the_carets_are_on_the_stated_values_and_each_hint_says_what_to_do() -> 
             "for both",
         ),
         (
-            "three heaters in a star that no neutral joins",
-            "the build finds no supply across H1, because it follows no supply through another load",
+            "three heaters in a star with one that is smaller",
+            "the build finds no supply across H1. It follows no supply through another load",
         ),
         (
             "too much on a winding that is written as one part",
@@ -752,24 +769,25 @@ SUPPLIES: dict[str, tuple[complex, complex, complex]] = {
     "X1, X2, X0": (1, THIRD.conjugate(), 0),
     "Y1, Y2, Y0": (1, -1, 0),
 }
-"""What feeds the drive's output or the starter's poles, with the potential of each of its lines."""
+"""What feeds the drive's output or the poles, with the potential of each of its lines."""
+FUSES = 'S1 = FusedDisconnect("S1", amps=10)\n'
 
 
 @dataclass(frozen=True)
 class Loads:
-    """Loads behind one drive or one starter, each with its lines, its amps and its contactor.
+    """Loads behind one drive, one starter or three fuses, each with its lines, its amps and its contactor.
 
     The return of a load on two lines is on the second one. `rows` says
-    whether a row passes the starter, or `.pin()` alone wires it.
+    whether a row passes the poles, or `.pin()` alone wires them.
     """
 
     supply: str
     rows: bool
     each: tuple[tuple[tuple[int, ...], float, str], ...]
 
-    def text(self) -> str:
+    def text(self, poles: str = STARTER) -> str:
         used = sorted({k for *_, k in self.each if k})
-        devices = (drive() if self.supply == "V1.output" else STARTER) + REACTOR + contactors(*used)
+        devices = (drive() if self.supply == "V1.output" else poles) + REACTOR + contactors(*used)
         if self.supply == "V1.output":
             rows = FEED + OUT
         elif self.rows:
@@ -794,26 +812,38 @@ class Loads:
         return drawing(devices, rows)
 
     def currents(self) -> tuple[float, float]:
-        """Return the largest current of loads on the same points, and of all loads in one line.
+        """Return the largest sure current, and the largest of any loads in one line.
+
+        Loads give a sure current when they are in phase in one line, behind
+        one contactor or behind none. Loads in front of the contactors and
+        behind the same one are on with them. In a neutral, these may take so
+        much away that the line carries less.
 
         Only a load on all three lines shows that the drive's output is
         three-phase. Without one, the loads of a line add up in full.
         """
         known = self.supply != "V1.output" or any(len(ends) == 3 for ends, *_ in self.each)
         volts = SUPPLIES[self.supply]
-        same: dict[tuple[frozenset[int], str], float] = {}
-        most = 0.0
-        for ends, amps, k in self.each:
-            at = (frozenset(ends), k)
-            same[at] = same.get(at, 0) + amps
+        sure = most = 0.0
         for line in range(3):
-            total = 0j
-            for ends, amps, _ in self.each:
+            sums = [0j]
+            flows: dict[str, complex] = {"": 0j, "K1": 0j, "K2": 0j}
+            same: dict[tuple[object, ...], list[float]] = {}
+            for ends, amps, k in self.each:
                 if line in ends:
                     away = sum(volts[line] - volts[e] for e in ends)
-                    total += amps * away / abs(away) if known else amps
-            most = max(most, abs(total))
-        return max(same.values()), most
+                    current = amps * away / abs(away) if known else amps
+                    phase = round(cmath.phase(away), 6) if known else frozenset(ends)
+                    same.setdefault((k, phase), []).append(amps)
+                    for x in flows if k == "" else (k,):
+                        flows[x] += current
+                    # The load may be off.
+                    sums += [x + current for x in sums]
+            most = max(most, *map(abs, sums))
+            for (k, _), group in same.items():
+                each = [x for x in (sum(group), *group) if x <= abs(flows[str(k)]) + 1e-9]
+                sure = max(sure, *each, 0.0)
+        return sure, most
 
 
 @st.composite
@@ -832,14 +862,35 @@ def agrees(loads: Loads) -> None:
     """Ask that the build reports the currents of the slow definition when they are over 10 A."""
     sure, most = loads.currents()
     found = said(build(loads.text()))
-    if max(sure, most) <= 10 + 1e-9:
-        assert not found
+    if not found:
+        assert most <= 10 + 1e-9
         return
     ((code, level, message),) = found
     assert code == ("supply-current" if loads.supply == "V1.output" else "pole-current")
     assert level == ("error" if sure > 10 + 1e-9 else "warning")
     amps = float(message.split(" A ")[0].split()[-1])
+    assert amps > 10
     assert math.isclose(amps, sure if level == "error" else most, abs_tol=1e-4)
+
+
+def fuses_agree(loads: Loads) -> None:
+    """Ask that three fuses in the place of the starter carry the currents of the slow definition."""
+    if loads.supply == "V1.output":
+        return
+    sure, most = loads.currents()
+    # The pins of the fuses are 1 to 6, and those of the starter are 1L1 to 6T3.
+    built = build(re.sub(r'"(\d)[LT]\d":', r'"\1":', loads.text(FUSES)))
+    (guard,) = built.protections
+    amps = max(pole.amps for pole in guard.poles)
+    assert math.isclose(amps, most, abs_tol=1e-4)
+    found = [f for f in built.findings if f.code == "protection-current"]
+    if amps <= 8:
+        assert not found
+        return
+    ((level, message),) = [(f.level, f.message) for f in found]
+    assert level == ("error" if sure > 10 + 1e-9 else "warning")
+    assert ("over its rating" in message) == (amps > 10)
+    assert math.isclose(float(message.split(" A ")[0].split()[-1]), amps, abs_tol=1e-4)
 
 
 def test_a_fixed_set_of_loads_agrees_with_the_slow_definition() -> None:
@@ -849,6 +900,7 @@ def test_a_fixed_set_of_loads_agrees_with_the_slow_definition() -> None:
     @given(some_loads())
     def run(loads: Loads) -> None:
         agrees(loads)
+        fuses_agree(loads)
 
     run()
 
@@ -857,3 +909,4 @@ def test_a_fixed_set_of_loads_agrees_with_the_slow_definition() -> None:
 @given(loads=some_loads())
 def test_any_loads_agree_with_the_slow_definition(loads: Loads) -> None:
     agrees(loads)
+    fuses_agree(loads)

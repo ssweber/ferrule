@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 from typing import assert_never
 
-from ferrule.checks._common import amps_text, at_least, joined, rating_at
+from ferrule.checks._common import amps_text, at_least, by_hand, doubt_text, joined, rating_at
 from ferrule.findings import Finding, finding
-from ferrule.hints import Code, Hint, spread
+from ferrule.hints import Code, Hint
 from ferrule.phasors import Sum
 from ferrule.project import py_name
 from ferrule.quantities import VA, Ambiguous, Unusable
@@ -36,17 +36,14 @@ def rated_current(model: Model) -> list[Finding]:
     for part in rated(model):
         code = "supply-current" if part.supplies else "pole-current"
         match part.amps:
-            case int() | float() as amps if _over(part.sure.amps, amps):
-                label, fix = _too_much(part, part.sure, amps, "")
-                found.append(finding(code, rating_at(part.rating, label), hint=fix))
             case int() | float() as amps if _over(part.most.amps, amps):
+                if _over((sure := part.sure).amps, amps):
+                    label, fix = _too_much(part, sure, amps, "")
+                    found.append(finding(code, rating_at(part.rating, label), hint=fix))
+                    continue
                 label, fix = _too_much(part, part.most, amps, "may ")
                 verb = "supplies" if part.supplies else "carries"
-                hint = Hint(
-                    _reason(part),
-                    f". Check the current by hand. If it is too high, {fix}. "
-                    f"If {py_name(part.rec.tag)} never {verb} that much, leave it as it is",
-                )
+                hint = by_hand(_reason(part), fix, f"{py_name(part.rec.tag)} never {verb}")
                 at = rating_at(part.rating, label)
                 found.append(finding(code, at, hint=hint, level="warning"))
             case int() | float():
@@ -118,42 +115,11 @@ def _too_much(part: Rated, current: Sum, rating: float, may: str) -> tuple[str, 
 
 def _reason(part: Rated) -> Hint:
     """Return the sentence that says why the current is unsure."""
-    loads = spread([x.code for x in part.doubtful], last=" and ")
-    match part.doubt:
-        case "no supply":
-            return Hint(
-                "the build finds no supply across ",
-                loads,
-                ", because it follows no supply through another load",
-            )
-        case "other supply":
-            return Hint(loads, " can also get power another way")
-        case "pins":
-            return Hint(
-                "no load on all three pins of ",
-                part.rec.part_code(part.parts[0]),
-                " shows that they are three lines, so the build can't tell the current that the "
-                "rating allows",
-            )
-        case "unknown angles":
-            return Hint(
-                "the build can't tell the angles between the currents of ",
-                loads,
-                ", so it adds them in full",
-            )
-        case "voltages":
-            return Hint(
-                loads,
-                " gets several voltages, so the build can't tell the current in each of its leads",
-            )
-        case "angles":
-            them = "both" if len(part.doubtful) == 2 else "all of them"
-            return Hint(
-                "the currents of ",
-                loads,
-                f" are not in phase, and the build assumes one power factor for {them}",
-            )
-        case "together":
-            return Hint("the build can't tell whether ", loads, " are on at the same time")
-        case other:
-            assert_never(other)
+    if part.doubt != "pins":
+        return doubt_text(part.doubt, part.doubtful)
+    return Hint(
+        "no load on all three pins of ",
+        part.rec.part_code(part.parts[0]),
+        " shows that they are three lines, so the build can't tell the current that the "
+        "rating allows",
+    )

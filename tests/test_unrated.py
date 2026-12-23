@@ -314,7 +314,7 @@ def test_the_rating_of_one_part_wins_over_a_shared_one(tmp_path: Path) -> None:
     devices = 'F1 = OwnFuse("F1", amps=10, ma=200).spare("3", "4")\nA = GasValve("A", ma=400)'
     (error,) = build(tmp_path, supply(devices, "with wire(F1.a): load(A)", ", amps=5")).errors
     assert error.code == "protection-current"
-    assert "F1 carries 0.4 A to A, over its rating of 0.2 A" in str(error)
+    assert "F1 carries 0.4 A for A, over its rating of 0.2 A" in str(error)
 
 
 # ── Current that returns through a part ─────────────────────────────────
@@ -393,7 +393,8 @@ CASES = {
         ),
         "FN",
         "amps=5",
-        (),
+        # The neutral carries nothing when A is balanced, and 10 A when one line is on.
+        ("protection-current",),
         "A",
     ),
     "a load that returns past the fuse (B2)": Returning(
@@ -488,7 +489,8 @@ CASES = {
         "B.pin(Return, And(LS1, X))\nLS2.pin({'13': B['2'], '14': X0})\nwith power(X2): load(B)",
         "F1",
         "amps=1.25",
-        (),
+        # With LS1 closed and LS2 open, F1 carries the 20 A of B.
+        ("protection-current",),
         "A",
         ALSO_B,
     ),
@@ -502,7 +504,8 @@ CASES = {
         ),
         "CB1",
         "amps=2.5",
-        (),
+        # With LS1 closed and LS2 open, the pole on X1 carries A and B, 2.9 A in all.
+        ("protection-current",),
         "A and B",
         f"{RETURNS} B keeps a supply when a pole of CB1 opens, "
         "so the build can't tell what CB1 carries.",
