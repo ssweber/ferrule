@@ -576,6 +576,221 @@ def test_a_device_that_borrows_its_tag_adds_no_second_unused_finding(tmp_path: P
     ]
 
 
+# A relay with no tag of its own, in the socket XS1. Each case has the contacts of the relay,
+# the part of XS1 that a row reads, the part that no row reads, and the row.
+READS = {
+    "the coil": ('"NO"', "XS1.coil", "contact", "load(H1); load(part)"),
+    "a contact": ('"NO"', "XS1.contact", "coil", "\n        with wire(part): load(H1)"),
+    "an NC contact": (
+        '{"13..14": "NC"}',
+        "~XS1.contact",
+        "coil",
+        "\n        with wire(part): load(H1)",
+    ),
+}
+# The lines after the declarations. {again} plugs the relay into a second socket.
+ORDERS = {
+    "one socket": "{read}{row}",
+    "the row before the second mount": "{read}{row}{again}",
+    "the row after the second mount": "{read}{again}{row}",
+    "the part read after the second mount": "{again}{read}{row}",
+}
+
+
+@pytest.mark.parametrize("order", ORDERS)
+@pytest.mark.parametrize("read", READS)
+def test_a_relay_in_two_sockets_is_one_finding_in_any_order(
+    tmp_path: Path, read: str, order: str
+) -> None:
+    contacts, part, unread, row = READS[read]
+    text = (
+        HEAD
+        + f'    H1 = PilotLight("H1")\n    relay = ControlRelay(contacts={contacts})\n'
+        + f'    XS1 = RelaySocket("XS1").mount(relay).spare("{unread}")\n'
+        + ORDERS[order].format(
+            read=f"part = {part}\n",
+            row=f'with Sheet("S"):\n    with power(P, ret=N): {row}\n',
+            again='with MAIN: XS2 = RelaySocket("XS2").mount(relay)\n',
+        )
+    )
+    _, built = build_all(tmp_path, text)
+    twice = [
+        (
+            "mount-twice",
+            "the ControlRelay is mounted on XS1 and XS2, and it has one plug.",
+            "mount the ControlRelay once, on one device",
+        )
+    ]
+    found = [(f.code, f.message, f.hint) for f in without_ratings(built.findings)]
+    assert found == ([] if order == "one socket" else twice)
+
+
+def test_a_relay_in_two_sockets_of_one_module_is_one_finding(tmp_path: Path) -> None:
+    module = '    m = RelayModule("K1-4").mount(socket1=relay)\n'
+    # The mistake explains nothing about the screws of the other sockets.
+    spare = '    m.spare("2..4", "6..8", "10..12", "14..16")\n'
+    for again in ("socket2=relay", "socket1=RB105_DE()"):
+        text = generic(
+            f"    relay = RB105_DE()\n{module}    held = m.coil\n    m.mount({again})\n{spare}",
+            "    with power(P, ret=N): load(held)\n",
+        )
+        _, built = build_all(tmp_path, text)
+        assert [f.code for f in built.findings] == ["mount-twice"], again
+
+
+# The rows of the relays K1 and K2 of one module, by the relay alone and by its parts.
+RELAY_ROWS = {
+    "alone": "load(K1); load(K2)\n        with wire(K1): load(H1)\n        with wire(K2): load(H2)",
+    "parts": "load(K1.coil); load(K2.coil)\n        with wire(K1.ch): load(H1)\n"
+    "        with wire(K2.ch): load(H2)",
+}
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["mount above the rows", "mount below"])
+@pytest.mark.parametrize("rows", RELAY_ROWS)
+def test_a_named_relay_in_two_modules_is_one_finding_in_any_order(
+    tmp_path: Path, rows: str, late: bool
+) -> None:
+    spare = '.spare("3..4", "7..8", "11..12", "15..16")'
+    again = (
+        'with MAIN: other = RelayModule("K3-4").mount(socket1=relay)'
+        '.spare("2..4", "6..8", "10..12", "14..16")\n'
+    )
+    text = (
+        HEAD
+        + '    H1, H2 = PilotLight("H1"), PilotLight("H2")\n    relay = RB105_DE()\n'
+        + '    m = RelayModule("K1-2", relays="K1 K2")'
+        + f".mount(socket1=relay, socket2=RB105_DE()){spare}\n    K1, K2 = m.relays\n"
+    )
+    sheet = f'with Sheet("S"):\n    with power(P, ret=N):\n        {RELAY_ROWS[rows]}\n'
+    _, built = build_all(tmp_path, text + (sheet + again if late else again + sheet))
+    assert [f.code for f in without_ratings(built.findings)] == ["mount-twice"]
+    # K2 stays on its own screws, and does not take the place of K1.
+    assert ("K1-2:10", "H2:X1") in wires(built)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "load(K1); load(K2)\n        with wire(K1): load(H1)\n        with wire(K2): load(H2)",
+        "load(K1.coil); load(K3.coil)\n        with wire(K1.ch): load(H1)\n"
+        "        with wire(K2.ch): load(H2)",
+        "load(K1)\n        with wire(K1.ch[1], ~K1.ch): load(H1)\n        load(K2.nope)",
+    ],
+    ids=["alone", "parts", "wrong rows"],
+)
+def test_the_order_of_a_second_mount_changes_no_finding(tmp_path: Path, rows: str) -> None:
+    # The module has empty sockets and unused relays, which are mistakes of their own.
+    text = (
+        HEAD
+        + '    H1, H2 = PilotLight("H1"), PilotLight("H2")\n    relay = RB105_DE()\n'
+        + '    m = RelayModule("K1-4", relays="K1 K2 K3")'
+        + ".mount(socket1=relay, socket2=RB105_DE(), socket3=RB105_DE())\n"
+        + "    K1, K2, K3 = m.relays\n"
+    )
+    again = 'with MAIN: other = RelayModule("K5-8").mount(socket1=relay)\n'
+    sheet = f'with Sheet("S"):\n    with power(P, ret=N):\n        {rows}\n'
+    said = []
+    for later in (again + sheet, sheet + again):
+        _, built = build_all(tmp_path, text + later)
+        said.append(sorted((f.code, f.message, str(f.hint)) for f in built.findings))
+    assert said[0] == said[1]
+    assert [code for code, _, _ in said[0]].count("mount-twice") == 1
+    # A name that the relay doesn't have can mean any screw, so it hides the whole module.
+    missed = "K1-4:4 is unconnected" in [message for _, message, _ in said[0]]
+    assert missed == ("nope" not in rows)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "row"),
+    [
+        # A socket with a tag of its own has no part once its relay is lost.
+        (
+            'ADC_782_2C_SKT("K1").mount(relay)',
+            'ADC_782_2C_SKT("K3").mount(relay)',
+            "load(K1)",
+        ),
+        (
+            'RelayModule("K1").mount(socket1=relay, socket2=RB105_DE())'
+            '.spare("2..4", "6..8", "10..12", "14..16")',
+            'RelayModule("K3").mount(socket1=relay).spare("2..4", "6..8", "10..12", "14..16")',
+            "load(K1.coil[1])",
+        ),
+    ],
+    ids=["the socket", "a coil by its position"],
+)
+def test_a_row_on_the_lost_relay_gives_no_finding_of_its_own(
+    tmp_path: Path, first: str, second: str, row: str
+) -> None:
+    kind = "ADC_782_2C_24D" if "782" in first else "RB105_DE"
+    head = f'{HEAD}    relay = {kind}()\n    K1 = {first}\n    H1 = PilotLight("H1")\n'
+    again = f"with MAIN: K3 = {second}\n"
+    rows = f'with Sheet("S"):\n    with power(P, ret=N): {row}; load(H1)\n'
+    use = 'with Sheet("T"):\n    with power(P, ret=N): feed(K3)\n'
+    for later in (again + rows + use, rows + again + use):
+        _, built = build_all(tmp_path, head + later)
+        found = [f.code for f in without_ratings(built.findings) if f.level == "error"]
+        assert found == ["mount-twice"], later
+
+
+def test_a_part_read_after_the_second_mount_hides_no_other_screw(tmp_path: Path) -> None:
+    text = (
+        HEAD
+        + '    H1 = PilotLight("H1")\n    relay = RB105_DE()\n'
+        + '    m = RelayModule("K1-4").mount(socket1=relay)\n'
+    )
+    read, again = "coil, ch = m.coil, m.ch\n", 'other = RelayModule("K5-8").mount(socket1=relay)\n'
+    rows = (
+        'with Sheet("S"):\n    with power(P, ret=N):\n        load(coil)\n'
+        "        with wire(ch): load(H1)\n"
+    )
+    said = []
+    for lines in (read + "with MAIN: " + again, "with MAIN: " + again + read):
+        _, built = build_all(tmp_path, text + lines + rows)
+        said.append(sorted((f.code, f.message) for f in built.findings))
+    assert said[0] == said[1]
+    # The empty sockets of the module have screws with no wire.
+    assert ("unconnected-pin", "K1-4:2 is unconnected") in said[0]
+
+
+def test_a_part_mounted_twice_hides_no_other_mistake(tmp_path: Path) -> None:
+    text = generic(
+        '    S = Suppressor()\n    H1 = PilotLight("H1")\n'
+        '    C1 = Contactor("C1", aux="NO").mount(S)\n'
+        '    C2 = Contactor("C2", aux="NO").mount(S).spare("poles")\n',
+        "    with power(P, ret=N): load(C1); load(H1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    found = without_ratings(built.findings)
+    said = [f.message for f in found if f.code == "unconnected-pin"]
+    poles = ["1L1", "2T1", "3L2", "4T2", "5L3", "6T3"]
+    # The suppressor goes on A1 and A2. It explains nothing about any other pin.
+    assert sorted(said) == sorted(
+        f"{pin} is unconnected" for pin in [*(f"C1:{pole}" for pole in poles), "C2:13", "C2:14"]
+    )
+    assert sorted({f.code for f in found}) == ["contacts-unused", "mount-twice", "unconnected-pin"]
+
+
+def test_a_part_in_a_variable_stays_the_same_part_when_a_relay_joins_the_module(
+    tmp_path: Path,
+) -> None:
+    # The second relay plugs into the socket before the first one, so K1-4.coil[1] is its coil.
+    text = generic(
+        '    m = RelayModule("K1-4").mount(socket2=RB105_DE())\n'
+        "    coil, contact = m.coil, m.ch\n"
+        '    m.mount(socket1=RB105_DE()).spare("coil[1]", "ch[1]", "3..4", "7..8", "11..12")\n'
+        '    m.spare("15..16")\n'
+        '    H1 = PilotLight("H1")\n',
+        "    with power(P, ret=N): load(coil)\n"
+        '    with power(P, ret=N), wire(contact("5")): load(H1)\n',
+    )
+    _, built = build_all(tmp_path, text)
+    assert without_ratings(built.findings) == []
+    assert {end for wire in wires(built) for end in wire if "K1-4" in end} == {
+        *("K1-4:6", "K1-4:2", "K1-4:14", "K1-4:10")
+    }
+
+
 def test_a_same_supply_finding_names_the_part_of_a_relay_on_its_base(tmp_path: Path) -> None:
     # The relay borrows K1, so "K1" alone would name the base.
     unused = '"ch[1]", "ch[2]", "ch[3]", "ch[4]", "coil[2]", "coil[3]", "coil[4]"'

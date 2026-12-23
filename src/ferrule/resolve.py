@@ -1683,14 +1683,17 @@ class _Resolver:
         """
         col = self.col
         uf = self._united([c for c in standing if c.kind == "mount"])
-        ends = {n for c in standing if c.kind not in ("mount", "join") for n in (c.a, c.b)}
-        ends |= {*col.ports, *self.unresolved}
-        ends |= {
+        wired = {n for c in standing if c.kind not in ("mount", "join") for n in (c.a, c.b)}
+        wired |= col.ports | {
             col.pin(decl.device, name) for decl in self.project.pin_decls for name in decl.pins
         }
+        ends = wired | self.unresolved
         taken = {uf.find(n) for n in ends}
         rows = (*col.uses, *col.starts, *col.failed_starts, *col.endpoints)
-        hooked_up = self._hooked_up(ends, rows, uf)
+        left_out = self.project.left_out
+        apart = {col.pin(rec, name) for rec, name in left_out.apart}
+        apart -= {col.pin(rec, name) for rec, name in left_out.pins} | wired
+        hooked_up = self._hooked_up(ends - apart, rows, uf)
         named = {(id(el.device), el.part) for el in rows}
         own: dict[tuple[int, str], set[int]] = {}
         for rec in self.project.devices:

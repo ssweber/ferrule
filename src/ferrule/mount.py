@@ -205,7 +205,9 @@ class Mounting:
     with the pairs that only a check across calls drops, such as a block on
     two devices. The recorder names the parts of blocks from them. It lists
     no pair between two devices of a cycle. `cycles` holds the ids of the
-    devices that are mounted on each other in a cycle.
+    devices that are mounted on each other in a cycle. `lost` lists each
+    request that makes no pair, because of a mistake that no later call can
+    correct. A plug that no device takes yet is not such a mistake.
     """
 
     pairs: list[Pair] = field(default_factory=list)
@@ -213,6 +215,7 @@ class Mounting:
     dropped: list[DeviceRec] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     cycles: set[int] = field(default_factory=set)
+    lost: list[Request] = field(default_factory=list)
 
     def drop(self, rec: DeviceRec) -> None:
         """Add *rec* to `dropped`, once."""
@@ -251,6 +254,8 @@ def pair(requests: Sequence[Request]) -> Mounting:
         if not {id(p.plug), id(p.socket)} <= out.cycles
     ]
     found = [p for p in found if not out.is_dropped(p.plug)]
+    made = {id(p.request) for p in found}
+    out.lost = [r for r in requests if id(r) not in made]
     found = _free_plugs(found, out)
     out.pairs = sorted(found, key=_socket_order)
     out.findings += [found for p in out.pairs if (found := _labels(p)) is not None]

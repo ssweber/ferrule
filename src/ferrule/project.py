@@ -55,6 +55,7 @@ from ferrule.quantities import shown
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable, Location, Rail
+    from ferrule.device import Ref
     from ferrule.grammar import And, Or
     from ferrule.mount import Pair, Request
     from ferrule.quantities import Delay, Kind, Unusable, Value
@@ -362,7 +363,18 @@ class Doubt:
         return list(found.values())
 
 
-@dataclass(frozen=True, eq=False)
+def _sides_of(
+    name: str, position: int | None, owner: DeviceRec, key: str, part: Contact
+) -> list[ContactSide]:
+    """Return the NO side and the NC side of *part*, part *key* of *owner*, that have a pole."""
+    return [
+        ContactSide(name, position, nc, owner, key, poles)
+        for nc, poles in ((False, part.poles), (True, part.nc))
+        if poles
+    ]
+
+
+@dataclass(eq=False)
 class Relay:
     """One relay of a module whose `relays=` names its relays, such as R5 on R5-8.
 
@@ -370,20 +382,29 @@ class Relay:
     The relay is the coil at that place (`DeviceRec.coils`) with the
     contacts that the coil moves. The module has the parts, so each part
     here has the name that rows use on the module: `coil[1]`.
+
+    `refs` has a reference to the coil and to each contact, from the first
+    line that reads `module.relays`. A reference keeps its part when a later
+    `.mount()` takes the relay off the module, and the place of each relay
+    after it then changes.
     """
 
     rec: DeviceRec
     name: str
     place: int
+    refs: tuple[Ref, ...] = ()
 
     @property
     def coil(self) -> str | None:
         """The coil, or None when the module has fewer relays than `relays=` names."""
-        return next(iter(self.parts), None)
+        return self.refs[0].part if self.refs else next(iter(self.parts), None)
 
     @property
     def parts(self) -> tuple[str, ...]:
-        """The coil, and then the contacts that it moves."""
+        """The coil, and then the contacts that it moves. A relay off the module has none."""
+        if self.refs:
+            on = {*(self.rec.names.values() or ((self.rec, name) for name in self.rec.parts))}
+            return tuple(ref.part for ref in self.refs if ref.part and ref.spot in on)
         coils = self.rec.coils
         if self.place >= len(coils):
             return ()
@@ -395,10 +416,23 @@ class Relay:
     def contacts(self, family: str | None = None) -> list[ContactSide]:
         """Return each side of each contact of the relay in *family*, or in every family with None.
 
-        The position of a contact counts the contacts of this relay alone.
+        The position of a contact counts the contacts of this relay alone. A
+        relay off the module still has its contacts, by the names that they
+        had there.
         """
+        if self.refs:
+            own: list[ContactSide] = []
+            for name, (owner, key) in ((ref.part, ref.spot) for ref in self.refs if ref.spot):
+                part = owner.parts.get(key)
+                if name and isinstance(part, Contact) and family in (None, name.split("[")[0]):
+                    own += _sides_of(name, None, owner, key, part)
+            return self._placed(own)
         parts = self.parts
-        found = [side for side in self.rec.contacts_in(family) if side.name in parts]
+        return self._placed([s for s in self.rec.contacts_in(family) if s.name in parts])
+
+    @staticmethod
+    def _placed(found: list[ContactSide]) -> list[ContactSide]:
+        """Return *found*, the sides of the relay's contacts, with positions that count from 1."""
         places: dict[str, list[str]] = {}
         for side in found:
             names = places.setdefault(side.name.split("[")[0], [])
@@ -513,10 +547,10 @@ class DeviceRec:
     that lists none. Once a block fits, `positions` maps each name in `names` to
     the position of the part in its family. Two contacts can have one
     position, such as the fifth contact of a contactor and the first of its
-    front aux block. `missing` holds the families of contacts of each block
-    that a mistake keeps off the device. A row that names a missing contact
-    of such a family gets no finding, because the finding about the block
-    explains it.
+    front aux block. `missing` holds the families of parts of each block or
+    relay that a mistake keeps off the device. A row that names a missing
+    part of such a family gets no finding, because the finding about the
+    mistake explains it.
 
     `positioned` is True for a block whose host prints the position of each
     contact in front of its function digit of EN 50005. Once such a block
@@ -964,11 +998,7 @@ class DeviceRec:
             # A contact that no list numbers and that is alone in its family is the first one.
             alone = 1 if name == its else None
             position = self.positions.get(name) or part.position or alone
-            found += [
-                ContactSide(name, position, nc, owner, key, poles)
-                for nc, poles in ((False, part.poles), (True, part.nc))
-                if poles
-            ]
+            found += _sides_of(name, position, owner, key, part)
         return found
 
     def number(self, pin: Pin) -> str:
@@ -1351,6 +1381,11 @@ class LeftOut:
     these from every check that would report it on its own:
     - `pins`, as (device, pin name): the build counts each one as connected
       and fed, so no `unconnected-pin`, `not-fed` or `not-started` names it;
+    - `apart`: the pins of two faces that are mounted on each other, when a
+      mistake keeps the build from joining them. The build hides the same
+      findings about them as about `pins`. But such a pin does not show that
+      its device is wired. So the other contacts of a device that nothing
+      wires keep their `unconnected-pin`;
     - `devices`: each counts as used and as mounted, so no `device-unused`,
       `contacts-unused` or `untagged` names it;
     - `points`: each counts as used, and the build counts its wire's end as
@@ -1358,6 +1393,7 @@ class LeftOut:
     """
 
     pins: list[tuple[DeviceRec, str]] = field(default_factory=list)
+    apart: list[tuple[DeviceRec, str]] = field(default_factory=list)
     devices: list[DeviceRec] = field(default_factory=list)
     points: list[Point] = field(default_factory=list)
 
@@ -1409,7 +1445,7 @@ class RecordedProject:
         self._blocks: list[PowerBlock | WireBlock] = []
         self._called: list[Any] = []
         self._families: list[tuple[Any, int, Where]] = []
-        self._hints: list[tuple[Finding, Callable[[], Words]]] = []
+        self._hints: list[tuple[Finding, Callable[[], Words], Callable[[], bool]]] = []
         # The names that each file of the drawing binds once it has run, by `file_key`.
         self._names: dict[str, Names] = {}
         self._tried: set[PowerBlock | WireBlock] = set()
@@ -1559,15 +1595,18 @@ class RecordedProject:
         hint: Callable[[], Words],
         problem: str = "",
         level: Level = "error",
+        explained: Callable[[], bool] = lambda: False,
     ) -> None:
         """Add a finding whose hint names a part as rows name it once the file has run.
 
         A declaration after the row can fit the device to a host, and that
-        changes the name. So `finish()` asks *hint* again.
+        changes the name. So `finish()` asks *hint* again. It also asks
+        *explained*, and takes the finding away when another finding, such
+        as one about a later `.mount()`, explains the mistake.
         """
         found = finding(code, *sites, hint=hint(), problem=problem, level=level)
         self.findings.append(found)
-        self._hints.append((found, hint))
+        self._hints.append((found, hint, explained))
 
     def text(self, value: object, at: Where, *, example: str, token: str = "") -> str | None:
         """Return *value* when it is text, or None when it is None or not text.

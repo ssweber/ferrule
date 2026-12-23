@@ -729,7 +729,7 @@ class _Collector:
                     self._connect("bar", bar, node, rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
-        covered = [*project.covered, *project.left_out.pins]
+        covered = [*project.covered, *project.left_out.pins, *project.left_out.apart]
         self.fed.update(self.out.pin(rec, name) for rec, name in covered)
         for sheet in project.sheets:
             self.sheet = sheet

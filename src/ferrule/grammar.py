@@ -36,6 +36,7 @@ from ferrule.device import (
     family_members,
     is_point,
     leave_out,
+    leave_out_lost,
     meant_sides,
     report_labels,
     report_untagged,
@@ -749,6 +750,7 @@ def finish(project: RecordedProject) -> None:
             seen.add((found.code, found.problem, found.frames))
             project.findings.append(found)
     project._related = []
+    leave_out_lost(project)
     report_untagged(project)
     _report_families(project)
     _name_again(project)
@@ -775,11 +777,16 @@ def finish(project: RecordedProject) -> None:
 
 
 def _name_again(project: RecordedProject) -> None:
-    """Write again each hint that names a part, now that every block has its host."""
-    hints = {id(found): hint for found, hint in project._hints}
+    """Write again each hint that names a part, now that every block has its host.
+
+    A finding that another one explains by now goes away (`report_named`).
+    """
+    gone = {id(found) for found, _, explained in project._hints if explained()}
+    hints = {id(found): hint for found, hint, _ in project._hints if id(found) not in gone}
     project.findings = [
         found.hinted(hints[id(found)]()) if id(found) in hints else found
         for found in project.findings
+        if id(found) not in gone
     ]
     project._hints = []
 
@@ -1508,6 +1515,8 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
                 f"part for {verb}()",
             ),
             hint=lambda: _no_default(rec, verb, element.relay),
+            # The finding about a lost relay explains why its socket has no part.
+            explained=lambda: bool(rec.missing) and not (rec.names or rec.parts),
         )
         return
     part = rec.parts[element.part]

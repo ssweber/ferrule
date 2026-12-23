@@ -203,8 +203,10 @@ def stands_in(lookup: _Lookup) -> _Lookup:
     error into a finding and gives the drawing `STAND_IN`. The build can't
     tell which pin the drawing meant, so it hides every pin of the device
     from the checks (`leave_out`). A device or place that a finding left
-    out gives `STAND_IN` with no finding of its own. So does a contact that
-    is missing because its block had a mistake (`DeviceRec.missing`).
+    out gives `STAND_IN` with no finding of its own. So does a part that is
+    missing because its block or its relay had a mistake
+    (`DeviceRec.missing`). The device then counts as used, but its pins keep
+    their findings.
     """
 
     @functools.wraps(lookup)
@@ -216,9 +218,15 @@ def stands_in(lookup: _Lookup) -> _Lookup:
             return lookup(self, *args)
         except RecordError as err:
             project = current()
-            name = self.family if isinstance(self, ContactRef) else args[0]
-            if not isinstance(owner, Device) or name not in owner._rec.missing:
-                project.refuse(err)
+            name = args[0]
+            if isinstance(self, Ref):
+                name = self.family if isinstance(self, ContactRef) else _family(self.part or "")
+            if isinstance(owner, Device) and name in owner._rec.missing:
+                # The drawing means a part that is not on the device, so each pin of the device
+                # keeps its findings.
+                project.cover(devices=[owner._rec])
+                return STAND_IN
+            project.refuse(err)
             leave_out(project, [owner])
             return STAND_IN
 
@@ -381,18 +389,26 @@ def _joined(args: tuple[object, ...]) -> str:
     return ",".join(text for text in (one_line(arg).strip() for arg in args) if text)
 
 
+_R = TypeVar("_R", bound="Ref")
+
+
 class Ref:
     """A device, or one of its parts, as written in a row: `C1`, `~OL1.trip("17")`.
 
     `part` is None for the bare device name. `labels` are the wire numbers or
     supply names written in the call, split at commas. `details` is what its
     `color=`, `gauge=` and `kind=` state.
+
+    A reference in a variable, such as `coil = m1.coil`, keeps its part when
+    a later `.mount()` changes the names. `spot` is the device that owns the
+    part, and the name of the part there. It is None for a bare name.
     """
 
-    __slots__ = ("details", "device", "labels", "nc", "part", "where")
+    __slots__ = ("_name", "details", "device", "labels", "nc", "spot", "where")
 
     # The relay that a `RelayRef` names, or whose contacts a `ContactRef` names.
     relay: Relay | None = None
+    spot: tuple[DeviceRec, str] | None
 
     def __init__(
         self,
@@ -404,11 +420,36 @@ class Ref:
         details: Details = NONE_STATED,
     ) -> None:
         self.device = device
-        self.part = part
+        self._name = part
+        rec = device._rec
+        self.spot = None if part is None else rec.names.get(part, (rec, part))
         self.details = details
         self.labels = labels
         self.nc = nc
         self.where = at or where()
+
+    @property
+    def part(self) -> str | None:
+        """The name of the part on the device, or None for the bare device name.
+
+        When a second relay on a module changes `coil` to `coil[1]`, this is
+        `coil[1]`. When a mistake takes the part off the device, it is the
+        name that the file wrote.
+        """
+        if self.spot is None:
+            return self._name
+        names = self.device._rec.names
+        return next((name for name, spot in names.items() if spot == self.spot), self._name)
+
+    @property
+    def has_part(self) -> bool:
+        """Whether the device that owned the part still has it. A mounted block can replace it."""
+        return self.spot is not None and self.spot[1] in self.spot[0].parts
+
+    def _of(self, ref: _R) -> _R:
+        """Return *ref*, a copy of this reference with other marks, with the same part."""
+        ref.spot = self.spot
+        return ref
 
     def __call__(
         self,
@@ -428,11 +469,13 @@ class Ref:
         starts there.
         """
         marks = _marks(self, labels, color, gauge, kind)
-        return Ref(self.device, self.part, marks[0], self.nc, where(), marks[1])
+        return self._of(Ref(self.device, self.part, marks[0], self.nc, where(), marks[1]))
 
     def __invert__(self) -> Ref:
         """Use the normally closed side of this contact."""
-        return Ref(self.device, self.part, self.labels, not self.nc, where(), self.details)
+        return self._of(
+            Ref(self.device, self.part, self.labels, not self.nc, where(), self.details)
+        )
 
     @stands_in
     def __getitem__(self, index: object) -> Ref | StandIn:
@@ -518,7 +561,7 @@ class ContactRef(Ref):
         self.doubt = doubt
 
     def _marked(self, labels: tuple[str, ...], nc: bool, details: Details) -> ContactRef:
-        return ContactRef(
+        copy = ContactRef(
             self.device,
             self.family,
             self.part,
@@ -530,6 +573,7 @@ class ContactRef(Ref):
             details=details,
             relay=self.relay,
         )
+        return self._of(copy)
 
     @property
     def sides(self) -> list[ContactSide]:
@@ -594,6 +638,8 @@ class ContactRef(Ref):
             details=self.details,
             relay=self.relay,
         )
+        if one is not None:
+            part.spot = (one.owner, one.part)
         _check_marks(self, part)
         return part
 
@@ -2481,9 +2527,13 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
             continue
         # Each `break` follows a finding about the device that the call doesn't mount.
         own.mount_lost = True
-    _report_late(project, _sockets(_name_mounted(project), call), at)
-    # A block that fits no face names its contacts on no device. The build reports the block.
-    _miss(own, [project._mounted[id(rec)] for rec in seen[1:] if rec.named_on is None])
+    mounting = _name_mounted(project)
+    _report_late(project, _sockets(mounting, call), at)
+    # A row can't name the parts of a device that a mistake keeps off the module or the host. The
+    # finding about the mistake covers such a row.
+    for lost in mounting.lost:
+        for rec in (lost.receiver, lost.on):
+            _miss(rec, [project._mounted[id(lost.device)]])
     # The call may complete the chain from a strip part to a card, such as a ZIPLink module's
     # cable mounted on its CPU after the module, so each strip takes its card's labels here.
     for strip in project.strips:
@@ -2491,12 +2541,20 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
 
 
 def _miss(rec: DeviceRec, items: Iterable[Any]) -> None:
-    """Add to `rec.missing` the contacts of each block in *items* that a mistake keeps off *rec*."""
+    """Add to `rec.missing` the families of each device in *items* that a mistake keeps off *rec*.
+
+    They are the contacts of a block, and every part of a relay that would
+    take the tag of *rec*.
+    """
     for item in items:
         if isinstance(item, list | tuple):
             _miss(rec, item)
-        elif isinstance(item, Device) and item.parts_on_host:
-            rec.missing += tuple(listing.family for listing in _lists(type(item)))
+        elif isinstance(item, Device):
+            own = vars(item).get("_rec")
+            found = [listing.family for listing in _lists(type(item))] if item.parts_on_host else []
+            if own is not None and own is not rec and not own.tagged and own.lender is not rec:
+                found += [_family(key) for key in own.parts]
+            rec.missing = tuple(dict.fromkeys([*rec.missing, *found]))
 
 
 def _mount_example(project: RecordedProject, own: DeviceRec, item: object) -> Hint:
@@ -4981,6 +5039,11 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
             relay=ref.relay,
         )
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
+    # A mistake can take the part off *rec*, and then no name of *rec* leads to it.
+    for kept in (ref, *(ref.relay.refs if ref.relay is not None else ())):
+        if kept.spot is not None and part == kept.part and kept.has_part:
+            owner, key = kept.spot
+            break
     via = None
     on_host = (owner, key) != (rec, part)
     if relay is not None:
@@ -5042,7 +5105,8 @@ def _contact_of(ref: ContactRef) -> str | Doubt:
         sides = tuple(side for side in ref.sides if side.name == ref.part)
         if len(sides) > 1:
             return Doubt(ref.family, sides, named=ref.named)
-    if ref.part is not None:
+    # A block can replace the contact that the file read, with one or more of its own.
+    if ref.part is not None and (ref.has_part or ref.part in ref.device._rec.names):
         return ref.part
     return one_contact(ref.sides, ref.family, ref.nc)
 
@@ -5112,7 +5176,8 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     for device in devices:
         _replace_until_mounted(device, stacks)
     project._clashes = []
-    clashed: set[int] = set()
+    # A device that a mistake drops from mounting has a finding already, so it gets no clash.
+    clashed = {id(rec) for rec in mounting.dropped}
     heights = {id(d): _height(d._rec, mounting.called, set()) for d in devices}
     order = sorted(devices, key=lambda d: -heights[id(d)])
     for device in order:
@@ -5293,19 +5358,50 @@ def _givers(rec: DeviceRec) -> list[DeviceRec]:
     return tagged or [mate for mate in rec.mates if mate.lender is not None]
 
 
+def leave_out_lost(project: RecordedProject) -> None:
+    """Hide the pins of each two faces that a file mounts on each other and that a mistake keeps apart.
+
+    When a file mounts one relay on two modules, the build joins it to
+    neither. The screws of both sockets then get no wire from its coil and
+    its contacts, and the `mount-twice` error is the only finding about
+    them. Every other pin of the devices keeps its findings. A row that names
+    the relay would use either module, so neither one counts as unused. The
+    project calls this function once the file has run.
+    """
+    from ferrule.grammar import elements
+
+    mounting = pair(project.mounts)
+    lost = {id(request) for request in mounting.lost}
+    blocks = [block for sheet in project.sheets for block in sheet.body]
+    rows = {id(el.device) for block in blocks for el in elements(block)}
+    # A row that names the relay below its second mount gets a stand-in, and the module it
+    # reads is then in `left_out`.
+    read = {id(rec) for rec in project.left_out.devices}
+    rows |= {id(p.plug) for p in mounting.called if id(p.request) in lost and id(p.socket) in read}
+    for found in mounting.called:
+        on = [(found.socket, found.socket_face), (found.plug, found.plug_face)]
+        faces = [(rec, rec.attach[face]) for rec, face in on]
+        if id(found.request) in lost:
+            used = [found.socket] if id(found.plug) in rows else []
+            project.cover(devices=used)
+            project.left_out.apart += [(rec, name) for rec, face in faces for name in face.pins]
+
+
 def report_untagged(project: RecordedProject) -> None:
     """Report `untagged` for each device with no tag that takes no tag from a device mounted with it.
 
     The project calls it once the file has run, when every `.mount()` call
-    is known. A device that a `.mount()` call names and
-    that fits no face has a `mount-misfit` error, and that error is its only
-    finding.
+    is known. When a mistake drops a device from mounting, such as a
+    `mount-misfit` or a `mount-twice` error, that error is its only finding.
     """
     called = {id(request.device) for request in project.mounts}
     # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
     called |= {id(rec) for rec in project.left_out.devices}
+    dropped = {id(rec) for rec in pair(project.mounts).dropped}
     for rec in project.devices:
-        if rec.tagged or rec.lender is not None or (not rec.mates and id(rec) in called):
+        if rec.tagged or rec.lender is not None or id(rec) in dropped:
+            continue
+        if not rec.mates and id(rec) in called:
             continue
         example = _tagged(project, rec)
         givers = _givers(rec)
@@ -5497,7 +5593,7 @@ def _name_parts(host: Device, stacks: _Stacks, clashed: set[int]) -> list[Findin
             seen = {text: b.called for b in reversed(lent) for text in shows[id(b)][1].values()}
             seen |= printed
         clashes = {text: seen[text] for text in texts.values() if text in seen}
-        if clashes:
+        if clashes and id(brec) not in clashed:
             others = list(dict.fromkeys(clashes.values()))
             each = "both" if len(others) == 1 else "all"
             own_numbers = [

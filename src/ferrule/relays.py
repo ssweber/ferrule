@@ -56,7 +56,6 @@ from ferrule.hints import Code, Hint, Named, Words, is_name, py_name, spread
 from ferrule.markings import Places
 from ferrule.mount import Mounting, pair
 from ferrule.names import unpacking
-from ferrule.parts import Contact
 from ferrule.project import DeviceRec, RecordedProject, Relay, RelaysRead
 from ferrule.quantities import Wrong, shown
 
@@ -112,6 +111,10 @@ class RelayRef(Ref):
     contact, or with `~` the only NC one. In `feed()` it means no part, so
     the row writes `R5.ch`. `R5.coil` and `R5.ch` name the parts of the
     relay, and `R5.ch[2]` the second contact of a relay that has several.
+
+    The relay keeps a reference to each of its parts (`Relay.refs`). So a
+    row means the same relay when a later `.mount()` takes it off the
+    module, or gives it another place there.
     """
 
     __slots__ = ("relay",)
@@ -166,23 +169,25 @@ class RelayRef(Ref):
     @stands_in
     def _part(self, name: str) -> Ref:
         """Return the part that `R5.ch` names, or raise UnknownName."""
-        relay, rec = self.relay, self.device._rec
-        if not relay.parts:
+        relay, rec, parts = self.relay, self.device._rec, self.relay.parts
+        same = [ref for ref in relay.refs if (ref.part or "").split("[")[0] == name]
+        one = same[0] if len(same) == 1 else None
+        if relay.contacts(name):
+            part = None if one is None else one.part
+            found = ContactRef(
+                self.device, name, part, self.labels, self.nc, details=self.details, relay=relay
+            )
+            return found if one is None else one._of(found)
+        if one is not None:
+            return one._of(Ref(self.device, one.part, self.labels, self.nc, details=self.details))
+        if not parts:
             # A later line took the relay off the module, as a second `.mount()` of it does.
             # With this note, `report_relays()` is sure to have a finding for it.
             rec.reads.append(RelaysRead(where(), len(rec.coils), explained=rec.mount_lost))
             return STAND_IN  # ty: ignore[invalid-explicit-return]
-        same = [part for part in relay.parts if part.split("[")[0] == name]
-        if same and all(isinstance(rec.part_at(part), Contact) for part in same):
-            one = same[0] if len(same) == 1 else None
-            return ContactRef(
-                self.device, name, one, self.labels, self.nc, details=self.details, relay=relay
-            )
-        if len(same) == 1:
-            return Ref(self.device, same[0], self.labels, self.nc, details=self.details)
         if name in ("pin", "spare", "mount"):
-            keys = ", ".join(json.dumps(part) for part in relay.parts)
-            owner, coil = rec.names.get(relay.parts[0], (rec, relay.parts[0]))
+            keys = ", ".join(json.dumps(part) for part in parts)
+            owner, coil = rec.names.get(parts[0], (rec, parts[0]))
             screw = json.dumps(owner.number(owner.parts[coil].pins[0]))
             args = {"pin": f"{screw}, point", "spare": keys, "mount": "..."}[name]
             raise UnknownName(
@@ -196,7 +201,7 @@ class RelayRef(Ref):
             "unknown-part",
             where(),
             f"{relay.name} has no part {name!r}",
-            Hint("use ", spread([rec.part_code(part) for part in relay.parts], last=" or ")),
+            Hint("use ", spread([rec.part_code(part) for part in parts], last=" or ")),
             token=name,
         )
 
@@ -295,6 +300,8 @@ def _relays_of(device: Device) -> _Relays:
         raise AttributeError("relays")
     names, had = len(rec.relays), len(rec.coils)
     if names and names == had:
+        for relay in rec.relays:
+            relay.refs = relay.refs or tuple(Ref(device, part) for part in relay.parts)
         return _Relays((RelayRef(device, relay) for relay in rec.relays), rec)
     rec.reads.append(RelaysRead(where(), had, explained=rec.mount_lost))
     return _Relays([STAND_IN] * max(had + len(_tagged(rec)), names))
