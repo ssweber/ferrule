@@ -1276,8 +1276,9 @@ def pole_current(model: Model, pole: Pole) -> Carries:
     each = [replace(_carries([x]), shared=shared, feeds=()) for x in sides]
     least = min(each, key=lambda x: x.most.amps or math.inf)
     # The build tried no states around a motor of `unsettled`. So the path from a source to its star
-    # contactor may be a short, and the contactor then carries a current that no source feeds.
-    motors = [x.load for x in net.unsettled]
+    # contactor may be a short, and the contactor then carries a current that no source feeds. A pole
+    # with nothing on one side that states a current is no such contactor.
+    motors = [x.load for x in net.unsettled] if all(x.most.amps for x in each) else []
     return least if not feeds or any(x is y for x in least.loads for y in motors) else fed
 
 

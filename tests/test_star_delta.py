@@ -757,6 +757,19 @@ def test_another_motor_that_is_too_large_for_a_contactor_is_an_error(tmp_path: P
     assert (found.level, found.hint) == ("error", "use a K1 rated 130 hp or more")
 
 
+@pytest.mark.parametrize("part", ["Breaker", "SoftStarter"])
+def test_a_load_with_no_current_beside_too_many_starters_gets_no_warning(
+    tmp_path: Path, part: str
+) -> None:
+    devices, rows = many(7, "one contactor")
+    extra = ", poles=3, amps=5)" if part == "Breaker" else ', amps=5).spare("A1", "A2", "ST")'
+    devices += f'F9 = {part}("F9"{extra}\n'
+    devices += 'MN = Motor("MN", hp=2, volts="480vac").pin(Earth, PE)\n'
+    rows += "with power(x, y, z):\n    with wire(F9): load(MN)\n"
+    built = build(tmp_path, devices, rows)
+    assert not about(built, "F9 may carry") + about(built, "F9 carries")
+
+
 @pytest.mark.parametrize("count", [12, 40])
 def test_a_star_delta_starter_beside_ordinary_motors_keeps_its_shares(
     tmp_path: Path, count: int
