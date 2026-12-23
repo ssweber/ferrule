@@ -7,10 +7,17 @@ from dataclasses import replace
 from typing import Literal
 
 from ferrule.capacity import LeftOut
-from ferrule.checks._common import amps_text, at_least, joined, left_texts, pair_text
+from ferrule.checks._common import (
+    amps_text,
+    at_least,
+    joined,
+    left_texts,
+    pair_text,
+    share_note,
+)
 from ferrule.findings import Finding, finding
 from ferrule.hints import Hint, Words, spread
-from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting
+from ferrule.motors import TABLES, MotorLoad, contactor_poles, main_poles, motors, setting, share
 from ferrule.opened import Carried, by_name, carried_by, poles_of
 from ferrule.parts import Through, replaces
 from ferrule.project import DeviceRec, py_name
@@ -88,8 +95,8 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
         any(pole.returns for pole in each),
     )
     # The test of the poles can't judge a load with no pin to count its draw through.
-    judged = {id(x) for x in (*found.off, *found.unsure, *found.dead, *found.passed)}
-    unjudged = [x for x in left.values() if x.load is not None and id(x.load) not in judged]
+    judged = {_key(x) for x in (*found.off, *found.unsure, *found.dead, *found.passed)}
+    unjudged = [x for x in left.values() if x.load is not None and _key(x.load) not in judged]
     if not (found.off or unjudged or found.unsure or found.dead):
         return None
     protective = [p for p in rec.parts.values() if isinstance(p, Through) and p.protects]
@@ -109,7 +116,12 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
         rest = [x.text for x in found.off if not _motor(x)]
         lead.append(f"It feeds {joined([*(x.text for x in driven), *rest])}.")
         lead += doubts
-        lead += [_full_load(x, known.get((id(x.rec), x.part))) for x in driven]
+        poles = poles_of(rec, [guard.part])
+        for x in driven:
+            motor = known.get(_key(x))
+            lead.append(_full_load(x, motor))
+            if motor is not None and (part_of := share(model, poles, motor)) < 1:
+                lead.append(share_note(subject, x.text, part_of, _amps(motor)))
         lead.append("The build sizes no breaker or fuse for a motor.")
         hint = Hint("size ", code, " for ", names, f" by NEC 430.52{write}")
         return _note(rec, lead, unjudged, False, hint)
@@ -154,7 +166,9 @@ def _driven(model: Model, found: Carried) -> tuple[list[MotorLoad], Carried]:
 
 def _contactor(model: Model, rec: DeviceRec) -> Finding | None:
     """Return the note for a contactor, or None when it carries no motor."""
-    mine, found = _driven(model, carried_by(model, contactor_poles(model, rec)))
+    poles = contactor_poles(model, rec)
+    mine, found = _driven(model, carried_by(model, poles))
+    parts = {_key(m): share(model, poles, m) for m in mine}
     doubtful = [*found.unsure, *found.dead]
     unknown = any(_motor(x) for x in doubtful)
     if not (mine or unknown):
@@ -185,13 +199,15 @@ def _contactor(model: Model, rec: DeviceRec) -> Finding | None:
         lead.append(f"It switches {every}.")
         lead.append(f"{joined(each)}, so their horsepower does not add up.")
         return _note(rec, [*lead, *also], [], False, f"pick {tag} by hand{write}")
-    total = sum(m.horsepower or 0 for m in sized)
-    size = f"is {total:g} hp" if len(sized) == 1 else f"are {total:g} hp together"
+    whole = sum(m.horsepower or 0 for m in sized)
+    total = sum((m.horsepower or 0) * parts[_key(m)] for m in sized)
+    size = f"is {whole:g} hp" if len(sized) == 1 else f"are {whole:g} hp together"
     if unsized:
         lead.append(f"It switches {every}. {names} {size}.")
         lead.append(f"{unsized} {state} no hp=, so the total can be higher.")
     else:
         lead.append(f"It switches {names}, which {size}.")
+    lead += [share_note(tag, m.text, part, _amps(m)) for m in sized if (part := parts[_key(m)]) < 1]
     lead += also
     if unknown:
         return _note(rec, lead, [], False, f"pick {tag} by hand{write}")
@@ -220,7 +236,8 @@ def _overload(model: Model, rec: DeviceRec) -> Finding | None:
     if not ranges:
         return None
     keyword, parts = ranges[0]
-    mine, found = _driven(model, carried_by(model, poles_of(rec, parts)))
+    poles = poles_of(rec, parts)
+    mine, found = _driven(model, carried_by(model, poles))
     if not (mine or any(_motor(x) for x in (*found.unsure, *found.dead))):
         return None
     tag = py_name(rec.tag)
@@ -234,7 +251,9 @@ def _overload(model: Model, rec: DeviceRec) -> Finding | None:
         if motor.fla is not None:
             current = amps_text(motor.fla)
             lead.append(f"It protects {names}, whose nameplate current is {current}.")
-            hint = f"pick one whose range holds {at_least(motor.fla)} A, {write}"
+            if (part := share(model, poles, motor)) < 1:
+                lead.append(share_note(tag, names, part, motor.fla))
+            hint = f"pick one whose range holds {at_least(motor.fla * part)} A, {write}"
             return _note(rec, lead, [], False, hint)
         lead.append(f"It protects {names}, which states no nameplate current.")
         if words := motor.current_keywords:
@@ -309,6 +328,13 @@ def _full_load(load: LoadVolts, motor: MotorLoad | None) -> str:
     if motor is not None and isinstance(motor.flc, Unusable):
         return f"The build can't tell {load.text}'s full-load current: {motor.flc.reason}."
     return f"{load.text} states {'' if motor is None else 'no hp= and '}no nameplate current."
+
+
+def _amps(motor: MotorLoad) -> float | None:
+    """Return the nameplate current of *motor*, or else the one of the NEC table, or None."""
+    if motor.fla is not None or not isinstance(motor.flc, int | float):
+        return motor.fla
+    return motor.flc
 
 
 def _state_draws(

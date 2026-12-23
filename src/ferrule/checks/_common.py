@@ -8,10 +8,10 @@ from typing import assert_never
 
 from ferrule.capacity import Current, LeftOut
 from ferrule.connect import Connection
-from ferrule.currents import Doubt
+from ferrule.currents import WINDING, Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
-from ferrule.hints import Hint, spread
+from ferrule.hints import Hint, Words, spread
 from ferrule.project import Element, PinDecl, Point, Switched, name_order, py_name
 from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
@@ -161,6 +161,21 @@ def amps_text(amps: float, unit: str = "A") -> str:
     return f"{round(amps, 4):g} {unit}"
 
 
+def share_note(tag: str, motor: str, part: float, amps: float | None = None) -> str:
+    """Return the sentence that says why *tag* is sized for *part* of the current of *motor*.
+
+    *part* is what `motors.share()` returns, and not 1. *amps* is the
+    current of the motor, or None when the build knows none. With it, the
+    sentence gives the part in amps too.
+    """
+    of = "the motor's current" if amps is None else f"the motor's {amps_text(amps)}"
+    carries = "" if amps is None else f"{amps_text(amps * part)}, "
+    return (
+        f"In delta, each pole of {tag} feeds one winding of {motor}, "
+        f"which carries {carries}{share_text(part, 1)} of {of}."
+    )
+
+
 def at_least(value: float) -> str:
     """Return *value* to four digits, rounded up, so that a part rated at the number is enough."""
     step = 10.0 ** (math.floor(math.log10(value)) - 3)
@@ -212,8 +227,22 @@ def doubt_text(doubt: Doubt, doubtful: Sequence[LoadVolts]) -> Hint:
             )
         case "together":
             return Hint("the build can't tell whether ", loads, " are on at the same time")
+        case "contacts":
+            return unsettled_text([x.code for x in doubtful])
         case other:
             assert_never(other)
+
+
+def unsettled_text(motors: Sequence[Words]) -> Hint:
+    """Return the sentence that says why the build counts the whole of *motors*, which may be in delta."""
+    their, each = ("its", "the motor") if len(motors) == 1 else ("their", "each motor")
+    return Hint(
+        "so many contactors, relays and switches are wired together around ",
+        spread(motors, last=" and "),
+        f" that the build did not work out whether {their} windings are in delta. It counts the "
+        f"whole current of {each}. In delta, a pole that feeds one winding carries "
+        f"{share_text(WINDING, 1)} of that",
+    )
 
 
 def by_hand(reason: Hint, fix: str, never: str) -> Hint:

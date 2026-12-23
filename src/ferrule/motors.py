@@ -19,6 +19,8 @@ the windings of `Motor`:
   current returns through them (opened.py). An overload protects the motor
   when the poles that its `amps=` describes carry the current in the same
   way.
+- Each pole of a contactor or an overload may feed one winding of a motor in
+  delta. The pole then carries 1/√3 of the motor's current (`share()`).
 
 A motor that the tables don't cover gets the reason in place of a current.
 Nothing here reports a finding. The checks in checks/motors.py read the
@@ -31,6 +33,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
+from ferrule.currents import WINDING, feeds_one_winding
 from ferrule.data import Source, motor_columns, motor_current, unread
 from ferrule.opened import Pole, carried_by, poles_of
 from ferrule.parts import Through
@@ -186,6 +189,16 @@ def motors_on(model: Model, poles: Collection[Pole]) -> list[set[tuple[int, str]
         {(id(load.rec), load.part) for load in loads if load.part in load.rec.motors}
         for loads in carried_by(model, poles).sums
     ]
+
+
+def share(model: Model, poles: Collection[Pole], motor: MotorLoad) -> float:
+    """Return the share of the current of *motor* that *poles* are sized for: 1, or `WINDING`.
+
+    It is `WINDING` when each pole feeds one winding of a motor in delta. A
+    contactor there switches that share of the motor's horsepower too,
+    because the winding is on the full voltage.
+    """
+    return WINDING if feeds_one_winding(model, poles, motor.rec, motor.part) else 1
 
 
 def contactor_poles(model: Model, rec: DeviceRec) -> list[Pole]:

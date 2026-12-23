@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+import ferrule
 from ferrule.cli import main
 
 DOCS = Path(__file__).parent.parent / "docs"
@@ -105,6 +106,28 @@ def test_the_concepts_page_shows_what_print_shows(
     main(["check", str(tmp_path / name)])
     (shown,) = blocks(CONCEPTS, "text")
     assert capsys.readouterr().out.startswith(shown)
+
+
+def test_the_motor_type_of_the_concepts_page_gets_the_current_of_a_winding(tmp_path: Path) -> None:
+    own, six = (x for x in blocks(CONCEPTS, "python") if "(Device)" in x or "(Motor)" in x)
+    text = f"""from ferrule import *
+from ferrule.hardware.generic import *
+{own.split("with machine")[0]}
+{six}
+with Location("Panel"):
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
+    KM = Contactor("KM", hp=0.5).spare("coil")
+    M1 = SixLeadMotor("M1", hp=10, fla=14, volts="460vac").pin(Earth, PE)
+with Sheet("Power"):
+    with power(L1, L2, L3):
+        with wire(KM) as (u, v, w): ...
+    M1.pin({{"U1": u, "V1": v, "W1": w, "U2": L2, "V2": L3, "W2": L1}})
+"""
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    (found,) = ferrule.build(ferrule.record(path)).errors
+    assert found.message.startswith("KM is rated 0.5 hp, and it switches M1, which counts as 5.774")
 
 
 @pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS], ids=lambda page: page.stem)

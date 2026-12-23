@@ -4654,11 +4654,7 @@ def _relabel(
         return old if new == old.name else old._copy(name=new, label=None, confirmed=True)
 
     def part(old: Part) -> Part:
-        out = copy.copy(old)
-        out.pins = tuple(pin(p) for p in old.pins)
-        if isinstance(old, Through) and isinstance(out, Through):
-            out.poles = tuple((pin(a), pin(b)) for a, b in old.poles)
-            out.nc = tuple((pin(a), pin(b)) for a, b in old.nc)
+        out = old.with_pins(pin)
         if old.guards is not None:
             out.guards = end(old.guards)
         return out
@@ -5817,16 +5813,7 @@ def _positioned(brec: DeviceRec, places: Mapping[str, int]) -> dict[str, str]:
 
 def _on_screws(part: Part, screws: Mapping[str, Pin]) -> Part:
     """Return a copy of *part* whose pins that *screws* holds are the screws under them."""
-
-    def one(pin: Pin) -> Pin:
-        return screws.get(pin.name, pin)
-
-    out = copy.copy(part)
-    out.pins = tuple(one(p) for p in part.pins)
-    if isinstance(part, Through) and isinstance(out, Through):
-        out.poles = tuple((one(a), one(b)) for a, b in part.poles)
-        out.nc = tuple((one(a), one(b)) for a, b in part.nc)
-    return out
+    return part.with_pins(lambda pin: screws.get(pin.name, pin))
 
 
 def _family(key: str) -> str:

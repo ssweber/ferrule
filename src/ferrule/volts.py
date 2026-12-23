@@ -163,6 +163,9 @@ class LoadVolts:
     `bus` is set when *part* names a `Bus`, the power that the device takes
     through its host's bus. `pins` is then empty, and `each` holds the
     voltages across the host's part.
+
+    `winding` is True when `amps` is the current of one winding of a part
+    in delta, and not that of the whole part (currents.py).
     """
 
     rec: DeviceRec
@@ -172,6 +175,7 @@ class LoadVolts:
     draw: Quantity | None
     amps: float | Unusable | None
     bus: BusPower | None = None
+    winding: bool = False
 
     @property
     def across(self) -> Across | None:
@@ -229,8 +233,11 @@ class LoadVolts:
         A device's only part, or its default part, is the bare tag, such as
         "SV1". Any other part is "R5_8.coil[1]". The coil of a relay that
         has a name on its module is that name, "R5". A draw through a host's
-        bus is never a bare tag, so it reads "AI2.logic".
+        bus is never a bare tag, so it reads "AI2.logic". One winding of a
+        motor reads "a winding of M1".
         """
+        if self.winding:
+            return f"a winding of {replace(self, winding=False).text}"
         if (relay := self.rec.relay_of(self.part)) is not None:
             return relay.text
         return py_name(self.rec.tag) if self._bare else self.rec.part_text(self.part)

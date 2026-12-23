@@ -12,7 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, overload
@@ -452,6 +452,12 @@ class Part:
     def pin_names(self) -> tuple[str, ...]:
         return tuple(p.name for p in self.pins)
 
+    def with_pins(self, new: Callable[[Pin], Pin]) -> Self:
+        """Return a copy of the part with `new(pin)` in place of each pin."""
+        out = copy.copy(self)
+        out.pins = tuple(new(p) for p in self.pins)
+        return out
+
     def __repr__(self) -> str:
         return f"{type(self).__name__}({', '.join(self.pin_names)})"
 
@@ -536,6 +542,12 @@ class Through(Part):
         self._state("draw", draw, (Watts, VA, Amps))
         self._address(address)
         self._signal(signal)
+
+    def with_pins(self, new: Callable[[Pin], Pin]) -> Self:
+        out = super().with_pins(new)
+        out.poles = tuple((new(a), new(b)) for a, b in self.poles)
+        out.nc = tuple((new(a), new(b)) for a, b in self.nc)
+        return out
 
 
 class Contact(Through):
@@ -645,7 +657,7 @@ def _make_poles(poles: Sequence[Pole], confirmed: bool) -> tuple[tuple[Pin, Pin]
     return tuple((_pin(a, confirmed), _pin(b, confirmed)) for a, b in poles)
 
 
-def _unique(poles: Sequence[tuple[Pin, Pin]]) -> list[Pin]:
+def _unique(poles: Iterable[Iterable[Pin]]) -> list[Pin]:
     seen: dict[str, Pin] = {}
     for pole in poles:
         for pin in pole:
@@ -681,6 +693,16 @@ class Load(_Ends):
     are the always-connected side: `Load("A1", Return("A2"))`. The row's power
     block connects them with `ret=`, or you connect them with `.pin()`.
 
+    When both ends of each winding of a motor are on leads of their own,
+    write each winding as a pair, its start first:
+    `Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")`. Its
+    pins are then U1, V1, W1, U2, V2 and W2, in this order. The build reads
+    from the pairs whether the wires can put the windings in delta. The draw
+    is the current of a line in delta, and a pole that feeds one winding
+    carries 1/√3 of it (currents.py). Without the pairs, the build can't
+    tell which two leads belong together, and each pole counts the whole
+    draw.
+
     `draw=` is what the load draws: `Watts(1.5)`, `VA(sealed=7, inrush=70)`,
     `Amps(0.05)`, or `HP(5)` for a motor.
 
@@ -709,7 +731,7 @@ class Load(_Ends):
 
     def __init__(
         self,
-        *pins: PinLike,
+        *pins: PinLike | tuple[PinLike, PinLike],
         symbol: str | None = None,
         default: bool = False,
         confirmed: bool = True,
@@ -725,12 +747,34 @@ class Load(_Ends):
             )
         self.polarized = polarized
         self.circuit = _load_circuit(type(self).__name__, circuit) or self.default_circuit
-        super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
+        self.windings = self._pairs(pins, confirmed)
+        # The starts of the windings come first, so that the three lines land side by side.
+        ends = _unique(zip(*self.windings, strict=True))
+        each = ends or [p for p in pins if not isinstance(p, tuple)]
+        super().__init__(*each, symbol=symbol, default=default, confirmed=confirmed)
         self._state("draw", draw, (Watts, VA, Amps, HP))
         read = None if tolerance is None else accepted(read_tolerance("tolerance", tolerance))
         if read is not None:
             self.stated["tolerance"] = read
             self.at = written_at()
+
+    def _pairs(self, pins: Sequence[Any], confirmed: bool) -> tuple[tuple[Pin, Pin], ...]:
+        """Read the windings that *pins* writes as pairs. Return none when it lists single pins."""
+        if not any(isinstance(p, tuple) for p in pins):
+            return ()
+        if not all(isinstance(p, tuple) and len(p) == 2 for p in pins):
+            raise TypeError(
+                f"{type(self).__name__}: write each winding as a pair of pins, such as "
+                '("U1", "U2"), or write every pin by itself.'
+            )
+        if _check_pins(self, pins, poles=True):
+            return _make_poles(_poles(pins, type(self).__name__), confirmed)
+        return ((Pin("?"), Pin("?")),)
+
+    def with_pins(self, new: Callable[[Pin], Pin]) -> Self:
+        out = super().with_pins(new)
+        out.windings = tuple((new(a), new(b)) for a, b in self.windings)
+        return out
 
     @property
     def ins(self) -> tuple[str, ...]:
@@ -1277,12 +1321,7 @@ def renamed(part: Part, names: Mapping[str, str], labels: Mapping[str, str] | No
         label = (labels or {}).get(pin.name, pin.text)
         return pin if new == pin.name else pin._copy(name=new, label=label)
 
-    out = copy.copy(part)
-    out.pins = tuple(one(p) for p in part.pins)
-    if isinstance(part, Through) and isinstance(out, Through):
-        out.poles = tuple((one(a), one(b)) for a, b in part.poles)
-        out.nc = tuple((one(a), one(b)) for a, b in part.nc)
-    return out
+    return part.with_pins(one)
 
 
 def pins_named(parts: Mapping[str, Part], pins: Mapping[str, Pin], name: str) -> list[str]:
