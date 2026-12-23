@@ -3,13 +3,25 @@
 At a terminal, the resolver asks that the rows of a place bring one circuit,
 or that they lead back to one wire through contacts
 (`resolve._Resolver._terminals`). A bank, and a core of a cable, are such
-places too. This module lifts one of the reasons to refuse a place.
+places too. This module lifts two of the reasons to refuse a place. Every
+other condition stays, so a place that fails one of them is still an error.
 
 - Rows from two or more contactors may meet at a terminal, when nothing else
   that is wired there could feed it. The check `contactors-both-on` warns
   that the contactors must not be on at the same time. An overload, a breaker
   or a fuse may stand between a contactor and the terminal. The line side of
   a part has a rule of its own (`resolve._Resolver._from_contactors`).
+- Two outputs of sensors or PLCs may meet at a terminal, when a contact
+  stands in series with one of them, before the output or after it. The check
+  `outputs-both-on` names the contacts that would join the outputs, unless
+  these can never be closed together.
+
+It also adds one reason to refuse rows. Two outputs of sensors or PLCs that
+no contact keeps apart may not meet at the pin of a load or an input. An `Or`
+of two outputs is one row, so the rule leaves it alone.
+
+Neither rule is for the output of a solid-state relay. It may meet another
+output at a load, and never at a terminal.
 
 `Feeders` reads what the file asks for and not the points, because the
 resolver asks it before it joins the rows of a place.
@@ -17,13 +29,20 @@ resolver asks it before it joins the rows of a place.
 
 from __future__ import annotations
 
+from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from heapq import heappop, heappush
+from itertools import combinations, count, product
+from typing import Literal
 
-from ferrule.connect import Collected, groups
-from ferrule.movers import trips
-from ferrule.parts import Through
-from ferrule.project import DeviceRec, RecordedProject
+from ferrule.connect import Collected, Connection, groups, side_name
+from ferrule.movers import moved_in_panel, throw_of, trips
+from ferrule.parts import Contact, Through
+from ferrule.project import DeviceRec, RecordedProject, name_order
+
+_WAYS = 64
+"""The most ways to one node that a search follows. It takes the ones with the fewest contacts."""
 
 
 @dataclass(frozen=True, eq=False)
@@ -41,6 +60,25 @@ class Side:
         assert isinstance(part, Through)
         return part
 
+    @cached_property
+    def text(self) -> str:
+        """How findings write the side, such as `PLC1.y[1]`."""
+        return side_name(self.rec, self.name, self.nc)
+
+    @cached_property
+    def of_plc(self) -> bool:
+        """True for an output of a PLC, which is a pole in an output `Group`."""
+        among = self.rec.groups.values()
+        return any(group.output and self.name in group.parts for group in among)
+
+    @cached_property
+    def of_relay(self) -> bool:
+        """True for a contact or an output that another part of the device moves, such as a coil.
+
+        The type lists it in `moves`. No part moves the output of a sensor.
+        """
+        return isinstance(self.part, Contact) and moved_in_panel(self.rec, self.name)
+
     @property
     def contactor(self) -> int | None:
         """The `id()` of the contactor whose main poles these are, or None.
@@ -55,22 +93,74 @@ class Side:
         """True for a fuse, a breaker and the heaters of an overload."""
         return self.part.protects is not None or trips(self.rec, self.name)
 
+    @cached_property
+    def kind(self) -> Literal["contact", "solid-state"] | None:
+        """What kind of switch the side is, or None for a part that is neither kind.
+
+        A relay output of a PLC says `symmetric=True`, as `PlcModule` asks.
+        Any other output of a PLC is solid-state.
+        """
+        if isinstance(self.part, Contact):
+            return "solid-state" if self.part.solid_state else "contact"
+        if self.of_plc:
+            return "contact" if self.part.symmetric else "solid-state"
+        return "contact" if self.contactor else None
+
+
+@dataclass(frozen=True)
+class Joint:
+    """Two solid-state outputs that a place joins while all of `contacts` are closed.
+
+    `more` is True when other contacts join the outputs too. `mover` is the
+    tag of the device when one device moves all of several contacts.
+    """
+
+    outputs: tuple[Side, ...]
+    contacts: tuple[Side, ...]
+    more: bool
+    mover: str | None
+
+
+@dataclass(frozen=True)
+class Parallel:
+    """The solid-state outputs that the rows of one place bring together.
+
+    `fixed` lists the outputs of sensors and PLCs that the rows join for
+    good. `apart` is True when a contact stands in series with one output of
+    some other pair. `joints` lists the pairs whose contacts can be closed
+    together. `relay` is True when the rows bring the output of a
+    solid-state relay and another output.
+    """
+
+    fixed: tuple[Side, ...]
+    apart: bool
+    joints: tuple[Joint, ...]
+    relay: bool
+
 
 @dataclass(frozen=True)
 class _Feed:
-    """A way that current can come to a run, from the run `start`, through a pole of `side`.
+    """A way that current can come to a node or a run, from the one that `start` names.
 
-    `forward` is False from the load side of a pole to its line side.
+    It comes through a pole of `side`, or along a conductor when `side` is
+    None. `forward` is False from the load side of a pole to its line side.
+    `bit` stands for the pole when the pole is a contact, and else it is 0.
     """
 
     start: int
-    side: Side
-    forward: bool
+    side: Side | None = None
+    forward: bool = True
+    bit: int = 0
 
     @property
     def contactor(self) -> int | None:
         """The `id()` of the contactor whose main pole this is, or None."""
-        return self.side.contactor
+        return self.side.contactor if self.side else None
+
+
+def _names(sides: Iterable[Side]) -> tuple[Side, ...]:
+    """Return *sides* in the order of their names."""
+    return tuple(sorted(sides, key=lambda side: name_order(side.text)))
 
 
 class Feeders:
@@ -93,7 +183,7 @@ class Feeders:
                             self.sides[pins] = side
         poles = [(a, b, self.sides[frozenset((a, b))]) for a, b in col.poles]
         self.carried = [(a, b) for a, b, side in poles if side.carries]
-        self._read_conductors(col)
+        self._read_conductors(col, poles)
         # The poles that can open between two runs, by the run that each way through them leads to.
         self._opens: dict[int, list[_Feed]] = {}
         for a, b, side in poles:
@@ -102,8 +192,8 @@ class Feeders:
                     feed = _Feed(self._run(start), side, forward)
                     self._opens.setdefault(self._run(end), []).append(feed)
 
-    def _read_conductors(self, col: Collected) -> None:
-        """Read what conducts at all times."""
+    def _read_conductors(self, col: Collected, poles: list[tuple[int, int, Side]]) -> None:
+        """Read what conducts at all times, and each way that current can come to a node."""
         ties: list[tuple[int, int]] = []
         rows: list[tuple[int, int]] = []
         pinned: list[tuple[int, int]] = []
@@ -117,14 +207,34 @@ class Feeders:
         sources = [n.index for n in col.nodes if n.source or n.kind == "supply"]
         # Pins that mounting, a jumper, a bar or an `Or` joins are one node, and so are
         # terminals that a row joins.
-        node = groups(ties)
+        self._node = groups(ties)
+        self._sources = {self._node(n) for n in sources}
         # Where a row lands, the resolver keeps the row and not the `.pin()`.
         out = {b for _, b in col.poles} | {n.index for n in col.nodes if n.source}
-        landed = {node(b) for _, b in rows}
-        pinned = [(a, b) for a, b in pinned if b in out or node(b) not in landed]
+        landed = {self._node(b) for _, b in rows}
+        pinned = [(a, b) for a, b in pinned if b in out or self._node(b) not in landed]
         # A run is all the pins that conductors join, also through overloads, breakers and fuses.
         self._run = groups([*ties, *rows, *pinned, *self.carried])
         self._live = {self._run(n) for n in sources}
+        # A way back is a number with one bit for each contact on it. The names of the contacts
+        # decide the order of the bits, so the order of the file does not.
+        contacts = [pole for pole in poles if pole[2].kind == "contact"]
+        contacts.sort(key=lambda p: (name_order(p[2].text), col.nodes[p[0]].key))
+        self._contacts = [side for _, _, side in contacts]
+        self._throws = [throw_of(side.rec, side.name, side.nc)[:2] for side in self._contacts]
+        bits = {(a, b): 1 << i for i, (a, b, _) in enumerate(contacts)}
+        self._into: dict[int, list[_Feed]] = {}
+        for start, end in [*rows, *pinned, *((b, a) for a, b in pinned)]:
+            self._add(end, _Feed(self._node(start)))
+        for a, b, side in poles:
+            bit = bits.get((a, b), 0)
+            self._add(b, _Feed(self._node(a), side, bit=bit))
+            self._add(a, _Feed(self._node(b), side, forward=False, bit=bit))
+
+    def _add(self, end: int, feed: _Feed) -> None:
+        """Note that *feed* leads to *end*, unless both are one node."""
+        if self._node(end) != feed.start:
+            self._into.setdefault(self._node(end), []).append(feed)
 
     # ── contactors ──────────────────────────────────────────────────────
 
@@ -170,3 +280,114 @@ class Feeders:
                     found.add(feed.start)
                     walk.append(feed.start)
         return found
+
+    # ── solid-state outputs ─────────────────────────────────────────────
+
+    def parallel(self, rows: Sequence[Connection]) -> Parallel:
+        """Return the solid-state outputs that *rows* bring together at the place they land on.
+
+        Two rows bring two outputs when each brings one that does not also
+        feed the other row. The rows join the two for good when neither
+        output has a contact in series that the other lacks.
+        """
+        place = self._node(rows[0].b)
+        starts = dict.fromkeys(self._node(c.a) for c in rows)
+        each = [self._outputs(start, place) for start in starts] if len(starts) > 1 else []
+        relay = False
+        fixed: set[frozenset[Side]] = set()
+        closing: dict[frozenset[Side], set[int]] = {}
+        for (one, behind), (two, others) in combinations(each, 2):
+            for a, b in product(one, two):
+                if a in others or b in behind:
+                    continue
+                if a.of_relay or b.of_relay:
+                    relay = True
+                    continue
+                pair = frozenset((a, b))
+                if not one[a].isdisjoint(two[b]):
+                    fixed.add(pair)
+                ways = closing.setdefault(pair, set())
+                ways |= {x ^ y for x, y in product(one[a], two[b]) if self._can_close(x | y)}
+        joints = [
+            self._joint(_names(pair), ways)
+            for pair, ways in closing.items()
+            if ways and pair not in fixed
+        ]
+        joints.sort(key=lambda joint: [name_order(side.text) for side in joint.outputs])
+        outputs = _names({side for pair in fixed for side in pair})
+        return Parallel(outputs, bool(closing.keys() - fixed), tuple(joints), relay)
+
+    def _joint(self, outputs: tuple[Side, ...], ways: set[int]) -> Joint:
+        """Return the joint of *outputs*, with the contacts of the shortest of *ways*."""
+        way = min(ways, key=lambda way: (way.bit_count(), way))
+        on = self._bits(way)
+        contacts = tuple(dict.fromkeys(self._contacts[i] for i in on))
+        one_mover = len(contacts) > 1 and len({self._throws[i][0] for i in on}) == 1
+        mover = contacts[0].rec.named_part(contacts[0].name)[0].tag if one_mover else None
+        return Joint(outputs, contacts, any(other & way != way for other in ways), mover)
+
+    def _bits(self, way: int) -> list[int]:
+        """Return the index of each contact on *way*, lowest first."""
+        return [i for i in range(way.bit_length()) if way >> i & 1]
+
+    def _can_close(self, way: int) -> bool:
+        """Say whether all the contacts on *way* can be closed together."""
+        spots: dict[Hashable, frozenset[int]] = {}
+        for i in self._bits(way):
+            mover, closed = self._throws[i]
+            spots[mover] = spots.get(mover, closed) & closed
+            if not spots[mover]:
+                return False
+        return True
+
+    def _outputs(self, start: int, place: int) -> tuple[dict[Side, set[int]], set[Side]]:
+        """Return the ways to *start* from each solid-state output, and every output that feeds it.
+
+        The first part lists the outputs that come first on the way back. A
+        way has a bit for each contact between the supply and *start*, both
+        before the output and after it. The search for an output avoids
+        *place*. It goes through contacts, fuses, breakers, contactors and
+        overloads. It stops at any other part, because the build doesn't know
+        what the part does. A diode after each output, for example, lets two
+        outputs feed one coil. From an output, the search goes on to the
+        supply through every part.
+
+        The search takes the ways with the fewest contacts first. So a way
+        that it follows to a node is never replaced by a shorter one.
+        """
+        met: dict[Side, set[int]] = {}
+        fed: dict[Side, set[int]] = {}
+        every: set[Side] = set()
+        kept: dict[tuple[int, Side | None], list[int]] = {}
+        # The count keeps the heap from comparing the nodes and the sides of equal ways.
+        turn = count()
+        todo: list[tuple[int, int, int, int, Side | None]] = [(0, 0, next(turn), start, None)]
+        while todo:
+            _, way, _, node, output = heappop(todo)
+            ways = kept.setdefault((node, output), [])
+            if len(ways) == _WAYS or any(way & other == other for other in ways):
+                continue
+            ways.append(way)
+            if node in self._sources:
+                if output is not None:
+                    fed.setdefault(output, set()).add(way)
+                continue
+            for feed in self._into.get(node, []):
+                side, first = feed.side, output
+                if output is None and feed.start == place:
+                    continue
+                if side is not None and side.kind == "solid-state":
+                    if output is None:
+                        first = side
+                        met.setdefault(side, set()).add(way)
+                    elif not feed.forward:
+                        continue
+                    every.add(side)
+                elif side is not None and side.kind is None and not side.carries:
+                    if output is None:
+                        continue
+                needs = way | feed.bit
+                if needs == way or self._can_close(needs):
+                    heappush(todo, (needs.bit_count(), needs, next(turn), feed.start, first))
+        # With no supply drawn, no contact is known to stand before the output.
+        return {side: fed.get(side) or ways for side, ways in met.items()}, every

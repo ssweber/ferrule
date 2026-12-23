@@ -525,7 +525,7 @@ def _spare_codes(model: Model, load: _LoadSide) -> list[Code]:
 
 
 def rows_joined(model: Model) -> list[Finding]:
-    """Report the line-side rows that the build left out because they would join two circuits.
+    """Report the rows that the build left out because they would join two circuits.
 
     Two rows that name the same side of a part have a `contact-twice`
     finding. When those pairs are the only ones that disagree, this check
@@ -563,13 +563,13 @@ def _arrivals(model: Model, meet: Meet) -> list[_Arrival]:
     """Return what brings each circuit to the place of *meet*, in the order of the files."""
     col = model.collected
     nodes = col.nodes
-    # `contact-twice` does not apply to a terminal, so leave its element out.
+    # `contact-twice` does not apply to a terminal or a load, so leave its element out.
     arrivals = [
         _Arrival(
             circuit,
             id(c.element),
             c.where,
-            None if c.b in col.terminals else c.element,
+            c.element if c.line and c.b not in col.terminals else None,
             _bridged(model, c),
         )
         for circuit, c in zip(meet.circuits, meet.rows, strict=True)
@@ -633,16 +633,23 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             if a.where is not None and a.circuit not in seen:
                 seen.add(a.circuit)
                 frames[a.row] = a.where
-    on = {c.b for m, _ in meets for c in m.rows}
-    pin = model.text(min(on, key=lambda n: nodes[n].key))
-    col = model.collected
-    # Rows that meet on a bank, whether they name the bank or its terminals, meet on its bar,
-    # so the text names the bank once.
-    terminals = {col.bar(n) for n in on & col.terminals}
+    at = sorted(frames.values(), key=_spot)
+    parallel = [m for m, _ in meets if m.outputs]
+    if parallel:
+        texts = [
+            f"{joined([side.text for side in m.outputs])} are solid-state outputs, and "
+            f"{_meeting_place(model, [m])} would join them in parallel."
+            for m in parallel
+        ]
+        problem = " ".join(sorted(texts, key=name_order))
+        hint = "land each output on a place of its own, such as an input or a relay coil"
+        if all(side.of_plc for m in parallel for side in m.outputs):
+            hint = "land one output here, and combine the outputs in the PLC program"
+        return finding("rows-joined", *at, problem=problem, hint=hint)
+    pin = _meeting_place(model, [m for m, _ in meets])
+    terminals = any(c.b in model.collected.terminals for m, _ in meets for c in m.rows)
     fix = "use a part with a line side of its own"
     if terminals:
-        # Lines that land on several terminals meet through a comb or a row between them.
-        pin = joined(sorted((model.text(n) for n in terminals), key=name_order))
         fix = "land them on terminals or cores that nothing joins"
     problem = f"These lines come from different points, and {pin} would connect them."
     if len(frames) == 1 and not terminals:
@@ -652,7 +659,20 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             "connect them."
         )
     hint = f"start these lines from one point, or {fix}"
-    return finding("rows-joined", *sorted(frames.values(), key=_spot), problem=problem, hint=hint)
+    return finding("rows-joined", *at, problem=problem, hint=hint)
+
+
+def _meeting_place(model: Model, meets: list[Meet]) -> str:
+    """Return the name of the terminals that the rows of *meets* land on, or of the first pin."""
+    col = model.collected
+    on = {c.b for meet in meets for c in meet.rows}
+    # Lines that land on several terminals meet through a comb or a row between them. Rows that
+    # meet on a bank, whether they name the bank or its terminals, meet on its bar, so the text
+    # names the bank once.
+    terminals = {col.bar(n) for n in on & col.terminals}
+    if terminals:
+        return joined(sorted((model.text(n) for n in terminals), key=name_order))
+    return model.text(min(on, key=lambda n: col.nodes[n].key))
 
 
 def paths_meet(model: Model) -> list[Finding]:
@@ -677,6 +697,57 @@ def paths_meet(model: Model) -> list[Finding]:
         )
         frames = sorted({c.where for c in meet.rows}, key=_spot)
         found.append(finding("paths-meet", *frames, problem=problem, hint=hint, level="warning"))
+    return found
+
+
+_JOINTS = 3
+"""The most pairs of outputs that one `outputs-both-on` finding names."""
+
+
+def outputs_both_on(model: Model) -> list[Finding]:
+    """Warn about each place that joins two solid-state outputs while some contacts are closed.
+
+    Contacts that can never be closed together, such as the NO and the NC
+    contact of one relay, get no warning.
+    """
+    found = []
+    for meet in model.outputs_meet:
+        nodes = model.collected.nodes
+        on = {c.b for c in meet.rows}
+        places = sorted((model.text(n) for n in on & model.collected.terminals), key=name_order)
+        pin = joined(places) or model.text(min(on, key=lambda n: nodes[n].key))
+        join = "join" if len(places) > 1 else "joins"
+        texts = []
+        for joint in meet.joints[:_JOINTS]:
+            closed = joined([side.text for side in joint.contacts])
+            one = len(joint.contacts) == 1
+            if joint.more:
+                closed = f"a contact such as {closed}" if one else f"contacts such as {closed}"
+            outputs = joined([side.text for side in joint.outputs])
+            texts.append(
+                f"{pin} {join} the solid-state outputs {outputs} in parallel while "
+                f"{closed} {'is' if one else 'are'} closed."
+            )
+            if joint.mover is not None:
+                texts.append(f"{joint.mover} closes these contacts at the same time.")
+            elif not one:
+                texts.append("Make sure that these contacts are never closed at the same time.")
+        if (more := len(meet.joints) - _JOINTS) > 0:
+            texts.append(f"{more} more {'pair meets' if more == 1 else 'pairs meet'} here.")
+        frames = sorted({c.where for c in meet.rows}, key=_spot)
+        hint = (
+            "put two contacts that can't be closed together in series with the outputs, such as the "
+            "NO and the NC contact of one relay, or land each output on a place of its own"
+        )
+        if all(joint.mover for joint in meet.joints):
+            hint = (
+                "land each output on a place of its own, such as an input or a relay coil, or "
+                "write one row with an Or if the outputs may be in parallel"
+            )
+        problem = " ".join(texts)
+        found.append(
+            finding("outputs-both-on", *frames, problem=problem, hint=hint, level="warning")
+        )
     return found
 
 
