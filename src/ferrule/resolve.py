@@ -149,14 +149,18 @@ class Conflict:
     `kind` is the finding it becomes. `other` names the point that the pin
     stays on, or the point of the `.pin()` that disagrees with it. `cause`
     says what put the pin there: `"row"`, `"mount"`, `"jumper"`, `"supply"`
-    or `"pin"`, with `cause_where` and `by` for a `.pin()`. `"cut"` marks a
+    or `"pin"`, with `cause_where` for a `.pin()`. `"cut"` marks a
     pin that its jumpered run no longer reaches. `"ret"` marks a pin that the
     `.pin()` keeps, when the `ret=` at `cause_where` names the point `other`.
-    `asked` is then the pin that the `ret=` puts there. `by_pin` is the pin
-    that `by` names, which can be another pin tied to `pin`. `at` is the node or
+    `asked` is then the pin that the `ret=` puts there. `at` is the node or
     the named point that has the name `other`, when a hint writes it as code.
     For `"symmetric-fed"`, `row` is the row that lands on the side the
     `.pin()` feeds.
+
+    `.pin()`s that disagree with each other can name different pins that a
+    jumper or mounting ties. `named` holds each of the tied pins that `decl`
+    names. `tied` is the lowest of the tied pins, so the conflicts of one
+    mistake have one `tied`.
     """
 
     kind: Literal["pin-two-points", "linked-apart", "symmetric-fed"]
@@ -166,10 +170,10 @@ class Conflict:
     cause: str
     cause_where: Where | None = None
     row: Connection | None = None
-    by: PinDecl | None = None
-    by_pin: int | None = None
     asked: int | None = None
     at: Node | Point | None = None
+    named: tuple[int, ...] = ()
+    tied: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1280,7 +1284,8 @@ class _Resolver:
     ) -> None:
         """Leave out the `.pin()` claims on *pin* outside the *winners* groups, and report them.
 
-        The winners are the groups that the drawing puts the pin in. With
+        *pin* stands for each pin that is tied to it (`_claims`). The
+        winners are the groups that the drawing puts the pin in. With
         none, every `.pin()` on the pin disagrees with another, and none is
         kept.
         """
@@ -1303,7 +1308,10 @@ class _Resolver:
             for claim in ordered:
                 root = uf.find(claim.far)
                 other = next(c for c in ordered if uf.find(c.far) != root)
-                self._conflict(claim.pin, claim, self._describe(uf, [other]), "pin", other)
+                decl = claim.connection.decl
+                named = tuple(sorted({c.pin for c in losing if c.connection.decl is decl}))
+                at = self._describe(uf, [other])
+                self._conflict(claim, at, "pin", other.connection.where, named, pin)
             return
         # A row that lands on the fed side is to blame only when no .pin() agrees with it.
         alone = all(c.rank == 0 for c in kept)
@@ -1323,23 +1331,27 @@ class _Resolver:
             if fed_rows and not decl.jumpered:
                 continue
             other = self._describe(uf, kept, claim.pin)
-            self._conflict(claim.pin, claim, other, cause[0], cause[1])
+            self._conflict(claim, other, cause[0], cause[1])
 
     def _conflict(
-        self, pin: int, claim: Claim, at: Node | Point, cause: str, by: Claim | Where | None
+        self,
+        claim: Claim,
+        at: Node | Point,
+        cause: str,
+        where: Where | None,
+        named: tuple[int, ...] = (),
+        tied: int | None = None,
     ) -> None:
         decl = claim.connection.decl
         assert decl is not None
         kind = "linked-apart" if id(decl) in self.runs else "pin-two-points"
-        where = by.connection.where if isinstance(by, Claim) else by
-        other, by_pin = (by.connection.decl, by.pin) if isinstance(by, Claim) else (None, None)
         self.conflicts.append(
             Conflict(
-                *(kind, pin, decl, _name_at(at), cause),
+                *(kind, claim.pin, decl, _name_at(at), cause),
                 cause_where=where,
-                by=other,
-                by_pin=by_pin,
                 at=at,
+                named=named,
+                tied=tied,
             )
         )
 

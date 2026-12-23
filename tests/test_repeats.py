@@ -5,6 +5,7 @@ Python keeps only the last entry, so an earlier one, such as a wire of `.pin()`,
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 import pytest
@@ -322,10 +323,49 @@ def test_two_pins_that_the_device_joins(tmp_path: Path, given: str, count: str) 
     assert [caret_text(found, i) for i in (0, 1)] == ["L1", "N"]
 
 
-def test_a_pin_written_twice_beside_a_joined_one_names_itself(tmp_path: Path) -> None:
+def test_a_pin_written_twice_beside_a_joined_one_gives_one_finding(tmp_path: Path) -> None:
+    # Both keys name 2, and the first names 1 too. One change to the call mends all of it.
     body = JOINED.format('{("1", "2"): L1, "2": N}')
     findings = build(tmp_path / "panel.py", HEAD + body)
     assert [f.hint for f in findings if f.code == "pin-two-points"] == [
         "connect 1 and 2 to one point",
-        "write 2 once in the .pin()",
     ]
+
+
+TIED = """\
+class Tied(Device):
+    a, b, c = Load("1", "11"), Load("2", "12"), Load("3", "13")
+    first, second = Jumper("1", "2"), Jumper("2", "3")
+with MAIN: X1 = Tied("X1").pin(("11", "12", "13"), L2)
+"""
+
+
+@pytest.mark.parametrize(
+    "order", list(itertools.permutations([("1", "L1"), ("2", "N"), ("3", "L3")]))
+)
+def test_three_pins_that_a_device_joins_give_one_finding(
+    tmp_path: Path, order: tuple[tuple[str, str], ...]
+) -> None:
+    pins, points = zip(*order, strict=True)
+    keys = ", ".join(f'"{pin}": {point}' for pin, point in order)
+    calls = "".join(f'X1.pin("{pin}", {point})\n' for pin, point in order)
+    for given, count in ((f"X1.pin({{{keys}}})\n", "one .pin() puts"), (calls, "3 .pin()s put")):
+        findings = build(tmp_path / "panel.py", HEAD + TIED + given)
+        (found,) = [f for f in findings if f.code == "pin-two-points"]
+        listed = "{}, {} and {}"
+        assert found.message == (
+            f"X1 joins {listed.format(*pins)} inside, and {count} them on "
+            f"{listed.format(*points)}, so they are on none of them."
+        )
+        assert found.hint == f"connect {listed.format(*pins)} to one point"
+        assert [caret_text(found, i) for i in range(3)] == list(points)
+
+
+def test_a_finding_names_each_joined_pin_of_a_pin_call(tmp_path: Path) -> None:
+    # The first key names two of the three joined pins.
+    findings = build(tmp_path / "panel.py", HEAD + TIED + 'X1.pin({("1", "3"): L1, "2": N})\n')
+    (found,) = [f for f in findings if f.code == "pin-two-points"]
+    assert found.message == (
+        "X1 joins 1, 3 and 2 inside, and one .pin() puts them on L1 and on N, "
+        "so they are on neither."
+    )
