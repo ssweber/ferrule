@@ -228,7 +228,9 @@ class Glyph:
     (`BuiltPart.symbol`), such as "coil", and "terminal" on a strip or a
     cable. Every symbol set lists it. It is "box" when the device type
     writes a `symbol=` that no set lists, and for a reference to a part
-    that the device does not have. `symbol` is None on each kind of `NAME_KINDS`, which draws its
+    that the device does not have. A part of a PLC card that would be a
+    plain box has the symbol of the card (`ferrule.grid.compose.Prints`).
+    `symbol` is None on each kind of `NAME_KINDS`, which draws its
     text only. `track` and
     `column` are the cell of line 0. Line i is the cell i tracks below it.
     When `across` is True, line i is the cell i columns right of it. That

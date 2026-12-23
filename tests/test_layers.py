@@ -382,6 +382,7 @@ GRID = {
         "ferrule.fonts",
         "ferrule.grid.cells",
         "ferrule.grid.layers",
+        "ferrule.grid.symbol",
         "ferrule.ids",
         "ferrule.style",
         "ferrule.xref",

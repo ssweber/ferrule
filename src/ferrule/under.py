@@ -1,10 +1,10 @@
 """What a part prints with its symbol besides the tag of its device, its pins and its description.
 
-`Under` reads four things from the built project: the rating of a part,
+`Under` reads five things from the built project: the rating of a part,
 the delay that the coil of a timer prints, the positions of the contacts of
-a selector switch, and the name of a relay in a module. The entry of a
-symbol says whether the symbol prints a rating (`symbols.Entry.rated`). The
-layers of `ferrule.grid` read all four here.
+a selector switch, the name of a relay in a module, and the PLC address of
+a channel. The entry of a symbol says whether the symbol prints a rating
+(`symbols.Entry.rated`). The layers of `ferrule.grid` read all five here.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from ferrule.style import Style
 
 
 class Under:
-    """The rating, the delay, the positions or the relay's name that each part of a built project prints."""
+    """The rating, the delay, the positions, the relay's name or the address that each part of a built project prints."""
 
     def __init__(self, built: BuiltProject, style: Style) -> None:
         self.style = style
@@ -29,6 +29,12 @@ class Under:
         }
         self.relays = {
             (d.tag, p.name): p.relay for d in built.devices for p in d.parts if p.relay is not None
+        }
+        self.addresses = {
+            (d.tag, p.name): p.address
+            for d in built.devices
+            for p in d.parts
+            if p.address is not None
         }
         self.ratings = {(p.device, p.part): p.rating for p in built.protections}
         self.delays = {
@@ -41,6 +47,10 @@ class Under:
     def tag_of(self, tag: str | None, part: str | None, text: str) -> str:
         """Return the tag that part *part* of device *tag* prints: the name of its relay, or *text*."""
         return text if tag is None or part is None else self.relays.get((tag, part), text)
+
+    def address_of(self, tag: str, part: str | None) -> str | None:
+        """Return the PLC address of part *part* of device *tag*, such as "X001", or None when it states none."""
+        return None if part is None else self.addresses.get((tag, part))
 
     def turn_of(self, tag: str, part: str | None) -> Turn | None:
         """Return the positions that work part *part* of device *tag*, or None when no selector does."""

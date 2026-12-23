@@ -23,9 +23,10 @@ The layers:
 
 - "labels": the tag, the rating and the description of a part, the
   positions of a selector switch, and the words of a name.
-- "pins": the name of each pin, and the strip and the screw of a
-  terminal. Terminals of one strip that stand side by side can print
-  the strip once, at the first of them (`_run_tags`).
+- "pins": the name of each pin, the PLC address of each channel of a
+  card, and the strip and the screw of a terminal. Terminals of one strip
+  that stand side by side can print the strip once, at the first
+  of them (`_run_tags`).
 - "numbers": the wire number of the line into a glyph.
 - "marks": a slash across a wire with the words of `BuiltWire.mark` beside
   it, such as the color "ORG" or the size "14 AWG". Only a wire whose
@@ -55,7 +56,15 @@ from typing import Literal
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.coils import Moved
-from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, close_tracks, fixed_tracks
+from ferrule.grid.cells import (
+    NAME_KINDS,
+    Glyph,
+    Grid,
+    cells_of,
+    close_tracks,
+    fixed_tracks,
+    parts_of,
+)
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
 from ferrule.ids import BankId, PinId, WireId
@@ -70,8 +79,9 @@ RefMark = Literal["no", "nc", "figure"]
 class AtSlot:
     """Slot *name* of the symbol of glyph *glyph*.
 
-    A "pin" slot is the one of pin *pin* on line *line*, and a "position"
-    slot is the one of the position that *line* counts.
+    A "pin" slot is the one of pin *pin* on line *line*, and an "address"
+    slot is the one of line *line*. A "position" slot is the one of the
+    position that *line* counts.
     """
 
     glyph: int
@@ -83,7 +93,7 @@ class AtSlot:
         """Say whether *slot* of the glyph's symbol is the slot that this anchor names."""
         if slot.name != self.name:
             return False
-        if self.name not in ("pin", "position"):
+        if self.name not in ("pin", "address", "position"):
             return True
         return (slot.pin, slot.line) == (self.pin, self.line)
 
@@ -360,9 +370,10 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     where the strip goes, "TB:P", as the wire list writes it.
     A symbol with a slot in the middle of each line, such as a
     box, prints its tag and the name of its pins as one text in its slot
-    "port", such as "PLC1:X1", when its pins have one name. It prints one
-    name in the middle of a line whose two pins have one name. A symbol
-    prints its tag and the name of each pin otherwise, and the
+    "port", such as "HMI1:+", when its pins have one name. It prints one
+    name in the middle of a line whose two pins have one name. A PLC card
+    prints its tag, the name of each terminal and the PLC address of each
+    channel. Any other symbol prints its tag, the name of each pin and the
     description, after the rating when its entry is `rated`, and then the
     notes on its spare leads (`Glyph.notes`). A contact of a selector switch
     prints the positions that close it before all of these, and the word of
@@ -401,8 +412,14 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
             found.append(Entry("pins", AtSlot(index, "pin", None, line), first))
             continue
         found.append(Entry("pins", AtSlot(index, "pin", "in", line), first))
-        if last is not None and last != first:
+        # A card has a terminal at each end that has a pin, and each terminal has its name.
+        if last is not None and (last != first or sym.names == "card"):
             found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
+    if sym.names == "card" and glyph.device is not None:
+        for line, part in parts_of(glyph):
+            if address := under.address_of(glyph.device, part):
+                found.append(Entry("pins", AtSlot(index, "address", None, line), address))
+        return _held(sym, found)
     if glyph.device is not None:
         if (turn := under.turn_of(glyph.device, glyph.part)) is not None:
             found += [

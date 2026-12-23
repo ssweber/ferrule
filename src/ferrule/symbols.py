@@ -23,11 +23,12 @@ run.
 
 A symbol says where its text goes, and the sheet says what the text is. Each
 `Slot` has a name: "tag", "description", "refs" and "pin", "port" on a box,
-"cable" on a cable, "position" and "spring" on a selector switch, and
-"strip" and "screw" on a terminal. A symbol has a slot for each text that a sheet prints
-with it, and for no other. So a box has no "description" slot, and a
-terminal has no "tag" and no "pin" slot. `Drawing.names` says which texts a
-symbol has, and they are the same on both pages. The entry of a symbol says
+"address" on a PLC card, "cable" on a cable, "position" and
+"spring" on a selector switch, and "strip" and "screw" on a terminal. A
+symbol has a slot for each text that a sheet prints with it, and for no
+other. So a box has no "description" slot, and a terminal has no "tag" and
+no "pin" slot. `Drawing.names` says which texts a symbol has, and they are the
+same on both pages. The entry of a symbol says
 whether it prints a rating, and whether it can draw one box over the rows of
 a span (`Entry`).
 
@@ -42,7 +43,9 @@ link between the poles of one device. Others, such as a motor, span all
 the lines. Every set lists the symbol "box". A name that the set does not
 list is drawn as a box. A box prints each pin's name inside it
 (`Symbol.names` "inside"), and its entry can spread over the rows of a
-span (`Entry.spread`).
+span (`Entry.spread`). The box of a PLC card (`Symbol.names` "card") has a
+ring on its edge at each terminal, and it prints the PLC address of each
+line too.
 
 The symbols are built from a small kit of pieces that several symbols share:
 the leads, the posts of a switch or a breaker, a contact's plates and the
@@ -77,6 +80,7 @@ from ferrule.drawing import (
     SlotName,
     Stub,
     StubName,
+    Terminals,
     core_slash,
     finish,
     ink,
@@ -313,6 +317,7 @@ def symbol(
     labels: LabelStyle = STYLE.labels,
     plugs: Plugs = (),
     through: bool = False,
+    terminals: Terminals | None = None,
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
@@ -322,6 +327,8 @@ def symbol(
     a chevron at a pin for each molded plug that it goes through
     (`plugged()`). *through* is True for a part with a pin on the right of
     a line. Every symbol then has pin "out" on each line (`Entry.through`).
+    *terminals* lists the pins where a PLC card draws a terminal, and None
+    draws one at every pin. No other symbol reads it.
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -330,7 +337,7 @@ def symbol(
         style = replace(style, labels=labels)
     found = entry(name, style.symbol_set)
     draw = (found.through or found.draw) if through else found.draw
-    return _symbol(draw(max(lines, 1), nc and found.nc, style), plugs, style)
+    return _symbol(draw(max(lines, 1), nc and found.nc, style), plugs, style, terminals)
 
 
 @cache
@@ -341,6 +348,7 @@ def spread(
     labels: LabelStyle = STYLE.labels,
     spares: tuple[str, ...] = (),
     plugs: Plugs = (),
+    terminals: Terminals | None = None,
 ) -> Symbol:
     """Return symbol *name* as one box over lines at *ys*, which may stand any distance apart.
 
@@ -350,15 +358,15 @@ def spread(
     draws a spare core with each marking of *spares* on its last lines, one
     on each. *plugs* puts a chevron at a pin for each molded plug that it
     goes through (`plugged()`), such as where an extension's plug meets a
-    bulkhead's receptacle. Raise `LookupError` when the entry of
-    *name* in the set has no `Entry.spread`.
+    bulkhead's receptacle. *terminals* is as in `symbol()`. Raise
+    `LookupError` when the entry of *name* in the set has no `Entry.spread`.
     """
     if style.labels != labels:
         style = replace(style, labels=labels)
     draw = entry(name, style.symbol_set).spread
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
-    return _symbol(draw(ys, style, spares), plugs, style)
+    return _symbol(draw(ys, style, spares), plugs, style, terminals)
 
 
 @dataclass(frozen=True)
@@ -386,8 +394,15 @@ def picture(name: str, nc: bool, style: Style) -> Picture:
     return Picture(shapes, drawn.width)
 
 
-def _symbol(drawing: Drawing, plugs: Plugs, style: Style) -> Symbol:
-    """Return *drawing* as a symbol on a page of *style*: turned, with the slots of its texts and its *plugs*."""
+def _symbol(
+    drawing: Drawing, plugs: Plugs, style: Style, terminals: Terminals | None = None
+) -> Symbol:
+    """Return *drawing* as a symbol on a page of *style*: turned, with the slots of its texts and its *plugs*.
+
+    A PLC card gets its *terminals* first (`_faced`).
+    """
+    if drawing.names == "card":
+        drawing = _faced(drawing, terminals, style)
     drawn = turned(drawing, style)
     rules = labels_of(style)
     slots = rules.slots(drawn, style)
@@ -878,10 +893,44 @@ def _spread(body: Span, names: Names = "outside") -> Spread:
     return spread
 
 
-def _box(body: Span) -> Entry:
+def _box(body: Span, names: Names = "inside") -> Entry:
     """Return the entry of a box: *body* over every line, each pin's name inside, and a spread for a span."""
-    spread = _spread(body, names="inside")
+    spread = _spread(body, names)
     return Entry(_evenly(spread), per_line=False, spread=spread)
+
+
+def _faced(drawing: Drawing, terminals: Terminals | None, style: Style) -> Drawing:
+    """Return the box *drawing* of a PLC card with a terminal at each pin of *terminals*, or at every pin.
+
+    A terminal is an open ring. The line ends at the ring, and the edge of
+    the box runs through its middle and stops at the ring on each side. A
+    pin is at the outer side of its ring. So an edge that has pins stands
+    one radius in from them. Every other shape of *drawing* is left out.
+    """
+    r = style.sizes.terminal_radius
+    pins = [p for p in drawing.pins if terminals is None or (p.name, p.line) in terminals]
+    left, right = r, drawing.width - r
+    top, bottom = drawing.box.y, drawing.box.y + drawing.box.h
+    # The outline runs from the top left corner to the right, and back up the left edge.
+    pieces = [[(left, top), (right, top)]]
+    for pin in sorted((p for p in pins if p.name == "out"), key=lambda p: p.y):
+        pieces[-1].append((right, pin.y - r))
+        pieces.append([(right, pin.y + r)])
+    pieces[-1] += [(right, bottom), (left, bottom)]
+    for pin in sorted((p for p in pins if p.name == "in"), key=lambda p: -p.y):
+        pieces[-1].append((left, pin.y + r))
+        pieces.append([(left, pin.y - r)])
+    if len(pieces) == 1:
+        outline: list[Shape] = [Rect(left, top, right - left, bottom - top)]
+    else:
+        # The last piece ends where the first one starts, so the two are one line.
+        first, *others = pieces
+        others[-1] += first
+        outline = [Polyline(tuple(points), "symbol") for points in others]
+    rings = [Circle(left if p.name == "in" else right, p.y, r) for p in pins]
+    shapes = (*outline, *rings)
+    held = tuple((p.name, p.line) for p in pins)
+    return replace(drawing, shapes=shapes, box=ink(shapes, style), terminals=held)
 
 
 # ── Poles ──────────────────────────────────────────────────────────────
@@ -1938,6 +1987,7 @@ def _iec_transformer(lines: int, nc: bool, style: Style) -> Drawing:
 # ── The table ──────────────────────────────────────────────────────────
 
 _BOX = _box(_rect)
+_CARD = _box(_rect, "card")
 _CONTACT = Entry(_poles_nc(_contact), per_line=True, nc=True)
 _COIL = Entry(_round(lambda k: k.coil_radius, _nothing), per_line=False)
 # IEC 60617 marks the cores of one cable with a loop across them, and a shielded cable with
@@ -2017,15 +2067,12 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
                 "source",
                 "port",
                 "reference",
-                "plc_input",
-                "plc_output",
-                "plc_analog_input",
-                "plc_power",
                 "hmi",
                 "power_supply",
             ),
             _BOX,
         ),
+        **dict.fromkeys(("plc_input", "plc_output", "plc_analog_input", "plc_power"), _CARD),
     }
 )
 """Every symbol of the ANSI set, by the name that a part's `symbol=` gives."""

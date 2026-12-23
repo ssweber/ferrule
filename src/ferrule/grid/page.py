@@ -101,7 +101,7 @@ from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.layers import AtList, AtSlot, Entry, marked
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
-from ferrule.grid.refs import PART_KINDS, Cite, Room, contacts_of, end, entries, room
+from ferrule.grid.refs import PART_KINDS, Cite, Room, contacts_of, end, entries, figure_ref, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
 from ferrule.ids import NodeId, PinId
@@ -471,7 +471,7 @@ def _refer(
                     for port in grid.cells[cell].ports
                     if port.pin is not None and (key := figures.block_pin(devices, port.pin))
                 ]
-                return Entry("references", at, on(pins), mark="figure")
+                return figure_ref(cite.glyph, glyph, on(pins), style)
             case "arrow":
                 where = xref.Spot(grid.label, *put.middle(glyph.track, glyph.column))
                 own = end(grid, cite.glyph, where)

@@ -33,6 +33,7 @@ from ferrule.flow import FLOWS, LEVEL, UPRIGHT, WAY, Flow
 from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
+from ferrule.labels import LABELS
 from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
 from ferrule.style import (
     PRESETS,
@@ -172,6 +173,7 @@ UNLINKED = {"fuse", "terminal", "core"}
 # A terminal prints its strip and its screw, and no pin name. A cable's capsule prints the
 # color of each core by its slash instead.
 UNNAMED = {"marking", "cable"}
+BOXED = {"inside", "card"}
 
 
 def whole_units(size: float, unit: float = STYLE.grid) -> bool:
@@ -599,7 +601,7 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     if sym.names != "outside":
         # A box and a terminal print no description, so they have no slot for one, and their
         # references start under the ink. A terminal prints no tag either.
-        assert (len(tags), descriptions) == (int(sym.names == "inside"), [])
+        assert (len(tags), descriptions) == (int(sym.names in BOXED), [])
         assert refs.after is None
         if not tags:
             return
@@ -661,7 +663,7 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool
 ) -> None:
     sym = symbols.symbol(name, lines, nc, styled(symbol_set))
-    inside = sym.names == "inside"
+    inside = sym.names in BOXED
     named = {(s.pin, s.line): s for s in sym.slots if s.name == "pin" and s.pin is not None}
     # A terminal prints its strip and its screw, and no pin name.
     side = [p for p in sym.pins if p.step != WAY["bottom"] and sym.names not in UNNAMED]
@@ -677,7 +679,7 @@ def test_each_pin_name_stands_under_its_line_outside_its_pin_or_inside_a_box(
             assert slot.anchor == ("end" if left else "start")
             assert slot.y > pin.y
     middles = [s for s in sym.slots if s.name == "pin" and s.pin is None]
-    if inside:
+    if sym.names == "inside":
         # Each line of a box has a slot in the middle, for a line whose pins have one name.
         expected = [(sym.width / 2, i, "middle") for i in range(lines)]
         assert [(s.x, s.line, s.anchor) for s in middles] == expected
@@ -729,8 +731,8 @@ def test_the_variants_hold_every_symbol_that_tumbler_draws(symbol_set: SymbolSet
 
 
 def test_a_name_that_the_set_does_not_have_draws_a_box() -> None:
-    assert symbols.entry("lmit_switch") is symbols.entry("plc_input")
-    assert symbols.symbol("lmit_switch", 2, nc=True) == symbols.symbol("plc_input", 2)
+    assert symbols.entry("lmit_switch") is symbols.entry("box")
+    assert symbols.symbol("lmit_switch", 2, nc=True) == symbols.symbol("box", 2)
 
 
 @pytest.mark.parametrize("symbol_set", SETS)
@@ -786,9 +788,14 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     assert (pins["in", 1].x < 0, pins["in", 1].y > STYLE.line_gap) == (True, True)
     assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
     # A box puts each pin's name inside. It prints no description, so it has no slot for one.
-    box = symbols.symbol("plc_input")
+    box = symbols.symbol("hmi")
     assert {s.name for s in box.slots} == {"tag", "port", "pin", "refs"}
     assert box.names == "inside"
+    # The box of a PLC card prints the address of each line too.
+    card = symbols.symbol("plc_input", 2)
+    assert {s.name for s in card.slots} == {"tag", "pin", "address", "refs"}
+    assert [s.line for s in card.slots if s.name == "address"] == [0, 1]
+    assert card.names == "card"
     # A transformer on one line is drawn as a box, but it is not a module.
     transformer = symbols.symbol("transformer")
     assert transformer.names == "outside"
@@ -852,6 +859,7 @@ def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
 REQUIRED: dict[str, set[str]] = {
     "outside": {"tag", "description", "refs", "pin"},
     "inside": {"tag", "port", "refs", "pin"},
+    "card": {"tag", "refs", "pin", "address"},
     "marking": {"refs", "strip", "screw"},
     "cable": {"cable", "description", "refs", "pin"},
 }
@@ -873,7 +881,7 @@ def required(name: str, sym: Symbol) -> set[str]:
 
 def boxed(name: str, style: Style) -> bool:
     """Say whether the set of *style* draws symbol *name* as a box, with each pin's name inside."""
-    return symbols.symbol(name, style=style).names == "inside"
+    return symbols.symbol(name, style=style).names in BOXED
 
 
 FLIPPED: dict[str, Entry] = {
@@ -1037,7 +1045,10 @@ def test_the_mark_of_a_motor_stays_in_the_middle_of_its_ring_upright() -> None:
 
 
 STACKED = ("tag", "spring", "port", "cable", "description", "refs")
-"""The slots of the stack of an upright symbol, from the top down. A symbol has "tag" or "cable", and a box has "port" too."""
+"""The slots of the stack of an upright symbol, from the top down.
+
+A symbol has "tag" or "cable", and a box has "port" too.
+"""
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
@@ -1088,7 +1099,7 @@ def test_upright_pin_names_center_in_boxes_and_stand_beside_exposed_pins(
     for pin in ends:
         slot = named[pin.name, pin.line]
         top = pin.step == WAY["top"]
-        if sym.names == "inside":
+        if sym.names in BOXED:
             # Nothing runs through the box. Keep the name on its wire with either setting.
             assert slot.anchor == "middle" and slot.x == pin.x
             assert pin.y < slot.y - size if top else slot.y < pin.y
@@ -1260,6 +1271,7 @@ SAMPLES = {
     "description": "Door open",
     "refs": "4.12",
     "pin": "13",
+    "address": "X001",
     "position": "HAND",
     "spring": "spring return from HAND",
     "strip": "TB10",
@@ -1299,6 +1311,10 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
         if slot.name == "port":
             # A box prints this text in place of its tag.
             continue
+        if slot.name == "address" and slot.line:
+            # A part has one address, on its first line. In a span each line is a part of its
+            # own, and the page leaves room for the addresses between the lines.
+            continue
         if slot.into is not None or (slot.name == "pin" and slot.pin is None and named):
             # The strip of a level terminal prints in its screw. The middle of a line of a
             # box holds a name in place of the names of its two pins.
@@ -1333,8 +1349,18 @@ TEXTS: tuple[dict[str, str], ...] = (
 def test_no_two_slots_of_a_symbol_overlap_when_each_prints(
     symbol_set: SymbolSet, name: str, lines: int, nc: bool, flow: Flow, texts: dict[str, str]
 ) -> None:
-    style = styled(symbol_set, **texts)
-    sym = symbols.symbol(name, lines, nc, directed(style, flow), style.labels)
+    style = directed(styled(symbol_set, **texts), flow)
+    sym = symbols.symbol(name, lines, nc, style, style.labels)
+    if sym.names == "card":
+        # A page draws a card as long as its texts need.
+        name_box, address_box = (
+            flow.spans(text_box(0, 0, SAMPLES[slot], FONTS[slot], "start"))
+            for slot in ("pin", "address")
+        )
+        one, address = name_box[1] - name_box[0], address_box[1] - address_box[0]
+        length = LABELS[flow].card_length(one, one, address, style)
+        style = replace(style, symbols=replace(style.symbols, width=math.ceil(length / style.grid)))
+        sym = symbols.symbol(name, lines, nc, style, style.labels)
     for stub in (None, sym.earth, sym.ret):
         if stub is None and sym.slots_for(stub) != sym.slots:
             continue
@@ -1420,7 +1446,7 @@ def test_every_symbol_of_a_part_with_a_pin_on_its_right_has_that_pin_on_each_lin
                 place = sym.pin(pin, line)
                 assert place is not None, (name, lines, pin, line)
                 assert any(touches(shape, place.x, place.y) for shape in sym.shapes), (name, place)
-                if sym.names in ("outside", "inside"):
+                if sym.names in {"outside", *BOXED}:
                     slots = [s for s in sym.slots if (s.name, s.pin, s.line) == ("pin", pin, line)]
                     assert len(slots) == 1, (name, lines, pin, line)
 
@@ -1571,7 +1597,7 @@ def test_stub_mark_draws_the_stub_from_a_pin_and_an_earth_mark_only_at_an_earth_
 
 IEC = styled("iec")
 
-REUSED = {name for name, entry in symbols.ANSI.items() if entry is symbols.entry("box")} | {
+REUSED = {name for name in symbols.ANSI if boxed(name, STYLE)} | {
     "motor",
     "valve",
     "horn",

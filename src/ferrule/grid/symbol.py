@@ -20,7 +20,7 @@ from types import MappingProxyType
 
 from ferrule import symbols
 from ferrule.grid.cells import Glyph, GlyphKind
-from ferrule.labels import as_read
+from ferrule.labels import as_read, labels_of
 from ferrule.style import Style
 
 
@@ -38,8 +38,24 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
         return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style)
     through = any(last is not None for _, last in glyph.pins)
     return symbols.symbol(
-        glyph.symbol, glyph.lines, glyph.nc, style, style.labels, glyph.plugs, through
+        glyph.symbol,
+        glyph.lines,
+        glyph.nc,
+        style,
+        style.labels,
+        glyph.plugs,
+        through,
+        _terminals(glyph),
     )
+
+
+def _terminals(glyph: Glyph) -> symbols.Terminals:
+    """Return each pin of *glyph* that has a name, which is where a PLC card draws a terminal."""
+    found: list[tuple[symbols.PinName, int]] = []
+    for line, (first, last) in enumerate(glyph.pins):
+        found += [("in", line)] if first is not None else []
+        found += [("out", line)] if last is not None else []
+    return tuple(found)
 
 
 def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
@@ -49,7 +65,18 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
-    return symbols.spread(glyph.symbol, ys, style, style.labels, glyph.spares, glyph.plugs)
+    return symbols.spread(
+        glyph.symbol, ys, style, style.labels, glyph.spares, glyph.plugs, _terminals(glyph)
+    )
+
+
+def marks_figure(glyph: Glyph, style: Style) -> bool:
+    """Say whether the reference from part *glyph* to its figure has a mark.
+
+    `Labels.card_mark` decides it for a PLC card. Every other part has the
+    mark.
+    """
+    return symbol(glyph, style).names != "card" or labels_of(style).card_mark
 
 
 @cache
@@ -88,6 +115,11 @@ def spreads(name: str, style: Style) -> bool:
     Its entry in the set says so (`symbols.Entry.spread`).
     """
     return symbols.entry(name, style.symbol_set).spread is not None
+
+
+def prints(name: str, style: Style) -> symbols.Names:
+    """Say where symbol *name* in *style* prints the names of its pins (`symbols.Symbol.names`)."""
+    return symbols.symbol(name, style=style, labels=style.labels).names
 
 
 def stubs(name: str, lines: int, style: Style) -> frozenset[symbols.StubName]:

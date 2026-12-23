@@ -26,7 +26,7 @@ from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
 from ferrule.grid.place import Placed, past, place, size
 from ferrule.grid.refs import Room, entries
-from ferrule.grid.symbol import spreads, stubs
+from ferrule.grid.symbol import prints, spreads, stubs
 from ferrule.scene import Scene
 from ferrule.style import STYLE, Style
 
@@ -40,7 +40,9 @@ def composed(
 
     A stub hangs under a glyph only when the symbol that *style* draws
     for it has a pin for the stub. Only a part whose symbol in *style* can
-    spread over the rows joins a span (`ferrule.grid.symbol.spreads`).
+    spread over the rows joins a span (`ferrule.grid.symbol.spreads`). A
+    device with the symbol of a PLC card on one part is a card on each row
+    where it would be a plain box (`ferrule.grid.symbol.prints`).
     `Style.draw_spares` says whether the spare conductors are drawn. A
     style with a foot rail (`Style.foot`) draws one return rail for a block.
     """
@@ -51,6 +53,7 @@ def composed(
         lambda name: spreads(name, style),
         style.draw_spares,
         style.foot is not None,
+        lambda name: prints(name, style),
     )
 
 

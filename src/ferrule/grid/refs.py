@@ -64,6 +64,7 @@ from ferrule.built import BuiltProject
 from ferrule.coils import Coils, Moved
 from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.layers import AtList, AtSlot, Entry, layers
+from ferrule.grid.symbol import marks_figure
 from ferrule.ids import NodeId, PinId
 from ferrule.style import STYLE, Style
 
@@ -237,6 +238,16 @@ def output(grid: Grid, glyph: Glyph, room: Room) -> PinId | None:
     return next((name for name in names if isinstance(name, PinId) and name in room.outputs), None)
 
 
+def figure_ref(index: int, glyph: Glyph, text: str, style: Style) -> Entry:
+    """Return the entry of the reference *text* from part *glyph*, at *index*, to the figures of its device.
+
+    The reference has the mark of a figure before it, unless `marks_figure`
+    says that the part has none.
+    """
+    mark = "figure" if marks_figure(glyph, style) else None
+    return Entry("references", AtSlot(index, "refs"), text, mark=mark)
+
+
 def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry, Cite]]:
     """Return each entry of the references layer of *grid*, with a stand-in for its text, and what it names."""
     wide = room.widest
@@ -262,7 +273,7 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
                 pins = [port.pin for cell in cells_of(glyph) for port in grid.cells[cell].ports]
                 count = room.on_figures(pin for pin in pins if pin is not None)
                 text = " ".join([wide] * (count - 1) + [one])
-                found.append((Entry("references", at, text, mark="figure"), Cite(index, "figure")))
+                found.append((figure_ref(index, glyph, text, style), Cite(index, "figure")))
             continue
         own = end(grid, index)
         if own is not None:
