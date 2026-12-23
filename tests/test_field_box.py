@@ -19,6 +19,7 @@ from ferrule.parts import Attach
 from ferrule.strips import Strip
 from ferrule.style import PRESETS
 from ferrule.terminallist import terminal_list
+from ferrule.wirelist import wire_list
 
 FIELD_BOX = """\
 from ferrule import *
@@ -498,6 +499,53 @@ def molded(text: str) -> str:
     )
     start, stop = text.index("class HomeRun"), text.index("PANEL, FIELD")
     return text[:start] + box + "\n" + text[stop:].replace(".mount(HomeRun(), ", ".mount(")
+
+
+def test_a_core_of_a_field_box_keeps_its_own_color(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, molded(FIELD_BOX))
+    cores = {
+        end: row.color for row in wire_list(built) for end in (row.start, row.end) if "BOX1" in end
+    }
+    assert cores == {
+        "BOX1:BN": "BRN",
+        "BOX1:BU": "BLU",
+        "BOX1:WH": "WHT",
+        "BOX1:GN": "GRN",
+        "BOX1:YE": "YEL",
+        "BOX1:GY": "GRY",
+    }
+
+
+@pytest.mark.parametrize(
+    ("said", "problem"),
+    [
+        ('color="GRN"', None),
+        ('color="WHT"', "is GRN and not WHT, because it is the lead BOX1:GN."),
+        ('gauge="18 AWG"', "is not 18 AWG, because it is the lead BOX1:GN."),
+    ],
+)
+def test_a_detail_beside_the_number_of_a_core_of_a_field_box(
+    tmp_path: Path, said: str, problem: str | None
+) -> None:
+    # The wire from the terminal TB1:4 to the core is the core, so no wire can take the detail.
+    old, new = "wire(PX2, TB1[4]): sense", f'wire(PX2("7", {said})): sense'
+    text = molded(FIELD_BOX)
+    assert old in text
+    text = text.replace(old, new)
+    _, built = build_all(tmp_path, text)
+    expected = [] if problem is None else [f"Wire 7 {problem}"]
+    assert [f.problem for f in built.findings if f.level != "info"] == expected
+
+
+def test_a_screw_of_a_field_box_is_no_core(tmp_path: Path) -> None:
+    text = molded(FIELD_BOX).replace(
+        '    part = "BOX-4-CABLE"\n', '    part = "BOX-4-CABLE"\n    FE = Earth("FE")\n'
+    )
+    text += 'BOX1.pin("FE", PE, color="GRN/YEL", gauge="14 AWG")\n'
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == []
+    (row,) = [row for row in wire_list(built) if "BOX1:FE" in (row.start, row.end)]
+    assert (row.color, row.gauge) == ("GRN/YEL", "14 AWG")
 
 
 def test_the_cores_under_an_empty_port_of_a_field_box_are_spare(tmp_path: Path) -> None:

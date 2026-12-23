@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ferrule.colors import Color
 from ferrule.findings import Finding, finding, site
 from ferrule.resolve import Model
 from ferrule.wire_details import Conflict, Stated, conflicts, unused
@@ -41,10 +42,13 @@ def _keep_one(conflict: Conflict) -> str:
 
     It prints the keyword of the first place as the file writes it, with a
     whole list of colors. It does so only when the same keyword is right at
-    the other place (`_fits()`).
+    the other place (`_fits()`), and never when one of the colors is green.
+    Green is right only on a ground wire, and a conflict doesn't say whether
+    the wire is one.
     """
     detail, first, other = conflict.first.detail, conflict.first, conflict.other
-    fits = _fits(first) == _fits(other)
+    green = any(isinstance(e.value, Color) and e.value.ground for e in (first, other))
+    fits = _fits(first) == _fits(other) and not green
     same = f"write {first.written.code(detail)}" if fits else f"state the same {detail} for it"
     if first.line is not None and other.line is not None and conflict.meet:
         return (

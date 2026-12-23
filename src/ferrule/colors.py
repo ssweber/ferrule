@@ -79,6 +79,11 @@ class Color:
     def __str__(self) -> str:
         return self.base if self.stripe is None else f"{self.base}/{self.stripe}"
 
+    @property
+    def ground(self) -> bool:
+        """Whether the color is one of a ground wire: green, or green and yellow."""
+        return {self.base, self.stripe} in ({"GRN", None}, {"GRN", "YEL"})
+
 
 @dataclass(frozen=True)
 class ShopColors:
@@ -91,8 +96,8 @@ class ShopColors:
 
     `named` has the color of each kind that a part class names, as in
     `Source("DCM", circuit="drive_signal")`. A kind that the shop states no
-    color for is not in it. `places` says where the file writes each line of
-    `named`, for the finding about a name that no part has.
+    color for is not in it. `places` says where the file writes each of its
+    lines, for a finding about one.
     """
 
     earth: Color | None = None

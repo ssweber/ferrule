@@ -209,15 +209,15 @@ def conflicts(model: Model) -> list[Conflict]:
             if each.takes_circuit:
                 fed.add(each.wire.point)
         clashes = [(point, two) for point, group in groups for two in _clashes(group)]
-        found |= dict.fromkeys(Conflict(_name(model, point), *two) for point, two in clashes)
+        found |= dict.fromkeys(Conflict(wire_name(model, point), *two) for point, two in clashes)
         # A supply output that states two values has its finding already.
         known = {two for _, two in clashes}
         circuits = _circuits(model, detail)
-        for point in sorted(fed, key=lambda index: name_order(_name(model, index))):
+        for point in sorted(fed, key=lambda index: name_order(wire_name(model, index))):
             for first, other in _clashes(circuits.get(point, ())):
                 if (first, other) not in known:
                     pair = frozenset(each.line.supply for each in (first, other) if each.line)
-                    conflict = Conflict(_name(model, point), first, other, meet=True)
+                    conflict = Conflict(wire_name(model, point), first, other, meet=True)
                     met.setdefault((detail, pair), conflict)
     return [*found, *met.values()]
 
@@ -319,7 +319,7 @@ def _reaches(model: Model) -> list[Reach]:
         else:
             nodes = set(point.nodes)
             on = {index for index, wire in enumerate(model.wires) if wire.point == point.index}
-            name = _name(model, point.index)
+            name = wire_name(model, point.index)
         said = Stated(each.detail, each.value, each.written)
         reach = found.setdefault((said, point.index), Reach(said, set(), set(), name))
         reach.wires |= on
@@ -399,7 +399,7 @@ def place(said: Stated) -> tuple[str, int, int, str, str]:
     return (said.where.file, said.where.line, said.where.col, str(said.value), line)
 
 
-def _name(model: Model, index: int) -> str:
+def wire_name(model: Model, index: int) -> str:
     """Return how a finding names the wires on the point *index*, at the start of a sentence."""
     name = model.points[index].name
     return f"Wire {name}" if name else "One wire"

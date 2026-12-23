@@ -1563,8 +1563,7 @@ class Device:
                 hint='write the color of each lead in a dict, such as leads={"1": "WHT/BRN"}',
             )
             leads = {}
-        if rec.flying:
-            rec.conductors.update((pin, color_of_marking(pin)) for pin in pins)
+        rec.conductors.update((pin, color_of_marking(pin)) for pin in rec.loose)
         for key, color in leads.items():
             if not isinstance(key, str):
                 # A key that is not text names no pin, so the color is left out.

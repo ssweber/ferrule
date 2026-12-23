@@ -1065,6 +1065,146 @@ def test_a_wrong_circuit_outside_a_drawing_raises() -> None:
         Load("1", Return("2"), circuit="drive_signal")
 
 
+# ── A green wire that is not a ground wire ─────────────────────────────
+
+
+def green(tmp_path: Path, text: str, table: str = "") -> list[tuple[str, str]]:
+    """Return the caret and the problem of each `green-not-earth` warning about *text*.
+
+    *table* is the table of the shop colors in ferrule.toml.
+    """
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    (tmp_path / "ferrule.toml").write_text(f'style = "us"\n{table}', encoding="utf-8")
+    built = ferrule.build(ferrule.record(path), colors=preset(path).colors)
+    warnings = [f for f in built.findings if f.code == "green-not-earth"]
+    assert all(f.level == "warning" and f.hint and f.where.line for f in warnings)
+    return [(caret_text(f), f.problem.partition(",")[0]) for f in warnings]
+
+
+GREEN_PLACES = {
+    "a row": ("", 'color="ORG"', 'color="GRN"', 'color="GRN"', "Wire 14 is GRN"),
+    "a stripe": ("", 'color="ORG"', 'color="GNYE"', 'color="GNYE"', "Wire 14 is GRN/YEL"),
+    "yellow first": ("", 'color="ORG"', 'color="YEL/GRN"', 'color="YEL/GRN"', "Wire 14 is YEL/GRN"),
+    "a pin": (
+        'R1.pin("A2", DC_0V, color="GRN")\n',
+        "",
+        "",
+        'color="GRN"',
+        "Wire 0vdc is GRN",
+    ),
+    "a supply output": (
+        "",
+        'neg("0vdc")',
+        'neg("0vdc", color="GRN")',
+        'color="GRN"',
+        "Wire 0vdc is GRN",
+    ),
+    "one line of a supply": (
+        "",
+        'volts="120vac")\n',
+        'volts="120vac", color="BLK,GRN")\n',
+        'color="BLK,GRN"',
+        "Wire N is GRN",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", GREEN_PLACES)
+def test_a_green_wire_that_is_no_ground_wire_is_a_warning(tmp_path: Path, case: str) -> None:
+    more, old, new, caret, problem = GREEN_PLACES[case]
+    text = PANEL + ROWS + more
+    assert old in text
+    assert green(tmp_path, text.replace(old, new, 1)) == [(caret, problem)]
+
+
+def test_the_warning_about_a_green_wire_cites_the_standard(tmp_path: Path) -> None:
+    path, built = build_any(tmp_path, PANEL + ROWS.replace("ORG", "GRN"))
+    warning = found(built.findings, "green-not-earth", path, PANEL.count("\n") + 4)
+    assert warning.problem == (
+        "Wire 14 is GRN, and it is not a ground wire. NFPA 79 2024 13.2.2.1 reserves green for "
+        "ground wires."
+    )
+    assert warning.hint == (
+        "write another color, or remove color= so that the build picks one. If this is a ground "
+        "wire, connect it to an earth rail"
+    )
+
+
+@pytest.mark.parametrize("table", ["", '[wire_colors]\nearth = "GRN/YEL"\n'])
+def test_a_green_ground_wire_is_right(tmp_path: Path, table: str) -> None:
+    # The .pin() on the minus output bonds the supply to earth.
+    more = """\
+with FIELD: M1 = Motor("M1").pin(Earth, PE, color="GRN")
+PS1.pin("-", PE, color="GRN/YEL")
+"""
+    assert green(tmp_path, PANEL + ROWS + more, table) == []
+
+
+def test_a_ground_wire_past_a_contact_can_be_green(tmp_path: Path) -> None:
+    rows = 'with Sheet("S"):\n    with power(PE), wire(LS1("5", color="GRN")): load(R1)\n'
+    assert green(tmp_path, PANEL + rows) == []
+
+
+def test_a_green_lead_and_a_green_core_get_no_warning(tmp_path: Path) -> None:
+    text = PANEL.replace(
+        'LimitSwitch("LS1")', 'LimitSwitch("LS1", leads={"13": "GN", "14": "GNYE"})'
+    )
+    rows = """\
+W1 = Cable("W1", cores=["GN", "BN"], ends=(MAIN, FIELD))
+with MAIN: TB = Strip("TB", T=Terminals(4))
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(LS1("1")): load(R1)
+        with wire(TB[1], W1.GN, LS2("2"), W1.BN, TB[2]): load(R2)
+"""
+    built = built_of(tmp_path, text + rows)
+    assert "GRN" in {row.color for row in wire_list(built) if "W1:GN" in (row.start, row.end)}
+    assert green(tmp_path, text + rows) == []
+
+
+def test_a_wire_with_a_green_stripe_on_another_color_is_no_ground_wire(tmp_path: Path) -> None:
+    assert green(tmp_path, PANEL + ROWS.replace("ORG", "WHT/GRN")) == []
+
+
+def test_a_line_of_the_shop_table_that_makes_wires_green_is_one_warning(tmp_path: Path) -> None:
+    table = '[wire_colors]\nac_control = "GRN"\ndc_control = "GRN"\n'
+    text = PANEL + ROWS.replace(', color="ORG"', "")
+    # No wire of the drawing is on an AC control circuit.
+    assert green(tmp_path, text, table) == [("dc_control", "Wire 0vdc is GRN")]
+    built = ferrule.build(
+        ferrule.record(tmp_path / "panel.py"), colors=preset(tmp_path / "panel.py").colors
+    )
+    (warning,) = [f for f in built.findings if f.code == "green-not-earth"]
+    assert Path(warning.where.file).name == "ferrule.toml"
+    assert warning.hint == 'write another color, such as "BLU"'
+
+
+def test_the_order_of_the_rows_changes_no_warning_about_a_green_wire(tmp_path: Path) -> None:
+    rows = ROWS.replace("ORG", "GRN").replace('LS1("1")', 'LS1("1", color="GRN")')
+    head, first, second, third = rows.rstrip("\n").rsplit("\n", 3)
+    turned = "\n".join([head, third, second, first]) + "\n"
+    each = [sorted(green(tmp_path, PANEL + text)) for text in (rows, turned)]
+    assert each[0] == each[1]
+    assert [problem for _, problem in each[0]] == ["Wire 1 is GRN", "Wire 14 is GRN"]
+
+
+def test_a_green_wire_with_two_colors_is_one_warning(tmp_path: Path) -> None:
+    rows = TWICE.format("BLU").replace("ORG", "GRN")
+    built = built_of(tmp_path, PANEL + rows)
+    (warning,) = [f for f in built.findings if "color" in f.code or "green" in f.code]
+    assert warning.code == "two-colors"
+    # The hint doesn't tell the user to write green.
+    assert warning.hint == (
+        "keep one color: state the same color for it at both places, or remove one"
+    )
+
+
+def test_a_wire_to_an_earth_pin_on_a_supply_has_only_the_error_of_the_pin(tmp_path: Path) -> None:
+    text = PANEL.replace(".pin(Earth, PE)", '.pin(Earth, N, color="GRN")')
+    assert green(tmp_path, text + ROWS) == []
+
+
 # ── The reach of a color over the composed drawings ────────────────────
 
 

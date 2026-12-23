@@ -50,9 +50,15 @@ from ferrule.project import DeviceRec
 from ferrule.quantities import HP, Voltage
 from ferrule.resolve import Model, ModelPoint
 from ferrule.volts import across, pins_of, points_of, spread, to_neutral, voltages
-from ferrule.wire_details import detailed_wires, of_supplies
+from ferrule.wire_details import Stated, detailed_wires, of_supplies
 
 T = TypeVar("T")
+
+By = Stated | str
+"""What gives a wire its color: a `color=`, or the name of a line in the shop's table."""
+
+_Given = tuple[Color | None, By | None]
+"""A color that a wire can have, or None, and what gives it."""
 
 CONTROL_VOLTS = {"ac": 120.0, "dc": 250.0}
 """The highest voltage of a control circuit, on AC and on DC.
@@ -64,8 +70,16 @@ circuits." Nobody has compared them with the text of the standard itself.
 https://assets.new.siemens.com/siemens/assets/api/uuid:98dd9d14-76e5-4a4e-81c3-a843ffdf2f4f/nfpa79-whitepaper-icp-us.pdf
 """
 
-_Start = Color | Circuit | Literal["ac", "dc"] | None
-"""What a source says of its circuit: a color, a kind, or only AC or DC. None says nothing."""
+
+@dataclass(frozen=True)
+class _Named:
+    """The name of a circuit that a part class states, with a line in the shop's table."""
+
+    circuit: str
+
+
+_Start = Stated | _Named | Circuit | Literal["ac", "dc"] | None
+"""What a source says of its circuit: a color, a name, a kind, or only AC or DC. None says nothing."""
 
 
 @dataclass(frozen=True)
@@ -73,10 +87,14 @@ class WireColor:
     """The color of a wire as the wire list prints it, or None when the build can't tell it.
 
     `stated` is True when a `color=` on a row or on a `.pin()` states it.
+    `color` is the color as an object, and `by` holds each thing that gives
+    it to the wire. A conductor that a maker made has neither.
     """
 
     text: str | None = None
     stated: bool = False
+    color: Color | None = None
+    by: frozenset[By] = frozenset()
 
 
 def wire_colors(model: Model, shop: ShopColors) -> list[WireColor]:
@@ -89,17 +107,30 @@ def wire_colors(model: Model, shop: ShopColors) -> list[WireColor]:
             found.append(WireColor(", ".join(dict.fromkeys(map(str, each.made)))))
             continue
         # The `two-colors` check reports two stated colors, and the wire then has none.
-        stated = _only(said.value for said in each.exceptions)
-        color = stated if each.exceptions or each.own else circuits.get(each.wire.point)
-        found.append(WireColor(None if color is None else str(color), stated is not None))
+        if each.takes_circuit:
+            given = circuits.get(each.wire.point, [])
+        else:
+            given = [_stated(said) for said in each.exceptions]
+        color = _only(color for color, _ in given)
+        if color is None:
+            found.append(WireColor())
+            continue
+        by = frozenset(by for _, by in given if by is not None)
+        found.append(WireColor(str(color), not each.takes_circuit, color, by))
     return found
+
+
+def _stated(said: Stated) -> _Given:
+    """Return the color that *said* states, with *said* as what gives it."""
+    assert isinstance(said.value, Color), said
+    return said.value, said
 
 
 # ── The color of a circuit ─────────────────────────────────────────────
 
 
-def _circuits(model: Model, shop: ShopColors) -> dict[int, Color | None]:
-    """Return the color that the circuits on each point give its wires, by the point's index."""
+def _circuits(model: Model, shop: ShopColors) -> dict[int, list[_Given]]:
+    """Return each color that a circuit on a point gives its wires, by the point's index."""
     fed = voltages(model).feeds
     stated = of_supplies(model, "color")
     grounded = {bond.other for bond in model.bonds}
@@ -108,8 +139,7 @@ def _circuits(model: Model, shop: ShopColors) -> dict[int, Color | None]:
     for point in model.points:
         if not point.sources:
             continue
-        colors = (said.value for said in stated.get(point.index, ()))
-        found: set[_Start] = {color for color in colors if isinstance(color, Color)}
+        found: set[_Start] = set(stated.get(point.index, ()))
         if not found and not model.collected.earth.isdisjoint(point.sources):
             found = {"earth"}
         if not found:
@@ -126,22 +156,23 @@ def _circuits(model: Model, shop: ShopColors) -> dict[int, Color | None]:
         starts[point.index] = frozenset(found or {None})
     loads = _loads(model)
 
-    def color(start: _Start, index: int) -> Color | None:
-        if isinstance(start, Color) or start is None:
-            return start
+    def color(start: _Start, index: int) -> _Given:
+        if isinstance(start, Stated):
+            return _stated(start)
+        if isinstance(start, _Named):
+            return shop.of(start.circuit), start.circuit
         if start == "ac" or start == "dc":
-            kind = _kind(start, loads.get(index, set()))
-            return None if kind is None else shop.of(kind)
-        return shop.of(start)
+            start = _kind(start, loads.get(index, set()))
+        return (None, None) if start is None else (shop.of(start), start)
 
     return {
-        index: _only(color(start, index) for start in reached)
+        index: [color(start, index) for start in reached]
         for index, reached in spread(model, starts).items()
     }
 
 
 def _named(model: Model, point: ModelPoint, shop: ShopColors) -> set[_Start]:
-    """Return the colors of the circuits that the sources on *point* name.
+    """Return the circuits that the sources on *point* name.
 
     A name with no line in the table doesn't count. The result is empty when no
     source has a name that counts. Otherwise each source without one adds None.
@@ -156,10 +187,10 @@ def _named(model: Model, point: ModelPoint, shop: ShopColors) -> set[_Start]:
         for part in () if node.device is None else node.device.parts.values():
             if isinstance(part, Source) and node.pin in part.pin_names:
                 if part.circuit is not None and shop.has(part.circuit):
-                    found.add(shop.of(part.circuit))
+                    found.add(_Named(part.circuit))
     if not any(named.values()):
         return set()
-    return {color for found in named.values() for color in found or {None}}
+    return {start for found in named.values() for start in found or {None}}
 
 
 def _kind(current: Literal["ac", "dc"], loads: set[LoadCircuit]) -> Circuit | None:
