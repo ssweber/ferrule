@@ -201,13 +201,17 @@ def stands_in(lookup: _Lookup) -> _Lookup:
 
     *lookup* is a method of a device, a strip, a cable or a reference. A
     name that it does not know raises RecordError. The wrapper turns the
-    error into a finding and gives the drawing `STAND_IN`. The build can't
-    tell which pin the drawing meant, so it hides every pin of the device
-    from the checks (`leave_out`). A device or place that a finding left
-    out gives `STAND_IN` with no finding of its own. So does a part that is
-    missing because its block or its relay had a mistake
-    (`DeviceRec.missing`). The device then counts as used, but its pins keep
-    their findings.
+    error into a finding and gives the drawing a `StandIn` for the device.
+    The build can't tell which pin the drawing meant, so it hides every pin
+    of the device from the checks (`leave_out`). A device or place that a
+    finding left out gives `STAND_IN` with no finding of its own. A part that
+    is missing because its block or its relay had a mistake
+    (`DeviceRec.missing`) gives a `StandIn` with no finding too. The device
+    then counts as used, but its pins keep their findings.
+
+    The name can stand in a row or in a `.pin()`, and the lookup can't tell.
+    Only a row puts the device on a sheet. `leave_out` then marks the owner
+    of each `StandIn` in the row.
     """
 
     @functools.wraps(lookup)
@@ -225,11 +229,11 @@ def stands_in(lookup: _Lookup) -> _Lookup:
             if isinstance(owner, Device) and name in owner._rec.missing:
                 # The drawing means a part that is not on the device, so each pin of the device
                 # keeps its findings.
-                project.cover(devices=[owner._rec])
-                return STAND_IN
+                project.cover(entries=[owner._rec])
+                return StandIn(owner)
             project.refuse(err)
-            leave_out(project, [owner])
-            return STAND_IN
+            leave_out(project, [owner], in_row=False)
+            return StandIn(owner)
 
     return wrapper  # ty: ignore[invalid-explicit-return]
 
@@ -240,6 +244,7 @@ def leave_out(
     verb: Verb | None = None,
     *,
     entry_of: Device | None = None,
+    in_row: bool = True,
 ) -> None:
     """Hide what *items* name from the checks, because a finding left out the statement.
 
@@ -251,7 +256,9 @@ def leave_out(
     bare device names. With no verb, as for a `.mount()` list or a name
     that a finding reports, a device or a place hides all of its pins.
     *entry_of* is the device whose `.pin()` or `.spare()` held the items, and
-    it hides all of its pins too.
+    it hides all of its pins too. *in_row* is False for such a statement,
+    because it puts no block on a sheet. The block then keeps its
+    `block-sheet` finding.
     `RecordedProject.left_out` says what the build then hides.
     """
     from ferrule.grammar import And, Or
@@ -267,9 +274,9 @@ def leave_out(
             for one in item:
                 walk(one)
         elif isinstance(item, And):
-            walk([*item.items, item.end, *(stray for stray, _ in item.strays)])
+            walk([*item.items, item.end, *(stray for stray, _ in item.strays), *item.unread])
         elif isinstance(item, Or):
-            walk(item.branches)
+            walk([*item.branches, *item.unread])
         elif isinstance(item, Lines):
             walk(item.places)
         elif isinstance(item, Point):
@@ -285,8 +292,12 @@ def leave_out(
                 pins.extend((rec, name) for name in rec.parts[item.part].pin_names)
             else:
                 pins.extend((rec, name) for name in rec.pins)
+        elif isinstance(item, StandIn):
+            # It names a device, but no pin that the build can tell.
+            if isinstance(owner := item._owner, Device | Places):
+                devices.extend(dict.fromkeys([owner._rec, *(on for on, _ in named_pins(owner))]))
         elif spoiled(item):
-            # A stand-in, or a declaration that a finding left out, names no pin.
+            # A declaration that a finding left out names no pin.
             return
         elif isinstance(item, Device | Places) and verb is None:
             whole(item)
@@ -298,19 +309,23 @@ def leave_out(
         elif isinstance(item, RefList | GroupRef):
             whole(item.device)
 
-    def whole(owner: Device | Places) -> None:
-        rec = owner._rec
+    def named_pins(owner: Device | Places) -> list[tuple[DeviceRec, str]]:
         # A block's pins are in the `_pins` of the device that names its parts.
         found = [owner._owner(n) for n in owner._pins] if isinstance(owner, Device) else []
-        found = found or [(rec, name) for name in rec.pins]
+        return found or [(owner._rec, name) for name in owner._rec.pins]
+
+    def whole(owner: Device | Places) -> None:
+        found = named_pins(owner)
         pins.extend(found)
-        devices.extend(dict.fromkeys([rec, *(on for on, _ in found)]))
+        devices.extend(dict.fromkeys([owner._rec, *(on for on, _ in found)]))
 
     walk(list(items))
-    named = [*devices]
     if entry_of is not None:
         whole(entry_of)
-    project.cover(pins, named, points, devices[len(named) :])
+    if in_row and entry_of is None:
+        project.cover(pins, devices, points)
+    else:
+        project.cover(pins, points=points, entries=devices)
 
 
 def spoiled(item: object) -> bool:
@@ -1462,7 +1477,7 @@ class Device:
         defs = _with_delay(self, defs, at)
         defs |= self._own_faces(defs)
         _check_contact_numbers(self, defs, at)
-        parts, pins, attach, jumpers, joins, groups, buses = _assemble(
+        parts, pins, attach, lost, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
         )
         sides = _sides(cls, self.sides(), pins)
@@ -1483,7 +1498,8 @@ class Device:
             for name, group in groups.items()
         }
         _check_moved_parts(cls, parts)
-        report_numbers(project, attach.values())
+        report_faces(project, attach.values(), "attach-numbers")
+        report_faces(project, lost.values(), "unknown-pin")
         channels = _channels(cls, parts)
         self._parts = parts
         self._pins = pins
@@ -1521,6 +1537,7 @@ class Device:
             sides=sides,
             where=at,
             attach=attach,
+            lost={name: face.kind for name, face in lost.items()},
             jumpers=jumpers,
             joins=joins,
             groups=groups,
@@ -1536,7 +1553,8 @@ class Device:
             main=main,
             premade=cls.premade,
             gauge=cls._gauge,
-            pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
+            pigtail=cls.pigtail
+            and not any(face.kind == "connector" for face in (*attach.values(), *lost.values())),
             moves=_moved_parts(cls.moves, parts),
             channels=channels,
             shipped=cls.__module__.startswith("ferrule.hardware"),
@@ -1970,7 +1988,7 @@ class Device:
                 continue
             if spoiled(target):
                 project.cover([self._owner(name) for name, _ in resolved])
-                leave_out(project, [target])
+                leave_out(project, [target], in_row=False)
                 continue
             point_of = _pin_target(project, target, arg.at or at, arg)
             via = {self._owner(n) for n, by_function in resolved if by_function}
@@ -2569,7 +2587,9 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     _report_late(project, _sockets(mounting, call), at)
     # A row can't name the parts of a device that a mistake keeps off the module or the host. The
     # finding about the mistake covers such a row. Either device of the mount can be the block.
-    for lost in mounting.lost:
+    # A pair in `called` still gives its parts their names, so a wrong name there is a mistake.
+    called = {id(found.request) for found in mounting.called}
+    for lost in (request for request in mounting.lost if id(request) not in called):
         for rec in (lost.receiver, lost.on):
             _miss(rec, [project._mounted[id(lost.device)]])
             _miss(lost.device, [project._mounted[id(rec)]])
@@ -4720,16 +4740,20 @@ def _assemble(
     dict[str, Part],
     dict[str, Pin],
     dict[str, Attach],
+    dict[str, Attach],
     dict[str, Jumper],
     tuple[tuple[str, ...], ...],
     dict[str, Group],
     dict[str, Bus],
 ]:
-    """Return the parts, the pins in drawing order, the attachment points, the jumpers, the joins,
-    the groups and the power that the device takes through a host's bus.
+    """Return what the type *cls* has, from *defs*, its declarations.
 
-    Raise TypeError when the type contradicts itself, such as an attachment
-    point on a pin that the type does not have.
+    They are the parts, the pins in drawing order, the faces, the faces
+    that name a pin that the type doesn't have, the jumpers, the joins, the
+    groups and the power that the device takes through a host's bus.
+
+    Raise TypeError when the type contradicts itself in any other way, such
+    as a jumper on a pin that the type does not have.
     """
     pins: dict[str, Pin] = {}
     parts: dict[str, Part] = {}
@@ -4808,10 +4832,23 @@ def _assemble(
                     f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
                     "Mark at most one."
                 )
-    attach = {
-        name: point.resolved([_named(cls, name, (pin,), parts, pins) for pin in point.pins])
-        for name, point in attach.items()
-    }
+    faces: dict[str, Attach] = {}
+    lost: dict[str, Attach] = {}
+    for name, point in attach.items():
+        named_pins = [pins_named(parts, pins, pin) for pin in point.pins]
+        if all(named_pins):
+            faces[name] = point.resolved(named_pins)
+        else:
+            unknown = [p for p, found in zip(point.pins, named_pins, strict=True) if not found]
+            kind, texts = cls.__name__, ", ".join(dict.fromkeys(pin.text for pin in pins.values()))
+            label = f"the {name} face of {kind} names {_and(unknown)}, which {kind} doesn't have"
+            hint = f"use a pin of {kind}: {texts}" if texts else f"declare the pin in {kind}"
+            lost[name] = face = copy.copy(point)
+            if name in cls._class_defs and name not in vars(cls):
+                # The class inherits the face, and the user can't correct a class of ferrule.
+                face.at = cls._class_at
+                hint = f"declare {name} again in {kind}, with pins of {kind}: {texts}"
+            face.wrong = Wrong(label, hint, f'"{unknown[0]}"')
     groups: list[tuple[str, ...]] = []
     for name, group in joins.items():
         named = _named(cls, name, group.pins, parts, pins)
@@ -4860,7 +4897,8 @@ def _assemble(
                 f"{cls.__name__}. A jumper's when= must name an option of the device that "
                 f"{cls.__name__} is mounted on."
             )
-    return parts, pins, attach, jumpers, tuple(groups), _groups(cls, shared, parts, pins), buses
+    shared = _groups(cls, shared, parts, pins)
+    return parts, pins, faces, lost, jumpers, tuple(groups), shared, buses
 
 
 def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Attach]) -> None:
@@ -4968,18 +5006,21 @@ def _groups(
     return found
 
 
-def report_numbers(project: RecordedProject, faces: Iterable[Attach]) -> None:
-    """Report each mistake in the `numbers=` of *faces* once, however many devices have the face."""
+def report_faces(
+    project: RecordedProject,
+    faces: Iterable[Attach],
+    code: Literal["attach-numbers", "unknown-pin"],
+) -> None:
+    """Report the mistake in each of *faces* as *code*, once, however many devices have the face."""
     for face in faces:
         if face.wrong is None or face.at is None:
             continue
         wrong = face.wrong
         place = site(face.at, wrong.message, wrong.token)
         if not any(
-            (f.code, f.where, f.message) == ("attach-numbers", face.at, wrong.message)
-            for f in project.findings
+            (f.code, f.where, f.message) == (code, face.at, wrong.message) for f in project.findings
         ):
-            project.report("attach-numbers", place, hint=wrong.hint)
+            project.report(code, place, hint=wrong.hint)
 
 
 def _named(
@@ -5194,9 +5235,10 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     from the pairs (`ferrule.mount.pair`), and its own parts and names
     back. Then each device names the parts of the blocks in its stack
     (`_name_parts`). A block that a mistake across calls drops, such as
-    one block on two hosts, still names its parts on each host. Only the
-    build drops it, so a row that names its parts reads the same before
-    and after the mistake. A device higher in a stack comes
+    one block on two hosts, still names its parts on each host. So does a
+    relay with no tag on two modules. Only the build drops such a block or
+    relay, so a row that names its parts reads the same before and after the
+    mistake. A device higher in a stack comes
     first, so the device at the bottom names the parts last. The
     `label-clash` and `pin-clash` findings of this naming replace those of
     the last one.
@@ -5236,8 +5278,12 @@ def _name_mounted(project: RecordedProject) -> Mounting:
                 (rec.hosts if point.plug else rec.mounted).append(partner)
     _lend(devices, mounting.called)
     stacks: _Stacks = {}
+    lost = {id(request) for request in mounting.lost}
     for found in sorted(mounting.called, key=_face_index):
-        if found.plug.parts_on_host or found.plug.lender is found.socket:
+        plug = found.plug
+        # A relay on two modules has no lender, because each module could lend it a tag.
+        shared = id(found.request) in lost and not plug.tagged and plug.lender is None
+        if plug.parts_on_host or plug.lender is found.socket or shared:
             stacks.setdefault(id(found.socket), []).append(found)
         elif found.socket.lender is found.plug:
             stacks.setdefault(id(found.plug), []).append(found)
@@ -5257,8 +5303,8 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     order = sorted(devices, key=lambda d: -heights[id(d)])
     for device in order:
         project._clashes += _name_parts(device, stacks, clashed)
-    named = [found.plug for found in mounting.called if found.plug.parts_on_host]
-    for block in named:
+    named = [found.plug for on in stacks.values() for found in on]
+    for block in (rec for rec in named if rec.parts_on_host or rec.lender is None):
         if sum(found.plug is block for found in mounting.called) > 1:
             # No single device shows the block's parts, so findings use the block's own tag.
             block.named_on, block.named_as, block.shown_on, block.printed = None, {}, None, {}
@@ -5473,11 +5519,14 @@ def report_untagged(project: RecordedProject) -> None:
     The project calls it once the file has run, when every `.mount()` call
     is known. When a mistake drops a device from mounting, such as a
     `mount-misfit` or a `mount-twice` error, that error is its only finding.
+    The other device of a misfit gets no `untagged` either, because no mount
+    could give it a tag.
     """
     called = {id(request.device) for request in project.mounts}
     # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
     called |= {id(rec) for rec in [*project.left_out.devices, *project.left_out.entries]}
-    dropped = {id(rec) for rec in pair(project.mounts).dropped}
+    mounting = pair(project.mounts)
+    dropped = {id(rec) for rec in mounting.dropped} | mounting.misfits
     for rec in project.devices:
         if rec.tagged or rec.lender is not None or id(rec) in dropped:
             continue

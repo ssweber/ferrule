@@ -326,6 +326,63 @@ def test_a_left_out_statement_hides_what_it_names_from_the_checks(
     assert hidden <= {f.code for f in findings}
 
 
+MODULE = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import RS4N_DE
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    H1, H2 = PilotLight("H1"), PilotLight("H2")
+    m = RS4N_DE("K1-4").{module}
+{pins}with Sheet("S"):
+    with power(P, ret=N):
+        load(H2)
+{rows}"""
+
+
+def codes_of(tmp_path: Path, module: str, pins: str = "", rows: str = "") -> list[tuple[str, str]]:
+    """Return the code and the message of each finding of MODULE."""
+    path = tmp_path / "panel.py"
+    path.write_text(MODULE.format(module=module, pins=pins, rows=rows), encoding="utf-8")
+    findings = ferrule.build(ferrule.record(path)).findings
+    return [(f.code, f.message) for f in findings if f.code != "rating-missing"]
+
+
+UNKNOWN = ("unknown-part", "RS4N_DE has no part 'coyl'")
+NOWHERE = ("block-sheet", "no row names K1-4 and no show= lists it")
+
+
+@pytest.mark.parametrize(
+    ("pins", "rows", "codes"),
+    [
+        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", m.coyl)\n', "", [NOWHERE, UNKNOWN]),
+        ('H1.pin("X1", m.coyl).pin("X2", N)\nm.pin("1", N)\n', "", [NOWHERE, UNKNOWN]),
+        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", N)\n', "        load(m.coyl)\n", [UNKNOWN]),
+        ('H1.pin("X1", P).pin("X2", N)\nm.pin("1", N)\n', "", [NOWHERE]),
+    ],
+    ids=["its own .pin()", "the .pin() of another device", "a row", "no typo"],
+)
+def test_a_typo_in_a_pin_does_not_put_the_block_on_a_sheet(
+    tmp_path: Path, pins: str, rows: str, codes: list[tuple[str, str]]
+) -> None:
+    module = 'pin("2..4", N).spare("5..8", "ch[1..4]")'
+    assert sorted(codes_of(tmp_path, module, pins, rows)) == sorted(codes)
+
+
+@pytest.mark.parametrize(
+    ("wired", "loose"),
+    [("5..8", []), ("5..7", [("unconnected-pin", "K1-4:8 is unconnected")])],
+    ids=["every other screw wired", "a screw that the row doesn't name"],
+)
+def test_a_left_out_row_hides_the_screws_that_its_relay_lands_on(
+    tmp_path: Path, wired: str, loose: list[tuple[str, str]]
+) -> None:
+    module = f'pin("1..4", N).pin("{wired}", P).spare("ch[2..4]")'
+    rows = "        load(H1)\n        with wire(m.ch[1], H1.nope): load(H2)\n"
+    found = codes_of(tmp_path, module, rows=rows)
+    assert found == [*loose, ("unknown-part", "PilotLight has no part 'nope'")]
+
+
 def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> None:
     body = (
         "    TB2 = Strip('TB2', **{'2x': Bank(3)}, T=Terminals(2))\n"

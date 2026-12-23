@@ -224,7 +224,13 @@ class StandIn:
     `~R1.coyl("5")` adds no second finding. A row, `power()`, `ret=`,
     `.pin()`, `.spare()` or `.mount()` that holds one records nothing,
     because the recorder can't tell which pin the drawing means.
+
+    `_owner` is the device, the strip or the cable that the drawing wrote the
+    name on, or None. A row that holds the stand-in names that owner.
     """
+
+    def __init__(self, owner: object = None) -> None:
+        self._owner = owner
 
     def __getattr__(self, name: str) -> StandIn:
         if name.startswith("_"):
