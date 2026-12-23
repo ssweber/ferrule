@@ -171,6 +171,33 @@ def test_a_block_that_starts_nothing_from_a_terminal_of_another_sheet_draws_clea
     shapes.check_grid(shapes.drawing(rows), way)
 
 
+@pytest.mark.parametrize(
+    ("body", "inner", "way"),
+    cross(
+        {"no row": "", "a row that starts at names": "        with wire(Or(X1, X2)): load(R3)\n"},
+        {
+            "a block from another rail": "            with power(Q, ret=N2): load(R4)\n",
+            "a row that starts at names": "            with wire(Or(X1, X2)): load(R5)\n",
+        },
+        WAYS,
+    ),
+)
+def test_a_rail_that_nothing_starts_at_goes_around_a_block_from_its_terminal(
+    body: str, inner: str, way: Style
+) -> None:
+    """No row on the sheet starts at P, so the page has no name of it, and the cells still match."""
+    rows = (
+        "    with power(P): feed(TB[1])\n"
+        'with Sheet("T"):\n'
+        "    with power(Q, ret=N2):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        f"    with power(P, ret=N1):\n{body}"
+        f"        with power(TB[1], ret=N1):\n{inner}"
+    )
+    shapes.check_grid(shapes.drawing(rows), way)
+
+
 @pytest.mark.parametrize("way", sorted(WAYS))
 def test_the_check_reports_each_rail_whose_name_is_missing_where_a_line_ends(way: str) -> None:
     built, found = drawn(CASES["a load"][0], WAYS[way])

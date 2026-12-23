@@ -1226,7 +1226,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
-                if not starts_nothing(item):
+                nothing = starts_nothing(item)
+                if not nothing:
                     found.rails.update(
                         RailId(source.name)
                         for source in item.sources
@@ -1250,7 +1251,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         )
                         rails = supplied.get(leaves.point) if leaves.point else None
                         if not bare and long == 1 and rails is not None:
-                            found.outputs[leaves.pin] = rails
+                            # The name can go when nothing starts there.
+                            if not nothing:
+                                found.outputs[leaves.pin] = rails
                         elif not bare:
                             found.started.add(leaves.pin)
                         if (bank := screws.bank_of.get(leaves.pin)) is not None:
