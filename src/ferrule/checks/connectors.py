@@ -168,7 +168,8 @@ def connectors(model: Model) -> list[Finding]:
             here, face = there, onward[0][0]
         if end is None:
             found.append(_missing(rec, chain))
-        elif not mismatch:
+        elif not mismatch and not any(f.misnumbered for r in chain for f in r.attach.values()):
+            # Wrong numbers have a finding of their own, and some of them are stand-ins.
             found += _no_lead(model, chain)
     return found
 

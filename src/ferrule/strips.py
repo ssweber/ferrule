@@ -34,6 +34,7 @@ from ferrule.device import (
     check_fact_texts,
     class_key,
     mount_on,
+    report_numbers,
     spoiled,
 )
 from ferrule.findings import UnknownName, Where, count, site
@@ -1074,9 +1075,13 @@ class Strip(Places):
                     hint=f"leave out plug=True on {name}. The face of the cable that goes into it "
                     "has plug=True",
                 )
-            numbers = face.numbers if face.pins else [str(p) for p in sorted(at)]
-            made = Attach(*pins, kind=face.kind, numbers=numbers)
-            made.attr = name
+            if face.pins:
+                made = face.resolved([(pin,) for pin in pins])
+            else:
+                made = Attach(*pins, kind=face.kind, numbers=[str(p) for p in sorted(at)])
+                made.wrong, made.at = face.resolved([]).wrong, face.at
+            made.attr, made.plug = name, False
+            report_numbers(project, [made])
             self._rec.attach[name] = made
         if not self._own_groups:
             return

@@ -8,6 +8,7 @@ lists the socket and the module under CR1.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -279,6 +280,136 @@ def test_the_plug_has_the_pins_of_a_contact_that_define_replaces(
     _, built = build_all(tmp_path, text.replace("import Attach,", "import Attach, Contact,"))
     assert built.findings == []
     assert ("TR1:8", "H1:A1") in wires(built)
+
+
+TWICE = """\
+class Twice(RelaySocket):
+    relay = Attach("A1", "A2", "13", "14", kind="relay", numbers=("A1", "A2", "13", "13"))
+"""
+IN_DEFINE = """\
+class Twice(Device):
+    def define(self):
+        screws = {f"s{n}": Pin(str(n)) for n in range(1, 5)}
+        held = Attach("1", "2", "3", "4", kind="relay", numbers=("A1", "A2", "13", "13"))
+        return super().define() | screws | {"relay": held}
+"""
+# The first entry names a part with two pins, so the face has more pins than entries.
+OF_A_PART = """\
+class Twice(Device):
+    coil = Load("A1", Return("A2"), symbol="coil")
+    c, d = Pin("13"), Pin("14")
+    relay = Attach("coil", "13", "14", kind="relay", numbers=("A1", "A2", "13", "14"))
+"""
+
+
+@pytest.mark.parametrize(
+    ("kind", "problem"),
+    [
+        (TWICE, "13 stands twice or more"),
+        (IN_DEFINE, "13 stands twice or more"),
+        (OF_A_PART, "coil names the pins A1 and A2, and one number goes with one pin"),
+    ],
+    ids=["class", "define", "an entry that names a part"],
+)
+@pytest.mark.parametrize("tag", ["", '"XS1"'], ids=["untagged", "tagged"])
+def test_wrong_numbers_of_a_socket_are_one_finding_for_all_its_relays(
+    tmp_path: Path, kind: str, problem: str, tag: str
+) -> None:
+    text = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Attach, Load, Pin\n"
+        + HEAD.replace("MAIN = ", f"{kind}MAIN = ")
+        + '    H1, H2 = PilotLight("H1"), PilotLight("H2")\n'
+        + f'    K1 = ControlRelay("K1").mount(Twice({tag}))\n'
+        + '    K2 = ControlRelay("K2").mount(Twice())\n'
+        + 'with Sheet("S"):\n    with power(P, ret=N):\n        load(K1); load(K2)\n'
+        + "        with wire(K1): load(H1)\n        with wire(K2): load(H2)\n"
+    )
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.message) for f in built.findings] == [("attach-numbers", problem)]
+
+
+SOCKET_FACE = '    relay = Attach({pins}, kind="relay", numbers={numbers})\n'
+SOCKET_TYPE = """\
+class Mine(Device):
+    coil = Load("A1", Return("A2"), symbol="coil")
+    c, d = Pin("13"), Pin("14")
+"""
+IN_SOCKET = (
+    "from ferrule.device import Device\nfrom ferrule.parts import Attach, Load, Pin\n"
+    + HEAD.replace("MAIN = ", "{kind}MAIN = ")
+    + """    H1 = PilotLight("H1")
+    K1 = ControlRelay("K1").mount(Mine())
+with Sheet("S"):
+    with power(P, ret=N):
+        load(K1)
+        with wire(K1): load(H1)
+"""
+)
+PINS = '"A1", "A2", "13", "14"'
+NO_LIST = ', in a list such as numbers=["1", "2"]'
+
+
+@pytest.mark.parametrize(
+    ("pins", "numbers", "problem", "more"),
+    [
+        (
+            '"coil", "13", "14"',
+            '("A1", "13", "14")',
+            "coil names the pins A1 and A2, and one number goes with one pin",
+            "",
+        ),
+        (PINS, "5", "numbers=5 is not a list of numbers", NO_LIST),
+        (PINS, '"A1"', "numbers='A1' is not a list of numbers", NO_LIST),
+        (PINS, '{"A1"}', "numbers={'A1'} is not a list of numbers", NO_LIST),
+        (PINS, '{"A1": 1}', "numbers={'A1': 1} is not a list of numbers", NO_LIST),
+        (PINS, "()", "the face has 4 pins and 0 numbers", ""),
+        (PINS, '("A1",)', "the face has 4 pins and 1 number", ""),
+    ],
+    ids=["one number for a part", "a number", "a text", "a set", "a dict", "none", "one"],
+)
+def test_each_way_that_numbers_are_wrong_is_one_finding(
+    tmp_path: Path, pins: str, numbers: str, problem: str, more: str
+) -> None:
+    face = SOCKET_FACE.format(pins=pins, numbers=numbers)
+    text = IN_SOCKET.replace("{kind}", SOCKET_TYPE + face)
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.message) for f in built.findings] == [("attach-numbers", problem)]
+    (found,) = built.findings
+    assert caret_text(found) == f"numbers={numbers}"
+    assert found.hint == (
+        f"write one number for each pin of Attach({PINS}, ...), and each number once{more}"
+    )
+    # A drawing that does what the hint says has no finding.
+    face = SOCKET_FACE.format(pins=PINS, numbers=f"[{PINS}]")
+    _, built = build_all(tmp_path, IN_SOCKET.replace("{kind}", SOCKET_TYPE + face))
+    assert built.findings == []
+
+
+def test_wrong_numbers_in_a_module_are_reported_in_each_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Python runs the module once, and then keeps it for the next drawing.
+    shop = tmp_path / "shop"
+    shop.mkdir()
+    face = SOCKET_FACE.format(pins=PINS, numbers='("A1", "A1", "13", "14")')
+    (shop / "shop_sockets.py").write_text(
+        "from ferrule import Return\nfrom ferrule.device import Device\n"
+        f"from ferrule.parts import Attach, Load, Pin\n{SOCKET_TYPE}{face}",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(shop))
+    try:
+        for name in ("one", "two"):
+            folder = tmp_path / name
+            folder.mkdir()
+            text = IN_SOCKET.replace("{kind}", "from shop_sockets import Mine\n")
+            _, built = build_all(folder, text)
+            (found,) = built.findings
+            assert (found.code, found.message) == ("attach-numbers", "A1 stands twice or more")
+            assert Path(found.where.file).name == "shop_sockets.py"
+            assert found.where.line == 7
+    finally:
+        sys.modules.pop("shop_sockets", None)
 
 
 @pytest.mark.parametrize("plug", ["relay", "octal"])

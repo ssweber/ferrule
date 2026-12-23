@@ -148,9 +148,22 @@ class Pair:
         takes the pin with that label. Otherwise, when the two faces have the
         same marks (`_marks`), a pin takes the pin with its mark, whatever
         the order of each face. Any other two faces pair in order.
+
+        When a finding reports the numbers of a face, some pins can have no
+        mate. Those pins pair in order, so that no check reports one of
+        them alone.
         """
         socket = self.socket.attach[self.socket_face]
         plug = self.plug.attach[self.plug_face]
+        found = self._numbered_pins(socket, plug)
+        if socket.misnumbered or plug.misnumbered:
+            screws, plugged = {a for a, _ in found}, {b for _, b in found}
+            over = (p for p in socket.pins if p not in screws)
+            found += zip(over, (p for p in plug.pins if p not in plugged), strict=False)
+        return found
+
+    def _numbered_pins(self, socket: Attach, plug: Attach) -> list[tuple[str, str]]:
+        """Return the pairs of `pins()` that the numbers and the labels of the two faces make."""
         if socket.numbers is not None and plug.numbers is not None:
             return socket.by_number(plug)
         if not socket.pins or not plug.pins:
@@ -272,7 +285,7 @@ def _labels(p: Pair) -> Finding | None:
     (`_stray_coil`).
     """
     socket, plug = p.socket.attach[p.socket_face], p.plug.attach[p.plug_face]
-    if not socket.pins or not plug.pins:
+    if not socket.pins or not plug.pins or socket.misnumbered or plug.misnumbered:
         return None
     marks, screws = _marks(p.plug, plug), _marks(p.socket, socket)
     if p.by_label:

@@ -1469,6 +1469,7 @@ class Device:
             for name, group in groups.items()
         }
         _check_moved_parts(cls, parts)
+        report_numbers(project, attach.values())
         channels = _channels(cls, parts)
         self._parts = parts
         self._pins = pins
@@ -4670,7 +4671,7 @@ def _relabel(
     return (
         {key: part(p) for key, p in parts.items()},
         {name(key): pin(p) for key, p in pins.items()},
-        {key: point.resolved(names_of(point.pins)) for key, point in attach.items()},
+        {key: point.resolved([(name(n),) for n in point.pins]) for key, point in attach.items()},
         {key: jumper(j) for key, j in jumpers.items()},
         tuple(names_of(group) for group in joins),
         {
@@ -4777,7 +4778,7 @@ def _assemble(
                     "Mark at most one."
                 )
     attach = {
-        name: point.resolved(_named(cls, name, point.pins, parts, pins))
+        name: point.resolved([_named(cls, name, (pin,), parts, pins) for pin in point.pins])
         for name, point in attach.items()
     }
     groups: list[tuple[str, ...]] = []
@@ -4934,6 +4935,20 @@ def _groups(
                 accepted(wrong, group.at)
                 setattr(found[name], keyword, None)
     return found
+
+
+def report_numbers(project: RecordedProject, faces: Iterable[Attach]) -> None:
+    """Report each mistake in the `numbers=` of *faces* once, however many devices have the face."""
+    for face in faces:
+        if face.wrong is None or face.at is None:
+            continue
+        wrong = face.wrong
+        place = site(face.at, wrong.message, wrong.token)
+        if not any(
+            (f.code, f.where, f.message) == ("attach-numbers", face.at, wrong.message)
+            for f in project.findings
+        ):
+            project.report("attach-numbers", place, hint=wrong.hint)
 
 
 def _named(
@@ -5200,6 +5215,13 @@ def _name_mounted(project: RecordedProject) -> Mounting:
     project._clashes = []
     # A device that a mistake drops from mounting has a finding already, so it gets no clash.
     clashed = {id(rec) for rec in mounting.dropped}
+    # With wrong numbers=, a pin with no mate can print the label of a pin that has another mate.
+    for found in mounting.pairs:
+        if (
+            found.socket.attach[found.socket_face].misnumbered
+            or found.plug.attach[found.plug_face].misnumbered
+        ):
+            clashed |= {id(found.socket), id(found.plug)}
     heights = {id(d): _height(d._rec, mounting.called, set()) for d in devices}
     order = sorted(devices, key=lambda d: -heights[id(d)])
     for device in order:
@@ -5389,6 +5411,10 @@ def leave_out_lost(project: RecordedProject) -> None:
     them. Every other pin of the devices keeps its findings. A row that names
     the relay would use either module, so neither one counts as unused. The
     project calls this function once the file has run.
+
+    A face whose `numbers=` has a mistake can leave a pin with no mate. So
+    the pins of that face and of the face that it is mounted on are hidden
+    too.
     """
     from ferrule.grammar import elements
 
@@ -5403,9 +5429,10 @@ def leave_out_lost(project: RecordedProject) -> None:
     for found in mounting.called:
         on = [(found.socket, found.socket_face), (found.plug, found.plug_face)]
         faces = [(rec, rec.attach[face]) for rec, face in on]
-        if id(found.request) in lost:
-            used = [found.socket] if id(found.plug) in rows else []
-            project.cover(devices=used)
+        apart = id(found.request) in lost
+        if apart and id(found.plug) in rows:
+            project.cover(devices=[found.socket])
+        if apart or any(face.misnumbered for _, face in faces):
             project.left_out.apart += [(rec, name) for rec, face in faces for name in face.pins]
 
 

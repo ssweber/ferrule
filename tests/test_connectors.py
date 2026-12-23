@@ -67,6 +67,32 @@ def problems(built: BuiltProject) -> list[tuple[str, str, str]]:
     return [(f.code, f.level, f.frames[0].label) for f in built.findings]
 
 
+def test_a_wrong_number_of_a_connector_reaches_no_page_and_no_message(tmp_path: Path) -> None:
+    # The cordset has three leads, so one of the sensor's four pins has no lead.
+    odd = """\
+from ferrule.parts import Attach
+class Odd(Sensor, contacts="NO NC", connector=M12_4):
+    def define(self):
+        pins = ("BN", "WH", "BU", "BK")
+        cord = Attach(*pins, kind="connector", plug=True, numbers=("1", "2", "3", "3"))
+        return super().define() | {"cord": cord}
+"""
+    rows = (
+        "    with power(P, ret=N):\n        with wire(LS1.contact[1]): load(R1)\n"
+        "        with wire(~LS1.contact[2]): load(R2)\n"
+    )
+    text = drawing('R2 = ControlRelay("R2").spare("contact")', rows).replace(
+        "MAIN = Location", f"{odd}MAIN = Location"
+    )
+    text = text.replace("with Sheet(", '    LS1 = Odd("LS1").mount(M12Cord3())\nwith Sheet(')
+    _, built = build_all(tmp_path, text)
+    assert [(f.code, f.message) for f in built.findings if f.level == "error"] == [
+        ("attach-numbers", "3 stands twice or more")
+    ]
+    (sensor,) = [d for d in built.devices if d.type == "Odd"]
+    assert sensor.numbers == {}
+
+
 # ── Connectors ────────────────────────────────────────────────────────
 
 
