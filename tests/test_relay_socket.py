@@ -168,6 +168,155 @@ def test_a_generic_socket_takes_the_tag_and_the_pins_of_its_relay(tmp_path: Path
     assert ("", "Suppressor", "", "", "1", "CR1") in lines
 
 
+TIMER_ROWS = "    with power(P, ret=N):\n        load(TR1)\n        with wire({}): load(H1)\n"
+
+
+def timer(faces: str, device: str, contact: str) -> str:
+    """Return a drawing with timer *device* in a socket whose class has *faces*."""
+    kind = (
+        "from ferrule.parts import Attach, Input\n\n\nclass Socket(RelaySocket):\n"
+        f"    {faces}\n\n\nclass Started(TimerRelay):\n"
+        '    start = Input("B1")\n\n\n'
+    )
+    text = generic(f"    TR1 = {device}\n", TIMER_ROWS.format(contact))
+    head, _, body = text.partition("MAIN = ")
+    return (
+        head + kind + "MAIN = " + body.replace("with MAIN:\n", 'with MAIN:\n    H1 = Horn("H1")\n')
+    )
+
+
+@pytest.mark.parametrize(
+    ("faces", "device", "contact", "ends"),
+    [
+        (
+            'relay = Attach("A1", "A2", "15", "16", "18", kind="relay")',
+            'TimerRelay("TR1", on_delay="5 s").mount(Socket())',
+            "TR1",
+            ("15", "18"),
+        ),
+        (
+            'relay = Attach("A1", "A2", "21", "22", "24", "15", "16", "18", kind="relay")',
+            'TimerRelay("TR1", on_delay="5 s", contacts="SPDT").mount(Socket(), Suppressor())',
+            "~TR1.contact",
+            ("21", "22"),
+        ),
+        (
+            # The screws have the numbers of an octal base, and numbers= states the pin on each.
+            'relay = Attach("2", "7", "1", "4", "3", kind="relay", '
+            'numbers=("A1", "A2", "15", "16", "18"))\n    module = Attach("2", "7", kind="coil")',
+            'TimerRelay("TR1", off_delay="5 s").mount(Socket())',
+            "TR1",
+            ("1", "3"),
+        ),
+        (
+            'relay = Attach("A1", "A2", "B1", "15", "16", "18", kind="relay")',
+            'Started("TR1", off_delay="5 s").mount(Socket()).spare("start")',
+            "TR1",
+            ("15", "18"),
+        ),
+    ],
+    ids=["timed", "instant contact too", "other labels", "input"],
+)
+def test_each_screw_of_a_socket_takes_its_pin_of_a_timer(
+    tmp_path: Path, faces: str, device: str, contact: str, ends: tuple[str, str]
+) -> None:
+    _, built = build_all(tmp_path, timer(faces, device, contact))
+    assert built.findings == []
+    coil = ("2", "7") if '"7"' in faces else ("A1", "A2")
+    assert wires(built) == sorted(
+        [
+            ("P", f"TR1:{coil[0]}"),
+            ("N", f"TR1:{coil[1]}"),
+            ("P", f"TR1:{ends[0]}"),
+            (f"TR1:{ends[1]}", "H1:A1"),
+            ("N", "H1:A2"),
+        ]
+    )
+    assert ("", "Socket", "", "", "1", "TR1") in bom(built)
+
+
+@pytest.mark.parametrize(
+    ("contacts", "missing", "screws"),
+    [
+        ("", "15, 16 and 18", '"15", "16", "18"'),
+        (', contacts="SPDT"', "15, 16, 18, 21, 22 and 24", '"15", "16", "18", "21", "22", "24"'),
+    ],
+)
+def test_the_generic_socket_warns_about_the_contacts_of_a_timer_and_the_hint_mends_it(
+    tmp_path: Path, contacts: str, missing: str, screws: str
+) -> None:
+    device = f'TimerRelay("TR1", on_delay="5 s"{contacts}).mount(RelaySocket())'
+    text = timer("pass", device, "TR1.timed")
+    _, built = build_all(tmp_path, text)
+    (found,) = built.findings
+    assert (found.code, found.level) == ("mount-misfit", "warning")
+    assert found.message == (
+        f"TR1's RelaySocket has no screw for {missing} of TR1, and TR1 has no pin 13 or 14 for "
+        "the screws of TR1's RelaySocket"
+    )
+    line = f'relay = Attach("A1", "A2", {screws}, kind="relay")'
+    assert line in str(found.hint)
+    # A socket class with the line of the hint has no finding.
+    _, built = build_all(
+        tmp_path, timer(line, device.replace("RelaySocket", "Socket"), "TR1.timed")
+    )
+    assert built.findings == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "delay"),
+    [("TimerRelay", "timed", ', on_delay="5 s"'), ("ControlRelay", "contact", "")],
+)
+def test_the_plug_has_the_pins_of_a_contact_that_define_replaces(
+    tmp_path: Path, kind: str, name: str, delay: str
+) -> None:
+    faces = (
+        'relay = Attach("A1", "A2", "7", "8", kind="relay")\n\n\n'
+        f"class Own({kind}):\n    def define(self):\n"
+        f'        return super().define() | {{"{name}": Contact(no=("7", "8"))}}'
+    )
+    text = timer(faces, f'Own("TR1"{delay}).mount(Socket())', "TR1")
+    _, built = build_all(tmp_path, text.replace("import Attach,", "import Attach, Contact,"))
+    assert built.findings == []
+    assert ("TR1:8", "H1:A1") in wires(built)
+
+
+@pytest.mark.parametrize("plug", ["relay", "octal"])
+@pytest.mark.parametrize(
+    ("kind", "delay", "pins"),
+    [
+        ("TimerRelay", ', on_delay="5 s"', '"A1", "A2", "15", "16", "18"'),
+        ("ControlRelay", "", '"A1", "A2", "13", "14"'),
+    ],
+)
+def test_a_relay_with_a_plug_of_its_own_gets_no_second_one(
+    tmp_path: Path, kind: str, delay: str, pins: str, plug: str
+) -> None:
+    faces = (
+        f'relay = Attach({pins}, kind="{plug}")\n\n\n'
+        f'class Own({kind}):\n    base = Attach({pins}, kind="{plug}", plug=True)'
+    )
+    text = timer(faces, f'Own("TR1"{delay}).mount(Socket())', "TR1")
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+
+
+def test_a_relay_with_the_plug_of_a_clip_still_fits_its_socket(tmp_path: Path) -> None:
+    head = (
+        "from ferrule.device import Device\nfrom ferrule.parts import Attach\n"
+        "class Led(ControlRelay):\n"
+        '    led = Attach("coil", kind="led-clip", plug=True)\n'
+        'class Clip(Device):\n    seat = Attach(kind="led-clip")\nMAIN = '
+    )
+    text = HEAD.replace("MAIN = ", head) + (
+        '    H1 = PilotLight("H1")\n    K1 = Led("K1").mount(RelaySocket(), Clip())\n'
+        'with Sheet("S"):\n    with power(P, ret=N):\n        load(K1)\n'
+        "        with wire(K1): load(H1)\n"
+    )
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+
+
 def test_a_socket_with_a_tag_of_its_own_builds_clean(tmp_path: Path) -> None:
     # The rows name the relay, and its wires land on the socket's screws. So the socket is in
     # use, and the relay's .spare("contact") covers the socket's 13 and 14.

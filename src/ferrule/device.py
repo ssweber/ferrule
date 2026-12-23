@@ -1435,6 +1435,7 @@ class Device:
         defs = self.define()
         _check_used_options(self, defs, at)
         defs = _with_delay(self, defs, at)
+        defs |= self._own_faces(defs)
         _check_contact_numbers(self, defs, at)
         parts, pins, attach, jumpers, joins, groups, buses = _assemble(
             cls, defs, tuple(self.terminals)
@@ -1671,6 +1672,15 @@ class Device:
         A lamp is one, because the color of the device picks its letter. The
         part draws this symbol whatever `symbol=` it states. The default
         returns none.
+        """
+        return {}
+
+    def _own_faces(self, defs: Mapping[str, Decl]) -> dict[str, Attach]:
+        """Return each face whose pins depend on the parts that the whole `define()` returned.
+
+        The plug of a relay is one, because it has a pin for each pin of the
+        relay, and a part class can replace a contact in its own `define()`.
+        *defs* is what `define()` returned. The default returns none.
         """
         return {}
 

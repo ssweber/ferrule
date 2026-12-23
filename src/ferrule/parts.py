@@ -882,6 +882,13 @@ class Attach:
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
 
+    def pins_in(self, defs: Mapping[str, Decl]) -> set[str]:
+        """Return the pins of *defs* that the entries name: a pin, a label or a part."""
+        parts = {name: decl for name, decl in defs.items() if isinstance(decl, Part)}
+        pins = {pin.name: pin for part in parts.values() for pin in part.pins}
+        pins |= {pin.name: pin for pin in defs.values() if isinstance(pin, Pin)}
+        return {name for entry in self.pins for name in pins_named(parts, pins, entry)}
+
     def resolved(self, pins: Sequence[str]) -> Attach:
         """Return a copy of this attachment point that lists *pins*, the pins its entries name."""
         if self.numbers is not None and len(pins) != len(self.numbers):
