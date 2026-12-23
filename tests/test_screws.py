@@ -982,6 +982,91 @@ def test_the_hint_names_the_part_to_feed(tmp_path: Path) -> None:
     assert hint == "end a row on the part with feed(LS1)"
 
 
+CB1 = 'CB1 = Breaker("CB1", poles=1)'
+FROM_CB1 = 'R2.pin("A1", CB1["1"]).pin("A2", N1)'
+LOAD_R1 = "with power(P, ret=N1): load(R1)"
+# Each case: the devices, the rows, and the .pin() that feeds the load side. A wire to R2 starts
+# at the line side of the pole.
+BACKWARD = {
+    "a rail": (CB1, "", 'CB1.pin("2", P)'),
+    "a terminal": (f"{CB1}\n{TB}", "with power(P): feed(TB[1])", 'CB1.pin("2", TB[1])'),
+    "a bank": (f"{CB1}\n{BANK}", "with power(P): feed(TB.P)", 'CB1.pin("2", TB.P)'),
+    "a contact": (
+        f'{CB1}\n{R3}\nR3.spare("coil")',
+        "with power(P): feed(R3.contact)",
+        'CB1.pin("2", R3["14"])',
+    ),
+    "a supply": (
+        f'{CB1}\nPS1 = PowerSupply("PS1", volts_out="24vdc")',
+        "",
+        'CB1.pin("2", PS1.pos)',
+    ),
+    "three poles": (
+        'CB1 = Breaker("CB1", poles=3)',
+        "",
+        'CB1.pin({"2": P, "4": P, "6": P}).spare("3", "5")',
+    ),
+    "spare poles": ('CB1 = Disconnect("CB1").spare("3..6")', "", 'CB1.pin("2", P)'),
+}
+
+
+def not_fed(built: BuiltProject) -> dict[str, tuple[str, str]]:
+    """Return the message and the hint of each `not-fed` finding, by the text at its caret."""
+    return {caret_text(f): (f.message, f.hint) for f in built.findings if f.code == "not-fed"}
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["feed first", "wire first"])
+@pytest.mark.parametrize(("devices", "rows", "feed"), BACKWARD.values(), ids=list(BACKWARD))
+def test_a_switch_that_is_fed_at_its_load_side_says_so(
+    tmp_path: Path, devices: str, rows: str, feed: str, wire_first: bool
+) -> None:
+    lines = "\n".join([feed, FROM_CB1][:: -1 if wire_first else 1])
+    _, built = build_any(tmp_path, panel(f"{devices}\n{R1}\n{R2}\n{lines}", f"{LOAD_R1}\n{rows}"))
+    assert not_fed(built) == {
+        'CB1["1"]': (
+            "CB1 is fed at pin 2, its load side",
+            "the feed belongs on pin 1, and the wire to the load then starts at pin 2",
+        )
+    }
+
+
+def test_a_core_of_a_cable_feeds_a_load_side(tmp_path: Path) -> None:
+    after = (
+        'W1 = Cable("W1", cores=["BK"], ends=(MAIN, Location("Field")))\n'
+        f'CB1.pin("2", W1.BK)\n{FROM_CB1}\n'
+        'with Sheet("T"):\n    with power(P): feed(W1.BK)\n'
+    )
+    _, built = build_any(tmp_path, panel(f"{CB1}\n{R1}\n{R2}", LOAD_R1, after))
+    assert not_fed(built)['CB1["1"]'][0] == "CB1 is fed at pin 2, its load side"
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["pin first", "wire first"])
+@pytest.mark.parametrize(
+    ("devices", "pinned"),
+    [
+        (f"{CB1}\n{R3}", 'CB1.pin("2", R3["A1"])\nR3.pin("A2", N1)'),
+        (f"{CB1}\n{TB}", 'CB1.pin("2", TB[1])'),
+        (f"{CB1}\n{BANK}", 'CB1.pin("2", TB.P)'),
+        (f"{CB1}\n{R3}\n{R4}", 'R3.pin("13", R4["13"])\nCB1.pin("2", R3["13"])'),
+        (f'{CB1}\nPE = Rail.earth("PE")', 'CB1.pin("2", PE)'),
+        ('CB1 = ControlRelay("CB1", contacts="SPDT")', 'CB1.pin("12", P).pin("14", P2)'),
+    ],
+    ids=[
+        *("a coil", "a terminal with no feed", "a bank with no feed", "a dead chain"),
+        *("an earth rail", "a changeover contact"),
+    ],
+)
+def test_a_switch_with_no_feed_at_its_load_side_does_not_say_so(
+    tmp_path: Path, devices: str, pinned: str, wire_first: bool
+) -> None:
+    start = "11" if "SPDT" in devices else "1"
+    lines = [pinned, FROM_CB1.replace('CB1["1"]', f'CB1["{start}"]')][:: -1 if wire_first else 1]
+    text = panel("\n".join([devices, R1, R2, *lines]), LOAD_R1)
+    said = not_fed(build_any(tmp_path, text)[1])
+    assert said[f'CB1["{start}"]'][0] == f'nothing else connects CB1["{start}"]'
+    assert not [message for message, _ in said.values() if "load side" in message]
+
+
 UNKNOWN = {
     'R1["Z9"]': ("ControlRelay has no pin 'Z9'", "A1, A2, 13, 14"),
     'R1["coil"]': ("ControlRelay has no pin 'coil'", "A1, A2, 13, 14"),
