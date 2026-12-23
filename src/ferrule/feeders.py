@@ -6,11 +6,13 @@ or that they lead back to one wire through contacts
 places too. This module lifts two of the reasons to refuse a place. Every
 other condition stays, so a place that fails one of them is still an error.
 
-- Rows from two or more contactors may meet at a terminal, when nothing else
-  that is wired there could feed it. The check `contactors-both-on` warns
-  that the contactors must not be on at the same time. An overload, a breaker
-  or a fuse may stand between a contactor and the terminal. The line side of
-  a part has a rule of its own (`resolve._Resolver._from_contactors`).
+- Rows from two or more starters may meet at a terminal, when nothing else
+  that is wired there could feed it. A starter is a contactor or a soft
+  starter (`Side.starter`). The check `contactors-both-on` warns that the
+  starters must not be on at the same time, unless one is a soft starter and
+  the other only bypasses it. An overload, a breaker or a fuse may stand
+  between a starter and the terminal. The line side of a part has a rule of
+  its own (`resolve._Resolver._from_starters`).
 - Two outputs of sensors or PLCs may meet at a terminal, when a contact
   stands in series with one of them, before the output or after it. The check
   `outputs-both-on` names the contacts that would join the outputs, unless
@@ -80,18 +82,24 @@ class Side:
         return isinstance(self.part, Contact) and moved_in_panel(self.rec, self.name)
 
     @property
-    def contactor(self) -> int | None:
-        """The `id()` of the contactor whose main poles these are, or None.
+    def starter(self) -> int | None:
+        """The `id()` of the contactor or the soft starter whose main poles these are, or None.
 
         The poles of a block are those of the device that names its parts.
         """
         host = self.rec.named_on or self.rec
-        return id(host) if host.contactor and not self.part.contact else None
+        switches = host.contactor or host.soft_starter
+        return id(host) if switches and not self.part.contact else None
 
     @cached_property
     def carries(self) -> bool:
-        """True for a fuse, a breaker and the heaters of an overload."""
-        return self.part.protects is not None or trips(self.rec, self.name)
+        """True for a fuse, a breaker and the heaters of an overload.
+
+        The main poles of a starter open, also when they protect the motor or
+        trip a contact.
+        """
+        protects = self.part.protects is not None or trips(self.rec, self.name)
+        return protects and self.starter is None
 
     @cached_property
     def kind(self) -> Literal["contact", "solid-state"] | None:
@@ -104,7 +112,8 @@ class Side:
             return "solid-state" if self.part.solid_state else "contact"
         if self.of_plc:
             return "contact" if self.part.symmetric else "solid-state"
-        return "contact" if self.contactor else None
+        contactor = (self.rec.named_on or self.rec).contactor
+        return "contact" if contactor and self.starter else None
 
 
 @dataclass(frozen=True)
@@ -153,9 +162,9 @@ class _Feed:
     bit: int = 0
 
     @property
-    def contactor(self) -> int | None:
-        """The `id()` of the contactor whose main pole this is, or None."""
-        return self.side.contactor if self.side else None
+    def starter(self) -> int | None:
+        """The `id()` of the contactor or the soft starter whose main pole this is, or None."""
+        return self.side.starter if self.side else None
 
 
 def _names(sides: Iterable[Side]) -> tuple[Side, ...]:
@@ -168,7 +177,8 @@ class Feeders:
 
     `sides` finds the side of a part by the two pins of a pole. `carried`
     lists the line pin and the load pin of each pole of an overload, a
-    breaker or a fuse.
+    breaker or a fuse. `starters` lists each contactor and soft starter with
+    the load pins of its main poles.
     """
 
     def __init__(self, project: RecordedProject, col: Collected) -> None:
@@ -183,6 +193,12 @@ class Feeders:
                             self.sides[pins] = side
         poles = [(a, b, self.sides[frozenset((a, b))]) for a, b in col.poles]
         self.carried = [(a, b) for a, b, side in poles if side.carries]
+        starters: dict[int, tuple[DeviceRec, set[int]]] = {}
+        for _, b, side in poles:
+            if side.starter is not None:
+                host = side.rec.named_on or side.rec
+                starters.setdefault(side.starter, (host, set()))[1].add(b)
+        self.starters = list(starters.values())
         self._read_conductors(col, poles)
         # The poles that can open between two runs, by the run that each way through them leads to.
         self._opens: dict[int, list[_Feed]] = {}
@@ -236,46 +252,63 @@ class Feeders:
         if self._node(end) != feed.start:
             self._into.setdefault(self._node(end), []).append(feed)
 
-    # ── contactors ──────────────────────────────────────────────────────
+    # ── contactors and soft starters ────────────────────────────────────
 
-    def contactors_meet(self, terminal: int) -> bool:
-        """Say whether two or more contactors, and nothing else, feed *terminal*.
+    def starters_meet(self, terminal: int) -> bool:
+        """Say whether two or more starters, and nothing else, feed *terminal*.
 
-        Each contactor feeds it from one line. No contactor feeds another one
-        of them, because joining their load sides would then bypass it.
+        Each starter feeds it from one line. No starter feeds another one of
+        them, because joining their load sides would then bypass it.
         """
         place = self._run(terminal)
         if place in self._live:
             return False
         lines: dict[int, set[int]] = {}
         for feed in self._opens.get(place, []):
-            if feed.contactor is not None and feed.forward:
-                lines.setdefault(feed.contactor, set()).add(feed.start)
+            if feed.starter is not None and feed.forward:
+                lines.setdefault(feed.starter, set()).add(feed.start)
             elif feed.start != place and self._live & self._reach(feed.start, place):
                 return False
         if len(lines) < 2 or any(len(each) > 1 for each in lines.values()):
             return False
-        for contactor, (line,) in lines.items():
+        for starter, (line,) in lines.items():
             behind = self._reach(line)
             feeds = [feed for run in behind - self._live for feed in self._opens.get(run, [])]
             # The poles of one contactor may be in series (`single_phase=True`).
-            others = lines.keys() - {contactor}
-            if place in behind or any(f.forward and f.contactor in others for f in feeds):
+            others = lines.keys() - {starter}
+            if place in behind or any(f.forward and f.starter in others for f in feeds):
                 return False
+        return True
+
+    def same_lines(self, one: int, two: int) -> bool:
+        """Say whether the starters *one* and *two* feed each place that they share from one line.
+
+        The two may start at one point, or a contactor may stand before one of
+        them. When contactors can put a starter on either of two lines, the
+        two starters must start at one point.
+        """
+        for feeds in self._opens.values():
+            ahead = [
+                {f.start for f in feeds if f.forward and f.starter == each} for each in (one, two)
+            ]
+            if all(ahead) and ahead[0] != ahead[1]:
+                lines = {n for runs in ahead for run in runs for n in self._reach(run)}
+                if len(lines & self._live) != 1:
+                    return False
         return True
 
     def _reach(self, run: int, place: int | None = None) -> set[int]:
         """Return *run* and the runs that could feed it, up to the first live one on each way.
 
-        With a *place*, the search avoids that run, and it follows a
-        contactor both ways. Without one, it goes from the load side of a
-        contactor to its line side only.
+        With a *place*, the search avoids that run, and it follows a starter
+        both ways. Without one, it goes from the load side of a starter to its
+        line side only.
         """
         found = {run}
         walk = [run]
         for at in walk:
             for feed in [] if at in self._live else self._opens.get(at, []):
-                back = feed.contactor is None or feed.forward or place is not None
+                back = feed.starter is None or feed.forward or place is not None
                 if back and feed.start != place and feed.start not in found:
                     found.add(feed.start)
                     walk.append(feed.start)

@@ -334,10 +334,7 @@ def test_a_third_contactor_that_a_pin_wires_backwards_is_an_error(tmp_path: Path
 # Parts that are no contactor, with the way that a row names their poles.
 STARTERS = {
     "a disconnect": ('DS1 = Disconnect("DS1")\n', "DS1.poles"),
-    "a soft starter": (
-        'SS1 = SoftStarter("SS1").pin(Return, N1).pin("A1", P).spare("ST", "Run")\n',
-        "SS1.poles",
-    ),
+    "a breaker": ('CB2 = Breaker("CB2", poles=3)\n', "CB2.poles"),
 }
 
 

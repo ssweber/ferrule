@@ -7,7 +7,7 @@ from itertools import combinations
 from ferrule.checks._common import joined
 from ferrule.feeders import Feeders
 from ferrule.findings import Finding, Where, finding
-from ferrule.resolve import Model, contactor_loads
+from ferrule.resolve import Model
 from ferrule.rules import coils
 from ferrule.view import device_views
 
@@ -20,6 +20,10 @@ def contactors_both_on(model: Model) -> list[Finding]:
     contact of the other in series. A contactor with no coil, or with a coil
     that has no power, counts as lacking the contact. A pair that a mechanical
     interlock's rule already reports gets no second warning.
+
+    A soft starter counts as a contactor. It gets no warning with a contactor
+    that feeds the motor from the same lines, because that contactor only
+    bypasses it.
     """
     col = model.collected
     views = device_views(model)
@@ -32,11 +36,12 @@ def contactors_both_on(model: Model) -> list[Finding]:
     ]
     found: list[Finding] = []
     feeders = Feeders(model.project, col)
-    contactors = sorted(
-        contactor_loads(model.project, col), key=lambda c: (c[0].tag, _spot(c[0].where))
-    )
-    for (one, pins), (two, others) in combinations(contactors, 2):
+    starters = sorted(feeders.starters, key=lambda c: (c[0].tag, _spot(c[0].where)))
+    for (one, pins), (two, others) in combinations(starters, 2):
         if not _feeds(model, feeders, pins) & _feeds(model, feeders, others):
+            continue
+        soft = not (one.contactor and two.contactor)
+        if soft and feeders.same_lines(id(one), id(two)):
             continue
         missing: list[str] = []
         warned = False
@@ -44,8 +49,9 @@ def contactors_both_on(model: Model) -> list[Finding]:
             powered, unbroken = coils(view_of[id(host)], view_of[id(other)])
             warned = warned or bool(unbroken)
             if unbroken or not powered:
+                supply = "coil" if host.contactor else "control supply"
                 missing.append(
-                    f"an NC contact of {other.tag} in series with the coil of {host.tag}"
+                    f"an NC contact of {other.tag} in series with the {supply} of {host.tag}"
                 )
         interlocked = any({id(one), id(two)} <= hosts for hosts in interlocks)
         if not missing or (warned and interlocked):
