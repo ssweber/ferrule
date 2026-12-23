@@ -497,7 +497,7 @@ def _call(
             # A face that a finding left out has that finding, and the mount adds none.
             if r.face not in r.on.lost | x.lost:
                 out.findings.append(_no_face(r))
-            out.drop(x)
+            out.drop(_plug_side(r, []))
             continue
         homes = [r.on] if r.alone else placed
         fits = _fits(r, homes, taken)
@@ -669,12 +669,20 @@ def _plug_side(r: Request, fits: list[_Fit]) -> DeviceRec:
     """Return the device of a failed request that has the plug, or the device it mounts if unclear.
 
     *fits* are the ways that the device could fit, free or not. The plug is
-    on a home device when every way puts it on the same one.
+    on a home device when every way puts it on the same one. When the two
+    devices fit in no way, a block goes onto the other device, and so does
+    the only one that has a plug. So `B1.mount(M1)` and `M1.mount(B1)`
+    return the same device.
     """
-    homes = {id(f.home) for f in fits}
-    if fits and len(homes) == 1 and all(f.home.attach[f.home_face].plug for f in fits):
-        return fits[0].home
-    return r.device
+    if fits:
+        homes = {id(f.home) for f in fits}
+        if len(homes) == 1 and all(f.home.attach[f.home_face].plug for f in fits):
+            return fits[0].home
+        return r.device
+    both = (r.device, r.on)
+    blocks = [rec for rec in both if rec.parts_on_host]
+    plugs = [rec for rec in both if any(face.plug for face in rec.attach.values())]
+    return next((found[0] for found in (blocks, plugs) if len(found) == 1), r.device)
 
 
 def _no_face(r: Request) -> Finding:
@@ -722,8 +730,13 @@ def _no_fit(
             "mount-misfit", r.site(label), hint=f"name a face that fits, or leave out {r.face}="
         )
     label = f"fits no face of {on.called}"
+    hint: Words
     kinds = _and(list(dict.fromkeys(point.kind for point in x.attach.values())))
-    if not x.attach:
+    plugs = _and(list(dict.fromkeys(point.kind for point in on.attach.values() if point.plug)))
+    if plugs and _plug_side(r, []) is on:
+        # The receiver is the device that goes onto another one, such as a contact block.
+        hint = f"mount {on.called} on a device with a face of kind {plugs}, and not on {x.called}"
+    elif not x.attach:
         hint = Hint(remove, f" and wire it in rows, because {x.type} has no face")
     elif not any(point.plug for point in x.attach.values()) and not any(
         point.plug and point.kind in {p.kind for p in x.attach.values()}

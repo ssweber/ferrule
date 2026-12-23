@@ -288,6 +288,54 @@ def test_a_block_that_mounts_its_contactor_reports_once(tmp_path: Path) -> None:
     assert "'soon' is not a time" in str(found)
 
 
+@pytest.mark.parametrize("tag", ["", '"B1", '])
+@pytest.mark.parametrize("option", ['TimerBlock({}on_delay="5 s")', 'AuxBlock({}aux="NO")'])
+@pytest.mark.parametrize(
+    ("call", "code"),
+    [
+        ("{block}.mount(R1)", "mount-misfit"),
+        ("R1.mount({block})", "mount-misfit"),
+        # No device has a face of this name.
+        ("{block}.mount(nose=R1)", "mount-face"),
+        ("R1.mount(nose={block})", "mount-face"),
+    ],
+)
+def test_a_block_on_a_relay_with_no_socket_gives_one_finding_whichever_device_calls(
+    tmp_path: Path, call: str, code: str, option: str, tag: str
+) -> None:
+    text = 'R1 = ControlRelay("R1").spare("coil", "contact")\n    ' + call.format(
+        block=option.format(tag)
+    )
+    contact = "R1.timed" if option.startswith("TimerBlock") else "R1.aux"
+    assert the_finding(build(tmp_path, drawing(text, contact))).code == code
+
+
+@pytest.mark.parametrize("option", ['TimerBlock(on_delay="5 s")', 'AuxBlock(aux="NO")'])
+def test_the_hint_moves_the_block_and_not_the_relay(tmp_path: Path, option: str) -> None:
+    kind = option.split("(")[0]
+    text = f'R1 = ControlRelay("R1").spare("coil", "contact")\n    {option}.mount(R1)'
+    contact = "timed" if kind == "TimerBlock" else "aux"
+    found = the_finding(build(tmp_path, drawing(text, f"R1.{contact}")))
+    assert found.hint == (
+        f"mount the {kind} on a device with a face of kind aux-front, and not on R1"
+    )
+    # A contactor has such a face.
+    text = f'M1 = Contactor("M1")\n    {option}.mount(M1)\n    M1.spare("coil", "poles")'
+    built = build(tmp_path, drawing(text, f"M1.{contact}"))
+    assert [f for f in built.findings if f.level != "info"] == []
+
+
+def test_a_block_that_mounts_two_devices_and_fits_one_gives_one_finding(tmp_path: Path) -> None:
+    text = (
+        'R1 = ControlRelay("R1").spare("coil", "contact")\n'
+        '    C1 = Contactor("C1").spare("coil", "poles")\n'
+        '    AuxBlock(aux="NO").mount(C1, R1)'
+    )
+    for contact in ("C1.aux", "R1.aux"):
+        found = the_finding(build(tmp_path, drawing(text, contact)))
+        assert (found.code, caret_text(found)) == ("mount-misfit", "R1")
+
+
 def test_a_spare_of_a_missing_contact_adds_no_finding(tmp_path: Path) -> None:
     text = 'M1 = Contactor("M1", aux="NO").mount(TimerBlock()).spare("coil", "poles", "timed")'
     assert "has no delay" in str(the_finding(build(tmp_path, drawing(text, "M1.aux"))))

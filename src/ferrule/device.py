@@ -2530,10 +2530,11 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
     mounting = _name_mounted(project)
     _report_late(project, _sockets(mounting, call), at)
     # A row can't name the parts of a device that a mistake keeps off the module or the host. The
-    # finding about the mistake covers such a row.
+    # finding about the mistake covers such a row. Either device of the mount can be the block.
     for lost in mounting.lost:
         for rec in (lost.receiver, lost.on):
             _miss(rec, [project._mounted[id(lost.device)]])
+            _miss(lost.device, [project._mounted[id(rec)]])
     # The call may complete the chain from a strip part to a card, such as a ZIPLink module's
     # cable mounted on its CPU after the module, so each strip takes its card's labels here.
     for strip in project.strips:
