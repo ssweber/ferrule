@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import assert_never
 
-from ferrule.capacity import Current
+from ferrule.capacity import Current, LeftOut
 from ferrule.connect import Connection
 from ferrule.currents import Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, spread
-from ferrule.project import Element, PinDecl, Point, Switched
+from ferrule.project import Element, PinDecl, Point, Switched, name_order, py_name
 from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
-from ferrule.volts import LoadVolts
+from ferrule.volts import LoadVolts, Pair, voltages
 
 
 def connection_at(connection: Connection) -> Where:
@@ -97,6 +97,36 @@ def joined(texts: list[str]) -> str:
     if len(texts) < 2:
         return "".join(texts)
     return ", ".join(texts[:-1]) + " and " + texts[-1]
+
+
+def pair_text(model: Model, pair: Pair) -> str:
+    """Return the name of a supply output pair: "T1", or "T1's output x1/x0" when T1 has several."""
+    tag = py_name(pair.rec.tag)
+    if sum(x.rec is pair.rec for x in voltages(model).pairs.values()) == 1:
+        return tag
+    return f"{tag}'s output {pair.parts[0]}/{pair.parts[1]}"
+
+
+def left_texts(left: Collection[LeftOut], effect: str = "") -> list[str]:
+    """Return the text for each reason in *left*, with the loads that a total leaves out for it.
+
+    *effect* says what the missing loads change, such as "the total can be
+    higher". Each text ends with it, unless it is empty.
+    """
+    by_reason: dict[str, list[str]] = {}
+    for x in sorted(left, key=lambda x: name_order(x.text)):
+        by_reason.setdefault(x.reason, []).append(x.name if x.load is None else x.load.text)
+    none = {x.reason for x in left if x.why == "no draw"}
+    said = []
+    for reason, names in by_reason.items():
+        if reason in none:
+            state = "states" if len(names) == 1 else "state"
+            so = f", so {effect}" if effect else ""
+            said.append(f"{joined(names)} {state} no draw{so}.")
+        else:
+            so = f" So {effect}." if effect else ""
+            said.append(f"The build did not count {joined(names)}: {reason}.{so}")
+    return said
 
 
 MARGIN = 0.8

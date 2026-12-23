@@ -352,6 +352,15 @@ class Transformer(Device):
     H1, H2, X1 and X2 for the shop on 2026-12-16. No source in the repo
     shows them yet, so they are marked unconfirmed.
 
+    `inrush_va=` is how many volt-amps the transformer can give for a
+    moment, while a coil closes, with its secondary still at 90% of its
+    voltage. Hammond prints it as "Inrush VA @ 40% Power Factor" in the
+    "90% Secondary Voltage" column of its regulation table. Hammond says to
+    take the 95% column when the supply voltage varies by up to 10%. In
+    another maker's table, take the column for a power factor of 40%, or the
+    nearest one. With no `inrush_va=`, the build prints what the coils take
+    and compares it with nothing.
+
     A part with taps lists them in `primaries` and `secondaries`. Each maps
     a voltage to the `Tap` that it lands on, such as
     `primaries = {240: Tap("240v-7", "H1"), 480: Tap("480v-3", "H1")}`.
@@ -363,6 +372,7 @@ class Transformer(Device):
 
     takes = {
         "va": ("rating", "x1", "x2"),
+        "inrush_va": ("inrush", "x1", "x2"),
         "primary": ("volts", "primary"),
         "secondary": ("volts", "x1", "x2"),
     }

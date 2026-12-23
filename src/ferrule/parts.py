@@ -1221,12 +1221,12 @@ def replaces(
 ) -> bool:
     """Say whether a value of *kind* stated for *names* replaces one for *other*.
 
-    It does when they share a part. But a voltage or a rating of two supply
-    outputs describes the pair, so it does not replace the value of another
-    pair that shares one of the outputs.
+    It does when they share a part. But a voltage, a rating or an inrush of
+    two supply outputs describes the pair, so it does not replace the value
+    of another pair that shares one of the outputs.
     """
     if (
-        kind in ("volts", "rating")
+        kind in ("volts", "rating", "inrush")
         and is_output_pair(parts, names)
         and is_output_pair(parts, other)
     ):

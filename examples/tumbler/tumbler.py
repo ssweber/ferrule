@@ -13,6 +13,8 @@ from ferrule.hardware.automationdirect import C0_04THM, C0_10DD2E_D, PH50MLI, PS
 from ferrule.hardware.generic import (
     HMI, AuxBlock, Breaker, Contactor, ControlRelay, Fuse, GasValve, Horn, IgnitionControl, LimitSwitch,
     Motor, Overload, Sensor, TempSwitch, Thermocouple)
+from ferrule.parts import Load
+from ferrule.quantities import VA
 
 # ── Stand-ins ──────────────────────────────────────────────────────────
 # The PDF names no part for these devices. Each stand-in maps the pins of its type to the labels that the PDF prints.
@@ -33,6 +35,11 @@ class TumblerHMI(HMI):                      # HMI1, sheet 7. The PDF draws no Et
     labels = {"+": "1", "-": "2", "FG": "3"}
 class TumblerThermocouple(Thermocouple):    # TH1, sheet 5. The PDF draws pins 1 to 4. Its wires land on 1 and 2.
     labels = {"+": "1", "-": "2"}
+# This one states what a coil draws: 7.5 VA sealed and 75 VA inrush, as the coil of a WEG CWB18 or CWB25 does at 60 Hz.
+# The figures are on page tMRC-194 of AutomationDirect's CWB catalog.
+class TumblerContactor(Contactor):          # C1 and C2, sheets 2 and 6
+    coil = Load("A1", Return("A2"), symbol="coil", default=True, tolerance=tolerance_of("contactor-coil"),
+                draw=VA(sealed=7.5, inrush=75))
 
 Project("Tumbler", numbering="sequential", job="1")   # the PDF prints "Prj nb: 1"
 
@@ -55,8 +62,8 @@ with MAIN:
 
     OL1  = Overload("OL1", "RotateTOR")              # trip contact drawn as "C3 RotateTOR"
     OL2  = Overload("OL2", "BlowerTOR")              # trip contact drawn as "C4 BlowerTOR"
-    C1   = Contactor("C1", "Rotate", va=7.5).mount(OL1, AuxBlock("AUX1", aux={"54..53": "NO", "61..62": "NC"}))   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part, and draws 54 before 53. va=7.5 is a stand-in: the sealed draw of a WEG CWB18 or CWB25 24 VAC coil at 60 Hz, from AutomationDirect's CWB catalog
-    C2   = Contactor("C2", "Blower", va=7.5).mount(OL2, AuxBlock("AUX2", aux={"54..53": "NO", "61..62": "NC"}))   # coil drawn as "R2". va=7.5 is the same stand-in as C1's
+    C1   = TumblerContactor("C1", "Rotate").mount(OL1, AuxBlock("AUX1", aux={"54..53": "NO", "61..62": "NC"}))   # coil drawn as "R1". The aux contact on 53-54 is a front aux block. The drawing gives no part, and draws 54 before 53.
+    C2   = TumblerContactor("C2", "Blower").mount(OL2, AuxBlock("AUX2", aux={"54..53": "NO", "61..62": "NC"}))   # coil drawn as "R2"
 
     PLC1 = (C0_10DD2E_D("PLC1", "PLC")
             .pin({("C1", "C2", "C0", "0V"):    DC_0V,   # the PDF puts C0 on 24vdc. See README.md.

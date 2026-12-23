@@ -60,7 +60,7 @@ from ferrule.view import Circuit
 
 T = TypeVar("T")
 
-UNITS = {"watts": "W", "va": "VA", "ma": "mA", "amps": "A", "fla": "A"}
+UNITS = {"watts": "W", "va": "VA", "inrush_va": "VA", "ma": "mA", "amps": "A", "fla": "A"}
 """The unit that each number keyword of a draw or a rating is written in."""
 
 

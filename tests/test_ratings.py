@@ -573,10 +573,10 @@ def test_the_record_keeps_only_the_parsed_voltage_of_an_option(tmp_path: Path) -
 def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     built = ferrule.build(ferrule.record(TUMBLER))
     assert {(r.name, r.voltage, r.line) for r in built.rails} == {
-        ("L1", ac(480), 45),
-        ("L2", ac(480), 45),
-        ("L3", ac(480), 45),
-        ("PE", None, 46),
+        ("L1", ac(480), 52),
+        ("L2", ac(480), 52),
+        ("L3", ac(480), 52),
+        ("PE", None, 53),
     }
     listed = {d.tag: [(v.parts, v.kind, v.quantity) for v in d.values] for d in built.devices}
     # R5-8 states nothing itself. Each relay in it is a device of its own.
@@ -584,7 +584,11 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
     relays = [[(v.parts, v.kind, v.quantity) for v in d.values] for d in r5_8.fitted]
     # The generic Contactor and Motor give each coil and winding the tolerance of its data row.
     # The part classes C0_10DD2E_D, C0_04THM and RB105_DE state draws and the coil voltage.
-    coil = [(("coil",), "draw", VA(7.5)), (("coil",), "tolerance", Tolerance(0.15, 0.10))]
+    # The stand-in for C1 and C2 states the draw of a WEG coil.
+    coil = [
+        (("coil",), "draw", VA(7.5, inrush=75)),
+        (("coil",), "tolerance", Tolerance(0.15, 0.10)),
+    ]
     windings = [(("windings",), "tolerance", Tolerance(0.10, 0.10))]
     assert {tag: shown for tag, shown in listed.items() if shown} == {
         "PWS1": [
@@ -596,6 +600,7 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
             (("x1", "x2"), "rating", VA(50)),
             (("primary",), "volts", ac(480)),
             (("x1", "x2"), "volts", ac(24)),
+            (("x1", "x2"), "inrush", VA(259)),
         ],
         "C1": coil,
         "C2": coil,
@@ -613,7 +618,7 @@ def test_tumbler_lists_its_incoming_voltage_and_its_supply_outputs() -> None:
         "kind": "volts",
         "quantity": {"low": 24, "high": 24, "ac": False, "dc": True},
         "file": str(TUMBLER),
-        "line": 51,
+        "line": 58,
         "keyword": "volts_out",
         "part_class": None,
     }

@@ -1119,7 +1119,9 @@ class Device:
     a "size", and no total counts it. The build treats each part that
     `hp=` describes as a motor. `amps=` may also be a "setting" of one
     part: the currents that an overload relay can be set to, as one
-    number or a tuple of two, such as `amps=(2.5, 4)`. Any other keyword is a
+    number or a tuple of two, such as `amps=(2.5, 4)`. `inrush_va=` is the
+    "inrush" of a supply's two outputs: the volt-amps that they can give for
+    a moment, while a coil closes. Any other keyword is a
     `rating-keyword` finding. `takes` may also map an option that the type
     annotates as `str`, such as `"volts_out": ("volts", "pos", "neg")`. The
     recorder reads that option as a voltage. Two parts, such as "pos" and
@@ -1173,6 +1175,7 @@ class Device:
     leads: Mapping[str, str] | None = None
     watts: float | None = None
     va: float | None = None
+    inrush_va: float | None = None
     ma: float | None = None
     hp: float | None = None
     fla: float | None = None
@@ -4029,6 +4032,8 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
         if name == "amps":
             # An overload relay's amps= is the range of currents that it can be set to.
             kinds += ("setting",)
+        if name == "inrush_va":
+            kinds = ("inrush",)
         shaped = isinstance(entry, tuple) and len(entry) > 1 and entry[0] in kinds
         if not shaped or not all(isinstance(part, str) for part in entry[1:]):
             raise TypeError(
@@ -4040,6 +4045,11 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
             raise TypeError(
                 f"{cls.__name__}.takes: a {entry[0]} describes one part, "
                 f'so write {name!r} as ({entry[0]!r}, "part").'
+            )
+        if entry[0] == "inrush" and len(entry) != 3:
+            raise TypeError(
+                f"{cls.__name__}.takes: an inrush describes the two outputs of a supply, "
+                f'so write {name!r} as ("inrush", "x1", "x2").'
             )
 
 
@@ -4069,7 +4079,9 @@ def _values(
     declaration leaves out. A keyword of the declaration that states a
     value of the same kind for one of its parts replaces it, whether or not
     that keyword parses. For example, a declaration's `va=` replaces the
-    class's `watts` on the coil. A voltage or a rating of two supply outputs
+    class's `watts` on the coil. It also replaces a class's
+    `draw=VA(sealed=7, inrush=70)` whole, because a coil with another sealed
+    VA has another inrush. A voltage or a rating of two supply outputs
     describes the pair, so only a value for the same two outputs, or for one
     of them alone, replaces it (`replaces()`). A value that a part class
     of another part number writes on a part is left out (`_other_part`). The
@@ -4162,7 +4174,7 @@ def _values(
         # Only a rating of two Source parts is a supply output pair's rating. A rating
         # that didn't parse has its own finding already.
         if (
-            kind != "rating"
+            kind not in ("rating", "inrush")
             or not is_output_pair(parts, on)
             or not any(v.keyword == name for v in found)
         ):

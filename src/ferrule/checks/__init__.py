@@ -23,6 +23,7 @@ from ferrule.checks.data import data_file
 from ferrule.checks.details import detail_unused, two_details
 from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.headers import branch_twice, or_always_closed
+from ferrule.checks.inrush import coil_inrush
 from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
 from ferrule.checks.motors import contactor_hp, overload_range
 from ferrule.checks.names import (
@@ -166,7 +167,7 @@ CHECKS: tuple[Check, ...] = (
 # The checks that advise on a drawing that is otherwise right. They run only on a build with no
 # error. With an error, a row may be missing from the build, so a total that
 # says what a part needs would be too low.
-ADVICE: tuple[Check, ...] = (not_tapped, volts_missing, rating_missing)
+ADVICE: tuple[Check, ...] = (not_tapped, volts_missing, rating_missing, coil_inrush)
 
 
 def run_checks(model: Model, others: Sequence[Finding] = ()) -> list[Finding]:
