@@ -151,7 +151,10 @@ def places_of(pages: Package) -> tuple[Places, Places]:
                 places.setdefault(f"{glyph.device}.{glyph.part}", []).append(spot)
             found = end(grid, index)
             if found is not None and found.pair is None:
-                spot = xref.Spot(page.label, *put.middle(glyph.track, glyph.column))
+                # An arrow that stands over its text ends before the middle of its cell.
+                pin = put.glyphs[index].pin("in", 0)
+                assert pin is not None
+                spot = xref.Spot(page.label, pin.x, pin.y)
                 for point in found.points:
                     arrows.setdefault(f"{found.side} {point}", []).append(spot)
         for figure in page.figures:

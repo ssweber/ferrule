@@ -142,10 +142,14 @@ def text_width(text: str, role: Font, style: Style = STYLE) -> float:
 
 
 def wrapped(text: str, role: Font, width: float, style: Style = STYLE) -> tuple[str, ...]:
-    """Return *text* as lines no wider than *width*. A word that is wider has a line of its own."""
+    """Return *text* as lines no wider than *width*. A word that is wider has a line of its own.
+
+    References break only between two of them, so "(not drawn)" stays on one line.
+    """
     lines: list[str] = []
     line = ""
-    for word in text.split():
+    words = text.replace(") (", ")\n(").split("\n") if role == "xref" else text.split()
+    for word in words:
         longer = f"{line} {word}" if line else word
         if line and text_width(longer, role, style) > width:
             lines.append(line)

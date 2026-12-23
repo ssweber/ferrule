@@ -68,6 +68,9 @@ the page or further. A wire number stands at the middle of its run:
 the straight line into a glyph, back to the pin, the corner or the hop
 where it starts. The numbers of the lines of one glyph stand one over
 the other, at the middle of the shortest of those runs.
+An arrow to another sheet stands in the column of the loads too. Where
+`Labels.arrow_over_text` is True, it ends early, and its text stands
+between the arrow and the loads (`_Placer._raise_arrows`).
 The mark of a wire is a slash with words beside it. It stands between the
 number and the pin where the line ends, clear of both, and a mark on the
 line out of a part stands just past the part's pin (`_Placer._marks`).
@@ -161,7 +164,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from itertools import combinations
+from itertools import combinations, pairwise
 from typing import Literal, assert_never
 
 from ferrule import fonts, symbols
@@ -195,7 +198,7 @@ from ferrule.grid.layers import (
     OnGlyph,
 )
 from ferrule.grid.lists import Listed, Row, column_widths, lay_list
-from ferrule.grid.symbol import name_mark, roomy, spread, symbol
+from ferrule.grid.symbol import name_mark, over_text, roomy, spread, symbol
 from ferrule.labels import labels_of
 from ferrule.scene import Anchor as TextAnchor
 from ferrule.scene import Box, Line, Polyline, Rect, Shape, Text
@@ -398,7 +401,7 @@ def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    return _Placer(grid, tuple(entries), style, room).run()
+    return _fitting(grid, tuple(entries), style, room).run()
 
 
 def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
@@ -451,12 +454,26 @@ def size(
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
     """
-    placer = _Placer(grid, tuple(entries), style, room)
-    try:
-        found = placer.sized(quick)
-    except _Past:
-        return placer.least()
-    return found.width, found.height
+    return _fitting(grid, tuple(entries), style, room).size(quick)
+
+
+def _fitting(
+    grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None
+) -> _Placer:
+    """Return the placer of the page, with the text under each arrow before the loads or beside them.
+
+    The text stands beside the loads only when the page is too long
+    otherwise and fits that way. The lines then stand further apart.
+    """
+
+    def long(beside: bool) -> bool:
+        placer = _Placer(grid, entries, style, room, beside)
+        return past(placer.size(quick=True), placer.room, style)[0]
+
+    placer = _Placer(grid, entries, style, room)
+    if placer.raised and long(beside=False) and not long(beside=True):
+        return _Placer(grid, entries, style, room, beside=True)
+    return placer
 
 
 def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool]:
@@ -604,9 +621,10 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
     text and its mark can differ, and they take the place and the
     alignment of the stand-in. An entry with no text prints nothing. Only a
     line of a contact list still prints its pins and its picture then. No
-    band changes its size. A turned text stays turned. Raise
-    `ValueError` for a stand-in that printed more than one line, and for
-    a mark on a turned text.
+    band changes its size. A turned text stays turned. The new text of a
+    stand-in that may wrap breaks into lines no wider than the widest line of
+    the stand-in. Raise `ValueError` for any other stand-in that printed
+    more than one line, and for a mark on a turned text.
     """
     st = placed.style
     held = list(placed.entries)
@@ -618,8 +636,16 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
         old = held[put.entry]
         if new.at != old.at:
             raise ValueError(f"{new.at}: the entry hangs on another anchor than {old.at}")
-        held[put.entry] = new
+        held[put.entry] = new = replace(new, wrap=old.wrap)
         if not put.texts:
+            continue
+        if new.wrap:
+            wide = max(fonts.text_width(t.text, t.role, st) for t in put.texts) + _SLACK
+            lines = fonts.wrapped(new.text, put.texts[0].role, wide, st) if new.text else ()
+            if len(lines) > len(put.texts):
+                raise AssertionError(f"{new.text} takes more lines than the {len(put.texts)} kept")
+            pairs = zip(put.texts, lines, strict=False)
+            puts[k] = replace(put, texts=tuple(replace(t, text=line) for t, line in pairs))
             continue
         if old.contact is not None:
             texts = tuple(replace(t, text=new.text) if t.role == "xref" else t for t in put.texts)
@@ -762,14 +788,31 @@ def _runs(close: list[bool]) -> list[range]:
 
 class _Placer:
     def __init__(
-        self, grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None
+        self,
+        grid: Grid,
+        entries: tuple[Entry, ...],
+        style: Style,
+        room: Box | None = None,
+        beside: bool = False,
     ) -> None:
-        self.grid, self.entries, self.st = grid, entries, style
+        self.grid, self.st, self.beside = grid, style, beside
         self.room = Frame(style).room() if room is None else room
         self.flow = style.direction
         self.labels = labels_of(style)
         st = style
         self.problems: list[Problem] = []
+        # Each arrow that stands over its text. The references there may break into lines.
+        self.raised = frozenset(
+            i for i, glyph in enumerate(grid.glyphs) if over_text(glyph, self._faces(glyph), st)
+        )
+        entries = self.entries = tuple(
+            replace(each, wrap=True)
+            if isinstance(each.at, AtSlot)
+            and each.at.name == "refs"
+            and each.at.glyph in self.raised
+            else each
+            for each in entries
+        )
         # The stub that each glyph draws, by the glyph's index.
         self.stubs: dict[int, symbols.StubName] = {}
         # The entries of each glyph that hang on a slot, a port or a lead of the glyph.
@@ -913,6 +956,35 @@ class _Placer:
             else st.grid * math.floor((self.body[glyph.column] - sym.width) / 2 / st.grid + 1e-9)
             for glyph, sym in zip(glyphs, self.syms, strict=True)
         ]
+        if self.raised:
+            self._raise_arrows(self._lay(wrapped=False))
+
+    def _raise_arrows(self, laid: dict[int, list[_Laid]]) -> None:
+        """Set where each arrow that stands over its text ends.
+
+        The arrows of a column end at one place, which the longest of their
+        texts sets. That text ends before the ink and the texts of every other
+        glyph of the column, and before the middle of the column, where a
+        line can run across the rows. With `beside`, it ends where the last
+        of those glyphs and their texts do, and no arrow passes the middle.
+        """
+        glyphs = self.grid.glyphs
+        for column in {glyphs[index].column for index in self.raised}:
+            middle = self.body[column] / 2
+            deep, first, last = 0.0, middle, middle
+            for index, glyph in enumerate(glyphs):
+                if glyph.column == column:
+                    spans = self._spans(index, laid, numbers=False)
+                    a0, a1 = min(s[0] for s in spans), max(s[1] for s in spans)
+                    if index in self.raised:
+                        deep = max(deep, a1)
+                    else:
+                        first = min(first, self.off[index] + a0)
+                        last = max(last, self.off[index] + a1)
+            end = min(middle, last - deep) if self.beside else first - self.st.label_gap - deep
+            for index in self.raised:
+                if glyphs[index].column == column:
+                    self.off[index] = -self._snap(-end)
 
     def _look(self, index: int) -> Style:
         """Return the style of glyph *index* with a box and a stub that have room for the names of its pins.
@@ -1105,11 +1177,14 @@ class _Placer:
                 offsets = tuple((i * st.lane, 0.0) for i in range(glyph.lines))
             else:
                 offsets = tuple((0.0, y) for y in self._ys(index))
-        sides = frozenset(
+        ends = tuple(self.flow.xy(along, across) for along, across in offsets)
+        return name_mark(glyph, self._faces(glyph), ends, st)
+
+    def _faces(self, glyph: Glyph) -> frozenset[symbols.Side]:
+        """Return each side of the page on which a line leaves *glyph*."""
+        return frozenset(
             self.flow.face(side) for at in cells_of(glyph) for side in self.grid.cells[at].sides
         )
-        ends = tuple(self.flow.xy(along, across) for along, across in offsets)
-        return name_mark(glyph, sides, ends, st)
 
     def _ys(self, index: int) -> tuple[float, ...]:
         """Return how far each line of glyph *index* stands from its first line, across the rows.
@@ -1493,6 +1568,7 @@ class _Placer:
         They then get a longer last run, so that the rows end where the
         style says (`_stretch()`).
         """
+        self._raise_arrows(laid)
         self._fit_columns(laid)
         self._fit_numbers(laid)
         self._wrap_comments()
@@ -1618,7 +1694,9 @@ class _Placer:
         """
         pad = self.st.row_clear / 2
         for index, glyph in enumerate(self.grid.glyphs):
-            spans = self._spans(index, laid, numbers=True)
+            # `_fit_arrows` makes room for a text that stands before the loads.
+            held = {} if index in self.raised and not self.beside else laid
+            spans = self._spans(index, held, numbers=True)
             rows = _tracks_of(glyph)
             first = rows[0]
             top, bottom = self._ends(first)[0], self._ends(rows[-1])[1]
@@ -1630,8 +1708,44 @@ class _Placer:
             if bottom + 1 == len(self.close) or not self.close[bottom + 1]:
                 need = self._snap(hi - self._down(first, bottom) + pad)
                 self.below[bottom] = max(self.below[bottom], need)
+        if self.raised and not self.beside:
+            self._fit_arrows(laid)
         self._fit_inner(laid)
         self._fit_close(laid)
+
+    def _fit_arrows(self, laid: dict[int, list[_Laid]]) -> None:
+        """Grow the tracks beside each arrow until its text, which stands before the loads, has room.
+
+        The text can reach over the tag of the load beside it, because the
+        tag stands further along. It stays clear of the line there, of the
+        number and the mark on that line, and of the text of another arrow.
+        Tracks a fixed space apart count as one, as in `_fit_tracks`.
+        """
+        glyphs = self.grid.glyphs
+        columns = {glyphs[index].column for index in self.raised}
+        # How far the texts at such tracks reach over the first line and under the last.
+        up: dict[int | None, float] = {}
+        down: dict[int | None, float] = {}
+        for index, glyph in enumerate(glyphs):
+            for each in laid.get(index, ()) if glyph.column in columns else ():
+                at = self.entries[each.entry].at
+                if isinstance(at, OnGlyph) and (index in self.raised or self._on_run(at)):
+                    track = glyph.track + at.line
+                    top, bottom = self._ends(track)
+                    line = self._down(glyph.track, track)
+                    _, _, c0, c1 = self.flow.spans(_whole(list(each.boxes)))
+                    up[top] = max(up.get(top, 0.0), line - c0 - self._down(top, track))
+                    down[top] = max(down.get(top, 0.0), c1 - line - self._down(track, bottom))
+        arrows = {self._ends(glyphs[index].track)[0] for index in self.raised}
+        groups = [t for t, fixed in enumerate(self.fixed) if not fixed]
+        for one, two in pairwise((None, *groups, None)):
+            if one in arrows or two in arrows:
+                need = down.get(one, 0.0) + up.get(two, 0.0) + self.st.label_gap
+                if two is None:
+                    self.below[-1] = max(self.below[-1], self._snap(need))
+                else:
+                    before = 0.0 if one is None else self.below[two - 1]
+                    self.above[two] = max(self.above[two], self._snap(need - before))
 
     def _fit_inner(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow each track until the texts of the lines have room from the line before it (`_apart`).
@@ -1976,6 +2090,14 @@ class _Placer:
             problems.append(Problem("crowded", *self._cell(each.entry), text))
         return replace(found, problems=tuple(problems))
 
+    def size(self, quick: bool = False) -> tuple[float, float]:
+        """Return the width and the height of the page, as the function `size()` does."""
+        try:
+            found = self.sized(quick)
+        except _Past:
+            return self.least()
+        return found.width, found.height
+
     def sized(self, quick: bool = False) -> Placed:
         """Return the page with a place for everything, before the texts that stand too close are found.
 
@@ -2176,7 +2298,8 @@ class _Placer:
         The text may reach as far as the nearest symbol, line or text on
         each side that stands beside its lines, less `Style.label_gap`.
         Toward a glyph whose text wraps too, it may reach to the middle
-        of the gap between the bands of the two glyphs. The result holds
+        of the gap between the bands of the two glyphs. The text under an
+        arrow may reach past the last band into the free paper. The result holds
         only the texts that get more room than their own bands give.
         """
         st, grid = self.st, self.grid
@@ -2217,6 +2340,8 @@ class _Placer:
             block = _around(put.texts, st)
             mine = own(at.glyph)
             left, right = bands[0].start, bands[-1].end
+            if at.glyph in self.raised:
+                right = max(right, self.flow.spans(self.room)[3])
             for box, index in things:
                 if not (box.y < block.y + block.h and block.y < box.y + box.h):
                     continue

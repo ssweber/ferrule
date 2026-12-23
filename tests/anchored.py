@@ -3,11 +3,12 @@
 A reference belongs to the symbol or the name that prints it (principle 7
 of docs/symbols.md). It stands beside the owner or right under it, within
 one line: no farther than its own size from the owner's ink or from a
-text that the owner prints. The owner is nearer to it than every other
-glyph and every text of another glyph. A stub belongs to no glyph here.
-Its earth mark and the names that it prints own only what the stub
-draws, so a reference that hangs under an earth mark stands by the stub
-and not by its symbol.
+text that the owner prints. A list of references that breaks into lines
+has each further line that near to the line before it. The owner is nearer
+to it than every other glyph and every text of another glyph. A stub
+belongs to no glyph here. Its earth mark and the names that it prints own
+only what the stub draws, so a reference that hangs under an earth mark
+stands by the stub and not by its symbol.
 
 `tests/test_shapes.py` runs the check on every composed drawing, and
 `tests/test_look.py` runs it on the pages of Tumbler and the pump.
@@ -50,7 +51,7 @@ def astray(placed: Placed) -> list[str]:
         if entry.layer != "references" or not isinstance(entry.at, AtSlot):
             continue
         glyph = entry.at.glyph
-        for text in put.texts:
+        for k, text in enumerate(put.texts):
             box = fonts.box(text, st)
             if put.shapes:
                 # The small contact or box before the reference is part of it.
@@ -58,6 +59,7 @@ def astray(placed: Placed) -> list[str]:
             own = min(
                 [gap(box, b) for b, i in marks if i == glyph]
                 + [gap(box, b) for b, i, m in texts if i == glyph and m != n]
+                + [gap(box, fonts.box(before, st)) for before in put.texts[:k][-1:]]
             )
             others = [gap(box, b) for b, i in marks if i != glyph]
             others += [gap(box, b) for b, i, _ in texts if i != glyph]
