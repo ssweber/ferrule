@@ -84,7 +84,7 @@ class LeftOut:
     @property
     def name(self) -> str:
         """The load or the pole, such as "SV1.coil" or "~R1.k[1]"."""
-        return f"{'~' if self.nc else ''}{self.rec.tag}.{self.rec.tag_part(self.part)}"
+        return f"{'~' if self.nc else ''}{self.rec.listed_part(self.part)}"
 
     @property
     def text(self) -> str:
@@ -160,7 +160,7 @@ def limit(group: Group, each: str) -> BuiltLimit | Unusable | None:
 
 def load_text(load: LoadVolts) -> str:
     """Return *load* as the built project writes it: "SV1.coil"."""
-    return f"{load.rec.tag}.{load.rec.tag_part(load.part)}"
+    return load.rec.listed_part(load.part)
 
 
 def in_order(left: Iterable[LeftOut]) -> list[LeftOut]:

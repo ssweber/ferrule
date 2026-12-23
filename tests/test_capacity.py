@@ -788,14 +788,14 @@ def test_tumbler_outputs_carry_the_relay_coils_of_the_part_class() -> None:
     # The base's diode and LED across each coil state no draw, so they are listed uncounted.
     led = [f"R5-8.suppressor[{n}]: states no draw" for n in range(1, 5)]
     assert [rounded(c) for c in outputs.currents] == [
-        BuiltCurrent("y[1]", coil, ("R5-8.coil[1]",), (led[0],)),
-        BuiltCurrent("y[2]", coil, ("R5-8.coil[2]",), (led[1],)),
-        BuiltCurrent("y[3]", coil, ("R5-8.coil[3]",), (led[2],)),
-        BuiltCurrent("y[4]", coil, ("R5-8.coil[4]",), (led[3],)),
+        BuiltCurrent("y[1]", coil, ("R5.coil",), (led[0],)),
+        BuiltCurrent("y[2]", coil, ("R6.coil",), (led[1],)),
+        BuiltCurrent("y[3]", coil, ("R7.coil",), (led[2],)),
+        BuiltCurrent("y[4]", coil, ("R8.coil",), (led[3],)),
         BuiltCurrent("y[5]", 0.0, (), ()),
         BuiltCurrent("y[6]", 0.0, (), ()),
     ]
     assert rounded(outputs.common) == BuiltCurrent(
-        None, round(4 * 0.2 / 24, 9), tuple(f"R5-8.coil[{n}]" for n in range(1, 5)), tuple(led)
+        None, round(4 * 0.2 / 24, 9), tuple(f"R{n}.coil" for n in range(5, 9)), tuple(led)
     )
     assert capacity(built) == []

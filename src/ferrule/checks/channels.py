@@ -107,12 +107,15 @@ def _one_channel(
         to = max(other, key=lambda each: (each.sources != broken.sources) == tested)
         rest = joined([_pin(rec, each.name) for each in other])
         owners, sides = model.project.devices, broken.contacts[device]
+        # A relay that has a name on its module goes by that name.
+        relays = [owners[index].relay_of(part) for index, part, _ in sorted(sides)]
+        names = dict.fromkeys(device.tag if relay is None else relay.name for relay in relays)
         found.append(
             finding(
                 "one-channel",
                 _at(model, {(owners[index], part, nc) for index, part, nc in sides}),
                 _at(model, {(rec, to.name, False)}),
-                problem=f"{_pin(rec, broken.name)} is fed through a contact of {device.tag}, "
+                problem=f"{_pin(rec, broken.name)} is fed through a contact of {joined(list(names))}, "
                 f"and {rest} {'is' if len(other) == 1 else 'are'} not.",
                 hint=_second_contact(model, circuit, one, device, rec.part_code(to.name)),
                 level="warning",

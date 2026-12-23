@@ -40,6 +40,8 @@ ferrule's checks should catch each of these. Since the transcription is correcte
 | Sheet 4 | PLC1's C0 terminal is on 24vdc | 0vdc. The CLICK wiring diagram puts C0 on the 0 V of the output supplies. ferrule reports C0 on 24vdc as a `reference-supply` error |
 | Sheet 2 | Motors drawn without a location | On the machine (`MACH`); leads run `direct` to the overloads, the shop default |
 
+Sheet 6 of the PDF draws R5-8 as one box and prints R5 to R8 beside its contact screws. ferrule draws each coil and each contact in its row, and prints R5 to R8 at both.
+
 ## Terminals
 
 The rows name some of the terminals that the PDF shows. On the PDF, most marks of a terminal show one of these: its wire number (`15`), its strip (`TB2`), or its strip and terminal number (`TB4 - 2`). A few show a supply's name (`24vdc`). The strip tables on sheets 7 and 8 give the numbers.

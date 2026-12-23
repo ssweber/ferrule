@@ -30,19 +30,21 @@ from ferrule.device import (
     RefList,
     ScrewRef,
     contact_names,
-    contact_pins,
+    contact_sides,
     contacts_hint,
     family_hint,
     family_members,
     is_point,
     leave_out,
+    meant_sides,
     report_labels,
     report_untagged,
     several_at,
+    side_pins,
     spoiled,
     to_element,
 )
-from ferrule.findings import STAND_IN, Frame, RecordError, Where, site
+from ferrule.findings import STAND_IN, Frame, RecordError, StandIn, Where, site
 from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
@@ -57,6 +59,7 @@ from ferrule.project import (
     Point,
     PowerBlock,
     RecordedProject,
+    Relay,
     SheetBlock,
     ShownGroup,
     Switched,
@@ -70,6 +73,7 @@ from ferrule.project import (
     quoted_index,
 )
 from ferrule.quantities import shown
+from ferrule.relays import report_relays
 from ferrule.strips import Strip, strip_method
 
 _Item = Element | Lines | Rail | Point
@@ -203,11 +207,11 @@ class Sheet(_Block):
         super().__init__()
         self.title = title
         # One item with no brackets, such as show=TB1, is a finding, and the sheet still shows it.
-        self._bare = isinstance(show, str) or not isinstance(show, Iterable)
+        self._bare = isinstance(show, str | StandIn) or not isinstance(show, Iterable)
         self.show = [show] if self._bare else list(show)
         self._show_arg = Written()
         frame = user_frame()
-        if self._bare and frame is not None:
+        if self.show and frame is not None:
             self._show_arg = call_keyword(current(), frame, "Sheet", "show") or Written()
         self.number = number
 
@@ -228,7 +232,12 @@ class Sheet(_Block):
                 hint="close the enclosing block before you open the Sheet",
             )
         show: list[Strip | Cable | DeviceRec | ShownGroup] = []
-        for item in self.show:
+        items = self._show_arg.items
+        if self._bare or len(items) != len(self.show):
+            # The call writes no list of the items, such as in show=module.relays.
+            items = (self._show_arg,) * len(self.show)
+        named: list[DeviceRec] = []
+        for item, arg in zip(self.show, items, strict=True):
             if spoiled(item):
                 # A finding reports the item, and the sheet places nothing for it.
                 continue
@@ -241,6 +250,16 @@ class Sheet(_Block):
                 rec = item.device._rec
                 if _show_block(project, show, rec, item.name, self.where, _text(item)):
                     show.append(ShownGroup(rec, item.name))
+            elif isinstance(item, Ref) and (relay := _relay_of(item)) is not None:
+                # One finding is enough for show=module.relays.
+                if relay.rec not in named:
+                    named.append(relay.rec)
+                    label = f"{relay.name} is a relay of {relay.rec.tag}"
+                    project.report(
+                        "show-item",
+                        site(arg.at or self.where, label, arg.text or _text(item)),
+                        hint=Hint("list the module, ", relay.rec.code),
+                    )
             else:
                 project.report(
                     "show-item",
@@ -272,6 +291,13 @@ class Sheet(_Block):
         project._stack.pop()
         if exc_type is None:
             _dangling(project, self._block)
+
+
+def _relay_of(item: Ref) -> Relay | None:
+    """Return the relay of a module that *item* names, alone or by one of its parts, or None."""
+    if item.relay is not None or item.part is None:
+        return item.relay
+    return item.device._rec.relay_at(item.part)
 
 
 def _show_block(
@@ -713,6 +739,7 @@ def finish(project: RecordedProject) -> None:
     project._clashes = []
     project.report_colon_pins()
     report_labels(project)
+    report_relays(project)
     # A finding that may explain a statement that `refuse()` left out is added once.
     seen = {(f.code, f.problem, f.frames) for f in project.findings}
     for found in project._related:
@@ -1473,8 +1500,12 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     if element.part is None:
         project.report_named(
             "no-default",
-            site(element.where, f"{rec.type} has no default part for {verb}()"),
-            hint=lambda: _no_default(rec, verb),
+            site(
+                element.where,
+                f"{rec.type if element.relay is None else element.relay.name} has no default "
+                f"part for {verb}()",
+            ),
+            hint=lambda: _no_default(rec, verb, element.relay),
         )
         return
     part = rec.parts[element.part]
@@ -1546,8 +1577,9 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
     contacts are left to this finding.
     """
     rec, nc = element.device, element.nc
-    project.covered += contact_pins(rec, doubt.family)
-    project.named += [side.owner for side in rec.contacts_in(doubt.family)]
+    sides = meant_sides(element)
+    project.covered += side_pins(sides)
+    project.named += [side.owner for side in sides]
     name = element.text.removeprefix("~")
     if doubt.named is not None:
         named = doubt.named
@@ -1565,11 +1597,12 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
         )
         return
     kind = "NC" if nc else "NO"
-    kinds = {side.delay is None for side in rec.contacts_in(None)}
+    kinds = {side.delay is None for side in contact_sides(rec, None, element.relay)}
     if doubt.family is None and len(kinds) > 1:
+        tag = rec.tag if element.relay is None else element.relay.name
         project.report_named(
             "bare-family",
-            site(element.where, f"{rec.tag} has timed contacts and instant ones"),
+            site(element.where, f"{tag} has timed contacts and instant ones"),
             hint=lambda: contacts_hint(doubt.sides, "name the one that the row means: "),
         )
         return
@@ -1593,7 +1626,7 @@ def _report_doubt(project: RecordedProject, element: Element, doubt: Doubt) -> N
     project.report_named(
         "no-nc" if nc else "no-no",
         site(element.where, f"{name} has no {kind} contact"),
-        hint=lambda: contacts_hint(rec.contacts_in(doubt.family)),
+        hint=lambda: contacts_hint(meant_sides(element)),
     )
 
 
@@ -1642,14 +1675,18 @@ def _plain(element: Element) -> Code:
     return Code(words.removeprefix("~"))
 
 
-def _no_default(rec: DeviceRec, verb: Verb) -> Hint:
-    """Return the hint for a row that names *rec* bare when no part of it is the default."""
+def _no_default(rec: DeviceRec, verb: Verb, relay: Relay | None) -> Hint:
+    """Return the hint for a row that names *rec*, or its *relay*, bare when no part is the default."""
     names = list(rec.names) or list(rec.parts)
+    if relay is not None:
+        names = list(relay.parts)
     if not names:
         need = "give it a contact in its declaration" if rec.contacts else "give its type a part"
         return Hint(f"{rec.called} has no part to name; {need}")
     fitting = [n for role in ROLES[verb] for n in names if _named_part(rec, n).role == role]
     parts: list[Words] = [quoted_index(n) for n in names]
+    if relay is not None:
+        parts = [relay.spot(n).removeprefix(".") for n in names]
     if rec.named_on is not None:
         # Rows name the parts of a block on its host.
         parts = [owner.part_code(key) for owner, key in (_owner(rec, n) for n in names)]

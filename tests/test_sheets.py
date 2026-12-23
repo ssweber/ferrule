@@ -113,10 +113,10 @@ TUMBLER_SHEETS = [
                     ['wire(LS4("4"))', ["sense(PLC1.x[4])"]],
                     ['wire(C1.aux("5"))', ["sense(PLC1.x[5])"]],
                     ['wire(C2.aux("6"))', ["sense(PLC1.x[6])"]],
-                    ['wire(PLC1.y[1]("9"))', ["load(R5_8.coil[1])"]],
-                    ['wire(PLC1.y[2]("10"))', ["load(R5_8.coil[2])"]],
-                    ['wire(PLC1.y[3]("11"))', ["load(R5_8.coil[3])"]],
-                    ['wire(PLC1.y[4]("12"))', ["load(R5_8.coil[4])"]],
+                    ['wire(PLC1.y[1]("9"))', ["load(R5)"]],
+                    ['wire(PLC1.y[2]("10"))', ["load(R6)"]],
+                    ['wire(PLC1.y[3]("11"))', ["load(R7)"]],
+                    ['wire(PLC1.y[4]("12"))', ["load(R8)"]],
                 ],
             ]
         ],
@@ -130,12 +130,12 @@ TUMBLER_SHEETS = [
             [
                 'power(T1.x1("24vac-A"), ret=T1.x2("24vac-B"))',
                 [
-                    ['wire(R5_8.ch[1]("13"), ~OL1.trip("17"))', ["load(C1)"]],
-                    ['wire(R5_8.ch[2]("14"), ~OL2.trip("18"))', ["load(C2)"]],
-                    ['wire(R5_8.ch[3]("15")) as CALL_HEAT', []],
+                    ['wire(R5("13"), ~OL1.trip("17"))', ["load(C1)"]],
+                    ['wire(R6("14"), ~OL2.trip("18"))', ["load(C2)"]],
+                    ['wire(R7("15")) as CALL_HEAT', []],
                 ],
             ],
-            ['power(PWS1.pos("24vdc"))', [['wire(R5_8.ch[4]("16")) as HORN', []]]],
+            ['power(PWS1.pos("24vdc"))', [['wire(R8("16")) as HORN', []]]],
         ],
     ],
     [
@@ -194,13 +194,13 @@ def test_tumbler_lists_its_sheets_in_order_with_their_rows(built: BuiltProject) 
 
 def test_each_block_points_at_the_line_that_writes_it(built: BuiltProject) -> None:
     (control,) = [s for s in built.sheets if s.title == "Control"]
-    assert control.line == 144
-    assert [b.line for b in control.blocks] == [145, 150]
+    assert control.line == 145
+    assert [b.line for b in control.blocks] == [146, 151]
     first = control.blocks[0]
-    assert [b.line for b in first.body] == [146, 147, 148]
+    assert [b.line for b in first.body] == [147, 148, 149]
     row = first.body[0]
     assert isinstance(row, BuiltRow)
-    assert [b.line for b in row.body] == [146]
+    assert [b.line for b in row.body] == [147]
     assert Path(control.file).resolve() == TUMBLER.resolve()
 
 
@@ -262,7 +262,7 @@ def test_a_block_is_drawn_on_the_first_sheet_whose_rows_name_it(built: BuiltProj
         "PWS1": 2,  # load(PWS1) on AC Power
         "PLC1": 4,  # sense(PLC1.x[1]) on PLC
         "AI2": 5,  # sense(AI2.tc[1]) on PLC - Therm Card
-        "R5-8": 4,  # load(R5_8.coil[1]) on PLC, before its contacts on Control
+        "R5-8": 4,  # load(R5) on PLC, before its contacts on Control
         "HMI1": 7,  # load(HMI1) on HMI. The HMI is drawn as a block.
     }
     # A device that is not a block has no sheet of its own.
@@ -295,7 +295,7 @@ def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProje
     ]
     # A .pin() is on no sheet, so it is drawn with the rows that name its own pin: the coils of
     # R5-8 on the PLC sheet, whose Return pins are its jumpered commons.
-    rows = [("row", 4, line(f"load(R5_8.coil[{n}])")) for n in (1, 2, 3, 4)]
+    rows = [("row", 4, line(f"load(R{n})")) for n in (5, 6, 7, 8)]
     assert places(built, "0vdc>R5-8:1") == [[*rows, ("pin", None, line('.pin("1..4"'))]] * 2
     # No row names an earth pin, nor a pin that only the figure of the PLC draws.
     for wire in ("PE>PWS1:PE", "PE>MTR1:E", "24vdc>PLC1:V2", "0vdc>PLC1:C0"):
@@ -363,7 +363,7 @@ def test_pin_entries_are_listed_with_their_targets(built: BuiltProject) -> None:
         ('"1..4"', ("1", "2", "3", "4"), 'PWS1.neg("0vdc")', True, 68),
         ('("15", "14", "13")', ("15", "14", "13"), 'T1.x1("24vac-A")', True, 69),
     ]
-    assert pins("LS4") == [("Return", ("BU",), 'PWS1.neg("0vdc")', False, 89)]
+    assert pins("LS4") == [("Return", ("BU",), 'PWS1.neg("0vdc")', False, 90)]
     assert pins("LS1") == []
 
 
@@ -373,7 +373,7 @@ def test_cables_are_listed_with_their_ends_and_cores(built: BuiltProject) -> Non
         ("cbl2", None, False, ("MainPanel", "HMIPanel"), ("1", "2", "3", "4"), None),
         ("eth1", "Cat6 patch", True, ("PLC1.ethernet", "HMI1.ethernet"), (), None),
     ]
-    assert [c.line for c in built.cables] == [104, 105, 106]
+    assert [c.line for c in built.cables] == [105, 106, 107]
 
 
 def test_the_built_project_round_trips_through_json(built: BuiltProject) -> None:
@@ -454,11 +454,11 @@ def render_data(built: BuiltProject) -> dict[str, Any]:
 
 def test_reordering_declarations_gives_the_same_result(tmp_path: Path, built: BuiltProject) -> None:
     lines = TUMBLER.read_text(encoding="utf-8").splitlines(keepends=True)
-    assert lines[76] == "with MACH:\n"
-    assert lines[95] == "with HMIP:\n"
+    assert lines[77] == "with MACH:\n"
+    assert lines[96] == "with HMIP:\n"
     # Declare the HMI panel before the machine. The two blocks swap places, so the rows
     # keep their lines.
-    swapped = "".join(lines[:76] + lines[95:100] + lines[76:95] + lines[100:])
+    swapped = "".join(lines[:77] + lines[96:101] + lines[77:96] + lines[101:])
     path = tmp_path / "tumbler.py"
     path.write_text(swapped, encoding="utf-8")
     project = ferrule.record(path)
@@ -845,8 +845,8 @@ def pins(built: BuiltProject, ref: BuiltItem | BuiltPower | BuiltRow | BuiltEnd)
 
 
 def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject) -> None:
-    # Control: with wire(R5_8.ch[1]("13"), ~OL1.trip("17")): load(C1)
-    row = find_row(built, 146)
+    # Control: with wire(R5("13"), ~OL1.trip("17")): load(C1)
+    row = find_row(built, 147)
     contact, trip = row.items
     assert pins(built, contact) == [[("R5-8:13", "24vac-A"), ("R5-8:9", "13")]]
     # The NC side of the trip contact is 95-96 (README). Its NO side, 97-98, is spare.
@@ -859,10 +859,10 @@ def test_each_part_in_a_row_lists_its_pins_and_their_points(built: BuiltProject)
     (source,) = hmi.blocks[0].sources
     assert pins(built, source) == [[("PWS1:+", "24vdc")]]
     # A terminal that a row names lists the terminal.
-    terminal = find_row(built, 161).items[0]
+    terminal = find_row(built, 162).items[0]
     assert pins(built, terminal) == [[("TB4:1", "15")]]
     # Each line of a three-pole part lists its own pole.
-    assert pins(built, find_row(built, 112).items[0]) == [
+    assert pins(built, find_row(built, 113).items[0]) == [
         [("C1:1L1", "L1"), ("C1:2T1", None)],
         [("C1:3L2", "L2"), ("C1:4T2", None)],
         [("C1:5L3", "L3"), ("C1:6T3", None)],

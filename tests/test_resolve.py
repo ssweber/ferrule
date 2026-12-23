@@ -316,8 +316,8 @@ def shuffled(tmp_path: Path, text: str, seed: int) -> tuple[dict[str, Any], dict
 
 R5_8 = '.pin("1..4", DC_0V, jumpered=True)'
 FUSED_COMMON = (
-    (84, 'FU1  = TumblerFuse("FU1")', 'FU1  = TumblerFuse("FU1"); FU2 = TumblerFuse("FU2")'),
-    (136, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
+    (85, 'FU1  = TumblerFuse("FU1")', 'FU1  = TumblerFuse("FU1"); FU2 = TumblerFuse("FU2")'),
+    (137, 'wire(PLC1.y[1]("9"))', 'wire(FU2, PLC1.y[1]("9"))'),
 )
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
@@ -398,7 +398,7 @@ ORDERS = {
     "fused common": tumbler(*FUSED_COMMON),
     "bypassing row": rows(1, 2, 3) + "        load(R1)\n",
     "two supplies with one name": tumbler((54, 'T1.x1("24vac-A")', 'T1.x1("24vdc")')),
-    "number with a rail's name": tumbler((130, 'LS2("2")', 'LS2("0vdc")')),
+    "number with a rail's name": tumbler((131, 'LS2("2")', 'LS2("0vdc")')),
     "two cross pins": CROSS,
     "pin on an as point that names another": AS_PINNED + 'C1.pin("2T1", B)\n',
     "pin on an as point that names a rail": AS_PINNED + 'C1.pin("2T1", L2)\n',
@@ -434,7 +434,7 @@ ORDERS = {
     .replace('wire(C1, OL1("1,2"))', 'wire(C1("1,2,3"), OL1)'),
     "trip contact in no row": tumbler(
         (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").spare("95", "96")'),
-        (146, ', ~OL1.trip("17")', ""),
+        (147, ', ~OL1.trip("17")', ""),
     ),
     "joined pins": tumbler(
         (66, AI2, '.pin("Common-1", DC_0V).spare("tc[2]", "tc[3]", "tc[4]", "Common-2")')
@@ -1105,7 +1105,7 @@ def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
             'PE = Rail.earth("PE")',
             'PE = Rail.earth("PE"); (X,) = Rail.supply("24vdc")',
         ),
-        (154, "with power(DC_24V,", "with power(X,"),
+        (155, "with power(DC_24V,", "with power(X,"),
     )
     path, built = build_text(tmp_path, text)
     finding = found(built.findings, "number-two-points", path, 46)
@@ -1115,8 +1115,8 @@ def test_a_rail_and_a_supply_with_one_name(tmp_path: Path) -> None:
 
 
 def test_a_number_written_with_a_rails_name(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((130, 'LS2("2")', 'LS2("0vdc")')))
-    finding = found(built.findings, "number-two-points", path, 130)
+    path, built = build_text(tmp_path, tumbler((131, 'LS2("2")', 'LS2("0vdc")')))
+    finding = found(built.findings, "number-two-points", path, 131)
     assert finding.message == "The number 0vdc is also the name of a rail or supply output."
 
 
@@ -1134,7 +1134,7 @@ def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
 def test_a_fuse_before_a_shared_common(tmp_path: Path) -> None:
     # Y1 is fed through FU2, and Y2 to Y4 straight from 24vdc. All four share V1.
     path, built = build_text(tmp_path, tumbler(*FUSED_COMMON))
-    finding = found(built.findings, "rows-joined", path, 136)
+    finding = found(built.findings, "rows-joined", path, 137)
     assert finding.level == "error"
     assert finding.problem == (
         "These lines come from different points, and PLC1:V1 would connect them."

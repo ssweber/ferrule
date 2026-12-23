@@ -22,6 +22,7 @@ from ferrule.hints import Names, Unrecorded, is_name, py_name
 from ferrule.markings import Places
 from ferrule.names import bindings
 from ferrule.project import Point, RecordedProject, file_key, labels_code
+from ferrule.relays import RelayRef
 from ferrule.strips import Strip
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -166,6 +167,8 @@ def _things(value: object) -> list[object]:
             return [value]
         case Device() | Places():
             return [vars(value).get("_rec") or Unrecorded(value)]
+        case RelayRef():
+            return [value.relay] if value.plain else []
         case Ref() if value.part is not None and not value.nc:
             named = value.device._rec.named_part(value.part)
             calls = [labels_code(value.labels, value.color)]

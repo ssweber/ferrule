@@ -104,11 +104,13 @@ class Named:
     `what` is the thing, as `Names.bound` has it. `otherwise` is what the
     code writes when the file binds it to no name. That is the tag of a
     device, or the code of a part from the name of its device, such as
-    `C1.aux`.
+    `C1.aux`. `after` is what the code writes after the name of the thing,
+    such as the `.coil` of `R5.coil`. It is not written after `otherwise`.
     """
 
     what: object
     otherwise: str | Code
+    after: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,9 +152,9 @@ class Code:
                 case New(name, quoted):
                     name = name if names is None else names.new(name)
                     out.append(f'"{name}"' if quoted else name)
-                case Named(what, otherwise):
+                case Named(what, otherwise, after):
                     if names is not None and what in names.bound:
-                        out.append(names.bound[what])
+                        out.append(names.bound[what] + after)
                     elif isinstance(otherwise, Code):
                         out.append(otherwise.text(names))
                     else:

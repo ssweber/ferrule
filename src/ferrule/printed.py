@@ -19,6 +19,12 @@ that is bound to the device where the file prints it, such as `pump` for
 device whose tag is no Python name, or is the name of something else in the
 file, has no code.
 
+A module that names its relays shows each part under the name of its relay:
+
+    R5-8  RS4N_DE
+      R5.coil  5-1       load(R5)
+      R5.ch    13-9  NO  R5
+
 A strip has a line for each bank, for the terminals in the bank, and for each
 separate terminal. Three or more terminals whose markings count up share one
 line.
@@ -33,10 +39,11 @@ import inspect
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from ferrule.context import user_frame
-from ferrule.device import Device, ScrewRef, _family, default_part, spoiled
+from ferrule.device import Device, ScrewRef, _family, default_part, relay_part, spoiled
 from ferrule.hints import Code, Names, is_name
 from ferrule.parts import Contact, Load, Part, Pin, Terminal, Through
-from ferrule.project import ContactSide, DeviceRec, Verb
+from ferrule.project import ContactSide, DeviceRec, Relay, Verb
+from ferrule.relays import RelayRef
 from ferrule.strips import Strip
 
 Line = tuple[str, str, str, str]
@@ -153,7 +160,7 @@ def _part_lines(names: Mapping[str, object], rec: DeviceRec) -> list[Line]:
         if verb and code:
             code = f"{verb}({code})"
         what = "" if verb else part.role.lower()
-        out.append((owner.named_part(key)[1], _pins(part, owner.number), what, code))
+        out.append((_shown_name(owner, key), _pins(part, owner.number), what, code))
     return out
 
 
@@ -165,7 +172,7 @@ def _contact_lines(names: Mapping[str, object], sides: Sequence[ContactSide]) ->
     """
     out: list[Line] = []
     for side in sides:
-        name = side.owner.named_part(side.part)[1] if not out else ""
+        name = _shown_name(side.owner, side.part) if not out else ""
         what = ("changeover, " if len(sides) > 1 else "") + ("NC" if side.nc else "NO")
         if side.delay is not None:
             what += f", {side.delay}"
@@ -190,8 +197,29 @@ def _code(
     It is the name of the device alone when *verb* reads that as the part.
     """
     rec, name = owner.named_part(key)
+    relay = rec.relay_at(name)
+    if relay is not None and (known := _relay_name(names, relay)) is not None:
+        bare = verb is not None and relay_part(relay, verb, nc) == name
+        whole = Code("~" if nc else "", relay.code) if bare else code
+        return whole.text(Names({relay: known}))
     bare = verb is not None and default_part(rec, verb, nc) == name
     return _named(names, rec, Code("~" if nc else "", rec.row_code) if bare else code)
+
+
+def _relay_name(names: Mapping[str, object], relay: Relay) -> str | None:
+    """Return the first of *names* that is bound to *relay* of a module, or None."""
+    for name, value in names.items():
+        same = isinstance(value, RelayRef) and value.plain and value.relay is relay
+        if same and not name.startswith("_"):
+            return name
+    return None
+
+
+def _shown_name(owner: DeviceRec, key: str) -> str:
+    """Return the name of part *key* of *owner* in the first column: `aux[1]`, or `R5.coil`."""
+    rec, name = owner.named_part(key)
+    relay = rec.relay_at(name)
+    return name if relay is None else relay.name + relay.spot(name)
 
 
 def _named(names: Mapping[str, object], rec: DeviceRec, code: Code) -> str:

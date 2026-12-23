@@ -101,6 +101,7 @@ from ferrule.project import (
     LineColors,
     PinDecl,
     RecordedProject,
+    Relay,
     Side,
     SpareDecl,
     Verb,
@@ -263,7 +264,7 @@ def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None 
             if item.screw is not None:
                 pins.append((rec, item.screw))
             elif item.doubt is not None:
-                pins.extend(contact_pins(rec, item.doubt.family))
+                pins.extend(side_pins(meant_sides(item)))
             elif item.part is not None and item.part in rec.parts:
                 pins.extend((rec, name) for name in rec.parts[item.part].pin_names)
             else:
@@ -390,6 +391,9 @@ class Ref:
 
     __slots__ = ("color", "device", "labels", "nc", "part", "where")
 
+    # The relay that a `RelayRef` names, or whose contacts a `ContactRef` names.
+    relay: Relay | None = None
+
     def __init__(
         self,
         device: Device | Places,
@@ -440,6 +444,8 @@ class Ref:
         tag = self.device._rec.tag
         if self.part is None:
             name = py_name(tag)
+        elif self.device._rec.relay_at(self.part) is not None:
+            name = self.device._rec.part_text(self.part)
         elif "[" in self.part and not self.part.startswith("["):
             # A part of a family, such as `aux[2]` or `o["1, 1"]`.
             name = f"{py_name(tag)}.{quoted_index(self.part)}"
@@ -475,9 +481,12 @@ class ContactRef(Ref):
     `named` is the side of the contact that has the numbers. When several
     contacts have the position or the numbers, `doubt` holds them and `part`
     is None.
+
+    `relay` is the relay that the row names before the dot, as in `R5.ch`.
+    Only the contacts of that relay count then. It is None in `module.ch`.
     """
 
-    __slots__ = ("doubt", "family", "index", "named")
+    __slots__ = ("doubt", "family", "index", "named", "relay")
 
     def __init__(
         self,
@@ -491,8 +500,10 @@ class ContactRef(Ref):
         named: ContactSide | None = None,
         doubt: Doubt | None = None,
         color: LineColors | None = None,
+        relay: Relay | None = None,
     ) -> None:
         super().__init__(device, part, labels, nc, color=color)
+        self.relay = relay
         self.family = family
         self.index = index
         self.named = named
@@ -509,7 +520,18 @@ class ContactRef(Ref):
             named=self.named,
             doubt=self.doubt,
             color=color,
+            relay=self.relay,
         )
+
+    @property
+    def sides(self) -> list[ContactSide]:
+        """Each side of each contact that the name before the index can mean."""
+        return contact_sides(self.device._rec, self.family, self.relay)
+
+    @property
+    def _owner_text(self) -> str:
+        """What the row writes before the dot, in a message."""
+        return py_name(self.device._rec.tag) if self.relay is None else self.relay.text
 
     def __call__(self, *labels: str | int, color: str | None = None) -> ContactRef:
         """Label the wire that leaves the contact: `C1.aux("5")`, or `C1.aux("5", color="VIO")`."""
@@ -533,15 +555,16 @@ class ContactRef(Ref):
                 f"{self.text} takes no index",
                 Hint("write ", receiver(self.code)),
             )
-        rec = self.device._rec
-        sides = rec.contacts_in(self.family)
+        sides = self.sides
         if isinstance(index, tuple | list | range | slice):
-            whole = f"{py_name(rec.tag)}.{self.family}"
+            whole = f"{self._owner_text}.{self.family}"
             raise UnknownName(
                 "unknown-part", where(), f"{whole} takes one index", contacts_hint(sides)
             )
         numbered = _with_numbers(sides, index)
-        found = numbered or _with_position(sides, self.family, index)
+        # A relay counts its own contacts, so the name on the module, such as `ch[3]`, is no index.
+        family = self.family if self.relay is None else None
+        found = numbered or _with_position(sides, family, index)
         if not found:
             raise self._unknown_contact(index, sides)
         one = found[0] if len({side.name for side in found}) == 1 else None
@@ -555,18 +578,19 @@ class ContactRef(Ref):
             named=one if numbered else None,
             doubt=Doubt(self.family, tuple(found), str(index)) if one is None else None,
             color=self.color,
+            relay=self.relay,
         )
         _check_marks(self, part)
         return part
 
     def _unknown_contact(self, index: object, sides: Sequence[ContactSide]) -> UnknownName:
         """Return the finding for *index*, which names none of *sides*."""
-        rec = self.device._rec
+        tag = self.device._rec.tag if self.relay is None else self.relay.name
         if not isinstance(index, str) or index.isdecimal():
-            problem = f"{rec.tag} has no part {self.family}[{one_line(index)}]"
+            problem = f"{tag} has no part {self.family}[{one_line(index)}]"
             return UnknownName("unknown-part", where(), problem, contacts_hint(sides))
         ends = ends_of(index)
-        problem = f"{index} is not one contact of {rec.tag}. "
+        problem = f"{index} is not one contact of {tag}. "
         turned = [side for side in sides if ends is not None and side.ends == (ends[::-1],)]
         if len(turned) == 1:
             (side,) = turned
@@ -584,7 +608,7 @@ class ContactRef(Ref):
 
     @property
     def text(self) -> str:
-        whole = f"{'~' if self.nc else ''}{py_name(self.device._rec.tag)}.{self.family}"
+        whole = f"{'~' if self.nc else ''}{self._owner_text}.{self.family}"
         if self.named is not None:
             return f'{whole}["{self.named.spans}"]'
         if self.doubt is not None:
@@ -593,7 +617,8 @@ class ContactRef(Ref):
 
     @property
     def plain_code(self) -> Code:
-        whole = Code(self.device._rec.code, f".{self.family}")
+        owner = self.device._rec if self.relay is None else self.relay
+        whole = Code(owner.code, f".{self.family}")
         if self.named is not None:
             return Code(whole, f'["{self.named.spans}"]')
         if self.doubt is not None:
@@ -754,9 +779,14 @@ def _with_numbers(sides: Sequence[ContactSide], index: object) -> list[ContactSi
     return [] if ends is None else [side for side in sides if side.ends == (ends,)]
 
 
-def _with_position(sides: Sequence[ContactSide], family: str, index: object) -> list[ContactSide]:
-    """Return those of *sides* that *index* names by position, or by a name such as "ch[1, 1]"."""
-    key = f"{family}[{index}]"
+def _with_position(
+    sides: Sequence[ContactSide], family: str | None, index: object
+) -> list[ContactSide]:
+    """Return those of *sides* that *index* names by position, or by a name such as "ch[1, 1]".
+
+    With no *family*, only the position counts.
+    """
+    key = None if family is None else f"{family}[{index}]"
     return [
         side
         for side in sides
@@ -788,16 +818,25 @@ def several_at(
     )
 
 
-def contact_pins(rec: DeviceRec, family: str | None) -> list[tuple[DeviceRec, str]]:
-    """Return each pin of the contacts in *family* on *rec*, with the device that owns it.
+def contact_sides(
+    rec: DeviceRec, family: str | None, relay: Relay | None = None
+) -> list[ContactSide]:
+    """Return each side of each contact in *family* on *rec*, or of its *relay* alone.
 
     With None, the contacts of every family count.
     """
-    return [
-        (side.owner, pin)
-        for side in rec.contacts_in(family)
-        for pin in side.owner.parts[side.part].pin_names
-    ]
+    return rec.contacts_in(family) if relay is None else relay.contacts(family)
+
+
+def meant_sides(element: Element) -> list[ContactSide]:
+    """Return each side of each contact that *element*, a row in doubt, can mean by its family."""
+    assert element.doubt is not None
+    return contact_sides(element.device, element.doubt.family, element.relay)
+
+
+def side_pins(sides: Iterable[ContactSide]) -> list[tuple[DeviceRec, str]]:
+    """Return each pin of the contacts of *sides*, with the device that owns it."""
+    return [(side.owner, pin) for side in sides for pin in side.owner.parts[side.part].pin_names]
 
 
 def one_contact(sides: Sequence[ContactSide], family: str | None, nc: bool) -> str | Doubt:
@@ -902,6 +941,9 @@ class PartOption(Generic[V]):
     default. A tuple, `poles=(1, 2)`, narrows it to those values, and the
     declaration picks one of them.
     """
+
+    # Whether the option builds a part. The option of a module that names its relays builds none.
+    builds: ClassVar[bool] = True
 
     def __init__(self, default: V = REQUIRED) -> None:
         self.default = default
@@ -1295,6 +1337,7 @@ class Device:
         _read_contacts(self, at)
         _read_word_lists(self, at)
         _pick_options(self, at)
+        names_relays = _names_relays(cls)
         self._delay = _read_delay(self, at)
         # Each keyword and option in `takes` is parsed here, once, before define() reads one.
         # The record keeps the parsed values only, so it leaves these options out.
@@ -1310,7 +1353,10 @@ class Device:
         options = {
             f.name: self.option(f.name)
             for f in fields(self)
-            if f.name not in _BASE_FIELDS and f.name not in cls.takes and f.name not in hosts
+            if f.name not in _BASE_FIELDS
+            and f.name not in cls.takes
+            and f.name not in hosts
+            and not (names_relays and f.name == "relays")
         }
         _check_literals(self, options, at)
         _check_connectors(self, options, at)
@@ -1418,6 +1464,10 @@ class Device:
             )
             project._labels.append((owner, rec, typed, missing))
         self._rec = rec
+        if names_relays:
+            from ferrule.relays import read_relays
+
+            rec.relays = read_relays(project, rec, self.option("relays"))
         # The device has no blocks yet. `.mount()` names the parts again.
         _name_parts(self, {}, set())
         _colon_pins(project, cls, defs, rec, at)
@@ -2331,6 +2381,7 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
         for item in items:
             if isinstance(item, Device) and not spoiled(item):
                 _miss(item._rec, items)
+                item._rec.mount_lost = True
         return
     at = where()
     assembling = _ASSEMBLING.get()
@@ -2392,6 +2443,10 @@ def mount_on(receiver: Receiver, devices: Sequence[Any], faces: Mapping[str, Any
                 )
             )
             on = rec
+        else:
+            continue
+        # Each `break` follows a finding about the device that the call doesn't mount.
+        own.mount_lost = True
     _report_late(project, _sockets(_name_mounted(project), call), at)
     # A block that fits no face names its contacts on no device. The build reports the block.
     _miss(own, [project._mounted[id(rec)] for rec in seen[1:] if rec.named_on is None])
@@ -3025,13 +3080,19 @@ def _check_used_options(device: Device, defs: Mapping[str, Decl], at: Where) -> 
 
 
 def _part_options(cls: type) -> set[str]:
-    """Return the name of each `PartOption` of *cls*."""
+    """Return the name of each `PartOption` of *cls* that builds a part."""
     return {
         name
         for klass in cls.__mro__
         for name, value in vars(klass).items()
-        if isinstance(value, PartOption)
+        if isinstance(value, PartOption) and value.builds
     }
+
+
+def _names_relays(cls: type) -> bool:
+    """Say whether *cls* has the option `relays=`, a `ferrule.relays.RelayOption`."""
+    option = inspect.getattr_static(cls, "relays", None)
+    return isinstance(option, PartOption) and not option.builds
 
 
 def _option_matters(device: Device, option: str, defs: Mapping[str, Decl]) -> bool:
@@ -4853,8 +4914,12 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
             screw=ref.pin,
         )
     part: str | Doubt | None = ref.part
+    # The row names a relay of a module alone, such as the R5 of `load(R5)`.
+    relay = None if isinstance(ref, ContactRef) else ref.relay
     if isinstance(ref, ContactRef):
         part = _contact_of(ref)
+    elif relay is not None:
+        part = relay_part(relay, verb, ref.nc)
     elif part is None:
         part = default_part(rec, verb, ref.nc)
     if isinstance(part, Doubt):
@@ -4870,11 +4935,14 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
             labels_at=ref.where if ref.labels else None,
             doubt=part,
             color=ref.color,
+            relay=ref.relay,
         )
     owner, key = rec.names.get(part, (rec, part)) if part is not None else (rec, None)
     via = None
     on_host = (owner, key) != (rec, part)
-    if isinstance(ref, ContactRef) and (ref.part is None or on_host):
+    if relay is not None:
+        via = relay.text
+    elif isinstance(ref, ContactRef) and (ref.part is None or on_host):
         # The row can name the only contact of its kind, such as `~C1.aux` for `aux[3]`.
         via = ref.text.removeprefix("~")
     elif on_host:
@@ -4894,7 +4962,28 @@ def _element_of(item: Ref | Device, verb: Verb, at: Where | None, written: str |
         via_device=via_device,
         labels_at=ref.where if ref.labels else None,
         color=ref.color,
+        relay=relay,
     )
+
+
+def relay_part(relay: Relay, verb: Verb, nc: bool) -> str | Doubt | None:
+    """Return the part that a row means when it names *relay* alone, by its name on the module.
+
+    It is the coil in load(). In a verb that takes a contact, it is the only
+    NO contact, or with *nc* the only NC one (`one_contact`). A row in feed()
+    names the contact, so there the relay means no part. A relay with
+    timed contacts and instant ones leaves the row in doubt, as a relay with
+    a tag of its own does (`default_part`). A relay with no contact means
+    its coil in every verb, and a finding then says that the verb takes none.
+    """
+    sides = relay.contacts()
+    if not sides or "Through" not in ROLES[verb]:
+        return relay.coil
+    if verb == "feed":
+        return None
+    if len({side.delay is None for side in sides}) > 1:
+        return Doubt(None, tuple(s for s in sides if s.nc == nc) or tuple(sides))
+    return one_contact(sides, None, nc)
 
 
 def _contact_of(ref: ContactRef) -> str | Doubt:
@@ -4906,14 +4995,13 @@ def _contact_of(ref: ContactRef) -> str | Doubt:
     """
     if ref.doubt is not None:
         return ref.doubt
-    rec = ref.device._rec
     if ref.named is not None and ref.named.nc != ref.nc:
-        sides = tuple(side for side in rec.contacts_in(ref.family) if side.name == ref.part)
+        sides = tuple(side for side in ref.sides if side.name == ref.part)
         if len(sides) > 1:
             return Doubt(ref.family, sides, named=ref.named)
     if ref.part is not None:
         return ref.part
-    return one_contact(rec.contacts_in(ref.family), ref.family, ref.nc)
+    return one_contact(ref.sides, ref.family, ref.nc)
 
 
 # ── names that blocks add to the device at the bottom of their stack ────

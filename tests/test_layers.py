@@ -43,6 +43,7 @@ RECORDER = {
     "project",
     "quantities",
     "record",
+    "relays",
     "strips",
 }
 

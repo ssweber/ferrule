@@ -44,6 +44,8 @@ CHOICES = {
     ("one-channel", "a spare contact"): SERIES,
     ("one-channel", "both contacts in one channel"): SERIES,
     ("one-channel", "the only contact"): "the reader adds a contact to the declaration",
+    ("option-value", "names of relays with tags"): "the reader takes relays= out",
+    ("option-value", "names set after the declaration"): "the reader takes the assignment out",
     ("power-as", "rail"): BLOCK,
     ("ret-two-points", "source"): UNMARKED,
     ("row-outside-sheet", "row"): BLOCK,
@@ -54,6 +56,7 @@ CHOICES = {
     ("wrong-verb", "contact in a load"): BLOCK,
     ("wrong-test-output", "an unused output"): "the reader starts the row of the input again",
     ("wrong-test-output", "a spare output"): "the reader starts the row of the input again",
+    ("wrong-verb", "contact of a relay of a module"): BLOCK,
 }
 """The hints whose code does not clear the finding as it stands, and why.
 

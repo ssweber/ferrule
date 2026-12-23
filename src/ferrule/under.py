@@ -1,10 +1,10 @@
-"""What a part prints with its symbol besides its tag, its pins and its description.
+"""What a part prints with its symbol besides the tag of its device, its pins and its description.
 
-`Under` reads three things from the built project: the rating of a part,
-the delay that the coil of a timer prints, and the positions of the
-contacts of a selector switch. The entry of a symbol says whether the
-symbol prints a rating (`symbols.Entry.rated`). The layers of
-`ferrule.grid` read all three here.
+`Under` reads four things from the built project: the rating of a part,
+the delay that the coil of a timer prints, the positions of the contacts of
+a selector switch, and the name of a relay in a module. The entry of a
+symbol says whether the symbol prints a rating (`symbols.Entry.rated`). The
+layers of `ferrule.grid` read all four here.
 """
 
 from __future__ import annotations
@@ -19,13 +19,16 @@ from ferrule.style import Style
 
 
 class Under:
-    """The rating, the delay or the positions that each part of a built project prints with its symbol."""
+    """The rating, the delay, the positions or the relay's name that each part of a built project prints."""
 
     def __init__(self, built: BuiltProject, style: Style) -> None:
         self.style = style
         self.devices = {d.tag: d for d in built.devices}
         self.turns = {
             (d.tag, p.name): p.turn for d in built.devices for p in d.parts if p.turn is not None
+        }
+        self.relays = {
+            (d.tag, p.name): p.relay for d in built.devices for p in d.parts if p.relay is not None
         }
         self.ratings = {(p.device, p.part): p.rating for p in built.protections}
         self.delays = {
@@ -34,6 +37,10 @@ class Under:
             for mover, moved in d.moves.items()
             if (text := _delay_text(d, mover, moved))
         }
+
+    def tag_of(self, tag: str | None, part: str | None, text: str) -> str:
+        """Return the tag that part *part* of device *tag* prints: the name of its relay, or *text*."""
+        return text if tag is None or part is None else self.relays.get((tag, part), text)
 
     def turn_of(self, tag: str, part: str | None) -> Turn | None:
         """Return the positions that work part *part* of device *tag*, or None when no selector does."""

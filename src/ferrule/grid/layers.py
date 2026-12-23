@@ -359,11 +359,12 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     middle = any(slot.name == "pin" and slot.pin is None for slot in sym.slots)
     pins = _leads(glyph, under, style)
     named = {name for line in pins for name in line if name}
+    # A relay of a module prints the name that `relays=` gives it.
+    tag = under.tag_of(glyph.device, glyph.part, glyph.text)
     if middle and len(named) == 1:
-        text = f"{glyph.text}:{named.pop()}"
-        found.append(Entry("labels", AtSlot(index, "port"), text))
+        found.append(Entry("labels", AtSlot(index, "port"), f"{tag}:{named.pop()}"))
         return _held(sym, found)
-    found.append(Entry("labels", AtSlot(index, "tag"), glyph.text))
+    found.append(Entry("labels", AtSlot(index, "tag"), tag))
     for line, (first, last) in enumerate(pins):
         if first is None:
             # The line of a span under a pin that a line above draws names only its own pin.

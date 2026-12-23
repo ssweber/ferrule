@@ -9,6 +9,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **A new word is rare.** It must name a role that many device types share, change a check or a calculation, and be impossible to write as a device type, a pin function or a lock entry. Sam has to agree. These were refused: `drive`, `indicate`, `monitor`, `signal`, `pair` and `via`.
 - **Every connection is stated.** A return that looks obvious is still an error when nobody wrote it, because the build would have to guess it.
 - **The plain name of a timer is its timed contact.** A row writes a timer as it writes a relay. Only a device with timed contacts and instant ones needs `.timed` and `.contact`. The plain name is then an error that lists both. The plain name of a contactor stays its poles, also when it has a timer block.
+- **A relay in a module has a name of its own.** `relays="R5..R8"` names the four relays of a module tagged R5-8, and a row writes R5 as it writes any relay. The page prints R5 at the coil and at the contact. The module stays one part on the BOM, and the wire list keeps its screws, `R5-8:5`.
 - **There is no `.no` and no `.nc`.** Otherwise `PDS1` and `PDS1.no` would be two ways to write one contact. `~` picks the normally closed one.
 - **A common terminal is a label, and not a pin function like `Return`.** The COM of a datasheet has no direction.
 - **A `.pin()` never says which core or terminal its wire passes through.** One row feeds the shared core, and each device names the core.

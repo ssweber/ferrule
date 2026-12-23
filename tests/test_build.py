@@ -146,31 +146,31 @@ def test_built_project_is_plain_data(tmp_path: Path) -> None:
 # (code, line of the finding, Tumbler edits, words of the hint)
 CHECKS = [
     # Two lines into a starter whose contactor is not declared single-phase.
-    ("line-count", 112, [(111, "power(L1, L2, L3)", "power(L1, L2)")], "single_phase=True"),
+    ("line-count", 113, [(112, "power(L1, L2, L3)", "power(L1, L2)")], "single_phase=True"),
     (
         "line-count",
-        118,
-        [(118, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")],
+        119,
+        [(119, 'wire(CB1("L10,L11,L12")) as (L10, L11, L12)', "wire(CB1) as (L10, L11)")],
         "as NAME",
     ),
-    ("label-count", 112, [(112, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
-    ("label-endpoint", 167, [(167, "load(SV1)", 'load(SV1("x"))')], "move the number"),
-    ("contact-twice", 151, [(151, 'R5_8.ch[4]("16")', 'R5_8.ch[1]("16")')], "as NAME"),
+    ("label-count", 113, [(113, 'OL1("L4,L5,L6")', 'OL1("L4,L5")')], "one number per line"),
+    ("label-endpoint", 168, [(168, "load(SV1)", 'load(SV1("x"))')], "move the number"),
+    ("contact-twice", 152, [(152, 'R8("16")', 'R5("16")')], "as NAME"),
     # FU1 is in a wire() header, and feed(FU1) would be its second row.
-    ("contact-twice", 129, [(129, "sense(PLC1.x[1])", "feed(FU1)")], "power(FU1)"),
-    ("not-fed", 127, [(127, "power(DC_24V)", "power(FU1)")], "as NAME"),
-    ("not-fed", 167, [(167, 'power(R3.valve("8")', "power(LS1")], "as NAME"),
-    # README: the PDF draws OL1's trip contact on 97-98, which is the NO pair.
+    ("contact-twice", 130, [(130, "sense(PLC1.x[1])", "feed(FU1)")], "power(FU1)"),
+    ("not-fed", 128, [(128, "power(DC_24V)", "power(FU1)")], "as NAME"),
+    ("not-fed", 168, [(168, 'power(R3.valve("8")', "power(LS1")], "as NAME"),
+    # README: the PDF draws OL1's trip contact on 98-99, which is the NO pair.
     (
         "guard-not-in-series",
-        146,
-        [(146, '~OL1.trip("17")', 'OL1.trip("17")')],
+        147,
+        [(147, '~OL1.trip("17")', 'OL1.trip("17")')],
         "put ~OL1.trip in series with C1.coil",
     ),
     (
         "symmetric-fed",
-        146,
-        [(145, "power(AC_24V_A,", "power(DC_24V,")],
+        147,
+        [(146, "power(AC_24V_A,", "power(DC_24V,")],
         "start the row from AC_24V_A",
     ),
     ("jumper-span", 69, [(69, '("15", "14", "13")', '("15", "13")')], "add 14"),
@@ -188,7 +188,7 @@ CHECKS = [
         [(62, '("C1", "C2", "C0", "0V")', '("C1", "C2", "C0", "0V", "V1")')],
         "remove V1 from the .pin(), or change the connection to DC_24V",
     ),
-    ("number-two-points", 130, [(130, 'LS2("2")', 'LS2("1")')], "its own number"),
+    ("number-two-points", 131, [(131, 'LS2("2")', 'LS2("1")')], "its own number"),
     # The caret is on DC_0V, on line 44 of the .pin() that starts on line 42.
     (
         "earth-on-supply",
@@ -196,7 +196,7 @@ CHECKS = [
         [(64, "Earth:                       PE", "Earth:                       DC_0V")],
         "pin it to PE",
     ),
-    ("number-no-wire", 112, [(112, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "remove the number"),
+    ("number-no-wire", 113, [(113, "wire(C1, ", 'wire(C1("M1,M2,M3"), ')], "remove the number"),
     # README: the PDF puts PLC1's C0 on 24vdc, the supply of V1 and V2.
     (
         "reference-supply",
@@ -209,28 +209,28 @@ CHECKS = [
     ),
     ("spare-connected", 65, [(65, '.spare("X7",', '.spare("X1", "X7",')], "remove X1"),
     # README: the PDF omits LS4's 0V lead. Without the declaration, BU is unconnected.
-    ("unconnected-pin", 89, [(89, ".pin(Return, DC_0V)", "")], "LS4.pin(Return, point)"),
+    ("unconnected-pin", 90, [(90, ".pin(Return, DC_0V)", "")], "LS4.pin(Return, point)"),
     # README: PLC1's GRD is unconnected on the PDF.
     ("unconnected-pin", 61, [(64, "Earth:                       PE", "")], "PLC1.pin(Earth, PE)"),
     # README: the Ethernet cable is not drawn on the PDF.
     (
         "unconnected-pin",
         61,
-        [(106, "eth1 = Cable(", "eth1 = None and Cable(")],
+        [(107, "eth1 = Cable(", "eth1 = None and Cable(")],
         'Cable("name", ends=(PLC1.ethernet, ...))',
     ),
     # Without the gas valve's row, R3's valve output is unconnected.
     (
         "unconnected-pin",
-        81,
-        [(167, 'with power(R3.valve("8"), ret=AC_24V_B):', "if False:")],
+        82,
+        [(168, 'with power(R3.valve("8"), ret=AC_24V_B):', "if False:")],
         'R3.pin("2", point)',
     ),
     # Without its row on sheet 4, R4's contact is in no row. Its coil is still in one.
     (
         "contacts-unused",
-        70,
-        [(131, 'with wire(R4.contact("3")):', "if False:")],
+        71,
+        [(132, 'with wire(R4.contact("3")):', "if False:")],
         'R4.spare("contact")',
     ),
 ]
@@ -358,9 +358,9 @@ with Sheet("S"):
 
 def test_device_unused(tmp_path: Path) -> None:
     path, built = build_text(
-        tmp_path, tumbler((70, "    R4   = ", "    R9 = ControlRelay('R9'); R4 = "))
+        tmp_path, tumbler((71, "    R4   = ", "    R9 = ControlRelay('R9'); R4 = "))
     )
-    finding = found(built.findings, "device-unused", path, 70)
+    finding = found(built.findings, "device-unused", path, 71)
     assert finding.message == "no row, .pin() or cable uses it"
     assert caret_text(finding) == "ControlRelay('R9')"
     assert "R9.spare()" in finding.hint
@@ -539,7 +539,7 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     assert all(b"\r\n" not in text for text in first)
     # A clean list starts with its header and holds no note.
     assert first[1].startswith(
-        b"Wire,From,To,Color,Gauge,Sheet,Source\nL1,L1,C1:1L1,BLK,,2,tumbler.py:112\n"
+        b"Wire,From,To,Color,Gauge,Sheet,Source\nL1,L1,C1:1L1,BLK,,2,tumbler.py:113\n"
     )
     assert first[2].startswith(b"Strip,Location,Terminal,Wire,Far end,Jumper\n")
     assert first[3].startswith(b"Location,End,Wire,Cable,Far end,Far location,Device,Description\n")
@@ -678,7 +678,7 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     path = tmp_path / "tumbler.py"
-    path.write_text(tumbler((89, ".pin(Return, DC_0V)", "")), encoding="utf-8")
+    path.write_text(tumbler((90, ".pin(Return, DC_0V)", "")), encoding="utf-8")
     assert main(["build", str(path)]) == 1
     pages = [p.name for p in tmp_path.glob("tumbler.page-*.svg")]
     assert pages
@@ -700,7 +700,7 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
     lines = (tmp_path / "tumbler.wires.csv").read_text(encoding="utf-8").splitlines()
     assert lines[1:3] == [
         "Wire,From,To,Color,Gauge,Sheet,Source",
-        "L1,L1,C1:1L1,BLK,,2,tumbler.py:112",
+        "L1,L1,C1:1L1,BLK,,2,tumbler.py:113",
     ]
     assert main(["check", str(path)]) == 1
 
@@ -708,7 +708,7 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
 def test_build_with_an_error_and_out_writes_the_marked_list_there(tmp_path: Path) -> None:
     path = tmp_path / "tumbler.py"
     out = tmp_path / "out"
-    path.write_text(tumbler((89, ".pin(Return, DC_0V)", "")), encoding="utf-8")
+    path.write_text(tumbler((90, ".pin(Return, DC_0V)", "")), encoding="utf-8")
     assert main(["build", "--out", str(out), str(path)]) == 1
     assert not (tmp_path / "ferrule.lock").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["out", "tumbler.py"]
@@ -1655,7 +1655,7 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
         tmp_path,
         tumbler(
             (56, 'Overload("OL1", "RotateTOR")', 'Overload("OL1", "RotateTOR").spare("95", "96")'),
-            (146, ', ~OL1.trip("17")', ""),
+            (147, ', ~OL1.trip("17")', ""),
         ),
     )
     finding = found(built.findings, "guard-not-in-series", path, 56)
@@ -1668,9 +1668,9 @@ def test_a_trip_contact_in_no_row_is_not_in_series(tmp_path: Path) -> None:
 
 
 def test_a_trip_contact_on_its_no_side_is_not_in_series(tmp_path: Path) -> None:
-    path, built = build_text(tmp_path, tumbler((146, '~OL1.trip("17")', 'OL1.trip("17")')))
+    path, built = build_text(tmp_path, tumbler((147, '~OL1.trip("17")', 'OL1.trip("17")')))
     assert [f.code for f in built.errors] == []
-    finding = found(built.findings, "guard-not-in-series", path, 146)
+    finding = found(built.findings, "guard-not-in-series", path, 147)
     assert finding.level == "warning"
     assert caret_text(finding) == 'OL1.trip("17")'
 
@@ -2382,9 +2382,9 @@ def test_two_findings_about_two_places_on_one_line_are_both_kept(tmp_path: Path)
 
 
 def test_a_token_on_a_later_line_of_a_call_moves_the_frame_there(tmp_path: Path) -> None:
-    edit = (80, '"speed.in": "WHT/BRN"', '"speed.ix": "WHT/BRN"')
+    edit = (81, '"speed.in": "WHT/BRN"', '"speed.ix": "WHT/BRN"')
     finding = refused(ferrule.record(tmp_path / "tumbler.py", source=tumbler(edit)))
-    assert (finding.code, finding.where.line) == ("unknown-pin", 80)
+    assert (finding.code, finding.where.line) == ("unknown-pin", 81)
     assert caret_text(finding) == '"speed.ix"'
 
 
