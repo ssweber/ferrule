@@ -15,17 +15,17 @@ the wires back on their screws. The steps:
    check to report. The same holds for rows that end on a load or an input,
    when they would wire two outputs of sensors or PLCs in parallel
    (feeders.py).
-   `feed()` rows from different contactors may meet. Those rows stand, and
-   the model lists the elements that they end on in `shared`. A terminal
-   starts no circuit of its own. Terminals that a comb or a row joins are
-   judged as one place, and the one circuit that reaches the place goes on
-   from it. Rows from different contactors may meet at such a place too. Rows
-   that reach a place from one wire, by different paths of switch contacts,
-   also stand. The model lists them in `paths_meet`, unless every row that
-   reaches the place is a branch of one `Or`. A jumper row between two
-   terminals does not reach the place. When rows that stand join two
-   such outputs while some contacts are closed, the model lists them in
-   `outputs_meet`.
+   `feed()` rows from different contactors may meet, and a soft starter
+   counts as a contactor here. Those rows stand, and the model lists the
+   elements that they end on in `shared`. A terminal starts no circuit of its
+   own. Terminals that a comb or a row joins are judged as one place, and the
+   one circuit that reaches the place goes on from it. Rows from different
+   contactors may meet at such a place too. Rows that reach a place from one
+   wire, by different paths of switch contacts, also stand. The model lists
+   them in `paths_meet`, unless every row that reaches the place is a branch
+   of one `Or`. A jumper row between two terminals does not reach the place.
+   When rows that stand join two such outputs while some contacts are
+   closed, the model lists them in `outputs_meet`.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
    in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
    no points.
@@ -109,7 +109,7 @@ from ferrule.feeders import Feeders, Joint, Parallel, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId, keyable
 from ferrule.lock import Lock, counted
-from ferrule.parts import Contact, Through, is_contact_set
+from ferrule.parts import Contact, is_contact_set
 from ferrule.places import Ends, wire_places
 from ferrule.project import DeviceRec, Element, PinDecl, Point, RecordedProject, SpareDecl
 from ferrule.screws import Screws, UnfedScrew, without_screws
@@ -408,7 +408,8 @@ class Model:
     `meets` lists the rows that would join two circuits. `paths_meet` lists
     the rows that stand, although they bring different points to a terminal,
     because the points lead back to one wire. `shared` holds the
-    ids of the elements that `feed()` rows from different contactors end on.
+    ids of the elements that `feed()` rows from different contactors or soft
+    starters end on.
     `unfed` lists the named screws that nothing else connects. `collected`
     is the drawing without screws (screws.py).
     `picks` are the terminals that the build picked. `joined` maps each
@@ -638,21 +639,6 @@ def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
     return None
 
 
-def contactor_loads(project: RecordedProject, col: Collected) -> list[tuple[DeviceRec, set[int]]]:
-    """Return each contactor that has main poles, with the load pins of those poles.
-
-    The poles of a block count as poles of the device that names its parts.
-    """
-    loads: dict[int, tuple[DeviceRec, set[int]]] = {}
-    for rec in project.devices:
-        host = rec.named_on or rec
-        for part in rec.parts.values():
-            if host.contactor and isinstance(part, Through) and not part.contact:
-                _, pins = loads.setdefault(id(host), (host, set()))
-                pins |= {col.pin(rec, load.name) for _, load in part.poles}
-    return list(loads.values())
-
-
 def resolve(project: RecordedProject, collected: Collected, lock: Lock) -> Model:
     """Return the resolved model of *collected*, naming points from *lock*."""
     return _Resolver(project, without_screws(collected), lock).run()
@@ -826,7 +812,7 @@ class _Resolver:
         one. Only the joined screws of one supply output are one point from
         the start. Each place where line-side rows land is then judged
         alone. When one circuit reaches it, its rows stand. When two or more
-        reach it, none of its rows does, unless `_from_contactors` allows
+        reach it, none of its rows does, unless `_from_starters` allows
         them all.
         """
         col = self.col
@@ -868,7 +854,7 @@ class _Resolver:
                 tuple(OtherStart(circuit.find(n), n, at) for n, at in others),
             )
             if len({*meet.circuits, *(other.circuit for other in meet.others)}) > 1:
-                if self._from_contactors(meet):
+                if self._from_starters(meet):
                     self.shared |= {id(c.element) for c in landed}
                 else:
                     self.meets.append(meet)
@@ -889,11 +875,11 @@ class _Resolver:
         circuits of *first* with those rows joined.
 
         Terminals that a comb or a row joins are one place. The rows of a
-        place pass when they bring one circuit, when only contactors feed the
-        place (`Feeders.contactors_meet`), or when their paths lead back to
-        one wire (`_paths`). A place that passes is joined to its rows. That
-        can make two other rows one circuit, so this repeats until nothing
-        changes. The rows of every other place are left out.
+        place pass when they bring one circuit, when only contactors and soft
+        starters feed the place (`Feeders.starters_meet`), or when their paths
+        lead back to one wire (`_paths`). A place that passes is joined to its
+        rows. That can make two other rows one circuit, so this repeats until
+        nothing changes. The rows of every other place are left out.
 
         A join at one place can short a contact on the paths of another. So
         the paths are traced again at the end. If they then fail, that place
@@ -954,7 +940,7 @@ class _Resolver:
             tops = {c.row_or for c in rows}
             return len(tops) == 1 and None not in tops
 
-        contactors = {at for at in landed if self.feeders.contactors_meet(landed[at][0].b)}
+        starters = {at for at in landed if self.feeders.starters_meet(landed[at][0].b)}
         barred: set[int] = set()
         while True:
             circuit, left = first.copy(), set(landed)
@@ -964,7 +950,7 @@ class _Resolver:
                 join(circuit, passed, left)
                 passed = {at for at in left if len({circuit.find(c.a) for c in landed[at]}) == 1}
                 if not passed:
-                    passed = left & contactors
+                    passed = left & starters
                 if not passed:
                     passed = {at for at in left - barred if paths(circuit, at, left)}
                     met |= passed
@@ -1126,13 +1112,13 @@ class _Resolver:
         """Say whether *c* is a wire of an `Or` with an end on a terminal."""
         return c.kind == "or" and not self.col.terminals.isdisjoint((c.a, c.b))
 
-    def _from_contactors(self, meet: Meet) -> bool:
-        """Say whether *meet* is one `feed()` row from each of several contactors, and nothing else.
+    def _from_starters(self, meet: Meet) -> bool:
+        """Say whether *meet* is one `feed()` row from each of several starters, and nothing else.
 
-        Every row lands on the same pin and starts at a main pole of a
-        contactor, a different contactor for each row. Nothing but that row
-        is on the load pins of its contactor, except the mounting of the
-        part that the row feeds.
+        A starter is a contactor or a soft starter. Every row lands on the
+        same pin and starts at a main pole of a starter, a different starter
+        for each row. Nothing but that row is on the load pins of its starter,
+        except the mounting of the part that the row feeds.
         """
         col, rows = self.col, meet.rows
         feeds = {id(el) for el in col.feeds}
@@ -1141,11 +1127,11 @@ class _Resolver:
         if any(other.circuit not in meet.circuits for other in meet.others):
             return False
         fed = self.nodes[rows[0].b].device
-        loads = contactor_loads(self.project, col)
         every = [*col.connections, *(ret.connection for ret in col.rets)]
         used: set[int] = set()
         for row in rows:
-            rec, pins = next((item for item in loads if row.a in item[1]), (None, set()))
+            starters = self.feeders.starters
+            rec, pins = next((item for item in starters if row.a in item[1]), (None, set()))
             if rec is None:
                 return False
             used.add(id(rec))

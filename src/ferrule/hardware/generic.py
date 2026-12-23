@@ -916,8 +916,12 @@ class SoftStarter(Device):
     `volts=` is the voltage of the control supply. `amps=` is the current
     that each motor pole may carry. A motor that draws more through a pole,
     by its `fla=`, is a `pole-current` finding.
+
+    `soft_starter = True` lets a bypass contactor feed the same motor,
+    overload or terminals.
     """
 
+    soft_starter = True
     drawn_as = "block"
     west = "1L1 3L2 5L3 ST A1"
     east = "2T1 4T2 6T3 Run A2"

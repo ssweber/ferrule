@@ -1131,6 +1131,10 @@ class Device:
     `WordsText | None` when a declaration can leave it out.
     A type sets `contactor = True` when it is a contactor. Its main poles
     are its Through parts that are not Contacts.
+    A type sets `soft_starter = True` when its main poles start and stop a
+    motor themselves, as a soft starter's do. A contactor on the same lines
+    may then bypass them (`ferrule.feeders`). A subclass of `SoftStarter`
+    inherits it.
     A type sets `estop = True` when it is an emergency stop. The build then
     warns when the device breaks only one channel of a safety relay, even if
     another one breaks the other channel (`ferrule.checks.channels`).
@@ -1261,6 +1265,7 @@ class Device:
     contact_list: ClassVar[ContactList | tuple[ContactList, ...] | None] = None
     word_lists: ClassVar[Mapping[str, str]] = {}
     contactor: ClassVar[bool] = False
+    soft_starter: ClassVar[bool] = False
     estop: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
@@ -1526,6 +1531,7 @@ class Device:
             part_symbols={k: e.symbol for k, e in cls._families.items() if e.symbol is not None}
             | self._part_symbols(),
             contactor=cls.contactor,
+            soft_starter=cls.soft_starter,
             estop=cls.estop,
             main=main,
             premade=cls.premade,
