@@ -1,8 +1,7 @@
 """Free an entry of `ferrule.lock`, so that the next build derives it again.
 
 `ferrule unlock FILE POINT` deletes the entry of a number, a terminal or a
-chain. The lock's `[gauges]` are left out, because a person sets them and no
-build derives them.
+chain.
 
 POINT is a name that the drawing prints, and it can mean these entries:
 

@@ -15,8 +15,9 @@ from typing import (
     Self,
 )
 
-from ferrule.colors import Color, color_of_marking
+from ferrule.colors import color_of_marking
 from ferrule.context import current, where
+from ferrule.details import DETAILS, EXAMPLES, Detail, Details, LineValues, Value
 from ferrule.device import (
     Device,
     Ref,
@@ -42,7 +43,6 @@ from ferrule.project import (
     NUMBERINGS,
     DeviceRec,
     Element,
-    LineColors,
     Numbering,
     RecordedProject,
     TitleBlock,
@@ -201,8 +201,8 @@ class Rail:
     supply with one line, the build reads a short form as the voltage to the
     neutral too (`volts.to_neutral()`). `supply_names` names the rails of
     the supply, lines first and then the neutral. It is empty on an earth
-    rail. `color` is the color that the supply states for the rail's wires, or
-    None.
+    rail. `details` holds the color, the size and the kind that the supply
+    states for the rail's wires, each with the keyword that states it.
 
     A name that is not a non-empty str is a `rail-name` finding, and a name
     with a colon is a `name-colon` finding (`_declare()`).
@@ -245,7 +245,7 @@ class Rail:
         self.voltage: Voltage | None = None
         self.to_neutral: Voltage | None = None
         self.supply_names: tuple[str, ...] = ()
-        self.color: Color | None = None
+        self.details: dict[Detail, tuple[Value, LineValues]] = {}
         examples = {
             "earth": Code('Rail.earth("PE")'),
             "line": Code('Rail.supply("L1", "L2", volts="480vac")'),
@@ -327,6 +327,8 @@ class Rail:
         neutral: str | None = None,
         volts: object = None,
         color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
         **wrong: object,
     ) -> tuple[Rail, ...]:
         """Declare the rails of one supply, and return them: the lines, then the neutral.
@@ -349,7 +351,8 @@ class Rail:
         `color="ORG"` for each line, or `color="BRN,ORG,YEL"` in the order of
         the tags. The neutral keeps the shop color, unless the list has one
         more color for it. A list of any other length is a `color-count`
-        warning.
+        warning. `gauge=` and `kind=` state the size and the kind of the wires
+        on each line and on the neutral.
         """
         at = where()
         for keyword in wrong:
@@ -365,7 +368,7 @@ class Rail:
         names = tuple(rail.name for rail in rails)
         for rail in rails:
             rail.supply_names = names
-        _color_rails(rails, len(lines), current().colors(color, at))
+        _detail_rails(rails, len(lines), current().details(color, gauge, kind, at))
         if not lines:
             current().report(
                 "rail-supply",
@@ -394,8 +397,11 @@ class Rail:
         misused_point(self.name, "rail", None, self.code)
         return self
 
-    def __call__(self, *labels: object, color: object = None) -> Rail:
-        misused_point(self.name, "rail", labels, self.code, color)
+    def __call__(
+        self, *labels: object, color: object = None, gauge: object = None, kind: object = None
+    ) -> Rail:
+        details = {"color": color, "gauge": gauge, "kind": kind}
+        misused_point(self.name, "rail", labels, self.code, **details)
         return self
 
 
@@ -408,13 +414,28 @@ KIND_HINT = Hint(
 """The fixed hint of `rail-kind` on the plain call. Each of its two declarations builds."""
 
 
-def _color_rails(rails: Sequence[Rail], lines: int, stated: LineColors | None) -> None:
-    """Set the colors *stated* on *rails*, the *lines* of one supply and then its neutral."""
-    if stated is None or not lines:
+def _detail_rails(rails: Sequence[Rail], lines: int, details: Details) -> None:
+    """Set the *details* that a supply states on *rails*, its *lines* and then its neutral.
+
+    One color is for the lines alone, because the shop has a color for a
+    neutral. A size or a kind is for the neutral too.
+    """
+    if not lines:
         return
-    colors = stated.of(len(rails) if len(stated.colors) == len(rails) else lines)
+    for name, stated in details.stated:
+        if name == "color":
+            _color_rails(rails, lines, stated)
+            continue
+        for rail, value in zip(rails, stated.of(len(rails)) or (), strict=True):
+            if value is not None:
+                rail.details[name] = value, stated
+
+
+def _color_rails(rails: Sequence[Rail], lines: int, stated: LineValues) -> None:
+    """Set the colors *stated* on *rails*, the *lines* of one supply and then its neutral."""
+    colors = stated.of(len(rails) if len(stated.values) == len(rails) else lines)
     if colors is None:
-        given = count(len(stated.colors), "color")
+        given = count(len(stated.values), "color")
         current().report(
             "color-count",
             site(stated.where, f"{given} for {count(lines, 'line')}", "color="),
@@ -424,7 +445,8 @@ def _color_rails(rails: Sequence[Rail], lines: int, stated: LineColors | None) -
         )
         return
     for rail, color in zip(rails, colors, strict=False):
-        rail.color = color
+        if color is not None:
+            rail.details["color"] = color, stated
 
 
 def _wrong_keyword(form: str, keyword: str, at: Where) -> None:
@@ -432,11 +454,12 @@ def _wrong_keyword(form: str, keyword: str, at: Where) -> None:
 
     `volts=` on an earth rail is a `rating-value` finding. `earth=` on a
     supply, and any other keyword, is a `rail-kind` finding. Each hint is
-    fixed text that says what to remove. `color=` on an earth rail is only a
-    warning, because the drawing connects the same without it.
+    fixed text that says what to remove. `color=`, `gauge=` or `kind=` on an
+    earth rail is only a warning, because the drawing connects the same
+    without it.
     """
     project = current()
-    level: Level = "warning" if form == "earth" and keyword == "color" else "error"
+    level: Level = "warning" if form == "earth" and keyword in DETAILS else "error"
     if form == "earth" and keyword == "volts":
         label, code = "an earth rail has no voltage", "rating-value"
     elif form == "supply" and keyword == "earth":
@@ -445,6 +468,11 @@ def _wrong_keyword(form: str, keyword: str, at: Where) -> None:
         label, code = f"Rail.{form}() takes no {keyword}=", "rail-kind"
 
     def hint() -> Words:
+        if keyword in ("gauge", "kind") and form == "earth":
+            return (
+                f"remove {keyword}=, and state it on the .pin() of each ground wire, such as "
+                f"M1.pin(Earth, PE, {EXAMPLES[keyword]})"
+            )
         if level == "warning":
             return (
                 "remove color=. Every ground wire has the color that `earth` states in the "

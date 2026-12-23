@@ -10,7 +10,7 @@ one color is one `Color`, and it prints as three letters.
 each line, separated by commas as wire numbers are: "BRN,ORG,YEL".
 
 This module imports nothing from ferrule and reports nothing. The recorder
-reports text that is no color (`RecordedProject.colors`), and
+reports text that is no color (`RecordedProject.details`), and
 `ferrule.settings` reports it in the shop table of ferrule.toml.
 """
 

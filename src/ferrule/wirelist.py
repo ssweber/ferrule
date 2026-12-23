@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from ferrule.grid.page import Package, Page
     from ferrule.ids import NodeId, WireId
 
-COLUMNS = ("Wire", "From", "To", "Color", "Gauge", "Sheet", "Source")
+COLUMNS = ("Wire", "From", "To", "Color", "Gauge", "Kind", "Sheet", "Source")
 
 
 class Row(NamedTuple):
@@ -25,6 +25,7 @@ class Row(NamedTuple):
     end: str
     color: str
     gauge: str
+    kind: str
     page: str
     source: str
 
@@ -35,10 +36,10 @@ def wire_list(built: BuiltProject, pages: Package | None = None) -> list[Row]:
     The wires of the rows come first, in source order. The wires that a
     block's `ret=` adds come next, in the order of their rows. The wires
     from declarations come last. A row holds the wire number, its two ends,
-    its color, its gauge, the page that prints its number, and the
+    its color, its gauge, its kind, the page that prints its number, and the
     `file:line` of the row that asks for it. The color is empty when the
-    build can't tell it, and the gauge when the lock sets none for the
-    wire's point. A wire that `ret=` adds has the line that writes `ret=`.
+    build can't tell it. The gauge and the kind are empty when the drawing
+    states none. A wire that `ret=` adds has the line that writes `ret=`.
     The jumper bars of the banks are parts, not wires, so the list leaves
     them out.
 
@@ -49,14 +50,14 @@ def wire_list(built: BuiltProject, pages: Package | None = None) -> list[Row]:
     sheet, and its page is then "".
     """
     drawn = wire_pages(built, pages) if pages is not None else {}
-    gauges = {point.id: point.gauge for point in built.points}
     return [
         Row(
             wire.number or "",
             str(wire.start),
             str(wire.end),
             wire.color or "",
-            (gauges.get(wire.point) if wire.point is not None else None) or "",
+            wire.gauge or "",
+            wire.wire_kind or "",
             drawn.get(wire.id) or ("" if wire.sheet is None else str(wire.sheet)),
             f"{Path(wire.file).name}:{wire.line}",
         )

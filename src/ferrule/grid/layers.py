@@ -27,8 +27,8 @@ The layers:
   the strip once, at the first of them (`_run_tags`).
 - "numbers": the wire number of the line into a glyph.
 - "marks": a slash across a wire with the words of `BuiltWire.mark` beside
-  it, such as the color "ORG". Only a wire whose drawing states an
-  exception has them (`marked`).
+  it, such as the color "ORG" or the size "14 AWG". Only a wire whose
+  drawing states an exception has them (`marked`).
 - "references": the cross-references under a part and after a name, and
   each line of a contact list.
   `layers()` returns only the page that an arrow of a page cut goes on

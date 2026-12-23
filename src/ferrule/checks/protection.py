@@ -1,4 +1,4 @@
-"""The protection checks: each protective part against its load, and each locked gauge against its protection."""
+"""The protection checks: each protective part against its load, and each `gauge=` against its protection."""
 
 from __future__ import annotations
 
@@ -15,22 +15,22 @@ from ferrule.checks._common import (
     share_text,
 )
 from ferrule.data import Source, awg_order, protection_max
-from ferrule.findings import Finding, Level, finding, site
+from ferrule.details import Gauge
+from ferrule.findings import Finding, Level, Where, finding, site
 from ferrule.hints import Hint, spread
-from ferrule.ids import PinId
 from ferrule.phasors import largest
 from ferrule.protection import (
     Protection,
     covered_sizes,
     needed_gauge,
-    point_gauges,
     protections,
     rating_amps,
     thinnest,
     thinnest_electronic,
 )
 from ferrule.quantities import Ambiguous, Unusable, Value
-from ferrule.resolve import Model, lock_miss
+from ferrule.resolve import Model
+from ferrule.wire_details import Stated, place, settled
 
 
 def protection_current(model: Model) -> list[Finding]:
@@ -97,91 +97,66 @@ def _over(guard: Protection, rating: Value, amps: float) -> Finding:
 
 
 def wire_gauge(model: Model) -> list[Finding]:
-    """Report each locked gauge that is too thin for the part that protects its point.
+    """Report each `gauge=` that is too thin for the part that protects its wires.
 
     The checks assume copper wire. NEC 240.4(D) gives the largest rating
     that may protect a copper wire of 18 AWG to 10 AWG. Each part with a
-    rating in amps that protects a point gets one finding at most for the
-    point, at the first entry that the finding is about:
+    rating in amps that protects a wire with a stated gauge gets one finding
+    at most for each point and size, at the first place that states the size
+    there. A place that states it for several points gets one finding too:
 
     - `wire-gauge`, an error, when the part's rating is over the limit of
-      an entry's gauge;
-    - `gauge-unchecked`, a note, when an entry's gauge is thicker than
-      240.4(D) covers, so the build can't check it.
+      the gauge;
+    - `gauge-unchecked`, a note, when the gauge is thicker than 240.4(D)
+      covers, so the build can't check it.
 
     A gauge thinner than the thinnest control wire of NFPA 79 §12.6 is a
-    `thin-gauge` warning at its entry, whatever protects the point. A point
-    that no part with a rating protects is not checked against its
-    protection. Two entries that set different gauges on one point are a
-    `two-gauges` error, and an entry whose pin is on no point is a
-    `lock-stale` warning.
+    `thin-gauge` warning, whatever protects the wire. A wire that no part with
+    a rating protects is not checked against its protection.
 
     When the build can't read 240.4(D) from the data files, it checks no
     gauge against its protection. When it can't read the thinnest control
     wire, it reports no `thin-gauge`. The `data-file` error reports the
     problem.
     """
-    lock = model.lock
-    on, stale = point_gauges(model)
-    found: list[Finding] = [_stale(model, key) for key in stale]
+    # The points that each place covers with one size. All the lines of a supply have one place.
+    stated: dict[tuple[Where, str], tuple[Stated, set[int]]] = {}
+    for wire, said in zip(model.wires, settled(model, "gauge"), strict=True):
+        if said is not None:
+            stated.setdefault((said.where, str(said.value)), (said, set()))[1].add(wire.point)
+    if not stated:
+        return []
     guards = protections(model) if covered_sizes() else []
     least = thinnest()
     floor = None if least is None else awg_order(least[0])
-    for point, entries in on.items():
-        if least is not None and floor is not None:
-            found += [_thin(model, k, g, least) for k, g in entries if awg_order(g) > floor]
-        key, size = entries[0]
-        for other, other_size in entries[1:]:
-            if other_size != size:
-                found.append(
-                    finding(
-                        "two-gauges",
-                        site(lock.gauge_where(other), token=str(other)),
-                        site(lock.gauge_where(key), token=str(key)),
-                        problem=f"The lock sets one point to {other_size} AWG and {size} AWG.",
-                        hint=f'keep one entry for the point: delete "{other}" or "{key}"',
-                    )
-                )
-        for guard in guards:
-            amps = rating_amps(guard)
-            rating = guard.rating
-            if point not in guard.points or amps is None or rating is None:
+    found: list[Finding] = []
+    # The points that an earlier finding of the part covers, by the part's place and the size.
+    done: dict[tuple[int, str], set[int]] = {}
+    for said, on in sorted(stated.values(), key=lambda each: place(each[0])):
+        assert isinstance(said.value, Gauge), said
+        gauge = said.value.awg
+        thin = floor is not None and awg_order(gauge) > floor
+        if least is not None and thin:
+            found.append(_thin(said, gauge, least))
+        limit = protection_max(gauge)
+        for index, guard in enumerate(guards):
+            amps, rating = rating_amps(guard), guard.rating
+            covered = done.setdefault((index, gauge), set())
+            points = on.intersection(guard.points) - covered
+            if not points or amps is None or rating is None:
                 continue
-            thin = next(
-                (
-                    (entry, gauge, row[0])
-                    for entry, gauge in entries
-                    for row in (protection_max(gauge),)
-                    if row is not None and load_level(amps, row[0]) == "error"
-                ),
-                None,
-            )
-            unchecked = next(
-                (
-                    (entry, gauge)
-                    for entry, gauge in entries
-                    if protection_max(gauge) is None
-                    and (floor is None or awg_order(gauge) <= floor)
-                ),
-                None,
-            )
-            if thin is not None:
-                found.append(_too_thin(model, guard, rating, amps, *thin))
-            elif unchecked is not None:
-                found.append(_unchecked(model, guard, amps, *unchecked))
+            covered |= points
+            if limit is not None and load_level(amps, limit[0]) == "error":
+                found.append(_too_thin(guard, rating, amps, said, gauge, limit[0]))
+            elif limit is None and not thin:
+                found.append(_unchecked(guard, amps, said, gauge))
     return found
 
 
 def _too_thin(
-    model: Model,
-    guard: Protection,
-    rating: Value,
-    amps: float,
-    key: PinId,
-    gauge: str,
-    limit: float,
+    guard: Protection, rating: Value, amps: float, said: Stated, gauge: str, limit: float
 ) -> Finding:
-    """Return the finding for a locked gauge that *guard*'s rating is too large for.
+    """Return the finding for a stated gauge that *guard*'s rating is too large for.
 
     The hint offers the gauge that the rating needs, when NEC 240.4(D)
     gives one. It offers a smaller rating when 125 % of the load fits under
@@ -190,7 +165,7 @@ def _too_thin(
     fixes: list[str] = []
     match needed_gauge(amps):
         case str() as needed:
-            fixes.append(f'change the entry to "{key}" = "{needed} AWG"')
+            fixes.append(f'write gauge="{needed} AWG"')
         case Unusable():
             pass
         case other:
@@ -203,7 +178,7 @@ def _too_thin(
         )
     return finding(
         "wire-gauge",
-        site(model.lock.gauge_where(key), f"{gauge} AWG", str(key)),
+        site(said.where, f"{gauge} AWG", "gauge="),
         rating_at(rating, f"{guard.text} is rated {amps_text(amps)}"),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}, and NEC 240.4(D) "
         f"allows {amps_text(limit)} at most on {gauge} AWG copper.",
@@ -211,12 +186,12 @@ def _too_thin(
     )
 
 
-def _unchecked(model: Model, guard: Protection, amps: float, key: PinId, gauge: str) -> Finding:
-    """Return the note for a locked gauge that NEC 240.4(D) has no limit for, at the entry."""
+def _unchecked(guard: Protection, amps: float, said: Stated, gauge: str) -> Finding:
+    """Return the note for a stated gauge that NEC 240.4(D) has no limit for."""
     sizes = joined(list(covered_sizes()))
     return finding(
         "gauge-unchecked",
-        site(model.lock.gauge_where(key), f"{gauge} AWG", str(key)),
+        site(said.where, f"{gauge} AWG", "gauge="),
         problem=f"{guard.text} protects {gauge} AWG wire at {amps_text(amps)}. The build checks "
         f"a wire against its protection only for {sizes} AWG copper, under NEC 240.4(D), so it "
         "did not check this wire.",
@@ -225,8 +200,8 @@ def _unchecked(model: Model, guard: Protection, amps: float, key: PinId, gauge: 
     )
 
 
-def _thin(model: Model, key: PinId, gauge: str, least: tuple[str, str, Source]) -> Finding:
-    """Return the warning for a locked gauge thinner than the thinnest control wire, at the entry.
+def _thin(said: Stated, gauge: str, least: tuple[str, str, Source]) -> Finding:
+    """Return the warning for a stated gauge thinner than the thinnest control wire.
 
     *least* is the thinnest control wire, as `thinnest()` returns it. The
     build can't tell an electronic I/O circuit, whose wire may be thinner,
@@ -234,7 +209,7 @@ def _thin(model: Model, key: PinId, gauge: str, least: tuple[str, str, Source]) 
     """
     floor, section, source = least
     hint = (
-        f'change the entry to "{key}" = "{floor} AWG" (NFPA 79 {source.edition} {section}, '
+        f'write gauge="{floor} AWG" (NFPA 79 {source.edition} {section}, '
         "control wire in an enclosure)"
     )
     electronic = thinnest_electronic()
@@ -246,21 +221,7 @@ def _thin(model: Model, key: PinId, gauge: str, least: tuple[str, str, Source]) 
         )
     return finding(
         "thin-gauge",
-        site(model.lock.gauge_where(key), f"{gauge} AWG is thinner than {floor} AWG", str(key)),
+        site(said.where, f"{gauge} AWG is thinner than {floor} AWG", "gauge="),
         hint=hint,
-        level="warning",
-    )
-
-
-def _stale(model: Model, key: PinId) -> Finding:
-    """Return the `lock-stale` warning for a gauge entry whose pin is on no point."""
-    if key in model.printed:
-        what, fix = f"nothing is wired to {key}", "correct the pin"
-    else:
-        what, fix = lock_miss(model.project, key)
-    return finding(
-        "lock-stale",
-        site(model.lock.gauge_where(key), f"{what}, so the gauge sets no wire", str(key)),
-        hint=f'{fix}, or delete the entry "{key}"',
         level="warning",
     )

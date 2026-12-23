@@ -19,11 +19,12 @@ from ferrule.colors import Color, NoColor, ShopColors, read_color
 from ferrule.config import preset
 from ferrule.connect import collect
 from ferrule.data import nfpa_colors
+from ferrule.details import NONE_STATED, Details, LineValues
 from ferrule.grid.page import draw, package
 from ferrule.hardware import generic
 from ferrule.lock import Lock
 from ferrule.parts import Load, Return, Transform
-from ferrule.project import Element, LineColors, RecordedProject
+from ferrule.project import Element, RecordedProject
 from ferrule.resolve import resolve
 from ferrule.svg import svg
 from ferrule.wire_colors import wire_colors
@@ -526,9 +527,14 @@ with Sheet("S"):
 """
     listed = colors(built_of(tmp_path, HEAD + text))
     assert (listed["101"], listed["102"]) == ({""}, {"BLU"})
-    # A stated color holds, because the marking says nothing against it.
-    text = text.replace('PX1("101")', 'PX1("101", color="YEL")')
-    assert colors(built_of(tmp_path, HEAD + text))["101"] == {"YEL"}
+    # A lead stays what it is, so no color of a row reaches it.
+    built = built_of(tmp_path, HEAD + text.replace('PX1("101")', 'PX1("101", color="YEL")'))
+    assert colors(built)["101"] == {""}
+    (warning,) = [f for f in built.findings if "color" in f.code]
+    assert (warning.code, warning.problem) == (
+        "color-unused",
+        "Wire 101 is not YEL, because it is the lead PX1:2.",
+    )
 
 
 # ── Findings ────────────────────────────────────────────────────────────
@@ -742,14 +748,6 @@ def test_a_wrong_color_in_the_shop_table_is_a_finding_with_the_nearest(tmp_path:
     # Only the build knows whether a part names the circuit `foreign`.
     assert style.colors.named == {"foreign": Color("ORG")}
     assert [style.colors.of(name) for name in KINDS] == [nfpa_colors().of(name) for name in KINDS]
-
-
-def test_the_wire_list_has_the_gauge_that_the_lock_sets(tmp_path: Path) -> None:
-    path, built = build_any(tmp_path, PANEL + ROWS)
-    (tmp_path / "ferrule.lock").write_text('[gauges]\n"LS1:14" = "16 AWG"\n', encoding="utf-8")
-    built = ferrule.build(ferrule.record(path))
-    assert {row.number for row in wire_list(built) if row.gauge} == {"1"}
-    assert {row.gauge for row in wire_list(built) if row.number == "1"} == {"16"}
 
 
 def test_a_shop_with_no_colors_leaves_the_column_empty(tmp_path: Path) -> None:
@@ -1083,10 +1081,10 @@ def _colored(project: RecordedProject) -> list[tuple[Element, set[int]]]:
 
 def _reach(project: RecordedProject, el: Element, leaves: set[int]) -> tuple[set[int], set[int]]:
     """Return the wires with the color of *el*, and those that the notation covers, by index."""
-    el.color = LineColors((Color("VIO"),), "VIO", el.where)
+    el.details = Details(color=LineValues((Color("VIO"),), "VIO", el.where))
     collected = collect(project)
     model = resolve(project, collected, Lock(None))
-    el.color = None
+    el.details = NONE_STATED
     given = wire_colors(model, nfpa_colors())
     supplies = {rail.name for rail in project.rails}
     supplies |= {node.text for node in collected.nodes if node.kind == "supply"}
@@ -1116,7 +1114,7 @@ def _reach(project: RecordedProject, el: Element, leaves: set[int]) -> tuple[set
             on = any(model.point_of.get(node) == wire.point for node in leaves)
         if on and ends.isdisjoint(conductors):
             covered.add(index)
-    return {index for index, color in enumerate(given) if color.mark == ("VIO",)}, covered
+    return {index for index, color in enumerate(given) if color.stated}, covered
 
 
 @pytest.mark.parametrize("name", SAMPLED_SHAPES)

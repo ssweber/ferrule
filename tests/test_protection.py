@@ -8,13 +8,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from test_build import caret_text
 from texts import printed, without_ratings
 
 import ferrule
 from ferrule.built import BuiltCurrent, BuiltProject, BuiltProtection
 from ferrule.data import awg_order, protection_max, standard_ratings
 from ferrule.ids import PinId
-from ferrule.lock import read_lock
 from ferrule.protection import covered_sizes, needed_gauge, standard_rating
 from ferrule.quantities import Unusable
 
@@ -77,6 +77,21 @@ def build(
     return ferrule.build(ferrule.record(path))
 
 
+def sized(five: str = "", six: str = "") -> str:
+    """Return the rows of `FUSED` with a gauge on wire 5 and on wire 6, where it is not empty."""
+    rows = FUSED.replace('FU1("5"', f'FU1("5", gauge="{five}"' if five else 'FU1("5"')
+    return rows.replace('R1("6"', f'R1("6", gauge="{six}"' if six else 'R1("6"')
+
+
+def gauges(built: BuiltProject) -> dict[str | None, set[str | None]]:
+    """Return the sizes of the wires of each number that has one."""
+    found: dict[str | None, set[str | None]] = {}
+    for wire in built.wires:
+        if wire.gauge is not None:
+            found.setdefault(wire.number, set()).add(wire.gauge)
+    return found
+
+
 def fuse(built: BuiltProject, device: str = "FU1") -> BuiltProtection:
     return next(p for p in built.protections if p.device == device)
 
@@ -92,7 +107,8 @@ CHECKED = (
     "gauge-unchecked",
     "thin-gauge",
     "two-gauges",
-    "lock-stale",
+    "gauge-unknown",
+    "gauge-unused",
     "rating-value",
 )
 
@@ -435,43 +451,39 @@ def test_a_protection_rating_in_horsepower_is_a_rating_value_error(tmp_path: Pat
 # ── wire-gauge ──────────────────────────────────────────────────────────
 
 
-def test_a_locked_gauge_too_thin_for_its_protection_is_an_error(tmp_path: Path) -> None:
-    lock = '[gauges]\n"SV2:1" = "18 AWG"\n'
-    built = build(tmp_path, devices("amps=10"), lock=lock)
+def test_a_gauge_too_thin_for_its_protection_is_an_error(tmp_path: Path) -> None:
+    built = build(tmp_path, devices("amps=10"), sized(six="18 AWG"))
     assert found(built, *CHECKED) == [
         (
             "wire-gauge",
             "error",
             "FU1 protects 18 AWG wire at 10 A, and NEC 240.4(D) allows 7 A at most "
             "on 18 AWG copper.",
-            'change the entry to "SV2:1" = "16 AWG", or use a FU1 rated 7 A or less',
+            'write gauge="16 AWG", or use a FU1 rated 7 A or less',
         )
     ]
     (finding,) = built.findings
-    assert [(f.where.line, f.label) for f in finding.frames] == [
-        (2, "18 AWG"),
-        (16, "FU1 is rated 10 A"),
+    assert [(caret_text(finding, i), f.label) for i, f in enumerate(finding.frames)] == [
+        ('gauge="18 AWG"', "18 AWG"),
+        ("amps=10", "FU1 is rated 10 A"),
     ]
-    assert {p.name: p.gauge for p in built.points if p.gauge} == {"6": "18"}
+    assert gauges(built) == {"6": {"18 AWG"}}
 
 
-def test_a_locked_gauge_that_its_protection_allows_is_not_a_finding(tmp_path: Path) -> None:
-    lock = '[gauges]\n"SV2:1" = "16 AWG"\n"SV1:1" = "16 AWG"\n'
-    built = build(tmp_path, devices("amps=10"), lock=lock)
+def test_a_gauge_that_its_protection_allows_is_not_a_finding(tmp_path: Path) -> None:
+    built = build(tmp_path, devices("amps=10"), sized("16 AWG", "16 AWG"))
     assert found(built, *CHECKED) == []
-    assert {p.name: p.gauge for p in built.points if p.gauge} == {"5": "16", "6": "16"}
+    assert gauges(built) == {"5": {"16 AWG"}, "6": {"16 AWG"}}
 
 
 def test_the_hint_leaves_out_a_rating_under_125_percent_of_the_load(tmp_path: Path) -> None:
-    lock = '[gauges]\n"SV1:1" = "18 AWG"\n'
-    built = build(tmp_path, devices("amps=10", sv1=6, sv2=1), lock=lock)
+    built = build(tmp_path, devices("amps=10", sv1=6, sv2=1), sized("18 AWG"))
     (gauge,) = found(built, "wire-gauge")
-    assert gauge[3] == 'change the entry to "SV1:1" = "16 AWG"'
+    assert gauge[3] == 'write gauge="16 AWG"'
 
 
 def test_a_gauge_thicker_than_240_4_d_covers_is_a_note(tmp_path: Path) -> None:
-    lock = '[gauges]\n"SV2:1" = "8 AWG"\n'
-    built = build(tmp_path, devices("amps=10"), lock=lock)
+    built = build(tmp_path, devices("amps=10"), sized(six="8 AWG"))
     assert found(built, *CHECKED) == [
         (
             "gauge-unchecked",
@@ -483,19 +495,19 @@ def test_a_gauge_thicker_than_240_4_d_covers_is_a_note(tmp_path: Path) -> None:
         )
     ]
     (finding,) = without_ratings(built.findings)
-    assert [(f.where.line, f.label) for f in finding.frames] == [(2, "8 AWG")]
+    assert (caret_text(finding), finding.frames[0].label) == ('gauge="8 AWG"', "8 AWG")
 
 
 def test_a_gauge_thinner_than_18_awg_is_a_warning_wherever_it_is(tmp_path: Path) -> None:
-    # SV1:1 is on 5, which FU1 protects. R1:A2 is on 0vdc, which nothing protects.
-    lock = '[gauges]\n"SV1:1" = "22 AWG"\n"R1:A2" = "28 AWG"\n'
-    built = build(tmp_path, devices("amps=10"), lock=lock)
+    # FU1 protects wire 5. Nothing protects the wire from R1 to 0vdc.
+    rows = sized("22 AWG") + 'R1.pin("A2", DC_0V, gauge="28 AWG")\n'
+    built = build(tmp_path, devices("amps=10"), rows)
     assert found(built, *CHECKED) == [
         (
             "thin-gauge",
             "warning",
             "22 AWG is thinner than 18 AWG",
-            'change the entry to "SV1:1" = "18 AWG" (NFPA 79 2024 12.6.3, control wire in an '
+            'write gauge="18 AWG" (NFPA 79 2024 12.6.3, control wire in an '
             "enclosure), or keep 22 AWG only on electronic I/O, which 12.6.4.2 "
             "allows down to 26 AWG",
         ),
@@ -503,139 +515,86 @@ def test_a_gauge_thinner_than_18_awg_is_a_warning_wherever_it_is(tmp_path: Path)
             "thin-gauge",
             "warning",
             "28 AWG is thinner than 18 AWG",
-            'change the entry to "R1:A2" = "18 AWG" (NFPA 79 2024 12.6.3, control wire in an '
-            "enclosure)",
+            'write gauge="18 AWG" (NFPA 79 2024 12.6.3, control wire in an enclosure)',
         ),
     ]
-    assert [f.where.line for f in without_ratings(built.findings)] == [2, 3]
+    carets = [caret_text(f) for f in without_ratings(built.findings)]
+    assert carets == ['gauge="22 AWG"', 'gauge="28 AWG"']
 
 
-def test_a_gauge_on_a_point_with_no_protection_is_not_checked(tmp_path: Path) -> None:
-    lock = '[gauges]\n"R1:A2" = "18 AWG"\n'
-    built = build(tmp_path, devices("amps=10"), lock=lock)
+def test_a_gauge_on_a_wire_with_no_protection_is_not_checked(tmp_path: Path) -> None:
+    rows = FUSED + 'R1.pin("A2", DC_0V, gauge="18 AWG")\n'
+    built = build(tmp_path, devices("amps=10"), rows)
     assert found(built, *CHECKED) == []
-    assert built.point("0vdc").gauge == "18"
+    assert [w.gauge for w in built.wires if "R1:A2" in (str(w.start), str(w.end))] == ["18 AWG"]
 
 
-def test_two_entries_on_one_point_give_one_wire_gauge_error(tmp_path: Path) -> None:
-    lock = '[gauges]\n"FU1:2" = "18 AWG"\n"SV1:1" = "18 AWG"\n'
-    built = build(tmp_path, devices("amps=15"), lock=lock)
+def test_a_gauge_of_a_supply_is_checked_at_the_supply(tmp_path: Path) -> None:
+    text = drawing(devices("amps=10"), FUSED).replace(
+        'pos("24vdc")', 'pos("24vdc", gauge="18 AWG")'
+    )
+    (tmp_path / "panel.py").write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(tmp_path / "panel.py"))
+    # FU1 protects the wires 5 and 6, and one place states their gauge.
+    assert [f[0] for f in found(built, *CHECKED)] == ["wire-gauge"]
+    assert built.findings[0].frames[0].lines[0].startswith("DC_24V, DC_0V = ")
+    assert gauges(built) == {"24vdc": {"18 AWG"}, "5": {"18 AWG"}, "6": {"18 AWG"}}
+
+
+# Two contacts feed wire 6, and each row states its gauge.
+PARALLEL = """
+with power(DC_24V, ret=DC_0V):
+    with wire(FU1("5")):
+        load(SV1)
+        with wire(R1("6", gauge="18 AWG")): load(SV2)
+        with wire(R2("6", gauge="{}")): load(SV2)
+    load(R1)
+    load(R2)
+"""
+
+
+def parallel(tmp_path: Path, gauge: str) -> BuiltProject:
+    relay = '\nR2 = ControlRelay("R2")'
+    return build(tmp_path, devices("amps=15") + relay, PARALLEL.format(gauge))
+
+
+def test_two_places_that_state_one_gauge_give_one_wire_gauge_error(tmp_path: Path) -> None:
+    built = parallel(tmp_path, "18awg")
     assert found(built, *CHECKED) == [
         (
             "wire-gauge",
             "error",
             "FU1 protects 18 AWG wire at 15 A, and NEC 240.4(D) allows 7 A at most "
             "on 18 AWG copper.",
-            'change the entry to "FU1:2" = "14 AWG", or use a FU1 rated 7 A or less',
+            'write gauge="14 AWG", or use a FU1 rated 7 A or less',
         )
     ]
-    assert built.findings[0].frames[0].where.line == 2
+    assert built.findings[0].frames[0].lines == ('with wire(R1("6", gauge="18 AWG")): load(SV2)',)
 
 
-def test_two_gauges_on_one_point_are_an_error(tmp_path: Path) -> None:
-    lock = '[gauges]\n"SV1:1" = "16 AWG"\n"FU1:2" = "14 AWG"\n'
-    built = build(tmp_path, devices("amps=2"), lock=lock)
+def test_pins_on_one_point_with_one_gauge_give_one_wire_gauge_error(tmp_path: Path) -> None:
+    relays = "\nR2, R3, R4 = (ControlRelay(f'R{i}') for i in (2, 3, 4))"
+    rows = """
+with power(DC_24V, ret=DC_0V):
+    with wire(FU1("5")) as FIVE: load(SV1)
+""" + "".join(
+        f'R{i}.pin("A1", FIVE, gauge="{size} AWG")\n' for i, size in enumerate((18, 18, 16, 18), 1)
+    )
+    built = build(tmp_path, devices("amps=15") + relays, rows)
+    # One for each size.
+    assert [f[0] for f in found(built, *CHECKED)] == ["wire-gauge", "wire-gauge"]
+    lines = [f.frames[0].lines[0] for f in built.findings if f.code == "wire-gauge"]
+    assert lines == ['R1.pin("A1", FIVE, gauge="18 AWG")', 'R3.pin("A1", FIVE, gauge="16 AWG")']
+
+
+def test_two_gauges_for_one_number_are_an_error_and_the_wire_has_none(tmp_path: Path) -> None:
+    built = parallel(tmp_path, "14 AWG")
     assert found(built, *CHECKED) == [
         (
             "two-gauges",
             "error",
-            "The lock sets one point to 14 AWG and 16 AWG.",
-            'keep one entry for the point: delete "FU1:2" or "SV1:1"',
+            "Wire 6 is 14 AWG at one place and 18 AWG at another.",
+            'keep one gauge: write gauge="18 AWG" at both places, or remove one',
         )
     ]
-    assert built.point("5").gauge is None
-
-
-@pytest.mark.parametrize(
-    ("key", "message"),
-    [
-        ("SV9:1", "no device SV9 is declared, so the gauge sets no wire"),
-        ("SV1:9", "SV1 has no pin 9, so the gauge sets no wire"),
-    ],
-)
-def test_a_gauge_on_no_pin_is_stale(tmp_path: Path, key: str, message: str) -> None:
-    built = build(tmp_path, devices("amps=2"), lock=f'[gauges]\n"{key}" = "18 AWG"\n')
-    assert found(built, *CHECKED) == [
-        (
-            "lock-stale",
-            "warning",
-            message,
-            f'correct the pin, or delete the entry "{key}"',
-        )
-    ]
-
-
-# ── The lock's gauges ───────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("entry", "label", "hint"),
-    [
-        (
-            '"SV1:1" = "16"',
-            "'16' is not a wire size",
-            'write the size as text in AWG, such as "SV1:1" = "16 AWG"',
-        ),
-        (
-            '"SV1:1" = 16',
-            "16 is not a wire size",
-            'write the size as text in AWG, such as "SV1:1" = "16 AWG"',
-        ),
-        (
-            '"SV1:1" = "17 AWG"',
-            "'17 AWG' is not a wire size",
-            'write the size as text in AWG, such as "SV1:1" = "16 AWG"',
-        ),
-        (
-            '"SV1" = "16 AWG"',
-            "not a pin",
-            'key each gauge by a pin on its point, such as "LS1:14" = "16 AWG"',
-        ),
-    ],
-)
-def test_a_gauge_that_does_not_read_is_a_lock_value_error(
-    tmp_path: Path, entry: str, label: str, hint: str
-) -> None:
-    path = tmp_path / "ferrule.lock"
-    path.write_text(f'[numbers]\n"SV1:1" = "5"\n\n[gauges]\n{entry}\n', encoding="utf-8")
-    lock = read_lock(path)
-    assert [(f.code, f.where.line, f.message, f.hint) for f in lock.findings] == [
-        ("lock-value", 5, label, hint)
-    ]
-    assert lock.gauges == {}
-    # The build writes no gauge, so a mistake in [gauges] does not stop it adding numbers.
-    assert lock.ok
-
-
-def test_a_mistake_in_the_gauges_does_not_stop_the_lock_taking_new_numbers(
-    tmp_path: Path,
-) -> None:
-    sheet = FUSED.replace('("5")', "").replace('("6")', "")
-    lock = '[gauges]\n"SV1:1" = "16"\n'
-    built = build(tmp_path, devices("amps=2"), sheet, lock=lock)
-    assert [f.code for f in built.findings] == ["lock-value"]
-    assert ferrule.write_lock(built)
-    written = read_lock(tmp_path / "ferrule.lock")
-    assert written.numbers == {PinId("FU1", "2"): "1", PinId("R1", "14"): "2"}
-    assert '"SV1:1" = "16"' in written.text
-
-
-def test_a_gauge_and_a_number_keyed_by_one_pin_keep_their_own_lines(tmp_path: Path) -> None:
-    path = tmp_path / "ferrule.lock"
-    path.write_text('[gauges]\n"SV1:1" = "1/0 AWG"\n\n[numbers]\n"SV1:1" = "5"\n', encoding="utf-8")
-    lock = read_lock(path)
-    pin = PinId("SV1", "1")
-    assert (lock.gauges, lock.numbers) == ({pin: "1/0"}, {pin: "5"})
-    assert (lock.gauge_where(pin).line, lock.where(pin).line) == (2, 5)
-    assert lock.findings == []
-
-
-def test_writing_the_lock_keeps_the_gauges(tmp_path: Path) -> None:
-    # With no number in the rows, the build derives numbers and adds them to the lock.
-    sheet = FUSED.replace('("5")', "").replace('("6")', "")
-    lock = '[gauges]\n"SV1:1" = "16 AWG"\n'
-    built = build(tmp_path, devices("amps=2"), sheet, lock=lock)
-    assert ferrule.write_lock(built)
-    written = read_lock(tmp_path / "ferrule.lock")
-    assert written.gauges == {PinId("SV1", "1"): "16"}
-    assert written.numbers == {PinId("FU1", "2"): "1", PinId("R1", "14"): "2"}
+    assert gauges(built) == {}

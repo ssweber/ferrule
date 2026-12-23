@@ -62,10 +62,7 @@ class BuiltPoint:
 
     `protection` lists the tag of each device whose protective part, such
     as a fuse, protects the point, sorted by tag. The
-    list is empty when no protective part does. `gauge` is the size in AWG that the
-    lock's `[gauges]` table sets for the wires on the point, such as "16".
-    It is None when the lock sets none, or when two entries set different
-    sizes.
+    list is empty when no protective part does.
     """
 
     id: NodeId
@@ -79,7 +76,6 @@ class BuiltPoint:
     supplies: tuple[str, ...] = ()
     volts: Voltage | None = None
     protection: tuple[str, ...] = ()
-    gauge: str | None = None
 
 
 @dataclass(frozen=True)
@@ -174,9 +170,13 @@ class BuiltWire:
     (`BuiltFreePin.alone`).
 
     `color` is the color of the wire, such as "ORG" or "WHT/BLU"
-    (wire_colors.py), or None when the build can't tell it. `mark` holds the
-    words that a page prints beside a slash across the wire, such as "ORG".
-    It is empty unless `color=` states an exception for this wire.
+    (wire_colors.py), or None when the build can't tell it. `gauge` is the
+    size that `gauge=` states for the wire, such as "14 AWG", and
+    `wire_kind` is the kind that `kind=` states, such as "HIGH TEMP"
+    (wire_details.py). Each is None when the drawing states none. `mark`
+    holds the words that a page prints beside a slash across the wire, such
+    as "ORG", "14 AWG" and "HIGH TEMP". It has only what a row or a `.pin()`
+    states, and nothing that a supply states for its whole circuit.
 
     `id` names the wire in this build. It is a `WireId`, and no two wires
     of a build print the same id. The id prints like this:
@@ -212,6 +212,8 @@ class BuiltWire:
     id: WireId = field(kw_only=True)
     places: tuple[tuple[BuiltPlace, ...], tuple[BuiltPlace, ...]] = ((), ())
     color: str | None = None
+    gauge: str | None = None
+    wire_kind: str | None = None
     mark: tuple[str, ...] = ()
 
     @property

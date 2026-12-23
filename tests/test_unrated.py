@@ -576,11 +576,12 @@ def test_the_gauge_hint_reads_the_current_of_the_lines(tmp_path: Path) -> None:
     devices = 'CB1 = Breaker("CB1", poles=3, amps=30)\n' + two(20000, 20000)
     path = tmp_path / "panel.py"
     case = Returning(devices, through("X1, X2, X0", ON_A3), "CB1", "", (), "")
-    path.write_text(returning(case), encoding="utf-8")
-    (tmp_path / "ferrule.lock").write_text('[gauges]\n"CB1:2" = "14 AWG"\n', encoding="utf-8")
-    built = ferrule.build(ferrule.record(path), lock=tmp_path / "ferrule.lock")
+    text = returning(case)
+    assert text.count("wire(CB1)") == 1
+    path.write_text(text.replace("wire(CB1)", 'wire(CB1(gauge="14 AWG"))'), encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
     (found,) = [f for f in built.findings if f.code == "wire-gauge"]
-    assert found.hint == 'change the entry to "CB1:2" = "10 AWG"'
+    assert found.hint == 'write gauge="10 AWG"'
     assert built.protections[0].minimum == 25
 
 

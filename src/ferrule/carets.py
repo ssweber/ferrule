@@ -7,15 +7,22 @@ text of that token. `place()` reads the line and finds the caret:
    written as the token. A token in quotes, such as `"LS1"`, also matches
    the string written with single quotes. An attribute matches by its name
    alone, so `foo` matches the `foo` of `C1.foo`. A token that ends in `=`,
-   such as `ends=`, matches the whole keyword argument `ends=(MAIN,)`. In a
-   file that does not parse as Python, such as the lock, the token is found
-   as text.
+   such as `ends=`, matches the whole keyword argument `ends=(MAIN,)`. When
+   the call gets the keyword from a dict, the caret underlines the dict, such
+   as `**OVEN`. With several dicts, it underlines the one that has the key, as
+   far as the source shows it (`_keys`). In a file that does not parse as
+   Python, such as the lock, the token is found as text.
 2. When the Where has a column, the copy of the token inside the Where's
    expression counts. If there is none, the first copy after the expression
-   on its line counts, such as an `as` name after a call. A copy before the
-   expression never counts, so two findings about two places on one line
-   keep two carets. If the expression spans several lines, the copy may be
-   on a later line, and the frame moves to that line.
+   on its line counts, such as an `as` name after a call. A keyword argument
+   after the expression belongs to another call, so it doesn't count. When
+   the expression is the second of two chained calls, as in
+   `LS1("1", gauge="14 AWG")(gauge="16 AWG")`, only the keywords of that
+   call count. A copy before the expression never counts, so two findings
+   about two places on one line keep two carets. If the expression spans
+   several lines, the copy may be on a later line, and the frame moves to
+   that line. The Where has only the first line of such an expression. So
+   when two chained calls that span lines both have the keyword, none counts.
 3. Without a token, or when no copy counts, the caret underlines the span
    of the Where, when the Where has a column.
 4. Otherwise the frame shows the line with no caret. Its label then becomes
@@ -32,7 +39,7 @@ import functools
 import os
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -43,7 +50,10 @@ Read = Callable[[str], str | None]
 # A way to place the nodes of an expression.
 _At = Callable[[ast.expr | ast.keyword], Where]
 _Spot = tuple[int, int, int, str]  # line, 0-based column, end column (characters), text
-_Spots = tuple[dict[int, list[_Spot]], dict[tuple[int, int], tuple[int, int]]]
+# The keywords of each call, each as (line, column, end column). The key is the start of the call and
+# its end column, or None when the call spans several lines.
+_Calls = dict[tuple[int, int, int | None], list[set[tuple[int, int, int]]]]
+_Spots = tuple[dict[int, list[_Spot]], dict[tuple[int, int], tuple[int, int]], _Calls]
 
 
 def place(
@@ -359,7 +369,7 @@ class _Index:
             text = lines[line - 1]
             found = [(line, m.start(), m.end(), token) for m in re.finditer(_bounded(token), text)]
         else:
-            by_line, ends = spots
+            by_line, ends, _ = spots
             found = [s for s in by_line.get(line, ()) if s[3] == token]
         if not where.col:
             return None if not found else (line, found[0][1], found[0][2] - found[0][1])
@@ -371,6 +381,28 @@ class _Index:
                 found += [s for s in spots[0].get(later, ()) if s[3] == token]
         inside = [s for s in found if start <= (s[0], s[1]) and (s[0], s[2]) <= end]
         after = [s for s in found if (s[0], s[1]) >= end and s[0] in (line, end[0])]
+        if spots is not None and token.endswith("="):
+            # A keyword argument after the expression belongs to another call.
+            after = []
+            dicts = [
+                s
+                for n in range(line, end[0] + 1)
+                for s in spots[0].get(n, ())
+                if s[3] in ("**", "**" + token) and start <= (s[0], s[1]) and (s[0], s[2]) <= end
+            ]
+            calls, stop = spots[2], where.col - 1 + (where.length or 1)
+            own = calls.get((*start, stop)) or calls.get((*start, None), [])
+            own = [keys for keys in own if any(s[:3] in keys for s in inside + dicts)]
+            if len(own) > 1:
+                return None
+            if own:
+                inside = [s for s in inside if s[:3] in own[0]]
+                dicts = [s for s in dicts if s[:3] in own[0]]
+            with_key = [s for s in dicts if s[3] != "**"]
+            for each in () if inside else (with_key, dicts):
+                if len({s[:3] for s in each}) == 1:
+                    inside = each
+                    break
         for spot in inside or after:
             return spot[0], spot[1], spot[2] - spot[1]
         return None
@@ -383,10 +415,11 @@ class _Index:
 
 
 def _expressions(text: str | None) -> _Spots | None:
-    """Return the one-line expressions of *text* by line, and where each longer one ends.
+    """Return the one-line expressions of *text* by line, where each longer one ends, and the calls.
 
     The second dict maps the start of each expression that spans several
     lines to its end. Both are (line, column), with columns in characters.
+    The third has the keywords of each call (`_Calls`).
     """
     if text is None:
         return None
@@ -399,8 +432,10 @@ def _expressions(text: str | None) -> _Spots | None:
     def chars(line: int, col: int) -> int:
         return _chars(lines, line, col)
 
+    named = _dicts(tree)
     out: dict[int, list[_Spot]] = {}
     ends: dict[tuple[int, int], tuple[int, int]] = {}
+    calls: _Calls = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.expr | ast.keyword):
             continue
@@ -408,13 +443,21 @@ def _expressions(text: str | None) -> _Spots | None:
         if last is None or node.end_col_offset is None or not 0 < line <= last <= len(lines):
             continue
         start, end = chars(line, node.col_offset), chars(last, node.end_col_offset)
-        if line != last:
-            starts = [(line, start)]
-            func = node.func if isinstance(node, ast.Call) else None
+        starts = [(line, start)]
+        if isinstance(node, ast.Call):
+            func = node.func
             if isinstance(func, ast.Attribute) and func.end_lineno and func.end_col_offset:
                 # A method call's own span starts at the method's name (names.span).
                 name_end = chars(func.end_lineno, func.end_col_offset)
                 starts.append((func.end_lineno, name_end - len(func.attr)))
+            keywords = {
+                (k.lineno, chars(k.lineno, k.col_offset), chars(k.lineno, k.end_col_offset or 0))
+                for k in node.keywords
+            }
+            for key in starts:
+                stop = end if key[0] == last else None
+                calls.setdefault((*key, stop), []).append(keywords)
+        if line != last:
             for key in starts:
                 ends[key] = max(ends.get(key, (last, end)), (last, end))
             continue
@@ -426,9 +469,43 @@ def _expressions(text: str | None) -> _Spots | None:
             spots.append((line, start, end, '"' + node.value + '"'))
         elif isinstance(node, ast.keyword) and node.arg is not None:
             spots.append((line, start, end, node.arg + "="))
+        elif isinstance(node, ast.keyword):
+            spots.append((line, start, end, "**"))
+            keys = _keys(node.value, named)
+            spots += [(line, start, end, f"**{key}=") for key in sorted(keys)]
     for spots in out.values():
         spots.sort(key=lambda s: (s[1], -s[2]))
-    return out, ends
+    return out, ends, calls
+
+
+def _dicts(tree: ast.Module) -> dict[str, ast.expr]:
+    """Return the value of each name that *tree* assigns once, such as `OVEN = dict(...)`."""
+    values: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    values.setdefault(target.id, []).append(node.value)
+    return {name: found[0] for name, found in values.items() if len(found) == 1}
+
+
+def _keys(value: ast.expr, named: Mapping[str, ast.expr]) -> set[str]:
+    """Return the keys that the source shows for the dict *value*, or none when it shows none.
+
+    It reads `dict(gauge="14 AWG")`, `{"gauge": "14 AWG"}` and a name of
+    *named* that has one of the two.
+    """
+    if isinstance(value, ast.Name):
+        value = named.get(value.id, value)
+    if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == "dict":
+        return {word.arg for word in value.keywords if word.arg is not None}
+    if isinstance(value, ast.Dict):
+        return {
+            key.value
+            for key in value.keys
+            if isinstance(key, ast.Constant) and isinstance(key.value, str)
+        }
+    return set()
 
 
 def _bounded(token: str) -> str:

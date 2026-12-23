@@ -9,7 +9,7 @@ from ferrule.data import Problem, data_problems, unsure_sizes
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.resolve import Model
 
-ANY_SIZE = 'The lock accepts any gauge, even one that no ampacity table lists, such as "17 AWG".'
+ANY_SIZE = 'gauge= accepts any size, even one that no ampacity table lists, such as "17 AWG".'
 NO_READER = "No check reads an ampacity table."
 NO_SIZE = "The build sizes no wire for a fuse or a breaker."
 NO_RATING = "The build gives no standard rating for a fuse or a breaker."
@@ -18,9 +18,9 @@ NO_CURRENT = "The build gives no full-load current from the NEC tables for a mot
 
 # What the build does without each table that ferrule reads, by the table's name, one
 # sentence each. A finding about a whole file states each sentence once. No check reads the
-# ampacity tables. The lock reads the sizes that their awg cells write, even in a table that
-# the build ignores. It accepts any size only when it can't tell which sizes those are
-# (`effects()`).
+# ampacity tables. The recorder reads the sizes that their awg cells write for `gauge=`, even
+# in a table that the build ignores. It accepts any size only when it can't tell which sizes
+# those are (`effects()`).
 EFFECTS = {
     "ampacity": (ANY_SIZE,),
     "ampacity_mi_mtw": (ANY_SIZE,),
@@ -51,8 +51,8 @@ EFFECTS = {
 def effects(file: str, hides: tuple[str, ...]) -> list[str]:
     """Return what the build does without the tables *hides* of data file *file*, one sentence each.
 
-    *file* is the name of the file, such as "nec". The sentence about the
-    lock comes only when the lock can't tell which sizes a hidden ampacity
+    *file* is the name of the file, such as "nec". The sentence about
+    `gauge=` comes only when ferrule can't tell which sizes a hidden ampacity
     table writes (`unsure_sizes()`). Without it, a finding that hides only
     ampacity tables says that no check reads them. No rating and no wire
     size for a fuse or a breaker are one sentence.

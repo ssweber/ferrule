@@ -17,6 +17,16 @@ from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from ferrule.colors import Color, NoColor, read_colors
+from ferrule.details import (
+    EXAMPLES,
+    NONE_STATED,
+    Detail,
+    Details,
+    LineValues,
+    gauge_hint,
+    read_gauge,
+    read_kind,
+)
 from ferrule.findings import (
     Finding,
     Frame,
@@ -145,30 +155,10 @@ def lines_code(places: Sequence[tuple[DeviceRec, str, Code]], words: Sequence[st
     return codes[0] if len(codes) == 1 else Code("(", code_list(codes), ")")
 
 
-@dataclass(frozen=True)
-class LineColors:
-    """The colors that one `color=` states: one for every line, or one for each line in order.
-
-    A color is None where the text is no color, and a finding says so.
-    `text` is the value as the file writes it, and `where` is the call.
-    """
-
-    colors: tuple[Color | None, ...]
-    text: str
-    where: Where
-
-    def of(self, count: int) -> tuple[Color | None, ...] | None:
-        """Return the color of each of *count* lines, or None when the number of colors is wrong."""
-        if len(self.colors) == 1:
-            return self.colors * count
-        return self.colors if len(self.colors) == count else None
-
-
-def labels_code(labels: Sequence[str], color: LineColors | None = None) -> str:
-    """Return the call that writes *labels* and *color*, as a drawing file writes it: `("9,10")`."""
+def labels_code(labels: Sequence[str], details: Details = NONE_STATED) -> str:
+    """Return the call that writes *labels* and *details*, as a drawing file writes it: `("9,10")`."""
     words = [json.dumps(",".join(labels), ensure_ascii=False)] if labels else []
-    if color is not None:
-        words.append(f"color={json.dumps(color.text, ensure_ascii=False)}")
+    words += details.words
     return f"({', '.join(words)})" if words else ""
 
 
@@ -177,14 +167,14 @@ def labeled_code(
     part: str | None,
     plain: Code,
     labels: tuple[str, ...],
-    color: LineColors | None = None,
+    details: Details = NONE_STATED,
 ) -> Code:
-    """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* and *color*.
+    """Return *plain*, the code of *part* on *rec*, with the call that writes *labels* and *details*.
 
-    A name that the file binds to the part with the same labels and color, as
-    in `DC_24V = PWS1.pos("24vdc")`, stands for the whole.
+    A name that the file binds to the part with the same labels and details,
+    as in `DC_24V = PWS1.pos("24vdc")`, stands for the whole.
     """
-    call = labels_code(labels, color)
+    call = labels_code(labels, details)
     if not call:
         return plain
     code = Code(plain, call)
@@ -1007,7 +997,8 @@ class Element:
     as `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is
     None when the element has no labels. `doubt` says which contacts the row
     names when its words fit no single one of them. `part` is then None.
-    `color` is what `color=` states in the same call as the labels, or None.
+    `details` is what `color=`, `gauge=` and `kind=` state in the same call as
+    the labels.
     `relay` is the relay of a module that the row names alone, such as the
     R5 of `load(R5)`. `via` is then its name.
     """
@@ -1024,7 +1015,7 @@ class Element:
     screw: str | None = None
     labels_at: Where | None = None
     doubt: Doubt | None = None
-    color: LineColors | None = None
+    details: Details = NONE_STATED
     relay: Relay | None = None
 
     @property
@@ -1051,7 +1042,7 @@ class Element:
     @property
     def code(self) -> Code:
         """The element in the code of a hint: `~starter_overload.trip("17")`."""
-        code = labeled_code(self.device, self.part, self.plain_code, self.labels, self.color)
+        code = labeled_code(self.device, self.part, self.plain_code, self.labels, self.details)
         return Code("~" if self.nc else "", code)
 
     @property
@@ -1140,22 +1131,29 @@ class Point:
         misused_point(self.name or "this point", "named point", None, self.code)
         return self
 
-    def __call__(self, *labels: object, color: object = None) -> Point:
-        misused_point(self.name or "this point", "named point", labels, self.code, color)
+    def __call__(
+        self, *labels: object, color: object = None, gauge: object = None, kind: object = None
+    ) -> Point:
+        name = self.name or "this point"
+        misused_point(name, "named point", labels, self.code, color=color, gauge=gauge, kind=kind)
         return self
 
 
 def misused_point(
     name: str,
-    kind: str,
+    what: str,
     used: tuple[object, ...] | None,
     write: Code | Hint,
+    *,
     color: object = None,
+    gauge: object = None,
+    kind: object = None,
 ) -> None:
-    """Report `~` (*used* is None), or a wire number *used* or a *color*, on a rail or a named point.
+    """Report `~` (*used* is None), or a wire number *used* or a detail, on a rail or a named point.
 
-    *write* is what the hint says to write in its place: its code, when the
-    file has no words that can be read, or a hint of its own.
+    *what* says what the thing with the name *name* is. *write* is what the
+    hint says to write in its place: its code, when the file has no words
+    that can be read, or a hint of its own.
     """
     from ferrule.context import current, receiver, where
 
@@ -1164,29 +1162,29 @@ def misused_point(
     if used is None:
         current().report(
             "nc-point",
-            site(where(), f"{name} is a {kind}, not a contact"),
+            site(where(), f"{name} is a {what}, not a contact"),
             hint=Hint("remove the ~ and ", write),
         )
-    elif not used and color is not None:
-        current().findings.append(misplaced_color(f"a {kind}", where()))
+    elif not used and (color, gauge, kind) != (None, None, None):
+        current().misplaced(f"a {what}", where(), color=color, gauge=gauge, kind=kind)
     else:
         current().report(
             "label-point",
-            site(where(), f"wire number on a {kind}"),
+            site(where(), f"wire number on a {what}"),
             hint=Hint(write, ', and number the wire where it leaves a part, such as LS1("1")'),
         )
 
 
-def misplaced_color(on: str, at: Where) -> Finding:
-    """Return the finding for a `color=` in the call at *at*, on something that takes no color.
+def misplaced_detail(detail: Detail, on: str, at: Where) -> Finding:
+    """Return the finding for a *detail* that the call at *at* states on something that takes none.
 
-    It is a warning, because the row connects the same without the color.
+    It is a warning, because the row connects the same without the detail.
     """
     return finding(
-        "color-place",
-        site(at, f"color on {on}", "color="),
-        hint='state the color where the wire leaves a contact, such as LS1("14", color="VIO"), '
-        "or on the supply for its whole circuit",
+        f"{detail}-place",
+        site(at, f"{detail} on {on}", f"{detail}="),
+        hint=f"state the {detail} where the wire leaves a contact, such as "
+        f'LS1("14", {EXAMPLES[detail]}), or on the supply for its whole circuit',
         level="warning",
     )
 
@@ -1296,7 +1294,8 @@ class PinDecl:
     when the point given was not a point (a finding says so). It is a
     `Switched` when the point is reached through contacts. `what_at` and
     `target_at` are where the call writes the pins and the point, or None
-    when the source can't be read. `color` is what `color=` states.
+    when the source can't be read. `details` is what `color=`, `gauge=` and
+    `kind=` state.
     """
 
     device: DeviceRec
@@ -1308,7 +1307,7 @@ class PinDecl:
     where: Where
     what_at: Where | None = None
     target_at: Where | None = None
-    color: LineColors | None = None
+    details: Details = NONE_STATED
 
 
 @dataclass(eq=False)
@@ -1589,7 +1588,59 @@ class RecordedProject:
         )
         return None
 
-    def colors(self, value: object, at: Where) -> LineColors | None:
+    def details(self, color: object, gauge: object, kind: object, at: Where) -> Details:
+        """Return what `color=`, `gauge=` and `kind=` of the call at *at* state of its wires."""
+        return Details(self._colors(color, at), self._gauge(gauge, at), self._wire_kind(kind, at))
+
+    def misplaced(self, on: str, at: Where, **stated: object) -> None:
+        """Report each detail of *stated* that the call at *at* states *on* something that takes none."""
+        self.findings += [
+            misplaced_detail(detail, on, at)
+            for detail in EXAMPLES
+            if stated.get(detail) is not None
+        ]
+
+    def _gauge(self, value: object, at: Where) -> LineValues | None:
+        """Return the size that the `gauge=` of the call at *at* states, or None when it states none.
+
+        A value that is no wire size is a `gauge-unknown` error that lists
+        the sizes. It is an error because ferrule can't check that a fuse or
+        a breaker protects the wire.
+        """
+        if value is None or isinstance(value, StandIn):
+            return None
+        read = read_gauge(value) if isinstance(value, str) else None
+        if read is None:
+            self.report(
+                "gauge-unknown",
+                site(at, f"{shown(value)} is not a wire size", "gauge="),
+                hint=gauge_hint(),
+            )
+        return LineValues((read,), value, at) if isinstance(value, str) else None
+
+    def _wire_kind(self, value: object, at: Where) -> LineValues | None:
+        """Return the kind that the `kind=` of the call at *at* states, or None when it states none.
+
+        A kind that is not text, or that is blank, is a `text-value` warning.
+        """
+        if value is None or isinstance(value, StandIn):
+            return None
+        read = read_kind(value) if isinstance(value, str) else None
+        if read is not None and isinstance(value, str):
+            return LineValues((read,), value, at)
+        self.report(
+            "text-value",
+            site(
+                at,
+                "the kind is blank" if isinstance(value, str) else f"{shown(value)} is not text",
+                "kind=",
+            ),
+            hint=f"write the kind of wire in quotes, such as {EXAMPLES['kind']}, or remove kind=",
+            level="warning",
+        )
+        return None
+
+    def _colors(self, value: object, at: Where) -> LineValues | None:
         """Return the colors that the `color=` of the call at *at* states, or None when it states none.
 
         The text has one color, or one for each line, separated by commas.
@@ -1621,7 +1672,7 @@ class RecordedProject:
                     hint=hint,
                     level="warning",
                 )
-        return LineColors(tuple(c if isinstance(c, Color) else None for c in read), value, at)
+        return LineValues(tuple(c if isinstance(c, Color) else None for c in read), value, at)
 
     def note(self, value: object, at: Where) -> str | None:
         """Return the `note=` of a `.spare()` call at *at* on one line, or None when it states none.

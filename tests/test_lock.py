@@ -1,6 +1,6 @@
 """The lock read back: a build that reads the lock it wrote makes the same choices.
 
-The lock keys each number and gauge by a pin as the wire list prints it. A
+The lock keys each number by a pin as the wire list prints it. A
 block that shows its pins under its host's tag, such as `PB1:14` for a pin of
 B1 on PB1, is keyed under that tag too.
 """
@@ -220,11 +220,11 @@ def test_the_lock_keys_a_blocks_pin_as_the_wire_list_prints_it(
     assert ferrule.write_lock(first)
     lock = tmp_path / "ferrule.lock"
     assert f'"{pin}" = "1"\n' in lock.read_text(encoding="utf-8")
-    # A number and a gauge set by hand on the block's pin reach its point.
-    lock.write_text(f'[numbers]\n"{pin}" = "7"\n\n[gauges]\n"{pin}" = "16 AWG"\n', encoding="utf-8")
+    # A number set by hand on the block's pin reaches its point.
+    lock.write_text(f'[numbers]\n"{pin}" = "7"\n', encoding="utf-8")
     edited = build(path, text)
     assert edited.findings == []
-    assert (edited.point("7").origin, edited.point("7").gauge) == ("lock", "16")
+    assert edited.point("7").origin == "lock"
 
 
 def test_a_terminal_key_names_a_blocks_pin_as_the_wire_list_prints_it(tmp_path: Path) -> None:
@@ -234,23 +234,14 @@ def test_a_terminal_key_names_a_blocks_pin_as_the_wire_list_prints_it(tmp_path: 
     assert {t.key: str(t.number) for t in first.terminals} == keys
 
 
-@pytest.mark.parametrize(
-    ("table", "value", "hint"),
-    [
-        ("numbers", "7", 'rename the key to "PB1:14", or delete the entry with {command} "B1:14"'),
-        ("gauges", "16 AWG", 'rename the key to "PB1:14", or delete the entry "B1:14"'),
-    ],
-)
-def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(
-    tmp_path: Path, table: str, value: str, hint: str
-) -> None:
+def test_a_key_under_a_blocks_own_tag_is_stale_when_its_host_shows_it(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    (tmp_path / "ferrule.lock").write_text(f'[{table}]\n"B1:14" = "{value}"\n', encoding="utf-8")
+    (tmp_path / "ferrule.lock").write_text('[numbers]\n"B1:14" = "7"\n', encoding="utf-8")
     built = build(path, ONE_BLOCK)
     [stale] = [f for f in built.findings if f.code == "lock-stale"]
     assert stale.message.startswith("the wire list writes B1's pin 14 as PB1:14, so ")
     command = f'ferrule unlock "{path}" --table numbers'
-    assert stale.hint == hint.format(command=command)
+    assert stale.hint == (f'rename the key to "PB1:14", or delete the entry with {command} "B1:14"')
 
 
 # The pin names of Card have colons. The lock reads R1:A:1 as the pin 1 of R1:A. The points of
@@ -382,7 +373,6 @@ def test_the_lock_keys_no_entry_by_a_pin_name_with_a_colon(tmp_path: Path) -> No
     ("table", "value", "label", "hint"),
     [
         ("numbers", '"7"', "7 stays unused", "with {command}"),
-        ("gauges", '"16 AWG"', "the gauge sets no wire", '"R2:A:1"'),
         ("chains", '["R1:A2", "R2:A2"]', "the build does not follow the entry", '"R2:A:1"'),
     ],
 )
@@ -404,7 +394,6 @@ def test_a_key_on_a_pin_name_with_a_colon_is_stale(
     )
     assert "lock-chain" not in {f.code for f in built.findings}
     assert "7" not in {p.name for p in built.points}
-    assert {p.gauge for p in built.points} == {None}
 
 
 # B1 is a block on PB1, and its pin names have colons. The wire list prints its pin 1:4 as

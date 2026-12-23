@@ -30,6 +30,7 @@ RECORDER = {
     "contacts",
     "context",
     "declare",
+    "details",
     "device",
     "findings",
     "grammar",
@@ -53,7 +54,9 @@ RECORDER = {
 # through the tables module, and sort names with `name_order` from the project module. The
 # wire list reads the pages that `ferrule.grid.page` returns, without importing the grid. The
 # data files' reader imports only quantities and colors, for the types that it parses each row into.
-# The colors module reads the text of a color and imports nothing.
+# The colors module reads the text of a color and imports nothing. The details module reads the
+# size and the kind of a wire too. It is the only recording module that imports data, because
+# the data files list the wire sizes that exist.
 # Quantities imports only recording modules, and they may not import data, so every
 # layer can read ratings. The boxes module reads a wire header of the built project as
 # series-parallel boxes. The board holds the lines of the figures of one page and imports
@@ -98,6 +101,7 @@ RECORDER = {
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "colors": set(),
+    "details": {"colors", "data"},
     "tables": {"built"},
     "ends": {"built", "project"},
     "wirelist": {"built", "tables"},

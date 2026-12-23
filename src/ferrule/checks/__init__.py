@@ -16,11 +16,11 @@ from collections.abc import Callable, Sequence
 
 from ferrule.checks.capacity import capacity
 from ferrule.checks.channels import channels
-from ferrule.checks.colors import color_unused, two_colors
 from ferrule.checks.connectors import cable_crowded, cable_open, connectors
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.data import data_file
+from ferrule.checks.details import detail_unused, two_details
 from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.headers import branch_twice, or_always_closed
 from ferrule.checks.lock import lock_chains, lock_layout, lock_terminals
@@ -119,8 +119,8 @@ CHECKS: tuple[Check, ...] = (
     joined_apart,
     lock_stale,
     two_names,
-    two_colors,
-    color_unused,
+    two_details,
+    detail_unused,
     number_on_rail,
     lock_contradicts,
     lock_renumbered,

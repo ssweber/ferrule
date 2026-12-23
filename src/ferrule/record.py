@@ -159,8 +159,9 @@ def _things(value: object) -> list[object]:
     """Return the thing of the drawing that *value* is, as `Names.bound` has it, or nothing.
 
     A part with a `~`, or a family of contacts that a row picks one of, is
-    not the part itself, so it is none. A part with a wire number and a color
-    is there without the color too, because the color belongs to the number.
+    not the part itself, so it is none. A part with a wire number and details,
+    such as a color, is there without the details too, because they belong to
+    the number.
     """
     match value:
         case Rail() | Point() | Location():
@@ -171,8 +172,8 @@ def _things(value: object) -> list[object]:
             return [value.relay] if value.plain else []
         case Ref() if value.part is not None and not value.nc:
             named = value.device._rec.named_part(value.part)
-            calls = [labels_code(value.labels, value.color)]
-            if value.labels and value.color is not None:
+            calls = [labels_code(value.labels, value.details)]
+            if value.labels and value.details:
                 calls.append(labels_code(value.labels))
             return [(*named, call) if call else named for call in calls]
         case _:

@@ -17,8 +17,7 @@ such as the poles of a `Breaker` or the path of a `Fuse`:
 - The rating is the part's stated rating in amps, from the keyword that the
   type maps to the part, such as `amps=`, or from the part's `rating=`.
 
-The gauge of the wires on a point comes from the lock's `[gauges]` table,
-which a person edits. The build writes no gauge.
+The size of a wire is what `gauge=` states for it (wire_details.py).
 
 Nothing here reports a finding. The checks in checks/protection.py read
 the result.
@@ -41,7 +40,6 @@ from ferrule.data import (
     rows,
     standard_ratings,
 )
-from ferrule.ids import PinId
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
@@ -56,7 +54,7 @@ def thinnest() -> tuple[str, str, Source] | None:
     """Return the thinnest control wire in an enclosure, its section and its source, from NFPA 79 §12.6.
 
     The size is in AWG, such as "18". The build sizes no wire for
-    protection below it, and a thinner gauge in the lock is a warning.
+    protection below it, and a thinner `gauge=` is a warning.
     Wiring of electronic I/O may be thinner (`thinnest_electronic()`), but
     the build can't tell an electronic I/O circuit from a control circuit.
     Return None when the build can't read the row in `nfpa79.toml`.
@@ -248,27 +246,6 @@ def needed_gauge(amps: float) -> str | Unusable:
             return size
         largest = max(largest, row[0])
     return Unusable(f"NEC 240.4(D) sizes copper wire for protection up to {largest:g} A only")
-
-
-def point_gauges(model: Model) -> tuple[dict[int, list[tuple[PinId, str]]], list[PinId]]:
-    """Return the gauges that the lock sets on each point, and the pins of the entries that set none.
-
-    The first map is keyed by a point's index, and lists each entry on the
-    point as its pin and its size in AWG, in the lock's order. The list
-    holds the pin of each entry that names no pin of the drawing, and of
-    each entry whose pin is on no point.
-    """
-    lock = model.lock
-    on: dict[int, list[tuple[PinId, str]]] = {}
-    stale: list[PinId] = []
-    for key in sorted(lock.gauges, key=lambda k: lock.line(k, "gauges")):
-        node = model.printed.get(key)
-        point = None if node is None else model.point_of.get(node)
-        if point is None:
-            stale.append(key)
-        else:
-            on.setdefault(point, []).append((key, lock.gauges[key]))
-    return on, stale
 
 
 def rating_amps(protection: Protection) -> float | None:

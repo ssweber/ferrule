@@ -539,7 +539,7 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     assert all(b"\r\n" not in text for text in first)
     # A clean list starts with its header and holds no note.
     assert first[1].startswith(
-        b"Wire,From,To,Color,Gauge,Sheet,Source\nL1,L1,C1:1L1,BLK,,2,tumbler.py:113\n"
+        b"Wire,From,To,Color,Gauge,Kind,Sheet,Source\nL1,L1,C1:1L1,BLK,,,2,tumbler.py:113\n"
     )
     assert first[2].startswith(b"Strip,Location,Terminal,Wire,Far end,Jumper\n")
     assert first[3].startswith(b"Location,End,Wire,Cable,Far end,Far location,Device,Description\n")
@@ -699,8 +699,8 @@ def test_build_with_an_error_writes_the_lists_marked_not_clean(
         assert lines[0] == "NOT CLEAN: the build found 1 error. This output may be wrong."
     lines = (tmp_path / "tumbler.wires.csv").read_text(encoding="utf-8").splitlines()
     assert lines[1:3] == [
-        "Wire,From,To,Color,Gauge,Sheet,Source",
-        "L1,L1,C1:1L1,BLK,,2,tumbler.py:113",
+        "Wire,From,To,Color,Gauge,Kind,Sheet,Source",
+        "L1,L1,C1:1L1,BLK,,,2,tumbler.py:113",
     ]
     assert main(["check", str(path)]) == 1
 
@@ -714,7 +714,7 @@ def test_build_with_an_error_and_out_writes_the_marked_list_there(tmp_path: Path
     assert sorted(p.name for p in tmp_path.iterdir()) == ["out", "tumbler.py"]
     text = (out / "tumbler.wires.csv").read_text(encoding="utf-8")
     assert text.startswith(
-        "NOT CLEAN: the build found 1 error. This output may be wrong.\nWire,From,To,Color,Gauge,Sheet,Source\n"
+        "NOT CLEAN: the build found 1 error. This output may be wrong.\nWire,From,To,Color,Gauge,Kind,Sheet,Source\n"
     )
 
 
@@ -754,7 +754,7 @@ def test_build_with_errors_leaves_the_lock_alone_and_counts_the_errors(
     assert main(["build", str(path)]) == 0
     assert b'"LS4:14" = "4"' in lock.read_bytes()
     clean = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
-    assert clean.startswith("Wire,From,To,Color,Gauge,Sheet,Source\n")
+    assert clean.startswith("Wire,From,To,Color,Gauge,Kind,Sheet,Source\n")
 
 
 def test_build_with_only_warnings_writes_as_a_clean_build(
@@ -770,7 +770,7 @@ def test_build_with_only_warnings_writes_as_a_clean_build(
     assert main(["build", "--strict", str(path)]) == 1
     assert (tmp_path / "ferrule.lock").exists()
     text = (tmp_path / "panel.wires.csv").read_text(encoding="utf-8")
-    assert text.startswith("Wire,From,To,Color,Gauge,Sheet,Source\n")
+    assert text.startswith("Wire,From,To,Color,Gauge,Kind,Sheet,Source\n")
 
 
 def test_check_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -39,6 +39,7 @@ from dataclasses import replace
 from typing import Any, ClassVar, SupportsIndex, overload
 
 from ferrule.context import current, where
+from ferrule.details import NONE_STATED, Details
 from ferrule.device import (
     ContactRef,
     Device,
@@ -56,7 +57,7 @@ from ferrule.markings import Places
 from ferrule.mount import Mounting, pair
 from ferrule.names import unpacking
 from ferrule.parts import Contact
-from ferrule.project import DeviceRec, LineColors, RecordedProject, Relay, RelaysRead
+from ferrule.project import DeviceRec, RecordedProject, Relay, RelaysRead
 from ferrule.quantities import Wrong, shown
 
 # What a file that writes its own type of relay module imports from this module.
@@ -123,19 +124,25 @@ class RelayRef(Ref):
         relay: Relay,
         labels: tuple[str, ...] = (),
         nc: bool = False,
-        color: LineColors | None = None,
+        details: Details = NONE_STATED,
     ) -> None:
-        super().__init__(device, None, labels, nc, color=color)
+        super().__init__(device, None, labels, nc, details=details)
         self.relay = relay
 
-    def __call__(self, *labels: str | int, color: str | None = None) -> RelayRef:
+    def __call__(
+        self,
+        *labels: str | int,
+        color: str | None = None,
+        gauge: str | None = None,
+        kind: str | None = None,
+    ) -> RelayRef:
         """Label the wire that leaves the relay's contact: `R5("17")`, or `R5("17", color="VIO")`."""
-        numbers, stated = _marks(self, labels, color)
+        numbers, stated = _marks(self, labels, color, gauge, kind)
         return RelayRef(self.device, self.relay, numbers, self.nc, stated)
 
     def __invert__(self) -> RelayRef:
         """Use the normally closed side of the relay's contact."""
-        return RelayRef(self.device, self.relay, self.labels, not self.nc, self.color)
+        return RelayRef(self.device, self.relay, self.labels, not self.nc, self.details)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_") or name in (*Ref.__slots__, "relay"):
@@ -153,8 +160,8 @@ class RelayRef(Ref):
 
     @property
     def plain(self) -> bool:
-        """Whether this is the relay itself, with no `~`, no wire number and no color."""
-        return not (self.nc or self.labels or self.color)
+        """Whether this is the relay itself, with no `~`, no wire number and no detail."""
+        return not (self.nc or self.labels or self.details)
 
     @stands_in
     def _part(self, name: str) -> Ref:
@@ -169,10 +176,10 @@ class RelayRef(Ref):
         if same and all(isinstance(rec.part_at(part), Contact) for part in same):
             one = same[0] if len(same) == 1 else None
             return ContactRef(
-                self.device, name, one, self.labels, self.nc, color=self.color, relay=relay
+                self.device, name, one, self.labels, self.nc, details=self.details, relay=relay
             )
         if len(same) == 1:
-            return Ref(self.device, same[0], self.labels, self.nc, color=self.color)
+            return Ref(self.device, same[0], self.labels, self.nc, details=self.details)
         if name in ("pin", "spare", "mount"):
             keys = ", ".join(json.dumps(part) for part in relay.parts)
             owner, coil = rec.names.get(relay.parts[0], (rec, relay.parts[0]))

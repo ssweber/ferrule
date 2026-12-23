@@ -139,7 +139,7 @@ A shop that uses black everywhere writes `"BLK"` for `power`, `ac_control` and `
 
 For a supply with other colors, state them where you declare it. Orange is for power that stays live when the main disconnect is off, such as a supply from another panel: `Rail.supply("F1", neutral="FN", volts="120vac", color="ORG,WHT/ORG")`. The list has one color for each line, in order, and the neutral comes last. With one color, the neutral keeps the color of your shop. The wires keep the color of their supply through contacts, fuses and terminals.
 
-For one wire that is different, state the color beside its number: `guard("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device.
+For one wire that is different, state the color beside its number: `guard("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device. The [size and the kind](#the-size-and-the-kind-of-a-wire) of a wire go in the same place.
 
 ### A color for a kind of circuit
 
@@ -295,6 +295,34 @@ The screws belong to the module. Write `.pin()` and `.spare()` on it, and look f
 
 When the names don't count up, list them: `relays="R5 R6 R9 R10"`.
 
+## The size and the kind of a wire
+
+```python
+OVEN = dict(gauge="14 AWG", kind="high temp")
+
+with machine:
+    oven_hot  = LimitSwitch("TS1", "Oven hot")
+    oven_cold = LimitSwitch("TS2", "Oven cold")
+with panel:
+    fan_relay  = ControlRelay("CR2", "Oven fan").spare("contact")
+    heat_relay = ControlRelay("CR3", "Oven heat").spare("contact")
+
+with Sheet("Oven"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(oven_hot(**OVEN)):              load(fan_relay)
+        with wire(oven_cold(**OVEN)):             load(heat_relay)
+```
+
+![The Oven sheet, with a slash and 14 AWG HIGH TEMP on the wire after each switch](../images/concepts-oven.svg)
+
+`gauge=` and `kind=` go where `color=` goes, and cover the same [wires](#wire-colors). The page prints them beside the same slash, after the color. When several rows use the same kind of wire, write the keywords once as a dict, and put `**` before its name in each row.
+
+`gauge=` is a size in AWG. The build checks it against the fuse or breaker that protects the wire. `kind=` is any text.
+
+On a supply, as in `Rail.supply("L", neutral="N", volts="120vac", gauge="14 AWG")`, they cover its whole circuit, the neutral too. On an output of a power supply, state them on the minus output too. The wire list then has them, and the pages don't.
+
+A factory lead and a core of a cable keep what they are. No `color=`, `gauge=` or `kind=` of a row or a supply covers them.
+
 ## The names of a device
 
 ```python
@@ -321,8 +349,8 @@ M1  Contactor
 | File | What is in it |
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-8` |
-| `conveyor.wires.csv` | every wire, from pin to pin, with its color and gauge |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-9` |
+| `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |
 | `conveyor.io.csv` | each PLC point, with its device and wire |

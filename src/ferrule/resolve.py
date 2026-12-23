@@ -115,6 +115,7 @@ if TYPE_CHECKING:
     from ferrule.protection import Protection
     from ferrule.totals import SupplyTotal
     from ferrule.volts import Voltages
+    from ferrule.wire_details import Reach
 
 Origin = Literal["rail", "inline", "lock", "derived"]
 # The connections that a device makes between its own pins, or between its pins and a host's.
@@ -404,7 +405,8 @@ class Model:
     `capacity.group_currents()` works out, in the same way. `totals` holds
     the supply totals that `totals.supply_totals()` works out, in the same way.
     `protections` holds the protective parts that `protection.protections()`
-    works out, in the same way. `motors` holds the motors that
+    works out, in the same way. `reaches` holds the exceptions that
+    `wire_details.reaches()` works out, in the same way. `motors` holds the motors that
     `motors.motors()` works out, in the same way. `paths` holds the sources,
     and the paths to them, that `opened.carried_by()` reads, in the same way.
     `net` holds the poles and the loads that currents.py reads, in the same way.
@@ -446,6 +448,7 @@ class Model:
     currents: list[GroupCurrents] | None = None
     totals: list[SupplyTotal] | None = None
     protections: list[Protection] | None = None
+    reaches: list[Reach] | None = None
     motors: list[MotorLoad] | None = None
     paths: Paths | None = None
     net: Net | None = None
