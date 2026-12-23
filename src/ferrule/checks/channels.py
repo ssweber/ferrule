@@ -161,8 +161,25 @@ def _second_contact(
             move = side.code
     if move is not None:
         return Hint("move ", move, ", so that it is in series with ", end)
-    kind = "an NC" if any(nc for _, nc in kinds) else "a NO"
-    return Hint(f"add {kind} contact to ", device.code, ", and put it in series with ", end)
+    kind = "NC" if any(nc for _, nc in kinds) else "NO"
+    article = "an" if kind == "NC" else "a"
+    # The build doesn't know whether the device takes another contact, so the hint gives both ways.
+    # The contact of a second device would not open when somebody pushes this e-stop, so the other
+    # way is one device with two contacts.
+    if device.estop:
+        other = "an e-stop"
+    elif device.contactor:
+        other = "a contactor"
+    elif any(turn is not None for turn, _ in kinds):
+        other = "a selector switch"
+    else:
+        other = "a relay" if device.coils else "a device"
+    return Hint(
+        f"add {article} {kind} contact to ",
+        device.code,
+        f", or use {other} with a second {kind} contact, and put that contact in series with ",
+        end,
+    )
 
 
 def _turn(device: DeviceRec, part: str) -> Turn | None:
