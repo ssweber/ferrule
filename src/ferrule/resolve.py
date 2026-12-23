@@ -933,7 +933,8 @@ class _Resolver:
         def paths(circuit: _UnionFind, at: int, left: Set[int]) -> PathsMeet | None:
             joined = circuit.copy()
             join(joined, {at}, left - {at})
-            return self._paths(landed[at], first, joined, ways, parallel[at])
+            by_or = any(at in (place.find(c.a), place.find(c.b)) for c in ors)
+            return self._paths(landed[at], first, joined, ways, parallel[at], by_or)
 
         def one_or(at: int) -> bool:
             """Say whether every row that reaches the place comes from one `Or`.
@@ -1034,6 +1035,7 @@ class _Resolver:
         joined: _UnionFind,
         ways: list[_Way],
         parallel: Parallel,
+        by_or: bool,
     ) -> PathsMeet | None:
         """Return how *rows* lead back to one wire through switch contacts, or None.
 
@@ -1047,6 +1049,10 @@ class _Resolver:
         for good, or that of a solid-state relay with another one. Such rows
         fail. So does a path through an output of a PLC, unless every path
         goes through an output and a contact keeps two of them apart.
+
+        *by_or* is True when a wire of an `Or` reaches the place too.
+        *parallel* reads only the rows that land there, so it misses an output
+        that comes in on that wire. Then two outputs fail in any case.
         """
         at = joined.find(rows[0].b)
         # Two rows that land on one pin from one point are one way.
@@ -1091,6 +1097,7 @@ class _Resolver:
         wire = min(near, key=lambda n: len(near[n]))
         paths: set[tuple[_Way, ...]] = set()
         more = False
+        solid: list[set[_Way]] = []
         for start, way in ends:
             assert start is not None and way is not None
             some = list(islice(back(start, (way,), frozenset((at, start))), _PATHS + 1))
@@ -1098,6 +1105,11 @@ class _Resolver:
                 return None
             more |= len(some) > _PATHS
             paths.update(some[:_PATHS])
+            solid.append({w for path in some for w in path if w.solid})
+        # An output that every path shares is before the place where they meet.
+        shared = set.intersection(*solid)
+        if by_or and sum(bool(each - shared) for each in solid) > 1:
+            return None
         between_ways = [w for n in near[wire] - {wire} if n is not None for _, w in into[n]]
         plc = any(way and way.plc for way in between_ways)
         each = not more and all(any(way.solid for way in path) for path in paths)

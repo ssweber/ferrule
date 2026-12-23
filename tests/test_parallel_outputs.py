@@ -470,6 +470,27 @@ def test_rows_that_do_not_come_from_one_wire_stay_an_error(
     assert not [w for w in built.wires if str(w.end) == "TB:1"]
 
 
+# PX2 reaches TB:1 on a wire of the `Or`, and not on a row that lands there.
+IN_AN_OR = {
+    "a terminal in one branch": "with power(P), wire(Or(And(LS1, TB[1]), PX2)): load(R1)\n",
+    "a switch after the branches": "with power(P), wire(Or(And(LS1, TB[1]), PX2), LS2): load(R1)\n",
+    "a terminal in each branch": (
+        "with power(P), wire(Or(And(LS1, TB[1]), And(PX2, TB[2]))): load(R1)\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("step", [1, -1])
+@pytest.mark.parametrize("name", IN_AN_OR)
+def test_a_sensor_in_the_branch_of_an_or_counts_at_the_terminal(
+    tmp_path: Path, name: str, step: int
+) -> None:
+    sheet = [IN_AN_OR[name], "with power(P), wire(PX3): feed(TB[1])\n"]
+    devices = R1 + PX + PX.splitlines()[0].replace("PX1", "PX3") + "\n" + LS + TB
+    text = drawing(devices, "".join(sheet[::step]))
+    assert answer(build_text(tmp_path, text, "panel.py")[1]) == "rows-joined"
+
+
 # ── one sensor, and solid-state relays ──────────────────────────────────
 
 
