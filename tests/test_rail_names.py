@@ -50,6 +50,48 @@ CASES: dict[str, tuple[str, list[str]]] = {
         "        with wire(LS1): load(R1)\n",
         ["P", "N1"],
     ),
+    "an empty block from a terminal": (
+        "    with power(P): feed(TB[1])\n    with power(TB[1], ret=N1): ...\n",
+        ["P"],
+    ),
+    "a block from three terminals that holds only a block from another rail": (
+        "    with power(L1, L2, L3): feed(TB[1, 2, 3])\n"
+        "    with power(TB[1, 2, 3]):\n"
+        "        with power(Q, ret=N2): load(R1)\n",
+        ["L1", "L2", "L3", "Q", "N2"],
+    ),
+    "a row that starts at names in a block from another rail": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(Q, ret=N2):\n"
+        "        with wire(Or(X1, X2)): load(R3)\n",
+        ["P", "N1", "N2"],
+    ),
+    "a block with rows that start at names and at its rail": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(Q, ret=N2):\n"
+        "        with wire(Or(X1, X2)): load(R3)\n"
+        "        with wire(LS3): load(R4)\n",
+        ["P", "Q", "N1", "N2"],
+    ),
+    "a row that starts at names in the only block from a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        with wire(Or(X1, X2)): load(R3)\n",
+        ["L1", "L2", "L3", "P", "PWS1 / 24vdc", "N1", "PWS1 / 0vdc"],
+    ),
+    "an empty block from a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC): ...\n"
+        "    with power(DC, ret=DC0): load(R1)\n",
+        ["L1", "L2", "L3", "PWS1 / 24vdc", "PWS1 / 0vdc"],
+    ),
 }
 
 

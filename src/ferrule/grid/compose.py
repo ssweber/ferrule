@@ -107,7 +107,7 @@ as a glyph of kind "source". A block that starts at a bank starts at the
 name of its rail, such as "TB / P", and each row passes its own terminal
 (`_supply`). The page leaves out the name of a block when no line leaves
 it and the page shows elsewhere what it gives. It also leaves out the
-name of a rail when the block holds no row and no end (`_needless`).
+name when no row and no end starts there (`_needless`).
 
 A Return pin lands the same way as a block starts, on the far side of its
 load.
@@ -173,6 +173,7 @@ from ferrule.built import (
     first_sheets,
     odd_returns,
     row_lines,
+    starts_nothing,
 )
 from ferrule.grid.branches import branched, opened, starts
 from ferrule.grid.cells import (
@@ -1017,12 +1018,16 @@ class _Composer:
     def _needless(self) -> set[_Head]:
         """Return the names of blocks that no line leaves, and that the page can do without.
 
-        Each row of such a block starts at a cell elsewhere, or the block
-        holds no row and no end. In the second case, nothing on the page
-        starts at the block's rail, so the name of the rail goes. In
-        the first case, the name of a rail stays when no other name with a line
-        gives the rail, because the check asks for the name of each rail that
-        a row or an end starts from.
+        Each row of such a block starts at a cell elsewhere, or no row and no
+        end starts where the block does (`starts_nothing`).
+
+        In the second case, the name goes. Only the name of a supply's
+        output stays when no other name with a line gives the output,
+        because nothing else on the page shows it then.
+
+        In the first case, the name of a rail stays when no other name with
+        a line gives the rail, because the check asks for the name of each
+        rail that a row or an end starts from.
         Any other name stays when the sheet shows neither the rail nor a
         terminal that the name gives. "TB-1 / 1" is then all that says where
         the line into the bank comes from.
@@ -1047,8 +1052,10 @@ class _Composer:
         for name, (block, source, given) in self.started.items():
             if name in self.left:
                 continue
-            if isinstance(source, BuiltRailRef):
-                needless = given <= shown or _only_blocks(block)
+            if starts_nothing(block):
+                needless = given <= shown or not any(isinstance(pin, SupplyId) for pin in given)
+            elif isinstance(source, BuiltRailRef):
+                needless = given <= shown
             elif name in passed:
                 # A name such as "TB / 1" gives neither, so the page loses nothing without it.
                 needless = not given or not given.isdisjoint(shown | symbols)
@@ -3968,14 +3975,6 @@ def _key(source: _Ref | _Pin, point: NodeId | None) -> _Shared:
     of key are never equal.
     """
     return source.name if isinstance(source, BuiltRailRef) else point
-
-
-def _only_blocks(block: BuiltPower) -> bool:
-    """Say whether *block* holds only other blocks. No row or end then starts at the rail of *block*.
-
-    An empty block holds no row and no end, so the answer is True for it too.
-    """
-    return all(isinstance(item, BuiltPower) for item in block.body)
 
 
 def _rail_names(block: BuiltPower) -> tuple[str, ...] | None:

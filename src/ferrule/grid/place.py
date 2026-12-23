@@ -162,10 +162,10 @@ every part a listed symbol, so only a grid made by hand can hold one.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import combinations, pairwise
-from typing import Literal, assert_never
+from typing import Literal, TypeVar, assert_never
 
 from ferrule import fonts, symbols
 from ferrule.flow import Flow
@@ -401,7 +401,9 @@ def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    return _fitting(grid, tuple(entries), style, room).run()
+    return _fitting(
+        grid, tuple(entries), style, room, _Placer.run, lambda page: (page.width, page.height)
+    )
 
 
 def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
@@ -454,26 +456,32 @@ def size(
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
     """
-    return _fitting(grid, tuple(entries), style, room).size(quick)
+    return _fitting(
+        grid, tuple(entries), style, room, lambda placer: placer.size(quick), lambda size: size
+    )
 
 
 def _fitting(
-    grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None
-) -> _Placer:
-    """Return the placer of the page, with the text under each arrow before the loads or beside them.
+    grid: Grid,
+    entries: tuple[Entry, ...],
+    style: Style,
+    room: Box | None,
+    draw: Callable[[_Placer], _Drawn],
+    size: Callable[[_Drawn], tuple[float, float]],
+) -> _Drawn:
+    """Return what *draw* makes of the page. *size* gives the width and the height of that page.
 
-    The text stands beside the loads only when the page is too long
-    otherwise and fits that way. The lines then stand further apart.
+    The text under each arrow stands before the loads. It stands beside the
+    loads only when the page is too long with the text before them, and fits
+    with the text beside them. The lines then stand further apart.
     """
-
-    def long(beside: bool) -> bool:
-        placer = _Placer(grid, entries, style, room, beside)
-        return past(placer.size(quick=True), placer.room, style)[0]
-
     placer = _Placer(grid, entries, style, room)
-    if placer.raised and long(beside=False) and not long(beside=True):
-        return _Placer(grid, entries, style, room, beside=True)
-    return placer
+    page = draw(placer)
+    if placer.raised and past(size(page), placer.room, style)[0]:
+        other = draw(_Placer(grid, entries, style, room, beside=True))
+        if not past(size(other), placer.room, style)[0]:
+            return other
+    return page
 
 
 def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool]:
@@ -487,6 +495,10 @@ def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool
     width, height = size
     flow = style.direction
     return flow.along(width, height) > along + edge, flow.across(width, height) > across + edge
+
+
+_Drawn = TypeVar("_Drawn")
+"""A placed page, or its size."""
 
 
 class _Past(Exception):
@@ -956,8 +968,6 @@ class _Placer:
             else st.grid * math.floor((self.body[glyph.column] - sym.width) / 2 / st.grid + 1e-9)
             for glyph, sym in zip(glyphs, self.syms, strict=True)
         ]
-        if self.raised:
-            self._raise_arrows(self._lay(wrapped=False))
 
     def _raise_arrows(self, laid: dict[int, list[_Laid]]) -> None:
         """Set where each arrow that stands over its text ends.
@@ -965,8 +975,9 @@ class _Placer:
         The arrows of a column end at one place, which the longest of their
         texts sets. That text ends before the ink and the texts of every other
         glyph of the column, and before the middle of the column, where a
-        line can run across the rows. With `beside`, it ends where the last
-        of those glyphs and their texts do, and no arrow passes the middle.
+        line can run across the rows. With `beside`, the text ends level with
+        the end of the last of those glyphs and their texts, and no arrow
+        passes the middle.
         """
         glyphs = self.grid.glyphs
         for column in {glyphs[index].column for index in self.raised}:
@@ -2299,8 +2310,11 @@ class _Placer:
         each side that stands beside its lines, less `Style.label_gap`.
         Toward a glyph whose text wraps too, it may reach to the middle
         of the gap between the bands of the two glyphs. The text under an
-        arrow may reach past the last band into the free paper. The result holds
-        only the texts that get more room than their own bands give.
+        arrow may reach past the last band into the free paper. It stays
+        clear of the name of the next arrow too, which stands one line
+        higher. Under that name, it would read as the text of that arrow. The
+        result holds only the texts that get more room than their own bands
+        give.
         """
         st, grid = self.st, self.grid
         wrapped = [
@@ -2341,11 +2355,12 @@ class _Placer:
             mine = own(at.glyph)
             left, right = bands[0].start, bands[-1].end
             if at.glyph in self.raised:
-                right = max(right, self.flow.spans(self.room)[3])
+                right = max(right, self.room.x + self.room.w)
             for box, index in things:
-                if not (box.y < block.y + block.h and block.y < box.y + box.h):
-                    continue
                 other = None if index is None else self.entries[index]
+                arrows = {at.glyph, getattr(other and other.at, "glyph", None)} <= self.raised
+                if not (arrows or (box.y < block.y + block.h and block.y < box.y + box.h)):
+                    continue
                 if other is not None and getattr(other.at, "glyph", None) == at.glyph:
                     continue
                 if other is not None and other.wrap and isinstance(other.at, AtSlot):

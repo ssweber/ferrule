@@ -117,8 +117,8 @@ A sheet asks its pages for each of these:
   sheet then asks for the pin or that name. A bank that
   no wire ends at is an exception too. The wires that leave
   the pin do not ask for it alone: a name of its point would hold them.
-- A name for each rail that a block starts from, when the block holds a
-  row or an end. The rail of a `ret=` needs a name only where a load
+- A name for each rail that a block starts from, when a row or an end
+  starts there. The rail of a `ret=` needs a name only where a load
   returns to it. The rule for Return pins asks for that name.
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
@@ -370,6 +370,7 @@ from ferrule.built import (
     drawing_sheets,
     drawn_cords,
     odd_returns,
+    starts_nothing,
 )
 from ferrule.grid.cells import (
     BACK,
@@ -1225,13 +1226,11 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
-                # Nothing starts at the rail of a block that holds no row and no end.
-                if any(not isinstance(each, BuiltPower) for each in item.body):
-                    found.rails.update(
-                        RailId(source.name)
-                        for source in item.sources
-                        if isinstance(source, BuiltRailRef)
-                    )
+                # The page needs no name where no row and no end starts.
+                sources = () if starts_nothing(item) else item.sources
+                found.rails.update(
+                    RailId(source.name) for source in sources if isinstance(source, BuiltRailRef)
+                )
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
                 # never a cell. When a nested block starts from the same
@@ -1239,7 +1238,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 # pin is a cell there only where a wire that this sheet draws ends at it.
                 # A bank's line leaves the first terminal that the block or a block of the bank
                 # inside it picks, as the composer draws it (`Screws.leaves`).
-                for ref in (ref for source in item.sources for ref in _parts(source)):
+                for ref in (ref for source in sources for ref in _parts(source)):
                     starts = [(len(line), line[-1]) for line in ref.pins if line]
                     if isinstance(ref, BuiltBankRef) and all(ref.pins):
                         starts = [(1, pin) for pin in screws.leaves(ref, item)]

@@ -141,6 +141,24 @@ def test_an_arrow_to_other_sheets_draws_clean(rows, sheets: int, name: str, way:
     shapes.check_grid(goes_on(rows, sheets, name), way)
 
 
+@pytest.mark.parametrize("long_first", [False, True])
+@pytest.mark.parametrize("sheets", [1, 4, 8, 20])
+@pytest.mark.parametrize("way", WAYS.values(), ids=WAYS)
+def test_no_reference_stands_under_the_long_name_of_the_next_arrow(
+    way: Style, sheets: int, long_first: bool
+) -> None:
+    long = "REAR_GUARD_CLOSED_AND_LOCKED"
+    names = [long, SHORT] if long_first else [SHORT, long]
+    rows = HEAD + "".join(
+        f"        with wire(LS{n + 1}) as {x}: ...\n" for n, x in enumerate(names)
+    )
+    text = shapes.drawing(rows + "# R1 R2\n")
+    for n in range(sheets):
+        text += f'with Sheet("To {n}"):\n    with power({SHORT}, ret=N1): load(R1)\n'
+    text += f'with Sheet("Last"):\n    with power({long}, ret=N1): load(R2)\n'
+    shapes.check_grid(text, way)
+
+
 @pytest.mark.parametrize("way", WAYS.values(), ids=WAYS)
 def test_an_arrow_beside_a_box_over_several_rows_draws_clean(way: Style) -> None:
     shapes.check_grid(goes_on(INPUTS, 3), way)

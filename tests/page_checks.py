@@ -59,7 +59,7 @@ from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import overlaps, wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
-from ferrule.ids import NodeId, PinId, TerminalId
+from ferrule.ids import NodeId, PinId, SupplyId, TerminalId
 from ferrule.scene import (
     Arc,
     Box,
@@ -671,14 +671,22 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
     A reader takes such a name to mean that a part of the block connects to
     the rail. No part does. A drawing that the build rejects can keep such
     a name left of the rows, because the name is all that the page draws of
-    the source (`_Composer._needless`).
+    the source (`_Composer._needless`). The name of a supply's output can also
+    stay when no other name on the page gives that output.
     """
+    supplies = {rail.name for p in built.points for rail in p.rails if isinstance(rail, SupplyId)}
+    lined = {
+        glyph.text
+        for glyph in found.glyphs
+        if glyph.kind == "rail" and any(found.cells[at].sides for at in cells_of(glyph))
+    }
     return [
         f"the rail {glyph.text!r} at {(glyph.track, glyph.column)} of page {found.label} has no line"
         for glyph in found.glyphs
         if glyph.kind == "rail"
         and not any(found.cells[at].sides for at in cells_of(glyph))
         and not (built.errors and glyph.column < found.rail)
+        and not (glyph.text.split(" / ")[-1] in supplies and glyph.text not in lined)
     ]
 
 
