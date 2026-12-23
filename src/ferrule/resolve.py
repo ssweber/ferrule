@@ -69,7 +69,9 @@ the wires back on their screws. The steps:
    the bank. It is the lock's or a new one (terminals.py).
 10. Chains: when a device screw has more wires than it accepts, the wires
     run from device to device instead, in the order that the lock holds,
-    or else in source order (chain.py). This
+    or else in source order (chain.py). When several devices of one
+    location feed one screw in another, jumpers join them in their own
+    location, in the order that the lock holds, or else in name order. This
     step changes only the ends of wires, so it comes after the names and
     the terminals.
 
@@ -280,7 +282,7 @@ class Bond:
 class ModelWire:
     """A connection that is a wire, and the point whose name it carries.
 
-    On each wire of a chain (chain.py), `chain` is the full screw, and
+    On each wire of a chain (chain.py), `chain` is the chain's hub, and
     `drawn` is the connection as the rows draw it, from that screw. A wire
     that lands on a socket pin in place of the plug pin that the rows name
     has `drawn` too, with the plug pin. Both are None on
@@ -386,8 +388,8 @@ class Model:
     `picks` are the terminals that the build picked. `joined` maps each
     Source pin that a device joins inside to the first pin of its group,
     such as the second + screw of a supply to the first. `chains` lists the
-    chains that the build made from full screws (chain.py). `stale_chains`
-    maps the full screw of each chain entry of the lock that the build could
+    chains that the build made (chain.py). `stale_chains`
+    maps the screw of each chain entry of the lock that the build could
     not follow to the reason (`chain.Stale`). `wire_of` lists
     each connection that draws a wire, with the wire's index in `wires`. A
     connection that repeats the ends of a wire draws that wire. `lead_of`

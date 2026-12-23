@@ -244,27 +244,39 @@ def screw_full(model: Model) -> list[Finding]:
 
 
 def chained(model: Model) -> list[Finding]:
-    """Report each full screw whose wires the build chained, with the screws of the chain in order.
+    """Report each screw whose wires the build chained, with the screws of the chain in order.
+
+    The screw is full, or devices of another location feed it (chain.py).
 
     Together these findings list every chain in the project.
     Each one points at the row of the first wire that the chain moved.
     """
     found = []
     for chain in model.chains:
-        hub = model.collected.nodes[chain.hub]
-        assert hub.device is not None and hub.pin is not None
+        start = model.collected.nodes[chain.hub if chain.feeder is None else chain.feeder]
+        assert start.device is not None and start.pin is not None
+        screw = Code("power(", start.device.screw_code(start.pin), ")")
+        if chain.feeder is None:
+            hint = Hint(
+                "if you'd rather not chain these wires, put a terminal or a distribution "
+                "block before these devices, or start each wire at the screw with ",
+                screw,
+                "; the screw then gets a screw-full warning",
+            )
+        else:
+            hint = Hint(
+                f"jumpers join the devices that feed {model.text(chain.hub)} from another "
+                "location, so one wire goes out; to give a device a wire of its own, start "
+                "that wire at the device's screw, such as with ",
+                screw,
+            )
         path = ", ".join(model.text(node) for node in chain.path)
         found.append(
             finding(
                 "chained",
                 connection_at(chain.first.connection),
                 problem=f"{model.text(chain.hub)} is chained to {path}.",
-                hint=Hint(
-                    "if you'd rather not chain these wires, put a terminal or a distribution "
-                    "block before these devices, or start each wire at the screw with ",
-                    Code("power(", hub.device.screw_code(hub.pin), ")"),
-                    "; the screw then gets a screw-full warning",
-                ),
+                hint=hint,
                 level="info",
             )
         )

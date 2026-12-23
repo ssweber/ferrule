@@ -57,9 +57,14 @@ class Ends:
         self.strips: dict[str, BuiltStrip] = {s.tag: s for s in built.strips}
         self.cables: dict[str, BuiltCable] = {c.tag: c for c in built.cables}
         self._at: dict[NodeId, list[BuiltWire]] = {}
+        # Each wire with the end that it runs to from a node, by that node, as the rows draw it.
+        self._asked: dict[NodeId, list[tuple[NodeId, BuiltWire]]] = {}
         for wire in built.wires:
             for node in {wire.start, wire.end}:
                 self._at.setdefault(node, []).append(wire)
+            start, end = (wire.drawn if wire.chain else None) or (wire.start, wire.end)
+            self._asked.setdefault(start, []).append((end, wire))
+            self._asked.setdefault(end, []).append((start, wire))
         sources = {
             PinId(d.tag, pin)
             for d in built.devices
@@ -155,13 +160,19 @@ class Ends:
             todo += [(n, (*via, here)) for n in reversed(self.ties.get(here, []))]
         return found
 
-    def at(self, node: NodeId) -> list[tuple[NodeId, BuiltWire]]:
-        """Return each wire at *node*, or at an end that a pre-made cable ties to it, with that end.
+    def asked(self, node: NodeId) -> list[tuple[NodeId, BuiltWire]]:
+        """Return each wire that the drawing asks for at *node*, with the wire's other end.
 
-        A wire to the ZIPLink module's terminal ZL1:12 is at PLC1:X1 too,
-        so the I/O list finds the device that the channel reads.
+        A wire at an end that a pre-made cable ties to *node* counts too. A
+        wire to the ZIPLink module's terminal ZL1:12 is at PLC1:X1, so the
+        I/O list finds the device that the channel reads.
+
+        The build can start a wire of a chain at another device
+        (`ferrule.chain`). The wire counts here at the ends that the rows
+        draw. So when two switches feed PLC1:X1 and a jumper joins them, the
+        I/O list still finds both.
         """
-        return [(end, w) for end in [node, *self.tied(node)] for w in self.wires_at(end)]
+        return [pair for end in [node, *self.tied(node)] for pair in self._asked.get(end, [])]
 
     def location(self, node: NodeId) -> str | None:
         """Return the name of the location of the end *node*, or None when it has none.

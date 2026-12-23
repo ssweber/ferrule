@@ -72,6 +72,18 @@ def throw_of(rec: DeviceRec, name: str, nc: bool) -> Throw:
     return (id(host), *movers), spots, 3 if len(timers) == 1 else 2
 
 
+def moved_in_panel(rec: DeviceRec, name: str) -> bool:
+    """Say whether something in a panel moves the contact or the poles of part *name* of *rec*.
+
+    That is a coil, the heaters of an overload, or the logic of a safety
+    relay. A person or the machine moves the others, such as a pushbutton, a
+    limit switch, or the speed switch of a motor.
+    """
+    host, _ = rec.named_part(name)
+    movers = _movers(rec, name)
+    return bool(movers or host.channels) and set(host.motors).isdisjoint(movers)
+
+
 def _movers(rec: DeviceRec, name: str) -> tuple[str, ...]:
     """Return the parts that move part *name* of *rec*, on the device whose tag the rows use."""
     host, called = rec.named_part(name)
