@@ -672,7 +672,7 @@ def _figure(
     top = min(ink.y for ink in inks)
     head_y = top - st.label_gap - 1
     head = [TextPlace(device.tag, "tag", 0.0, head_y)]
-    extra = "  ".join(text for text in (device.description, device.part) if text)
+    extra = " ".join(text for text in (device.description, device.part) if text)
     if extra:
         after = fonts.text_width(device.tag, "tag", st) + st.label_gap + st.text_gap
         head.append(TextPlace(extra, "xref", after, head_y))
@@ -685,7 +685,9 @@ def _figure(
     if rest:
         low = max(ink.y + ink.h for ink in inks)
         note = TextPlace("", "xref", 0.0, low + st.label_gap + _ascent("xref", st))
+        # With no references, the text ends in a space, and the width of a text leaves that out.
         room = fonts.text_width(note_text([(run, "") for run in rest]), "xref", st)
+        room += fonts.space("xref", st)
         room += sum(xref.room(count.get(PinId(device.tag, run.first), 1), wide, st) for run in rest)
         inks.append(replace(note, text="").box(st))
         inks.append(Box(0.0, note.y - _ascent("xref", st), room, st.types["xref"].size))

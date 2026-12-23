@@ -5,9 +5,11 @@ its texts in it and states the width of each character. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
 The PDF writer takes a Greek letter, such as θ, from the font Symbol. A text
 counts such a character at its width in Symbol, from `data/corefonts.toml`.
-The placement of a page uses the widths to keep each text clear of the
-others. `stem()` returns the width of the stroke of a letter. Principle 3 of
-docs/symbols.md compares that width with the pen.
+A browser and the PDF show two spaces as one. `printed()` returns the text
+that they show, and `text_width()` measures that text. The placement of a
+page uses the widths to keep each text clear of the others. `stem()` returns
+the width of the stroke of a letter. Principle 3 of docs/symbols.md compares
+that width with the pen.
 
 A data table with a problem reads as missing (ferrule.data), and the build
 reports it as a `data-file` error. A page still draws then. Without the
@@ -19,9 +21,10 @@ Without the extents, a font takes `_PLAIN_EXTENTS`. Without the stems,
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import replace
-from functools import cache
+from functools import cache, lru_cache
 
 from ferrule import scene
 from ferrule.data import rows
@@ -97,15 +100,35 @@ def stem(role: Font, style: Style = STYLE) -> float | None:
     return None if share is None else share * kind.size
 
 
-def text_width(text: str, role: Font, style: Style = STYLE) -> float:
-    """Return the width of *text*, in points, set in the size of *role*.
+@lru_cache(maxsize=4096)
+def printed(text: str) -> str:
+    """Return *text* as a browser shows it on an SVG page, and as the PDF writer prints it.
 
+    A browser shows several spaces, tabs or line breaks as one space, and
+    none at the ends of a text. It shows no soft hyphen, and it shows a
+    letter and its accent as one character. A no-break space stays.
+    """
+    composed = unicodedata.normalize("NFC", text).replace("\xad", "")
+    spaced = "".join(" " if c.isspace() and c != "\xa0" else c for c in composed)
+    return " ".join(word for word in spaced.split(" ") if word)
+
+
+def space(role: Font, style: Style = STYLE) -> float:
+    """Return the width of the space between two words, in points, set in the size of *role*."""
+    kind = style.types[role]
+    return advance(" ", kind.bold) * kind.size / 1000
+
+
+def text_width(text: str, role: Font, style: Style = STYLE) -> float:
+    """Return the width of *text* as `printed()` returns it, in points, set in the size of *role*.
+
+    A space at an end of *text* counts nothing. `space()` measures one.
     A character that neither Helvetica nor Symbol has counts as one em
     wide. When the build can't read the widths of Helvetica, each character
     that Symbol lacks counts as `_PLAIN_WIDTH` wide.
     """
     kind = style.types[role]
-    return sum(advance(char, kind.bold) for char in text) * kind.size / 1000
+    return sum(advance(char, kind.bold) for char in printed(text)) * kind.size / 1000
 
 
 def text_box(

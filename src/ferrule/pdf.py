@@ -26,7 +26,6 @@ versions of Python can compress the same page to different bytes.
 from __future__ import annotations
 
 import math
-import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 from itertools import groupby
 from typing import assert_never
@@ -66,24 +65,13 @@ _CODES = {
 }
 
 
-def _printed(text: str) -> str:
-    """Return *text* in its composed form, with the spaces that a browser shows for the SVG.
-
-    A browser shows several spaces, tabs or line breaks as one space, and
-    none at the ends of a text. It shows no soft hyphen.
-    """
-    composed = unicodedata.normalize("NFC", text).replace("\xad", "")
-    spaced = "".join(" " if c.isspace() and c not in _CODES else c for c in composed)
-    return " ".join(word for word in spaced.split(" ") if word)
-
-
 def missing(scene: Scene) -> str:
     """Return each character of the texts of *scene* that the PDF prints as "?", in drawing order."""
     found = dict.fromkeys(
         char
         for item in _flat(scene.items)
         if isinstance(item, Text)
-        for char in _printed(item.text)
+        for char in fonts.printed(item.text)
         if char not in _CODES and char not in fonts.symbols()
     )
     return "".join(found)
@@ -380,7 +368,7 @@ def _arc(cx: float, cy: float, r: float, start: float, end: float) -> str:
 def _words(text: Text, style: Style) -> str:
     """Return the operators that draw *text*, with a run for each change of its font."""
     kind = style.types[text.role]
-    letters = [_letter(char, kind.bold) for char in _printed(text.text)]
+    letters = [_letter(char, kind.bold) for char in fonts.printed(text.text)]
     width = sum(wide for _, _, wide in letters) * kind.size / 1000
     back = {"start": 0.0, "middle": -width / 2, "end": -width}[text.anchor]
     dx, dy = fonts.turned(back, 0, text.angle)
