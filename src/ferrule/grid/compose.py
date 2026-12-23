@@ -1021,9 +1021,10 @@ class _Composer:
         Each row of such a block starts at a cell elsewhere, or no row and no
         end starts where the block does (`starts_nothing`).
 
-        In the second case, the name goes. Only the name of a supply's
-        output stays when no other name with a line gives the output,
-        because nothing else on the page shows it then.
+        In the second case, the name goes. The name of a supply's own output
+        stays once when no name with a line gives the output, because
+        nothing else on the page shows the output then. The symbol of a
+        terminal or a part that the block starts at also stays. Only names go.
 
         In the first case, the name of a rail stays when no other name with
         a line gives the rail, because the check asks for the name of each
@@ -1032,7 +1033,7 @@ class _Composer:
         terminal that the name gives. "TB-1 / 1" is then all that says where
         the line into the bank comes from.
 
-        A name also stays when it gives a terminal that no row draws and
+        Such a name also stays when it gives a terminal that no row draws and
         no row of the block starts elsewhere. An error of the build leaves
         such a name, and it is then all that the page draws of the source.
         """
@@ -1053,7 +1054,11 @@ class _Composer:
             if name in self.left:
                 continue
             if starts_nothing(block):
-                needless = given <= shown or not any(isinstance(pin, SupplyId) for pin in given)
+                # The name of a supply's own output draws the wire from the pin of the supply.
+                own = {PinId, SupplyId} <= {type(pin) for pin in given}
+                needless = not own or given <= shown
+                if not needless:
+                    shown |= given
             elif isinstance(source, BuiltRailRef):
                 needless = given <= shown
             elif name in passed:

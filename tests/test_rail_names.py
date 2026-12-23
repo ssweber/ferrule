@@ -86,6 +86,35 @@ CASES: dict[str, tuple[str, list[str]]] = {
         "        with wire(Or(X1, X2)): load(R3)\n",
         ["L1", "L2", "L3", "P", "PWS1 / 24vdc", "N1", "PWS1 / 0vdc"],
     ),
+    "an empty block from a terminal on a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        load(R1)\n"
+        "        feed(TB[1])\n"
+        "    with power(TB[1], ret=DC0): ...\n",
+        ["L1", "L2", "L3", "PWS1 / 24vdc", "PWS1 / 0vdc"],
+    ),
+    "a row that starts at names in a block from a terminal on a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(DC): feed(TB[1])\n"
+        "    with power(TB[1], ret=DC0):\n"
+        "        with wire(Or(X1, X2)): load(R3)\n",
+        ["L1", "L2", "L3", "P", "PWS1 / 24vdc", "N1", "PWS1 / 0vdc"],
+    ),
+    "two blocks that start nothing from one supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        with wire(Or(X1, X2)): load(R3)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        with wire(Or(X2, X1)): load(R4)\n",
+        ["L1", "L2", "L3", "P", "PWS1 / 24vdc", "N1", "PWS1 / 0vdc", "PWS1 / 0vdc"],
+    ),
     "an empty block from a supply": (
         "    with power(L1, L2, L3): load(PWS1)\n"
         "    with power(DC): ...\n"
@@ -120,16 +149,63 @@ def test_a_page_names_only_the_rails_that_a_line_starts_or_ends_at(
     assert page_checks.idle_rails(built, found) == []
 
 
+@pytest.mark.parametrize(
+    ("rows", "count"),
+    [
+        (CASES["a load"][0], 2),
+        (
+            "    with power(L1, L2, L3): load(PWS1)\n"
+            "    with power(DC, ret=DC0):\n"
+            "        with wire(LS1): load(R1)\n",
+            5,
+        ),
+    ],
+    ids=["a rail", "a supply"],
+)
 @pytest.mark.parametrize("way", sorted(WAYS))
-def test_each_name_of_a_rail_with_its_line_taken_off_is_reported(way: str) -> None:
-    built, found = drawn(CASES["a load"][0], WAYS[way])
+def test_each_name_of_a_rail_with_its_line_taken_off_is_reported(
+    way: str, rows: str, count: int
+) -> None:
+    built, found = drawn(rows, WAYS[way])
     names = [glyph for _, glyph in rails(found) if glyph.kind == "rail"]
-    assert len(names) == 2
+    assert len(names) == count
     for glyph in names:
         at = glyph.track, glyph.column
         cells = {**found.cells, at: replace(found.cells[at], sides="")}
         (fault,) = page_checks.idle_rails(built, replace(found, cells=cells))
         assert f"the rail {glyph.text!r}" in fault
+
+
+SOURCES = {
+    "a breaker's terminal": ("with wire(CB1): feed(TB[1, 2, 3])", "TB[1, 2, 3]", "L1, L2, L3"),
+    "a switched terminal": ("with wire(LS5): feed(TB[1])", "TB[1]", "P"),
+}
+BODIES = {
+    "nothing": " ...\n",
+    "a block from another rail": "\n        with power(Q, ret=N2): load(R3)\n",
+    "a row that starts at names": "\n        with wire(Or(X1, X2)): load(R3)\n",
+}
+
+
+@pytest.mark.parametrize(("source", "body", "way"), cross(SOURCES, BODIES, WAYS))
+def test_a_block_that_starts_nothing_from_a_terminal_of_another_sheet_draws_clean(
+    source: tuple[str, str, str], body: str, way: Style
+) -> None:
+    """The page can draw the symbol of the terminal, and its cells still match the wiring."""
+    feeds, start, rail = source
+    if "Or" in body and "," in start:
+        pytest.skip("a block of three lines holds no row of one line")
+    rows = (
+        f"    with power({rail}):\n        {feeds}\n"
+        'with Sheet("T"):\n'
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        f"    with power({start}):{body}"
+    )
+    if "Or" in body:
+        rows = rows.replace(f"power({start})", f"power({start}, ret=N1)")
+    shapes.check_grid(shapes.drawing(rows), way)
 
 
 @pytest.mark.parametrize("way", sorted(WAYS))

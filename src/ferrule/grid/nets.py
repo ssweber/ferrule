@@ -784,7 +784,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             text = f"{port.wire} into {port.pin}"
             found.append(Fault("misnamed", text, at, pages[k].label, ends=(port.pin,)))
     of = {node: net for net in whole for node in net.nodes}
-    here = asked.named | asked.started | asked.rails | cells | given
+    here = asked.named | asked.started | asked.idle | asked.rails | cells | given
     here |= {p.pin for stub in stubs for p in stub.pins if p.pin is not None}
     here |= asked.screws
     by_id = {wire.id: wire for wire in built.wires}
@@ -853,7 +853,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             found.append(Fault("join", text, (track, column), page.label))
     found += _in_air(pages, lines, built, asked.left, screws)
     # A pin that a row names is "undrawn" already when no cell draws it.
-    named = asked.named | asked.started
+    named = asked.named | asked.started | asked.idle
     terminals = _terminals(pages, built, sheet, named)
     found += [
         f
@@ -999,7 +999,8 @@ class _Asked:
     `named` holds the pins of the headers and the ends, and `started` the
     pins that the blocks start at. `outputs` holds the rails and supplies
     of the point of each other pin that a block starts at, such as an
-    output of a supply, by the pin. `rails` holds the name of each rail
+    output of a supply, by the pin. `idle` holds the pins of the blocks that
+    start nothing. The page can draw them, and need not. `rails` holds the name of each rail
     that a block starts from or returns to. `parts`
     counts the part references of the headers and the ends, by device and
     part. `pins` holds the first and the last pin of each line of those
@@ -1027,6 +1028,7 @@ class _Asked:
     named: set[NodeId] = field(default_factory=set)
     rails: set[NodeId] = field(default_factory=set)
     started: set[NodeId] = field(default_factory=set)
+    idle: set[NodeId] = field(default_factory=set)
     outputs: dict[NodeId, tuple[NodeId, ...]] = field(default_factory=dict)
     parts: dict[tuple[str, str | None], int] = field(default_factory=dict)
     pins: dict[tuple[str, str | None], set[NodeId]] = field(default_factory=dict)
@@ -1226,8 +1228,10 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
-                # The page needs no name where no row and no end starts.
-                sources = () if starts_nothing(item) else item.sources
+                # The page needs no name and no symbol where no row and no end starts. It can
+                # still draw the symbol.
+                nothing = starts_nothing(item)
+                sources = () if nothing else item.sources
                 found.rails.update(
                     RailId(source.name) for source in sources if isinstance(source, BuiltRailRef)
                 )
@@ -1238,7 +1242,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 # pin is a cell there only where a wire that this sheet draws ends at it.
                 # A bank's line leaves the first terminal that the block or a block of the bank
                 # inside it picks, as the composer draws it (`Screws.leaves`).
-                for ref in (ref for source in sources for ref in _parts(source)):
+                for ref in (ref for source in item.sources for ref in _parts(source)):
                     starts = [(len(line), line[-1]) for line in ref.pins if line]
                     if isinstance(ref, BuiltBankRef) and all(ref.pins):
                         starts = [(1, pin) for pin in screws.leaves(ref, item)]
@@ -1248,7 +1252,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                             or (leaves.pin in around and leaves.pin not in found.screws)
                         )
                         rails = supplied.get(leaves.point) if leaves.point else None
-                        if not bare and long == 1 and rails is not None:
+                        if nothing:
+                            found.idle.add(leaves.pin)
+                        elif not bare and long == 1 and rails is not None:
                             found.outputs[leaves.pin] = rails
                         elif not bare:
                             found.started.add(leaves.pin)

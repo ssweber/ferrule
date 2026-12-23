@@ -51,7 +51,16 @@ from itertools import combinations, pairwise
 from oracle import EPS, DrawnPin, Place, drawn_figures
 
 from ferrule import figures, fonts, symbols, xref
-from ferrule.built import BuiltCords, BuiltProject, row_pins
+from ferrule.built import (
+    BuiltCords,
+    BuiltEnd,
+    BuiltPartRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+    row_pins,
+    starts_nothing,
+)
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtLead, AtList, AtPort, AtSlot, Entry
@@ -59,7 +68,7 @@ from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import overlaps, wires
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.grid.sheet import composed
-from ferrule.ids import NodeId, PinId, SupplyId, TerminalId
+from ferrule.ids import NodeId, PinId, TerminalId
 from ferrule.scene import (
     Arc,
     Box,
@@ -671,23 +680,41 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
     A reader takes such a name to mean that a part of the block connects to
     the rail. No part does. A drawing that the build rejects can keep such
     a name left of the rows, because the name is all that the page draws of
-    the source (`_Composer._needless`). The name of a supply's output can also
-    stay when no other name on the page gives that output.
+    the source (`_Composer._needless`). A page can also show the own output
+    of a supply once with no line, when a block that starts nothing starts
+    from it and no line leaves another name of it.
     """
-    supplies = {rail.name for p in built.points for rail in p.rails if isinstance(rail, SupplyId)}
-    lined = {
-        glyph.text
-        for glyph in found.glyphs
-        if glyph.kind == "rail" and any(found.cells[at].sides for at in cells_of(glyph))
-    }
-    return [
-        f"the rail {glyph.text!r} at {(glyph.track, glyph.column)} of page {found.label} has no line"
-        for glyph in found.glyphs
-        if glyph.kind == "rail"
-        and not any(found.cells[at].sides for at in cells_of(glyph))
-        and not (built.errors and glyph.column < found.rail)
-        and not (glyph.text.split(" / ")[-1] in supplies and glyph.text not in lined)
+    outputs: set[NodeId] = set()
+
+    def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        if isinstance(item, BuiltPower) and starts_nothing(item):
+            refs = [ref for ref in item.sources if isinstance(ref, BuiltPartRef)]
+            pins = (line[0].pin for ref in refs for line in ref.pins if line)
+            outputs.update(pin for pin in pins if isinstance(pin, PinId))
+        for each in () if isinstance(item, BuiltEnd) else item.body:
+            walk(each)
+
+    for sheet in built.sheets:
+        for block in sheet.blocks:
+            walk(block)
+    names = [glyph for glyph in found.glyphs if glyph.kind == "rail"]
+    pins = [
+        {pin for at in cells_of(glyph) for port in found.cells[at].ports for pin in port.names}
+        for glyph in names
     ]
+    lined = [any(found.cells[at].sides for at in cells_of(glyph)) for glyph in names]
+    shown = {pin for has, line in zip(pins, lined, strict=True) if line for pin in has}
+    faults: list[str] = []
+    for glyph, has, line in zip(names, pins, lined, strict=True):
+        left = glyph.column < found.rail
+        if line or (built.errors and left):
+            continue
+        if left and has & outputs - shown:
+            shown |= has
+            continue
+        at = glyph.track, glyph.column
+        faults.append(f"the rail {glyph.text!r} at {at} of page {found.label} has no line")
+    return faults
 
 
 def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
