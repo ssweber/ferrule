@@ -94,6 +94,7 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
         by_name(x for pole in each for x in pole.passed),
         any(pole.returns for pole in each),
     )
+    found = _settled(guard, found)
     # The test of the poles can't judge a load with no pin to count its draw through.
     judged = {_key(x) for x in (*found.off, *found.unsure, *found.dead, *found.passed)}
     unjudged = [x for x in left.values() if x.load is not None and _key(x.load) not in judged]
@@ -144,6 +145,25 @@ def _protection(model: Model, guard: Protection) -> Finding | None:
     if standard is not None:
         hint += f". The next standard rating is {standard / scale:g} {unit} (NEC Table 240.6(A))"
     return _note(rec, lead, left.values(), True, hint)
+
+
+def _settled(guard: Protection, found: Carried) -> Carried:
+    """Return *found* with each motor that *guard* surely feeds moved from `unsure` to `off`.
+
+    opened.py counts every contact as closed, so the star contactor of a
+    motor gives the motor a second path there. currents.py knows which
+    contacts never close together. A motor counts here when no pole of
+    *guard* that feeds it has a second path beside it (`Carries.alone`).
+    """
+    alone, doubtful = set(), set()
+    for pole in guard.carries:
+        keys = {_key(x) for x in pole.alone}
+        alone |= keys
+        doubtful |= {_key(x) for x in pole.loads} - keys
+    sure = [x for x in found.unsure if _motor(x) and _key(x) in alone - doubtful]
+    moved = {_key(x) for x in sure}
+    left = tuple(x for x in found.unsure if _key(x) not in moved)
+    return replace(found, off=by_name([*found.off, *sure]), unsure=left)
 
 
 def _driven(model: Model, found: Carried) -> tuple[list[MotorLoad], Carried]:
