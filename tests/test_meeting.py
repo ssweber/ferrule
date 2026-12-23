@@ -96,6 +96,18 @@ TWO_CONTACTS = drawing(relays("K1", "K2"), LAMP, ON_K1 + ON_K2)
 # A relay contact whose output screw accepts one wire.
 ONE_WIRE = '@dataclass(kw_only=True)\nclass OneWire(LimitSwitch):\n    out = Pin("14", wires=1)\n'
 
+# A relay whose contact accepts three wires on its output screw.
+THREE_WIRES = (
+    '@dataclass(kw_only=True)\nclass ThreeWires(ControlRelay):\n    out = Pin("14", wires=3)\n'
+)
+PL2 = LAMP.replace("PL1", "PL2")
+# K2 feeds both lamps, so the contacts meet at two screws that share K2:14.
+TWO_LAMPS = (
+    "with power(P), wire(K1): load(PL1)\n"
+    "with power(P), wire(K2):\n    load(PL1)\n    load(PL2)\n"
+    "with power(P), wire(K3): load(PL2)\n"
+)
+
 # Each drawing whose devices meet, with its wires that have no rail at either end.
 MEET: dict[str, tuple[str, Wires]] = {
     "two contactors": (REVERSING, poles("F>M1", "R>F")),
@@ -168,6 +180,21 @@ MEET: dict[str, tuple[str, Wires]] = {
             "with power(P), wire(K1):\n    load(PL1)\n    load(PL2)\n" + ON_K2,
         ),
         {("K2:14", "PL1:X1"), ("K1:14", "K2:14"), ("K1:14", "PL2:X1")},
+    ),
+    # One wire goes to each lamp, and K2:14 has a jumper to each of the other contacts.
+    "a contact that feeds two lamps": (
+        drawing(relays("K1", "K2", "K3"), LAMP + "\n" + PL2, TWO_LAMPS),
+        {("K1:14", "PL1:X1"), ("K2:14", "K1:14"), ("K2:14", "K3:14"), ("K3:14", "PL2:X1")},
+    ),
+    "a contactor that feeds two motors": (
+        drawing(
+            contactors("F", "R", "S"),
+            MOTOR + "\n" + MOTOR.replace("M1", "M2"),
+            FORWARD
+            + "with power(L1, L2, L3), wire(R.poles):\n    load(M1)\n    load(M2)\n"
+            + THIRD.replace("M1", "M2"),
+        ),
+        poles("F>M1", "R>F", "R>S") | {(f"S:{pole}", f"M2:{lead}") for pole, lead in POLES},
     ),
     # Two branches of an Or feed the button, and the button feeds the coil. All three screws of
     # the panel are in one chain, so one wire goes to the button.
@@ -269,8 +296,16 @@ STAY: dict[str, str] = {
     # Each contact feeds both lamps, so each screw already has two wires.
     "two lamps on two contacts": drawing(
         relays("K1", "K2"),
-        LAMP + "\n" + LAMP.replace("PL1", "PL2"),
+        LAMP + "\n" + PL2,
         "".join(f"with power(P), wire(K{n}):\n    load(PL1)\n    load(PL2)\n" for n in (1, 2)),
+    ),
+    # K1 and K2 meet at the lamp, and D1 and D2 meet at K1:14. Both chains would move the wire
+    # between K1:14 and the lamp.
+    "two chains that would move one wire": drawing(
+        'K1 = ThreeWires("K1").spare("coil")\nK2 = ThreeWires("K2").spare("coil")',
+        LAMP + "\n" + relays("D1", "D2"),
+        "with power(P), wire(Or(K1, D1, D2)): load(PL1)\n" + ON_K2,
+        THREE_WIRES,
     ),
     # One screw feeds two devices. No two devices meet at a screw.
     "one switch and two relays": drawing(
@@ -411,6 +446,29 @@ def test_a_lock_entry_that_lacks_a_device_is_reported(tmp_path: Path) -> None:
     assert set(on_screws(built)) == MEET["two contacts and a lamp"][1]
     (found,) = [f for f in built.findings if f.code == "lock-chain"]
     assert found.frames[0].label == "the entry does not list the devices of the chain"
+
+
+def test_locked_orders_that_do_not_fit_together_are_reported(tmp_path: Path) -> None:
+    """K2:14 accepts three wires. Each order fits alone, and together they need four there."""
+    text = drawing(
+        relays("K1", "K3") + '\nK2 = ThreeWires("K2").spare("coil")',
+        LAMP + "\n" + PL2,
+        TWO_LAMPS,
+        THREE_WIRES,
+    )
+    plain = built_of(tmp_path, text)
+    lock = tmp_path / "ferrule.lock"
+    first = '[chains]\n"PL1:X1" = ["K2:14", "K1:14"]\n"PL2:X1" = '
+    lock.write_text(f'{first}["K3:14", "K2:14"]\n', encoding="utf-8")
+    built = built_of(tmp_path, text)
+    assert [c.origin for c in built.chains] == ["lock", "lock"]
+    assert ("K2:14", "PL1:X1") in on_screws(built)
+    lock.write_text(f'{first}["K2:14", "K3:14"]\n', encoding="utf-8")
+    built = built_of(tmp_path, text)
+    assert built.wires == plain.wires
+    assert [f.frames[0].label for f in built.findings if f.code == "lock-chain"] == [
+        "the chain no longer fits the screws"
+    ] * 2
 
 
 # ── beside the chain of a full screw ────────────────────────────────────

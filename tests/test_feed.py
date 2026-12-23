@@ -19,6 +19,7 @@ from ferrule.built import BuiltProject
 
 R1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")'
 R2 = R1.replace("R1", "R2")
+R3 = R1.replace("R1", "R3")
 FU1 = 'FU1 = Fuse("FU1")'
 FU2 = 'FU2 = Fuse("FU2")'
 LS1 = 'LS1 = LimitSwitch("LS1")'
@@ -859,11 +860,11 @@ ONE_POINT = {
 }
 # LS1 brings X to V1, and LS2 brings Y to it. R1's .pin() says that X and Y are one point.
 WRONG_PIN = panel(
-    f'PLC1 = C0_10DD2E_D("PLC1")\n{LS1}\n{LS2}\n{R1}\n{R2}',
+    f'PLC1 = C0_10DD2E_D("PLC1")\n{LS1}\n{LS2}\n{R1}\n{R2}\n{R3}',
     "with power(P):\n"
     "    with wire(LS1) as X:\n        load(R1)\n        feed(PLC1.y[1])\n"
     "    with wire(LS2) as Y: feed(PLC1.y[2])\n"
-    "with power(PLC1.y[1]): load(R2)\nwith power(PLC1.y[2]): load(R2)",
+    "with power(PLC1.y[1]): load(R2)\nwith power(PLC1.y[2]): load(R3)",
     'R1.pin("A1", Y)\n',
 ).replace("MAIN = ", "from ferrule.hardware.automationdirect import *\nMAIN = ", 1)
 # Drawings that have a finding of another kind, and no rows-joined.

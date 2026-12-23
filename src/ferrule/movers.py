@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from itertools import combinations
 
-from ferrule.parts import Contact
+from ferrule.parts import Contact, Through
 from ferrule.project import DeviceRec
 
 Throw = tuple[Hashable, frozenset[int], int]
@@ -82,6 +82,17 @@ def moved_in_panel(rec: DeviceRec, name: str) -> bool:
     host, _ = rec.named_part(name)
     movers = _movers(rec, name)
     return bool(movers or host.channels) and set(host.motors).isdisjoint(movers)
+
+
+def trips(rec: DeviceRec, name: str) -> bool:
+    """Say whether part *name* of *rec* is the heaters of an overload, whose current moves contacts."""
+    part = rec.parts[name]
+    return (
+        isinstance(part, Through)
+        and not isinstance(part, Contact)
+        and part.protects is None
+        and rec.built_name(name) in rec.moves
+    )
 
 
 def _movers(rec: DeviceRec, name: str) -> tuple[str, ...]:

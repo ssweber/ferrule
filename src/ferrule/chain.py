@@ -100,9 +100,15 @@ The rules:
   other chain, so a chain that would fit some other way may not be made.
   There are no partial chains.
 - If two full screws share a screw on their chains, the wires of both stay
-  as the rows draw them. If a hub that is not full shares a screw with any
-  other hub, its wires stay. So the order in which the build looks at the
-  hubs changes nothing.
+  as the rows draw them. If a hub that is not full shares a screw with a
+  full one, its wires stay.
+- The chains of other hubs that are not full may share a screw, such as that
+  of a contact that feeds two lamps. Shared screws link hubs into sets. The
+  build judges each set as a whole. It makes all the chains of the set, and
+  then counts the wires on every screw. If a screw is over its limit, or if
+  two of the chains move the same wire, the wires of all these hubs stay as
+  the rows draw them. So the order in which the build looks at the hubs
+  changes nothing.
 
 In a chain that passes every group, the device that a wire starts at can
 depend on the order of the rows. In the chain of a meeting, it does not.
@@ -121,8 +127,10 @@ instead of the rules above, if these hold:
 - If the chain starts at the far end of a named wire, that screw comes
   first.
 - The chain fits, by the same count as above.
-- No screw that the chain may pass is on the chain of another hub, by the
-  same rule as above.
+- The hub gets a chain by the rules above, or shares no screw with another
+  hub.
+- The chain fits together with the chains of the hubs that it shares a screw
+  with. Otherwise the build follows the entry of none of these hubs.
 
 Otherwise the build makes the chain by the rules above, as if the lock
 had no entry. It adds the reason to `Model.stale_chains`, and the
@@ -136,6 +144,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from ferrule.connect import groups
 from ferrule.movers import moved_in_panel
 from ferrule.parts import Contact, Through
 from ferrule.project import name_order
@@ -261,8 +270,9 @@ def chain(model: Model) -> None:
     known = _known(model)
     options = {hub: o for hub in ordered if (o := _options(hub, nodes, on, screws, known))}
     hubs = [n for n in ordered if n in full or n in options]
-    plans: list[_Plan] = []
-    followed: set[int] = set()
+    plans: dict[int, _Plan] = {}
+    # The chain that each entry lists, for the entries that fit on their own.
+    entries: dict[int, _Plan] = {}
     for hub in hubs:
         key = model.pin_id(hub)
         entry = locked.get(key)
@@ -280,26 +290,40 @@ def chain(model: Model) -> None:
                 # the entry.
                 stale[key] = Stale("the chain shares a screw with another chain", other, hub)
             else:
-                plan = found
-                followed.add(hub)
+                entries[hub] = found
+                plan = plan or found
         if plan is not None:
-            plans.append(plan)
-    # A screw on two chains could get a wire from each. A followed chain passes the
-    # same screws as the chain that the rules make, so the entry changes no count.
-    # A full screw needs its chain, so a hub that is not full gives way to it.
-    shared = Counter(n for plan in plans for n in plan.seen)
-    needed = Counter(n for plan in plans if plan.hub in full for n in plan.seen)
-    moved: dict[int, ModelWire] = {}
-    for plan in plans:
-        count = needed if plan.hub in full else shared
-        if not all(count[n] == 1 for n in plan.seen):
-            if plan.hub in followed:
-                rivals = [p for p in plans if p.hub in full or plan.hub not in full]
-                other = _sharer(plan.hub, {p.hub: p.seen for p in rivals})
-                stale[model.pin_id(plan.hub)] = Stale(
-                    "the chain shares a screw with another chain", other, plan.hub
-                )
+            plans[hub] = plan
+    # A full screw needs its chain, so a hub that is not full gives way to it. A followed chain
+    # passes the same screws as the chain that the rules make, so the entry changes nothing here.
+    needed = Counter(n for hub, plan in plans.items() if hub in full for n in plan.seen)
+    clear = {
+        hub: plan
+        for hub, plan in plans.items()
+        if all(needed[n] == (hub in full) for n in plan.seen)
+    }
+    made: dict[int, _Plan] = {}
+    for hubs_together in _sharing(clear):
+        rules = [plans[hub] for hub in hubs_together]
+        if not _fits(rules, on, screws):
             continue
+        # The orders of the lock may not fit together, although each one fits on its own.
+        orders = [entries.get(hub, plans[hub]) for hub in hubs_together]
+        if not _fits(orders, on, screws):
+            for hub in entries.keys() & set(hubs_together):
+                stale[model.pin_id(hub)] = Stale("the chain no longer fits the screws", hub=hub)
+            orders = rules
+        made |= zip(hubs_together, orders, strict=True)
+    for hub in entries.keys() - made.keys():
+        rivals = {n: p.seen for n, p in plans.items() if n in full or hub not in full}
+        stale[model.pin_id(hub)] = Stale(
+            "the chain shares a screw with another chain", _sharer(hub, rivals), hub
+        )
+    moved: dict[int, ModelWire] = {}
+    for hub in hubs:
+        if hub not in made:
+            continue
+        plan = made[hub]
         wires = _moves(plan)
         moved |= wires
         path = [] if plan.start == plan.hub else [plan.start]
@@ -311,7 +335,7 @@ def chain(model: Model) -> None:
                 plan.hub,
                 tuple(path),
                 wires[id(first)],
-                locked=plan.hub in followed,
+                locked=plan is entries.get(plan.hub),
                 feeder=plan.route.feeder,
             )
         )
@@ -329,6 +353,18 @@ def chain(model: Model) -> None:
 def _sharer(hub: int, seen: dict[int, set[int]]) -> int | None:
     """Return the first other hub in *seen* that has a screw of *hub* among its own screws."""
     return next((n for n, other in seen.items() if n != hub and other & seen[hub]), None)
+
+
+def _sharing(plans: dict[int, _Plan]) -> list[list[int]]:
+    """Return the hubs of *plans* in lists.
+
+    Hubs that share a screw, directly or through other hubs, are in one list.
+    """
+    linked = groups([(hub, n) for hub, plan in plans.items() for n in plan.seen])
+    found: dict[int, list[int]] = {}
+    for hub in plans:
+        found.setdefault(linked(hub), []).append(hub)
+    return list(found.values())
 
 
 def _screws(model: Model) -> dict[int, float]:
@@ -521,7 +557,7 @@ def _plan(
         links.sort(key=lambda link: not room(link[1][-1]))
         for start in route.starts:
             plan = _Plan(options.hub, route, start, links, options.seen)
-            if _fits(plan, on, screws):
+            if _fits([plan], on, screws):
                 return plan
     return None
 
@@ -545,7 +581,7 @@ def _follow(
         if links is None:
             continue
         plan = _Plan(options.hub, route, start, links, options.seen)
-        if _fits(plan, on, screws):
+        if _fits([plan], on, screws):
             return plan
         why = "the chain no longer fits the screws"
     return why
@@ -581,10 +617,19 @@ def _match(
     return links if at == len(screws) else None
 
 
-def _fits(plan: _Plan, on: dict[int, list[ModelWire]], screws: dict[int, float]) -> bool:
-    """Say whether every screw that *plan* touches is within its limit once the wires move."""
-    moved = _moves(plan)
-    touched = {plan.hub, plan.start}
+def _fits(plans: list[_Plan], on: dict[int, list[ModelWire]], screws: dict[int, float]) -> bool:
+    """Say whether every screw that *plans* touch is within its limit once all their wires move.
+
+    It is False when two of the plans move the same wire.
+    """
+    moved: dict[int, ModelWire] = {}
+    touched: set[int] = set()
+    for plan in plans:
+        moves = _moves(plan)
+        if moved.keys() & moves.keys():
+            return False
+        moved |= moves
+        touched |= {plan.hub, plan.start}
     for wire in moved.values():
         touched |= {wire.connection.a, wire.connection.b}
     wires = {id(wire): wire for node in touched for wire in on.get(node, [])}

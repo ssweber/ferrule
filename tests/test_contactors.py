@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -118,6 +119,276 @@ def test_the_rows_may_start_from_fed_contactors(tmp_path: Path) -> None:
     built = build(tmp_path, text)
     assert without_ratings(built.findings) == []
     assert wires(built) == wires(build(tmp_path, APPROVED))
+
+
+# ── at a terminal ───────────────────────────────────────────────────────
+
+TB = 'TB = Strip("TB", T=Terminals(9, wires=5))\n'
+BANKS = "".join(f'T{n} = Strip("T{n}", A=Bank(4), J=Comb(), B=Bank(4))\n' for n in (1, 2, 3))
+OLS = "".join(f'OL{n} = Overload("OL{n}").spare("95", "96", "97", "98")\n' for n in (1, 2))
+CBS = 'CB2, CB3 = Breaker("CB2", poles=3), Breaker("CB3", poles=3)\n'
+TO_TB = POWER.replace("OL1.poles", "TB[1, 2, 3]") + "with power(TB[1, 2, 3]): load(MTR1)\n"
+AFTER_OL = (
+    POWER.replace("wire(C1)", "wire(C1, OL1.poles)")
+    .replace("wire(C2)", "wire(C2, OL2.poles)")
+    .replace("feed(OL1.poles)", "load(MTR1)")
+)
+
+
+def at_banks(first: str, second: str) -> str:
+    """Return the rows of both contactors, on place *first* and place *second* of T1, T2 and T3."""
+    places = [", ".join(f"T{n}{at}" for n in (1, 2, 3)) for at in (first, second)]
+    return (
+        FORWARD.replace("OL1.poles", f"({places[0]})")
+        + REVERSE.replace("OL1.poles", f"({places[1]})")
+        + f"with power({places[1]}): load(MTR1)\n"
+    )
+
+
+# Each drawing has two contactors that meet. The devices, the rows and what follows the sheet.
+MEET = {
+    "one terminal": (TB, TO_TB),
+    "the header of a row": (
+        TB,
+        POWER.replace("wire(C1)", "wire(C1, TB[1, 2, 3])")
+        .replace("wire(C2)", "wire(C2, TB[1, 2, 3])")
+        .replace("feed(OL1.poles)", "load(MTR1)"),
+    ),
+    "terminals that a row joins": (
+        TB,
+        FORWARD.replace("OL1.poles", "TB[1, 2, 3]")
+        + REVERSE.replace("OL1.poles", "TB[4, 5, 6]")
+        + "with power(TB[4, 5, 6]): feed(TB[1, 2, 3])\nwith power(TB[1, 2, 3]): load(MTR1)\n",
+    ),
+    "one bank": (BANKS, at_banks(".A", ".A")),
+    "two terminals of a bank": (BANKS, at_banks("[1]", "[2]")),
+    "banks that a comb joins": (BANKS, at_banks(".A", ".B")),
+    "an overload each": (
+        TB + OLS,
+        TO_TB.replace("(C1)", "(C1, OL1.poles)").replace("(C2)", "(C2, OL2.poles)"),
+    ),
+    "an overload each, at the motor": (OLS, AFTER_OL),
+    "a breaker each": (
+        TB + CBS,
+        TO_TB.replace("(C1)", "(C1, CB2.poles)").replace("(C2)", "(C2, CB3.poles)"),
+    ),
+    "a breaker each, at the motor": (
+        CBS,
+        POWER.replace("wire(C1)", "wire(C1, CB2.poles)")
+        .replace("wire(C2)", "wire(C2, CB3.poles)")
+        .replace("feed(OL1.poles)", "load(MTR1)"),
+    ),
+    # One contactor also feeds a lamp. The lamp is then on with either contactor.
+    "a lamp on one contactor": (
+        TB + 'PL1 = PilotLight("PL1")\n',
+        TO_TB.replace("(C1)", "(C1) as (A, B, C)") + "with power(A, ret=B): load(PL1)\n",
+    ),
+    "a core of a cable": (
+        'FIELD = Location("Field")\nCBL1 = Cable("CBL1", cores=3, ends=(MAIN, FIELD))\n',
+        TO_TB.replace("TB[", "CBL1["),
+    ),
+}
+
+
+def meeting(name: str) -> str:
+    """Return the drawing *name* of `MEET`, with the coils of both contactors."""
+    devices, rows = MEET[name]
+    if "Cable(" not in devices:
+        return drawing(rows + COILS, ol=devices)
+    return drawing(rows + COILS, ol="").replace("with MAIN:\n", devices + "with MAIN:\n", 1)
+
+
+@pytest.mark.parametrize("name", MEET)
+def test_two_contactors_that_meet_anywhere_get_only_the_warning(tmp_path: Path, name: str) -> None:
+    path, built = build_text(tmp_path, meeting(name), "panel.py")
+    assert built.errors == []
+    assert warned(built) == [PAIR]
+    # Each contactor has its three wires to the place, and the motor is on the same points.
+    starts = {a.split(":")[0] for _, a, _ in wires(built)}
+    assert {"C1", "C2"} <= starts
+    for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)):
+        again = ferrule.build(other)
+        assert again.errors == []
+        assert warned(again) == [PAIR]
+        assert at_strips(again) == at_strips(built)
+
+
+def at_strips(built: BuiltProject) -> list[str]:
+    """Return the wires as `unchained` does, with only the strip where a wire ends on T1, T2 or T3.
+
+    The build picks the terminal of a bank in the order of the rows.
+    """
+    return sorted(re.sub(r"\b(T[123]):\S+", r"\1", wire) for wire in unchained(built))
+
+
+# C1 and C2 each have an overload, and `single_phase=True` puts their second and third poles in
+# series. Both feed one transformer from TB:1 and TB:2.
+SINGLE = [
+    f"with power({lines}), wire(C{n}, OL{n}): feed(TB[1, 2])\n"
+    for n, lines in ((1, "L1, L2"), (2, "L2, L3"))
+]
+
+
+@pytest.mark.parametrize("step", [1, -1])
+def test_two_contactors_with_poles_in_series_may_meet_at_a_terminal(
+    tmp_path: Path, step: int
+) -> None:
+    t1 = 'T1 = Transformer("T1", primary="240vac", secondary="24vac").spare("X1", "X2")\n'
+    text = drawing(
+        "".join(SINGLE[::step]) + "with power(TB[1, 2]): load(T1)\n",
+        options=", single_phase=True",
+        c1=".mount(OL1)",
+        c2=".mount(OL2)",
+        ol=TB + OLS + t1,
+    )
+    built = build(tmp_path, text)
+    assert "rows-joined" not in codes(built)
+    assert warned(built) == [PAIR]
+
+
+@pytest.mark.parametrize("step", [1, -1])
+def test_two_contactors_with_an_overload_each_cannot_feed_one_part(
+    tmp_path: Path, step: int
+) -> None:
+    legs = [
+        FORWARD.replace("(C1): feed(OL1.poles)", "(C1, OL1.poles): feed(DS1.poles)"),
+        REVERSE.replace("(C2): feed(OL1.poles)", "(C2, OL2.poles): feed(DS1.poles)"),
+    ]
+    rows = "".join(legs[::step]) + "with power(DS1.poles): load(MTR1)\n"
+    built = build(tmp_path, drawing(rows, ol=OLS + 'DS1 = Disconnect("DS1")\n'))
+    assert codes(built).count("contact-twice") == 1
+    assert not [w for w in built.wires if str(w.end).startswith("DS1:")]
+
+
+# Rows on TB[1, 2, 3] where something other than two contactors feeds a terminal.
+NOT_CONTACTORS = {
+    "a breaker beside a contactor": (TO_TB.replace("wire(C2)", "wire(CB1)"), "C2.spare()"),
+    "a rail beside a contactor": (
+        FORWARD.replace("OL1.poles", "TB[1, 2, 3]")
+        + "with power(L3, L2, L1): feed(TB[1, 2, 3])\nwith power(TB[1, 2, 3]): load(MTR1)\n",
+        "C2.spare()",
+    ),
+    "two poles of one contactor": (
+        "with power(L1, L2, L3):\n    with wire(C1) as X:\n        feed(TB[1, 2, 3])\n"
+        "with power(X): feed(TB[2, 3, 1])\nwith power(TB[1, 2, 3]): load(MTR1)\n",
+        "C2.spare()",
+    ),
+    "a contactor that another one feeds": (
+        "with power(L1, L2, L3):\n    with wire(C1) as X:\n        feed(TB[1, 2, 3])\n"
+        "with power(X):\n    with wire(C2): feed(TB[1, 2, 3])\n"
+        "with power(TB[1, 2, 3]): load(MTR1)\n",
+        "",
+    ),
+    "a breaker beside two contactors": (
+        TO_TB + "with power(L1, L2, L3):\n    with wire(CB1): feed(TB[1, 2, 3])\n",
+        "",
+    ),
+}
+K1 = 'K1 = ControlRelay("K1").spare("coil")\n'
+# A part between TB[1] and the rail P, by its two pins. Each part is wired both ways round.
+BESIDE = {
+    "a fuse": ("FU1", "1", "2"),
+    "a breaker": ("CB1", "1", "2"),
+    "a contact": ("K1", "13", "14"),
+}
+BACK = {
+    f"{name}, {way}": f'{tag}.pin("{a}", TB[1]).pin("{b}", P)'
+    for name, (tag, one, two) in BESIDE.items()
+    for way, a, b in (
+        ("line side on the terminal", one, two),
+        ("load side on the terminal", two, one),
+    )
+}
+
+
+@pytest.mark.parametrize("name", BACK)
+def test_a_part_that_a_pin_wires_beside_two_contactors_is_an_error(
+    tmp_path: Path, name: str
+) -> None:
+    text = drawing(TO_TB, ol=TB + FU, more=K1) + f"{BACK[name]}\n"
+    assert "rows-joined" in {f.code for f in build(tmp_path, text).errors}
+
+
+def test_a_fuse_that_a_row_feeds_from_the_terminal_is_an_error(tmp_path: Path) -> None:
+    rows = TO_TB + "with power(TB[1]): feed(FU1)\n"
+    text = drawing(rows, ol=TB + FU) + 'FU1.pin("2", L3)\n'
+    assert "rows-joined" in {f.code for f in build(tmp_path, text).errors}
+
+
+def test_a_third_contactor_gets_the_warning(tmp_path: Path) -> None:
+    text = drawing(TO_TB, ol=TB + FU, more=C3) + 'C3.pin("1L1", L3).pin("2T1", TB[1])\n'
+    built = build(tmp_path, text)
+    assert "rows-joined" not in codes(built)
+    assert sorted(warned(built)) == [
+        PAIR,
+        "C1 and C3 feed the same point.",
+        "C2 and C3 feed the same point.",
+    ]
+
+
+def test_a_third_contactor_that_a_pin_wires_backwards_is_an_error(tmp_path: Path) -> None:
+    text = drawing(TO_TB, ol=TB + FU, more=C3) + 'C3.pin("2T1", L3).pin("1L1", TB[1])\n'
+    assert "rows-joined" in codes(build(tmp_path, text))
+
+
+# Parts that are no contactor, with the way that a row names their poles.
+STARTERS = {
+    "a disconnect": ('DS1 = Disconnect("DS1")\n', "DS1.poles"),
+    "a soft starter": (
+        'SS1 = SoftStarter("SS1").pin(Return, N1).pin("A1", P).spare("ST", "Run")\n',
+        "SS1.poles",
+    ),
+}
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+@pytest.mark.parametrize("more", ["", "wire(C2): feed(TB[1, 2, 3])"], ids=["one", "two"])
+@pytest.mark.parametrize("name", STARTERS)
+def test_another_part_beside_contactors_stays_an_error(
+    tmp_path: Path, name: str, more: str, swapped: bool
+) -> None:
+    device, poles = STARTERS[name]
+    ways = [f"wire({way}): feed(TB[1, 2, 3])" for way in ("C1", poles)] + ([more] if more else [])
+    rows = "".join(f"with power(L1, L2, L3), {way}\n" for way in ways[:: -1 if swapped else 1])
+    rows += "with power(TB[1, 2, 3]): load(MTR1)\n"
+    built = build(tmp_path, drawing(rows, ol=TB, more=device) + ("" if more else "C2.spare()\n"))
+    assert codes(built).count("rows-joined") == 3
+    assert warned(built) == []
+
+
+# A lamp that is on with the motor, and with the button.
+LAMP_ROWS = (
+    "with power({0}, ret=L2), wire(~PB1.contact[2]): load(H1)\n"
+    "with power(L1, ret=L2), wire(PB1.contact[1]): load(H1)\n"
+)
+LAMP = 'H1 = PilotLight("H1")\nPB1 = Pushbutton("PB1", contacts="NO NC")\n'
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_push_to_test_lamp_behind_the_overload_changes_nothing(
+    tmp_path: Path, swapped: bool
+) -> None:
+    parts = [POWER + RUN, LAMP_ROWS.format('OL1["2T1"]')]
+    built = build(tmp_path, drawing("".join(parts[:: -1 if swapped else 1]), more=LAMP))
+    assert not {"rows-joined", "contact-twice"} & set(codes(built))
+    assert warned(built) == [PAIR]
+    assert {("C1:2T1", "OL1:1L1"), ("C2:2T1", "OL1:1L1")} <= {(a, b) for _, a, b in wires(built)}
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_push_to_test_lamp_at_the_terminal_of_two_contactors_is_an_error(
+    tmp_path: Path, swapped: bool
+) -> None:
+    parts = [TO_TB, LAMP_ROWS.format("TB[1]")]
+    built = build(tmp_path, drawing("".join(parts[:: -1 if swapped else 1]), ol=TB, more=LAMP))
+    assert codes(built).count("rows-joined") == 1
+
+
+@pytest.mark.parametrize("name", NOT_CONTACTORS)
+def test_other_rows_at_the_terminal_of_a_contactor_stay_an_error(tmp_path: Path, name: str) -> None:
+    rows, after = NOT_CONTACTORS[name]
+    text = drawing(rows, ol=TB + FU) + f"{after}\n"
+    assert "rows-joined" in {f.code for f in build(tmp_path, text).errors}
 
 
 # ── refused shapes ──────────────────────────────────────────────────────

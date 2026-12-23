@@ -5,6 +5,7 @@ from __future__ import annotations
 from itertools import combinations
 
 from ferrule.checks._common import joined
+from ferrule.feeders import Feeders
 from ferrule.findings import Finding, Where, finding
 from ferrule.resolve import Model, contactor_loads
 from ferrule.rules import coils
@@ -14,6 +15,7 @@ from ferrule.view import device_views
 def contactors_both_on(model: Model) -> list[Finding]:
     """Warn about each pair of contactors whose main poles feed the same point.
 
+    An overload, a breaker or a fuse may stand between a contactor and that point.
     The warning goes away when the coil circuit of each contactor has an NC
     contact of the other in series. A contactor with no coil, or with a coil
     that has no power, counts as lacking the contact. A pair that a mechanical
@@ -29,12 +31,12 @@ def contactors_both_on(model: Model) -> list[Finding]:
         if rec.check is not None and not rec.pins and id(rec) in col.fits
     ]
     found: list[Finding] = []
+    feeders = Feeders(model.project, col)
     contactors = sorted(
         contactor_loads(model.project, col), key=lambda c: (c[0].tag, _spot(c[0].where))
     )
     for (one, pins), (two, others) in combinations(contactors, 2):
-        shared = {model.point_of.get(n) for n in pins} & {model.point_of.get(n) for n in others}
-        if not shared - {None}:
+        if not _feeds(model, feeders, pins) & _feeds(model, feeders, others):
             continue
         missing: list[str] = []
         warned = False
@@ -65,6 +67,21 @@ def contactors_both_on(model: Model) -> list[Finding]:
                 level="warning",
             )
         )
+    return found
+
+
+def _feeds(model: Model, feeders: Feeders, pins: set[int]) -> set[int]:
+    """Return the points that the load pins *pins* feed.
+
+    They are the points that the pins are on, and those past the overloads,
+    breakers and fuses after them.
+    """
+    at = model.point_of
+    found = {at[n] for n in pins if n in at}
+    ways = [(at[a], at[b]) for a, b in feeders.carried if a in at and b in at]
+    ways += [(b, a) for a, b in ways]
+    while more := {b for a, b in ways if a in found} - found:
+        found |= more
     return found
 
 
