@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from pypdf import PdfReader
+from pypdf._codecs.core_font_metrics import CORE_FONT_METRICS
 from pypdf.generic import Destination
 
 import ferrule
@@ -281,6 +282,21 @@ def test_a_line_through_no_points_draws_nothing() -> None:
     assert content(Group(("part",), (Polyline((), "symbol"), Polygon((), "symbol")))) == []
 
 
+@pytest.mark.parametrize("role", ["mark", "note", "title"])
+def test_a_character_of_symbol_is_as_wide_on_the_page_as_in_the_font(role: Font) -> None:
+    """pypdf has its own copy of Adobe's widths of Symbol. A regular text and a bold one have the same."""
+    adobe = CORE_FONT_METRICS["Symbol"].character_widths
+    size = PRESETS["iec"].types[role].size
+    wide = {
+        row["char"]: fonts.text_width(row["char"], role, PRESETS["iec"]) * 1000 / size
+        for row in rows("corefonts", "symbol")
+    }
+    assert wide["θ"] == pytest.approx(521)
+    checked = {char: width for char, width in adobe.items() if char in wide}
+    assert len(checked) > 100
+    assert {char: wide[char] for char in checked} == pytest.approx(checked)
+
+
 def test_a_greek_letter_is_centered_by_its_own_width() -> None:
     (line,) = content(Text(50, 25, "θ", "mark", "middle"))
     size = PRESETS["us"].types.mark.size
@@ -392,8 +408,7 @@ def test_the_pages_draw_when_the_build_cannot_read_the_tables_of_the_fonts(
 ) -> None:
     """A file with no table of the descriptors states no widths, because PDF wants both or neither."""
     monkeypatch.setattr("ferrule.pdf.rows", lambda file, table: [])
-    # The tests that follow need the table of Symbol, so its cache may not keep an empty one.
-    monkeypatch.setattr("ferrule.pdf._symbols", dict)
+    monkeypatch.setattr("ferrule.fonts.symbols", dict)
     page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "CR1", "tag"),)))], "T")).pages[0]
     assert page.extract_text() == "CR1"
     font = page["/Resources"]["/Font"]["/F1"]  # ty: ignore[not-subscriptable]

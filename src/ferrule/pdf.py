@@ -28,7 +28,6 @@ from __future__ import annotations
 import math
 import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
-from functools import cache
 from itertools import groupby
 from typing import assert_never
 
@@ -67,12 +66,6 @@ _CODES = {
 }
 
 
-@cache
-def _symbols() -> dict[str, tuple[int, int]]:
-    """Return the code and the width of each character that only Symbol has."""
-    return {row["char"]: (row["code"], row["width"]) for row in rows("corefonts", "symbol")}
-
-
 def _printed(text: str) -> str:
     """Return *text* in its composed form, with the spaces that a browser shows for the SVG.
 
@@ -91,7 +84,7 @@ def missing(scene: Scene) -> str:
         for item in _flat(scene.items)
         if isinstance(item, Text)
         for char in _printed(item.text)
-        if char not in _CODES and char not in _symbols()
+        if char not in _CODES and char not in fonts.symbols()
     )
     return "".join(found)
 
@@ -203,7 +196,7 @@ def _unicode() -> str:
     Without it, a reader takes the Δ for the sign of an increment. Of two
     characters with one code, the table has the first in Unicode, the letter.
     """
-    chars = {code: char for char, (code, _) in sorted(_symbols().items(), reverse=True)}
+    chars = {code: char for char, (code, _) in sorted(fonts.symbols().items(), reverse=True)}
     pairs = [
         f"<{code:02X}> <{char.encode('utf-16-be').hex().upper()}>"
         for code, char in sorted(chars.items())
@@ -403,7 +396,7 @@ def _words(text: Text, style: Style) -> str:
 
 def _letter(char: str, bold: bool) -> tuple[str, int, int]:
     """Return the name of the font of *char*, its code there, and its width in thousandths of the size."""
-    if char not in _CODES and char in _symbols():
-        return "F3", *_symbols()[char]
+    if char not in _CODES and char in fonts.symbols():
+        return "F3", fonts.symbols()[char][0], fonts.advance(char, bold)
     char = char if char in _CODES else "?"
     return "F2" if bold else "F1", _CODES[char], fonts.advance(char, bold)

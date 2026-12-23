@@ -695,8 +695,9 @@ def test_text_is_measured_in_helvetica_or_helvetica_bold_by_its_role() -> None:
     style = replace(STYLE, types=replace(STYLE.types, tag=Type(10, bold=True), pin=Type(10)))
     assert text_width("!!", "pin", style) == pytest.approx(5.56)
     assert text_width("!!", "tag", style) == pytest.approx(6.66)
-    # A character that the table does not list counts as an em.
-    assert text_width("→", "pin", style) == pytest.approx(10)
+    # Adobe's Symbol: "→" is 987 wide. A character that no table lists counts as an em.
+    assert text_width("→", "pin", style) == pytest.approx(9.87)
+    assert text_width("開", "pin", style) == pytest.approx(10)
     box = text_box(100, 50, "!!", "pin", "end", style)
     assert (box.x + box.w, box.y < 50 < box.y + box.h) == (100, True)
 

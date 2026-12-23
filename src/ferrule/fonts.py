@@ -3,15 +3,17 @@
 The SVG writer names Helvetica as the first font, and the PDF writer sets
 its texts in it and states the width of each character. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
-The placement of a page uses them to keep each text clear of the others. `stem()`
-returns the width of the stroke of a letter. Principle 3 of
+The PDF writer takes a Greek letter, such as θ, from the font Symbol. A text
+counts such a character at its width in Symbol, from `data/corefonts.toml`.
+The placement of a page uses the widths to keep each text clear of the
+others. `stem()` returns the width of the stroke of a letter. Principle 3 of
 docs/symbols.md compares that width with the pen.
 
 A data table with a problem reads as missing (ferrule.data), and the build
 reports it as a `data-file` error. A page still draws then. Without the
-widths, each character counts as `_PLAIN_WIDTH` wide. Without the
-extents, a font takes `_PLAIN_EXTENTS`. Without the stems, `stem()`
-returns None.
+widths of Helvetica, each of its characters counts as `_PLAIN_WIDTH` wide.
+Without the extents, a font takes `_PLAIN_EXTENTS`. Without the stems,
+`stem()` returns None.
 """
 
 from __future__ import annotations
@@ -26,8 +28,8 @@ from ferrule.data import rows
 from ferrule.scene import Anchor, Box, Font, Text
 from ferrule.style import STYLE, Style
 
-# The width of a character that the table does not list, in thousandths of the size.
-# It is one em. The widest characters in the table are one em wide.
+# The width of a character that neither font has, in thousandths of the size.
+# It is one em. The widest characters of Helvetica are one em wide.
 _UNKNOWN = 1000
 
 # The width of each character, and the ascent and descent of a font, in thousandths of the
@@ -38,9 +40,27 @@ _PLAIN_EXTENTS = (750, -250)
 
 
 @cache
+def symbols() -> dict[str, tuple[int, int]]:
+    """Return the code and the width of each character that only Symbol has."""
+    return {row["char"]: (row["code"], row["width"]) for row in rows("corefonts", "symbol")}
+
+
+@cache
 def _widths() -> dict[str, tuple[int, int]]:
-    """Return the regular and bold width of each character, in thousandths of the size."""
-    return {row["char"]: (row["regular"], row["bold"]) for row in rows("helvetica", "widths")}
+    """Return the regular and bold width of each character, in thousandths of the size.
+
+    Symbol has no bold, so its characters have one width.
+    """
+    listed = {char: (width, width) for char, (_, width) in symbols().items()}
+    return listed | {
+        row["char"]: (row["regular"], row["bold"]) for row in rows("helvetica", "widths")
+    }
+
+
+@cache
+def _unlisted() -> int:
+    """Return the width of a character that `_widths()` does not list, in thousandths of the size."""
+    return _UNKNOWN if rows("helvetica", "widths") else _PLAIN_WIDTH
 
 
 @cache
@@ -57,9 +77,7 @@ def extents(font: str) -> tuple[int, int]:
 def advance(char: str, bold: bool) -> int:
     """Return the width that `text_width()` counts for *char*, in thousandths of the size."""
     widths = _widths()
-    if not widths:
-        return _PLAIN_WIDTH
-    return widths[char][1 if bold else 0] if char in widths else _UNKNOWN
+    return widths[char][1 if bold else 0] if char in widths else _unlisted()
 
 
 @cache
@@ -82,17 +100,12 @@ def stem(role: Font, style: Style = STYLE) -> float | None:
 def text_width(text: str, role: Font, style: Style = STYLE) -> float:
     """Return the width of *text*, in points, set in the size of *role*.
 
-    A character that the table does not list counts as one em wide. When
-    the build can't read the table, each character counts as
-    `_PLAIN_WIDTH` wide.
+    A character that neither Helvetica nor Symbol has counts as one em
+    wide. When the build can't read the widths of Helvetica, each character
+    that Symbol lacks counts as `_PLAIN_WIDTH` wide.
     """
     kind = style.types[role]
-    widths = _widths()
-    if not widths:
-        return len(text) * _PLAIN_WIDTH * kind.size / 1000
-    bold = 1 if kind.bold else 0
-    total = sum(widths[c][bold] if c in widths else _UNKNOWN for c in text)
-    return total * kind.size / 1000
+    return sum(advance(char, kind.bold) for char in text) * kind.size / 1000
 
 
 def text_box(

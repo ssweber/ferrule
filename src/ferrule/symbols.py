@@ -1724,10 +1724,13 @@ def _iec_temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
 def _iec_temp_switch(lines: int, nc: bool, style: Style) -> Drawing:
     """Return an IEC temperature switch, wide enough for the mark θ on its fixed lead.
 
-    The fixed lead is as long as the mark is wide, and `text_gap` longer.
-    The grid rounds the width up.
+    The fixed lead is `text_gap` longer than the longer side of the mark's
+    box. On an upright page the lead runs down the page and the mark stays
+    upright, so the height of the mark lies along the lead. The grid rounds
+    the width up.
     """
-    room = style.sizes.post + fonts.text_width("θ", "mark", style) + style.text_gap
+    mark = fonts.text_box(0, 0, "θ", "mark", "middle", style)
+    room = style.sizes.post + max(mark.w, mark.h) + style.text_gap
     return _poles(lambda y, w, st: _iec_temp(y, w, nc, st), width=lambda k: 2 * room)(
         lines, nc, style
     )
