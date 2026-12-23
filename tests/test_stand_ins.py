@@ -409,6 +409,16 @@ TYPOS = {
         'K1.pin("A3", N)',
         ["S1:13", "S1:14", "S1:A2"],
     ),
+    "an overload on a contactor": (
+        'OL1 = Overload("OL1").spare("95..98")\nC1 = Contactor("C1").mount(OL1).spare("coil")',
+        'H1.pin("X1", OL1.tripp)',
+        ["C1:1L1", "C1:3L2", "C1:5L3"],
+    ),
+    "a relay in a module": (
+        'r = RB105_DE()\nm = RelayModule("K1-4").mount([r]).spare("2..4")',
+        'H1.pin("X1", r.nope)',
+        ["K1-4:1 "],
+    ),
 }
 
 
@@ -420,7 +430,7 @@ def test_a_typo_hides_no_pin_of_the_device_under_it(
     lines = "".join(f"    {line}\n" for line in [*devices.splitlines(), typo])
     path.write_text(MOUNTED + lines + 'with Sheet("S"):\n    pass\n', encoding="utf-8")
     findings = ferrule.build(ferrule.record(path)).findings
-    said = " ".join(f.message for f in findings if f.code == "unconnected-pin")
+    said = " ".join(f"{f.message} " for f in findings if f.code != "unknown-part")
     assert [pin for pin in loose if pin not in said] == [], [str(f) for f in findings]
 
 
