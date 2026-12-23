@@ -59,6 +59,9 @@ winding is 30° off that of the line, so it adds up with the other loads as a
 phasor. The build adds it in full when contacts can put the other end of the
 winding on two lines at the same time.
 
+The poles of the star contactor are the exception. They carry current only in
+star, so each one counts a third of the motor's current (`STAR`).
+
 When no source reaches a pole, as with a fuse in a star point, its current
 flows through the loads on both sides, so the smaller of the two sums counts.
 The build assumes one power factor for all loads. It assumes that no load
@@ -101,8 +104,9 @@ at its motor doesn't count, because it can short nothing.
 
 Past that limit, the build drops a path only when the contacts that all
 paths to a point need are a short (`Net.walk()`). It counts the whole motor
-for a winding in delta. So the current can be too high, and the limit makes
-none too low. No current of a motor that may be in delta is sure there.
+for a winding in delta and for a star contactor. So the current can be too
+high, and the limit makes none too low. No current of a motor that may be in
+delta is sure there.
 """
 
 from __future__ import annotations
@@ -162,6 +166,17 @@ WINDING = 1 / math.sqrt(3)
 
 The overload in the delta circuit is set to "motor rated current In x 0.58":
 ABB Control, catalog 1SBC009500R1002, page 2/9.
+"""
+
+STAR = 1 / 3
+"""The current of the star contactor of a star-delta starter, as a share of the motor's current.
+
+It is the current of a start in star against that of a start in delta: "current
+inrush is reduced to a third of direct starting current". The same page calls
+star-delta starting "ideal for machines with no-load starting and little
+inertia". The source is the catalog 1SBC009500R1002 of ABB Control, page 1/5.
+The table on page 2/9 lists the star contactors A 9, A 12 and A 26 for motors
+of 22 A, 30 A and 50 A.
 """
 
 TRIES = 64
@@ -545,14 +560,17 @@ class Net:
         self._rank = {point: i for i, point in enumerate(self.next)}
         self.windings: dict[Taker, tuple[Taker, ...]] = {}
         self.unsettled: set[Taker] = set()
+        self._deltas: dict[Taker, set[frozenset[Source]]] = {}
         for taker, each in pairs.items():
             ends = [(a, b) for a, b in each if a is not None and b is not None]
             if len(ends) == len(each) == 3:
                 if (lines := self.in_delta(ends)) is None:
                     self.unsettled.add(taker)
                 elif lines:
+                    self._deltas[taker] = lines
                     self.windings[taker] = tuple(_winding(taker, two, WINDING) for two in ends)
         self._found_feeds: dict[Link, tuple[list[_Feed], list[_Feed]]] = {}
+        self._stars: dict[Sides, dict[Taker, Taker]] = {}
 
     def in_delta(self, windings: Sequence[tuple[int, int]]) -> set[frozenset[Source]] | None:
         """Return each set of three lines on which some state of the contacts puts *windings* in delta.
@@ -690,6 +708,33 @@ class Net:
     def by_rank(self, sources: Iterable[Source]) -> list[Source]:
         """Return *sources* in the order of their points."""
         return sorted(sources, key=lambda x: (min(map(self.order_of, self.points_on[x])), x.number))
+
+    def stars(self, sides: Sides) -> dict[Taker, Taker]:
+        """Return each motor whose star contactor closes *sides*, with the winding that it carries.
+
+        Closing it joins the ends of the three windings, or the starts, while
+        the lines feed the other side of each winding. Other contacts must be
+        able to put the motor in delta on the same lines. The share `STAR` is
+        that of the current in delta, so it is wrong for a star on another
+        supply.
+        """
+        if sides not in self._stars:
+            self._stars[sides] = {
+                taker: _winding(taker, each[0].leads, STAR)
+                for taker, each in self.windings.items()
+                if self._in_star(taker, sides)
+            }
+        return self._stars[sides]
+
+    def _in_star(self, taker: Taker, sides: Sides) -> bool:
+        before, after = self.places(Sides()), self.places(sides)
+        starts, ends = zip(*(x.leads for x in self.windings[taker]), strict=True)
+        for star, fed in ((starts, ends), (ends, starts)):
+            joined = len({after.at(x) for x in star}) == 1 < len({before.at(x) for x in star})
+            if joined and not after.on(star[0]):
+                lines = self.on_lines(fed, sides)
+                return bool(lines) and lines <= self._deltas[taker]
+        return False
 
     def places(self, sides: Sides) -> Places:
         """Return the places when the poles of *sides* are closed too."""
@@ -875,13 +920,20 @@ class _Feed:
 
         When the pole feeds one winding of a load in delta, that winding
         counts. The other end of the winding must have a source while the
-        pole carries current. Otherwise the load itself counts.
+        pole carries current. A pole of the star contactor of a motor carries
+        the current of one winding too, that in star. Otherwise the load
+        itself counts.
         """
         behind = {x for x in self.past if not self._ends(x)}
         here = {x for point in behind for x in self.net.takers_at.get(point, ())}
+        stars: dict[Taker, Taker] = {}
+        if self.pole is not None and self.source not in self.net.points_on:
+            stars = self.net.stars(Sides({self.pole.side}))
         found = {}
         for taker in self.net.takers:
-            if taker in here:
+            if taker in here and taker in stars:
+                found[taker] = stars[taker], self._ways(taker, behind)
+            elif taker in here:
                 fed = [x for x in self.net.windings.get(taker, ()) if behind.intersection(x.leads)]
                 ways = self._ways(fed[0], behind) if len(fed) == 1 else set()
                 found[taker] = (fed[0], ways) if any(ways) else (taker, self._ways(taker, behind))
@@ -1245,6 +1297,16 @@ def feeds_one_winding(model: Model, poles: Iterable[Pole], rec: DeviceRec, part:
         if ways and motor in (taker, taker.whole)
     ]
     return bool(each) and motor not in each
+
+
+def joins_star(model: Model, poles: Iterable[Pole], rec: DeviceRec, part: str) -> bool:
+    """Say whether *poles* are those of the star contactor of the motor *part* of *rec* (`Net.stars()`)."""
+    net = net_in(model)
+    links = [net.links.get((id(device), name, number)) for device, name, number in poles]
+    sides = Sides(x.side for x in links if x is not None)
+    return len(sides) == 1 and any(
+        x.load.rec is rec and x.load.part == part for x in net.stars(sides)
+    )
 
 
 def unsettled(model: Model, rec: DeviceRec, part: str) -> bool:

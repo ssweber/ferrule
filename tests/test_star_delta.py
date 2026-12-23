@@ -203,6 +203,81 @@ def test_the_notes_on_parts_with_no_rating_name_the_current_of_the_winding(tmp_p
     assert notes["OL1"].hint.startswith("pick one whose range holds 8.083 A")
 
 
+def test_a_star_contactor_is_rated_for_a_third_of_the_motor(tmp_path: Path) -> None:
+    def with_star(hp: str, rows: str = ROWS) -> list[str]:
+        devices = PARTS.replace('"KS", hp=7.5', f'"KS"{hp}') + MOTOR
+        return said(build(tmp_path, devices, rows))
+
+    warning = (
+        "warning: KS is rated 3.3 hp, and it switches M1, which counts as 3.334 hp. KS joins the "
+        "windings of M1 in a star. A start in star draws a third of the current of a start in "
+        "delta (ABB 1SBC009500R1002, page 1/5). So the build counts a third of the motor's "
+        "current. That suits a motor that starts with little or no load."
+    )
+    assert with_star(", hp=3.4") == []
+    assert with_star(", hp=3.3") == [warning]
+    # The star may join the starts of the windings, and two poles are enough for it.
+    turned = 'M1.pin({"U1": u2, "V1": v2, "W1": w2, "U2": u1, "V2": v1, "W2": w1})\n'
+    assert with_star(", hp=3.3", ROWS.replace(LEADS, turned)) == [warning]
+    two = 'KS.pin({"1L1": u2, "2T1": v2, "3L2": v2, "4T2": w2}).spare("5L3", "6T3")\n'
+    assert with_star(", hp=3.3", ROWS.replace(STAR, two)) == [warning]
+    (note,) = with_star("")
+    assert note == (
+        "info: KS states no horsepower rating. It switches M1, which is 10 hp. KS joins the "
+        "windings of M1 in a star. A start in star draws a third of the current of a start in "
+        "delta (ABB 1SBC009500R1002, page 1/5). So the build counts 4.6667 A, a third of the "
+        "motor's 14 A. That suits a motor that starts with little or no load."
+    )
+
+
+def test_a_star_contactor_rated_in_amps_carries_a_third_of_the_motor(tmp_path: Path) -> None:
+    def with_star(amps: float) -> list[str]:
+        star = f'KS = Amped("KS", amps={amps})'
+        devices = PARTS.replace('KS = Contactor("KS", hp=7.5)', star) + MOTOR
+        return said(build(tmp_path, devices, ROWS))
+
+    assert with_star(4.667) == []
+    assert with_star(4.6) == [
+        "warning: KS may carry 4.6667 A for a winding of M1, over its rating of 4.6 A"
+    ]
+
+
+def test_a_star_on_another_supply_than_the_delta_gets_no_share(tmp_path: Path) -> None:
+    devices = "".join(
+        f'{x} = Contactor("{x}", hp={hp}).spare("coil")\n'
+        for x, hp in {"KL": 20, "KH": 20, "KD": 20, "KS": 3}.items()
+    )
+    devices += 'M1 = SixLead("M1", hp=10, fla=28, volts="240vac")\n'
+    rows = (
+        "with power(H1, H2, H3):\n    with wire(KL) as (u1, v1, w1): ...\n"
+        "with power({}): feed(KH.poles)\n"
+        'KH.pin({{"2T1": u1, "4T2": v1, "6T3": w1}})\n'
+        "with power(H2, H3, H1):\n    with wire(KD) as (u2, v2, w2): ...\n"
+    )
+    # A third of the current at 240 V says nothing about a star on 480 V.
+    each = [rows.format(x) + STAR + LEADS for x in ("H1, H2, H3", "L1, L2, L3")]
+    same, other = (said(build(tmp_path, devices, x)) for x in each)
+    assert [x[:40] for x in same] == ["warning: KS is rated 3 hp, and it switch"]
+    assert other == []
+
+
+def test_only_the_contactor_that_makes_the_star_is_a_star_contactor(tmp_path: Path) -> None:
+    devices = PARTS.replace('"KS", hp=7.5', '"KS", hp=0.5') + MOTOR
+    for wrong in WRONG.values():
+        assert not any("KS" in x for x in said(build(tmp_path, devices, _wrong(wrong))))
+    # With one pole that joins nothing, the star has only two windings.
+    two = 'KS.pin({"1L1": u2, "2T1": v2}).spare("3L2", "4T2", "5L3", "6T3")\n'
+    assert said(build(tmp_path, devices, ROWS.replace(STAR, two))) == []
+
+
+def test_a_star_contactor_of_a_motor_with_no_horsepower_gets_the_note(tmp_path: Path) -> None:
+    built = build(tmp_path, PARTS + MOTOR.replace("hp=10, ", ""), ROWS)
+    assert said(built) == [
+        f"info: M1 states no hp=, so the build did not check the rating of {tag}"
+        for tag in ("KD", "KM", "KS")
+    ]
+
+
 # ── Soft starters ───────────────────────────────────────────────────────
 
 SOFT = 'S1 = SoftStarter("S1", amps={}).spare("ST", "Run").pin({{"A1": P, "A2": N}})\n'

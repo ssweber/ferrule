@@ -8,7 +8,7 @@ from typing import assert_never
 
 from ferrule.capacity import Current, LeftOut
 from ferrule.connect import Connection
-from ferrule.currents import WINDING, Doubt
+from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, Words, spread
@@ -170,6 +170,12 @@ def share_note(tag: str, motor: str, part: float, amps: float | None = None) -> 
     """
     of = "the motor's current" if amps is None else f"the motor's {amps_text(amps)}"
     carries = "" if amps is None else f"{amps_text(amps * part)}, "
+    if part == STAR:
+        return (
+            f"{tag} joins the windings of {motor} in a star. A start in star draws a third of the "
+            "current of a start in delta (ABB 1SBC009500R1002, page 1/5). So the build counts "
+            f"{carries}a third of {of}. That suits a motor that starts with little or no load."
+        )
     return (
         f"In delta, each pole of {tag} feeds one winding of {motor}, "
         f"which carries {carries}{share_text(part, 1)} of {of}."

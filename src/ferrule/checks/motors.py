@@ -15,7 +15,7 @@ from ferrule.checks._common import (
     share_text,
     unsettled_text,
 )
-from ferrule.currents import WINDING, unsettled
+from ferrule.currents import STAR, WINDING, unsettled
 from ferrule.data import overload_max
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.motors import (
@@ -57,8 +57,10 @@ def contactor_hp(model: Model) -> list[Finding]:
     note. A motor counts with 1/√3 of its horsepower when each pole feeds one
     winding of it in delta (`motors.share()`).
 
-    When too many contactors are around a motor whose type pairs its
-    windings, the build doesn't know whether they put it in delta. It then
+    The star contactor of a motor counts a third of its horsepower. A rating
+    below that is a warning, because the check depends on which contacts
+    are closed. When too many contactors are around a motor whose type pairs
+    its windings, the build doesn't know whether they put it in delta. It then
     counts the whole motor. A rating below that is a warning when 1/√3 of the
     motor would fit it.
 
@@ -74,6 +76,7 @@ def contactor_hp(model: Model) -> list[Finding]:
         if not (ratings and rec.contactor):
             continue
         poles = contactor_poles(model, rec)
+        star = {m.key for m in driven if share(model, poles, m) == STAR}
         each = [
             _judged(
                 model,
@@ -84,7 +87,7 @@ def contactor_hp(model: Model) -> list[Finding]:
                     for m in sorted(mine, key=lambda m: name_order(m.text))
                 ],
             )
-            for keys in motors_on(model, poles)
+            for keys in (*motors_on(model, poles), star)
             if (mine := [m for m in driven if m.key in keys])
         ]
         said = [x for x in each if x is not None]
@@ -195,7 +198,10 @@ def _under(
     switched: list[tuple[MotorLoad, float]],
     total: float,
 ) -> Finding:
-    """Return the error for a contactor rated below the horsepower of the motors that it switches."""
+    """Return the finding for a contactor rated below the horsepower of the motors that it switches.
+
+    It is an error, or a warning for a star contactor.
+    """
     tag = py_name(rec.tag)
     mine = [m for m, _ in switched]
     names = joined([m.text for m in mine])
@@ -216,6 +222,7 @@ def _under(
         problem=f"{tag} is rated {rated:g} hp, and it switches {names}, {which}."
         + "".join(f" {share_note(tag, m.text, part)}" for m, part in switched if part < 1),
         hint=f"use a {tag} rated {at_least(total)} hp or more",
+        level="warning" if any(part == STAR for _, part in switched) else "error",
     )
 
 
