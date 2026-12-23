@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
 from typing import assert_never
 
 from ferrule.checks._common import (
     amps_text,
-    carried_text,
+    by_hand,
+    doubt_text,
     joined,
     load_level,
     rating_at,
@@ -14,7 +16,9 @@ from ferrule.checks._common import (
 )
 from ferrule.data import Source, awg_order, protection_max
 from ferrule.findings import Finding, Level, finding, site
+from ferrule.hints import Hint, spread
 from ferrule.ids import PinId
+from ferrule.phasors import largest
 from ferrule.protection import (
     Protection,
     covered_sizes,
@@ -32,21 +36,25 @@ from ferrule.resolve import Model, lock_miss
 def protection_current(model: Model) -> list[Finding]:
     """Report each protective part whose load is over its rating, or over 80 % of it.
 
-    Over the rating is an error, and above 80 % of it is a warning, so the
-    rating is at least 1.25 times the load. The pole that
-    carries the most counts. A part with no stated rating is not checked. A
-    rating that can't be given in amps is a `rating-value` error. Two
-    ratings on one part are not checked, and the recorder has already
-    reported them.
+    A current above 80 % of the rating is a warning, so the rating is at
+    least 1.25 times the load. A current that surely flows is an error when
+    it is over the rating. A current that depends on which loads are on, on
+    their supplies or on their power factors stays a warning.
+    checks/rated.py does the same for its poles. The finding gives the
+    largest current of one pole. Its hint gives the largest sure current
+    too, when that one makes it an error.
+
+    A part with no stated rating is not checked. A rating that can't be
+    given in amps is a `rating-value` error. Two ratings on one part are not
+    checked, and the recorder has already reported them.
     """
     found: list[Finding] = []
     for guard in protections(model):
         rating = guard.rating
         match guard.amps:
             case int() | float() as amps if rating is not None:
-                level = load_level(guard.most, amps)
-                if level is not None:
-                    found.append(_over(guard, rating, amps, level))
+                if load_level(guard.most, amps) is not None:
+                    found.append(_over(guard, rating, amps))
             case Unusable() if rating is not None and isinstance(rating.quantity, Ambiguous):
                 pass
             case Unusable(reason=reason) if rating is not None:
@@ -60,18 +68,31 @@ def protection_current(model: Model) -> list[Finding]:
     return found
 
 
-def _over(guard: Protection, rating: Value, amps: float, level: Level) -> Finding:
+def _over(guard: Protection, rating: Value, amps: float) -> Finding:
     """Return the finding for a protective part whose load is over 80 % of its rating, at the rating."""
-    pole = max(guard.poles, key=lambda p: p.amps)
-    carries = f"{guard.text} {carried_text(pole)}"
-    if level == "error":
-        label = f"{carries}, over its rating of {amps_text(amps)}"
-    else:
-        label = f"{carries}, {share_text(pole.amps, amps)} of its rating of {amps_text(amps)}"
-    hint = (
-        f"use a {guard.text} rated {amps_text(guard.minimum or 0.0)} or more, "
-        f"which is 125% of its load, or move loads off {guard.text}"
+    tag = guard.text
+    sure = largest(x.sure for x in guard.carries)
+    most = next(x for x in guard.carries if x.most.amps == guard.most)
+    is_sure = math.isclose(sure.amps, guard.most)
+    current = sure if is_sure else most.most
+    level: Level = "error" if load_level(sure.amps, amps) == "error" else "warning"
+    label = (
+        f"{tag} {'carries' if is_sure else 'may carry'} {amps_text(current.amps)} "
+        f"for {joined([x.text for x in current.loads])}, "
     )
+    if load_level(current.amps, amps) == "error":
+        label += f"over its rating of {amps_text(amps)}"
+    else:
+        label += f"{share_text(current.amps, amps)} of its rating of {amps_text(amps)}"
+    hint = (
+        f"use a {tag} rated {amps_text(guard.minimum or 0.0)} or more, "
+        f"which is 125% of its load, or move loads off {tag}"
+    )
+    if not is_sure and level == "error":
+        alone = spread([x.code for x in sure.loads], last=" and ")
+        hint = Hint(f"{tag} carries {amps_text(sure.amps)} for ", alone, f" alone, so {hint}")
+    elif not is_sure:
+        hint = by_hand(doubt_text(most.doubt, most.doubtful), hint, f"{tag} never carries")
     return finding("protection-current", rating_at(rating, label), hint=hint, level=level)
 
 

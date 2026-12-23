@@ -300,7 +300,7 @@ def test_each_pole_of_a_two_pole_breaker_carries_its_own_line(tmp_path: Path) ->
         (
             "protection-current",
             "warning",
-            "CB1 carries 1.8 A to SV2, 90% of its rating of 2 A",
+            "CB1 carries 1.8 A for SV2, 90% of its rating of 2 A",
             "use a CB1 rated 2.25 A or more, which is 125% of its load, or move loads off CB1",
         )
     ]
@@ -349,26 +349,63 @@ def test_a_rating_above_what_240_4_d_covers_needs_no_listed_gauge(tmp_path: Path
 # ── protection-current ──────────────────────────────────────────────────
 
 
+FIX = "use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1"
+UNSURE = (
+    "the build can't tell whether SV1 and SV2 are on at the same time. Check the current by hand. "
+    f"If it is too high, {FIX}. If FU1 never carries that much, leave it as it is"
+)
+BOTH = "with power(DC_24V, ret=DC_0V):\n    with wire(FU1):\n        load(SV1)\n        load(SV2)\n"
+
+
 @pytest.mark.parametrize(
-    ("amps", "level", "message"),
+    ("sheet", "amps", "level", "message", "hint"),
     [
-        ("0.7", "error", "FU1 carries 0.8 A to SV1 and SV2, over its rating of 0.7 A"),
-        ("0.9", "warning", "FU1 carries 0.8 A to SV1 and SV2, 89% of its rating of 0.9 A"),
+        (
+            BOTH,
+            "0.7",
+            "error",
+            "FU1 carries 0.8 A for SV1 and SV2, over its rating of 0.7 A",
+            FIX,
+        ),
+        (
+            BOTH,
+            "0.9",
+            "warning",
+            "FU1 carries 0.8 A for SV1 and SV2, 89% of its rating of 0.9 A",
+            FIX,
+        ),
+        # A contact of R1 is before SV2.
+        (
+            FUSED,
+            "0.7",
+            "warning",
+            "FU1 may carry 0.8 A for SV1 and SV2, over its rating of 0.7 A",
+            UNSURE,
+        ),
+        (
+            FUSED,
+            "0.9",
+            "warning",
+            "FU1 may carry 0.8 A for SV1 and SV2, 89% of its rating of 0.9 A",
+            UNSURE,
+        ),
+        (
+            FUSED,
+            "0.4",
+            "error",
+            "FU1 may carry 0.8 A for SV1 and SV2, over its rating of 0.4 A",
+            f"FU1 carries 0.5 A for SV1 alone, so {FIX}",
+        ),
     ],
+    ids=["over", "near", "over with a contact", "near with a contact", "one load is over"],
 )
 def test_a_fuse_with_less_than_125_percent_of_its_load_is_a_finding(
-    tmp_path: Path, amps: str, level: str, message: str
+    tmp_path: Path, sheet: str, amps: str, level: str, message: str, hint: str
 ) -> None:
-    built = build(tmp_path, devices(f"amps={amps}"))
-    assert found(built, *CHECKED) == [
-        (
-            "protection-current",
-            level,
-            message,
-            "use a FU1 rated 1 A or more, which is 125% of its load, or move loads off FU1",
-        )
-    ]
-    (finding,) = without_ratings(built.findings)
+    more = "with power(DC_24V, ret=DC_0V):\n    load(R1)\n" if sheet == BOTH else ""
+    built = build(tmp_path, devices(f"amps={amps}"), sheet + more)
+    assert found(built, *CHECKED) == [("protection-current", level, message, hint)]
+    (finding,) = [f for f in built.findings if f.code == "protection-current"]
     assert finding.frames[0].where.line == 16
     assert "amps=" in finding.frames[0].lines[0]
 

@@ -3,21 +3,25 @@
 Every rating and draw in these drawings is made up.
 
 `plain()` turns off both changes that opened.py makes to the sums of the
-walk, so a build gives what the walk alone finds. The tests at the end
-compare the two builds. They do it on the drawings of this file, on those of
-test_unrated.py, on the examples and on random circuits. `trial()` closes
-every set of contacts of a random circuit that shorts nothing, and it reads
-no code of ferrule. It says which loads a part ever carries, and which ones
-never stay on without the part.
+walk, so a build gives what the walk alone finds for an output and a
+contactor. The tests at the end compare the two builds. They do it on the
+drawings of this file, on those of test_unrated.py, on the examples and on
+random circuits. `trial()` closes every set of contacts of a random circuit
+that shorts nothing, and it reads no code of ferrule. It says which loads a
+part ever carries, which ones never stay on without the part, and the
+largest current through the part. The current of a fuse, which comes from
+currents.py, is compared with that one.
 """
 
 from __future__ import annotations
 
+import cmath
 import itertools
 import math
+import re
 import tempfile
 from collections import defaultdict
-from collections.abc import Collection, Generator
+from collections.abc import Callable, Collection, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -137,6 +141,7 @@ FUSED = 'F1 = Fuse("F1", amps=0.5)\nLS1, LS2 = LimitSwitch("LS1"), LimitSwitch("
 TWO = FUSED + 'V1 = Lamp("V1", fla=0.4)\nV2 = Lamp("V2", fla=0.4)'
 BACK = "with power({}):\n    with wire(F1) as BACK: ...\n"
 OVER = [("error", "F1 carries 0.8 A for V1 and V2, over its rating of 0.5 A")]
+MAY_OVER = [("warning", "F1 may carry 0.8 A for V1 and V2, over its rating of 0.5 A")]
 ONE_LINE = "with power({}):\n    with wire(CB1) as LINE: ...\nMA.pin(Return, And(C1, LINE))\n"
 MOTORS = (
     'CB1 = Breaker("CB1", poles=1, amps=50)\n'
@@ -158,8 +163,9 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     ),
     "a three-phase load with a neutral": (
         'F1 = Fuse("F1", amps=0.5)\nV1 = FourWire("V1", fla=10)',
+        # The neutral carries nothing when the load is balanced, and 10 A when one line is on.
         BACK.format("X0") + "V1.pin(Return, BACK)\nwith power(X1, X2, X3): load(V1)",
-        [],
+        [("warning", "F1 may carry 10 A for V1, over its rating of 0.5 A")],
     ),
     "a contactor in the return of a motor": (
         MOTORS + 'Switch1("C1", hp=3)',
@@ -190,7 +196,7 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         TWO,
         BACK.format("N") + "V1.pin(Return, And(LS1, BACK))\nV2.pin(Return, BACK)\n"
         "with power(H):\n    load(V1)\n    load(V2)",
-        OVER,
+        MAY_OVER,
     ),
     "two loads on two hot lines": (
         TWO,
@@ -204,15 +210,17 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         OVER,
     ),
     "two lines on an output that may be a center tap": (
+        # The transformer states no voltage, so the build can't tell the angles.
         TWO,
         BACK.format("T1.y2")
         + "with power(T1.y1, ret=BACK): load(V1)\nwith power(T1.y3, ret=BACK): load(V2)",
-        [],
+        MAY_OVER,
     ),
     "a contact beside the fuse": (
+        # With LS2 open, F1 carries the 5 A.
         FUSED + 'V1 = Lamp("V1", fla=5)',
         BACK.format("N").replace("F1", "Or(F1, LS2)") + "with power(H, ret=BACK): load(V1)",
-        [],
+        [("warning", "F1 may carry 5 A for V1, over its rating of 0.5 A")],
     ),
     "two loads that are never on together": (
         # Y is on P or on M. V1 is on only in the first state, and V2 only in the second one.
@@ -239,11 +247,12 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
     ),
     "two loads beside the contacts of one path": (
         # V1 is on only with LS2 open, and V2 only with LS1 open. With both closed, P is on M.
+        # The build finds a state of the contacts for each load alone, so it adds the two loads.
         TWO,
         "with power(M):\n    with wire(F1) as X: ...\nwith power(P):\n    with wire(LS1) as W: ...\n"
         "LS2.pin({'13': W, '14': X})\n"
         "with power(W, ret=X): load(V1)\nwith power(P, ret=W): load(V2)",
-        [],
+        MAY_OVER,
     ),
     "a load beside a contact that has both ends on one point": (
         FUSED + 'V1 = Lamp("V1", fla=5)',
@@ -252,18 +261,14 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         [],
     ),
     "three lines behind one contactor, on a fused neutral": (
-        # K1 switches the three lines together, but one line can still be lost.
+        # K1 switches the three lines together, so the neutral carries nothing. No load has a
+        # fuse of its own that could leave one line alone.
         FUSED + 'K1 = Contactor("K1")\n'
         'V1 = Lamp("V1", fla=8)\nV2 = Lamp("V2", fla=8)\nV3 = Lamp("V3", fla=8)',
         BACK.format("X0") + "with power(X1, X2, X3):\n    with wire(K1) as (A, B, C): ...\n"
         "with power(A, ret=BACK): load(V1)\nwith power(B, ret=BACK): load(V2)\n"
         "with power(C, ret=BACK): load(V3)",
-        [
-            (
-                "error",
-                "F1 may carry 8 A for V1, over its rating of 0.5 A",
-            )
-        ],
+        [("warning", "F1 may carry 8 A for V1, over its rating of 0.5 A")],
     ),
     "two loads on one pair of points with two supplies": (
         TWO,
@@ -364,7 +369,7 @@ def plain() -> Generator[None]:
                     model.point_of.get(model.collected.pin(rec, pin.name))
                     for pin in part.poles[number]
                 )
-                seen |= walk.walk(opened._load_side(walk, a, b))
+                seen |= walk.walk(opened.load_side(walk, a, b))
         return Carried((), (), (), (), False, tuple(walk.fed(seen)[0]))
 
     with pytest.MonkeyPatch.context() as patch:
@@ -374,8 +379,8 @@ def plain() -> Generator[None]:
 
 
 def currents(built: BuiltProject) -> dict[tuple[str, str | None], BuiltCurrent]:
-    """Return each current of *built*, by its device and the name of its pole or output."""
-    found = {(x.device, pole.part): pole for x in built.protections for pole in x.poles}
+    """Return each current of a group of *built*, by its device and the name of its output."""
+    found: dict[tuple[str, str | None], BuiltCurrent] = {}
     for group in built.groups:
         for each in (*group.currents, *([group.common] if group.common is not None else [])):
             found[group.device, each.part] = each
@@ -385,8 +390,8 @@ def currents(built: BuiltProject) -> dict[tuple[str, str | None], BuiltCurrent]:
 def differs_only_by_returning_loads(built: BuiltProject, walked: BuiltProject) -> set[str]:
     """Ask that each current is a sum of the walk, or one of returning loads that is larger.
 
-    A sum of the walk may lack loads. Return their names. A finding of a fuse
-    may differ only where a current does.
+    A sum of the walk may lack loads. Return their names. A finding of an
+    output may differ only where a current does.
     """
     new, old = currents(built), currents(walked)
     assert new.keys() == old.keys()
@@ -450,6 +455,12 @@ KINDS = {
     "B": 'Break1("{}")',
 }
 INNER = ("TB[1]", "TB[2]", "TB[3]")
+THIRD = cmath.rect(1, math.radians(120))
+# The potential of each source. That of a transformer's output is one of those that it may have.
+POTENTIALS: dict[str, complex] = {
+    **{"P": 1, "Q": 1, "M": 0, "X0": 0, "X1": 1, "X2": THIRD.conjugate(), "X3": THIRD},
+    **dict(zip(TAPS, (1, 0, -1), strict=True)),
+}
 
 
 @dataclass(frozen=True)
@@ -547,16 +558,26 @@ class Trial:
     `ever` holds the loads that it carries in one state or more: one of
     their ends has no source without it. `stay` holds the loads that are on
     without it in some state. `states` holds, for each state, the loads
-    that it carries, in groups whose currents add up.
+    that it carries, in groups whose currents add up. `flow` is the largest
+    current through the part, without the states in which the trial can't
+    tell the current of a load. `through` holds the sources that each load
+    gets through the part, and `beside` those that reach it without the part.
     """
 
     ever: set[str] = field(default_factory=set)
     stay: set[str] = field(default_factory=set)
     states: list[dict[str, set[str]]] = field(default_factory=list)
+    flow: float = 0.0
+    through: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    beside: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
 
     @property
     def sure(self) -> set[str]:
         return self.ever - self.stay
+
+    def one_path(self, loads: set[str]) -> bool:
+        """Say whether one source feeds all *loads* through the part and reaches none without it."""
+        return bool(set.intersection(*(self.through[x] - self.beside[x] for x in loads)))
 
     def most(self, each: dict[str, float]) -> float:
         """Return the largest sum of *each* over the sure loads that one state adds up."""
@@ -564,8 +585,12 @@ class Trial:
         return max(sums, default=0.0)
 
 
-def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
-    """Return what each part carries, by its tag, or by "a", "b" and "V" for the card."""
+def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[str, Trial]:
+    """Return what each part carries, by its tag, or by "a", "b" and "V" for the card.
+
+    With *fused*, try only the states in which every fuse is closed. A fuse
+    that shorts two sources when all fuses are closed may be open there too.
+    """
     at = {str(pin): i for i, point in enumerate(built.points) for pin in point.pins}
     sources = {
         i: str(rail)
@@ -583,8 +608,8 @@ def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
         for i, (points, _, _) in enumerate(circuit.loads, 1)
     }
 
-    def reach(closed: set[str]) -> dict[int, frozenset[str]] | None:
-        """Return the sources that each end of a load reaches, or None when two are shorted."""
+    def join(closed: set[str]) -> tuple[Callable[[int], int], dict[int, set[str]]]:
+        """Return what tells joined points by one of them, and the sources on each such point."""
         of: dict[int, int] = {}
 
         def top(x: int) -> int:
@@ -597,7 +622,15 @@ def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
         reached: dict[int, set[str]] = defaultdict(set)
         for point, name in sources.items():
             reached[top(point)].add(name)
-        if any(len(supply & x) > 1 for supply in SUPPLIES for x in reached.values()):
+        return top, reached
+
+    def shorts(on: set[str]) -> bool:
+        return any(len(supply & on) > 1 for supply in SUPPLIES)
+
+    def reach(closed: set[str]) -> dict[int, frozenset[str]] | None:
+        """Return the sources that each end of a load reaches, or None when two are shorted."""
+        top, reached = join(closed)
+        if any(map(shorts, reached.values())):
             return None
         return {end: frozenset(reached[top(end)]) for own in ends.values() for end in own}
 
@@ -606,10 +639,28 @@ def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
         every = set().union(*(reached[end] for end in ends[load]))
         return max((every & supply for supply in SUPPLIES), key=len)
 
+    amps = {f"V{i}": fla for i, (_, fla, _) in enumerate(circuit.loads, 1)}
+
+    def current(reached: dict[int, frozenset[str]], load: str, off: int) -> complex | None:
+        """Return the current of *load* at its end *off*, or None when nothing tells it.
+
+        Nothing says how a load on three sources divides its current, except
+        on the three lines of X1, X2 and X3.
+        """
+        on = lines(reached, load)
+        (near,) = reached[off] & on
+        if len(on) > 2 and on != {"X1", "X2", "X3"}:
+            return None
+        away = POTENTIALS[near] - sum(POTENTIALS[x] for x in on) / len(on)
+        return amps[load] * away / abs(away)
+
+    fuses = {x for x in poles if x[0] == "F"}
+    top, on = join(fuses)
+    held = {x for x in fuses if not shorts(on[top(poles[x][0])])} if fused else set()
     states: list[tuple[set[str], dict[int, frozenset[str]]]] = []
     for count in range(len(poles) + 1):
         for some in itertools.combinations(poles, count):
-            reached = reach({*some})
+            reached = reach({*some}) if held <= {*some} else None
             if reached is not None:
                 states.append(({*some}, reached))
     # A load is on when it has as many lines as in the best state, and never on one line alone.
@@ -620,7 +671,10 @@ def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
         for tag, cut in cuts.items():
             without = reach(closed - cut)
             assert without is not None
+            for load, own in ends.items():
+                found[tag].beside[load].update(*(without[end] for end in own))
             groups: dict[str, set[str]] = defaultdict(set)
+            each: list[complex | None] = []
             for load in running:
                 if len(lines(without, load)) == need[load]:
                     found[tag].stay.add(load)
@@ -628,6 +682,8 @@ def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
                 if not off:
                     continue
                 found[tag].ever.add(load)
+                found[tag].through[load].update(*(reached[end] for end in off))
+                each.append(current(reached, load, off[0]))
                 # On a hot line and on DC, all currents add up. On a neutral, or on an output
                 # that may be one, only those of the loads that one line feeds do.
                 near = set().union(*(reached[end] for end in off))
@@ -637,6 +693,9 @@ def trial(built: BuiltProject, circuit: Circuit) -> dict[str, Trial]:
                 elif len(far) < 2:
                     groups[str(far)].add(load)
             found[tag].states.append(groups)
+            known = [x for x in each if x is not None]
+            if len(known) == len(each):
+                found[tag].flow = max(found[tag].flow, abs(sum(known)))
     return found
 
 
@@ -645,7 +704,12 @@ def over(value: float, rated: float) -> bool:
 
 
 def agrees(circuit: Circuit) -> None:
-    """Ask that the build changes a sum of the walk only by what `trial()` finds."""
+    """Ask that the build changes a sum of the walk only by what `trial()` finds.
+
+    Ask too that the current of a fuse is never below the one that `trial()`
+    finds. An error on a fuse may name only loads that no second path leads
+    to from the same source.
+    """
     text = circuit.text()
     built = build(text)
     with plain():
@@ -670,6 +734,20 @@ def agrees(circuit: Circuit) -> None:
             assert counted <= one.sure, note
             assert not over(now.amps, one.most(amps)), note
             assert over(now.amps, sum(amps[x] for x in before - gone)), note
+    tried_closed = trial(built, circuit, fused=True)
+    for guard in built.protections:
+        (pole,), one = guard.poles, tried_closed[guard.device]
+        note = f"{pole}\n{one}\n{text.removeprefix(HEAD.rstrip())}"
+        # The build rounds a current to a microampere.
+        assert one.flow <= pole.amps + 1e-6, note
+        for each in built.findings:
+            if each.code != "protection-current" or guard.device not in each.message.split():
+                continue
+            current = pole.amps
+            sure = {x.split(".")[0] for x in pole.counted}
+            if alone := re.search(r"carries (\S+) A for (.*) alone", each.hint):
+                current, sure = float(alone[1]), {*re.findall(r"V\d", alone[2])}
+            assert each.level == "warning" or one.one_path(sure) and over(current, RATED), note
     for tag in (x for x, *_ in circuit.parts if x[0] == "C"):
         one = tried[tag]
         now, was = ({x for x in said(y) if x[1].startswith(f"{tag} ")} for y in (built, walked))

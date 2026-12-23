@@ -17,9 +17,12 @@ path ends at the first source that it meets, and visits no point twice. It
 may need two contacts closed that never close together, such as those of a
 reversing starter, because the build does not know which ones do.
 
-The walk in capacity.py goes one way, from the load side of a pole. For the
-checks of a stated rating, `current_of()` and `Carried.sums` change its
-result in two ways:
+currents.py works out the current of a fuse, a breaker and every other pole
+with a rating in amps. The rest of this text is about the outputs of a
+group, and about the motors on a contactor or an overload.
+
+The walk in capacity.py goes one way, from the load side of a pole.
+`current_of()` and `Carried.sums` change its result in two ways:
 
 - They leave out a load that the walk reaches and the part never carries.
 - They add the returning loads. A returning load goes off when the part
@@ -56,6 +59,7 @@ from typing import Literal
 
 from ferrule.capacity import Current, Reach, carried, current_pins, left_out, reach
 from ferrule.parts import Through
+from ferrule.phasors import Places, potentials
 from ferrule.project import DeviceRec, name_order
 from ferrule.resolve import Model
 from ferrule.view import Circuit
@@ -138,13 +142,14 @@ class Carried:
 
 @dataclass(frozen=True)
 class Paths:
-    """What `carried_by` reads of a model that is the same for every part.
+    """What `carried_by` and currents.py read of a model that is the same for every part.
 
     `sources` holds the source on each point that has one. `closed` holds
     the sources that reach each point with every pole closed. `behind` is
     what `_behind` returns. `loads` holds each load that draws through a pin
     of its own, with what `_ends` returns for it. `downstream` is what the
-    walk reads.
+    walk reads. `places` holds the potential of each source in each supply
+    that it belongs to.
     """
 
     sources: dict[int, frozenset[Source]]
@@ -152,6 +157,7 @@ class Paths:
     behind: dict[frozenset[int], set[int]]
     loads: list[tuple[LoadVolts, set[int], set[int]]]
     downstream: Reach
+    places: dict[Source, Places]
 
 
 def by_name(loads: Iterable[LoadVolts]) -> tuple[LoadVolts, ...]:
@@ -205,7 +211,7 @@ def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = No
         x, y = (col.pin(rec, pin.name) for pin in (*part.poles, *part.nc)[number])
         crossed.add(frozenset((x, y)))
         a, b = model.point_of.get(x), model.point_of.get(y)
-        starts |= _load_side(downstream, a, b)
+        starts |= load_side(downstream, a, b)
         if a is not None and b is not None:
             may |= paths.behind.get(frozenset((a, b)), set())
     seen = downstream.walk(starts) if seen is None else seen
@@ -290,8 +296,21 @@ def paths_in(model: Model) -> Paths:
             for load in voltages(model).loads
             if load.carrier is not None and current_pins(*load.carrier)
         ]
-        model.paths = Paths(at, spread(model, at), _behind(model), loads, reach(model))
+        model.paths = Paths(
+            at, spread(model, at), _behind(model), loads, reach(model), _places(model, at)
+        )
     return model.paths
+
+
+def _places(model: Model, sources: dict[int, frozenset[Source]]) -> dict[Source, Places]:
+    """Return the potential of each source in each supply that it belongs to."""
+    places = potentials(model)
+    found: dict[Source, Places] = {}
+    for point, on in sources.items():
+        for source in on:
+            for node in model.points[point].sources:
+                found.setdefault(source, {}).update(places.get(model.joined.get(node, node), {}))
+    return found
 
 
 def _behind(model: Model) -> dict[frozenset[int], set[int]]:
@@ -390,7 +409,7 @@ def _sources(model: Model) -> dict[int, frozenset[Source]]:
     return found
 
 
-def _load_side(downstream: Reach, a: int | None, b: int | None) -> set[int]:
+def load_side(downstream: Reach, a: int | None, b: int | None) -> set[int]:
     """Return the point on the load side of a pole between *a* and *b*, the side where a row leaves it."""
     if a is None or b is None:
         return set()

@@ -12,11 +12,8 @@ such as the poles of a `Breaker` or the path of a `Fuse`:
   parts, open or closed. It goes downstream only, and it never enters a
   point that a rail or a supply output is on. So a breaker that feeds a
   transformer's primary does not protect the wires of its secondary.
-- Each pole carries the loads that the walk reaches from its load side,
-  past any protective part further down, as an output of a group does.
-  All of them count as on at once. `current_of()` in opened.py leaves out
-  the loads that the pole never carries. It counts the loads whose current
-  returns through the pole instead when their sum is larger.
+- currents.py works out what each pole carries, past any protective part
+  further down.
 - The rating is the part's stated rating in amps, from the keyword that the
   type maps to the part, such as `amps=`, or from the part's `rating=`.
 
@@ -30,10 +27,12 @@ the result.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import assert_never
 
-from ferrule.capacity import Current, LeftOut, reach
+from ferrule.capacity import Current, LeftOut, in_order, left_out, reach
+from ferrule.currents import Carries, pole_current
 from ferrule.data import (
     Source,
     awg_order,
@@ -43,7 +42,6 @@ from ferrule.data import (
     standard_ratings,
 )
 from ferrule.ids import PinId
-from ferrule.opened import current_of
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, py_name
 from ferrule.quantities import Unusable, Value
@@ -84,7 +82,9 @@ class Protection:
     can't be given in amps. `poles` has the current through each pole, in
     the order that the type lists them. Its `part` is the pin on the pole's
     load side, or the pole's second pin when no row passes the pole.
-    `points` holds the index of each point that the part protects.
+    `carries` has what currents.py gives for each of those poles, and `amps`
+    of a pole is the most that it may carry. `points` holds the index of
+    each point that the part protects.
     """
 
     rec: DeviceRec
@@ -92,6 +92,7 @@ class Protection:
     rating: Value | None
     amps: float | Unusable | None
     poles: tuple[Current, ...]
+    carries: tuple[Carries, ...]
     points: frozenset[int]
 
     @property
@@ -147,20 +148,51 @@ def _protections(model: Model) -> list[Protection]:
             if not (isinstance(part, Through) and part.protects):
                 continue
             currents: list[Current] = []
+            each: list[Carries] = []
             points: set[int] = set()
             own = [p for p in poles if p[0] is rec and p[1] == name]
             for number, (_, _, pin, pair) in enumerate(own):
                 start = set() if pair is None else {pair[1]}
-                current = current_of(model, pin, [(rec, name, number)], downstream.walk(start))
-                if pair is None:
-                    unpassed = LeftOut(rec, name, "not passed", "no row passes it")
-                    current = replace(current, left=(*current.left, unpassed))
+                carries = pole_current(model, (rec, name, number))
+                _, unseen = downstream.fed(downstream.walk(start))
+                current = _current(pin, carries, unseen)
+                if pair is None and not carries.loads:
+                    left = (*current.left, LeftOut(rec, name, "not passed", "no row passes it"))
+                    current = Current(pin, current.amps, current.counted, left)
+                each.append(carries)
                 currents.append(current)
                 points |= downstream.walk(start, crossings)
             rating = rating_of(rec, name)
             amps = None if rating is None else normalize(rating.quantity, "A", None)
-            found.append(Protection(rec, name, rating, amps, tuple(currents), frozenset(points)))
+            found.append(
+                Protection(rec, name, rating, amps, tuple(currents), tuple(each), frozenset(points))
+            )
     return found
+
+
+def _current(pin: str, carries: Carries, unseen: Iterable[LeftOut]) -> Current:
+    """Return what the pole with *pin* on its load side carries, with the loads that it leaves out.
+
+    *unseen* holds what the walk from there reaches and counts no draw for.
+    """
+    counted = carries.most.loads
+    left = [left_out(x, "not added", "the build finds no supply across it") for x in carries.idle]
+    for load in carries.loads:
+        if any(load is x for x in counted):
+            continue
+        match load.amps:
+            case None:
+                left.append(left_out(load, "no draw"))
+            case Unusable(reason=reason):
+                left.append(left_out(load, "unusable draw", reason))
+            case int() | float():
+                why = "the build can't tell how much of its current adds to this sum"
+                left.append(left_out(load, "not added", why))
+            case other:
+                assert_never(other)
+    # A part with no pin to count its draw through is in no sum.
+    left += in_order(x for x in unseen if x.why == "not told")
+    return Current(pin, carries.most.amps, counted, tuple(left))
 
 
 def rating_of(rec: DeviceRec, part: str) -> Value | None:

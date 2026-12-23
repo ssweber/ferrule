@@ -1190,11 +1190,16 @@ class BuiltCurrent:
     count its draw through" or "SV2.coil: only its Return is on this
     point".
 
-    `counted` holds the loads that the walk reaches, or else loads whose
-    current returns through the output or the pole, whichever sum is larger.
-    The text of a load that only another sum counts ends with "the build
-    can't tell how much of its current adds to this sum". `counted` leaves
-    out a load that the output or the pole never carries.
+    For an output and a common, `counted` holds the loads that the walk
+    reaches, or else loads whose current returns through the output,
+    whichever sum is larger. `counted` leaves out a load that the output
+    never carries. The text of a load that only another sum counts ends with
+    "the build can't tell how much of its current adds to this sum".
+
+    For a pole, `amps` is the sum by phase of the loads in `counted`,
+    whichever way their rows run. The only pole that `uncounted` lists is
+    this one. It lists a load behind the pole that draws nothing through it,
+    such as "H1.element: the build finds no supply across it".
     """
 
     part: str | None
@@ -1283,10 +1288,11 @@ class BuiltProtection:
     reports a `rating-value` finding.
 
     `poles` has the current through each pole, in the order that the type
-    lists them. A load counts on the pole that feeds it, or on a pole that
-    its current surely returns through. All loads that a pole feeds count as
-    on at once. Of the loads that return through it by two lines, only those
-    of the line with the larger sum count.
+    lists them. A load counts on each pole that may carry its current to it
+    or back from it. The current is an upper limit. It may count two loads
+    that are never on together. The build adds the currents by phase
+    when it knows the angles between them, and in full when it doesn't. In a
+    neutral, the loads of one line may be on while the others are off.
     `points` lists the id of each point that the part protects, in the order
     of `BuiltProject.points`.
 
