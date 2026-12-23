@@ -144,6 +144,9 @@ RULES: dict[str, Rule] = {
         ({"font": "Helvetica"}, {"font": "Helvetica-Bold"}),
     ),
     "symbol": Rule(("corefonts",), {"char": "text", "code": "number", "width": "number"}),
+    "letters": Rule(
+        ("corefonts",), {"char": "text", "glyph": "text", "regular": "number", "bold": "number"}
+    ),
     "stems": Rule(
         ("stems",),
         {"font": "text", "stem": "number", "em": "above 0"},

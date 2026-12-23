@@ -13,7 +13,9 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
+import test_shapes as shapes
 from pypdf import PdfReader
+from pypdf._codecs.core_font_metrics import CORE_FONT_METRICS
 from pypdf.generic import Destination
 
 import ferrule
@@ -42,6 +44,9 @@ from ferrule.svg import svg
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
+# Each character that the PDF takes from the font Symbol, with its code and its width.
+SYMBOL = rows("corefonts", "symbol")
+
 
 def read(data: bytes) -> PdfReader:
     return PdfReader(BytesIO(data), strict=True)
@@ -57,15 +62,20 @@ def content(shape: Item, style: Style | None = None, *, fit: bool = False) -> li
     return lines[2:]
 
 
-def texts(scene: Scene | Group) -> list[str]:
-    """Return each text of *scene*, in drawing order."""
-    found: list[str] = []
+def placed_texts(scene: Scene | Group) -> list[Text]:
+    """Return each text of *scene* with its place, in drawing order."""
+    found: list[Text] = []
     for item in scene.items:
         if isinstance(item, Group):
-            found += texts(item)
+            found += placed_texts(item)
         elif isinstance(item, Text):
-            found.append(item.text)
+            found.append(item)
     return found
+
+
+def texts(scene: Scene | Group) -> list[str]:
+    """Return each text of *scene*, in drawing order."""
+    return [text.text for text in placed_texts(scene)]
 
 
 @cache
@@ -107,6 +117,74 @@ def test_a_reader_finds_each_text_of_a_page(example: str, name: str) -> None:
 
         page.extract_text(visitor_text=visit)
         assert "".join("".join(found).split()) == "".join("".join(texts(scene)).split())
+
+
+def widths(data: bytes) -> list[list[float]]:
+    """Return the width of each text on each page of *data*, as a reader works it out.
+
+    The file states the widths of Helvetica. It states none for Symbol, so
+    those come from pypdf's copy of Adobe's metrics.
+    """
+    adobe = CORE_FONT_METRICS["Symbol"].character_widths
+    symbol = {row["code"]: adobe[row["char"]] for row in SYMBOL if row["char"] in adobe}
+    found: list[list[float]] = []
+    for page in read(data).pages:
+        stated = page["/Resources"]["/Font"]  # ty: ignore[not-subscriptable]
+        stream = page.get_contents()
+        assert stream is not None
+        found.append([])
+        for line in stream.get_data().decode("ascii").splitlines():
+            if not line.startswith("BT "):
+                continue
+            wide = 0.0
+            for font, size, shown in re.findall(r"/(F\d) (\S+) Tf \(((?:\\.|[^\\)])*)\) Tj", line):
+                codes = re.sub(
+                    r"\\(\d{3}|.)", lambda m: chr(int(m[1], 8)) if m[1][1:] else m[1], shown
+                )
+                held = stated[f"/{font}"]
+                for code in map(ord, codes):
+                    if font == "F3":
+                        wide += symbol[code] * float(size)
+                    else:
+                        wide += held["/Widths"][code - held["/FirstChar"]] * float(size)
+            found[-1].append(wide / 1000)
+    return found
+
+
+def check_widths(pages: list[tuple[str, Scene]], data: bytes, style: Style) -> None:
+    """Check that each text of *pages* is as wide in *data* as the placement counted, and has no two spaces."""
+    for (_, scene), found in zip(pages, widths(data), strict=True):
+        drawn = [text for text in placed_texts(scene) if text.text]
+        assert [text.text for text in drawn] == [fonts.printed(text.text) for text in drawn]
+        counted = [fonts.text_width(text.text, text.role, style) for text in drawn]
+        assert found == pytest.approx(counted)
+
+
+@pytest.mark.parametrize(("example", "name"), WHOLE)
+def test_each_text_of_an_example_is_as_wide_as_the_page_counts(example: str, name: str) -> None:
+    pages, _, data = package_of(example, name)
+    check_widths(pages, data, PRESETS[name])
+
+
+@pytest.mark.parametrize("name", PRESETS)
+def test_each_text_of_a_composed_drawing_is_as_wide_as_the_page_counts(
+    name: str, tmp_path: Path
+) -> None:
+    """The drawings are one in four of those of `tests/test_shapes.py`, and one with a temperature switch."""
+    drawings = [shapes.drawing(rows) for rows in [*(shapes.SHAPES | shapes.SHEETS).values()][::4]]
+    drawings.append(
+        PANEL.format(text="50 °C ±5 µm, dopływ, čerpadlo").replace("LimitSwitch", "TempSwitch")
+        + ROWS.replace("Doors", "θ ≤ 40 °C")
+    )
+    path = tmp_path / "panel.py"
+    marks = 0
+    for text in drawings:
+        path.write_text(text, encoding="utf-8")
+        built = ferrule.build(ferrule.record(path))
+        pages = [(p.label, draw(built, p)) for p in package(built, PRESETS[name]).pages]
+        check_widths(pages, pdf(pages, "T", PRESETS[name]), PRESETS[name])
+        marks += sum("θ" in text for _, scene in pages for text in texts(scene))
+    assert marks == (2 if name == "iec" else 1)
 
 
 def test_the_table_of_the_objects_names_the_place_of_each() -> None:
@@ -219,8 +297,11 @@ def test_the_file_states_the_widths_that_placed_the_texts(bold: bool) -> None:
     chars = [row["char"] for row in rows("helvetica", "widths")]
     for char in chars:
         stated = font["/Widths"][char.encode("cp1252")[0] - 32]
-        size = style.types[role].size
-        assert stated * size / 1000 == pytest.approx(fonts.text_width(char, role, style)), char
+        assert stated == fonts.advance(char, bold), char
+        # A space alone and a soft hyphen print nothing, so a text of only one has no width.
+        wide = fonts.space(role, style) if char == " " else fonts.text_width(char, role, style)
+        if char != "\xad":
+            assert stated * style.types[role].size / 1000 == pytest.approx(wide), char
 
 
 @pytest.mark.parametrize("anchor", ["start", "middle", "end"])
@@ -241,7 +322,7 @@ def test_a_text_covers_the_box_that_placed_it(anchor: str, angle: float) -> None
 
 def test_each_character_of_the_encoding_and_of_symbol_comes_back() -> None:
     chars = [row["char"] for row in rows("helvetica", "widths")]
-    greek = [row["char"] for row in rows("corefonts", "symbol")]
+    greek = [row["char"] for row in SYMBOL]
     assert {"θ", "Ω", "μ", "Δ", "≤", "→", "″"} <= set(greek)
     assert missing(Scene(9, 9, (Text(0, 0, "".join([*chars, *greek]), "tag"),))) == ""
     plain = "50 °C ±5 % é µ"
@@ -250,8 +331,45 @@ def test_each_character_of_the_encoding_and_of_symbol_comes_back() -> None:
     assert found.splitlines() == [plain, "θ ≤ 40"]
 
 
+@pytest.mark.parametrize("role", ["note", "tag"])
+def test_a_letter_that_windows_1252_lacks_prints_in_helvetica(role: Font) -> None:
+    """The file states the widths of pypdf's copy of Adobe's metrics, and a reader finds each letter."""
+    style = PRESETS["us"]
+    font = "Helvetica-Bold" if style.types[role].bold else "Helvetica"
+    adobe = dict(CORE_FONT_METRICS[font].character_widths)
+    # The Romanian letters are printed with the glyphs that Adobe lists for Ţ and ţ.
+    adobe |= {"Ț": adobe["Ţ"], "ț": adobe["ţ"]}
+    letters = "".join(fonts.letters())
+    assert set("łŁčČężźśńőűřůěşğıİțȚ") <= set(letters)
+    # These are all the characters of Helvetica that no other font of the file has.
+    others = {char for char in adobe if len(char) == 1 and not char.encode("cp1252", "ignore")}
+    assert others - {row["char"] for row in SYMBOL} - set("\u2215\uf6c3") <= set(letters)
+    for start in range(0, len(letters), 20):
+        chars = letters[start : start + 20]
+        scene = Scene(900, 50, (Text(5, 20, chars, role),))
+        assert missing(scene) == ""
+        data = pdf([("1", scene)], "T", style)
+        assert read(data).pages[0].extract_text() == chars
+        wide = sum(adobe[char] for char in chars) * style.types[role].size / 1000
+        assert widths(data) == [[pytest.approx(wide)]]
+        assert fonts.text_width(chars, role, style) == pytest.approx(wide)
+
+
+def test_the_font_of_the_letters_names_each_by_its_glyph() -> None:
+    page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "Dopływ", "note"),)))], "T")).pages[0]
+    font = page["/Resources"]["/Font"]["/F4"]  # ty: ignore[not-subscriptable]
+    assert font["/BaseFont"] == "/Helvetica"
+    first, *glyphs = font["/Encoding"]["/Differences"]
+    assert first == font["/FirstChar"] == 33
+    assert font["/LastChar"] == 32 + len(glyphs) == 32 + len(font["/Widths"]) < 256
+    stream = page.get_contents()
+    assert stream is not None
+    code = 33 + glyphs.index("/lslash")
+    assert f"/F4 7 Tf ({chr(code)}) Tj" in stream.get_data().decode("ascii")
+
+
 def test_a_reader_finds_each_letter_and_sign_of_symbol() -> None:
-    codes = {row["char"]: row["code"] for row in rows("corefonts", "symbol")}
+    codes = {row["char"]: row["code"] for row in SYMBOL}
     # Two characters can share a code, such as Δ and the sign of an increment. The first counts.
     first = {code: min(c for c in codes if codes[c] == code) for code in codes.values()}
     assert first[codes["Δ"]] == "Δ"
@@ -275,23 +393,41 @@ def test_a_reader_finds_each_letter_and_sign_of_symbol() -> None:
 def test_a_text_has_the_spaces_that_a_browser_shows(text: str, shown: str) -> None:
     (line,) = content(Text(50, 25, text, "tag", "middle"))
     assert (f"({shown}) Tj" in line) == bool(shown)
+    width = fonts.text_width(shown.replace("\\240", "\xa0"), "tag", PRESETS["us"])
+    assert fonts.text_width(text, "tag", PRESETS["us"]) == width
+    assert float(line.split()[5]) == pytest.approx(50 - width / 2, abs=0.01)
 
 
 def test_a_line_through_no_points_draws_nothing() -> None:
     assert content(Group(("part",), (Polyline((), "symbol"), Polygon((), "symbol")))) == []
 
 
+@pytest.mark.parametrize("role", ["mark", "note", "title"])
+def test_a_character_of_symbol_is_as_wide_on_the_page_as_in_the_font(role: Font) -> None:
+    """pypdf has its own copy of Adobe's widths of Symbol. A regular text and a bold one have the same."""
+    adobe = CORE_FONT_METRICS["Symbol"].character_widths
+    size = PRESETS["iec"].types[role].size
+    wide = {
+        row["char"]: fonts.text_width(row["char"], role, PRESETS["iec"]) * 1000 / size
+        for row in SYMBOL
+    }
+    assert wide["θ"] == pytest.approx(521)
+    checked = {char: width for char, width in adobe.items() if char in wide}
+    assert len(checked) > 100
+    assert {char: wide[char] for char in checked} == pytest.approx(checked)
+
+
 def test_a_greek_letter_is_centered_by_its_own_width() -> None:
     (line,) = content(Text(50, 25, "θ", "mark", "middle"))
     size = PRESETS["us"].types.mark.size
-    (row,) = [row for row in rows("corefonts", "symbol") if row["char"] == "θ"]
+    (row,) = [row for row in SYMBOL if row["char"] == "θ"]
     assert float(line.split()[5]) == pytest.approx(50 - row["width"] * size / 2000, abs=0.01)
     assert line.endswith(f"/F3 {size:g} Tf (q) Tj ET")
 
 
 def test_a_character_that_no_font_of_the_file_has_prints_as_a_question_mark() -> None:
-    text = Text(0, 0, "Türöffner 開閉 ł", "tag")
-    assert missing(Scene(9, 9, (Group(("part",), (text,)),))) == "開閉ł"
+    text = Text(0, 0, "Türöffner 開閉 Ж", "tag")
+    assert missing(Scene(9, 9, (Group(("part",), (text,)),))) == "開閉Ж"
     (line,) = content(text)
     assert "(T\\374r\\366ffner ?? ?) Tj" in line
 
@@ -310,7 +446,7 @@ def test_a_title_may_hold_any_character() -> None:
 
 def test_a_page_leaves_out_what_only_a_browser_uses() -> None:
     line = Line(0, 0, 9, 0)
-    group = Group(("part",), (line,), (("part", "K1"),), Box(0, 0, 20, 10), "#sheet-8")
+    group = Group(("part",), (line,), (("part", "K1"),), Box(0, 0, 20, 10))
     assert content(group) == content(line)
 
 
@@ -364,13 +500,15 @@ def test_each_page_of_a_build_with_an_error_says_not_clean(tmp_path: Path) -> No
 def test_build_warns_about_a_character_that_the_pdf_lacks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = write(tmp_path, "Drzwi ł")
+    path = write(tmp_path, "Drzwi ł, дверь")
     for command in ("check", "build"):
         main([command, "--concise", str(path)])
         found = [line for line in capsys.readouterr().out.splitlines() if "pdf-character" in line]
         assert len(found) == 1
-        assert "warning[pdf-character]: on page 2, the fonts of the PDF lack ł, so" in found[0]
-    main(["check", str(write(tmp_path, "5 Ω"))])
+        assert (
+            "warning[pdf-character]: on page 2, the fonts of the PDF lack д в е р ь, so" in found[0]
+        )
+    main(["check", str(write(tmp_path, "5 Ω, ł"))])
     assert "pdf-character" not in capsys.readouterr().out
 
 
@@ -392,9 +530,14 @@ def test_the_pages_draw_when_the_build_cannot_read_the_tables_of_the_fonts(
 ) -> None:
     """A file with no table of the descriptors states no widths, because PDF wants both or neither."""
     monkeypatch.setattr("ferrule.pdf.rows", lambda file, table: [])
-    # The tests that follow need the table of Symbol, so its cache may not keep an empty one.
-    monkeypatch.setattr("ferrule.pdf._symbols", dict)
+    monkeypatch.setattr("ferrule.fonts.symbols", dict)
+    monkeypatch.setattr("ferrule.fonts.letters", dict)
+    # The widths are cached, and the tests that follow need those of Symbol.
+    monkeypatch.setattr("ferrule.fonts._widths", dict)
+    assert missing(Scene(9, 9, (Text(0, 0, "ł θ é", "tag"),))) == "łθ"
     page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "CR1", "tag"),)))], "T")).pages[0]
     assert page.extract_text() == "CR1"
-    font = page["/Resources"]["/Font"]["/F1"]  # ty: ignore[not-subscriptable]
+    held = page["/Resources"]["/Font"]  # ty: ignore[not-subscriptable]
+    assert sorted(held) == ["/F1", "/F2", "/F3"]
+    font = held["/F1"]
     assert not {"/Widths", "/FirstChar", "/LastChar", "/FontDescriptor"} & set(font)

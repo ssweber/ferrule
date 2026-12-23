@@ -3,31 +3,40 @@
 The SVG writer names Helvetica as the first font, and the PDF writer sets
 its texts in it and states the width of each character. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
-The placement of a page uses them to keep each text clear of the others. `stem()`
-returns the width of the stroke of a letter. Principle 3 of
-docs/symbols.md compares that width with the pen.
+`data/helvetica.toml` has the characters of Windows-1252.
+`data/corefonts.toml` has the other letters of Helvetica, such as ł and č,
+and the characters that the PDF writer takes from the font Symbol, such as
+θ. Their widths are those of the PDF. A browser can take a Greek letter from
+another font and show it wider.
+
+A browser and the PDF show two spaces as one. `printed()` returns the text
+that they show, and `text_width()` measures that text. The placement of a
+page uses the widths to keep each text clear of the others. `stem()` returns
+the width of the stroke of a letter. Principle 3 of docs/symbols.md compares
+that width with the pen.
 
 A data table with a problem reads as missing (ferrule.data), and the build
 reports it as a `data-file` error. A page still draws then. Without the
-widths, each character counts as `_PLAIN_WIDTH` wide. Without the
-extents, a font takes `_PLAIN_EXTENTS`. Without the stems, `stem()`
-returns None.
+widths of Windows-1252, each character of it counts as `_PLAIN_WIDTH` wide.
+Without the extents, a font takes `_PLAIN_EXTENTS`. Without the stems,
+`stem()` returns None.
 """
 
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import replace
-from functools import cache
+from functools import cache, lru_cache
 
 from ferrule import scene
 from ferrule.data import rows
 from ferrule.scene import Anchor, Box, Font, Text
 from ferrule.style import STYLE, Style
 
-# The width of a character that the table does not list, in thousandths of the size.
-# It is one em. The widest characters in the table are one em wide.
+# The width of a character that neither font has, in thousandths of the size.
+# It is one em. The widest characters of Helvetica are one em wide.
 _UNKNOWN = 1000
 
 # The width of each character, and the ascent and descent of a font, in thousandths of the
@@ -38,9 +47,33 @@ _PLAIN_EXTENTS = (750, -250)
 
 
 @cache
+def symbols() -> dict[str, tuple[int, int]]:
+    """Return the code and the width of each character that only Symbol has."""
+    return {row["char"]: (row["code"], row["width"]) for row in rows("corefonts", "symbol")}
+
+
+@cache
+def letters() -> dict[str, str]:
+    """Return the glyph name of each character that Helvetica has and that Windows-1252 lacks, such as ł."""
+    return {row["char"]: row["glyph"] for row in rows("corefonts", "letters")}
+
+
+@cache
 def _widths() -> dict[str, tuple[int, int]]:
-    """Return the regular and bold width of each character, in thousandths of the size."""
-    return {row["char"]: (row["regular"], row["bold"]) for row in rows("helvetica", "widths")}
+    """Return the regular and bold width of each character, in thousandths of the size.
+
+    Symbol has no bold, so its characters have one width.
+    """
+    listed = {char: (width, width) for char, (_, width) in symbols().items()}
+    for row in (*rows("corefonts", "letters"), *rows("helvetica", "widths")):
+        listed[row["char"]] = (row["regular"], row["bold"])
+    return listed
+
+
+@cache
+def _unlisted() -> int:
+    """Return the width of a character that `_widths()` does not list, in thousandths of the size."""
+    return _UNKNOWN if rows("helvetica", "widths") else _PLAIN_WIDTH
 
 
 @cache
@@ -57,9 +90,7 @@ def extents(font: str) -> tuple[int, int]:
 def advance(char: str, bold: bool) -> int:
     """Return the width that `text_width()` counts for *char*, in thousandths of the size."""
     widths = _widths()
-    if not widths:
-        return _PLAIN_WIDTH
-    return widths[char][1 if bold else 0] if char in widths else _UNKNOWN
+    return widths[char][1 if bold else 0] if char in widths else _unlisted()
 
 
 @cache
@@ -79,20 +110,35 @@ def stem(role: Font, style: Style = STYLE) -> float | None:
     return None if share is None else share * kind.size
 
 
-def text_width(text: str, role: Font, style: Style = STYLE) -> float:
-    """Return the width of *text*, in points, set in the size of *role*.
+@lru_cache(maxsize=4096)
+def printed(text: str) -> str:
+    """Return *text* as a browser shows it on an SVG page, and as the PDF writer prints it.
 
-    A character that the table does not list counts as one em wide. When
-    the build can't read the table, each character counts as
-    `_PLAIN_WIDTH` wide.
+    A browser shows several spaces, tabs or line breaks as one space, and
+    none at the ends of a text. It shows no soft hyphen, and it shows a
+    letter and its accent as one character. A no-break space stays.
+    """
+    composed = unicodedata.normalize("NFC", text).replace("\xad", "")
+    spaced = "".join(" " if c.isspace() and c != "\xa0" else c for c in composed)
+    return " ".join(word for word in spaced.split(" ") if word)
+
+
+def space(role: Font, style: Style = STYLE) -> float:
+    """Return the width of the space between two words, in points, set in the size of *role*."""
+    kind = style.types[role]
+    return advance(" ", kind.bold) * kind.size / 1000
+
+
+def text_width(text: str, role: Font, style: Style = STYLE) -> float:
+    """Return the width of *text* as `printed()` returns it, in points, set in the size of *role*.
+
+    A space at an end of *text* counts nothing. `space()` measures one.
+    A character that neither Helvetica nor Symbol has counts as one em
+    wide. When the build can't read `data/helvetica.toml`, each character of
+    Windows-1252 counts as `_PLAIN_WIDTH` wide.
     """
     kind = style.types[role]
-    widths = _widths()
-    if not widths:
-        return len(text) * _PLAIN_WIDTH * kind.size / 1000
-    bold = 1 if kind.bold else 0
-    total = sum(widths[c][bold] if c in widths else _UNKNOWN for c in text)
-    return total * kind.size / 1000
+    return sum(advance(char, kind.bold) for char in printed(text)) * kind.size / 1000
 
 
 def text_box(
@@ -124,6 +170,17 @@ def text_box(
     corners = [turned(dx, dy, angle) for dx in (left, left + w) for dy in (top, bottom)]
     xs, ys = [cx for cx, _ in corners], [cy for _, cy in corners]
     return Box(x + min(xs), y + min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def piece_box(text: Text, start: int, stop: int, style: Style = STYLE) -> Box:
+    """Return the box on the page of the characters of *text* from index *start* up to *stop*."""
+    piece = text.text[start:stop]
+    # The piece comes with the text before it, so that the space between the two counts.
+    before = text_width(text.text[:stop], text.role, style) - text_width(piece, text.role, style)
+    whole = text_width(text.text, text.role, style)
+    left = {"start": 0.0, "middle": -whole / 2, "end": -whole}[text.anchor]
+    dx, dy = turned(left + before, 0, text.angle)
+    return text_box(text.x + dx, text.y + dy, piece, text.role, "start", style, text.angle)
 
 
 def turned(dx: float, dy: float, angle: float) -> tuple[float, float]:

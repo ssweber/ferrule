@@ -374,6 +374,6 @@ def room(n: int, wide: float, style: Style = STYLE) -> float:
     """
     if n <= 0:
         return 0.0
-    space = fonts.text_width(" ", "xref", style)
+    space = fonts.space("xref", style)
     one = max(wide, fonts.text_width(NOT_DRAWN, "xref", style))
     return (n - 1) * (wide + space) + one

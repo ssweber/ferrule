@@ -4,7 +4,8 @@ The Python blocks of `docs/index.md` are one drawing file, and so are those of
 `concepts.md`. The quickstart has a drawing with one mistake in its first block and the
 corrected line in its second.
 
-Each picture in `docs/images` is one page that the build writes, cropped to its drawn corner.
+Each picture in `docs/images` is one page that the build writes, cropped to its drawn corner
+and without its links, because the docs have no file for the other pages.
 After a change that moves something on these pages on purpose, write the pictures again:
 
     uv run python tests/test_docs.py
@@ -69,7 +70,7 @@ def save(folder: Path, name: str, text: str) -> None:
 
 
 def picture(folder: Path, name: str) -> str:
-    """Return the picture *name*, cropped from the page that the build wrote in *folder*."""
+    """Return the picture *name*, cropped from the page that the build wrote in *folder*, without links."""
     _, page, crop = PICTURES[name]
     width, height = (int(n) for n in crop.split()[2:])
     text, count = re.subn(
@@ -78,7 +79,7 @@ def picture(folder: Path, name: str) -> str:
         (folder / page).read_text(encoding="utf-8"),
     )
     assert count == 1, "the opening tag of the page has changed"
-    return text
+    return re.sub(r"\s*<a href=.*?</a>", "", text, flags=re.S)
 
 
 def test_the_quickstart_shows_what_check_prints(

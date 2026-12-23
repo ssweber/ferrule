@@ -217,7 +217,7 @@ def test_a_group_with_no_data_carries_no_kind_class(small: BuiltProject) -> None
     scene = ladder_sheet(small, small.sheets[0].number)
     for group in groups(scene):
         if not group.data:
-            assert set(group.classes) <= {"border", "notes"}, group.classes
+            assert set(group.classes) <= {"border", "notes", "reference"}, group.classes
 
 
 def test_every_wire_has_an_id_that_no_other_wire_has(small: BuiltProject) -> None:
@@ -516,13 +516,13 @@ def test_the_svg_writer_draws_each_shape() -> None:
                 ),
                 (("device", "K1"), ("part", "K1.coil")),
                 box=Box(0, 0, 20, 10),
-                href="#sheet-8",
+                href="8",
             ),
         ),
     )
-    root = ET.fromstring(svg(scene))
+    root = ET.fromstring(svg(scene, files={"8": "wash #1.page-8.svg"}))
     (link,) = root.iter(f"{SVG}a")
-    assert link.attrib["href"] == "#sheet-8"
+    assert link.attrib["href"] == "wash%20%231.page-8.svg"
     (group,) = link
     assert group.attrib == {"class": "part", "data-device": "K1", "data-part": "K1.coil"}
     tags = [child.tag.removeprefix(SVG) for child in group]
@@ -695,8 +695,9 @@ def test_text_is_measured_in_helvetica_or_helvetica_bold_by_its_role() -> None:
     style = replace(STYLE, types=replace(STYLE.types, tag=Type(10, bold=True), pin=Type(10)))
     assert text_width("!!", "pin", style) == pytest.approx(5.56)
     assert text_width("!!", "tag", style) == pytest.approx(6.66)
-    # A character that the table does not list counts as an em.
-    assert text_width("→", "pin", style) == pytest.approx(10)
+    # Adobe's Symbol: "→" is 987 wide. A character that no table lists counts as an em.
+    assert text_width("→", "pin", style) == pytest.approx(9.87)
+    assert text_width("開", "pin", style) == pytest.approx(10)
     box = text_box(100, 50, "!!", "pin", "end", style)
     assert (box.x + box.w, box.y < 50 < box.y + box.h) == (100, True)
 

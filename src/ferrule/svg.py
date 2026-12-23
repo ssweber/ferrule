@@ -7,6 +7,10 @@ or a point by its id in the built project and changes its class.
 The writer gives no element an `id`, because one point or wire can be
 drawn on several sheets of one file.
 
+A click on a cross-reference opens the file of its page (`Group.href`). The
+link is an area over the text with no ink, so the page looks the same with
+and without it. `svg()` writes a link only to a page in *files*.
+
 Each shape gets its role as its class, such as `class="line"` or
 `class="tag"`. One `<style>` block at the top of the file gives each role
 its stroke or its text size from the style. The same scene always gives the
@@ -24,6 +28,8 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
+from urllib.parse import quote
 
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
 from ferrule.strokes import cap, dashes, join, num
@@ -36,8 +42,13 @@ from ferrule.style import STYLE, Style
 FONT = "Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif"
 
 
-def svg(scene: Scene, style: Style = STYLE) -> str:
-    """Return *scene* as the text of an SVG file, with the sizes of *style*."""
+def svg(scene: Scene, style: Style = STYLE, files: Mapping[str, str] | None = None) -> str:
+    """Return *scene* as the text of an SVG file, with the sizes of *style*.
+
+    *files* holds the name of the file of each page that a link can open,
+    by the number of the page. The files stand in one folder. Without
+    *files*, the text has no links.
+    """
     root = ET.Element(
         "svg",
         {
@@ -67,7 +78,7 @@ def svg(scene: Scene, style: Style = STYLE) -> str:
         },
     )
     for item in scene.items:
-        _add(root, item, style if scene.fit_dashes else None)
+        _add(root, item, style if scene.fit_dashes else None, files or {})
     ET.indent(root, space=" ")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
@@ -86,12 +97,20 @@ def _css(style: Style) -> str:
     return "\n" + "\n".join(rules) + "\n"
 
 
-def _add(parent: ET.Element, item: Item, fit: Style | None) -> None:
-    """Add *item* to *parent*, and fit the dashes of each dashed line to the pens of *fit* unless it is None."""
+def _add(parent: ET.Element, item: Item, fit: Style | None, files: Mapping[str, str]) -> None:
+    """Add *item* to *parent*, with a link to each page that has a file in *files*.
+
+    The dashes of each dashed line fit the pens of *fit*, unless *fit* is None.
+    """
     match item:
         case Group():
-            if item.href is not None:
-                parent = ET.SubElement(parent, "a", {"href": item.href})
+            file = None if item.href is None else files.get(item.href)
+            if file is not None:
+                # In an address, a "#" would cut the name of the file.
+                parent = ET.SubElement(parent, "a", {"href": quote(file)})
+            elif item.href is not None and not item.items:
+                # The page has no file, so a click on this area would open nothing.
+                return
             attrs: dict[str, str] = {}
             if item.classes:
                 attrs["class"] = " ".join(item.classes)
@@ -114,7 +133,7 @@ def _add(parent: ET.Element, item: Item, fit: Style | None) -> None:
                     },
                 )
             for child in item.items:
-                _add(element, child, fit)
+                _add(element, child, fit, files)
         case Line():
             attrs = {
                 "class": item.role,

@@ -51,7 +51,8 @@ A reference names the middle of the symbol of a part, the end of the line
 at an arrow, and the terminal of a figure. A reference by line names the
 first line of a part. Under a coil, the places of a contact follow the
 order of the pages, and on one page they run from the top track down and
-then from left to right.
+then from left to right. A click on a reference opens the page that it names.
+`draw()` lays the area of the link over the text, as a group with a `href`.
 
 `package()` also returns the findings of the pages: those of the cut, a
 `page-mismatch` warning for each sheet that does not match the wires of the
@@ -71,8 +72,9 @@ still draw.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef, not_clean
@@ -107,7 +109,9 @@ class Page:
     `number` is the number of the page's sheet. `placed` holds the rows,
     with every reference. `figures` holds the figures of the page's block
     devices, each with its zones. `lines` holds the number of each line
-    of the page that a reference names (`xref.line_of`). `note` says that
+    of the page that a reference names (`xref.line_of`). `cited` holds the
+    number of the page that each reference of the package names, by the
+    text of the reference, such as "4.1" for "(4.1-06)". `note` says that
     the page may be wrong, when the build or the drawing of the package
     has an error.
     """
@@ -116,6 +120,7 @@ class Page:
     placed: Placed
     figures: tuple[FigurePlace, ...] = ()
     lines: frozenset[int] = frozenset()
+    cited: Mapping[str, str] = field(default_factory=dict)
     note: str = ""
 
     @property
@@ -269,10 +274,37 @@ def draw(built: BuiltProject, page: Page) -> Scene:
     items: list[Item] = [Group(("border",), tuple(edge))]
     items += draw_rows(page.placed, built).items
     items += [figures.draw(figure, style) for figure in page.figures]
+    items += _links(page)
     if page.note:
         baseline = style.margin / 2 + style.types["title"].size / 3
         items.append(Text(style.page_width / 2, baseline, page.note, "title", "middle"))
-    return Scene(style.page_width, style.page_height, tuple(items), fit_dashes=True)
+    return Scene(
+        style.page_width, style.page_height, tuple(items), fit_dashes=True, page=page.label
+    )
+
+
+def _links(page: Page) -> list[Group]:
+    """Return the area of a link over each reference of *page*, to the page that the reference names.
+
+    The references are on the rows, at the terminals of the figures and in
+    the notes of the figures. "(not drawn)" names no page.
+    """
+    placed, style = page.placed, page.placed.style
+    texts = [
+        text
+        for put in placed.puts
+        if placed.entries[put.entry].layer == "references"
+        for text in put.texts
+    ]
+    for figure in page.figures:
+        named = [figure.note, *(terminal.zone for terminal in figure.terminals)]
+        texts += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in named if t is not None]
+    return [
+        Group(("reference",), (), box=fonts.piece_box(text, *each.span(), style), href=label)
+        for text in texts
+        for each in re.finditer(r"\([^() ]+\)", text.text)
+        if (label := page.cited.get(each[0])) is not None
+    ]
 
 
 def _labels(cuts: Mapping[int, Cut]) -> set[str]:
@@ -497,12 +529,14 @@ def _refer(
     lines: dict[str, set[int]] = {}
     for spot in seen:
         lines.setdefault(spot.sheet, set()).add(xref.line_of(spot, style))
+    cited = {xref.cite(spot, style): spot.sheet for spot in seen}
     return tuple(
         Page(
             number,
             put,
             shown.get(put.grid.label, ()),
             frozenset(lines.get(put.grid.label, ())),
+            cited,
         )
         for number, put in pages
     )
