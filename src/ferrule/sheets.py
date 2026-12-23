@@ -359,8 +359,10 @@ class Drawing:
     def bank(self, el: Element, paths: list[tuple[int, ...]]) -> BuiltBankRef:
         """Return the bank that *el* names whole, with the wire and the terminal of each pick.
 
-        The line draws the bank at the terminal of its first pick, or at
-        the bank when it has none.
+        The line draws the bank at the terminal of its first pick. With no
+        pick, it draws the bank at the terminal that the row's wire lands
+        on, because a row can share a wire that another row brings to that
+        terminal. Otherwise it draws the bank itself.
         """
         model = self.model
         nodes = {node for path in paths for node in path}
@@ -375,10 +377,15 @@ class Drawing:
         for path in paths:
             line: list[BuiltPinAt] = []
             for node in path:
-                drawn = next((p.terminal for p in picks), model.id(node))
-                # Only the terminal that the row's wire lands on has the wire.
                 index = self.lands.get((id(el), node))
-                landed = index is not None and model.end_id(model.wires[index], node) == drawn
+                lands: NodeId | None = None
+                if index is not None:
+                    c = model.wires[index].connection
+                    shared = (end for end in (c.a, c.b) if model.collected.bars.get(end) == node)
+                    lands = model.end_id(model.wires[index], next(shared, node))
+                drawn = next((p.terminal for p in picks), lands or model.id(node))
+                # Only the terminal that the row's wire lands on has the wire.
+                landed = index is not None and lands == drawn
                 wire = self.wire_ids[index] if landed and index is not None else None
                 line.append(BuiltPinAt(drawn, self.point_id(node), wire))
             pins.append(tuple(line))

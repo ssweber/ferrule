@@ -33,9 +33,10 @@ changes only these:
   that a row lands on, the place of each figure on its page, the row that a
   terminal's zone cites, the row that draws a wire into a shared pin of a
   block device, the row that draws a terminal that several rows bring one
-  wire into, the wire that owns a line that several runs share, and the
-  rows that join a span. So the `sheet-number` finding, and the findings that
-  `package()` reports on a page, can change too.
+  wire into, the terminal that a feed of a whole bank prints when it shares
+  a wire with several rows, the wire that owns a line that several runs
+  share, and the rows that join a span. So the `sheet-number` finding, and
+  the findings that `package()` reports on a page, can change too.
 - Where a finding points: its line, and the order of the names in its message.
 - The comment that a channel's Name falls back to in the I/O list: the first
   `comment()` among the rows that name the channel.

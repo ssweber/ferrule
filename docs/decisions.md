@@ -83,7 +83,7 @@ Some of these look like a missing check. They are not one.
 - **A page draws only what the build states.** It adds no earth to a shield.
 - **A coil's contact list has a line for each contact**, each main pole included, with the pins as the part prints them. An unused contact has a line with no reference. The page never prints "spare" there.
 - **Two rows fed by one terminal share its symbol.** The later row taps a dot on the line just after the terminal.
-- **A row from a rail into a jumpered bank starts at the rail**, whichever terminal the row uses, on US and IEC pages. The jumper bar can feed that terminal, with no wire from the rail to it. The terminal list shows where each wire from the rail lands, and the jumper bar.
+- **A row from a rail into a jumpered bank starts at the rail**, whichever terminal the row uses, on US and IEC pages. The jumper bar can feed that terminal, with no wire from the rail to it. The terminal list shows where each wire from the rail lands, and the jumper bar. The same holds for each branch of an `Or` and each row of a body. Each one leaves the rail at a dot and passes its own terminal, so no terminal looks as if another one feeds it. When several rows use one terminal, the first one draws it and the others split off after it.
 - **A connected line keeps one width along its way.** So the width of a line never shows that it carries power.
 - **Pages break between whole circuits and leave white space.** They are never balanced.
 - **Only a field cable gets an oval**, because its cores need telling apart. A cordset has a molded connector.

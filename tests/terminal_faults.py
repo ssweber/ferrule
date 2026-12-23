@@ -26,46 +26,121 @@ def twice(number: int) -> Known:
 # All three styles show the same faults. A bridge can draw the terminal again even
 # when only one row names it (#304 step 5).
 BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
-    "bank, a terminal with a feed of its own on another sheet": ("#245", [("unplaced", "TB:A")]),
-    "bank, three rows of one sheet": ("#300", [twice(2)]),
-    "bank, an Or with a terminal in one branch, on a later sheet": ("#300", [twice(2)]),
-    "bank, a branch behind a switch, below a block from the bank": (
-        "#300 and #304",
-        [twice(1), twice(2)],
+    # The wire that joins the two branches starts at TB:2, and the page draws only TB:1.
+    "bank, a branch around two switches that is the terminal before the Or": (
+        "#304",
+        [("strayed", "TB:2>LS2:14"), ("undrawn", "TB:2, the end of TB:2>LS2:14")],
     ),
-    "bank, a comb on one sheet": ("#304", [twice(5)]),
-    "4 terminals, an Or over a row, the feed above": ("#300", [twice(6)]),
+    # The build joins the two branches by a wire between TB:6 and TB:1, and the page draws neither.
+    "bank, a comb whose banks end the two branches of an Or": (
+        "#304",
+        [
+            ("barless", "the line from TB:2 to TB:7"),
+            ("undrawn", "TB:1, the end of TB:6>TB:1"),
+            ("undrawn", "TB:6, the end of TB:6>TB:1"),
+        ],
+    ),
+    # In these, no wire ends at one of the terminals that the line passes, so the build has no bar
+    # there.
+    "bank, a last branch that is the terminal at the head of the block": (
+        "#304 question (b)",
+        [("barless", "the line from TB:1 to TB:2")],
+    ),
+    "bank, a feed, and an Or of the bank after another terminal": (
+        "#304 question (b)",
+        [("barless", "the line from TB:1 to TB:3")],
+    ),
+    "bank, a feed, and a body of the bank after another terminal": (
+        "#304 question (b)",
+        [("barless", "the line from TB:1 to TB:3")],
+    ),
+    # On sheet B the line passes TB:2, which only sheet A draws.
+    "bank, an Or after two banks, with an Or in its second branch": (
+        "#304 question (b)",
+        [("barless", "the line from TB:1 to TB:3")],
+    ),
+    # Two rows each bring a wire of their own to TB:2.
+    "bank, a feed and a row under a switch, of a terminal that a switched row draws": (
+        "#304 question (c)",
+        [twice(2)],
+    ),
+    # One row brings TB:1 the wire from P, and the other row the wire from TB:5.
+    "bank, a row from a terminal of no bank back to the bank that feeds it": (
+        "#304 question (c)",
+        [twice(1)],
+    ),
+    # The row of sheet B that names TB:5 stands for the wire that sheet A brings to TB:2.
+    "bank, a comb with rows and a branch that enter both banks": (
+        "#304",
+        [
+            ("unlisted", "TB:12>TB:2 at TB:5"),
+            ("undrawn", "TB:12, the end of TB:12>TB:2"),
+        ],
+    ),
 }
 
-# The random banks repeat those cases. Each key is the first seed of a batch of 50. Its values
-# count the "twice" faults (#300, #304), the "unlisted" faults (#245, #298), the "unplaced"
-# faults (#245) and the "barless" faults (#298). The last value is a hash of the seed and the
-# text of each fault, so that a new fault can't take the place of a fixed one.
+# The random banks have faults of the same kinds. Each key is the first seed of a batch of 50. Its
+# values count the "twice" faults and the "barless" faults (#298).
+# The last value is a hash of the seed and the text of each fault, so that a fault can't take the
+# place of a fixed one. A "twice" fault has one of two causes. A line along the bar draws the
+# terminal again (#304 step 5), or two items each bring a wire of their own to it (question (c)
+# of #304).
 #
 # A "barless" line runs from one terminal of a bar to another, past terminals that the
 # sheet does not draw. A reader takes it for one jumper between the two. How the page should show
 # the terminals between them is question (b) of #304.
 BANK_COUNTS = {
-    0: (61, 22, 21, 4, "9d098fd0"),
-    50: (51, 11, 18, 8, "ee5c891e"),
-    100: (75, 16, 10, 7, "8f0e0c22"),
-    150: (56, 15, 11, 7, "f9383f27"),
-    200: (53, 19, 22, 4, "505ef38f"),
-    250: (53, 27, 22, 6, "9b5ead7a"),
-    300: (79, 15, 10, 8, "fc4a7055"),
-    350: (73, 12, 19, 8, "794bac63"),
-    400: (74, 19, 21, 10, "66424633"),
-    450: (70, 26, 16, 6, "2652cf78"),
-    500: (56, 17, 13, 6, "59535186"),
-    550: (78, 16, 11, 8, "b7f5bc26"),
-    600: (48, 23, 15, 13, "a59110f4"),
-    650: (73, 20, 20, 11, "25d8cfac"),
-    700: (84, 24, 13, 12, "6c60cf73"),
-    750: (66, 13, 12, 9, "b6dd8ab4"),
-    800: (80, 18, 21, 11, "27ac32ac"),
-    850: (60, 21, 15, 8, "631d9827"),
-    900: (81, 22, 24, 7, "69afc744"),
-    950: (70, 27, 23, 9, "7523680a"),
+    0: (1, 1, "208c4fd1"),
+    50: (1, 2, "36a39fe8"),
+    100: (1, 0, "713ca2b7"),
+    150: (1, 0, "5b6d4dd9"),
+    200: (2, 0, "cfddd3b6"),
+    250: (1, 0, "cf8d24d5"),
+    300: (1, 2, "f6a22c3a"),
+    350: (3, 0, "c659e4c6"),
+    400: (1, 1, "2ad459d5"),
+    450: (0, 0, "e3b0c442"),
+    500: (2, 0, "0fb0db31"),
+    550: (1, 1, "cb4a3951"),
+    600: (1, 1, "53466191"),
+    650: (3, 1, "dc760c1d"),
+    700: (1, 0, "6aaa080e"),
+    750: (2, 0, "5e33c749"),
+    800: (1, 0, "61f12685"),
+    850: (2, 1, "7e6f3e65"),
+    900: (0, 0, "e3b0c442"),
+    950: (3, 0, "8c67db00"),
+}
+
+# The faults of `random_sheets()`, by the first seed of a batch of 50, with the count of each kind
+# and a hash as in `BANK_COUNTS`. The "twice" faults have the two causes that `BANK_COUNTS` names,
+# and the "barless" faults its one cause. Almost every "unlisted" fault comes from two rows that
+# go through the same two terminals in opposite directions. The page then draws the wire between
+# the two twice (question (c) of #304).
+#
+# In seed 911 the page of sheet B draws no line for the wire TB:5>TB:A, as in "a comb with rows
+# and a branch that enter both banks" (#304).
+SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
+    0: ({"barless": 3, "twice": 31, "unlisted": 5}, "5932bdf4"),
+    50: ({"barless": 2, "twice": 32, "unlisted": 13}, "a42d836c"),
+    100: ({"barless": 1, "twice": 17, "unlisted": 2}, "f98a6cfc"),
+    150: ({"barless": 2, "twice": 32, "unlisted": 8}, "984584ec"),
+    200: ({"barless": 2, "twice": 14, "unlisted": 4}, "73fda658"),
+    250: ({"twice": 26, "unlisted": 12}, "6ea437d5"),
+    300: ({"twice": 41, "unlisted": 8}, "75b19471"),
+    350: ({"barless": 1, "twice": 27, "unlisted": 8}, "b9582563"),
+    400: ({"barless": 1, "twice": 11, "unlisted": 3}, "47efc483"),
+    450: ({"barless": 1, "twice": 34, "unlisted": 14}, "7b9a2ea5"),
+    500: ({"barless": 1, "twice": 22, "unlisted": 12}, "4ab377be"),
+    550: ({"barless": 5, "twice": 24, "unlisted": 4}, "ceed73dd"),
+    600: ({"barless": 2, "twice": 37, "unlisted": 10}, "989de642"),
+    650: ({"barless": 1, "twice": 21, "unlisted": 6}, "746fec88"),
+    700: ({"barless": 1, "twice": 12, "unlisted": 2}, "64b400b5"),
+    750: ({"barless": 1, "twice": 38, "unlisted": 12}, "937b7447"),
+    800: ({"twice": 12, "unlisted": 6}, "f6f0c6f0"),
+    850: ({"barless": 5, "twice": 26, "unlisted": 6}, "9f1ea650"),
+    900: ({"barless": 4, "twice": 23, "undrawn": 2, "unlisted": 8}, "80387f0a"),
+    950: ({"twice": 29, "unlisted": 6}, "f4cdab65"),
 }
 
 
@@ -73,15 +148,8 @@ def relay(n: int) -> Known:
     return "unlisted", f"P>R{n}:A1 at R{n}:A1"
 
 
-# Issue #304, steps 4 and 7. Two rows enter one terminal, or two cells of a relay
-# both claim its one incoming wire.
+# Issue #304 step 7. Two cells of a relay both claim its one incoming wire.
 PROBE_FAULTS = {
-    "return on a terminal": [twice(2)],
-    "screws, a loop of returns through a bank": [twice(2)],
-    "screws, a loop of ret= through a bank": [twice(2)],
-    "screws, a loop of contacts through a terminal": [twice(1)],
-    "screws, a loop through two terminals": [twice(1)],
-    "screws, a bank fed from both minus screws of a supply": [twice(2)],
     "screws, returns that name each other, and one that names a rail": [relay(1)],
     "screws, a ret= and a .pin() in one loop": [relay(1)],
     "screws, two rings of ret=, and one starts from the other": [relay(1), relay(3), relay(4)],

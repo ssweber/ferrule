@@ -1892,12 +1892,16 @@ with Sheet("S"):
             with wire(Or(And(LS4, LS5), And(LS6, LS7))): load(R6)
         load(R7)
 """
-# FOOT with one more block after the wide one. The page that ends before the block of R8 has
-# the arrow of rail N1 at its foot too.
+# FOOT with one more block after the wide one. The rows of R3 and R8 share the terminal TC-1, so
+# a line runs down from it past the wide block. The page that ends before the block of R8 has
+# the arrow of that line at its foot.
 _R7 = '    R7 = ControlRelay("R7").spare("contact")\n'
 TAIL = (
     FOOT.replace(_R7, _R7 + _R7.replace("R7", "R8"))
-    + "    with power(TC.P, ret=N1):\n        load(R8)\n"
+    .replace('Strip("TC", P=Bank(1))', 'Strip("TC", T=Terminals(1, wires=3))')
+    .replace("power(TC.P, ret=N1)", "power(P, ret=N1)")
+    .replace("wire(LS1, LS2)", "wire(TC[1], LS1, LS2)")
+    + "    with power(P, ret=N1):\n        with wire(TC[1]): load(R8)\n"
 )
 RULED = {"NESTED": NESTED, "TREE": TREE, "FLAT": FLAT, "DEEP": DEEP, "FOOT": FOOT, "TAIL": TAIL}
 
@@ -2031,13 +2035,29 @@ def test_a_page_runs_on_to_a_later_stop_when_the_arrows_at_its_foot_do_not_fit()
     ]
 
 
+def _narrow(built: BuiltProject, sheet: BuiltSheet, tracks: tuple[int, ...], stop: int) -> Style:
+    """Return a level page 400 points high that the pages of *sheet* cut at *tracks* fit.
+
+    The last page does not fit when it ends before track *stop*, because of
+    an arrow at its foot. The width depends on the widths of the symbols,
+    so the function tries one width after the other.
+    """
+    for width in range(400, 500):
+        style = replace(SMALL, page_width=width, page_height=400)
+        over, whole = measure(built, style), composed(built, sheet, style)
+        ended = splice(whole, built, (*tracks, stop))[len(tracks)]
+        if any(over(ended)) and not any(any(over(page)) for page in splice(whole, built, tracks)):
+            return style
+    raise AssertionError("no width fits the sheet and is too narrow for the shorter page")
+
+
 def test_a_page_runs_on_to_the_end_of_the_sheet_past_a_later_block() -> None:
-    # The same with a block of R8 after the wide one, on a page 400 points high. The page that
-    # starts at the row of R5 is too wide when it ends before the block of R8, because of the
-    # arrow of rail N1 at its foot. The page fits when it runs on to the end of the sheet.
-    built, sheet = _text(TAIL)
-    found = cut_clean(built, sheet, replace(SMALL, page_height=400))
-    assert found.tracks == (6, 8)
+    # The same with a block of R8 after the wide one. The page that starts at the row of R5 does
+    # not fit when it ends before the block of R8, because of the arrow of the line from TC-1 at
+    # its foot. The page fits when it runs on to the end of the sheet.
+    built, sheet, whole = _ruled("TAIL")
+    found = cut_clean(built, sheet, _narrow(built, sheet, (5, 7), _blocks(whole, 0)[-1].track))
+    assert found.tracks == (5, 7)
     assert [sorted(_coils(page)) for page in found.pages] == [
         ["R1", "R2", "R3"],
         ["R4"],
@@ -2067,8 +2087,8 @@ _SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "low": (LOW, lambda built: measure(built, LOW)),
     "small upright": (SMALL, lambda built: measure(built, SMALL_UPRIGHT)),
 }
-# The level small pages, on which FOOT and TAIL end a page after an orphan when the cut tries
-# no later end. Only the drawings of RULED are cut on them.
+# The level small pages, on which FOOT ends a page after an orphan when the cut tries no later
+# end. Only the drawings of RULED are cut on them.
 _RULED_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "small": (SMALL, lambda built: measure(built, SMALL)),
     "small 400": (

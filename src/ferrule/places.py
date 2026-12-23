@@ -21,8 +21,9 @@ wire (`Model.wire_of`) carries the place that made it (`Connection.place`):
 - A row that names a bank whole, as `power(TB.P)`, puts the terminal
   that the build picks at its end only when the build made the wire from
   that row, as `BuiltBankRef.picks` lists it. Another row that asks for
-  the same wire names only the bank there, so it puts nothing at that
-  end.
+  the same wire puts nothing at that end. Its page can still print the
+  terminal. A `feed(TB.P)` whose wire lands on TB:3 because another row
+  names TB:3 prints TB:3 (`Drawing.bank`).
 - An end that comes from an `as` name is also on the place of the block
   whose `as` names it (`Connection.a_as` and `b_as`), since that block
   draws the name's line and its arrow.
@@ -70,8 +71,8 @@ def wire_places(model: Model) -> list[Ends]:
         for c in asked.get(index) or [wire.connection]:
             here = drawn.both(c)
             # A row that names a bank whole, and whose wire the build made from another
-            # row's, puts the bank there and not the terminal that the build picked for
-            # that row (`BuiltBankRef.picks`).
+            # row's, puts nothing at that end. The terminal there is a pick of the other
+            # row, or the other row names it.
             picked = c is ends
             at_a = (here if picked or c.a_by is None else set()) | drawn.named(
                 c.a, c.a_as, c.screw, c.place

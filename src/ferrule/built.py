@@ -491,9 +491,10 @@ class BuiltBankRef:
     starts or ends at has no picks.
 
     `pins` has one entry for its one line, as on a terminal: the pin that
-    the line draws the bank at. That is the terminal of the first pick, or
-    the bank, such as `"TB1:P"`, when there is none. Its `wire` is the wire
-    that the row draws to that terminal from the item before it, or None.
+    the line draws the bank at. That is the terminal of the first pick. When
+    there is none, it is the terminal that the row's wire lands on, or the
+    bank, such as `"TB1:P"`. Its `wire` is the wire that the row draws to
+    that terminal from the item before it, or None.
     `pins` is empty when the build could not resolve the bank.
     """
 
