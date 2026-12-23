@@ -75,7 +75,11 @@ def _fits(stated: Stated) -> tuple[int, int, bool]:
 
 
 def detail_unused(model: Model) -> list[Finding]:
-    """Report each detail beside a wire number or on a `.pin()` that no wire takes."""
+    """Report each detail that no wire takes.
+
+    It stands beside a wire number, on a `.pin()`, or on a supply that
+    reaches only factory leads and cable cores.
+    """
     return [
         finding(
             f"{each.said.detail}-unused",

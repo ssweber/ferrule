@@ -17,7 +17,7 @@ from ferrule.project import name_order
 from ferrule.resolve import Model, ModelWire
 from ferrule.volts import spread
 from ferrule.wire_colors import WireColor
-from ferrule.wire_details import Stated, wire_name
+from ferrule.wire_details import Stated, names_supply, wire_name
 
 
 def circuit_unnamed(model: Model, shop: ShopColors) -> list[Finding]:
@@ -57,7 +57,8 @@ def green_not_earth(model: Model, shop: ShopColors, colored: Sequence[WireColor]
 
     A factory lead or a core of a cable gets none, because no place in the
     drawing gives it its color. The first exception of 13.2.2.1 also allows
-    green in a multiconductor cable below 50 V.
+    green in a multiconductor cable below 50 V. A `color=` on a supply that
+    reaches nothing else has its `color-unused` warning.
     """
     ground = next((r for r in rows("nfpa79", "conductor_colors") if r["circuit"] == "earth"), None)
     if ground is None:
@@ -67,7 +68,9 @@ def green_not_earth(model: Model, shop: ShopColors, colored: Sequence[WireColor]
     # The wires of each place, and the keyword or the line that gives them the color.
     places: dict[Where, tuple[Stated | str, list[tuple[str, WireColor]]]] = {}
     for wire, has in zip(model.wires, colored, strict=True):
-        if has.color is None or not has.color.ground or _is_ground_wire(model, wire, earthed):
+        if has.color is None or not has.color.ground or names_supply(wire):
+            continue
+        if _is_ground_wire(model, wire, earthed):
             continue
         for by in has.by:
             at = by.where if isinstance(by, Stated) else shop.places.get(by)

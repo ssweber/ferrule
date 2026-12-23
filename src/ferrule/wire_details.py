@@ -31,7 +31,7 @@ table, so `ferrule.wire_colors` works it out.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -121,19 +121,19 @@ def settled(model: Model, detail: Literal["gauge", "kind"]) -> list[Stated | Non
     file. When they state different values, it is None, and `two_details()`
     in checks/details.py reports them.
     """
-    circuits = _circuits(model, detail)
+    circuits = _circuits(model, of_supplies(model, detail))
     return [
         _one(circuits.get(each.wire.point, ()) if each.takes_circuit else each.exceptions)
         for each in detailed_wires(model, detail)
     ]
 
 
-def _circuits(model: Model, detail: Detail) -> dict[int, frozenset[Stated]]:
-    """Return what the supplies of the circuits on each point state for *detail*, by its index.
+def _circuits(model: Model, stated: Mapping[int, Sequence[Stated]]) -> dict[int, frozenset[Stated]]:
+    """Return what the supplies of the circuits on each point state, by its index.
 
-    A supply that states nothing adds nothing.
+    *stated* has what the supplies on each point state. A supply that states
+    nothing adds nothing.
     """
-    stated = of_supplies(model, detail)
     starts = {index: frozenset(said) for index, said in stated.items()}
     return spread(model, starts) if starts else {}
 
@@ -197,22 +197,25 @@ def conflicts(model: Model) -> list[Conflict]:
     on a `.pin()` is an exception to both, so two of different kinds never
     conflict. Two supplies conflict on each wire that takes the detail of its
     circuit. They get one finding, for the first of those wires by its name.
+    A wire that a maker made takes no detail, so nothing conflicts on it.
     """
     # Two places can state values for many wires of one number. That is one conflict.
     found: dict[Conflict, None] = {}
     met: dict[tuple[Detail, frozenset[tuple[str, ...]]], Conflict] = {}
     for detail in DETAILS:
-        groups = list(of_supplies(model, detail).items())
+        supplies = _said_by_supplies(model, detail)
+        groups = list(supplies.items())
         fed: set[int] = set()
         for each in detailed_wires(model, detail):
-            groups += [(each.wire.point, each.numbered), (each.wire.point, each.pinned)]
+            if not each.own:
+                groups += [(each.wire.point, each.numbered), (each.wire.point, each.pinned)]
             if each.takes_circuit:
                 fed.add(each.wire.point)
         clashes = [(point, two) for point, group in groups for two in _clashes(group)]
         found |= dict.fromkeys(Conflict(wire_name(model, point), *two) for point, two in clashes)
         # A supply output that states two values has its finding already.
         known = {two for _, two in clashes}
-        circuits = _circuits(model, detail)
+        circuits = _circuits(model, supplies)
         for point in sorted(fed, key=lambda index: name_order(wire_name(model, index))):
             for first, other in _clashes(circuits.get(point, ())):
                 if (first, other) not in known:
@@ -224,7 +227,7 @@ def conflicts(model: Model) -> list[Conflict]:
 
 @dataclass(frozen=True)
 class Unused:
-    """An exception that no wire takes, and a sentence that says why.
+    """A detail that no wire takes, and a sentence that says why.
 
     `made` is True when a maker made the wire, so that no place in the
     drawing can state the detail for it.
@@ -236,7 +239,7 @@ class Unused:
 
 
 def unused(model: Model) -> list[Unused]:
-    """Return each exception that no wire takes."""
+    """Return each exception that no wire takes, and then each detail of a supply that none can take."""
     wires = {detail: detailed_wires(model, detail) for detail in DETAILS}
     found: list[Unused] = []
     for each in reaches(model):
@@ -261,7 +264,56 @@ def unused(model: Model) -> list[Unused]:
             instead = "" if has is None else f"{has} and "
             why = f"{each.name} is {instead}not {said.value}, because {reason}."
         found.append(Unused(said, why, any(wire.own for wire in on[:1])))
+    return found + [each for detail in DETAILS for each in _unused_of_supplies(model, detail)]
+
+
+def _unused_of_supplies(model: Model, detail: Detail) -> list[Unused]:
+    """Return each *detail* of a supply whose circuit reaches only conductors that a maker made.
+
+    One call can state a detail for several lines, or for several supplies in
+    a loop. It is unused only when no line can use it. A call whose
+    circuit has no wire is not listed, and neither is one that `conflicts()`
+    reports. The wire from the output of a power supply to the name of the
+    output doesn't count, because it ends on no other device.
+    """
+    circuits = _circuits(model, _said_by_supplies(model, detail))
+    if not circuits:
+        return []
+    # What each call states, with a wire that its circuit reaches.
+    reached: dict[Where, list[tuple[Stated, DetailedWire]]] = {}
+    for wire in detailed_wires(model, detail):
+        if names_supply(wire.wire):
+            continue
+        for said in circuits.get(wire.wire.point, ()):
+            reached.setdefault(said.where, []).append((said, wire))
+    found: list[Unused] = []
+    for where, on in reached.items():
+        if not all(wire.own for _, wire in on):
+            continue
+        if any(said.value in wire.made for said, wire in on):
+            continue
+        points = [i for i, each in circuits.items() if any(s.where == where for s in each)]
+        nodes = {node for index in points for node in model.points[index].nodes}
+        clashes = [each for each in conflicts(model) if each.first.detail == detail]
+        if not model.unresolved.isdisjoint(nodes) or any(
+            where in (each.first.where, each.other.where) for each in clashes
+        ):
+            continue
+        first = min((said for said, _ in on), key=place)
+        lines = sorted({said.line.name for said, _ in on if said.line}, key=name_order)
+        made = min((model.text(node) for _, wire in on for node in wire.own), key=name_order)
+        why = (
+            f"{' and '.join(lines)} {'reaches' if len(lines) == 1 else 'reach'} only factory "
+            f"leads and cable cores, such as {made}, so {first.written.code(detail)} has no "
+            "effect."
+        )
+        found.append(Unused(first, why, True))
     return found
+
+
+def names_supply(wire: ModelWire) -> bool:
+    """Say whether *wire* runs from the output of a power supply to the name of that output."""
+    return wire.connection.kind == "supply"
 
 
 def detailed_wires(model: Model, detail: Detail) -> list[DetailedWire]:
@@ -367,6 +419,20 @@ def _stated(decl: PinDecl) -> list[Stated]:
 
 
 def of_supplies(model: Model, detail: Detail) -> dict[int, list[Stated]]:
+    """Return the *detail* that the supplies on each point give their circuits, by its index.
+
+    A detail that no wire can take (`unused()`) is not in it, so the wire
+    from the output of a power supply to its name doesn't have it either.
+    """
+    idle = {each.said.where for each in _unused_of_supplies(model, detail)}
+    return {
+        index: used
+        for index, on in _said_by_supplies(model, detail).items()
+        if (used := [said for said in on if said.where not in idle])
+    }
+
+
+def _said_by_supplies(model: Model, detail: Detail) -> dict[int, list[Stated]]:
     """Return the *detail* that the supplies on each point state, by its index, in file order."""
     col = model.collected
     said = [

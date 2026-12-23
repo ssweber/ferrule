@@ -244,6 +244,120 @@ def test_a_detail_that_reaches_only_a_factory_lead_is_a_warning(
     assert [f.hint for f in unused] == ["remove color=", "remove gauge=", "remove kind="]
 
 
+# Both wires of LS1 are leads.
+LEADS = PANEL.replace('LimitSwitch("LS1")', 'LimitSwitch("LS1", leads={"13": "BN", "14": "BU"})')
+ON_LEADS = """\
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(LS1): load(R1)
+"""
+
+
+def unused(built: BuiltProject) -> list[tuple[str, str, str]]:
+    """Return the code, the caret and the problem of each detail that no wire takes."""
+    details = {f"{detail}-unused": f"remove {detail}=" for detail in TWO}
+    each = [f for f in built.findings if f.code in details]
+    assert all((f.level, f.hint) == ("warning", details[f.code]) for f in each)
+    return [(f.code, caret_text(f), f.problem) for f in each]
+
+
+@pytest.mark.parametrize("detail", ["color", "gauge", "kind"])
+def test_a_supply_that_reaches_only_leads_has_no_use_for_a_detail(
+    tmp_path: Path, detail: str
+) -> None:
+    said = TWO[detail][1]
+    text = LEADS.replace('pos("24vdc")', f'pos("24vdc", {said})')
+    why = f"PS1:+ reaches only factory leads and cable cores, such as LS1:13, so {said} has no effect."
+    assert unused(built_of(tmp_path, text + ON_LEADS)) == [(f"{detail}-unused", said, why)]
+    # A wire that the shop makes takes the detail, before the leads or after them.
+    plain = "        with wire(LS2): load(R2)\n"
+    head = ON_LEADS[: ON_LEADS.index("        with wire")]
+    for rows in (ON_LEADS + plain, head + plain + ON_LEADS[len(head) :]):
+        assert unused(built_of(tmp_path, text + rows)) == []
+
+
+def test_a_supply_that_reaches_only_cores_has_no_use_for_a_detail(tmp_path: Path) -> None:
+    text = """\
+L1, N = Rail.supply("L1", neutral="N", volts="24vdc", gauge="14 AWG")
+W1 = Cable("W1", cores=["BN", "BU"], ends=(MAIN, FIELD))
+with FIELD: SV1 = GasValve("SV1", leads={"1": "BK", "2": "BK"})
+with Sheet("S"):
+    with power(L1, ret=N), wire(W1.BN): load(SV1)
+"""
+    problem = (
+        "L1 and N reach only factory leads and cable cores, such as SV1:1, so "
+        'gauge="14 AWG" has no effect.'
+    )
+    assert unused(built_of(tmp_path, HEAD + text)) == [("gauge-unused", 'gauge="14 AWG"', problem)]
+
+
+def test_a_supply_whose_lead_has_the_stated_color_is_no_finding(tmp_path: Path) -> None:
+    text = LEADS.replace('pos("24vdc")', 'pos("24vdc", color="BRN")')
+    assert unused(built_of(tmp_path, text + ON_LEADS)) == []
+
+
+def test_a_supply_that_reaches_no_wire_is_no_finding(tmp_path: Path) -> None:
+    text = LEADS.replace('pos("24vdc")', 'pos("24vdc", gauge="14 AWG")')
+    assert unused(built_of(tmp_path, text)) == []
+
+
+def test_a_call_that_states_a_detail_for_a_supply_that_uses_it_is_no_finding(
+    tmp_path: Path,
+) -> None:
+    text = """\
+(L1, N1), (L2, N2) = (
+    Rail.supply(f"L{i}", neutral=f"N{i}", volts="120vac", gauge="14 AWG") for i in (1, 2)
+)
+with FIELD: LS1, LS2 = LimitSwitch("LS1", leads={"13": "BN", "14": "BU"}), LimitSwitch("LS2")
+with FIELD: SV1, SV2 = (GasValve(f"SV{i}", leads={"1": "BK", "2": "BK"}) for i in (1, 2))
+with Sheet("S"):
+    with power(L1, ret=N1), wire(LS1): load(SV1)
+    with power(L2, ret=N2), wire(LS2): load(SV2)
+"""
+    assert unused(built_of(tmp_path, HEAD + text)) == []
+
+
+def test_two_kinds_on_a_supply_that_reaches_only_leads_are_one_finding(tmp_path: Path) -> None:
+    rows = ON_LEADS.replace("DC_24V", 'PS1.pos("24vdc", kind="{}")')
+    more = "    with power(" + rows.split("    with power(")[1].replace(
+        "LS1): load(R1)", "LS1): ..."
+    )
+    built = built_of(tmp_path, LEADS + rows.format("MTW") + more.format("THHN"))
+    assert [f.code for f in built.findings if "kind" in f.code] == ["two-kinds"]
+
+
+def test_green_on_a_supply_that_reaches_only_leads_is_one_finding(tmp_path: Path) -> None:
+    text = LEADS.replace('pos("24vdc")', 'pos("24vdc", color="GRN")')
+    built = built_of(tmp_path, text + ON_LEADS)
+    assert [f.code for f in built.findings if "color" in f.code or "green" in f.code] == [
+        "color-unused"
+    ]
+
+
+@pytest.mark.parametrize("said", ['color="ORG"', 'gauge="24 AWG"', 'kind="mtw"'])
+def test_the_wire_list_has_no_detail_that_no_wire_can_take(tmp_path: Path, said: str) -> None:
+    built = built_of(tmp_path, LEADS.replace('pos("24vdc")', f'pos("24vdc", {said})') + ON_LEADS)
+    # A gauge that thin has a `thin-gauge` warning where a wire takes it.
+    assert detail_codes(built) == [(f"{said.partition('=')[0]}-unused", "warning")]
+    assert details(built) == details(built_of(tmp_path, LEADS + ON_LEADS))
+
+
+def test_two_kinds_for_a_number_that_is_only_a_lead_are_unused_and_no_conflict(
+    tmp_path: Path,
+) -> None:
+    text = """\
+with FIELD: SV1 = GasValve("SV1", leads={"1": "BK", "2": "BK"})
+with Sheet("S"):
+    with power(DC_24V, ret=DC_0V):
+        with wire(LS1("6", kind="a")): load(SV1)
+        with wire(LS2("6", kind="b")): load(SV1)
+"""
+    assert [code for code, _ in detail_codes(built_of(tmp_path, PANEL + text))] == [
+        "kind-unused",
+        "kind-unused",
+    ]
+
+
 def test_no_fuse_check_reads_a_gauge_on_a_core(tmp_path: Path) -> None:
     text = PANEL.replace('Fuse("FU1")', 'Fuse("FU1", amps=10)')
     rows = MADE.replace("LS1(", "FU1(").replace('LS2("5", {0})', 'LS2("5")')
