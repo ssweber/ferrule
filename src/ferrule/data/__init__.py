@@ -48,7 +48,7 @@ import math
 import re
 import tomllib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
@@ -56,7 +56,7 @@ from importlib.resources.abc import Traversable
 from types import MappingProxyType
 from typing import Any, Literal, assert_never
 
-from ferrule.colors import Color, ShopColors, read_color
+from ferrule.colors import CIRCUITS, Color, ShopColors, read_color
 from ferrule.quantities import TableTolerance, Tolerance, UnreadTolerance, Value
 
 FOLDER: Traversable = files(__name__)
@@ -117,7 +117,7 @@ RULES: dict[str, Rule] = {
     "conductor_colors": Rule(
         ("nfpa79",),
         {"circuit": "text", "color": "color", "section": "text"},
-        tuple({"circuit": each.name} for each in fields(ShopColors)),
+        tuple({"circuit": name} for name in CIRCUITS),
     ),
     "tolerances": Rule(
         ("tolerances",),
@@ -688,7 +688,7 @@ def nfpa_colors() -> ShopColors:
     that the table lacks has no color.
     """
     read = {row["circuit"]: read_color(row["color"]) for row in rows("nfpa79", "conductor_colors")}
-    named = {each.name: read.get(each.name) for each in fields(ShopColors)}
+    named: dict[str, Any] = {name: read.get(name) for name in CIRCUITS}
     return ShopColors(**{name: c for name, c in named.items() if isinstance(c, Color)})
 
 

@@ -80,6 +80,7 @@ from ferrule.built import (
 from ferrule.capacity import group_currents, load_text
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
+from ferrule.checks.colors import circuit_unnamed
 from ferrule.colors import ShopColors
 from ferrule.connect import collect
 from ferrule.cords import Mounted, chain, land
@@ -128,7 +129,8 @@ def build(
     for each address that two channels state.
 
     *colors* are the shop colors of the project's ferrule.toml, which
-    `ferrule.config.preset()` reads. None gives the colors of NFPA 79.
+    `ferrule.config.preset()` reads. None gives the colors of NFPA 79. The
+    build adds a warning for each line there whose circuit no part names.
     """
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
@@ -137,7 +139,9 @@ def build(
     model = resolve(project, collected, read)
     recorded = [*project.findings, *read.findings, *collected.findings]
     checked = run_checks(model, recorded)
-    built = built_project(model, colors or nfpa_colors())
+    shop = colors or nfpa_colors()
+    checked += circuit_unnamed(model, shop)
+    built = built_project(model, shop)
     texts = dict(project._sources)
     if read.path is not None and read.text:
         texts[str(read.path)] = read.text

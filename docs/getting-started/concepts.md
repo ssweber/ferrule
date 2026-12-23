@@ -141,6 +141,28 @@ For a supply with other colors, state them where you declare it. Orange is for p
 
 For one wire that is different, state the color beside its number: `guard("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device.
 
+### A color for a kind of circuit
+
+```python
+from ferrule.hardware.generic import Drive
+from ferrule.parts import Input, Source
+
+class PumpDrive(Drive):
+    common  = Source("DCM", circuit="drive_signal")
+    forward = Input("FWD")
+    west    = "R/L1 S/L2 T/L3 PE DCM FWD"
+```
+
+```toml
+[wire_colors]
+drive_signal  = "VIO"
+safety_signal = "YEL"
+```
+
+Some circuits don't carry the 24 V of the panel, such as the run signal of a drive. To give one a color, name it with `circuit=` in your part class, on the `Source` where it starts. Then add a line with that name to the table. The wires keep the color through contacts, fuses and terminals. You can use any name, such as `circuit="analog"` on the output of a transmitter.
+
+ferrule's `SafetyRelay` names `safety_signal` on S11 and S21, so that line colors both channels of an e-stop. The outputs of the relay keep the color of the supply that they switch. A line with any other name is a warning when no part of the drawing has that name. The line can stay when another drawing uses it.
+
 ## Parts of a device
 
 ```python

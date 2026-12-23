@@ -32,7 +32,9 @@ project's repository is never read.
 The file's `style` names a preset of `ferrule.style.PRESETS`. `us` draws
 ANSI symbols on level pages, and `iec` draws IEC symbols on upright pages,
 with the circuits down the page. The table `wire_colors` states the colors of
-the shop's wires, which the wire list prints. Every other key sets a field of
+the shop's wires, which the wire list prints. A line there can have the name of
+any circuit that a part class names, so the build reports a name that no part
+has (`circuit_unnamed` in checks/colors.py). Every other key sets a field of
 the style, such as `draw_spares`.
 `ferrule.settings` applies the keys.
 
@@ -45,7 +47,8 @@ ferrule has:
 - `style-unknown`, an error: `style` is not the name of a preset.
 - `config-value`, an error: a key has a value that its field can't have, or
   that the style refuses, such as line numbers on an upright page.
-- `config-key`, a warning: a key names no field.
+- `config-key`, a warning: a key names no field. The build reports one too, for a
+  line of `wire_colors` whose circuit no part names.
 - `config-unreadable`, an error: ferrule can't read the file, the file
   is not valid TOML, or `tool.ferrule` is not a table.
 """
@@ -54,7 +57,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, assert_never
 
@@ -62,7 +65,7 @@ from ferrule.carets import place, reader
 from ferrule.colors import ShopColors
 from ferrule.data import nfpa_colors
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.settings import Fault, applied
+from ferrule.settings import COLORS_KEY, Fault, applied
 from ferrule.style import STYLE, WORKED_OUT, Style
 from ferrule.tomlkeys import Key, KeyPath, keys
 
@@ -171,7 +174,9 @@ def _read(file: Path, table: str | None) -> Preset | None:
     if "style" not in data:
         found.append(_unset(file, file))
     placed = tuple(place(found, reader({str(file): text})))
-    return Preset(settings.preset or DEFAULT, settings.style, file, placed, settings.colors)
+    lines = {name: _at(file, places, (*above, COLORS_KEY, name)) for name in settings.colors.named}
+    colors = replace(settings.colors, places=lines)
+    return Preset(settings.preset or DEFAULT, settings.style, file, placed, colors)
 
 
 def _at(file: Path, places: dict[KeyPath, Key], path: KeyPath) -> Where:

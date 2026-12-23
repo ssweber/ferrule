@@ -936,6 +936,9 @@ class SafetyRelay(Device):
 
     `volts=` is the voltage of the supply on A1 and A2. The type takes no
     rating for its contacts, so the build checks no load against one.
+
+    S11 and S21 name their circuit `safety_signal`. A line of that name in
+    the `wire_colors` table of ferrule.toml colors the wires of both channels.
     """
 
     drawn_as = "block"
@@ -947,9 +950,9 @@ class SafetyRelay(Device):
     channels = ({"s12": "s11"}, {"s52": "s11", "s22": "s21"})
     takes = _load_keywords("supply")
     supply = Load("A1", Return("A2"), symbol="box", default=True)
-    s11 = Source("S11")
+    s11 = Source("S11", circuit="safety_signal")
     s12 = Input("S12")
-    s21 = Source("S21")
+    s21 = Source("S21", circuit="safety_signal")
     s22 = Input("S22")
     s52 = Input("S52")
     reset = Input("S34")

@@ -14,6 +14,7 @@ from ways import WAYS
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.cli import main
+from ferrule.colors import CIRCUITS as KINDS
 from ferrule.colors import Color, NoColor, ShopColors, read_color
 from ferrule.config import preset
 from ferrule.connect import collect
@@ -141,7 +142,9 @@ def test_text_that_is_no_color_gives_the_nearest_ones(text: str, near: tuple[str
 
 
 def test_the_nfpa_colors_are_those_of_the_table() -> None:
-    assert {name: str(color) for name, color in vars(nfpa_colors()).items()} == {
+    shop = nfpa_colors()
+    assert (shop.named, shop.places) == ({}, {})
+    assert {name: str(shop.of(name)) for name in KINDS} == {
         "earth": "GRN",
         "neutral": "WHT",
         "grounded_dc": "WHT/BLU",
@@ -729,15 +732,16 @@ def test_a_wrong_color_in_the_shop_table_is_a_finding_with_the_nearest(tmp_path:
         'style = "us"\n[wire_colors]\npower = "BLAK"\nforeign = "ORG"\n', encoding="utf-8"
     )
     style = preset(tmp_path / "panel.py")
-    wrong, unknown = style.findings
+    (wrong,) = style.findings
     assert (wrong.code, wrong.where.line, wrong.message) == (
         "config-value",
         3,
         "'BLAK' is not a color",
     )
     assert wrong.hint.startswith('write "BLK"')
-    assert (unknown.code, unknown.level) == ("config-key", "warning")
-    assert style.colors == nfpa_colors()
+    # Only the build knows whether a part names the circuit `foreign`.
+    assert style.colors.named == {"foreign": Color("ORG")}
+    assert [style.colors.of(name) for name in KINDS] == [nfpa_colors().of(name) for name in KINDS]
 
 
 def test_the_wire_list_has_the_gauge_that_the_lock_sets(tmp_path: Path) -> None:

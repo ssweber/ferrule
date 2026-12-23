@@ -26,6 +26,12 @@ each point has the shop's color (`ShopColors`) for the kind of circuit that
 it is on:
 
 - A rail of `Rail.earth()` is earth.
+- A Source part can name the kind of circuit that starts there, as in
+  `Source("DCM", circuit="drive_signal")`. When the shop's table has a line of
+  that name, the circuit has its color. Otherwise the name changes nothing. On
+  a point that another source is on too, such as a drive's common that a
+  `.pin()` ties to the 0 V rail, the build can't tell which circuit the wires
+  belong to.
 - A `neutral=` rail, or a source that is bonded to earth, is a grounded
   conductor.
 - On any other conductor, the loads of the point decide between a power
@@ -50,7 +56,7 @@ from ferrule.connect import Connection
 from ferrule.findings import Where
 from ferrule.ids import CoreId
 from ferrule.opened import paths_in
-from ferrule.parts import Load, LoadCircuit
+from ferrule.parts import Load, LoadCircuit, Source
 from ferrule.project import DeviceRec, PinDecl, is_supply
 from ferrule.quantities import HP, Voltage
 from ferrule.resolve import Model, ModelPoint, ModelWire
@@ -331,6 +337,8 @@ def _circuits(model: Model, shop: ShopColors) -> dict[int, Color | None]:
         found: set[_Start] = {said.color for said in stated.get(point.index, ())}
         if not found and not model.collected.earth.isdisjoint(point.sources):
             found = {"earth"}
+        if not found:
+            found = _named(model, point, shop)
         for feed in () if found else fed.get(point.index, ()):
             # A neutral has no voltage of its own, so its lines say whether it is AC.
             volt = next((v for name in feed.supply if (v := volts.get(name))), feed.voltage)
@@ -355,6 +363,28 @@ def _circuits(model: Model, shop: ShopColors) -> dict[int, Color | None]:
         index: _only(color(start, index) for start in reached)
         for index, reached in spread(model, starts).items()
     }
+
+
+def _named(model: Model, point: ModelPoint, shop: ShopColors) -> set[_Start]:
+    """Return the colors of the circuits that the sources on *point* name.
+
+    A name with no line in the table doesn't count. The result is empty when no
+    source has a name that counts. Otherwise each source without one adds None.
+    Pins that a device joins inside are one source.
+    """
+    named: dict[int, set[_Start]] = {}
+    for index in point.nodes:
+        node = model.collected.nodes[index]
+        if not node.source:
+            continue
+        found = named.setdefault(model.joined.get(index, index), set())
+        for part in () if node.device is None else node.device.parts.values():
+            if isinstance(part, Source) and node.pin in part.pin_names:
+                if part.circuit is not None and shop.has(part.circuit):
+                    found.add(shop.of(part.circuit))
+    if not any(named.values()):
+        return set()
+    return {color for found in named.values() for color in found or {None}}
 
 
 def _kind(current: Literal["ac", "dc"], loads: set[LoadCircuit]) -> Circuit | None:
