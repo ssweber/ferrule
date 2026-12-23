@@ -1,15 +1,20 @@
-"""The check on contactors that feed the same point."""
+"""The checks on contactors that feed the same point, and on what else feeds that point."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from itertools import combinations
 
-from ferrule.checks._common import joined
+from ferrule.checks._common import connection_at, joined
 from ferrule.feeders import Feeders
 from ferrule.findings import Finding, Where, finding
+from ferrule.project import DeviceRec
 from ferrule.resolve import Model
 from ferrule.rules import coils
 from ferrule.view import device_views
+
+Pole = tuple[int, int]
+"""The line pin and the load pin of a pole."""
 
 
 def contactors_both_on(model: Model) -> list[Finding]:
@@ -56,13 +61,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
         interlocked = any({id(one), id(two)} <= hosts for hosts in interlocks)
         if not missing or (warned and interlocked):
             continue
-        uses = [
-            min(
-                [el.where for el, _, end in col.passes if end in mine] or [rec.where],
-                key=_spot,
-            )
-            for rec, mine in ((one, pins), (two, others))
-        ]
+        uses = [_use(model, one, pins), _use(model, two, others)]
         found.append(
             finding(
                 "contactors-both-on",
@@ -74,6 +73,87 @@ def contactors_both_on(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def kept_live(model: Model) -> list[Finding]:
+    """Report each contactor and soft starter whose load side is live while it is open.
+
+    Parts that stay closed, such as a fuse, lead from its load side to a line
+    of the supply that also feeds its line side. Neither way passes another
+    contactor.
+
+    Any other source on the load side gets no finding, because a right
+    drawing can have one there: a second supply, a battery, a transformer or
+    a drive.
+
+    The check reads only the connections that the resolver kept. The resolver
+    already drops rows that would do this at a terminal or at the line side
+    of a part, and reports them as `rows-joined` or `contact-twice`.
+    """
+    feeders = Feeders(model.project, model.collected)
+    at = model.point_of
+
+    def names(poles: Iterable[Pole]) -> str:
+        return joined([*dict.fromkeys(feeders.sides[frozenset(pole)].text for pole in poles)])
+
+    found = []
+    for rec, pins in feeders.starters:
+        ways: list[tuple[int, str, tuple[Pole, ...]]] = []
+        for a, b in model.collected.poles:
+            # One point on both sides is a `bypassed` finding.
+            if b in pins and {a, b} <= at.keys() and at[a] != at[b]:
+                ahead, behind = _lines(model, feeders, a), _lines(model, feeders, b)
+                same = [way for supply, way in behind.items() if supply in ahead and way[1]]
+                ways += [(b, *way) for way in same[:1]]
+        if not ways:
+            continue
+        texts = [
+            f"{line} reaches {model.text(b)} through {names(reversed(way))}."
+            for b, line, way in ways
+        ]
+        part = names(way[-1] for _, _, way in ways)
+        beside = {n for _, _, way in ways for pole in way for n in pole}
+        lands = [connection_at(c) for c in model.connections if beside & {c.a, c.b}]
+        found.append(
+            finding(
+                "rows-joined",
+                *sorted({_use(model, rec, pins), min(lands, key=_spot)}, key=_spot),
+                problem=f"{' '.join(texts)} So the load side of {rec.tag} is live while "
+                f"{rec.tag} is open.",
+                hint=f"put a contactor in series with {part}, or connect {part} to a point that "
+                f"{rec.tag} does not feed",
+            )
+        )
+    return found
+
+
+def _lines(
+    model: Model, feeders: Feeders, pin: int
+) -> dict[tuple[str, ...], tuple[str, tuple[Pole, ...]]]:
+    """Return the nearest line of each supply that closed parts join to *pin*, and their poles.
+
+    The key is the names of the supply's rails.
+    """
+    at = model.point_of
+    ways: dict[int, tuple[Pole, ...]] = {at[pin]: ()}
+    walk = [at[pin]]
+    for point in walk:
+        for a, b in feeders.closed:
+            if at.get(a) == point and at.get(b, point) not in ways:
+                ways[at[b]] = (*ways[point], (a, b))
+                walk.append(at[b])
+    lines: dict[tuple[str, ...], tuple[str, tuple[Pole, ...]]] = {}
+    for point, way in ways.items():
+        for rail in [model.collected.nodes[n].rail for n in model.points[point].rails]:
+            if rail is not None and rail.supply_names and not rail.neutral:
+                lines.setdefault(rail.supply_names, (rail.name, way))
+    return lines
+
+
+def _use(model: Model, rec: DeviceRec, pins: set[int]) -> Where:
+    """Return the first place where a row passes through *rec* to one of its load pins *pins*."""
+    uses = [el.where for el, _, end in model.collected.passes if end in pins]
+    return min(uses or [rec.where], key=_spot)
 
 
 def _feeds(model: Model, feeders: Feeders, pins: set[int]) -> set[int]:

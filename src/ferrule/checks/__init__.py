@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 from ferrule.checks.capacity import capacity
 from ferrule.checks.channels import channels
 from ferrule.checks.connectors import cable_crowded, cable_open, connectors
-from ferrule.checks.contactors import contactors_both_on
+from ferrule.checks.contactors import contactors_both_on, kept_live
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.data import data_file
 from ferrule.checks.details import two_details
@@ -102,6 +102,7 @@ CHECKS: tuple[Check, ...] = (
     branch_twice,
     or_always_closed,
     rows_joined,
+    kept_live,
     paths_meet,
     outputs_both_on,
     not_started,

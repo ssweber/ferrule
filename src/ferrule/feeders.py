@@ -102,6 +102,17 @@ class Side:
         return protects and self.starter is None
 
     @cached_property
+    def closed(self) -> bool:
+        """True for a part that is closed in normal running.
+
+        It is one that `carries` names, or the poles of a switch that can be
+        the main one of a panel, such as a disconnect. The type of such a
+        switch has the option `main: bool = Main()`.
+        """
+        main = self.rec.main is not None and not self.part.contact and self.starter is None
+        return self.carries or main
+
+    @cached_property
     def kind(self) -> Literal["contact", "solid-state"] | None:
         """What kind of switch the side is, or None for a part that is neither kind.
 
@@ -177,8 +188,9 @@ class Feeders:
 
     `sides` finds the side of a part by the two pins of a pole. `carried`
     lists the line pin and the load pin of each pole of an overload, a
-    breaker or a fuse. `starters` lists each contactor and soft starter with
-    the load pins of its main poles.
+    breaker or a fuse. `closed` lists them and those of the disconnects, in
+    the order of their names, each pole both ways round. `starters` lists each
+    contactor and soft starter with the load pins of its main poles.
     """
 
     def __init__(self, project: RecordedProject, col: Collected) -> None:
@@ -193,6 +205,8 @@ class Feeders:
                             self.sides[pins] = side
         poles = [(a, b, self.sides[frozenset((a, b))]) for a, b in col.poles]
         self.carried = [(a, b) for a, b, side in poles if side.carries]
+        closed = [(name_order(side.text), a, b) for a, b, side in poles if side.closed]
+        self.closed = [pole for _, a, b in sorted(closed) for pole in ((a, b), (b, a))]
         starters: dict[int, tuple[DeviceRec, set[int]]] = {}
         for _, b, side in poles:
             if side.starter is not None:

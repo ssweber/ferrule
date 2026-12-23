@@ -110,6 +110,10 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
     "contactors that protect the motor": ("", (LINES, "PC1"), (TURNED, "PC2"), "warning"),
     "one contactor that protects the motor": ("", (LINES, "PC1"), (LINES, "B"), "warning"),
     "contactors with a trip contact": ("", (LINES, "TC1"), (TURNED, "TC2"), "warning"),
+    "a disconnect beside a contactor": ("", (LINES, "DS"), (LINES, "B"), "error"),
+    "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), "error"),
+    "a breaker beside a contactor": ("", (LINES, "CB"), (LINES, "B"), "error"),
+    "the lines beside a contactor": ("", (LINES, ""), (LINES, "B"), "error"),
 }
 # Ways that nothing opens, or that a part opens that is no contactor. A contactor may not meet
 # them at a terminal or at an overload.
@@ -117,6 +121,7 @@ NO_STARTER: dict[str, tuple[str, Way, Way, str]] = {
     "a power meter": ("", (LINES, "PM"), (LINES, "B"), "error"),
     "a drive": (FEED_V1, (OUTPUT, ""), (LINES, "B"), "error"),
     "a drive beside a soft starter": (FEED_V1, (OUTPUT, ""), (LINES, "SS"), "error"),
+    "a fused disconnect behind the same contactor": (ahead("K"), (X, "FD"), (X, "B"), "error"),
 }
 
 
@@ -250,3 +255,361 @@ def test_the_warning_names_the_control_supply_of_the_soft_starter(tmp_path: Path
         "put an NC contact of SS in series with the coil of B and an NC contact of B in series "
         "with the control supply of SS"
     )
+
+
+# ── a closed part from a line to the load side of a contactor ───────────
+
+STARTER = """\
+    F = Contactor("F").spare("coil")
+    OL1 = Overload("OL1").spare("95", "96", "97", "98")
+    FU1 = Fuse("FU1"){}
+with Sheet("S"):
+    with power(L1, L2, L3), wire(F.poles): feed(TB[1, 2, 3])
+    with power(TB[1, 2, 3]), wire(OL1.poles): load(M1)
+"""
+LANDS = {
+    "a terminal": "TB[1]",
+    "the line side of the overload": 'OL1["1L1"]',
+    "behind the overload": 'OL1["2T1"]',
+    "the motor": 'M1["T1"]',
+}
+
+
+def fused(line: str, point: str, turned: bool = False) -> str:
+    """Return a starter with the fuse FU1 from *line* to *point*, turned round when *turned*."""
+    ends = (point, line) if turned else (line, point)
+    return HEAD + STARTER.format('.pin("1", {}).pin("2", {})'.format(*ends))
+
+
+@pytest.mark.parametrize("turned", [False, True], ids=["line on 1", "line on 2"])
+@pytest.mark.parametrize("point", LANDS.values(), ids=LANDS)
+@pytest.mark.parametrize("line", ["L1", "L3"])
+def test_a_fuse_by_pin_keeps_the_load_side_live(
+    tmp_path: Path, line: str, point: str, turned: bool
+) -> None:
+    path, built = build_text(tmp_path, fused(line, point, turned), "panel.py")
+    (found,) = answers(built)
+    assert (found.level, found.code) == ("error", "rows-joined")
+    behind = point in (LANDS["behind the overload"], LANDS["the motor"])
+    way = "FU1 and OL1.poles" if behind else "FU1"
+    assert found.message == (
+        f"{line} reaches F:2T1 through {way}. So the load side of F is live while F is open."
+    )
+    for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)):
+        assert [f.message for f in answers(ferrule.build(other))] == [found.message]
+
+
+def test_the_error_shows_the_contactor_and_the_fuse(tmp_path: Path) -> None:
+    text = fused("L3", 'OL1["2T1"]', turned=True)
+    _, built = build_text(tmp_path, text, "panel.py")
+    (found,) = answers(built)
+    fuse, contactor = [text.splitlines()[frame.where.line - 1] for frame in found.frames]
+    assert "FU1 = " in fuse
+    assert "wire(F.poles)" in contactor
+    assert found.hint == (
+        "put a contactor in series with FU1, or connect FU1 to a point that F does not feed"
+    )
+
+
+@pytest.mark.parametrize("line", ["L1", "L3"])
+def test_the_same_fuse_in_a_row_is_an_error_once(tmp_path: Path, line: str) -> None:
+    row = f"    with power({line}), wire(FU1): feed(TB[1])\n"
+    _, built = build_text(tmp_path, HEAD + STARTER.format("") + row, "panel.py")
+    (found,) = answers(built)
+    assert (found.level, found.code) == ("error", "rows-joined")
+
+
+# ── right drawings ──────────────────────────────────────────────────────
+
+MOTOR_1 = '    M1 = Motor("M1").pin(Earth, PE)\n'
+RIGHT_HEAD = (
+    HEAD.replace(MOTOR_1, "")
+    .replace(
+        "\nL1, L2, L3 = ",
+        """
+class AutoTransformer(Device):
+    line = Transform("H1", "H2", "H3", default=True)
+    tap = Source("X1", "X2", "X3")
+
+class Battery(Device):
+    pos = Source("+")
+    neg = Source("-", minus=True)
+
+class OnePole(Device):
+    contactor = True
+    coil = Load("A1", Return("A2"), symbol="coil")
+    poles = Through("1", "2", default=True)
+
+class SixLead(Device):
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")
+
+class TwoSpeed(Device):
+    slow = Load("1U", "1V", "1W", symbol="motor")
+    fast = Load("2U", "2V", "2W", symbol="motor")
+
+class Three(Device):
+    load = Load("1", "2", "3", symbol="box", default=True)
+
+L1, L2, L3 = """,
+        1,
+    )
+    .replace("Return, Through", "Return, Source, Through, Transform")
+    .replace(
+        "PE = Rail",
+        'G1, G2, G3 = Rail.supply("G1", "G2", "G3", volts="480vac")\n'
+        'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
+        "PE = Rail",
+    )
+)
+LAMP = 'H1 = PilotLight("H1")'
+MOTOR_2 = 'M2 = Motor("M2").pin(Earth, PE)'
+DRIVES = [f'{tag} = Drive("{tag}", volts_out="480vac").pin(Earth, PE)' for tag in ("V1", "V2")]
+SIX_LEAD = 'M3 = SixLead("M3")'
+IN_DELTA = "with power(L1, L2, L3), wire(SS.poles) as (u1, v1, w1): ..."
+LEADS = 'M3.pin({"U1": u1, "V1": v1, "W1": w1, "U2": L2, "V2": L3, "W2": L1})'
+ON_TERMINALS = 'H1.pin("X1", TB[1]).pin("X2", TB[2])'
+TWO_POLES = [f'{tag} = Contactor("{tag}").spare("coil", "5L3", "6T3")' for tag in ("K", "B")]
+BY_LINES = "with power(L1, L2, L3), wire({}): {}"
+
+
+def contactors(*tags: str) -> list[str]:
+    return [f'{tag} = Contactor("{tag}").spare("coil")' for tag in tags]
+
+
+def pin(tag: str, *pairs: tuple[str, str]) -> str:
+    """Return the `.pin()` of *tag* that puts each named pin on its point."""
+    return f"{tag}.pin({{{', '.join(f'{name!r}: {point}' for name, point in pairs)}}})"
+
+
+def across(tag: str, points: str, onto: str = "2T1 4T2 6T3") -> list[tuple[str, str]]:
+    """Return the pins *onto* with those of *tag* that *points* names."""
+    return [(a, f'{tag}["{b}"]') for a, b in zip(onto.split(), points.split(), strict=True)]
+
+
+# The devices, the rows and the `.pin()` calls of each drawing. No contactor in them is bypassed,
+# although some have a live wire on both sides while they are open.
+RIGHT: dict[str, tuple[list[str], list[str], list[str]]] = {
+    "an output contactor that the drive feeds from below": (
+        [DRIVES[0], *contactors("K", "B")],
+        ["with power(L1, L2, L3): load(V1)", BY_LINES.format("B.poles", "load(M1)")],
+        [pin("K", *across("V1", "U/T1 V/T2 W/T3"), *across("M1", "T1 T2 T3", "1L1 3L2 5L3"))],
+    ),
+    "an autotransformer starter": (
+        ['AT = AutoTransformer("AT")', *contactors("S2", "RUN")],
+        [
+            BY_LINES.format("S2.poles", "load(AT)"),
+            'with power(AT["X1"], AT["X2"], AT["X3"]): load(M1)',
+            BY_LINES.format("RUN.poles", "load(M1)"),
+        ],
+        [],
+    ),
+    "a contactor between a power supply and a battery": (
+        [
+            'PS1 = PowerSupply("PS1", volts_out="24vdc").pin({"L": L1, "N": L2}).pin(Earth, PE)',
+            'BT = Battery("BT").pin("-", PS1["-"])',
+            'FU1 = Fuse("FU1")',
+            'LVD = OnePole("LVD").spare("A1", "A2")',
+            LAMP,
+        ],
+        [
+            'with power(PS1["+"], ret=PS1["-"]): load(H1)',
+            'with power(BT["+"], ret=PS1["-"]), wire(FU1, LVD): load(H1)',
+        ],
+        [],
+    ),
+    "a contactor that ties two buses": (
+        [
+            'CB1 = Breaker("CB1", poles=3)',
+            'CB2 = Breaker("CB2", poles=3)',
+            *contactors("KT"),
+            MOTOR_2,
+        ],
+        [
+            BY_LINES.format("CB1.poles", "load(M1)"),
+            "with power(G1, G2, G3), wire(CB2.poles): load(M2)",
+        ],
+        [pin("KT", *across("CB1", "2 4 6", "1L1 3L2 5L3"), *across("CB2", "2 4 6"))],
+    ),
+    "a generator contactor between two live supplies": (
+        contactors("KG"),
+        ["with power(L1, L2, L3): load(M1)"],
+        [
+            pin("KG", ("1L1", "L1"), ("3L2", "L2"), ("5L3", "L3")),
+            pin("KG", ("2T1", "G1"), ("4T2", "G2"), ("6T3", "G3")),
+        ],
+    ),
+    "a second contactor behind a transformer that a contactor switches": (
+        ['AT = AutoTransformer("AT")', *contactors("KA", "KB")],
+        [
+            BY_LINES.format("KA.poles", "load(AT)"),
+            'with power(AT["X1"], AT["X2"], AT["X3"]): load(M1)',
+            "with power(G1, G2, G3), wire(KB.poles): load(M1)",
+        ],
+        [],
+    ),
+    "a star-delta starter": (
+        [SIX_LEAD, *contactors("KM", "KD", "KS")],
+        [
+            "with power(L1, L2, L3), wire(KM.poles) as (u1, v1, w1): ...",
+            "with power(L2, L3, L1), wire(KD.poles) as (u2, v2, w2): ...",
+            "with power(u2, v2, w2): feed(KS.poles)",
+        ],
+        [
+            'KS.pin("2T1", KS["4T2"]).pin("4T2", KS["6T3"])',
+            'M3.pin({"U1": u1, "V1": v1, "W1": w1, "U2": u2, "V2": v2, "W2": w2})',
+        ],
+    ),
+    "a motor with two speeds": (
+        ['M4 = TwoSpeed("M4")', *contactors("SLOW", "FAST")],
+        [
+            BY_LINES.format("SLOW.poles", "load(M4.slow)"),
+            BY_LINES.format("FAST.poles", "load(M4.fast)"),
+        ],
+        [],
+    ),
+    "a soft starter inside the delta": (
+        [SIX_LEAD, DEVICES["SS"]],
+        [IN_DELTA],
+        [LEADS],
+    ),
+    "a soft starter inside the delta with a bypass": (
+        [SIX_LEAD, DEVICES["SS"], *contactors("B")],
+        [IN_DELTA, "with power(L1, L2, L3): feed(B.poles)"],
+        [LEADS, pin("B", ("2T1", "u1"), ("4T2", "v1"), ("6T3", "w1"))],
+    ),
+    "an overload behind each contactor": (
+        [DEVICES["OL1"], DEVICES["OL2"], *contactors("F", "B")],
+        [
+            BY_LINES.format("F.poles, OL1.poles", "load(M1)"),
+            BY_LINES.format("B.poles, OL2.poles", "load(M1)"),
+        ],
+        [],
+    ),
+    "a drive with an output contactor and a bypass": (
+        [DRIVES[0], *contactors("K", "B")],
+        [
+            "with power(L1, L2, L3): load(V1)",
+            'with power(V1["U/T1"], V1["V/T2"], V1["W/T3"]), wire(K.poles): load(M1)',
+            BY_LINES.format("B.poles", "load(M1)"),
+        ],
+        [],
+    ),
+    "two contactors in a row behind a drive": (
+        [DRIVES[0], *contactors("K", "B")],
+        [
+            "with power(L1, L2, L3): load(V1)",
+            'with power(V1["U/T1"], V1["V/T2"], V1["W/T3"]), wire(K.poles, B.poles): load(M1)',
+        ],
+        [],
+    ),
+    "a drive for two motors": (
+        [DRIVES[0], MOTOR_2, *contactors("K", "B")],
+        [
+            "with power(L1, L2, L3): load(V1)",
+            'with power(V1["U/T1"], V1["V/T2"], V1["W/T3"]), wire(K.poles): load(M1)',
+            'with power(V1["U/T1"], V1["V/T2"], V1["W/T3"]), wire(B.poles): load(M2)',
+        ],
+        [],
+    ),
+    "two drives for one motor": (
+        [*DRIVES, *contactors("K", "B")],
+        [
+            "with power(L1, L2, L3): load(V1)",
+            "with power(L1, L2, L3): load(V2)",
+            'with power(V1["U/T1"], V1["V/T2"], V1["W/T3"]), wire(K.poles): load(M1)',
+            'with power(V2["U/T1"], V2["V/T2"], V2["W/T3"]), wire(B.poles): load(M1)',
+        ],
+        [],
+    ),
+    "a soft starter for two motors": (
+        [DEVICES["SS"], MOTOR_2, *contactors("K1", "K2", "B1", "B2")],
+        [
+            "with power(L1, L2, L3), wire(SS.poles) as (X1, X2, X3): ...",
+            "with power(X1, X2, X3), wire(K1.poles): load(M1)",
+            "with power(X1, X2, X3), wire(K2.poles): load(M2)",
+            BY_LINES.format("B1.poles", "load(M1)"),
+            BY_LINES.format("B2.poles", "load(M2)"),
+        ],
+        [],
+    ),
+    "a transfer between two supplies": (
+        contactors("K", "B"),
+        [
+            BY_LINES.format("K.poles", "load(M1)"),
+            "with power(G1, G2, G3), wire(B.poles): load(M1)",
+        ],
+        [],
+    ),
+    "contactors that turn a DC load either way": (
+        [LAMP, *TWO_POLES],
+        ["..."],
+        [
+            ON_TERMINALS,
+            pin("B", ("1L1", "P"), ("2T1", "TB[1]"), ("3L2", "N"), ("4T2", "TB[2]")),
+            pin("K", ("1L1", "P"), ("2T1", "TB[2]"), ("3L2", "N"), ("4T2", "TB[1]")),
+        ],
+    ),
+    "the same, with the neutral on the load side": (
+        [LAMP, *TWO_POLES],
+        ["..."],
+        [
+            ON_TERMINALS,
+            pin("B", ("1L1", "P"), ("2T1", "TB[1]"), ("3L2", "TB[2]"), ("4T2", "N")),
+            pin("K", ("1L1", "P"), ("2T1", "TB[2]"), ("3L2", "TB[1]"), ("4T2", "N")),
+        ],
+    ),
+    "a lamp with a contactor and a fuse on each side": (
+        [LAMP, 'FU1 = Fuse("FU1")', 'FU2 = Fuse("FU2")', TWO_POLES[1]],
+        [
+            "with power(L1), wire(FU1): feed(TB[3])",
+            "with power(L2), wire(FU2): feed(TB[4])",
+        ],
+        [
+            ON_TERMINALS,
+            pin("B", ("1L1", "TB[3]"), ("2T1", "TB[1]"), ("3L2", "TB[2]"), ("4T2", "TB[4]")),
+        ],
+    ),
+    "capacitors behind a contactor of their own": (
+        ['C1 = Three("C1")', *contactors("F", "KC")],
+        [
+            "with power(L1, L2, L3), wire(F.poles) as (X1, X2, X3): load(M1)",
+            "with power(X1, X2, X3), wire(KC.poles): load(C1)",
+        ],
+        [],
+    ),
+    "two stages of heaters": (
+        ['E1 = Three("E1")', 'E2 = Three("E2")', *contactors("K1", "K2")],
+        [
+            "with power(L1, L2, L3), wire(K1.poles) as (X1, X2, X3): load(E1)",
+            "with power(X1, X2, X3), wire(K2.poles): load(E2)",
+        ],
+        [],
+    ),
+    "a phase monitor behind a contactor": (
+        ['PM1 = MonitoringRelay("PM1").spare("11", "12", "14")', *contactors("F")],
+        [
+            "with power(L1, L2, L3), wire(F.poles) as (X1, X2, X3): load(M1)",
+            "with power(X1, X2, X3): load(PM1)",
+        ],
+        [],
+    ),
+    "two contactors in a row with a lamp between": (
+        [LAMP, *contactors("F", "B")],
+        ["with power(L1, L2, L3), wire(F.poles) as (X1, X2, X3), wire(B.poles): load(M1)"],
+        [pin("H1", ("X1", "X1"), ("X2", "X2"))],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", RIGHT.values(), ids=RIGHT)
+def test_a_right_drawing_gets_no_error(
+    tmp_path: Path, case: tuple[list[str], list[str], list[str]]
+) -> None:
+    devices, rows, calls = case
+    body = [*(f"    {x}" for x in devices), 'with Sheet("S"):', *(f"    {x}" for x in rows), *calls]
+    text = "\n".join(body) + "\n"
+    head = RIGHT_HEAD + (MOTOR_1 if "M1" in text else "")
+    _, built = build_text(tmp_path, head + text, "panel.py")
+    # A drawing with only `.pin()` calls has no row that feeds its terminals (`not-fed`).
+    errors = [f for f in built.findings if f.level == "error" and f.code != "not-fed"]
+    assert [f.message for f in errors] == []
