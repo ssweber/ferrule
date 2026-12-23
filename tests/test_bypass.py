@@ -18,6 +18,7 @@ from ferrule.built import BuiltProject
 from ferrule.findings import Finding
 
 HEAD = """\
+from dataclasses import dataclass
 from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.device import Device
@@ -435,6 +436,12 @@ class OnePole(Device):
     coil = Load("A1", Return("A2"), symbol="coil")
     poles = Through("1", "2", default=True)
 
+@dataclass(kw_only=True)
+class BypassSwitch(Device):
+    main: bool = Main()
+    normal = Through(("1", "2"), ("3", "4"), ("5", "6"), symbol="disconnect")
+    bypass = Through(("7", "8"), ("9", "10"), ("11", "12"), symbol="disconnect")
+
 class SixLead(Device):
     windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")
 
@@ -448,7 +455,7 @@ class Three(Device):
 L1, L2, L3 = """,
         1,
     )
-    .replace("Return, Through", "Return, Source, Through, Transform")
+    .replace("Return, Through", "Main, Return, Source, Through, Transform")
     .replace(
         "PE = Rail",
         'G1, G2, G3 = Rail.supply("G1", "G2", "G3", volts="480vac")\n'
@@ -484,6 +491,14 @@ def across(tag: str, points: str, onto: str = "2T1 4T2 6T3") -> list[tuple[str, 
 # The devices, the rows and the `.pin()` calls of each drawing. No contactor in them is bypassed,
 # although some have a live wire on both sides while they are open.
 RIGHT: dict[str, tuple[list[str], list[str], list[str]]] = {
+    "a switch by hand that leads through the contactor or past it": (
+        ['BS = BypassSwitch("BS")', *contactors("K")],
+        [
+            BY_LINES.format("BS.normal, K.poles", "load(M1)"),
+            BY_LINES.format("BS.bypass", "load(M1)"),
+        ],
+        [],
+    ),
     "an output contactor that the drive feeds from below": (
         [DRIVES[0], *contactors("K", "B")],
         ["with power(L1, L2, L3): load(V1)", BY_LINES.format("B.poles", "load(M1)")],

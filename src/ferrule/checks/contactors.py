@@ -104,14 +104,12 @@ def kept_live(model: Model) -> list[Finding]:
             # One point on both sides is a `bypassed` finding.
             if b in pins and {a, b} <= at.keys() and at[a] != at[b]:
                 ahead = _lines(model, feeders.closed, a)
-                passed = {
-                    id(sides[frozenset(pole)].rec) for _, way in ahead.values() for pole in way
-                }
-                stay = [x for x in feeders.closed if not x[2].by_hand or id(x[2].rec) in passed]
+                passed = {sides[frozenset(pole)] for _, way in ahead.values() for pole in way}
+                stay = [x for x in feeders.closed if not x[2].by_hand or x[2] in passed]
                 for supply, (line, way) in _lines(model, stay, b).items():
                     if supply in ahead and way:
                         # What also stands ahead of the contactor is not at fault.
-                        own = [p for p in way if id(sides[frozenset(p)].rec) not in passed]
+                        own = [p for p in way if sides[frozenset(p)] not in passed]
                         ways.append((b, line, way, own or [*way]))
                         break
         if not ways:
