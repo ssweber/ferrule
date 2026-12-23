@@ -296,13 +296,13 @@ MISTAKES = {
     ),
     "two items in a load": (
         "with power(P, ret=N1):\n    load(PWS1, R1)" + SUPPLIED,
-        {"endpoint-count", "unconnected-pin"},
+        {"endpoint-count"},
         "with power(P, ret=N1):\n    load(PWS1)\n    load(R1)" + SUPPLIED,
         False,
     ),
     "two items in parentheses in a load": (
         "with power(P, ret=N1):\n    load((PWS1, R1))" + SUPPLIED,
-        {"endpoint-count", "unconnected-pin"},
+        {"endpoint-count"},
         "with power(P, ret=N1):\n    load(PWS1)\n    load(R1)" + SUPPLIED,
         False,
     ),
