@@ -25,7 +25,7 @@ a glyph's side is open only where a line reaches it. An upright line may
 end only on a name or an arrow, because a part and a screw have their pins
 on the W side and the E side.
 
-The composer counts its columns in whole numbers. `Pen.tap()` adds a lane
+The composer counts its columns in whole numbers. `Pen.lane()` names a lane
 beside one cell of a glyph, between two of those columns, for a line that
 starts at a pin that the page already draws. No other line runs upright in
 that lane, so the line can run past any row. A cell has one lane for the
@@ -48,12 +48,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
-from ferrule.grid.cells import SIDES, Cell, Link, Problem, Side
+from ferrule.grid.cells import SIDES, Cell, Link, Problem
 
 if TYPE_CHECKING:
     from ferrule.ids import NodeId
 
-# A lane that `Pen.tap()` made: the column of its cell, -1 for the W side or 1 for the E side,
+# A lane that `Pen.lane()` names: the column of its cell, -1 for the W side or 1 for the E side,
 # and a number that orders the lanes of one side.
 Lane = tuple[int, int, int]
 # A column of the composer, or a lane beside one.
@@ -69,8 +69,8 @@ def before(column: Column, other: Column) -> bool:
     return _key(column) < _key(other)
 
 
-# The side that a level line, and an upright one, leaves the cell at each of its ends by.
-_ENDS: dict[bool, tuple[Side, Side]] = {True: ("E", "W"), False: ("S", "N")}
+Tap = tuple[int, "NodeId"]
+"""A line that leaves the cell of a pin which another item draws: the `id()` of the item that the line runs to, and the pin."""
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,13 @@ class _Line:
     track2: int
     column2: Lane
     point: NodeId | None
+    pins: frozenset[NodeId] = frozenset()
+    tap: Tap | None = None
+
+    @property
+    def level(self) -> bool:
+        """Whether the line runs along a track."""
+        return self.track == self.track2
 
 
 @dataclass(frozen=True)
@@ -103,23 +110,72 @@ class Pen:
     glyphs: dict[tuple[int, int], Cell] = field(default_factory=dict)
     problems: list[Problem] = field(default_factory=list)
 
-    def along(self, track: int, column: Column, column2: Column, point: NodeId | None) -> None:
+    def along(
+        self,
+        track: int,
+        column: Column,
+        column2: Column,
+        point: NodeId | None,
+        pins: frozenset[NodeId] = frozenset(),
+        tap: Tap | None = None,
+    ) -> None:
         """Add a line of *point* along *track*, between two columns.
 
-        No line is added when the two columns are one.
+        *pins* holds the pins that the line leaves, and *tap* names the
+        tap that it is a part of (`astray`). No line is added when the
+        two columns are one.
         """
         a, b = sorted((_key(column), _key(column2)))
         if a != b:
-            self.lines.append(_Line(track, a, track, b, point))
+            self.lines.append(_Line(track, a, track, b, point, pins, tap))
 
-    def across(self, column: Column, track: int, track2: int, point: NodeId | None) -> None:
-        """Add a line of *point* across the tracks in *column*, between two tracks.
-
-        No line is added when the two tracks are one.
-        """
+    def across(
+        self,
+        column: Column,
+        track: int,
+        track2: int,
+        point: NodeId | None,
+        pins: frozenset[NodeId] = frozenset(),
+        tap: Tap | None = None,
+    ) -> None:
+        """Add a line of *point* across the tracks in *column*, between two tracks, as `along()` does."""
         if track != track2:
             a, b = sorted((track, track2))
-            self.lines.append(_Line(a, _key(column), b, _key(column), point))
+            self.lines.append(_Line(a, _key(column), b, _key(column), point, pins, tap))
+
+    def astray(self, done: Finished) -> set[Tap]:
+        """Return each tap that runs through a glyph, or that meets a line which does not leave its pin.
+
+        *done* is what `finish()` returned. A line that crosses the tap from
+        side to side does not meet it. Lines that leave one pin may meet, but
+        not in a cell with four open sides, which a reader can take for a
+        crossing.
+        """
+
+        def cells(line: _Line) -> list[tuple[int, int]]:
+            columns = range(done.numbers[line.column], done.numbers[line.column2] + 1)
+            return [(t, c) for t in range(line.track, line.track2 + 1) for c in columns]
+
+        found: set[Tap] = set()
+        # The lines at each cell of a tap, outside the glyphs.
+        held: dict[tuple[int, int], list[_Line]] = {}
+        for line in self.lines:
+            for at in cells(line) if line.tap is not None else ():
+                if done.cells[at].token in ("wire", "crossing"):
+                    held[at] = []
+                elif line.tap is not None and at not in (cells(line)[0], cells(line)[-1]):
+                    found.add(line.tap)
+        for line in self.lines if held else ():
+            for at in held.keys() & cells(line):
+                held[at].append(line)
+        for at, lines in held.items():
+            crossed = done.cells[at].token == "crossing"
+            full = len(done.cells[at].sides) == 4 and not crossed
+            for line in lines:
+                met = (each for each in lines if each.level == line.level or not crossed)
+                if line.tap and (full or any(line.tap[1] not in each.pins for each in met)):
+                    found.add(line.tap)
+        return found
 
     def put(self, track: int, column: int, cell: Cell) -> None:
         """Add the cell of a glyph."""
@@ -167,10 +223,15 @@ class Pen:
         up, when it feeds a part on that cell's track. `finish()` reports
         that as a collision.
         """
-        order = track + 1 if up else -track
-        lane = (column, 1, order) if side == "E" else (column, -1, -order)
+        lane = self.lane(track, column, side, up)
         self.along(track, column, lane, point)
         return lane
+
+    @staticmethod
+    def lane(track: int, column: int, side: Literal["W", "E"], up: bool = False) -> Lane:
+        """Return the lane that `tap()` adds, and add no line."""
+        order = track + 1 if up else -track
+        return (column, 1, order) if side == "E" else (column, -1, -order)
 
     def finish(self, columns: int) -> Finished:
         """Return the cells of the page, with at least *columns* columns.
@@ -267,12 +328,11 @@ def _merged(
     """
     spans: dict[tuple[bool, int, NodeId | None], list[tuple[int, int]]] = {}
     for line in lines:
-        level = line.track == line.track2
-        if level:
+        if line.level:
             fixed, start, end = line.track, numbers[line.column], numbers[line.column2]
         else:
             fixed, start, end = numbers[line.column], line.track, line.track2
-        spans.setdefault((level, fixed, line.point), []).append((start, end))
+        spans.setdefault((line.level, fixed, line.point), []).append((start, end))
     out: list[tuple[bool, int, int, int, NodeId | None]] = []
     for (level, fixed, point), found in spans.items():
         found.sort()

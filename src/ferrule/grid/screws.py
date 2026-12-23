@@ -115,6 +115,13 @@ class Screws:
         # one wire of the home run's lead at its own pin (`BuiltDevice.lands`).
         for d in built.devices:
             self.bar_of |= {PinId(d.tag, name): lead for name, lead in d.lands.items()}
+        # The two ends of each wire that joins two terminals of one bar.
+        self.tied: set[frozenset[NodeId]] = set()
+        for w in built.wires:
+            ends = w.drawn or (w.start, w.end)
+            if w.kind != "bar" and set(ends) <= self.bank_of.keys():
+                if self.one(ends[0]) == self.one(ends[1]):
+                    self.tied.add(frozenset(ends))
 
     def one(self, pin: NodeId) -> NodeId:
         """Return the id that stands for every place of the jumper bar that *pin* is on, or *pin*."""
@@ -313,6 +320,7 @@ class Screws:
         name: str,
         body: Sequence[Body],
         drawn: Callable[[NodeId], bool] = lambda pin: False,
+        ended: Callable[[NodeId], bool] = lambda pin: False,
     ) -> tuple[str, frozenset[NodeId]]:
         """Return the name of a rail from *ref* on *point*, and the screws that the name gives.
 
@@ -326,6 +334,12 @@ class Screws:
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
         the point, such as "PS1 -2 / 0V".
+
+        A line that leaves a terminal which a load, a sense or a feed draws
+        has to start at a name of the terminal (*ended* says which do). So
+        the rail of a bank gives the first terminal that its lines use, when
+        that is such a terminal. The rail of a terminal gives that terminal
+        then, when a line uses it.
 
         A bar of a bank says where the rail comes from.
         Take the first of the strip's screws, in the strip's order, that
@@ -351,6 +365,12 @@ class Screws:
             if isinstance(ref, BuiltBankRef):
                 picked: set[NodeId] = {pick.terminal for pick in _picked(body, ref)}
                 firsts = picked & screws or screws
+            else:
+                firsts = {pin.pin for line in ref.pins for pin in line} & screws
+            top = min(firsts, key=self.place, default=None)
+            if top is not None and ended(top):
+                return f"{self.text(top)} / {name}", frozenset({top})
+            firsts = firsts if isinstance(ref, BuiltBankRef) else screws
             first = min((s for s in firsts if not drawn(s)), key=self.place, default=None)
             bar = self.bars.get(first) if first is not None else None
             if bar is not None:

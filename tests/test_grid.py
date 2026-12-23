@@ -378,6 +378,14 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         for core, end in (tie, tie[::-1])
         if core in free and isinstance(end, TerminalId)
     ]
+    # The line of a feed ends at a symbol of its terminal. The first row that goes on from the
+    # terminal draws it once more, though no item of the row names it.
+    ports = [
+        (found.glyphs[cell.glyph].kind, cell.w.pin)
+        for cell in found.cells.values()
+        if cell.glyph is not None and cell.w is not None and cell.w.pin is not None
+    ]
+    asked += list({pin for kind, pin in ports if kind == "derived" and ("end", pin) in ports})
     for pin in sorted(set(drawn)):
         if pin in shared:
             continue
@@ -610,7 +618,8 @@ def lost_lines(
         wires = {
             wire.id: wire.drawn or (wire.start, wire.end)
             for wire in built.wires
-            if sheet.number in drawing[wire.id]
+            # The sheet does not ask for the links of a jumper bar.
+            if sheet.number in drawing[wire.id] and wire.kind != "bar"
         }
         for line in stretches(pages):
             for places in {(place,) for place in line.ends} | {tuple(line.ends)}:
@@ -657,6 +666,16 @@ def _limit(
     if len([p for p in ports if p.pin == port.pin]) > 1:
         return True
     others = [p for at, p in line.ends.items() if at != place]
+    # The lines from the names that give the terminal can draw its wires too, when they lead to each
+    # pin that the lost line leads to.
+    owed = {p.pin for p in others if p.pin is not None}
+    owed = owed or {pin for p in others for pin in p.names}
+    led: set[NodeId] = set()
+    for each in stretches(pages):
+        if each != line and any(p.pin is None and port.pin in p.names for p in each.ports):
+            led |= {p.pin for p in each.ports if p.pin is not None}
+    if owed and owed <= led:
+        return True
     for ends in (*wires.values(), *ties):
         if port.pin not in ends:
             continue

@@ -84,11 +84,11 @@ RECORDER = {
 #
 # The grid package reads a sheet of the built project a second time, as cells. Each of its modules
 # is listed by its dotted name, and an import of a sibling counts as "grid". The cells, the pen,
-# the screws, the stamper, the composer, the check, the cut and the text form import neither the
-# style nor the symbols. The symbol helper imports both, and each other module of the package gets
-# a symbol through it. The layers and the placement import both too, and the sheet module imports
-# the style. The drawing imports neither, and it reads the placement. The owners module reads only
-# the cells, whose links name the wires of each line.
+# the screws, the branches, the stamper, the composer, the check, the cut and the text form import
+# neither the style nor the symbols. The symbol helper imports both, and each other module of the
+# package gets a symbol through it. The layers and the placement import both too, and the sheet
+# module imports the style. The drawing imports neither, and it reads the placement. The owners
+# module reads only the cells, whose links name the wires of each line.
 # The flow module says which way the lines of a page run, and reads only the box and the sides of
 # the scene. The style names the direction of its pages with it. The drawing module says what
 # draws a symbol, and turns it to the flow. The labels module says where each text stands by its
@@ -137,7 +137,9 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.cells": set(),
     "grid.pen": {"grid"},
     "grid.screws": {"built"},
+    "grid.branches": {"boxes", "built", "grid"},
     "grid.stamp": {"built", "grid"},
+    "grid.claims": {"boxes", "built", "grid"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.mismatch": {"built", "findings", "grid"},
@@ -280,16 +282,27 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
 # composer. It asks `grid.screws`, which reads only the built project, what a bank is, as the
 # composer does, so the two have one rule for it. The cells import nothing.
+# The claims read only the build. The check does not import them, because a mistake in the claims
+# would then hide the fault that it makes on a page.
 # The cut reads the cells and the nets, and nothing of the composer either.
 GRID = {
     "grid": set(),
     "grid.cells": set(),
     "grid.pen": {"ferrule.grid.cells"},
     "grid.screws": {"ferrule.built", "ferrule.ids"},
+    "grid.claims": {
+        "ferrule.boxes",
+        "ferrule.built",
+        "ferrule.grid.screws",
+        "ferrule.ids",
+    },
+    "grid.branches": {"ferrule.boxes", "ferrule.built"},
     "grid.compose": {
         "ferrule.boxes",
         "ferrule.built",
+        "ferrule.grid.branches",
         "ferrule.grid.cells",
+        "ferrule.grid.claims",
         "ferrule.grid.pen",
         "ferrule.grid.screws",
         "ferrule.grid.stamp",

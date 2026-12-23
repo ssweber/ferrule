@@ -16,6 +16,7 @@ from itertools import count
 from typing import TypeAlias
 
 import pytest
+from bank_shapes import BANKS
 from crossed import cross
 from test_build import TUMBLER
 from test_contact_list import LISTS, lines_of
@@ -40,8 +41,10 @@ from ferrule.built import (
 )
 from ferrule.flow import LEVEL
 from ferrule.frame import Frame
-from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, fixed_tracks
+from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, fixed_tracks
+from ferrule.grid.compose import grid
 from ferrule.grid.layers import AtComment
+from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.place import overlaps, wires
 from ferrule.scene import Box, Text
@@ -549,4 +552,138 @@ with Sheet("One"):
     (warning,) = [f for f in pages.findings if f.code == "comment-not-drawn"]
     assert warning.level == "warning" and '"said of nothing"' in warning.problem
     assert (HEAD + text).splitlines()[warning.where.line - 1].strip() == "feed(TB[1])"
+    assert warning.hint.startswith("another row draws the same terminal")
     assert not any(printed(page) for page in pages.pages)
+
+
+def test_a_comment_on_a_feed_of_the_bank_that_its_block_starts_from_says_that_no_wire_ends_there() -> (
+    None
+):
+    """No row draws the terminal on sheet Two, so the hint names no other row that does."""
+    text = """\
+with Location("Main"):
+    TB = Strip("TB", A=Bank(6))
+    L1 = PilotLight("L1")
+with Sheet("One"):
+    with power(P, ret=N):
+        feed(TB[1])
+        load(L1)
+with Sheet("Two"):
+    comment("said of the block")
+    with power(TB[1], ret=N):
+        comment("said of the feed")
+        feed(TB.A)
+"""
+    pages = package(build(HEAD + text))
+    left = [f for f in pages.findings if f.code == "comment-not-drawn"]
+    assert [f.problem.split('"')[1] for f in left] == ["said of the block", "said of the feed"]
+    assert all(f.hint.startswith("no wire ends at this row") for f in left)
+
+
+def page_faults(built: BuiltProject, pages: Package) -> list[tuple[int, str, str]]:
+    """Return what the page check finds on each sheet of *pages*."""
+    found = []
+    for sheet in built.sheets:
+        own = [page.placed.grid for page in pages.pages if page.number == sheet.number]
+        found += [(sheet.number, f.kind, f.text) for f in check_pages(own, built, sheet) if own]
+    return found
+
+
+def off_its_tracks(found: Grid) -> list[str]:
+    """Return each comment of *found* on a track that its block, row or end does not take."""
+    tracks = {each.comment: range(each.track, each.stop) for each in found.ranges if each.comment}
+    return [
+        said
+        for (track, _), cell in found.cells.items()
+        for said in cell.comments
+        if track not in tracks[said]
+    ]
+
+
+@pytest.mark.parametrize("way", ["us", "iec"])
+@pytest.mark.parametrize("name", BANKS)
+def test_a_comment_on_each_row_of_a_drawing_with_terminals(name: str, way: str) -> None:
+    """Each comment prints once, on a track of its own row, or a warning says that no page draws the row."""
+    bare, style = build(BANKS[name]), WAYS[way]
+    built = commented(bare, TEXTS["short"])
+    pages = package(built, style)
+    assert faults(built, pages, style) == []
+    assert page_faults(built, pages) == page_faults(bare, package(bare, style))
+    for sheet in built.sheets:
+        if sheet.blocks:
+            assert off_its_tracks(grid(built, sheet)) == []
+
+
+TERMINALS = """\
+with Location("Main"):
+    TB = Strip("TB", A=Bank(4))
+    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+with Sheet("One"):
+"""
+FIRST_SYMBOLS = {
+    # TB:2 stands in the first row. The second row taps the line after it, and draws LS1 first.
+    "a row from a terminal that another row draws": (
+        """\
+    with power(P, ret=N):
+        comment("first")
+        with wire(TB[2]): load(R1)
+        comment("second")
+        with wire(TB[2], LS1): load(R2)
+""",
+        {"first": "TB:2", "second": "LS1:13"},
+    ),
+    "a feed that ends at a terminal": (
+        """\
+    with power(P, ret=N):
+        comment("feed")
+        feed(TB.A)
+    with power(TB.A, ret=N):
+        comment("load")
+        load(R1)
+""",
+        {"feed": "TB:1", "load": "R1:A1"},
+    ),
+    # The only row of the first block starts at TB:2 in the block below, so the page leaves out the
+    # name of the first block.
+    "a block whose name the page leaves out": (
+        """\
+    with power(P, ret=N): feed(TB[2])
+with Sheet("Two"):
+    comment("block")
+    with power(TB.A, ret=N):
+        with wire(TB[3], LS1): load(R1)
+    with power(P, ret=N):
+        with wire(TB[3]): load(R2)
+""",
+        {"block": "LS1:13"},
+    ),
+    # The line of the outer row starts at the name TB-4, and only the inner row joins it.
+    "a row in a row that starts at a name": (
+        """\
+    with power(P, ret=N): feed(TB.A)
+    with power(TB.A, ret=N):
+        comment("outer")
+        with wire(TB[4]):
+            comment("inner")
+            with wire(TB[2], TB[4]): load(R1)
+""",
+        {"outer": "TB-4", "inner": "TB:2"},
+    ),
+}
+"""Rows from terminals, with the pin or the name of the symbol that each comment belongs to."""
+
+
+@pytest.mark.parametrize("name", FIRST_SYMBOLS)
+def test_a_comment_belongs_to_the_first_symbol_that_its_own_row_draws(name: str) -> None:
+    text, want = FIRST_SYMBOLS[name]
+    built = build(HEAD + TERMINALS + text)
+    found = grid(built, built.sheets[-1])
+    symbols = {
+        said: str(cell.w.pin or found.glyphs[cell.glyph].text)
+        for cell in found.cells.values()
+        if cell.comments and cell.w is not None and cell.glyph is not None
+        for said in cell.comments
+    }
+    assert symbols == want

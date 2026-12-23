@@ -12,19 +12,40 @@ from collections.abc import Iterator
 from dataclasses import replace
 from itertools import combinations
 
+import probes
 import pytest
 import test_shapes as shapes
-from bank_shapes import BANKS, COMBS, SOURCES, _drawing, _sheets, fed_from, random_banks
+from bank_shapes import (
+    BANKS,
+    COMBS,
+    SOURCES,
+    WRONG,
+    _drawing,
+    _sheets,
+    fed_from,
+    random_ahead,
+    random_banks,
+    random_errors,
+    random_sheets,
+)
 from crossed import HYPOTHESIS, cross
-from terminal_faults import BANK_COUNTS, BANK_FAULTS, Known, faults
-from test_grid import lost_lines
+from terminal_faults import (
+    AHEAD_FAULTS,
+    BANK_COUNTS,
+    BANK_FAULTS,
+    SHEET_COUNTS,
+    Known,
+    faults,
+)
+from test_grid import erased, holes, lost_lines, without
+from test_resolve import reverse
 from ways import STYLES
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.grid.cells import Grid, Port
 from ferrule.grid.mismatch import mismatches
-from ferrule.grid.nets import check_pages
+from ferrule.grid.nets import check_pages, stretches
 from ferrule.grid.page import package
 from ferrule.grid.screws import Screws
 from ferrule.grid.text import dump
@@ -53,6 +74,11 @@ PAST = {
     ),
 }
 DRAWINGS = {**BANKS, **COMBS, **PAST}
+# Two rows bring TB:1 a wire each: the first from P, and the second from TB:3.
+TWO_WIRES = _drawing(
+    "A=Bank(6)",
+    _sheets("P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)"),
+)
 # Three rows go through a bank of one terminal, so two of them find it full.
 FULL = _drawing(
     "A=Bank(1)",
@@ -104,11 +130,11 @@ def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:
 
 def test_a_terminal_drawn_for_two_different_wires_is_a_fault_that_the_user_is_not_told() -> None:
     """How such a page should look is an open question of #304."""
-    built = _built(random_banks(5))
+    built = _built(TWO_WIRES)
     sheet, page = next(_pages(built))
-    ports = [c.w for c in page.cells.values() if c.w and c.w.pin == TerminalId("TB", "2")]
+    ports = [c.w for c in page.cells.values() if c.w and c.w.pin == TerminalId("TB", "1")]
     assert len(ports) == 2 and set(ports[0].wires).isdisjoint(ports[1].wires)
-    assert ("twice", "TB:2 drawn 2 times") in faults(built, STYLES["us"])
+    assert ("twice", "TB:1 drawn 2 times") in faults(built, STYLES["us"])
     assert mismatches(built, sheet, [page]) == []
 
 
@@ -126,7 +152,7 @@ def _repeat_wires(page: Grid, pin: NodeId) -> tuple[Grid, tuple[WireId, ...]]:
 @pytest.mark.parametrize(
     ("text", "pin"),
     [
-        pytest.param(random_banks(5), TerminalId("TB", "2"), id="a terminal"),
+        pytest.param(TWO_WIRES, TerminalId("TB", "1"), id="a terminal"),
         pytest.param(FULL, BankId("TB", "A"), id="a full bank"),
     ],
 )
@@ -139,6 +165,60 @@ def test_the_user_is_told_of_each_wire_whose_end_two_symbols_draw(text: str, pin
     (told,) = mismatches(built, sheet, [wrong])
     assert told.code == "page-mismatch"
     assert told.message.count(f"{pin} is drawn more than once for ") == len(wires)
+
+
+def test_the_user_is_told_of_a_wire_that_the_symbols_of_a_feed_and_a_row_both_draw() -> None:
+    """The feed of TB:2 draws the wire from LS4. Here the row that goes on from TB:2 claims it too."""
+    built = _built(BANKS["bank, three rows of a bank, below a feed through a switch"])
+    ((sheet, page),) = _pages(built)
+    pin = TerminalId("TB", "2")
+    ports = {
+        cell.sides: (at, cell) for at, cell in page.cells.items() if cell.w and cell.w.pin == pin
+    }
+    end, (at, row) = ports.pop("W")[1], *ports.values()
+    assert end.w is not None and row.w is not None and end.w.wire is not None
+    port = replace(row.w, wire=end.w.wire)
+    wrong = replace(page, cells={**page.cells, at: replace(row, w=port)})
+    twice = [f.wire for f in check_pages([wrong], built, sheet) if f.kind == "twice"]
+    assert twice == [end.w.wire]
+    (told,) = mismatches(built, sheet, [wrong])
+    assert f"{pin} is drawn more than once for " in told.message
+
+
+def test_the_user_is_told_when_only_a_feed_draws_the_terminal_that_a_branch_goes_on_from() -> None:
+    built = _built(BANKS["bank, a last branch that is the terminal at the head of the block"])
+    ((sheet, page),) = _pages(built)
+    pin = TerminalId("TB", "1")
+    glyphs = {
+        page.glyphs[cell.glyph].kind: cell.glyph
+        for cell in page.cells.values()
+        if cell.glyph is not None and cell.w and cell.w.pin == pin
+    }
+    assert set(glyphs) == {"end", "terminal"}
+    (told,) = mismatches(built, sheet, [without(page, glyphs["terminal"])])
+    assert f"no line leads on from {pin}" in told.message
+
+
+@pytest.mark.parametrize("kind", ["end", "terminal"])
+def test_the_user_is_told_of_each_symbol_of_a_full_bank_that_is_lost(kind: str) -> None:
+    """The row brings the bank a wire. Each of the feeds stands for another terminal."""
+    rows = (
+        "P > N / with wire(TB[1], LS1): load(R1) / TB[1] > N / feed(TB.A) / feed(TB.A)"
+        " / with wire(TB.A, LS2): load(R2)"
+    )
+    built = _built(_drawing("A=Bank(1, wires=1)", _sheets(rows)))
+    ((sheet, page),) = _pages(built)
+    assert mismatches(built, sheet, [page]) == []
+    lost = [
+        cell.glyph
+        for cell in page.cells.values()
+        if cell.glyph is not None and page.glyphs[cell.glyph].kind == kind
+        if cell.w and cell.w.pin == BankId("TB", "A")
+    ]
+    assert lost
+    for glyph in lost:
+        (told,) = mismatches(built, sheet, [without(page, glyph)])
+        assert "TB.A is not drawn in every place where a row names it" in told.message
 
 
 @pytest.mark.parametrize("style", sorted(STYLES))
@@ -176,25 +256,391 @@ def test_the_pages_of_a_random_bank_match_the_wiring(first: int) -> None:
     for seed in range(first, first + 50):
         built = ferrule.build(shapes._record(random_banks(seed)))
         for kind, text in faults(built, STYLES["us"]):
-            if kind == "unlisted":
-                # A feed draws the bank in place of a terminal (#245). Only seed
-                # 113 loses a wire at a switch on the bar (#298).
-                assert text in {f"P>TB:{n} at TB:A" for n in (1, 2, 3)} or (
-                    seed == 113 and text == "TB:2>LS15:13 at LS15:13"
-                ), (seed, text)
-            else:
-                known = {
-                    "twice": r"TB:\d+ drawn \d+ times",
-                    "unplaced": r"TB:[A-Z]+",
-                    "barless": r"the line from TB:\w+ to TB:\w+",
-                }
-                assert kind in known and re.fullmatch(known[kind], text), (seed, kind, text)
+            known = {
+                "twice": r"TB:\d+ drawn \d+ times",
+                "barless": r"the line from TB:\w+ to TB:\w+",
+            }
+            assert kind in known and re.fullmatch(known[kind], text), (seed, kind, text)
             counts[kind] += 1
             lines.append(f"{seed} {kind} {text}")
     digest = hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()[:8]
-    kinds = ("twice", "unlisted", "unplaced", "barless")
-    found = (*(counts[kind] for kind in kinds), digest)
+    found = (counts["twice"], counts["barless"], digest)
     assert found == BANK_COUNTS[first], "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(50, 1000, 50))]
+)
+def test_the_pages_of_random_rows_through_terminals_have_only_known_faults(first: int) -> None:
+    """The batch has the faults of `SHEET_COUNTS`, which names their issues."""
+    lines = [
+        f"{seed} {kind} {text}"
+        for seed in range(first, first + 50)
+        for kind, text in faults(ferrule.build(shapes._record(random_sheets(seed))), STYLES["us"])
+    ]
+    counts = Counter(line.split()[1] for line in lines)
+    digest = hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()[:8]
+    assert (dict(counts), digest) == SHEET_COUNTS[first], "\n".join(lines)
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize(
+    "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(25, 300, 25))]
+)
+def test_the_pages_of_random_rows_after_a_switch_match_the_wiring(first: int, style: str) -> None:
+    """The batch has the known faults of `AHEAD_FAULTS`, and no other."""
+    found = {}
+    for seed in range(first, first + 25):
+        if faulty := faults(_built(random_ahead(seed)), STYLES[style]):
+            found[seed] = faulty
+    assert found == {
+        seed: AHEAD_FAULTS[seed] for seed in AHEAD_FAULTS if first <= seed < first + 25
+    }
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+def test_a_name_stays_when_the_sheet_shows_nothing_that_it_gives(style: str) -> None:
+    """Sheet A brings the wire to TB:1, and sheet B draws only TB:2 and TB:3."""
+    first = "P > N / with wire(LS9, TB[1]): load(R9)"
+    bank = "TB.A > N / with wire(TB[3], LS1): load(R1)"
+    built = _built(
+        _drawing(
+            "A=Bank(6)",
+            _sheets(first, f"{bank} / TB[2] > N / with wire(TB[3], LS2): load(R2)"),
+        )
+    )
+    *_, (_, page) = _pages(built, style)
+    assert [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text] == ["TB-1 / 1"]
+    assert faults(built, STYLES[style]) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "bank, a last branch that is the terminal before the Or",
+        "bank, a last branch that is the terminal before the Or, on terminals of no bank",
+        "bank, a last branch of three that is the terminal before the Or",
+    ],
+)
+def test_a_branch_that_is_only_the_terminal_before_the_or_draws_a_line_around_the_others(
+    name: str,
+) -> None:
+    """The check of a page reports no fault when such a branch on a bar is not drawn."""
+    ((_, page),) = _pages(_built(BANKS[name]))
+    text = dump(page)
+    assert re.search(r"row +└( +─)+ +┘ *$", text, re.MULTILINE), text
+
+
+OF_A_BANK = [
+    name
+    for name in BANKS
+    if name.startswith(
+        (
+            "bank, an Or of the",
+            "bank, an Or that names the",
+            "bank, an Or in the first",
+            "bank, a body",
+            "bank, a feed of the terminal",
+        )
+    )
+]
+
+
+def test_an_or_of_a_bank_splits_before_the_terminals() -> None:
+    """Sam chose this look on 2026-12-22 (`docs/decisions.md`).
+
+    Each terminal stands on the branch that its wire leaves. LS2 and LS3
+    use TB:2, so their branches split after it.
+    """
+    name = "bank, an Or that names the bank again in two of three branches, above a row"
+    ((_, page),) = _pages(_built(BANKS[name]))
+    rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
+    assert [" ".join(row) for row in rows] == [
+        "├ P:-TB[1]- ─ ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┤",
+        "├ P:-TB[2]- ┬ ─ P:-LS2[13|14]- ┤ │",
+        "│ └ ─ P:-LS3[13|14]- ┘ │",
+        "└ P:-TB[3]- ─ ─ P:-LS4[13|14]- ─ 2:-R2[A1|A2]- ─ ┘",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (
+            "an Or of the bank in a row under a switch",
+            [
+                "└ P:-LS9[13|14]- ┬ 1:-TB[1]- ─ 1:-LS1[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
+                "└ -TB-2[2]- ─ 1:-LS2[13|14]- ┘",
+            ],
+        ),
+        (
+            "an Or of the bank in a row under an Or",
+            [
+                "└ ─ ┬ P:-LS8[13|14]- ┬ ─ ┬ 1:-TB[1]- ─ 1:-LS1[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
+                "└ P:-LS9[13|14]- ┘ └ -TB-2[2]- ─ 1:-LS2[13|14]- ┘",
+            ],
+        ),
+        (
+            "an Or of the bank in a row that names the bank again",
+            [
+                "├ P:-TB[1]- ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┘",
+                "└ -TB-2[2]- ─ P:-LS2[13|14]- ┘",
+            ],
+        ),
+    ],
+)
+def test_a_line_splits_before_the_terminals_wherever_it_comes_from(
+    name: str, expected: list[str]
+) -> None:
+    """The wire into the bank ends at TB:1, and TB:2 stands in the branch of LS2."""
+    ((_, page),) = _pages(_built(BANKS[f"bank, {name}"]))
+    rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
+    assert [" ".join(row) for row in rows] == expected
+
+
+def test_the_rows_of_a_body_split_before_the_terminals() -> None:
+    """The rows of a body follow the rule of the branches of an `Or`."""
+    ((_, page),) = _pages(_built(BANKS["bank, a body whose last row names the bank again"]))
+    rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
+    assert [" ".join(row) for row in rows] == [
+        "├ P:-TB[1]- ─ ─ P:-LS1[13|14]- ─ 1:-R1[A1|A2]- ─ ┤",
+        "│ ┌ ─ P:-LS2[13|14]- ─ 2:-R2[A1|A2]- ─ ┤",
+        "└ P:-TB[2]- ┴ ─ P:-LS3[13|14]- ─ 3:-R3[A1|A2]- ─ ┘",
+    ]
+
+
+def test_an_error_elsewhere_keeps_the_look_of_a_body() -> None:
+    """The error is about LS9, which no row uses."""
+    text = BANKS["bank, a body whose last row names the bank again"]
+    more = text.replace(
+        '    LS1 = LimitSwitch("LS1")\n',
+        """    LS1 = LimitSwitch("LS1")
+    LS9 = LimitSwitch("LS9")
+""",
+    )
+    assert more != text
+    built = ferrule.build(shapes._record(more))
+    assert built.errors
+    ((_, page),) = _pages(built)
+    ((_, plain),) = _pages(_built(text))
+    assert dump(page) == dump(plain)
+
+
+def _named(page: Grid) -> list[str]:
+    """Return the name of each terminal that stands on *page* with a line on its left."""
+    return [
+        glyph.text
+        for glyph in page.glyphs
+        if glyph.kind == "rail"
+        and re.fullmatch(r"\w+-\w+", glyph.text)
+        and "W" in page.cells[glyph.track, glyph.column].sides
+    ]
+
+
+# TB:1 stands to the right in the block below, and its wire comes from TB:5. The row of LS1 is the
+# only one of its sheet that can draw the wire from P into the bar.
+NAMED = {"bank, a row from the rail through a terminal that the block below feeds": ["TB-1"]}
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize("name", sorted(DRAWINGS))
+def test_no_line_goes_on_through_a_bare_name_of_a_terminal(name: str, style: str) -> None:
+    """A line that goes on from a terminal passes its symbol. A name can only start a line."""
+    pages = package(_built(DRAWINGS[name]), STYLES[style]).pages
+    assert [text for page in pages for text in _named(page.placed.grid)] == NAMED.get(name, [])
+
+
+_STRIPS = {
+    "a bank": "A=Bank(8)",
+    "a bank of one wire each": "A=Bank(12, wires=1)",
+    "a comb": "A=Bank(6), J=Comb(), B=Bank(6)",
+    "two banks": "A=Bank(6), B=Bank(6)",
+}
+_HEADERS = ("TB.A", "TB[1]", "TB[3]", "TB[1], TB[3]", "TB.B")
+# The strip, and the terminals that a row names before it names the bank A again.
+AFTER = {
+    f"{name}, {header}": (strip, header)
+    for name, strip in _STRIPS.items()
+    for header in _HEADERS
+    if header != "TB.B" or "B=" in strip
+}
+# The block that feeds the bank A, and what the block of the rows starts at.
+FED = {
+    "a feed, from the bank": ("P > N / feed(TB.A) / ", "TB.A"),
+    "a feed, from the rail": ("P > N / feed(TB.A) / ", "P"),
+    "a feed through a switch": ("P > N / with wire(LS9): feed(TB.A) / ", "TB.A"),
+    "no feed, from the bank": ("", "TB.A"),
+    "no feed, from the rail": ("", "P"),
+}
+_BOTH = "Or(And(TB.A, LS1), And(TB.A, LS2))"
+NAMES = {
+    "both branches": f"with wire({{0}}, {_BOTH}): load(R1)",
+    "the first branch": "with wire({0}, Or(And(TB.A, LS1), LS2)): load(R1)",
+    "the last branch": "with wire({0}, Or(LS1, And(TB.A, LS2))): load(R1)",
+    "both rows of a body": "with wire({0}): /     with wire(TB.A, LS1): load(R1)"
+    " /     with wire(TB.A, LS2): load(R2)",
+    "the first row of a body": "with wire({0}): /     with wire(TB.A, LS1): load(R1)"
+    " /     with wire(LS2): load(R2)",
+    "the last row of a body": "with wire({0}): /     with wire(LS1): load(R1)"
+    " /     with wire(TB.A, LS2): load(R2)",
+    "a row below": "with wire({0}, LS1): load(R1) / with wire(TB.A, LS2): load(R2)",
+}
+ABOVE = {
+    "nothing above": "",
+    "a row above": "with wire(TB[1], LS3): load(R3) / ",
+    "a load above": "load(R3) / ",
+}
+
+
+@pytest.mark.parametrize(
+    ("after", "fed", "rows", "above", "turned"),
+    cross(AFTER, FED, NAMES, ABOVE, {"as written": False, "turned": True}),
+)
+def test_a_bank_that_a_row_names_again_loses_no_wire(
+    after: tuple[str, str], fed: tuple[str, str], rows: str, above: str, turned: bool
+) -> None:
+    """Each wire is on the page, and no terminal is drawn twice where a row goes on.
+
+    A line past a terminal that no wire ends at is "barless", which
+    question (b) of issue #304 is about.
+    """
+    (strip, header), (feed, source) = after, fed
+    text = _drawing(strip, _sheets(f"{feed}{source} > N / {above}{rows.format(header)}"))
+    project = shapes._record(text)
+    built = ferrule.build(reverse(project) if turned else project)
+    if built.errors:
+        assert _lost(built) == []
+        return
+    for style in ("us", "iec"):
+        assert {kind for kind, _ in faults(built, STYLES[style])} <= {"barless"}, style
+
+
+_BREAKERS = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    CB1, CB2 = (Breaker(f"CB{n}", poles=2) for n in (1, 2))
+    PS1 = PowerSupply("PS1")
+    TB = Strip("TB", A=Bank(6), N=Bank(6))
+with Sheet("A"):
+    with power(P, N):
+        with wire((TB.A, TB.N), Or(CB1, And((TB.A, TB.N), CB2))): load(PS1)
+"""
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_an_or_of_two_lines_splits_before_the_terminals_of_both_banks(style: str) -> None:
+    built = ferrule.build(shapes._record(_BREAKERS))
+    ((_, page),) = _pages(built, style)
+    for pin, terminal in {
+        "CB1:1": "1",
+        "CB1:3": "7",
+        "CB2:1": "2",
+        "CB2:3": "8",
+    }.items():
+        assert _starts(page, pin) == {TerminalId("TB", terminal)}
+    rows = [line for line in dump(page).splitlines() if " row " in line or " line " in line]
+    symbols = [re.findall(r"TB\[(\d)\]", row) for row in rows]
+    assert [each for each in symbols if each] == [["1"], ["7"], ["2"], ["8"]]
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize("name", OF_A_BANK)
+def test_no_terminal_of_an_or_looks_fed_by_another_one(name: str, style: str) -> None:
+    """A row goes on from one symbol of each terminal, and no line runs from one into another one."""
+    built = _built(BANKS[name])
+    banked = Screws(built).bank_of
+    along: set[tuple[NodeId | None, NodeId | None]] = set()
+    for sheet, page in _pages(built, style):
+        drawn = Counter(
+            c.w.pin
+            for c in page.cells.values()
+            if c.token == "screw" and c.w is not None and set(c.sides) - {"W"}
+        )
+        # A sheet can hold a feed alone.
+        assert set(drawn.values()) <= {1}, sheet.title
+        names = [glyph.text for glyph in page.glyphs if glyph.kind == "rail"]
+        assert not [text for text in names if re.fullmatch(r"TB-\d+", text)]
+        for line in stretches([page]):
+            ends = [(at[2], port.pin) for at, port in line.ends.items() if port.pin in banked]
+            along |= {(a, b) for left, a in ends for into, b in ends if (left, into) == ("E", "W")}
+    # The wire from P fills TB:1 when each terminal takes one wire, so LS1 uses TB:2. No branch
+    # leaves TB:1, and it stands on the first one, as in a row of its own.
+    fed = (TerminalId("TB", "1"), TerminalId("TB", "2"))
+    assert along == ({fed} if "one wire" in name else set())
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize(
+    "name",
+    [
+        "bank, a block from the bank whose rows all start at terminals drawn below",
+        "bank, a block from the bank whose only row starts at a terminal drawn below",
+    ],
+)
+def test_a_block_from_a_bank_prints_no_name_when_each_row_starts_elsewhere(
+    name: str, style: str
+) -> None:
+    *_, (_, page) = _pages(_built(BANKS[name]), style)
+    assert [
+        glyph.text for glyph in page.glyphs if glyph.kind == "rail" and "TB" in glyph.text
+    ] == []
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_a_row_that_taps_the_block_above_leaves_the_feed_of_the_bank_drawn(style: str) -> None:
+    """The feed from P lands on TB:2, which both sheets draw. Sheet A draws the feed at the name "TB / P"."""
+    name = "bank, a row from the rail through a terminal of the block above, fed on another sheet"
+    built = _built(BANKS[name])
+    page = next(page for _, page in _pages(built, style))
+    assert [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text] == ["TB / P"]
+
+
+def _lost(built: BuiltProject) -> list[tuple[str, str]]:
+    """Return each pin that no line joins, and each line that the build does not have, on the pages of *built*.
+
+    *built* can have an error, for which `faults` returns nothing. Such a
+    build can lack the wire that feeds a terminal, so what else the pages
+    do not draw is no fault here.
+    """
+    pages = package(built, STYLES["us"]).pages
+    return [
+        (fault.kind, fault.text)
+        for sheet in built.sheets
+        if (own := [page.placed.grid for page in pages if page.number == sheet.number])
+        for fault in check_pages(own, built, sheet)
+        if fault.kind in ("loose", "false", "unlisted", "short")
+    ]
+
+
+# In seed 372, a block draws the full bank that it starts from beside its first row. The line of
+# that row comes from TB:6, which a row above draws.
+# In seed 64, no wire comes to the feed of TB.A, so the page draws its symbol with no line.
+ERRORS = {
+    **WRONG,
+    "a block that starts from a full bank": random_errors(372),
+    "a feed with no wire": random_errors(64),
+}
+
+
+@pytest.mark.parametrize("name", ERRORS)
+def test_a_build_with_an_error_draws_each_row_on_from_its_terminal(name: str) -> None:
+    built = ferrule.build(shapes._record(ERRORS[name]))
+    assert built.errors
+    assert _lost(built) == []
+
+
+@pytest.mark.parametrize(
+    "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(40, 400, 40))]
+)
+def test_a_random_bank_with_an_error_draws_each_row_on_from_its_terminal(first: int) -> None:
+    wrong = 0
+    for seed in range(first, first + 40):
+        built = ferrule.build(shapes._record(random_errors(seed)))
+        wrong += bool(built.errors)
+        assert _lost(built) == [], seed
+    # A few of the drawings have no error, because no row lands on the bank.
+    assert wrong > 35
 
 
 @pytest.mark.parametrize(
@@ -258,6 +704,196 @@ def test_a_block_that_draws_nothing_takes_no_track() -> None:
 @pytest.mark.parametrize("name", sorted({**BANKS, **PAST}))
 def test_the_check_reports_each_line_lost_at_a_bank(name: str) -> None:
     assert lost_lines(_built(DRAWINGS[name])) == []
+
+
+@pytest.mark.parametrize("name", sorted({**BANKS, **PAST}))
+def test_the_check_reports_each_symbol_and_name_lost_at_a_bank(name: str) -> None:
+    assert holes(_built(DRAWINGS[name]))[0] == []
+
+
+# Rows that end at a terminal or go on from it. The set holds the terminals of sheet A whose line
+# a row goes on from. The page draws no line that leaves the other terminals of the rows.
+_LINED = "A=Bank(6), N=Bank(4)"
+LEAVES: dict[str, tuple[str, str, set[str]]] = {
+    "a row of one line": (_LINED, "P > N / with wire(TB[1], LS1): load(R1)", {"1"}),
+    "a row of one line that goes on in its body": (
+        _LINED,
+        "P > N / with wire(TB[1]): /     with wire(LS1): load(R1)",
+        {"1"},
+    ),
+    "a row that goes on along the bar": (
+        _LINED,
+        "P > N / with wire(TB[1]): /     with wire(TB[4], LS1): load(R1)",
+        {"1", "4"},
+    ),
+    "a row that ends at an `as` name": (
+        _LINED,
+        "P > N / with wire(TB[1]) as X: ... / X > N / with wire(LS1): load(R1)",
+        {"1"},
+    ),
+    "a row that ends at an `as` name that nothing uses": (
+        _LINED,
+        "P > N / with wire(LS1, TB[1]) as X: /     with power(P, ret=N): load(R1)",
+        set(),
+    ),
+    "a row that ends at an `as` name, and only a block from the rail is in it": (
+        _LINED,
+        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        " /         with power(P, ret=N): load(R1)",
+        set(),
+    ),
+    "a row that goes on through a block at its `as` name": (
+        _LINED,
+        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        " /         with power(P, ret=N): load(R1) /         load(R2)",
+        {"1"},
+    ),
+    "a row that goes on along the bar through a block at its `as` name": (
+        _LINED,
+        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        " /         with wire(TB[4], LS2): load(R2)",
+        {"1", "4"},
+    ),
+    "a row whose `as` name starts a block in it and a block below it": (
+        _LINED,
+        "P > N / with wire(LS1, TB[1]) as X: /     with power(X, ret=N):"
+        " /         with power(P, ret=N): load(R1) / X > N / load(R2)",
+        {"1"},
+    ),
+    "a row that a `ret=` names, with a block from the rail inside": (
+        _LINED,
+        "N > N / with wire(LS1, TB[1]) as X: /     with power(P, ret=X): load(R1)",
+        {"1"},
+    ),
+    "an Or whose branches start at terminals of their own": (
+        _LINED,
+        "P > N / with wire(TB.A, Or(And(TB.A, LS1), And(TB.A, LS2), LS3)): load(R1)",
+        {"1", "2"},
+    ),
+    "a row of two lines": (
+        _LINED,
+        "P > N / with power(P, N): /     with wire((TB[1], TB[7])): feed((TB[3], TB[9]))",
+        {"1", "7"},
+    ),
+    "a row of two lines, of which one ends at the terminal of its header": (
+        _LINED,
+        "P > N / with power(P, N): /     with wire((TB[2], TB[7])):"
+        " /         with wire((TB[3], TB[8])): feed((TB[3], TB[9]))",
+        {"2", "7", "8"},
+    ),
+    "a row of two lines, of which the other ends at the terminal of its header": (
+        _LINED,
+        "P > N / with power(P, N): /     with wire((TB[2], TB[7])):"
+        " /         with wire((TB[3], TB[8])): feed((TB[4], TB[8]))",
+        {"2", "3", "7"},
+    ),
+    "a row of two lines that end at the terminals of its header": (
+        _LINED,
+        "P > N / with power(P, N): /     with wire((TB[1], TB[7])): feed((TB[1], TB[7]))",
+        set(),
+    ),
+}
+
+
+@pytest.mark.parametrize("name", LEAVES)
+def test_the_check_finds_each_line_of_a_row_that_hangs(name: str) -> None:
+    """The page is right, and it gets a fault at a terminal when the line that leaves it is gone."""
+    strip, rows, leaves = LEAVES[name]
+    built = _built(_drawing(strip, _sheets(rows)))
+    ((sheet, page),) = _pages(built)
+    assert check_pages([page], built, sheet) == []
+    found: set[str] = set()
+    for at, cell in page.cells.items():
+        if cell.token != "screw" or cell.w is None or "E" not in cell.sides:
+            continue
+        faults_ = check_pages(erased([page], [(0, at, "E")]), built, sheet)
+        hangs = [f.text for f in faults_ if f.kind == "loose" and "TB:" in f.text]
+        assert hangs == [f"the line at {cell.w.pin}, which ends in the air"], cell.w.pin
+        found.add(str(cell.w.pin).removeprefix("TB:"))
+    assert found == leaves
+
+
+def test_a_line_may_end_at_a_terminal_of_a_bar_only_when_another_one_goes_on() -> None:
+    """The wire from P ends at TB:4, as at a feed, and the rows of LS2 and LS3 go on from TB:5."""
+    built = _built(BANKS["bank, a comb on one sheet"])
+    ((sheet, page),) = _pages(built)
+    symbols = {
+        str(cell.w.pin): (at, cell.sides)
+        for at, cell in page.cells.items()
+        if cell.token == "screw" and cell.w is not None
+    }
+    assert symbols["TB:4"][1] == "W" and "E" in symbols["TB:5"][1]
+    assert check_pages([page], built, sheet) == []
+    gone = check_pages(erased([page], [(0, symbols["TB:5"][0], "E")]), built, sheet)
+    hangs = sorted(fault.text for fault in gone if fault.kind == "loose" and "TB:" in fault.text)
+    assert hangs == [f"the line at TB:{n}, which ends in the air" for n in (4, 5)]
+
+
+def test_a_line_that_runs_along_the_bars_to_the_next_terminal_is_needed() -> None:
+    """The feed draws a line to TB:1 only, so nothing else on the page leads to TB:2 and LS4."""
+    built = _built(BANKS["bank, a comb, a feed, and a row through both banks"])
+    ((sheet, page),) = _pages(built)
+    (at,) = [at for at, cell in page.cells.items() if cell.w and str(cell.w.pin) == "TB:7"]
+    gone = check_pages(erased([page], [(0, at, "E")]), built, sheet)
+    assert {fault.text for fault in gone} == {"TB:7>TB:2", "what feeds TB:2"}
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_a_row_goes_on_from_a_symbol_of_the_terminal_that_a_feed_draws(style: str) -> None:
+    """The feed ends at TB:2. The row of LS3 goes on from a symbol of TB:2 and not from its name."""
+    built = _built(BANKS["bank, three rows of a bank, below a feed through a switch"])
+    ((_, page),) = _pages(built, style)
+    symbols = [
+        ("E" in cell.sides, page.glyphs[cell.glyph].kind)
+        for _, cell in sorted(page.cells.items())
+        if cell.glyph is not None and cell.w is not None and str(cell.w.pin) == "TB:2"
+    ]
+    assert symbols == [(False, "end"), (True, "terminal")]
+    assert _starts(page, "LS3:13") == {TerminalId("TB", "2")}
+
+
+def test_a_branch_with_a_terminal_of_another_bank_takes_no_terminal_of_the_row() -> None:
+    """LS5 goes on from TB:2. The branches of LS7 and LS9 name TB:5, and take nothing before it."""
+    built = _built(BANKS["bank, an Or after two banks, with an Or in its second branch"])
+    _, page = next(_pages(built))
+    for pin, terminal in {"LS5:13": "2", "LS7:13": "5", "LS8:13": "2", "LS9:13": "5"}.items():
+        assert _starts(page, pin) == {TerminalId("TB", terminal)}
+
+
+def test_two_items_that_name_one_terminal_in_two_ways_need_one_symbol() -> None:
+    """The bank of the first row lands on the terminal that the second row names."""
+    rows = "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB[1], LS2): load(R2)"
+    built = _built(_drawing("A=Bank(4)", _sheets(rows)))
+    ((sheet, page),) = _pages(built)
+    pins = [c.w.pin for c in page.cells.values() if c.token == "screw" and c.w is not None]
+    assert pins.count(TerminalId("TB", "1")) == 1
+    assert check_pages([page], built, sheet) == []
+
+
+def _starts(page: Grid, pin: str) -> set[NodeId]:
+    """Return the terminals where the line into *pin* starts, from the symbols and the names that it leaves."""
+    (line,) = [
+        line
+        for line in stretches([page])
+        if any(str(p.pin) == pin and at[2] == "W" for at, p in line.ends.items())
+    ]
+    return {
+        name
+        for at, port in line.ends.items()
+        if at[2] != "W"
+        for name in (port.pin, *port.names)
+        if isinstance(name, TerminalId)
+    }
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_each_branch_starts_at_the_terminal_that_its_wire_leaves(style: str) -> None:
+    """A line from TB:1 that met the line from TB:2 would show no fault, because the bar joins the two."""
+    built = _built(BANKS["bank, an Or with the terminal of the row above in one branch"])
+    assert {"TB:1>LS2:13", "TB:2>LS3:13"} <= {str(wire.id) for wire in built.wires}
+    ((_, page),) = _pages(built, style)
+    assert _starts(page, "LS2:13") == {TerminalId("TB", "1")}
+    assert _starts(page, "LS3:13") == {TerminalId("TB", "2")}
 
 
 _TWO_BANKS = _drawing(
@@ -518,14 +1154,56 @@ def test_a_device_in_a_row_must_reach_the_terminal_of_its_wire() -> None:
 
 
 def test_a_line_past_a_terminal_that_no_page_of_the_sheet_draws_is_barless() -> None:
-    """The line from TB:1 to TB:4 passes TB:2 and TB:3, which only another sheet draws.
+    """The line from TB:1 to TB:3 passes TB:2, which only another sheet draws.
 
     How the page should show such a bar is question (b) of #304, so the
     user is not told.
     """
-    built = _built(random_banks(87))
+    built = _built(
+        _drawing(
+            "A=Bank(8)",
+            _sheets(
+                "TB.A > N / with wire(TB.A, LS1): load(R1)"
+                " / P > N / with wire(TB.A, Or(LS2, LS3)): load(R2)",
+                "TB[2] > N / with wire(LS4): load(R3) / with wire(LS5): load(R4)",
+            ),
+        )
+    )
     sheet, page = _sheet(built, "A")
-    assert _bar_faults([page], built, sheet) == [("barless", "the line from TB:1 to TB:4")]
+    assert _bar_faults([page], built, sheet) == [("barless", "the line from TB:1 to TB:3")]
+    assert mismatches(built, sheet, [page]) == []
+
+
+def test_a_line_past_a_terminal_that_only_the_rail_names_is_barless() -> None:
+    """The line from the full bank to TB:3 passes TB:4, which the sheet draws only as the name of its rail.
+
+    Sheet S fills the four terminals. This is question (b) of #304 too, so
+    the user is not told.
+    """
+    built = ferrule.build(
+        shapes._record(
+            probes.bank_sheet(
+                "with power(TB.P, ret=N1):\n"
+                "    load(R1)\n"
+                "    load(R2)\n"
+                "    load(R3)\n"
+                "    load(R4)\n"
+                "    load(R5)\n"
+                "    with wire(PLC1.y[1]): load(R6)\n"
+                "    load(R7)\n"
+                "    load(R8)\n",
+                fed=False,
+                size=4,
+                later="with power(TB.P, ret=N1):\n"
+                "    load(R9)\n"
+                "    with wire(TB.P, TB[3], PLC1.y[2]): load(R10)\n",
+            )
+        )
+    )
+    (_, first), (sheet, page) = _pages(built)
+    assert first.title == "S"
+    found = [(f.kind, f.text) for f in check_pages([page], built, sheet)]
+    assert found == [("barless", "the line from TB:3 to TB:P")]
     assert mismatches(built, sheet, [page]) == []
 
 
