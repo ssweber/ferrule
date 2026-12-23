@@ -19,8 +19,10 @@ A key has the name of its field, and a table has the name of the field that
 holds its dataclass. No field is named here, so a field that is added to a
 style works from the file too. There are two other keys. `style` names the
 preset that the rest of the file changes. `wire_colors` is the table of the
-shop colors, with the fields of `ShopColors`, and it changes no style. A kind of
-circuit that it leaves out has its NFPA 79 color. The fields in
+shop colors, and it changes no style. It has a key for each kind of circuit in
+`ferrule.colors.CIRCUITS`, and a kind that it leaves out has its NFPA 79 color.
+Any other key there names a kind that a part class states with `circuit=`. Only
+the build knows the parts, so it reports a name that no part has. The fields in
 `ferrule.style.WORKED_OUT` are no keys, because `line` and `text` set them.
 
 The type of a field says which values it can have:
@@ -53,10 +55,13 @@ from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import cache
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
-from ferrule.colors import Color, NoColor, ShopColors, read_color
+from ferrule.colors import CIRCUITS, Color, NoColor, ShopColors, read_color
 from ferrule.data import nfpa_colors
 from ferrule.style import NAMED, WORKED_OUT, Look, Style, looked
 from ferrule.tomlkeys import KeyPath
+
+_SHOP_COLOR = Color | None
+"""The type of a line in the table of the shop colors."""
 
 STYLE_KEY = "style"
 """The key that names the preset."""
@@ -126,10 +131,12 @@ def applied(table: Mapping[str, object], default: str) -> Applied:
     style, refused = _styled(
         base, [leaf for leaf in leaves if leaf[0][0] not in (STYLE_KEY, COLORS_KEY)]
     )
-    colors = [(path[1:], value, text) for path, value, text in leaves if path[0] == COLORS_KEY]
+    colors: dict[str, Any] = {path[1]: v for path, v, _ in leaves if path[0] == COLORS_KEY}
+    known = {name: color for name, color in colors.items() if name in CIRCUITS}
+    named = {name: color for name, color in colors.items() if name not in CIRCUITS}
     return Applied(
         style,
-        _changed(nfpa_colors(), colors),
+        replace(nfpa_colors(), **known, named=named),
         name if isinstance(name, str) and preset is not None else None,
         (*faults, *refused),
     )
@@ -146,7 +153,9 @@ def _keys() -> dict[str, Any]:
 
 @cache
 def _fields(cls: type) -> dict[str, Any]:
-    """Return the type of each field of the dataclass *cls*, by name."""
+    """Return the type of each key that the file can set for the dataclass *cls*, by name."""
+    if cls is ShopColors:
+        return dict.fromkeys(CIRCUITS, _SHOP_COLOR)
     hints = get_type_hints(cls)
     return {f.name: hints[f.name] for f in fields(cls)}  # ty: ignore[invalid-argument-type]
 
@@ -164,13 +173,13 @@ def _read(
     """Add each value of *table* to *leaves*, and each mistake to *faults*."""
     for key, value in table.items():
         path = (*above, key)
-        if key not in allowed:
+        kind = allowed.get(key, _SHOP_COLOR if above == (COLORS_KEY,) else None)
+        if kind is None:
             where = f"`[{'.'.join(above)}]` has" if above else "ferrule reads"
             what = f"{where} no key {_shown(key)}"
             instead = WORKED_OUT.get(key) if not above else None
             faults.append(Fault("key", path, what, f"`{instead}`" if instead else _listed(allowed)))
             continue
-        kind = allowed[key]
         cls = _table_of(kind)
         if cls is not None and isinstance(value, dict):
             _read(value, _fields(cls), path, leaves, faults)

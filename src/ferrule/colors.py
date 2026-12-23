@@ -17,13 +17,34 @@ reports text that is no color (`RecordedProject.colors`), and
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from difflib import get_close_matches
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
-Circuit = Literal["earth", "neutral", "grounded_dc", "power", "ac_control", "dc_control"]
-"""A kind of circuit that has a color of its own, as `ShopColors` lists them."""
+if TYPE_CHECKING:
+    from ferrule.findings import Where
+
+Circuit = Literal[
+    "earth",
+    "neutral",
+    "grounded_dc",
+    "power",
+    "ac_control",
+    "dc_control",
+]
+"""A kind of circuit that the build finds itself, as `ShopColors` lists them."""
+
+CIRCUITS: tuple[str, ...] = get_args(Circuit)
+"""The name of each `Circuit`."""
+
+NAMED_HERE = ("drive_signal", "safety_signal")
+"""The names for `circuit=` that ferrule documents.
+
+A table that several drawings share can have a line for each, so a line gets no
+warning in a drawing that has no such part. `SafetyRelay` names `safety_signal`. A
+part class of a drive names `drive_signal` itself.
+"""
 
 # Each color as it prints, with its other names. The two-letter codes are those of IEC 60757.
 _FORMS: dict[str, tuple[str, ...]] = {
@@ -67,6 +88,11 @@ class ShopColors:
     conductor, and `grounded_dc` for a grounded DC one. `power` is for an
     ungrounded conductor of a power circuit, AC or DC. `ac_control` and
     `dc_control` are for an ungrounded conductor of a control circuit.
+
+    `named` has the color of each kind that a part class names, as in
+    `Source("DCM", circuit="drive_signal")`. A kind that the shop states no
+    color for is not in it. `places` says where the file writes each line of
+    `named`, for the finding about a name that no part has.
     """
 
     earth: Color | None = None
@@ -75,10 +101,16 @@ class ShopColors:
     power: Color | None = None
     ac_control: Color | None = None
     dc_control: Color | None = None
+    named: Mapping[str, Color | None] = field(default_factory=dict)
+    places: Mapping[str, Where] = field(default_factory=dict)
 
-    def of(self, circuit: Circuit) -> Color | None:
-        """Return the color of the wires of *circuit*."""
-        return getattr(self, circuit)
+    def has(self, circuit: str) -> bool:
+        """Say whether the table has a line for *circuit*, a name that a part class can write."""
+        return circuit in CIRCUITS or circuit in self.named
+
+    def of(self, circuit: str) -> Color | None:
+        """Return the color of the wires of *circuit*, or None when it has none."""
+        return getattr(self, circuit) if circuit in CIRCUITS else self.named.get(circuit)
 
 
 @dataclass(frozen=True)

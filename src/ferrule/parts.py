@@ -215,19 +215,39 @@ def _load_circuit(kind: str, given: object) -> LoadCircuit | None:
             return "power"
         case "control":
             return "control"
+    problem = f"{shown(given)} is not a kind of circuit that a load can be on"
+    _circuit_unknown(kind, problem, 'write circuit="power" or "control"')
+    return None
+
+
+def _source_circuit(kind: str, given: object) -> str | None:
+    """Return the `circuit=` of a source of the class *kind*, or None when it is None or no name.
+
+    Any text that is not blank is a name. Anything else is a
+    `circuit-unknown` warning at the call while a file records. Outside a
+    recording it raises TypeError.
+    """
+    if given is None:
+        return None
+    if isinstance(given, str) and given.strip():
+        return given.strip()
+    problem = f"{shown(given)} is not the name of a kind of circuit"
+    _circuit_unknown(kind, problem, 'write a name in quotes, such as circuit="drive_signal"')
+    return None
+
+
+def _circuit_unknown(kind: str, problem: str, hint: str) -> None:
+    """Report a wrong `circuit=` of a part of the class *kind*."""
     # These modules import this one, so the import waits until a mistake needs it.
     from ferrule.context import _active, where
     from ferrule.findings import site
 
     project = _active.get()
-    problem = f"{shown(given)} is not a kind of circuit that a load can be on"
-    hint = 'write circuit="power" or "control"'
     if project is None:
         raise TypeError(f"{kind}(circuit=...): {problem}. Hint: {hint}.")
     project.report(
         "circuit-unknown", site(where(), problem, "circuit="), hint=hint, level="warning"
     )
-    return None
 
 
 def _not_a_pin_name(
@@ -712,6 +732,12 @@ class Source(_Ends):
 
     `signal=` is the analog signal that the part puts out of its first pin,
     such as "0..10vdc" on a transmitter's output.
+
+    `circuit=` names the kind of circuit that starts here, such as
+    `Source("DCM", circuit="drive_signal")` on the common of a drive's
+    inputs. Any name is allowed. A line of that name in the `wire_colors`
+    table of ferrule.toml gives the wires of the circuit their color
+    (wire_colors.py). `circuit` is None when the part names none.
     """
 
     role = "Source"
@@ -726,9 +752,11 @@ class Source(_Ends):
         minus: bool = False,
         address: str | None = None,
         signal: str | None = None,
+        circuit: str | None = None,
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self.minus = minus
+        self.circuit = _source_circuit(type(self).__name__, circuit)
         self._address(address)
         self._signal(signal)
 
