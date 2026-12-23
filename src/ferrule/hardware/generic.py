@@ -1328,8 +1328,9 @@ class FieldBox(PremadeCable):
     port2=PX2)`. A row that names a sensor's pin lands its wire on the core
     under it, so the sensors on the BN core share one wire to the panel.
     A core keeps its own color, as the core of a `Cable` does. On a box with
-    several ports, a pin that no port lists and whose name is no color is a
-    screw of the box, such as `Earth("FE")`.
+    several ports, an `Earth` or a `Shield` pin whose name is no color is a
+    screw of the box, such as `Earth("FE")`. So is any other pin whose name
+    is no color and that no port lists.
     A box whose home run plugs into it, or whose cable lands on
     screw terminals, is a `Strip` with a face for each port instead.
     """

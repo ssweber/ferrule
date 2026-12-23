@@ -537,10 +537,16 @@ def test_a_detail_beside_the_number_of_a_core_of_a_field_box(
     assert [f.problem for f in built.findings if f.level != "info"] == expected
 
 
-def test_a_screw_of_a_field_box_is_no_core(tmp_path: Path) -> None:
+@pytest.mark.parametrize("listed", [False, True])
+def test_a_screw_of_a_field_box_is_no_core(tmp_path: Path, listed: bool) -> None:
     text = molded(FIELD_BOX).replace(
         '    part = "BOX-4-CABLE"\n', '    part = "BOX-4-CABLE"\n    FE = Earth("FE")\n'
     )
+    if listed:
+        # Pin 2 of each port is on the screw.
+        text = text.replace('Attach("BN", "BU"', 'Attach("BN", "FE", "BU"')
+        text = text.replace('numbers=["1", "3", "4"]', 'numbers=["1", "2", "3", "4"]')
+        assert text.count('Attach("BN", "FE", "BU"') == 4
     text += 'BOX1.pin("FE", PE, color="GRN/YEL", gauge="14 AWG")\n'
     _, built = build_all(tmp_path, text)
     assert findings(built) == []

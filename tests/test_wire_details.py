@@ -603,6 +603,14 @@ class SameCable(Four):
     description = "the same part"
 
 
+class Shielded(Cable):
+    """A class that states no size."""
+
+
+class Mixed(Shielded, Series):
+    part = "T-6"
+
+
 class CordSeries(Cordset, connector=M12_4):
     gauge = "22 AWG"
 
@@ -624,6 +632,8 @@ class Cord5(Cord2):
         # Another part number has a size of its own, or none.
         (Other, None),
         (SameCable, "18 AWG"),
+        # The second base states the size.
+        (Mixed, "18 AWG"),
         (Cordset, None),
         (Cord2, "22 AWG"),
         (Cord5, None),

@@ -718,9 +718,10 @@ class DeviceRec:
         """The pins that are conductors of a maker with a loose end: each flying lead, or each core of a field box.
 
         The home run of a box with several ports and no plug, such as a
-        `FieldBox`, is loose at its far end. Its cores are the pins that a
-        port lists, and the pins whose name is a color. Any other pin is a
-        screw of the box.
+        `FieldBox`, is loose at its far end. Its cores are the pins whose name
+        is a color, and the pins that a port lists. An `Earth` or a `Shield`
+        pin whose name is no color is a screw of the box, also when a port
+        lists it.
         """
         if self.flying:
             return list(self.pins)
@@ -728,7 +729,9 @@ class DeviceRec:
         if not self.premade or not faces or any(face.plug for face in faces):
             return []
         listed = {pin for face in faces for pin in face.pins}
-        return [pin for pin in self.pins if pin in listed or color_of_marking(pin) is not None]
+        grounds = {name for name, pin in self.pins.items() if pin.function in ("Earth", "Shield")}
+        cores = listed - grounds
+        return [pin for pin in self.pins if pin in cores or color_of_marking(pin) is not None]
 
     @property
     def moving(self) -> dict[str, str]:

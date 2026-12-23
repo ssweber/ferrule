@@ -119,8 +119,8 @@ def class_gauge(cls: type) -> Gauge | None:
         if "gauge" in own:
             value = own["gauge"]
             break
-    if value is None:
-        # The class shows no size of another part.
+    if value is None and getattr(cls, "gauge", None) is not None:
+        # The class would show the size of another part.
         type.__setattr__(cls, "gauge", None)
     read = read_gauge(value) if isinstance(value, str) else None
     if value is not None and read is None:
