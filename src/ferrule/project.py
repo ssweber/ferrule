@@ -1386,8 +1386,12 @@ class LeftOut:
       findings about them as about `pins`. But such a pin does not show that
       its device is wired. So the other contacts of a device that nothing
       wires keep their `unconnected-pin`;
-    - `devices`: each counts as used and as mounted, so no `device-unused`,
-      `contacts-unused` or `untagged` names it;
+    - `devices`: each counts as used, as mounted and as placed on a sheet, so
+      no `device-unused`, `contacts-unused`, `untagged` or `block-sheet`
+      names it;
+    - `entries`: the devices whose own `.pin()` or `.spare()` was left out.
+      Each hides what one of `devices` does, but not `block-sheet`, because
+      such an entry never puts a block on a sheet;
     - `points`: each counts as used, and the build counts its wire's end as
       connected, so no `unused-point` or `unconnected-pin` names it.
     """
@@ -1395,6 +1399,7 @@ class LeftOut:
     pins: list[tuple[DeviceRec, str]] = field(default_factory=list)
     apart: list[tuple[DeviceRec, str]] = field(default_factory=list)
     devices: list[DeviceRec] = field(default_factory=list)
+    entries: list[DeviceRec] = field(default_factory=list)
     points: list[Point] = field(default_factory=list)
 
 
@@ -1503,6 +1508,7 @@ class RecordedProject:
         pins: Sequence[tuple[DeviceRec, str]] = (),
         devices: Sequence[DeviceRec] = (),
         points: Sequence[Point] = (),
+        entries: Sequence[DeviceRec] = (),
     ) -> None:
         """Add what a statement that a finding left out names to `left_out`.
 
@@ -1512,6 +1518,7 @@ class RecordedProject:
         self.left_out.pins += pins
         self.left_out.devices += devices
         self.left_out.points += points
+        self.left_out.entries += entries
 
     def use(self, rec: DeviceRec, at: Where, how: str) -> None:
         """Record a use of *rec* at *at*, by a row of the verb *how*, `.pin()` or `.spare()`.

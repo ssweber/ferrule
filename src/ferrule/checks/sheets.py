@@ -45,9 +45,13 @@ def block_sheet(model: Model) -> list[Finding]:
     that nothing uses has `device-unused` instead, and so does one that a
     bare `.spare()` declares installed and not wired. A block with only some
     pins in `.spare()`, such as a spare card, is installed and drawn, so it is
-    reported here.
+    reported here. A block is not reported when a row names it in a way that
+    has a finding, such as `load(module.coyl[1])` or `load(module.coil)`.
     """
-    drawing = Drawing(model)
+    drawing, project = Drawing(model), model.project
+    reported = [*project.named, *project.left_out.devices]
+    # A row that names a part on its host names the host, as in `Drawing.first`.
+    hidden = {id(on) for rec in reported for on in (rec, rec.named_on)}
     return [
         finding(
             "block-sheet",
@@ -55,13 +59,14 @@ def block_sheet(model: Model) -> list[Finding]:
             hint=Hint("list ", rec.code, " in the show= of the sheet where it should be drawn"),
             level="warning",
         )
-        for rec in model.project.devices
+        for rec in project.devices
         if rec.drawn_as == "block"
         and (
             id(rec) in model.collected.used
-            or any(d.device is rec and d.what for d in model.project.spare_decls)
+            or any(d.device is rec and d.what for d in project.spare_decls)
         )
         and drawing.block_sheet(rec) is None
+        and id(rec) not in hidden
     ]
 
 

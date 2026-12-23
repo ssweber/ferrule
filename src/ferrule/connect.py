@@ -764,7 +764,9 @@ class _Collector:
         # nothing that the build can tell.
         for point in project.left_out.points:
             self._unresolved(self.lines.get(id(point), []))
-        self.out.used.update(id(rec) for rec in [*project.named, *project.left_out.devices])
+        left_out = project.left_out
+        named = [*project.named, *left_out.devices, *left_out.entries]
+        self.out.used.update(id(rec) for rec in named)
         # Rows name a block's parts on the bottom of its stack, so using one device of a
         # stack uses every device of it.
         used = {id(rec.named_on or rec) for rec in project.devices if id(rec) in self.out.used}

@@ -270,6 +270,9 @@ class Sheet(_Block):
                     hint="list only strips, cables, devices drawn as blocks and their groups "
                     "in show=",
                 )
+                if isinstance(item, Ref) and item.device._rec.drawn_as == "block":
+                    # The sheet would show the block if show= listed it whole.
+                    project.cover(devices=[item.device._rec])
         if self._bare and show:
             written = self._show_arg.text or _text(self.show[0])
             shown = Code("show=[", written_code(self.show[0], self._show_arg), "]")
@@ -478,6 +481,9 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         _dangling(project, self._block)
         if _close(project, self._block):
             return
+        if not project._stack:
+            # The row is on no sheet, so it places no block, and a finding says so.
+            project.cover(devices=[el.device for el in elements(self._block)])
         if not self._block.body and self._block not in project._tried:
             project.report(
                 "empty-power",
@@ -1027,6 +1033,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         return
     if project._locations:
         _in_location(project, f"{verb}()", at)
+        leave_out(project, items, verb)
         return
     if not isinstance(parent, PowerBlock | WireBlock):
         project.report(
@@ -1037,6 +1044,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
                 Code(f"with power(...): {verb}(...)"),
             ),
         )
+        leave_out(project, items, verb)
         return
     item = items[0] if len(items) == 1 else None
     element: Element | Lines
@@ -1080,6 +1088,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
             site(at, f"{count} items, and a row ends on one"),
             hint=f"write one {verb}() for each, in the body of the block that feeds it",
         )
+        leave_out(project, items, verb)
         return
     elif not isinstance(item, Ref | Device | Strip):
         _bad_item(project, verb, item, args[0].at or at)

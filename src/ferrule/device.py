@@ -233,7 +233,13 @@ def stands_in(lookup: _Lookup) -> _Lookup:
     return wrapper  # ty: ignore[invalid-explicit-return]
 
 
-def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None = None) -> None:
+def leave_out(
+    project: RecordedProject,
+    items: Iterable[Any],
+    verb: Verb | None = None,
+    *,
+    entry_of: Device | None = None,
+) -> None:
     """Hide what *items* name from the checks, because a finding left out the statement.
 
     This is the one way that a left-out statement hides what it holds.
@@ -243,6 +249,8 @@ def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None 
     around them. *verb* is the verb of the row, which says which part a
     bare device names. With no verb, as for a `.mount()` list or a name
     that a finding reports, a device or a place hides all of its pins.
+    *entry_of* is the device whose `.pin()` or `.spare()` held the items, and
+    it hides all of its pins too.
     `RecordedProject.left_out` says what the build then hides.
     """
     from ferrule.grammar import And, Or
@@ -298,7 +306,10 @@ def leave_out(project: RecordedProject, items: Iterable[Any], verb: Verb | None 
         devices.extend(dict.fromkeys([rec, *(on for on, _ in found)]))
 
     walk(list(items))
-    project.cover(pins, devices, points)
+    named = [*devices]
+    if entry_of is not None:
+        whole(entry_of)
+    project.cover(pins, named, points, devices[len(named) :])
 
 
 def spoiled(item: object) -> bool:
@@ -1929,13 +1940,13 @@ class Device:
         for (key, target), (what_at, arg) in zip(items, places, strict=True):
             # A key or a target that a finding reports leaves the pair out.
             if spoiled(key):
-                leave_out(project, [self, target])
+                leave_out(project, [target], entry_of=self)
                 continue
             try:
                 resolved = self._resolve(key, what_at or at)
             except RecordError as err:
                 project.refuse(err)
-                leave_out(project, [self, target])
+                leave_out(project, [target], entry_of=self)
                 continue
             if resolved is None:
                 _report_bad_key(project, key, what_at or at)
@@ -2007,13 +2018,13 @@ class Device:
             for key, key_at in zip(what, _arg_places(project, "spare", len(what)), strict=True):
                 key_at = key_at or at
                 if spoiled(key):
-                    leave_out(project, [self])
+                    leave_out(project, [], entry_of=self)
                     continue
                 try:
                     resolved = self._resolve(key, key_at)
                 except RecordError as err:
                     project.refuse(err)
-                    leave_out(project, [self])
+                    leave_out(project, [], entry_of=self)
                     continue
                 if resolved is None:
                     _report_bad_key(project, key, key_at)
@@ -2118,7 +2129,7 @@ class Device:
             raise self._several(key, family, index, found, at)
         if family in self._rec.missing:
             # The finding about the block explains why the contact is missing.
-            leave_out(current(), [self])
+            leave_out(current(), [], entry_of=self)
             return []
         parts = self._part_range(key, at)
         if parts is not None:
@@ -5407,7 +5418,7 @@ def report_untagged(project: RecordedProject) -> None:
     """
     called = {id(request.device) for request in project.mounts}
     # A device that a left-out statement names, such as a `.mount()`, may be mounted there.
-    called |= {id(rec) for rec in project.left_out.devices}
+    called |= {id(rec) for rec in [*project.left_out.devices, *project.left_out.entries]}
     dropped = {id(rec) for rec in pair(project.mounts).dropped}
     for rec in project.devices:
         if rec.tagged or rec.lender is not None or id(rec) in dropped:
