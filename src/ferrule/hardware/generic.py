@@ -849,6 +849,15 @@ class PlcModule(Device):
       `logic = Bus("cpu", "logic")`, and its declaration names the CPU with
       `cpu=`. A CPU takes no `cpu=`.
 
+    Write the symbol of a PLC card on each part, and the rows of the module
+    draw as one box with a ring at each terminal:
+    `Input("X1", symbol="plc_input", address="X001")`. The symbols are
+    "plc_input", "plc_output", "plc_analog_input" and, for `logic`,
+    "plc_power". The box prints the text of `address=` beside the
+    terminal. A module with none of these symbols draws plain boxes with
+    no address. In a module with one of them, an input or an output that
+    writes no `symbol=` draws as the card too.
+
     `ferrule.hardware.automationdirect` holds example part classes.
     """
 

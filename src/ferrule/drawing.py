@@ -47,16 +47,22 @@ SlotName = Literal[
     "description",
     "refs",
     "pin",
+    "address",
     "position",
     "strip",
     "screw",
     "rail",
 ]
-Names = Literal["outside", "inside", "marking", "cable"]
+Terminals = tuple[tuple[PinName, int], ...]
+"""The pins where a part has a terminal, as (pin, line)."""
+Names = Literal["outside", "inside", "card", "marking", "cable"]
 """Where a symbol prints the names of its pins.
 
 - "outside": by each pin, outside the symbol.
 - "inside": inside the symbol, by each pin, as on a box.
+- "card": the symbol is the box of a PLC card. It prints the name of each
+  terminal inside the box, by the terminal, and the PLC address of each
+  line past the name.
 - "marking": the symbol is a terminal. It prints its strip and its screw,
   and no pin name.
 - "cable": the symbol is the capsule of a cable. It prints the marking of
@@ -72,6 +78,7 @@ FONTS: dict[SlotName, Font] = {
     "description": "description",
     "refs": "xref",
     "pin": "pin",
+    "address": "description",
     "position": "pin",
     "strip": "pin",
     "screw": "pin",
@@ -117,14 +124,15 @@ class Slot:
 
     `name` says which text goes there. "tag" is the part's tag, and
     "cable" is the tag of a cable. "port" is the tag and a pin as one
-    text, such as "PLC1:X1". A box prints it in place of the tag when its
+    text, such as "HMI1:+". A box prints it in place of the tag when its
     line has one pin name. "description" is the device's description,
     "refs" the lines of cross-references, and "pin" the name of a pin. On
     a "pin" slot, `pin` and `line` name the pin, such as "in" of line 0. A box also has a "pin"
     slot in the middle of each line, with `pin` None, for a line whose two
-    pins have one name. A terminal has "strip" and "screw" for the name of
-    its strip and of its screw. "rail" is the name of a return, at the end
-    of the stub from pin "return". A selector switch has a "position" slot
+    pins have one name. The box of a PLC card has an "address" slot for the
+    PLC address of each line, such as "X001". A terminal has "strip" and
+    "screw" for the name of its strip and of its screw. "rail" is the name
+    of a return, at the end of the stub from pin "return". A selector switch has a "position" slot
     for the word of each position, by its lever, and `line` counts them from
     left to right. Its "spring" slot says which positions spring back.
 
@@ -255,6 +263,11 @@ class Drawing:
     of each position goes, from left to right. It is empty for any other
     symbol.
 
+    `terminals` lists the pins of a PLC card where the box has a terminal.
+    A box over several outputs prints a supply terminal once, on the first
+    line that it feeds. So a card can have fewer terminals than `pins`. The
+    tuple is empty for any other symbol.
+
     The function that draws a symbol draws it with its lines running to
     the right, and `turned()` returns it on the page. A text among the
     shapes, such as the "M" of a motor, has the anchor "middle".
@@ -267,6 +280,7 @@ class Drawing:
     names: Names = "outside"
     leads: Mapping[StubName, Line] = field(default_factory=dict)
     stops: tuple[tuple[float, float], ...] = ()
+    terminals: Terminals = ()
 
     def __post_init__(self) -> None:
         for pin in self.pins:
@@ -334,6 +348,7 @@ def turned(drawing: Drawing, style: Style) -> Drawing:
         drawing.names,
         {name: line(lead) for name, lead in drawing.leads.items()},
         points(*drawing.stops),
+        drawing.terminals,
     )
 
 

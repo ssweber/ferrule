@@ -40,8 +40,11 @@ HEATER = Entry(heater, per_line=False)
 |---|---|
 | `"outside"`, the default | a tag, a description, references, and each pin's name outside the symbol |
 | `"inside"` | a tag, references, and each pin's name inside a box |
+| `"card"` | the texts of a PLC card: a tag, references, and each terminal's name and each PLC address inside a box |
 | `"marking"` | references, and a strip and a screw |
 | `"cable"` | a tag, a description, references, and the marking of each core |
+
+With `"card"`, your function returns a plain box with its pins. The page then draws the box itself, as long and as high as yours, with an open ring at each terminal that a row uses. No other shape that your function returns is drawn. Your function can't draw the rings, because only the page knows which pins have one.
 
 A project can't register a symbol of its own (issue #257).
 

@@ -54,6 +54,7 @@ STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = Mappi
     {
         "outside": (("tag",), ("description", "refs")),
         "inside": (("tag", "port"), ("refs",)),
+        "card": (("tag",), ("refs",)),
         "marking": ((), ("refs",)),
         "cable": (("cable", "description"), ("refs",)),
     }
@@ -91,6 +92,23 @@ class Sides:
 
 
 @dataclass(frozen=True)
+class CardGaps:
+    """The space around the texts in the box of a PLC card.
+
+    Along a line, `edge` is the space from the edge of the box to a text,
+    and `between` is the space between two texts. Across the lines, `ends`
+    is the space from the texts of the first line, and of the last, to the
+    edge. When `even` is True, a card that prints addresses has the same
+    length whether its lines have terminals at one end or at both.
+    """
+
+    ends: float
+    edge: float
+    between: float
+    even: bool
+
+
+@dataclass(frozen=True)
 class Labels:
     """The places of the texts of one flow.
 
@@ -114,6 +132,9 @@ class Labels:
       plug.
     - `box_gap(style)` returns the gap along a line before, between and
       after the pin names that it prints in a box.
+    - `card_gaps(style)` returns the gaps in the box of a PLC card.
+    - `card_mark` is True when the reference from a PLC card to its figure
+      has the mark of a figure before it.
     - `listed(to_end, up, style)` returns where a coil's contact list
       starts, from the end of the coil's line: the x of its left edge and
       the y of its first line. Each picture ends *to_end* right of the
@@ -131,6 +152,8 @@ class Labels:
     lever: Callable[[Style], tuple[Way, float]]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
     box_gap: Callable[[Style], float]
+    card_gaps: Callable[[Style], CardGaps]
+    card_mark: bool
     listed: Callable[[float, float, Style], tuple[float, float]]
     commented: Callable[[float, float], float]
 
@@ -257,6 +280,8 @@ class Labels:
         match drawing.names:
             case "outside" | "inside":
                 return self._pins(drawing, style, inside=drawing.names == "inside")
+            case "card":
+                return self._card(drawing, style)
             case "marking":
                 # A terminal prints its strip before its line and its screw after it, or both
                 # as one text on the side that the flow says.
@@ -332,6 +357,57 @@ class Labels:
                 at = (drawing.width / 2, across)
                 slots.append(self._slot("pin", at, (0, side), gap, style, None, line))
         return slots
+
+    def _card(self, drawing: Drawing, style: Style) -> list[Slot]:
+        """Return the slot of the name of each terminal of a PLC card, and of the address of each line.
+
+        Each text stands on its line, inside the box. A name stands by its
+        terminal. The addresses are in line with each other. They stand at
+        the end of the box that has no terminal, or in the middle of a box
+        with terminals at both ends (`card_length`).
+        """
+        gap = (style.sizes.terminal_radius + self.card_gaps(style).edge, 0.0)
+        slots = [
+            self._slot(
+                "pin",
+                self._at(pin.x, pin.y),
+                (1 if pin.name == "in" else -1, 0),
+                gap,
+                style,
+                pin.name,
+                pin.line,
+            )
+            for pin in drawing.pins
+            if (pin.name, pin.line) in drawing.terminals
+        ]
+        # The middle of the names at each end, along the lines (`_off`).
+        third = style.types[FONTS["pin"]].size / 3
+        ends = {slot.pin: self.flow.along(slot.x, slot.y - third) for slot in slots}
+        place, way = (drawing.width, -1) if "in" in ends else (0.0, 1)
+        if len(ends) != 1:
+            place, way = sum(ends.values()) / 2 if ends else drawing.width / 2, 0
+        lines = {pin.line: self.flow.across(pin.x, pin.y) for pin in drawing.pins}
+        slots += [
+            self._slot("address", (place, across), (way, 0), gap, style, None, line)
+            for line, across in lines.items()
+        ]
+        return slots
+
+    def card_length(self, first: float, last: float, address: float, style: Style) -> float:
+        """Return the length along its lines that a PLC card needs for its texts.
+
+        *first* is the length of the longest name at the start of a line,
+        *last* that of the longest name at the end of one, and *address*
+        that of the longest address. Each is 0 when the card prints no such
+        text.
+        """
+        gaps = self.card_gaps(style)
+        if address and (gaps.even or (first and last)):
+            # The addresses are in the middle, clear of the longest name at either end.
+            first = last = max(first, last)
+        texts = [length for length in (first, address, last) if length]
+        between = max(len(texts) - 1, 0) * gaps.between
+        return 2 * (style.sizes.terminal_radius + gaps.edge) + sum(texts) + between
 
     def _at(self, x: float, y: float) -> tuple[float, float]:
         """Return how far (*x*, *y*) is along the lines and across them."""
@@ -501,7 +577,7 @@ def _stack_before(
         marked = [slot.y + style.text_gap for slot in names if slot.anchor == "end"]
         return _column((*above, *below), left, max([top, *marked]), "end", style)
     clear: tuple[SlotName, ...] = ()
-    if drawing.names != "inside" and sides.pin < 0:
+    if drawing.names not in ("inside", "card") and sides.pin < 0:
         clear = ("pin",)
     if drawing.stops:
         above, clear = (*above, "spring"), (*clear, "position")
@@ -570,6 +646,9 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             # The stub runs down, and the names stand left of it. They move down past the plugs.
             stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
             box_gap=lambda style: style.text_gap,
+            # A name and an address read on one line, so they need room to read as two columns.
+            card_gaps=lambda style: CardGaps(style.grid, style.grid, style.grid, even=True),
+            card_mark=True,
             # The list stands right of the return rail, with its first contact level with the coil.
             listed=lambda to_end, up, style: (style.label_gap, 0.0),
             # The comments are a column right of the lists, near the rows.
@@ -590,6 +669,16 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             # The name at the foot of a box stands over the end of its line. So the gap leaves
             # room for the part of the text under its baseline.
             box_gap=lambda style: max(style.text_gap, _descent("pin", style)),
+            # An address stands under a name or over it, as a second line of text does. The gap at
+            # the edge keeps the names clear of the rings on it.
+            card_gaps=lambda style: CardGaps(
+                ends=style.text_gap,
+                edge=style.sizes.terminal_radius + style.label_gap,
+                between=style.text_gap,
+                even=False,
+            ),
+            # The stack stands beside the card, so its width pushes the lines apart.
+            card_mark=False,
             # The list stands under the return rail, and the pictures end where the path does.
             listed=lambda to_end, up, style: (-to_end, style.label_gap + up),
             # The comments are a band along the foot of the page.

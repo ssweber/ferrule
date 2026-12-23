@@ -244,6 +244,14 @@ Spreads = Callable[[str], bool]
 from the entry of the symbol (`ferrule.symbols.Entry.spread`).
 """
 
+Prints = Callable[[str], str]
+"""A function that says where the symbol of a name prints the names of its pins.
+
+It returns one of the values of `ferrule.drawing.Names`, such as "card" for
+the box of a PLC card and "inside" for a plain box. `ferrule.grid.symbol.prints`
+answers this for the symbol set of a style.
+"""
+
 
 def grids(built: BuiltProject, carries: Carries | None = None) -> list[Grid]:
     """Return the grid of each sheet of *built* that has power blocks."""
@@ -257,11 +265,14 @@ def grid(
     spreads: Spreads | None = None,
     draw_spares: bool = True,
     one_return: bool = False,
+    prints: Prints | None = None,
 ) -> Grid:
     """Return the grid of *sheet*.
 
     Each glyph of a part has the symbol that the build gives the part
-    (`BuiltPart.symbol`), which every symbol set lists.
+    (`BuiltPart.symbol`), which every symbol set lists. *prints* tells the
+    box of a PLC card from a plain box. With it, each plain box of a card's
+    device is drawn as the card (`_Composer._symbols`).
 
     *carries* says which stubs each symbol has a pin for. The composer
     hangs a stub only under a glyph whose symbol has the pin, and the
@@ -331,6 +342,7 @@ def grid(
             spreads,
             draw_spares,
             one_return,
+            prints,
         )
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
@@ -581,6 +593,8 @@ class _Composer:
     draw_spares: bool = True
     # Whether the returns of a block share one rail (`Style.foot`).
     one_return: bool = False
+    # Where each symbol prints the names of its pins, or None when the grid draws no PLC card.
+    prints: Prints | None = None
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -656,7 +670,7 @@ class _Composer:
         for point in built.points:
             for rail in point.rails:
                 self.rails.setdefault(rail.name, point.id)
-        self.symbols = {(d.tag, p.name): p.symbol for d in built.devices for p in d.parts}
+        self.symbols = self._symbols()
         self.described = {d.tag: d.description for d in built.devices}
         self.parts = {d.tag: d.parts for d in built.devices}
         self.cables = self.screws.cables
@@ -1055,6 +1069,30 @@ class _Composer:
 
     # ── Spans ──────────────────────────────────────────────────────────
 
+    def _can_spread(self, symbol: str | None) -> bool:
+        """Say whether a glyph with *symbol* can stand as one box over the rows of a span (`Spreads`)."""
+        return self.spreads is None or self.spreads(symbol or BOX)
+
+    def _is_card(self, symbol: str) -> bool:
+        """Say whether *symbol* is the box of a PLC card (`Prints`)."""
+        return self.prints is not None and self.prints(symbol) == "card"
+
+    def _symbols(self) -> dict[tuple[str, str], str]:
+        """Return the symbol of each part, by the tag of its device and the name of the part.
+
+        It is the symbol that the build gives the part. When a device has a
+        part with the symbol of a PLC card, its parts that would be plain
+        boxes have that symbol too. So the rows of one device all draw it
+        as a card.
+        """
+        found: dict[tuple[str, str], str] = {}
+        for device in self.built.devices:
+            card = next((p.symbol for p in device.parts if self._is_card(p.symbol)), None)
+            for part in device.parts:
+                plain = self.prints is not None and self.prints(part.symbol) == "inside"
+                found[device.tag, part.name] = card if card and plain else part.symbol
+        return found
+
     def _spanned(self, found: Grid) -> Grid:
         """Return *found* with each run of parts of a block device that stand one under the other as one span.
 
@@ -1086,7 +1124,7 @@ class _Composer:
                 or (device, glyph.part) in self.moving
                 or index in hung
                 or reach[glyph.track, device] != 1
-                or (self.spreads is not None and not self.spreads(glyph.symbol or BOX))
+                or not self._can_spread(glyph.symbol)
             ):
                 continue
             runs.setdefault((device, kind, glyph.column), []).append(index)
@@ -1470,8 +1508,19 @@ class _Composer:
         The pins on tracks that follow each other are one span. The first
         span joins the card's part or span that ends on track *last*, when
         each line of it ends there: no line leaves it on the side away
-        from the cable. A span needs a symbol that spreads (`Spreads`).
+        from the cable.
+
+        A span with a PLC card's symbol among its glyphs is a card (`Prints`),
+        whatever its other parts are. A part on a row whose symbol does not
+        spread, such as a coil, joins no card and stays above it. The first
+        glyph of any other span gives the symbol, which has to spread
+        (`Spreads`).
         """
+
+        def drawn(run: list[int]) -> str:
+            names = [found.glyphs[i].symbol or BOX for i in run]
+            return next((name for name in names if self._is_card(name)), names[0])
+
         runs: list[list[int]] = []
         for index in cards:
             glyph = found.glyphs[index]
@@ -1492,21 +1541,18 @@ class _Composer:
                 and glyph.track + glyph.lines - 1 == last
                 and above.glyph not in hung
                 and all(away not in found.cells[at].sides for at in cells_of(glyph))
+                and (self._can_spread(glyph.symbol) or not self._is_card(drawn(runs[0])))
             ):
                 runs[0].insert(0, above.glyph)
-        runs = [
-            run
-            for run in runs
-            if len(run) > 1
-            and (self.spreads is None or self.spreads(found.glyphs[run[0]].symbol or BOX))
-        ]
+        runs = [run for run in runs if len(run) > 1 and self._can_spread(drawn(run))]
 
         def span(run: list[int]) -> Glyph:
-            glyph = found.glyphs[run[0]]
+            symbol = drawn(run)
             n = sum(found.glyphs[i].lines for i in run)
             return replace(
-                glyph,
-                stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
+                found.glyphs[run[0]],
+                symbol=symbol,
+                stubs=_ANY if self.carries is None else self.carries(symbol, n),
             )
 
         return self._merged(found, runs, span)

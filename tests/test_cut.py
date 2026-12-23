@@ -857,13 +857,15 @@ def test_each_sheet_of_tumbler_and_the_pump_cuts_to_small_pages_that_check_clean
 
 @WAYS
 def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, flow: Flow) -> None:
-    # The low level page and the small upright page break the outputs of PLC1 on Tumbler sheet 4, Y1 to Y4, over two pages:
-    # the outputs are one Group, too tall for the page, so the cut breaks them between rows.
-    # Each page draws its outputs as one box, or as a part when one is
-    # left. One wire runs into V1, so the first box draws V1 and the box on the next page
-    # draws no V1.
+    # A low level page and the small upright page break the outputs of PLC1 on Tumbler sheet 4,
+    # Y1 to Y4, over two pages: the outputs are one Group, too tall for the page, so the cut
+    # breaks them between rows. Each page draws its outputs as one box, or as a part when one
+    # is left. One wire runs into V1, so the first box draws V1 and the box on the next page
+    # draws no V1. The level page is a little taller than LOW, so that two rows of outputs fit
+    # with the ends of their box.
+    low = replace(LOW, page_height=264)
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
-    found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else LOW, flow))
+    found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else low, flow))
     outputs = [
         [
             (g.parts or (g.part or "",), g.pins)
@@ -1135,13 +1137,15 @@ def test_the_pages_of_a_block_from_a_bank_draw_its_shared_pin_once(name: str) ->
 def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(flow: Flow) -> None:
     # V1 of PLC1 takes two wires: one from the bank to Y1's row, and one from TB2-1 to Y2's
     # row. Both are conductors, so the pages draw both lines into V1. The small upright page
-    # puts the two rows on two pages, and every other page holds both.
+    # puts the two rows on two pages, and every other page holds both. It is a little taller
+    # than SMALL, so that a whole upright row fits, with the terminals and the address of PLC1.
+    small = replace(SMALL, page_height=368)
     text = bank("with wire(PLC1.y[1]): load(R1)\nwith wire(TB2[1], PLC1.y[2]): load(R2)\n")
     built = ferrule.build(shapes._record(text))
     (sheet,) = ladders(built)
     into = sorted(w.id for w in built.wires if w.end == PinId("PLC1", "V1"))
     assert printed(into) == ["TB2:1>PLC1:V1", "TB:1>PLC1:V1"]
-    for style in (STYLE, SMALL):
+    for style in (STYLE, small):
         found = cut_clean(built, sheet, directed(style, flow))
         drawn = {
             (glyph.part, str(cell.w.pin))
@@ -1152,7 +1156,7 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(flow: Flow
             if glyph.device == "PLC1"
         }
         assert drawn == {("y[1]", "PLC1:V1"), ("y[2]", "PLC1:V1")}
-        assert len(found.pages) == (2 if style is SMALL and flow == UPRIGHT else 1)
+        assert len(found.pages) == (2 if style is small and flow == UPRIGHT else 1)
 
 
 # Blocks where several outputs of PLC1 take a line in at V1. Some rows bring in the wire from

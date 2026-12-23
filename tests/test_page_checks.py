@@ -458,6 +458,33 @@ def test_a_rail_that_stands_for_no_supply_output_and_prints_a_reference_is_repor
     assert any("names no terminal of its supply output" in fault for fault in faults)
 
 
+def test_an_address_that_a_card_leaves_out_or_prints_on_another_line_is_reported(
+    tumbler: tuple[BuiltProject, Package],
+) -> None:
+    built, found = tumbler
+    assert page_checks.address_faults(built, found) == []
+
+    def change(page: Page) -> Page:
+        # The place of X001 gets the text of X002, and the place of X002 that of X001.
+        put = page.placed
+        other = {"X001": "X002", "X002": "X001"}
+        puts = tuple(
+            replace(
+                each, texts=tuple(replace(t, text=other.get(t.text, t.text)) for t in each.texts)
+            )
+            for each in put.puts
+        )
+        return replace(page, placed=replace(put, puts=puts))
+
+    faults = page_checks.address_faults(built, patched_page(found, "4", change))
+    assert faults == [
+        "X001 of PLC1 on page 4 is on 0 of the lines of its pins, not on one",
+        "X002 of PLC1 on page 4 is on 0 of the lines of its pins, not on one",
+        "X002 of PLC1 on page 4 is not on the line of its pin",
+        "X001 of PLC1 on page 4 is not on the line of its pin",
+    ]
+
+
 def test_a_rail_on_a_screw_of_a_supply_output_names_the_output() -> None:
     check_grid(SCREW_RAIL)
     built = ferrule.build(_record(SCREW_RAIL))

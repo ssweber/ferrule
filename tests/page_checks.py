@@ -33,6 +33,8 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
 - `room_faults()` reports an overlap that the page does not report, and the
   name of a pin that leaves its box. `unsaid()` compares
   the drawn texts itself.
+- `address_faults()` reports a PLC address that a card prints on another
+  line than that of its own pin, or leaves out.
 - `weight_faults()` reports a connected line that changes its pen along the
   way.
 """
@@ -189,8 +191,9 @@ def references_of(
                             (mark, named(word, among, places, style)) for word in cites(entry.text)
                         ]
                         continue
-                    if entry.mark == "figure":
+                    if entry.mark == "figure" or page.placed.glyphs[index].names == "card":
                         # A reference to a figure lists every figure that draws a pin of the part.
+                        # On an upright page, the one from a PLC card has no mark.
                         among = [str(pin) for pin in ports(grid, glyph)]
                         words = cites(entry.text)
                         names = tuple(
@@ -198,7 +201,7 @@ def references_of(
                         )
                         if any(not named(word, among, places, style) for word in words):
                             names = ()
-                        lines.append((entry.mark, names))
+                        lines.append(("figure", names))
                         continue
                     lines.append(
                         (entry.mark, named(entry.text, candidates(key, moves), places, style))
@@ -737,6 +740,7 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *tag_faults(built, pages),
         *pitch_faults(built, pages),
         *room_faults(built, pages),
+        *address_faults(built, pages),
         *weight_faults(built, pages, style),
     ]
 
@@ -764,18 +768,91 @@ def room_faults(built: BuiltProject, pages: Package) -> list[str]:
             out.append(f"page {page.label} has {count} overlaps and reports {told}")
         for each in put.puts:
             at = put.entries[each.entry].at
-            if not isinstance(at, AtSlot) or at.name != "pin" or at.pin in ("earth", "return"):
+            if not isinstance(at, AtSlot) or at.name not in ("pin", "address"):
+                continue
+            if at.pin in ("earth", "return"):
                 continue
             sym = put.glyphs[at.glyph]
-            if sym.names != "inside":
+            if sym.names not in ("inside", "card"):
                 continue
+            faces = [s for s in sym.shapes if isinstance(s, Rect)]
+            if sym.names == "card" and (edge := card_edge(sym)) is not None:
+                faces.append(edge)
             for text in each.texts:
                 box = fonts.box(text, put.style)
                 box = replace(box, h=text.y - box.y)
-                if not any(_holds(s, box) for s in sym.shapes if isinstance(s, Rect)):
+                if not any(_holds(face, box) for face in faces):
                     out.append(
                         f"{text.text!r} of {put.grid.glyphs[at.glyph].text} on page {page.label}"
                         " stands outside its box"
+                    )
+    return out
+
+
+def card_edge(sym: symbols.Symbol) -> Rect | None:
+    """Return the outline of a PLC card, or None when no terminal opens its edge.
+
+    The edge is open at each terminal, so it is drawn in pieces. Each piece
+    runs level or upright, and the arms of a plug's chevron do not.
+    """
+    points = [
+        p
+        for s in sym.shapes
+        if isinstance(s, Polyline)
+        and all(math.isclose(a[0], b[0]) or math.isclose(a[1], b[1]) for a, b in pairwise(s.points))
+        for p in s.points
+    ]
+    if not points:
+        return None
+    (left, right), (top, foot) = ((min(v), max(v)) for v in zip(*points, strict=True))
+    return Rect(left, top, right - left, foot - top)
+
+
+def address_faults(built: BuiltProject, pages: Package) -> list[str]:
+    """Return each PLC address of a card that is missing, extra or not on the line of its own pin.
+
+    The own pins of a channel are those that no other channel with an
+    address has, so the common of a group is none. The pins of a line come
+    from its cell, and the line of a text from its place on the page.
+    """
+    out: list[str] = []
+    channels = {d.tag: [p for p in d.parts if p.address is not None] for d in built.devices}
+    for page in pages.pages:
+        put = page.placed
+        for index, (glyph, sym) in enumerate(zip(put.grid.glyphs, put.glyphs, strict=True)):
+            if sym.names != "card":
+                continue
+            lines = [
+                (put.flow.across(*put.middle(*at)), put.grid.cells[at]) for at in cells_of(glyph)
+            ]
+            printed: Counter[tuple[int | None, str]] = Counter()
+            for each in put.puts:
+                at = put.entries[each.entry].at
+                if isinstance(at, AtSlot) and (at.glyph, at.name) == (index, "address"):
+                    for text in each.texts:
+                        _, _, first, last = put.flow.spans(fonts.box(text, put.style))
+                        on = (i for i, (across, _) in enumerate(lines) if first < across < last)
+                        printed[next(on, None), text.text] += 1
+            parts = channels.get(glyph.device or "", [])
+            for part in parts:
+                assert part.address is not None
+                own = set(part.pins) - {pin for p in parts if p is not part for pin in p.pins}
+                held = [
+                    i
+                    for i, (_, cell) in enumerate(lines)
+                    if any(isinstance(p.pin, PinId) and p.pin.pin in own for p in cell.ports)
+                ]
+                found = [(i, part.address) for i in held if printed[i, part.address]]
+                if held and len(found) != 1:
+                    out.append(
+                        f"{part.address} of {glyph.text} on page {page.label} is on {len(found)} of"
+                        " the lines of its pins, not on one"
+                    )
+                printed.subtract(found)
+            for (_, text), count in printed.items():
+                if count > 0:
+                    out.append(
+                        f"{text} of {glyph.text} on page {page.label} is not on the line of its pin"
                     )
     return out
 

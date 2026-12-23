@@ -198,7 +198,7 @@ from ferrule.grid.lists import Listed, Row, column_widths, lay_list
 from ferrule.grid.symbol import name_mark, roomy, spread, symbol
 from ferrule.labels import labels_of
 from ferrule.scene import Anchor as TextAnchor
-from ferrule.scene import Box, Line, Rect, Shape, Text
+from ferrule.scene import Box, Line, Polyline, Rect, Shape, Text
 from ferrule.style import Style
 
 # A placed page may reach this far past its room, in points, so that a sum of sizes that
@@ -501,7 +501,7 @@ def overlaps(placed: Placed) -> list[Overlap]:
         else:
             one = (
                 isinstance(at, AtSlot)
-                and at.name == "pin"
+                and at.name in ("pin", "address")
                 and at.pin in ("in", "out", "spare", None)
             )
         if one and not glyph.across:
@@ -871,7 +871,7 @@ class _Placer:
         """
         self._center()
         for index in self.of:
-            if index in self.stubs or self.syms[index].names == "inside":
+            if index in self.stubs or self.syms[index].names in ("inside", "card"):
                 self._draw(index, self._look(index))
         self._center()
         if not any(self.fixed) or (gap := self._gaps()) == self.gap:
@@ -919,11 +919,17 @@ class _Placer:
 
         The names that one line prints in a box stand one after the other
         along the line, with `Labels.box_gap` before, between and after
-        them. So do the name beside a stub and the name at its end.
+        them. So do the name beside a stub and the name at its end. The box
+        of a PLC card is as long as `Labels.card_length` says, and
+        `Labels.card_gaps` says how far it reaches past its first line and
+        its last.
         """
         st, sym = self.st, self.syms[index]
         # Where each name starts and ends along the rows, and then across them.
         inside: dict[int, list[tuple[float, float, float, float]]] = {}
+        # The length of the longest name at each pin, and of the longest PLC address, whose
+        # slot has no pin.
+        longest: dict[symbols.PinName | None, float] = {}
         stub = st.earth_stub
         for each in self._lay_glyph(index, self.of[index], wrapped=False):
             at = self.entries[each.entry].at
@@ -932,7 +938,7 @@ class _Placer:
                     end = self.flow.spans(each.boxes[0])[3] - self.flow.across(pin.x, pin.y)
                     stub = max(stub, self._snap(end + st.pin_gap))
                 continue
-            if not isinstance(at, AtSlot) or at.name != "pin" or not each.texts:
+            if not isinstance(at, AtSlot) or at.name not in ("pin", "address") or not each.texts:
                 continue
             spans = [self.flow.spans(box) for box in each.boxes]
             if at.pin in ("earth", "return"):
@@ -942,19 +948,26 @@ class _Placer:
                 # The name of a return starts `label_gap` past the end of its stub.
                 past = st.label_gap if at.pin == "return" else 0.0
                 stub = max(stub, self._snap(reach + st.pin_gap - past))
-            elif sym.names == "inside":
+            elif sym.names in ("inside", "card"):
                 inside.setdefault(at.line, []).extend(spans)
+                long = max(a1 - a0 for a0, a1, _, _ in spans)
+                longest[at.pin] = max(longest.get(at.pin, 0.0), long)
         half, width = st.sizes.box_half_height, st.sizes.width
         ys = self._ys(index)
+        if sym.names == "card":
+            pad = self.labels.card_gaps(st).ends
+            first, last, address = (longest.get(pin, 0.0) for pin in ("in", "out", None))
+            width = max(width, self.labels.card_length(first, last, address, st))
+        else:
+            pad, gap = st.text_gap, self.labels.box_gap(st)
+            for spans in inside.values():
+                need = sum(a1 - a0 for a0, a1, _, _ in spans) + (len(spans) + 1) * gap
+                width = max(width, need)
         for line, spans in inside.items():
             if line == 0:
-                half = max(half, st.text_gap - min(c0 for _, _, c0, _ in spans))
+                half = max(half, pad - min(c0 for _, _, c0, _ in spans))
             if line == len(ys) - 1:
-                half = max(half, st.text_gap + max(c1 for _, _, _, c1 in spans) - ys[line])
-            need = sum(a1 - a0 for a0, a1, _, _ in spans) + (len(spans) + 1) * self.labels.box_gap(
-                st
-            )
-            width = max(width, need)
+                half = max(half, pad + max(c1 for _, _, _, c1 in spans) - ys[line])
         if (stub, half, width) == (st.earth_stub, st.sizes.box_half_height, st.sizes.width):
             return st
         return roomy(st, st.line_gap, stub, half, width)
@@ -1717,6 +1730,10 @@ class _Placer:
                 box = symbols.ink([shape], self.st)
                 _, _, c0, c1 = self.flow.spans(box)
                 lines = [i for i, y in enumerate(ys) if c0 <= y <= c1]
+                if self.syms[index].names == "card" and isinstance(shape, Polyline):
+                    # The edge of a card is open at each terminal, so its outline is in pieces.
+                    # Together they are one shape over all the lines.
+                    lines = [0, end]
                 boxes.append((box, min(lines, default=0), max(lines, default=end), "shape"))
             for each in laid.get(index, ()):
                 at = self.entries[each.entry].at
@@ -1743,9 +1760,9 @@ class _Placer:
         """Return the line of its glyph that the text at *at* names, or None for a text of the whole glyph.
 
         That is a wire number, the mark of a wire on a line, the name of a
-        pin on a line or the marking of a core. The marking of a terminal
-        names its line, and so do the name of a point on one line and its
-        references.
+        pin on a line, the PLC address of a line or the marking of a core.
+        The marking of a terminal names its line, and so do the name of a
+        point on one line and its references.
         """
         if not isinstance(at, OnGlyph) or self.grid.glyphs[at.glyph].across:
             return None
@@ -1754,7 +1771,7 @@ class _Placer:
         if not isinstance(at, AtSlot):
             return None
         glyph = self.grid.glyphs[at.glyph]
-        if at.name == "pin" and at.pin not in ("earth", "return"):
+        if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
             return at.line
         whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or at.name in ("strip", "screw"))
         return 0 if whole else None

@@ -127,7 +127,7 @@ def test_a_number_that_reads_level_stands_beside_its_line_at_the_middle_of_its_r
 def test_a_drawing_gets_the_same_slots_on_both_pages(flow: Flow, names: Names) -> None:
     found = slots(flow, names)
     stack = [name for group in STACK[names] for name in group]
-    assert {s.name for s in found} - {"pin", "strip", "screw"} == set(stack)
+    assert {s.name for s in found} - {"pin", "address", "strip", "screw"} == set(stack)
     assert sorted((s.name, s.pin or "", s.line) for s in found) == sorted(
         (s.name, s.pin or "", s.line) for s in slots(LEVEL, names)
     )
