@@ -29,6 +29,7 @@ from ferrule import figures, fonts, frame, symbols, xref
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
+from ferrule.grid.compose import _Composer
 from ferrule.grid.layers import AtComment, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
 from ferrule.grid.place import Placed, overlaps, place, reworded
@@ -667,8 +668,12 @@ def test_every_shape_is_a_package() -> None:
 
 
 @pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
-def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(flow: Flow) -> None:
-    # The row of one line starts on the last line of the part before it, where its tag has no room.
+def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
+    flow: Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With `_meets` turned off, LS2 starts under LS1 on the second line of CB1, where its tag has
+    # no room.
+    monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
     built = ferrule.build(shapes._record(SHAPES["one-line or after a three-line part"]))
     found = [f for f in package(built, directed(STYLE, flow)).findings if f.code == "page-crowded"]
     assert {f.level for f in found} == {"warning"}

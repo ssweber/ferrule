@@ -2302,5 +2302,98 @@ with Sheet("S"):
                 with power(Z1):
                     load(MTR1)
 """,
+    "two motors on rails of their own beside an Or of three-pole breakers, issue 235": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(CB1, CB2, CB3)):
+            with wire(CB4):
+                with power(L1, L2, L3):
+                    load(MTR1)
+                    load(MTR2)
+                load(MTR3)
+""",
+    "two motors on rails of their own beside an Or of three-pole names, issue 235": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    CB3 = Breaker("CB3", poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+    MTR3 = Motor("MTR3").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+        with wire(CB2) as T2: ...
+        with wire(Or(CB3, T1, T2)):
+            with wire(CB4):
+                with power(L1, L2, L3):
+                    load(MTR1)
+                    load(MTR2)
+                load(MTR3)
+""",
+    "an Or of one-line branches beside a motor on rails of its own, issue 235": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail.supply("P", "N1")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    LS6 = LimitSwitch("LS6")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    R1 = ControlRelay("R1").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(Or(LS1, LS2, LS3, And(LS4, LS5))):
+            with wire(LS6):
+                with power(L1, L2, L3): load(MTR1)
+                load(R1)
+""",
+    "a one-line branch and a name beside a breaker of three poles, issue 235": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail.supply("P", "N1")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    CB2 = Breaker("CB2", poles=3)
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS2) as X1: load(R2)
+    with power(P, ret=N1):
+        load(R1)
+        with wire(CB1):
+            with wire(Or(And(R1.contact, LS1), X1), CB2) as Z1: ...
+    with power(Z1, ret=N1): load(R3)
+""",
     "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": SENSOR_TO_A_BANK,
 }

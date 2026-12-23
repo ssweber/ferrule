@@ -26,6 +26,7 @@ from ferrule import figures, fonts, labels, symbols
 from ferrule.built import BuiltProject
 from ferrule.flow import UPRIGHT
 from ferrule.grid.cells import CUT_KINDS, fixed_tracks
+from ferrule.grid.compose import _Composer
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, _Placer, overlaps
@@ -78,18 +79,11 @@ def build(text: str) -> BuiltProject:
 
 
 def faults(built: BuiltProject, pages: Package) -> list[str]:
-    """Return each text of *pages* that has no room and each reference that stands by another symbol.
-
-    The tag of a symbol that starts on an inner line may stand on
-    something, because only a text that names one line has room there.
-    The page must report it (`page_checks.room_faults`).
-    """
+    """Return each text of *pages* that has no room and each reference that stands by another symbol."""
     found = [*page_checks.room_faults(built, pages), *page_checks.chevron_faults(pages)]
     for page in pages.pages:
         found += [
-            f"{each.text.text!r} has no room on page {page.label}"
-            for each in overlaps(page.placed)
-            if not (each.tight and each.text.role == "tag")
+            f"{each.text.text!r} has no room on page {page.label}" for each in overlaps(page.placed)
         ]
         for figure in page.figures:
             found += figures.crowded(figure, page.placed.style)
@@ -100,15 +94,213 @@ def faults(built: BuiltProject, pages: Package) -> list[str]:
 
 
 @pytest.mark.parametrize(("text", "name"), cross(COMPOSED, {n: n for n in STYLES}))
-def test_each_text_of_a_composed_drawing_has_room_or_a_warning(text: str, name: str) -> None:
-    """Only the texts of a whole symbol can stand on something, where the symbol starts on an inner line.
-
-    A text that names one line always has room: the name of a pin, the
-    marking of a core or of a terminal, a wire number, the name of a point
-    and a reference.
-    """
+def test_each_text_of_a_composed_drawing_has_room(text: str, name: str) -> None:
     built = build(text)
     assert faults(built, package(built, STYLES[name])) == []
+
+
+# The two ends on rails of their own stand beside the second and the third branch of the `Or`.
+# The sheet names the earth rail of each motor, because the project has two.
+OUT_OF_STEP = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+EARTH2 = Rail.earth("EARTH2")
+with Location("Main"):
+    CB1 = Breaker("CB1"{breaker}, poles=3)
+    CB2 = Breaker("CB2"{breaker}, poles=3)
+    CB3 = Breaker("CB3"{breaker}, poles=3)
+    CB4 = Breaker("CB4", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    A = {kind}("A"{end}{more}).pin(Earth, PE)
+    B = {kind}("B"{end}{more}).pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(CB1, CB2, CB3)):
+            with wire(CB4):
+                with power(L1, L2, L3):
+                    load(A)
+                    load(B)
+                load(MTR1)
+"""
+WORDS = (
+    "Main circulation fan, east wall of the old boiler house, feeds the two standby pumps "
+    "and one spare unit"
+).split()
+DESCRIPTIONS = {
+    "none": "",
+    "five words": " ".join(WORDS[:5]),
+    "ten words": " ".join(WORDS[:10]),
+    "19 words": " ".join(WORDS),
+    "one long word": "BlowerMotorDriveDisconnect",
+}
+
+
+def out_of_step(kind: str = "Motor", breaker: str = "", end: str = "") -> BuiltProject:
+    """Return the build of `OUT_OF_STEP` with these descriptions on its breakers and on its ends."""
+    said = {
+        name: f', "{text}"' if text else "" for name, text in (("breaker", breaker), ("end", end))
+    }
+    more = ", phases=3" if kind == "PowerSupply" else ""
+    return build(OUT_OF_STEP.format(kind=kind, more=more, **said))
+
+
+@pytest.mark.parametrize("name", WAYS)
+@pytest.mark.parametrize("text", DESCRIPTIONS)
+@pytest.mark.parametrize("kind", ["Motor", "PowerSupply"])
+def test_symbols_beside_a_part_of_three_lines_stand_clear_and_keep_its_lines_close(
+    kind: str, text: str, name: str
+) -> None:
+    """No two symbols meet between two lines of a breaker, so a description moves no line of one."""
+    said = DESCRIPTIONS[text]
+    plain = package(out_of_step(kind), WAYS[name])
+    for breaker, end in ((said, said), (said, ""), ("", said)):
+        built = out_of_step(kind, breaker, end)
+        pages = package(built, WAYS[name])
+        assert faults(built, pages) == []
+        codes = {f.code for f in pages.findings}
+        assert codes.isdisjoint({"page-crowded", "block-too-tall", "row-not-drawn"}), codes
+        for tag in ("CB1", "CB2", "CB3", "CB4", "A", "B"):
+            assert gaps(pages, tag) == gaps(plain, tag), tag
+
+
+def test_the_second_of_two_symbols_starts_after_the_last_line_of_the_part_beside_them() -> None:
+    """CB3 starts after the last line of A, beside B. No symbol starts between two lines there."""
+    (page,) = (p for p in package(out_of_step(), STYLES["iec"]).pages if p.placed.grid.cells)
+    tracks = {g.text: (g.track, g.track + g.lines - 1) for g in page.placed.grid.glyphs if g.device}
+    assert tracks["CB3"][0] == tracks["B"][0] == tracks["A"][1] + 1
+
+
+# Four rows that start between two lines of CB2. What the page joins over them is one symbol.
+JOINED_ROWS = """
+from ferrule import *
+from ferrule.device import Each
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import *
+from ferrule.parts import Input, Through
+class Inputs(PlcModule):
+    x = Each()
+    def define(self):
+        return super().define() | {{f"x[{{n}}]": Input(f"X{{n}}") for n in range(1, 5)}}
+class Outputs(PlcModule):
+    y = Each()
+    def define(self):
+        return super().define() | {{f"y[{{n}}]": Through("V1", f"Y{{n}}") for n in range(1, 5)}}
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+P, N = Rail.supply("P", "N")
+PE = Rail.earth("PE")
+with Location("Main") as MAIN:
+    CBS = [Breaker(f"CB{{n}}", "Utility", poles=3) for n in range(1, {breakers} + 1)]
+    DS1 = Disconnect("DS1", "Main")
+    M1 = Motor("M1").pin(Earth, PE)
+{declared}
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(*CBS)):
+            with wire(DS1):
+                with power(P, ret=N):
+{rows}
+                load(M1)
+"""
+TERMINALS = '    TB = Strip("TB", T=Terminals(4))\n'
+SWITCHES = '    LS = [LimitSwitch(f"LS{n}", "Door") for n in range(5)[1:]]\n'
+LAMPS = '    PL = [PilotLight(f"PL{n}", "Running") for n in range(5)[1:]]\n'
+CPU = """\
+    K1 = C0_10DD2E_D("K1").pin(
+        {("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE}
+    ).spare("X5", "X6", "X7", "X8", "Y5", "Y6", "ETH")
+"""
+CABLE = """\
+with Location("Field") as FIELD:
+    PL = [PilotLight(f"PL{n}", "Running") for n in range(5)[1:]]
+W1 = Cable("W1", cores=4, ends=(MAIN, FIELD))
+"""
+JOINED: dict[str, tuple[str, str]] = {
+    "a box after terminals": (
+        TERMINALS + '    K1 = Inputs("K1")',
+        "with wire(TB[{n}]): sense(K1.x[{n}])",
+    ),
+    "a box after switches": (
+        SWITCHES + '    K1 = Inputs("K1")',
+        "with wire(LS[{n} - 1]): sense(K1.x[{n}])",
+    ),
+    "a box before lamps": (
+        LAMPS + '    K1 = Outputs("K1").pin("V1", P)',
+        "with wire(K1.y[{n}]): load(PL[{n} - 1])",
+    ),
+    "a card after switches": (
+        SWITCHES + CPU.replace('"Y5"', '"Y1", "Y2", "Y3", "Y4", "Y5"'),
+        "with wire(LS[{n} - 1]): sense(K1.x[{n}])",
+    ),
+    "a card before lamps": (
+        LAMPS + CPU.replace('"X5"', '"X1", "X2", "X3", "X4", "X5"'),
+        "with wire(K1.y[{n}]): load(PL[{n} - 1])",
+    ),
+    "a cable to lamps": (TERMINALS + CABLE, "with wire(TB[{n}], W1[{n}]): load(PL[{n} - 1])"),
+}
+
+
+@pytest.mark.parametrize("name", WAYS)
+@pytest.mark.parametrize("breakers", [2, 3])
+@pytest.mark.parametrize("kind", JOINED)
+def test_what_the_page_joins_stays_one_symbol_beside_a_part_of_three_lines(
+    kind: str, breakers: int, name: str
+) -> None:
+    """The box of a PLC and the capsule of a cable never split. They start further down as a whole."""
+    declared, row = JOINED[kind]
+    rows = "\n".join(" " * 20 + row.format(n=n) for n in range(1, 5))
+    built = build(JOINED_ROWS.format(breakers=breakers, declared=declared, rows=rows))
+    assert [f for f in built.findings if f.level == "error"] == []
+    pages = package(built, WAYS[name])
+    assert pages.findings == ()
+    assert faults(built, pages) == []
+    (page,) = (page for page in pages.pages if page.placed.grid.cells)
+    glyphs = [g for g in page.placed.grid.glyphs if g.device in ("K1", "W1")]
+    assert [len(glyph.parts) for glyph in glyphs] == [4]
+
+
+@pytest.mark.parametrize("name", WAYS)
+def test_a_capsule_in_the_row_of_the_part_beside_it_stays_and_the_page_says_so(name: str) -> None:
+    """The motor would move along with the capsule. So nothing moves, and the walk ends."""
+    branches = ", ".join(f"And(TB[{n}], W1[{n}], PS{n})" for n in range(1, 5))
+    switches = "".join(f'    PS{n} = LimitSwitch("PS{n}")\n' for n in range(1, 5))
+    built = build(
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\n'
+        'P, N = Rail.supply("P", "N")\n'
+        'PE = Rail.earth("PE")\n'
+        'with Location("Main") as MAIN:\n'
+        '    TB = Strip("TB", T=Terminals(4))\n'
+        '    LS1 = LimitSwitch("LS1")\n'
+        '    M1 = Motor("M1").pin(Earth, PE)\n'
+        '    PL1 = PilotLight("PL1")\n'
+        f'with Location("Field") as FIELD:\n{switches}'
+        'W1 = Cable("W1", cores=4, ends=(MAIN, FIELD))\n'
+        'with Sheet("S"):\n'
+        "    with power(P, ret=N):\n"
+        f"        with wire(Or({branches})):\n"
+        "            with wire(LS1):\n"
+        "                with power(L1, L2, L3): load(M1)\n"
+        "                load(PL1)\n"
+    )
+    assert built.errors == []
+    pages = package(built, WAYS[name])
+    assert {f.code for f in pages.findings} == {"page-crowded"}
+    glyphs = [g for page in pages.pages for g in page.placed.grid.glyphs if g.device == "W1"]
+    assert [len(glyph.parts) for glyph in glyphs] == [4]
+
+
+def test_the_page_names_the_letter_of_a_symbol_that_a_text_stands_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The name of an earth wire stands on the next motor when the two meet."""
+    monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
+    built = out_of_step()
+    pages = package(built, STYLES["iec"])
+    said = [f.problem for f in pages.findings if f.code == "page-crowded"]
+    assert any('"PE" stands on "M" in the symbol of B' in each for each in said)
+    assert page_checks.room_faults(built, pages) == []
 
 
 def spacing(placed: Placed, tag: str) -> list[float]:
@@ -122,6 +314,16 @@ def spacing(placed: Placed, tag: str) -> list[float]:
     glyph = placed.grid.glyphs[index]
     lines = placed.tracks[glyph.track : glyph.track + glyph.lines]
     return [round(b.at - a.at, 6) for a, b in pairwise(lines)]
+
+
+def gaps(pages: Package, tag: str) -> list[float]:
+    """Return `spacing()` of *tag* on the page that draws its symbol."""
+    (found,) = (
+        spacing(page.placed, tag)
+        for page in pages.pages
+        if any(glyph.device == tag for glyph in page.placed.grid.glyphs)
+    )
+    return found
 
 
 @pytest.mark.parametrize("name", WAYS)

@@ -85,7 +85,7 @@
    "5653c76166061526"
   ],
   "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
-   "f24ee0f00898cac0"
+   "41682b86b9c36f03"
   ],
   "a branch that ends on another point than the join, seed 144": [
    "7f22098083770ebe"
@@ -428,7 +428,7 @@
    "00fc719fe981d6b6"
   ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
-   "fcf3abb999d589c3"
+   "48d8bd96fba8cba1"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
    "d97f9ea10234bbac",
@@ -794,6 +794,9 @@
    "0dabb5ce1e535278",
    "3e5f5b069c40a4af"
   ],
+  "a one-line branch and a name beside a breaker of three poles, issue 235": [
+   "1df95d08c303d32b"
+  ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "d90e6fa857ac2b95"
   ],
@@ -934,7 +937,7 @@
    "b303600ac28386f5",
    "8fc0f0d549101612",
    "11280de9b8500681",
-   "f68e5fe322b90802"
+   "72ec981095c9ae49"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "f58b4acecd6b62dd",
@@ -1760,6 +1763,9 @@
    "ba01d79f9dd5ca19",
    "697411d397b8a3d0"
   ],
+  "an Or of one-line branches beside a motor on rails of its own, issue 235": [
+   "17ccf84ba69c6988"
+  ],
   "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": [
    "401e88ee0fe0743a"
   ],
@@ -1908,7 +1914,7 @@
    "12c24c8f7cb7eac5"
   ],
   "one-line or after a three-line part": [
-   "f2fe8bf022409f10"
+   "5dc0fd3a958bd1fc"
   ],
   "or after a group of three terminals": [
    "55ee34baedb84d67"
@@ -2682,6 +2688,12 @@
    "71931398c58171b5",
    "0763a32fe20fc5ed"
   ],
+  "two motors on rails of their own beside an Or of three-pole breakers, issue 235": [
+   "c6e791d98ad9d889"
+  ],
+  "two motors on rails of their own beside an Or of three-pole names, issue 235": [
+   "63cac4114589119e"
+  ],
   "two outputs of a prox on a cordset into inputs on a ZIPLink": [
    "9ce7920c41e06f61"
   ],
@@ -2781,7 +2793,7 @@
    "798cdfdeecfb7714"
   ],
   "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
-   "d2454e8a6e6c9e4d"
+   "77c8b3efbdd9a14c"
   ],
   "a branch that ends on another point than the join, seed 144": [
    "57caba49e58a5f00"
@@ -3115,7 +3127,7 @@
    "34ef45639c36c91c"
   ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
-   "36f5d1ed3209a461"
+   "c4081a07732ce822"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
    "91df9ec4e0903803",
@@ -3448,6 +3460,9 @@
   ],
   "a nested block whose row has an or with a named branch": [
    "8bfbd5c4274f7d05"
+  ],
+  "a one-line branch and a name beside a breaker of three poles, issue 235": [
+   "aac4e43653966e60"
   ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "b1143c33b7ad968d"
@@ -4286,6 +4301,9 @@
   "a wire that the build names at two places, seed 716": [
    "f64c9e4ee3a7633c"
   ],
+  "an Or of one-line branches beside a motor on rails of its own, issue 235": [
+   "5e5f1c6fe1e1dd48"
+  ],
   "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": [
    "d9a83306a5b994e2"
   ],
@@ -4419,7 +4437,7 @@
    "bc0473333977df87"
   ],
   "one-line or after a three-line part": [
-   "044210dbf951d081"
+   "17137cbc97371e19"
   ],
   "or after a group of three terminals": [
    "fe2b3a107a55c14a"
@@ -5157,6 +5175,12 @@
    "464e17ad72ff8216",
    "0763a32fe20fc5ed"
   ],
+  "two motors on rails of their own beside an Or of three-pole breakers, issue 235": [
+   "10a1b263d1cc8840"
+  ],
+  "two motors on rails of their own beside an Or of three-pole names, issue 235": [
+   "03dcf9179ee73cf8"
+  ],
   "two outputs of a prox on a cordset into inputs on a ZIPLink": [
    "7d2ae71cca246415"
   ],
@@ -5256,7 +5280,7 @@
    "afd9154c264b8e91"
   ],
   "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
-   "82a80d47e1cc675f"
+   "294af75734177c91"
   ],
   "a branch that ends on another point than the join, seed 144": [
    "ad5f7ea49172b041"
@@ -5590,7 +5614,7 @@
    "5d895378ac20e386"
   ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
-   "0f46c95029b29f2d"
+   "6ff4be37b94334b9"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
    "8edfd7f2a48a797a",
@@ -5923,6 +5947,9 @@
   ],
   "a nested block whose row has an or with a named branch": [
    "b6d78cc16fef0dc6"
+  ],
+  "a one-line branch and a name beside a breaker of three poles, issue 235": [
+   "5da4e620fd583635"
   ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "3c625370f2eb25a3"
@@ -6761,6 +6788,9 @@
   "a wire that the build names at two places, seed 716": [
    "2c3be64fdf731c51"
   ],
+  "an Or of one-line branches beside a motor on rails of its own, issue 235": [
+   "b680a8194557976f"
+  ],
   "an Or of three lines with a one-pole branch beside a branch that ends at terminals, Hypothesis": [
    "739a7d4a197c0ff5"
   ],
@@ -6894,7 +6924,7 @@
    "6b714ca1554483a4"
   ],
   "one-line or after a three-line part": [
-   "a9d0dc4ba33600b8"
+   "e0975fd54d797b89"
   ],
   "or after a group of three terminals": [
    "770cc8a8b2a4e366"
@@ -7631,6 +7661,12 @@
    "9bf807e0db1e5582",
    "c1ef98268f7f5b3b",
    "4af1c7783b889df2"
+  ],
+  "two motors on rails of their own beside an Or of three-pole breakers, issue 235": [
+   "5088b6d54ee64c30"
+  ],
+  "two motors on rails of their own beside an Or of three-pole names, issue 235": [
+   "9ab91f3d93517656"
   ],
   "two outputs of a prox on a cordset into inputs on a ZIPLink": [
    "b7e4725c8d3673c4"

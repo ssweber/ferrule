@@ -938,8 +938,8 @@ def test_the_check_reports_a_span_split_on_its_page(tumbler) -> None:
 
 
 # Hypothesis found a drawing like this one. The row of CB2 has one line, so the build reports
-# a line-count error, and the grid still draws the breaker on three. The end of R2 starts on
-# the second line of the breaker.
+# a line-count error, and the grid still draws the breaker on three. The feed to TB:2 starts on
+# the second line of the breaker, because a terminal can stand right under another there.
 UNSPLIT = """\
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -949,15 +949,14 @@ with Location("Main"):
     CB1 = Breaker("CB1", poles=3)
     CB2 = Breaker("CB2", poles=3)
     LS1 = LimitSwitch("LS1")
-    R1 = ControlRelay("R1").spare("contact")
-    R2 = ControlRelay("R2").spare("contact")
+    TB = Strip("TB", T=Terminals(2))
 with Sheet("S"):
     with power(P, ret=N1):
         with wire(CB1):
             with wire(CB2):
                 with wire(LS1):
-                    load(R1)
-                    load(R2)
+                    feed(TB[1])
+                    feed(TB[2])
 """
 
 
@@ -966,10 +965,10 @@ def test_the_cut_ends_no_page_inside_a_glyph_that_cannot_split() -> None:
     assert "line-count" in {f.code for f in built.findings}
     whole = composed(built, sheet)
     (breaker,) = [g for g in whole.glyphs if g.text == "CB2"]
-    (r2,) = [s for s in whole.ranges if s.kind == "end" and s.track > breaker.track]
-    assert r2.track < breaker.track + breaker.lines
-    assert split(breaker, (r2.track,)) is None
-    # A page of three tracks would end above R2, through the breaker. The cut keeps the block
+    (second,) = [s for s in whole.ranges if s.kind == "end" and s.track > breaker.track]
+    assert second.track < breaker.track + breaker.lines
+    assert split(breaker, (second.track,)) is None
+    # A page of three tracks would end above TB:2, through the breaker. The cut keeps the block
     # on one page, and reports it as too tall.
     found = cut_clean(built, sheet, over=counted(3, 99))
     assert found.tracks == ()
@@ -1312,9 +1311,11 @@ def test_the_shape_cuts_to_pages_that_check_clean(name: str) -> None:
 def test_the_small_page_cuts_many_shapes_both_ways() -> None:
     both = 0
     for name in sorted(SHAPES)[::12]:
-        built, sheet = _shape(name)
-        found = cut(composed(built, sheet), built, measure(built, SMALL))
-        both += bool(found.tracks and found.columns)
+        cuts = [
+            cut(composed(built, sheet), built, measure(built, SMALL))
+            for built, sheet in _each(SHAPES[name])
+        ]
+        both += any(found.tracks and found.columns for found in cuts)
     assert both >= 10
 
 

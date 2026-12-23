@@ -135,11 +135,17 @@ of the texts.
 
 The gap before such a line grows for no other text. A tag and a
 description belong to a whole symbol, and they get their room before the
-first of the lines or after the last. They can still overlap there. An
-overlap is `tight` when it is between two such lines. `place()` records a
-"crowded" problem for every overlap that `overlaps()` finds, and for each
-glyph that starts on such a line under another line. An overlap that is
-not `tight` is a bug in the placement, and the tests fail on it.
+first of the lines or after the last. The composer moves a row or a
+branch further down when its symbol would meet another one between two
+such lines of a part (`ferrule.grid.compose`). Two terminals can still
+stand under each other there, and so can the parts of one row, such as a
+switch that a drawing puts in a group of terminals. The third case is a
+cable whose cores stand in the branches of an `Or`, when the same row
+feeds a part of several lines. An overlap is
+`tight` when it is between two such lines. `place()` records a "crowded"
+problem for every overlap that `overlaps()` finds, and for each glyph that
+starts on such a line under something else in its column. An overlap that
+is not `tight` is a bug in the placement, and the tests fail on it.
 
 The free pins of a ZIPLink cable stand close under each other, on tracks
 of kind "close". Their pitch is the least one on the grid that keeps the
@@ -375,8 +381,10 @@ class Overlap:
     """A text of a placed page that stands on another text, on a symbol or its stub, or on a line.
 
     `over` is the other text, or None. `glyph` is the index of the glyph
-    whose symbol or stub the text stands on, or None. `wire` is the track
-    and the column of the cell whose line the text stands on, or None.
+    whose symbol or stub the text stands on, or None. When both are set,
+    the text stands on a letter that the symbol draws, such as the "M" of a
+    motor. `wire` is the track and the column of the cell whose line the
+    text stands on, or None.
     `tight` says that the two stand at lines a fixed space apart, which
     grows only for a text that names one of the lines. `entry` is the
     index of the entry that prints `text`, and `other` the index of the
@@ -511,9 +519,9 @@ def overlaps(placed: Placed) -> list[Overlap]:
     The ink of another glyph is the box of its symbol, the box of its
     stub and the box of each picture of its contact list. A text can stand
     inside the box of its own symbol, such as the name of a pin of a PLC.
-    So only the strokes of that glyph count for the text
-    (`ferrule.fonts.struck`). The lines are those of `wires()`. A text may
-    stand on none of them, not even on a line of its own glyph.
+    So only the strokes of that glyph (`ferrule.fonts.struck`) and the
+    letters in it count for the text. The lines are those of `wires()`. A
+    text may stand on none of them, not even on a line of its own glyph.
     """
     st = placed.style
     grid = placed.grid
@@ -548,6 +556,11 @@ def overlaps(placed: Placed) -> list[Overlap]:
     texts = [(text, fonts.box(text, st), put.entry) for put in placed.puts for text in put.texts]
     inks = [(sym.box, index) for index, sym in enumerate(placed.glyphs)]
     own = {index: list(sym.shapes) for index, sym in enumerate(placed.glyphs)}
+    # The letters that a symbol draws in its ink, such as the "M" of a motor.
+    letters = {
+        index: [(s, fonts.box(s, st)) for s in sym.shapes if isinstance(s, Text)]
+        for index, sym in enumerate(placed.glyphs)
+    }
     for put in placed.puts:
         entry = placed.entries[put.entry]
         if put.shapes and isinstance(entry.at, AtPort | AtWire | AtList):
@@ -567,12 +580,13 @@ def overlaps(placed: Placed) -> list[Overlap]:
         for other, owner in inks:
             if not box.meets(other):
                 continue
+            letter = next((each for each, at in letters[owner] if box.meets(at)), None)
             if owner != glyph:
                 apart = tight(one, frozenset(_tracks_of(grid.glyphs[owner])))
-                found.append(Overlap(text, None, owner, apart, index))
-            elif owner not in struck and fonts.struck(text, own[owner], st):
+                found.append(Overlap(text, letter, owner, apart, index))
+            elif owner not in struck and (letter or fonts.struck(text, own[owner], st)):
                 struck.add(owner)
-                found.append(Overlap(text, None, owner, False, index))
+                found.append(Overlap(text, letter, owner, False, index))
         # One overlap for a text, whatever number of lines it stands on.
         at = next((at for line, _, at in drawn if box.meets(line)), None)
         if at is not None:
@@ -905,12 +919,21 @@ class _Placer:
         for index, glyph in enumerate(grid.glyphs):
             # A text that names its line has room (`_apart`), as each text of a terminal does.
             whole = any(self._line_of(entries[i].at) is None for i in self.of.get(index, ()))
-            if glyph.kind not in NAME_KINDS and self.fixed[glyph.track] and whole:
+            if glyph.kind not in NAME_KINDS and whole and self._under(glyph):
                 text = (
                     f"{glyph.text} starts right under another line of its row, so its labels "
                     "have no room of their own"
                 )
                 self.problems.append(Problem("crowded", glyph.track, glyph.column, text))
+
+    def _under(self, glyph: Glyph) -> bool:
+        """Say whether something stands over *glyph* in its column, with only gaps of a fixed space between."""
+        for track in range(glyph.track, 0, -1):
+            if not self.fixed[track]:
+                return False
+            if (track - 1, glyph.column) in self.grid.cells:
+                return True
+        return False
 
     # ── Symbols ────────────────────────────────────────────────────────
 
@@ -2089,13 +2112,10 @@ class _Placer:
         found = self.sized()
         problems = list(self.problems)
         for each in overlaps(found):
-            if each.over is not None:
-                what = f'"{each.over.text}"'
-            elif each.glyph is not None:
-                what = f"the symbol of {self.grid.glyphs[each.glyph].text}"
-            else:
-                what = "a line"
-            text = f'"{each.text.text}" stands on {what}'
+            parts = [f'"{each.over.text}"'] if each.over is not None else []
+            if each.glyph is not None:
+                parts.append(f"the symbol of {self.grid.glyphs[each.glyph].text}")
+            text = f'"{each.text.text}" stands on {" in ".join(parts) or "a line"}'
             if each.tight:
                 text += ": their lines are a fixed space apart"
             problems.append(Problem("crowded", *self._cell(each.entry), text))

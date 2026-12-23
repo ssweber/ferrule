@@ -523,7 +523,9 @@ def fixed_tracks(grid: Grid) -> list[bool]:
     """Say of each track whether its line stands at a fixed space under the line of the track before.
 
     The space is `Style.line_gap`, or more when the texts of the two lines
-    need it. No text of a whole symbol, such as a tag, makes it wider.
+    need it. No text of a whole symbol, such as a tag, makes it wider. So the
+    composer moves a row or a branch further down when its symbol would meet
+    another one at such a space (`ferrule.grid.compose`).
 
     That holds for a track of kind "line", and for each line of a glyph
     after its first. The lines of a span are rows, each as tall as its row
