@@ -141,9 +141,12 @@ def widths(data: bytes) -> list[list[float]]:
                 codes = re.sub(
                     r"\\(\d{3}|.)", lambda m: chr(int(m[1], 8)) if m[1][1:] else m[1], shown
                 )
-                per_code = stated[f"/{font}"].get("/Widths")
+                held = stated[f"/{font}"]
                 for code in map(ord, codes):
-                    wide += (symbol[code] if font == "F3" else per_code[code - 32]) * float(size)
+                    if font == "F3":
+                        wide += symbol[code] * float(size)
+                    else:
+                        wide += held["/Widths"][code - held["/FirstChar"]] * float(size)
             found[-1].append(wide / 1000)
     return found
 
@@ -170,7 +173,7 @@ def test_each_text_of_a_composed_drawing_is_as_wide_as_the_page_counts(
     """The drawings are one in four of those of `tests/test_shapes.py`, and one with a temperature switch."""
     drawings = [shapes.drawing(rows) for rows in [*(shapes.SHAPES | shapes.SHEETS).values()][::4]]
     drawings.append(
-        PANEL.format(text="50 °C ±5 µm").replace("LimitSwitch", "TempSwitch")
+        PANEL.format(text="50 °C ±5 µm, dopływ, čerpadlo").replace("LimitSwitch", "TempSwitch")
         + ROWS.replace("Doors", "θ ≤ 40 °C")
     )
     path = tmp_path / "panel.py"
@@ -328,6 +331,41 @@ def test_each_character_of_the_encoding_and_of_symbol_comes_back() -> None:
     assert found.splitlines() == [plain, "θ ≤ 40"]
 
 
+@pytest.mark.parametrize("role", ["note", "tag"])
+def test_a_letter_that_windows_1252_lacks_prints_in_helvetica(role: Font) -> None:
+    """The file states the widths of pypdf's copy of Adobe's metrics, and a reader finds each letter."""
+    style = PRESETS["us"]
+    font = "Helvetica-Bold" if style.types[role].bold else "Helvetica"
+    adobe = CORE_FONT_METRICS[font].character_widths
+    letters = "".join(fonts.letters())
+    assert set("łŁčČężźśńőűřůěşğıİ") <= set(letters)
+    # These are all the characters of Helvetica that no other font of the file has.
+    others = {char for char in adobe if len(char) == 1 and not char.encode("cp1252", "ignore")}
+    assert others - {row["char"] for row in SYMBOL} - set("\u2215\uf6c3") <= set(letters)
+    for start in range(0, len(letters), 20):
+        chars = letters[start : start + 20]
+        scene = Scene(900, 50, (Text(5, 20, chars, role),))
+        assert missing(scene) == ""
+        data = pdf([("1", scene)], "T", style)
+        assert read(data).pages[0].extract_text() == chars
+        wide = sum(adobe[char] for char in chars) * style.types[role].size / 1000
+        assert widths(data) == [[pytest.approx(wide)]]
+        assert fonts.text_width(chars, role, style) == pytest.approx(wide)
+
+
+def test_the_font_of_the_letters_names_each_by_its_glyph() -> None:
+    page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "Dopływ", "note"),)))], "T")).pages[0]
+    font = page["/Resources"]["/Font"]["/F4"]  # ty: ignore[not-subscriptable]
+    assert font["/BaseFont"] == "/Helvetica"
+    first, *glyphs = font["/Encoding"]["/Differences"]
+    assert first == font["/FirstChar"] == 33
+    assert font["/LastChar"] == 32 + len(glyphs) == 32 + len(font["/Widths"]) < 256
+    stream = page.get_contents()
+    assert stream is not None
+    code = 33 + glyphs.index("/lslash")
+    assert f"/F4 7 Tf ({chr(code)}) Tj" in stream.get_data().decode("ascii")
+
+
 def test_a_reader_finds_each_letter_and_sign_of_symbol() -> None:
     codes = {row["char"]: row["code"] for row in SYMBOL}
     # Two characters can share a code, such as Δ and the sign of an increment. The first counts.
@@ -386,8 +424,8 @@ def test_a_greek_letter_is_centered_by_its_own_width() -> None:
 
 
 def test_a_character_that_no_font_of_the_file_has_prints_as_a_question_mark() -> None:
-    text = Text(0, 0, "Türöffner 開閉 ł", "tag")
-    assert missing(Scene(9, 9, (Group(("part",), (text,)),))) == "開閉ł"
+    text = Text(0, 0, "Türöffner 開閉 Ж", "tag")
+    assert missing(Scene(9, 9, (Group(("part",), (text,)),))) == "開閉Ж"
     (line,) = content(text)
     assert "(T\\374r\\366ffner ?? ?) Tj" in line
 
@@ -460,13 +498,15 @@ def test_each_page_of_a_build_with_an_error_says_not_clean(tmp_path: Path) -> No
 def test_build_warns_about_a_character_that_the_pdf_lacks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path = write(tmp_path, "Drzwi ł")
+    path = write(tmp_path, "Drzwi ł, дверь")
     for command in ("check", "build"):
         main([command, "--concise", str(path)])
         found = [line for line in capsys.readouterr().out.splitlines() if "pdf-character" in line]
         assert len(found) == 1
-        assert "warning[pdf-character]: on page 2, the fonts of the PDF lack ł, so" in found[0]
-    main(["check", str(write(tmp_path, "5 Ω"))])
+        assert (
+            "warning[pdf-character]: on page 2, the fonts of the PDF lack д в е р ь, so" in found[0]
+        )
+    main(["check", str(write(tmp_path, "5 Ω, ł"))])
     assert "pdf-character" not in capsys.readouterr().out
 
 
@@ -489,7 +529,11 @@ def test_the_pages_draw_when_the_build_cannot_read_the_tables_of_the_fonts(
     """A file with no table of the descriptors states no widths, because PDF wants both or neither."""
     monkeypatch.setattr("ferrule.pdf.rows", lambda file, table: [])
     monkeypatch.setattr("ferrule.fonts.symbols", dict)
+    monkeypatch.setattr("ferrule.fonts.letters", dict)
+    assert missing(Scene(9, 9, (Text(0, 0, "ł θ é", "tag"),))) == "łθ"
     page = read(pdf([("1", Scene(99, 50, (Text(5, 20, "CR1", "tag"),)))], "T")).pages[0]
     assert page.extract_text() == "CR1"
-    font = page["/Resources"]["/Font"]["/F1"]  # ty: ignore[not-subscriptable]
+    held = page["/Resources"]["/Font"]  # ty: ignore[not-subscriptable]
+    assert sorted(held) == ["/F1", "/F2", "/F3"]
+    font = held["/F1"]
     assert not {"/Widths", "/FirstChar", "/LastChar", "/FontDescriptor"} & set(font)

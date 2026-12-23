@@ -3,8 +3,10 @@
 The SVG writer names Helvetica as the first font, and the PDF writer sets
 its texts in it and states the width of each character. The widths and the
 extents are Adobe's, read from ReportLab's copy of the Core14 font metrics.
-The PDF writer takes a Greek letter, such as θ, from the font Symbol. A text
-counts such a character at its width in Symbol, from `data/corefonts.toml`.
+That table has the characters of Windows-1252. The other letters of
+Helvetica, such as ł and č, are in `data/corefonts.toml`. The PDF writer
+takes a Greek letter, such as θ, from the font Symbol. A text counts such a
+character at its width in Symbol, from the same file.
 A browser and the PDF show two spaces as one. `printed()` returns the text
 that they show, and `text_width()` measures that text. The placement of a
 page uses the widths to keep each text clear of the others. `stem()` returns
@@ -13,7 +15,7 @@ that width with the pen.
 
 A data table with a problem reads as missing (ferrule.data), and the build
 reports it as a `data-file` error. A page still draws then. Without the
-widths of Helvetica, each of its characters counts as `_PLAIN_WIDTH` wide.
+widths of Windows-1252, each character of it counts as `_PLAIN_WIDTH` wide.
 Without the extents, a font takes `_PLAIN_EXTENTS`. Without the stems,
 `stem()` returns None.
 """
@@ -49,15 +51,21 @@ def symbols() -> dict[str, tuple[int, int]]:
 
 
 @cache
+def letters() -> dict[str, str]:
+    """Return the glyph name of each character that Helvetica has and that Windows-1252 lacks, such as ł."""
+    return {row["char"]: row["glyph"] for row in rows("corefonts", "letters")}
+
+
+@cache
 def _widths() -> dict[str, tuple[int, int]]:
     """Return the regular and bold width of each character, in thousandths of the size.
 
     Symbol has no bold, so its characters have one width.
     """
     listed = {char: (width, width) for char, (_, width) in symbols().items()}
-    return listed | {
-        row["char"]: (row["regular"], row["bold"]) for row in rows("helvetica", "widths")
-    }
+    for row in (*rows("corefonts", "letters"), *rows("helvetica", "widths")):
+        listed[row["char"]] = (row["regular"], row["bold"])
+    return listed
 
 
 @cache
@@ -124,8 +132,8 @@ def text_width(text: str, role: Font, style: Style = STYLE) -> float:
 
     A space at an end of *text* counts nothing. `space()` measures one.
     A character that neither Helvetica nor Symbol has counts as one em
-    wide. When the build can't read the widths of Helvetica, each character
-    that Symbol lacks counts as `_PLAIN_WIDTH` wide.
+    wide. When the build can't read `data/helvetica.toml`, each character of
+    Windows-1252 counts as `_PLAIN_WIDTH` wide.
     """
     kind = style.types[role]
     return sum(advance(char, kind.bold) for char in printed(text)) * kind.size / 1000

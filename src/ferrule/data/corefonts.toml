@@ -1,6 +1,7 @@
-# What a PDF file states about the standard fonts that `ferrule build` sets its text in, and
-# the characters that it takes from the font Symbol. The numbers are Adobe's, in thousandths
-# of the font size, from the Core14 font metrics that matplotlib ships.
+# What a PDF file states about the standard fonts that `ferrule build` sets its text in, the
+# characters that it takes from the font Symbol, and the letters of Helvetica that Windows-1252
+# lacks. The numbers are Adobe's, in thousandths of the font size, from the Core14 font metrics
+# that matplotlib ships.
 # devtools/corefonts.py wrote the rows from the three files of the source below.
 # Nobody typed them.
 #
@@ -24,8 +25,8 @@
 [sources.matplotlib-afm]
 publisher = "Adobe Systems Incorporated"
 title = "Core14 font metrics, in matplotlib 3.11.2: Helvetica.afm, Helvetica-Bold.afm and Symbol.afm"
-page = "FontBBox, CapHeight and StdVW; the C, WX and N of each character of Symbol"
-retrieved = 2026-12-22
+page = "FontBBox, CapHeight and StdVW; the C, WX and N of each character"
+retrieved = 2026-12-23
 url = "https://pypi.org/project/matplotlib/3.11.2/"
 
 # The box around every glyph of a font, the height of a capital, and the width of a stem.
@@ -160,4 +161,100 @@ rows = [
     ["∫", 242, "integral", 274, "matplotlib-afm"],
     ["⌠", 243, "integraltp", 686, "matplotlib-afm"],
     ["⌡", 245, "integralbt", 686, "matplotlib-afm"],
+]
+
+# Each character that Helvetica has and that Windows-1252 and the table above lack, with its
+# glyph name and its width in Helvetica and in Helvetica-Bold. Adobe's own encoding of the
+# fonts gives most of them no code.
+[letters]
+columns = ["char", "glyph", "regular", "bold", "source"]
+rows = [
+    ["Ā", "Amacron", 667, 722, "matplotlib-afm"],
+    ["ā", "amacron", 556, 556, "matplotlib-afm"],
+    ["Ă", "Abreve", 667, 722, "matplotlib-afm"],
+    ["ă", "abreve", 556, 556, "matplotlib-afm"],
+    ["Ą", "Aogonek", 667, 722, "matplotlib-afm"],
+    ["ą", "aogonek", 556, 556, "matplotlib-afm"],
+    ["Ć", "Cacute", 722, 722, "matplotlib-afm"],
+    ["ć", "cacute", 500, 556, "matplotlib-afm"],
+    ["Č", "Ccaron", 722, 722, "matplotlib-afm"],
+    ["č", "ccaron", 500, 556, "matplotlib-afm"],
+    ["Ď", "Dcaron", 722, 722, "matplotlib-afm"],
+    ["ď", "dcaron", 643, 743, "matplotlib-afm"],
+    ["Đ", "Dcroat", 722, 722, "matplotlib-afm"],
+    ["đ", "dcroat", 556, 611, "matplotlib-afm"],
+    ["Ē", "Emacron", 667, 667, "matplotlib-afm"],
+    ["ē", "emacron", 556, 556, "matplotlib-afm"],
+    ["Ė", "Edotaccent", 667, 667, "matplotlib-afm"],
+    ["ė", "edotaccent", 556, 556, "matplotlib-afm"],
+    ["Ę", "Eogonek", 667, 667, "matplotlib-afm"],
+    ["ę", "eogonek", 556, 556, "matplotlib-afm"],
+    ["Ě", "Ecaron", 667, 667, "matplotlib-afm"],
+    ["ě", "ecaron", 556, 556, "matplotlib-afm"],
+    ["Ğ", "Gbreve", 778, 778, "matplotlib-afm"],
+    ["ğ", "gbreve", 556, 611, "matplotlib-afm"],
+    ["Ģ", "Gcommaaccent", 778, 778, "matplotlib-afm"],
+    ["ģ", "gcommaaccent", 556, 611, "matplotlib-afm"],
+    ["Ī", "Imacron", 278, 278, "matplotlib-afm"],
+    ["ī", "imacron", 278, 278, "matplotlib-afm"],
+    ["Į", "Iogonek", 278, 278, "matplotlib-afm"],
+    ["į", "iogonek", 222, 278, "matplotlib-afm"],
+    ["İ", "Idotaccent", 278, 278, "matplotlib-afm"],
+    ["ı", "dotlessi", 278, 278, "matplotlib-afm"],
+    ["Ķ", "Kcommaaccent", 667, 722, "matplotlib-afm"],
+    ["ķ", "kcommaaccent", 500, 556, "matplotlib-afm"],
+    ["Ĺ", "Lacute", 556, 611, "matplotlib-afm"],
+    ["ĺ", "lacute", 222, 278, "matplotlib-afm"],
+    ["Ļ", "Lcommaaccent", 556, 611, "matplotlib-afm"],
+    ["ļ", "lcommaaccent", 222, 278, "matplotlib-afm"],
+    ["Ľ", "Lcaron", 556, 611, "matplotlib-afm"],
+    ["ľ", "lcaron", 299, 400, "matplotlib-afm"],
+    ["Ł", "Lslash", 556, 611, "matplotlib-afm"],
+    ["ł", "lslash", 222, 278, "matplotlib-afm"],
+    ["Ń", "Nacute", 722, 722, "matplotlib-afm"],
+    ["ń", "nacute", 556, 611, "matplotlib-afm"],
+    ["Ņ", "Ncommaaccent", 722, 722, "matplotlib-afm"],
+    ["ņ", "ncommaaccent", 556, 611, "matplotlib-afm"],
+    ["Ň", "Ncaron", 722, 722, "matplotlib-afm"],
+    ["ň", "ncaron", 556, 611, "matplotlib-afm"],
+    ["Ō", "Omacron", 778, 778, "matplotlib-afm"],
+    ["ō", "omacron", 556, 611, "matplotlib-afm"],
+    ["Ő", "Ohungarumlaut", 778, 778, "matplotlib-afm"],
+    ["ő", "ohungarumlaut", 556, 611, "matplotlib-afm"],
+    ["Ŕ", "Racute", 722, 722, "matplotlib-afm"],
+    ["ŕ", "racute", 333, 389, "matplotlib-afm"],
+    ["Ŗ", "Rcommaaccent", 722, 722, "matplotlib-afm"],
+    ["ŗ", "rcommaaccent", 333, 389, "matplotlib-afm"],
+    ["Ř", "Rcaron", 722, 722, "matplotlib-afm"],
+    ["ř", "rcaron", 333, 389, "matplotlib-afm"],
+    ["Ś", "Sacute", 667, 667, "matplotlib-afm"],
+    ["ś", "sacute", 500, 556, "matplotlib-afm"],
+    ["Ş", "Scedilla", 667, 667, "matplotlib-afm"],
+    ["ş", "scedilla", 500, 556, "matplotlib-afm"],
+    ["Ţ", "Tcommaaccent", 611, 611, "matplotlib-afm"],
+    ["ţ", "tcommaaccent", 278, 333, "matplotlib-afm"],
+    ["Ť", "Tcaron", 611, 611, "matplotlib-afm"],
+    ["ť", "tcaron", 317, 389, "matplotlib-afm"],
+    ["Ū", "Umacron", 722, 722, "matplotlib-afm"],
+    ["ū", "umacron", 556, 611, "matplotlib-afm"],
+    ["Ů", "Uring", 722, 722, "matplotlib-afm"],
+    ["ů", "uring", 556, 611, "matplotlib-afm"],
+    ["Ű", "Uhungarumlaut", 722, 722, "matplotlib-afm"],
+    ["ű", "uhungarumlaut", 556, 611, "matplotlib-afm"],
+    ["Ų", "Uogonek", 722, 722, "matplotlib-afm"],
+    ["ų", "uogonek", 556, 611, "matplotlib-afm"],
+    ["Ź", "Zacute", 611, 611, "matplotlib-afm"],
+    ["ź", "zacute", 500, 500, "matplotlib-afm"],
+    ["Ż", "Zdotaccent", 611, 611, "matplotlib-afm"],
+    ["ż", "zdotaccent", 500, 500, "matplotlib-afm"],
+    ["Ș", "Scommaaccent", 667, 667, "matplotlib-afm"],
+    ["ș", "scommaaccent", 500, 556, "matplotlib-afm"],
+    ["ˇ", "caron", 333, 333, "matplotlib-afm"],
+    ["˘", "breve", 333, 333, "matplotlib-afm"],
+    ["˙", "dotaccent", 333, 333, "matplotlib-afm"],
+    ["˚", "ring", 333, 333, "matplotlib-afm"],
+    ["˛", "ogonek", 333, 333, "matplotlib-afm"],
+    ["˝", "hungarumlaut", 333, 333, "matplotlib-afm"],
+    ["ﬁ", "fi", 500, 611, "matplotlib-afm"],
+    ["ﬂ", "fl", 500, 611, "matplotlib-afm"],
 ]

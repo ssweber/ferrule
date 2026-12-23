@@ -14,12 +14,16 @@ fonts, so the file embeds none. It states the widths that placed the texts
 (`ferrule.fonts`), so that every reader spaces the letters in the same way.
 You can search each text, also a turned one.
 
-These two fonts are used in the encoding Windows-1252, which lacks Greek
-letters and signs such as ≤. The writer takes such a character from Symbol,
-which PDF lists as a standard font too. The mark θ of an IEC temperature
-switch is one of them. A character that Symbol lacks too prints as "?".
-`missing()` returns those characters, and the `ferrule` command warns about
-them.
+These two fonts are used in the encoding Windows-1252, which lacks letters
+such as ł and č. Helvetica has these too, so the file names both fonts a
+second time, with an encoding of its own that lists them by their glyph
+names (`fonts.letters`).
+
+Helvetica lacks Greek letters and signs such as ≤. The writer takes such a
+character from Symbol, which PDF lists as a standard font too. The mark θ of
+an IEC temperature switch is one of them. A character that Symbol lacks too
+prints as "?". `missing()` returns those characters, and the `ferrule`
+command warns about them.
 
 The same scenes always give the same bytes. The file holds no date, no
 random number and no path. Its pages are not compressed, because two
@@ -53,8 +57,16 @@ from ferrule.scene import (
 from ferrule.strokes import MITER_LIMIT, cap, dashes, join, num
 from ferrule.style import STYLE, Style
 
-# The name of each font on a page, and the font.
-_FONTS = {"F1": "Helvetica", "F2": "Helvetica-Bold", "F3": "Symbol"}
+# The name of each font on a page, and the font. F4 and F5 are the fonts of F1 and F2 in the
+# encoding for the letters that Windows-1252 lacks.
+_FONTS = {
+    "F1": "Helvetica",
+    "F2": "Helvetica-Bold",
+    "F3": "Symbol",
+    "F4": "Helvetica",
+    "F5": "Helvetica-Bold",
+}
+_LETTERS = ("F4", "F5")
 
 # The number that a PDF file writes for each end and each corner of a stroke.
 _CAPS = {"butt": 0, "round": 1, "square": 2}
@@ -69,6 +81,16 @@ _CODES = {
 }
 
 
+# The first code in the encoding of F4 and F5. The codes below it are the space and the
+# control characters.
+_FIRST = 33
+
+
+def _letters() -> dict[str, int]:
+    """Return the code in F4 and F5 of each letter that Windows-1252 lacks."""
+    return {char: code for code, char in enumerate(fonts.letters(), _FIRST)}
+
+
 def missing(scene: Scene) -> str:
     """Return each character of the texts of *scene* that the PDF prints as "?", in drawing order."""
     found = dict.fromkeys(
@@ -76,7 +98,7 @@ def missing(scene: Scene) -> str:
         for item in _flat(scene.items)
         if isinstance(item, Text)
         for char in fonts.printed(item.text)
-        if char not in _CODES and char not in fonts.symbols()
+        if _place(char, bold=False) is None
     )
     return "".join(found)
 
@@ -119,7 +141,12 @@ def pdf(pages: Sequence[tuple[str, Scene]], title: str, style: Style = STYLE) ->
     file = _File()
     catalog, tree, outline = file.reserve(), file.reserve(), file.reserve()
     info = file.add(f"<< /Title {_text(title)} >>")
-    resources = " ".join(f"/{key} {_font(file, font)} 0 R" for key, font in _FONTS.items())
+    resources = " ".join(
+        f"/{key} {_font(file, key)} 0 R"
+        for key in _FONTS
+        # Without the table of the letters, F4 and F5 would have no characters.
+        if key not in _LETTERS or fonts.letters()
+    )
     leaves = [file.reserve() for _ in pages]
     marks = [file.reserve() for _ in pages]
     leaf_of = {scene.page: leaf for (_, scene), leaf in zip(pages, leaves, strict=True)}
@@ -244,18 +271,28 @@ def _unicode() -> str:
     )
 
 
-def _font(file: _File, font: str) -> int:
-    """Add *font* to *file* and return the number of its object.
+def _font(file: _File, key: str) -> int:
+    """Add the font that a page names *key* to *file*, and return the number of its object.
 
     PDF wants the widths of a standard font together with its descriptor,
     or neither. When the build can't read the table of the descriptors, the
     file states neither.
     """
+    font = _FONTS[key]
     head = f"/Type /Font /Subtype /Type1 /BaseFont /{font}"
     if font == "Symbol":
         # Symbol has an encoding of its own.
         return file.add(f"<< {head} /ToUnicode {file.add_stream(_unicode())} 0 R >>")
-    head += " /Encoding /WinAnsiEncoding"
+    codes = _CODES
+    if key in _LETTERS:
+        codes = _letters()
+        glyphs = _lines(f"/{glyph}" for glyph in fonts.letters().values())
+        head += (
+            " /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding"
+            f" /Differences [{_FIRST} {glyphs}] >>"
+        )
+    else:
+        head += " /Encoding /WinAnsiEncoding"
     box = next((row for row in rows("corefonts", "descriptors") if row["font"] == font), None)
     if box is None:
         return file.add(f"<< {head} >>")
@@ -268,11 +305,12 @@ def _font(file: _File, font: str) -> int:
         f" /ItalicAngle 0 /Ascent {ascent} /Descent {descent}"
         f" /CapHeight {box['cap_height']} /StemV {box['stem']} >>"
     )
-    widths = dict.fromkeys(range(32, 256), 0)
-    widths |= {code: fonts.advance(char, bold) for char, code in _CODES.items()}
+    first, last = min(codes.values()), max(codes.values())
+    widths = dict.fromkeys(range(first, last + 1), 0)
+    widths |= {code: fonts.advance(char, bold) for char, code in codes.items()}
     stated = _lines(str(width) for width in widths.values())
     return file.add(
-        f"<< {head} /FirstChar 32 /LastChar 255 /Widths [{stated}]"
+        f"<< {head} /FirstChar {first} /LastChar {last} /Widths [{stated}]"
         f" /FontDescriptor {descriptor} 0 R >>"
     )
 
@@ -415,7 +453,18 @@ def _words(text: Text, style: Style) -> str:
 
 def _letter(char: str, bold: bool) -> tuple[str, int, int]:
     """Return the name of the font of *char*, its code there, and its width in thousandths of the size."""
-    if char not in _CODES and char in fonts.symbols():
-        return "F3", fonts.symbols()[char][0], fonts.advance(char, bold)
-    char = char if char in _CODES else "?"
-    return "F2" if bold else "F1", _CODES[char], fonts.advance(char, bold)
+    place = _place(char, bold)
+    if place is None:
+        return _letter("?", bold)
+    return *place, fonts.advance(char, bold)
+
+
+def _place(char: str, bold: bool) -> tuple[str, int] | None:
+    """Return the name of the font that has *char* and its code there, or None when no font of the file has it."""
+    if char in _CODES:
+        return "F2" if bold else "F1", _CODES[char]
+    if char in fonts.letters():
+        return "F5" if bold else "F4", _letters()[char]
+    if char in fonts.symbols():
+        return "F3", fonts.symbols()[char][0]
+    return None

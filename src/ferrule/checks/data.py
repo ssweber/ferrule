@@ -40,12 +40,16 @@ EFFECTS = {
         "The wire list has no color for a circuit that ferrule.toml states no color for.",
     ),
     "tolerances": ("The build skips the volts-mismatch check.",),
-    "widths": ("Each page measures every character of Helvetica as 0.65 em wide.",),
+    "widths": ("Each page measures every character of Windows-1252 as 0.65 em wide.",),
     "extents": ("Each page measures a font as 0.75 em above the baseline and 0.25 em below.",),
     "descriptors": ("The PDF states no width for a letter, so each reader uses its own.",),
     "symbol": (
         'The PDF prints "?" for each character that only the font Symbol has, such as θ.',
         "Each page measures such a character as 1 em wide.",
+    ),
+    "letters": (
+        'The PDF prints "?" for each letter that Windows-1252 lacks, such as ł.',
+        "Each page measures such a letter as 1 em wide.",
     ),
     "stems": ("The style skips its check of a letter's stroke against the pen.",),
 }
