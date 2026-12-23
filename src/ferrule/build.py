@@ -44,6 +44,7 @@ changes only these:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
@@ -80,7 +81,7 @@ from ferrule.built import (
 from ferrule.capacity import group_currents, load_text
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
-from ferrule.checks.colors import circuit_unnamed
+from ferrule.checks.colors import circuit_unnamed, green_not_earth
 from ferrule.colors import ShopColors
 from ferrule.connect import collect
 from ferrule.cords import Mounted, chain, land
@@ -130,7 +131,8 @@ def build(
 
     *colors* are the shop colors of the project's ferrule.toml, which
     `ferrule.config.preset()` reads. None gives the colors of NFPA 79. The
-    build adds a warning for each line there whose circuit no part names.
+    build adds a warning for each line there whose circuit no part names, and
+    for each line that makes a wire green that is not a ground wire.
     """
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
@@ -140,8 +142,9 @@ def build(
     recorded = [*project.findings, *read.findings, *collected.findings]
     checked = run_checks(model, recorded)
     shop = colors or nfpa_colors()
-    checked += circuit_unnamed(model, shop)
-    built = built_project(model, shop)
+    colored = wire_colors(model, shop)
+    checked += circuit_unnamed(model, shop) + green_not_earth(model, shop, colored)
+    built = built_project(model, colored)
     texts = dict(project._sources)
     if read.path is not None and read.text:
         texts[str(read.path)] = read.text
@@ -179,8 +182,8 @@ def _bus_text(bus: BusPower | None) -> str | Unusable | None:
             assert_never(other)
 
 
-def built_project(model: Model, shop: ShopColors) -> BuiltProject:
-    """Return the plain data of *model*, without findings. *shop* gives each circuit its color."""
+def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
+    """Return the plain data of *model*, without findings. *colored* has the color of each wire."""
     project = model.project
     col = model.collected
     nodes = col.nodes
@@ -243,16 +246,16 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
             id=wire_id,
             places=(drawing.places(a), drawing.places(b)),
             color=color.text,
-            gauge=None if gauge is None else str(gauge.value),
-            wire_kind=None if kind is None else str(kind.value),
-            mark=_mark(color, gauge, kind),
+            gauge=_values(gauge),
+            wire_kind=_values(kind),
+            mark=_mark(color, *gauge, *kind),
         )
         for w, wire_id, asker, (a, b), color, gauge, kind in zip(
             model.wires,
             drawing.wire_ids,
             drawing.askers,
             model.places,
-            wire_colors(model, shop),
+            colored,
             settled(model, "gauge"),
             settled(model, "kind"),
             strict=True,
@@ -324,6 +327,7 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
             settings=dict(rec.settings),
             tagged=rec.tagged or rec.lender is not None,
             premade=rec.premade,
+            gauge=None if rec.gauge is None else str(rec.gauge),
         )
 
     # A device that takes its tag from a strip, such as a ZIPLink cable, is listed on its own.
@@ -855,13 +859,15 @@ def _listed(symbol: str) -> str:
     return symbol if symbol in NAMES else BOX
 
 
-def _mark(color: WireColor, *details: Stated | None) -> tuple[str, ...]:
+def _values(stated: Sequence[Stated]) -> str | None:
+    """Return the values of *stated* as the wire list prints them, or None when there are none."""
+    return ", ".join(dict.fromkeys(str(each.value) for each in stated)) or None
+
+
+def _mark(color: WireColor, *details: Stated) -> tuple[str, ...]:
     """Return the words that a page prints beside a wire: each detail that is an exception."""
     words = [color.text] if color.stated and color.text else []
-    return (
-        *words,
-        *(str(each.value) for each in details if each is not None and each.line is None),
-    )
+    return (*words, *(str(each.value) for each in details if each.exception))
 
 
 def _protection(model: Model, found: Protection) -> BuiltProtection:

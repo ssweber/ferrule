@@ -16,12 +16,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from ferrule.colors import Color, NoColor, read_colors
+from ferrule.colors import Color, NoColor, color_of_marking, read_colors
 from ferrule.details import (
     EXAMPLES,
     NONE_STATED,
     Detail,
     Details,
+    Gauge,
     LineValues,
     gauge_hint,
     read_gauge,
@@ -489,12 +490,13 @@ class DeviceRec:
     option that the declaration chooses among several allowed values, such
     as a sensor's `switching`, to the chosen value as text.
     An option that the part class fixes to one value is not a setting.
-    `leads` maps pin names
-    to the texts of `leads=`. `conductors` maps each pin that is a conductor
-    of a maker to its color, or to None when its marking is no color. Such a
-    pin is a lead of `leads=`, a flying lead or a core of a cable. `attach` and `jumpers` are the type's faces
-    (attachment points) and jumpers. The pins of each face are the pins that
-    its entries name. `lost` maps each face that a finding left out of
+    `leads` maps pin names to the texts of `leads=`. `conductors` maps each
+    pin that is a conductor of a maker to its color, or to None when its
+    marking is no color. Such a pin is a lead of `leads=`, a core of a cable,
+    or a loose end of a pre-made cable (`loose`). `gauge` is the size of each
+    core that the class of a cable states, or None. `attach` and `jumpers`
+    are the type's faces (attachment points) and jumpers. The pins of each
+    face are the pins that its entries name. `lost` maps each face that a finding left out of
     `attach` to its kind. A `.mount()` that names one reports nothing more.
     When the only face left for a device is one of them, its finding covers
     that device too.
@@ -693,6 +695,7 @@ class DeviceRec:
     call: str | None = None
     places: Strip | Cable | None = None
     conductors: dict[str, Color | None] = field(default_factory=dict)
+    gauge: Gauge | None = None
     relays: tuple[Relay, ...] = ()
     unnamed: Finding | None = None
     reads: list[RelaysRead] = field(default_factory=list)
@@ -709,6 +712,26 @@ class DeviceRec:
         extension or a ZIPLink cable, plugs into a device.
         """
         return self.pigtail or (self.premade and len(self.attach) == 1)
+
+    @property
+    def loose(self) -> list[str]:
+        """The pins that are conductors of a maker with a loose end: each flying lead, or each core of a field box.
+
+        The home run of a box with several ports and no plug, such as a
+        `FieldBox`, is loose at its far end. Its cores are the pins whose name
+        is a color, and the pins that a port lists. An `Earth` or a `Shield`
+        pin whose name is no color is a screw of the box, also when a port
+        lists it.
+        """
+        if self.flying:
+            return list(self.pins)
+        faces = self.attach.values()
+        if not self.premade or not faces or any(face.plug for face in faces):
+            return []
+        listed = {pin for face in faces for pin in face.pins}
+        grounds = {name for name, pin in self.pins.items() if pin.function in ("Earth", "Shield")}
+        cores = listed - grounds
+        return [pin for pin in self.pins if pin in cores or color_of_marking(pin) is not None]
 
     @property
     def moving(self) -> dict[str, str]:

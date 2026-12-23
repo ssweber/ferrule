@@ -39,7 +39,8 @@ def wire_list(built: BuiltProject, pages: Package | None = None) -> list[Row]:
     its color, its gauge, its kind, the page that prints its number, and the
     `file:line` of the row that asks for it. The color is empty when the
     build can't tell it. The gauge and the kind are empty when the drawing
-    states none. A wire that `ret=` adds has the line that writes `ret=`.
+    states none. A wire on a core of a cable has the size that the cable's
+    class states. A wire that `ret=` adds has the line that writes `ret=`.
     The jumper bars of the banks are parts, not wires, so the list leaves
     them out.
 

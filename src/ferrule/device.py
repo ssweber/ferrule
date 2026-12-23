@@ -51,7 +51,7 @@ from ferrule.carets import assigned_value, keys_of, line_of
 from ferrule.colors import color_of_marking, near_marking
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, receiver, recording, user_frame, where
-from ferrule.details import NONE_STATED, Details
+from ferrule.details import NONE_STATED, Details, Gauge, class_gauge
 from ferrule.findings import (
     STAND_IN,
     Finding,
@@ -1260,6 +1260,8 @@ class Device:
     estop: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
+    # The size that `gauge` of a pre-made cable states, read at the class statement.
+    _gauge: ClassVar[Gauge | None] = None
     moves: ClassVar[Mapping[str, tuple[str, ...]]] = {}
     channels: ClassVar[tuple[Mapping[str, str], ...]] = ()
     _class_defs: ClassVar[dict[str, Decl]] = {}
@@ -1333,6 +1335,7 @@ class Device:
                 )
         _check_moves(cls)
         _check_part_facts(cls)
+        cls._gauge = class_gauge(cls) if cls.premade else None
         _check_labels(cls)
         if "__repr__" not in vars(cls):
             # @dataclass writes a `__repr__` for a class that has none of its own. That one
@@ -1519,6 +1522,7 @@ class Device:
             contactor=cls.contactor,
             estop=cls.estop,
             premade=cls.premade,
+            gauge=cls._gauge,
             pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
             moves=_moved_parts(cls.moves, parts),
             channels=channels,
@@ -1563,8 +1567,7 @@ class Device:
                 hint='write the color of each lead in a dict, such as leads={"1": "WHT/BRN"}',
             )
             leads = {}
-        if rec.flying:
-            rec.conductors.update((pin, color_of_marking(pin)) for pin in pins)
+        rec.conductors.update((pin, color_of_marking(pin)) for pin in rec.loose)
         for key, color in leads.items():
             if not isinstance(key, str):
                 # A key that is not text names no pin, so the color is left out.

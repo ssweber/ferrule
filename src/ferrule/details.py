@@ -14,10 +14,14 @@ Each is one keyword, and each has a type of its own here:
 keyword. The recorder makes it (`RecordedProject.details`) and reports text
 that it can't read. `ferrule.wire_details` decides which wires a detail
 covers.
+
+The class of a cable states the size of its cores in its body, as in
+`gauge = "18 AWG"`. `class_gauge()` reads that one.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from dataclasses import dataclass
@@ -88,6 +92,43 @@ def gauge_hint() -> str:
         f"write one size in AWG, such as {EXAMPLES['gauge']}. The sizes are "
         f"{', '.join(sizes[:-1])} and {sizes[-1]}"
     )
+
+
+def class_gauge(cls: type) -> Gauge | None:
+    """Return the size that the cable class *cls* states for its cores, or None when it states none.
+
+    A class that names another part number than the class above it doesn't
+    inherit the size, because that size describes the other part. It
+    inherits the size of a class that names no part, such as one for a whole
+    series.
+
+    Raise TypeError for a value that is no wire size, and for an annotation,
+    which would make the size a keyword of the declaration.
+    """
+    if "gauge" in inspect.get_annotations(cls):
+        raise TypeError(
+            f"{cls.__name__}.gauge: write it as a plain class attribute, such as "
+            'gauge = "18 AWG", with no annotation.'
+        )
+    part = next((vars(each)["part"] for each in cls.__mro__ if "part" in vars(each)), None)
+    value: object = None
+    for each in cls.__mro__:
+        own = vars(each)
+        if own.get("part") not in (None, part):
+            break
+        if "gauge" in own:
+            value = own["gauge"]
+            break
+    if value is None and getattr(cls, "gauge", None) is not None:
+        # The class would show the size of another part.
+        type.__setattr__(cls, "gauge", None)
+    read = read_gauge(value) if isinstance(value, str) else None
+    if value is not None and read is None:
+        hint = gauge_hint()
+        raise TypeError(
+            f"{cls.__name__}.gauge: {value!r} is not a wire size. {hint[0].upper()}{hint[1:]}."
+        )
+    return read
 
 
 def read_kind(text: str) -> WireKind | None:

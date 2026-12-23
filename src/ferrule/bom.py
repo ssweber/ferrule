@@ -38,7 +38,9 @@ def bom(built: BuiltProject) -> list[Row]:
     lists no terminals. The bars of a bank whose terminals have no part, or
     whose part lists no bars, have a line with an empty part too, so that
     none of them drops off the list. Each cable has a line of its own too,
-    with the part facts that its class states, or empty cells. A
+    with the part facts that its class states, or empty cells. When the class
+    of a cable or of a cordset states the size of the cores and no
+    description, the size stands in the Description cell. A
     strip whose class states a part, such as a ZIPLink module, is one part,
     with its facts and a quantity of 1. The lines come in the order of their
     first tag.
@@ -92,7 +94,8 @@ def bom(built: BuiltProject) -> list[Row]:
         facts = (part, "Jumper bar", rated.maker or "", what, str(len(uses)))
         rows.append((tags[0], (*facts, ", ".join(tags))))
     for cable in built.cables:
-        part, maker, catalog = cable.part or "", cable.maker or "", cable.catalog or ""
+        part, maker = cable.part or "", cable.maker or ""
+        catalog = cable.catalog or cable.gauge or ""
         rows.append((cable.tag, (part, "Cable", maker, catalog, "1", cable.tag)))
     every = _every(built.devices)
     for part, devices in _by_part([d for d in every if d.included_with is None]):
@@ -118,7 +121,7 @@ def _line(part: str, devices: list[BuiltDevice], quantity: str, tags: str) -> Ro
         part,
         ", ".join(dict.fromkeys(d.generic for d in devices)),
         devices[0].maker or "",
-        devices[0].catalog or "",
+        devices[0].catalog or devices[0].gauge or "",
         quantity,
         tags,
     )

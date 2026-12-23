@@ -17,7 +17,8 @@ that states a detail decides it for a wire, and each detail is decided on its ow
 
 None of the three covers a conductor that a maker made, such as a lead or a
 core of a cable, because no drawing chooses that wire
-(`DetailedWire.exceptions`).
+(`DetailedWire.exceptions`). The class of a cable can state the size of its
+cores, and a wire on a core has that size.
 
 The details of 1 and 2 are the exceptions. The pages print them, and no
 others. `reaches()` is the only place that decides which wires an exception
@@ -31,16 +32,15 @@ table, so `ferrule.wire_colors` works it out.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from ferrule.colors import Color
 from ferrule.connect import Connection, SupplyLine
 from ferrule.details import DETAILS, Detail, LineValues, Value
 from ferrule.findings import Where
 from ferrule.ids import CoreId
-from ferrule.project import PinDecl, is_supply, name_order
+from ferrule.project import DeviceRec, PinDecl, is_supply, name_order
 from ferrule.resolve import Model, ModelPoint, ModelWire
 from ferrule.volts import spread
 
@@ -50,7 +50,8 @@ class Stated:
     """A detail that the drawing states, the keyword that states it, and the `.pin()` when it is one.
 
     `line` is the line of the supply that states it for its whole circuit.
-    It is None on an exception.
+    `cable` is the cable whose class states it for its cores, and `where` is
+    then the declaration of the cable. An exception has neither.
     """
 
     detail: Detail
@@ -58,11 +59,17 @@ class Stated:
     written: LineValues
     decl: PinDecl | None = None
     line: SupplyLine | None = None
+    cable: DeviceRec | None = None
 
     @property
     def where(self) -> Where:
         """The call that states the detail."""
         return self.written.where
+
+    @property
+    def exception(self) -> bool:
+        """Whether a row or a `.pin()` states the detail."""
+        return self.line is None and self.cable is None
 
 
 @dataclass
@@ -84,21 +91,22 @@ class DetailedWire:
     """A wire, and each thing that states one detail of it.
 
     `own` holds the ends of the wire that are a conductor of a maker, with
-    the color that its marking names. The color is None when the marking is no
-    color, and always when the detail is not the color. `pinned` is what
+    the value that the conductor has. That is the color that its marking
+    names, or the size that the class of its cable states. It is None when
+    the maker's part states none. `pinned` is what
     the `.pin()`s that make the wire state, and `numbered` what a row states
     for it beside a number or on a contact.
     """
 
     wire: ModelWire
-    own: dict[int, Color | None]
+    own: dict[int, Value | None]
     pinned: list[Stated]
     numbered: list[Stated]
 
     @property
-    def made(self) -> list[Color]:
-        """The colors of the conductors of a maker that the wire is."""
-        return [color for color in self.own.values() if color is not None]
+    def made(self) -> list[Value]:
+        """The values of the conductors of a maker that the wire is."""
+        return [value for value in self.own.values() if value is not None]
 
     @property
     def exceptions(self) -> list[Stated]:
@@ -114,26 +122,51 @@ class DetailedWire:
         return not self.own and not self.exceptions
 
 
-def settled(model: Model, detail: Literal["gauge", "kind"]) -> list[Stated | None]:
+def settled(model: Model, detail: Literal["gauge", "kind"]) -> list[tuple[Stated, ...]]:
     """Return what states the *detail* of each wire of *model*, in the order of `model.wires`.
 
     When several places state one value, it is the first of them in the
-    file. When they state different values, it is None, and `two_details()`
-    in checks/details.py reports them.
+    file. When they state different values, it is empty, and `two_details()`
+    in checks/details.py reports them. A wire that ends on the cores of two
+    cables has what the class of each one states.
     """
-    circuits = _circuits(model, detail)
-    return [
-        _one(circuits.get(each.wire.point, ()) if each.takes_circuit else each.exceptions)
-        for each in detailed_wires(model, detail)
-    ]
+    circuits = _circuits(model, of_supplies(model, detail))
+    cores = core_sizes(model) if detail == "gauge" else {}
+    found: list[tuple[Stated, ...]] = []
+    for each in detailed_wires(model, detail):
+        if each.own:
+            found.append(tuple(dict.fromkeys(cores[node] for node in each.own if node in cores)))
+            continue
+        one = _one(circuits.get(each.wire.point, ()) if each.takes_circuit else each.exceptions)
+        found.append(() if one is None else (one,))
+    return found
 
 
-def _circuits(model: Model, detail: Detail) -> dict[int, frozenset[Stated]]:
-    """Return what the supplies of the circuits on each point state for *detail*, by its index.
+def _records(model: Model) -> list[DeviceRec]:
+    """Return the record of each device and of each cable of *model*."""
+    return [*model.project.devices, *(cable._rec for cable in model.project.cables)]
 
-    A supply that states nothing adds nothing.
+
+def core_sizes(model: Model) -> dict[int, Stated]:
+    """Return the size of each core whose cable's class states one, by the core's node.
+
+    A cable with a plug at each end, such as an extension, has no loose
+    core. Each of its pins is a core.
     """
-    stated = of_supplies(model, detail)
+    found: dict[int, Stated] = {}
+    for rec in _records(model):
+        if (size := rec.gauge) is not None:
+            said = Stated("gauge", size, LineValues((size,), str(size), rec.where), cable=rec)
+            found |= {model.collected.pin(rec, pin): said for pin in rec.conductors or rec.pins}
+    return found
+
+
+def _circuits(model: Model, stated: Mapping[int, Sequence[Stated]]) -> dict[int, frozenset[Stated]]:
+    """Return what the supplies of the circuits on each point state, by its index.
+
+    *stated* has what the supplies on each point state. A supply that states
+    nothing adds nothing.
+    """
     starts = {index: frozenset(said) for index, said in stated.items()}
     return spread(model, starts) if starts else {}
 
@@ -197,34 +230,37 @@ def conflicts(model: Model) -> list[Conflict]:
     on a `.pin()` is an exception to both, so two of different kinds never
     conflict. Two supplies conflict on each wire that takes the detail of its
     circuit. They get one finding, for the first of those wires by its name.
+    A wire that a maker made takes no detail, so nothing conflicts on it.
     """
     # Two places can state values for many wires of one number. That is one conflict.
     found: dict[Conflict, None] = {}
     met: dict[tuple[Detail, frozenset[tuple[str, ...]]], Conflict] = {}
     for detail in DETAILS:
-        groups = list(of_supplies(model, detail).items())
+        supplies = _said_by_supplies(model, detail)
+        groups = list(supplies.items())
         fed: set[int] = set()
         for each in detailed_wires(model, detail):
-            groups += [(each.wire.point, each.numbered), (each.wire.point, each.pinned)]
+            if not each.own:
+                groups += [(each.wire.point, each.numbered), (each.wire.point, each.pinned)]
             if each.takes_circuit:
                 fed.add(each.wire.point)
         clashes = [(point, two) for point, group in groups for two in _clashes(group)]
-        found |= dict.fromkeys(Conflict(_name(model, point), *two) for point, two in clashes)
+        found |= dict.fromkeys(Conflict(wire_name(model, point), *two) for point, two in clashes)
         # A supply output that states two values has its finding already.
         known = {two for _, two in clashes}
-        circuits = _circuits(model, detail)
-        for point in sorted(fed, key=lambda index: name_order(_name(model, index))):
+        circuits = _circuits(model, supplies)
+        for point in sorted(fed, key=lambda index: name_order(wire_name(model, index))):
             for first, other in _clashes(circuits.get(point, ())):
                 if (first, other) not in known:
                     pair = frozenset(each.line.supply for each in (first, other) if each.line)
-                    conflict = Conflict(_name(model, point), first, other, meet=True)
+                    conflict = Conflict(wire_name(model, point), first, other, meet=True)
                     met.setdefault((detail, pair), conflict)
     return [*found, *met.values()]
 
 
 @dataclass(frozen=True)
 class Unused:
-    """An exception that no wire takes, and a sentence that says why.
+    """A detail that no wire takes, and a sentence that says why.
 
     `made` is True when a maker made the wire, so that no place in the
     drawing can state the detail for it.
@@ -236,7 +272,7 @@ class Unused:
 
 
 def unused(model: Model) -> list[Unused]:
-    """Return each exception that no wire takes."""
+    """Return each exception that no wire takes, and then each detail of a supply that none can take."""
     wires = {detail: detailed_wires(model, detail) for detail in DETAILS}
     found: list[Unused] = []
     for each in reaches(model):
@@ -261,17 +297,68 @@ def unused(model: Model) -> list[Unused]:
             instead = "" if has is None else f"{has} and "
             why = f"{each.name} is {instead}not {said.value}, because {reason}."
         found.append(Unused(said, why, any(wire.own for wire in on[:1])))
+    return found + [each for detail in DETAILS for each in _unused_of_supplies(model, detail)]
+
+
+def _unused_of_supplies(model: Model, detail: Detail) -> list[Unused]:
+    """Return each *detail* of a supply whose circuit reaches only conductors that a maker made.
+
+    One call can state a detail for several lines, or for several supplies in
+    a loop. It is unused only when no line can use it. A call whose
+    circuit has no wire is not listed, and neither is one that `conflicts()`
+    reports. The wire from the output of a power supply to the name of the
+    output doesn't count, because it ends on no other device.
+    """
+    circuits = _circuits(model, _said_by_supplies(model, detail))
+    if not circuits:
+        return []
+    # What each call states, with a wire that its circuit reaches.
+    reached: dict[Where, list[tuple[Stated, DetailedWire]]] = {}
+    for wire in detailed_wires(model, detail):
+        if names_supply(wire.wire):
+            continue
+        for said in circuits.get(wire.wire.point, ()):
+            reached.setdefault(said.where, []).append((said, wire))
+    found: list[Unused] = []
+    for where, on in reached.items():
+        if not all(wire.own for _, wire in on):
+            continue
+        if any(said.value in wire.made for said, wire in on):
+            continue
+        points = [i for i, each in circuits.items() if any(s.where == where for s in each)]
+        nodes = {node for index in points for node in model.points[index].nodes}
+        clashes = [each for each in conflicts(model) if each.first.detail == detail]
+        if not model.unresolved.isdisjoint(nodes) or any(
+            where in (each.first.where, each.other.where) for each in clashes
+        ):
+            continue
+        first = min((said for said, _ in on), key=place)
+        lines = sorted({said.line.name for said, _ in on if said.line}, key=name_order)
+        made = min((model.text(node) for _, wire in on for node in wire.own), key=name_order)
+        why = (
+            f"{' and '.join(lines)} {'reaches' if len(lines) == 1 else 'reach'} only factory "
+            f"leads and cable cores, such as {made}, so {first.written.code(detail)} has no "
+            "effect."
+        )
+        found.append(Unused(first, why, True))
     return found
+
+
+def names_supply(wire: ModelWire) -> bool:
+    """Say whether *wire* runs from the output of a power supply to the name of that output."""
+    return wire.connection.kind == "supply"
 
 
 def detailed_wires(model: Model, detail: Detail) -> list[DetailedWire]:
     """Return each wire of *model* with what states its *detail*, in the order of `model.wires`."""
     col = model.collected
-    own = {
+    own: dict[int, Value | None] = {
         col.pin(rec, pin): color if detail == "color" else None
-        for rec in (*model.project.devices, *(cable._rec for cable in model.project.cables))
+        for rec in _records(model)
         for pin, color in rec.conductors.items()
     }
+    if detail == "gauge":
+        own |= {node: said.value for node, said in core_sizes(model).items()}
     pinned: dict[int, list[Stated]] = {}
     numbered: dict[int, list[Stated]] = {}
     for each in reaches(model):
@@ -319,7 +406,7 @@ def _reaches(model: Model) -> list[Reach]:
         else:
             nodes = set(point.nodes)
             on = {index for index, wire in enumerate(model.wires) if wire.point == point.index}
-            name = _name(model, point.index)
+            name = wire_name(model, point.index)
         said = Stated(each.detail, each.value, each.written)
         reach = found.setdefault((said, point.index), Reach(said, set(), set(), name))
         reach.wires |= on
@@ -367,6 +454,20 @@ def _stated(decl: PinDecl) -> list[Stated]:
 
 
 def of_supplies(model: Model, detail: Detail) -> dict[int, list[Stated]]:
+    """Return the *detail* that the supplies on each point give their circuits, by its index.
+
+    A detail that no wire can take (`unused()`) is not in it, so the wire
+    from the output of a power supply to its name doesn't have it either.
+    """
+    idle = {each.said.where for each in _unused_of_supplies(model, detail)}
+    return {
+        index: used
+        for index, on in _said_by_supplies(model, detail).items()
+        if (used := [said for said in on if said.where not in idle])
+    }
+
+
+def _said_by_supplies(model: Model, detail: Detail) -> dict[int, list[Stated]]:
     """Return the *detail* that the supplies on each point state, by its index, in file order."""
     col = model.collected
     said = [
@@ -399,7 +500,7 @@ def place(said: Stated) -> tuple[str, int, int, str, str]:
     return (said.where.file, said.where.line, said.where.col, str(said.value), line)
 
 
-def _name(model: Model, index: int) -> str:
+def wire_name(model: Model, index: int) -> str:
     """Return how a finding names the wires on the point *index*, at the start of a sentence."""
     name = model.points[index].name
     return f"Wire {name}" if name else "One wire"

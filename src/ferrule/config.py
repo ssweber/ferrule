@@ -174,7 +174,13 @@ def _read(file: Path, table: str | None) -> Preset | None:
     if "style" not in data:
         found.append(_unset(file, file))
     placed = tuple(place(found, reader({str(file): text})))
-    lines = {name: _at(file, places, (*above, COLORS_KEY, name)) for name in settings.colors.named}
+    table_of_colors = data.get(COLORS_KEY)
+    lines = {
+        name: _at(file, places, (*above, COLORS_KEY, name))
+        for name in (table_of_colors if isinstance(table_of_colors, dict) else ())
+        # A name of the shop's own with a wrong value has a finding, and it is not in the colors.
+        if settings.colors.has(name)
+    }
     colors = replace(settings.colors, places=lines)
     return Preset(settings.preset or DEFAULT, settings.style, file, placed, colors)
 
