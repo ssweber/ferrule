@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ferrule.colors import Color
+from ferrule.colors import Color, ShopColors
 from ferrule.findings import Finding, finding, site
 from ferrule.resolve import Model
 from ferrule.wire_details import Conflict, Stated, conflicts, unused
@@ -74,12 +74,20 @@ def _fits(stated: Stated) -> tuple[int, int, bool]:
     return len(values), line.supply.index(line.name), neutral
 
 
-def detail_unused(model: Model) -> list[Finding]:
+def detail_unused(model: Model, shop: ShopColors) -> list[Finding]:
     """Report each detail that no wire takes.
 
     It stands beside a wire number, on a `.pin()`, or on a supply that
-    reaches only factory leads and cable cores.
+    reaches only factory leads and cable cores. A `Rail.supply()` with an outside
+    color of *shop* gets no warning, because that color can say that it comes
+    from another panel (`ferrule.another_panel`). A color that *shop* also gives to an
+    ordinary circuit can't say that.
+
+    `ferrule.build` calls this check itself, because the other checks don't read
+    the colors of the shop.
     """
+    outside = {shop.outside_ac, shop.outside_dc, shop.outside_neutral} - shop.ordinary
+    rails = {rail.supply_names for rail in model.project.rails}
     return [
         finding(
             f"{each.said.detail}-unused",
@@ -94,4 +102,7 @@ def detail_unused(model: Model) -> list[Finding]:
             level="warning",
         )
         for each in unused(model)
+        if each.said.line is None
+        or each.said.line.supply not in rails
+        or each.said.value not in outside
     ]

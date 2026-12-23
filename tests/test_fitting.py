@@ -152,8 +152,8 @@ class Suppressor(Device):
 
 
 MAIN = Location("Main")
-L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
+with MAIN: L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+with MAIN: DC_24V, DC_0V = Rail.supply("DC_24V", neutral="DC_0V", volts="24vdc")
 """
 
 RELAY = '    R{n} = ControlRelay("R{n}").pin(Return, DC_0V).spare("13", "14")\n'

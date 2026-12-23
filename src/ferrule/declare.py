@@ -201,8 +201,10 @@ class Rail:
     (`_wrong_keyword()`).
 
     A rail declared inside a `Location` block is mounted there, where its
-    bar is, and `location` holds that block. A rail declared outside every
-    block has no location, and `location` is None. Neither is a finding.
+    bar is, and `location` holds that block. A supply comes from there too. When
+    no switch says `main=True`, the build reads the location to find the
+    supplies from another panel (another_panel.py). A rail declared outside every
+    block has no location, and `location` is None. The recorder reports neither.
 
     A line keeps the voltage between two lines of its supply as `voltage`,
     and the voltage from a line to the neutral as `to_neutral`. Only a long

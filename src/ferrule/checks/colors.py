@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from difflib import get_close_matches
 
+from ferrule.another_panel import Supply, came_from, outside_kinds, rails_of, telling
+from ferrule.checks._common import joined
 from ferrule.colors import CIRCUITS, NAMED_HERE, ShopColors
 from ferrule.data import nfpa_colors, rows
 from ferrule.findings import Finding, Where, finding, site
@@ -16,7 +18,7 @@ from ferrule.parts import Source
 from ferrule.project import name_order
 from ferrule.resolve import Model, ModelWire
 from ferrule.volts import spread
-from ferrule.wire_colors import WireColor
+from ferrule.wire_colors import WireColor, supplies_in_doubt
 from ferrule.wire_details import Stated, names_supply, wire_name
 
 
@@ -119,3 +121,71 @@ def _is_ground_wire(model: Model, wire: ModelWire, earthed: set[int]) -> bool:
         if pin is not None and pin.function == "Earth":
             return True
     return False
+
+
+def outside_unknown(model: Model, shop: ShopColors) -> list[Finding]:
+    """Ask which supply comes from another panel, and so stays live when the main switch is off.
+
+    A drawing gets one finding at most, and only when the answer changes the
+    color of a wire. Each way that the hint names removes the question. A drawing with
+    a main switch that has a wire never gets it.
+    """
+    asked = supplies_in_doubt(model, shop)
+    if not asked:
+        return []
+    came = {supply: came_from(model, supply) for supply in asked}
+    placeless = tuple(supply for supply, at in came.items() if at is None)
+    ways = []
+    if placeless:
+        reason = f"the drawing doesn't say which panel {_either(placeless)} comes from"
+        ways.append(
+            "declare the supply of this panel under the location that has the devices, and a "
+            "supply from another panel under a location that has none"
+        )
+    else:
+        places = sorted({at.name for at in came.values() if at is not None}, key=name_order)
+        reason = f"the drawing doesn't say which of {joined(places)} is another panel"
+    # A switch that says it already has no wire yet, or there would be no question.
+    if any(rec.main is False for rec in model.project.devices):
+        ways.append("write main=True on the main switch")
+    ways.append(f"write {_colors_to_write(model, shop, asked)}")
+    return [
+        finding(
+            "outside-unknown",
+            *(next(iter(rails_of(model)[supply].values())).where for supply in asked),
+            problem=f"ferrule can't tell whether {_either(asked)} stays live when the main switch "
+            f"is off, because {reason}. The wire colors that depend on it are empty.",
+            hint=", or ".join(ways) + ". On a supply that doesn't stay live, write its usual color",
+            level="info",
+        )
+    ]
+
+
+def _either(supplies: tuple[Supply, ...]) -> str:
+    """Return how a finding names one of *supplies*: "F1/FN or L1/L2/L3"."""
+    return " or ".join(map("/".join, supplies))
+
+
+def _colors_to_write(model: Model, shop: ShopColors, supplies: tuple[Supply, ...]) -> str:
+    """Return the part of a hint after "write": the `color=` that says that a supply stays live.
+
+    A supply that doesn't say whether it is AC or DC needs its voltage first.
+    When *shop* has no color that tells an outside circuit apart, the table needs
+    one first.
+    """
+    write, first = [], []
+    for supply in supplies:
+        rails = [*rails_of(model)[supply].values()]
+        kinds = outside_kinds(rails)
+        name = _either((supply,))
+        if len(kinds) > 1:
+            first.append(f"State the voltage of {name} first, with volts=")
+        elif (color := telling(shop, kinds[0])) is None:
+            first.append(f"Give `{kinds[0]}` a color of its own in `wire_colors` first")
+        else:
+            colors = [(rail.neutral and shop.outside_neutral) or color for rail in rails]
+            # One color covers every line. A list has the color of the neutral last.
+            text = str(color) if {*colors} == {color} else ",".join(map(str, colors))
+            write.append(f'color="{text}" on {name}')
+    text = " or ".join(write) or "the outside color on it"
+    return ". ".join([f"{text} if it stays live", *dict.fromkeys(first)])

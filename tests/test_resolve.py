@@ -732,7 +732,8 @@ REDECLARED: dict[str, tuple[str, list[tuple[str, str]]]] = {
         [
             (
                 RAILS,
-                "; ".join(reversed(RAILS.split("; "))),
+                # The rails share one line, and `with MAIN:` stays at its start.
+                "with MAIN: " + "; ".join(reversed(RAILS.removeprefix("with MAIN: ").split("; "))),
             )
         ],
     ),

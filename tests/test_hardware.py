@@ -332,9 +332,9 @@ class DualPrimary(Transformer):
     }
 
 
-L1, L2 = Rail.supply("L1", "L2", volts="240vac")
-X1, X2 = Rail.supply("X1", "X2", volts="480vac")
 with Location("Main"):
+    L1, L2 = Rail.supply("L1", "L2", volts="240vac")
+    X1, X2 = Rail.supply("X1", "X2", volts="480vac")
     T1 = DualPrimary("T1", primary="240vac", secondary="24vac")
     T2 = DualPrimary("T2", primary="480vac", secondary="24vac")
     R1 = ControlRelay("R1").spare("contact")
@@ -380,7 +380,7 @@ def test_a_transformer_with_tap_jumpers_may_be_a_spare(
 ) -> None:
     # The type adds the jumpers, so the drawing can't remove them, and `.spare()` is clean.
     # The jumpers are still numbered and listed, because the shop fits them anyway.
-    head = DUAL_PRIMARY.split("\n\nL1, L2")[0]
+    head = DUAL_PRIMARY.split("\n\nwith Location")[0]
     text = (
         f"{head}\n\n"
         'with Location("Main"):\n'

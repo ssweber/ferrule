@@ -510,7 +510,9 @@ class DeviceRec:
     `groups` maps the name of each `Group` in the type to the group, with
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
-    type is a contactor, and `estop` when it is an emergency stop. `premade`
+    type is a contactor, and `estop` when it is an emergency stop. `main` is
+    True when the declaration says `main=True`, and None when the type has no
+    such option. `premade`
     is True when the type is a pre-made cable, such as a cordset. `pigtail`
     is True when the pins are the leads of a cable that comes out of the
     device, such as a sensor with no connector. `moves` is the type's
@@ -660,6 +662,7 @@ class DeviceRec:
     part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     estop: bool = False
+    main: bool | None = None
     premade: bool = False
     pigtail: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)

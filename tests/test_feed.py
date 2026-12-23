@@ -35,7 +35,7 @@ PASSED = panel(f"{FU1}\n{R1}", "with power(P):\n    with wire(FU1): load(R1)")
 
 def three_lines(text: str) -> str:
     """Return *text* with three supply rails and an earth rail declared on line 5."""
-    rails = 'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="240vac"); PE = Rail.earth("PE")\n'
+    rails = 'with MAIN: L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="240vac"); PE = Rail.earth("PE")\n'
     return text.replace("with MAIN:\n", rails + "with MAIN:\n", 1)
 
 

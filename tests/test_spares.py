@@ -486,10 +486,10 @@ OVERLOAD = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 
-P, N = Rail.supply("P", neutral="N", volts="24vdc")
-L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-PE = Rail.earth("PE")
 with Location("Main"):
+    P, N = Rail.supply("P", neutral="N", volts="24vdc")
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
     OL1 = Overload("OL1"){trip}
     C1 = Contactor("C1"){more}
     M1 = Motor("M1").pin(Earth, PE)
@@ -600,10 +600,10 @@ class TwoSets(Device):
     one = Contact(no=("11", "14"), nc=("11", "12"))
     two = Contact(no=("21", "24"), nc=("21", "22"))
 
-P, N = Rail.supply("P", neutral="N", volts="24vdc")
-L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-PE = Rail.earth("PE")
 with Location("Main"):
+    P, N = Rail.supply("P", neutral="N", volts="24vdc")
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
     H1 = ControlRelay("H1").spare("contact")
     M1 = Motor("M1").pin(Earth, PE)
     Q1 = Breaker("Q1", poles=3)

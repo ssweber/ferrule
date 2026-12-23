@@ -177,9 +177,8 @@ rows = [
 # it. The sections on the ground wires and on grounded conductors are rules,
 # and 13.2.4.3 is a choice that a shop may make another way. A ground wire can
 # be green, with or without a yellow stripe, and a grounded AC conductor can be
-# gray too. The table has the first color of each choice. The build can't tell
-# a conductor that stays live with the disconnect off, whose color is orange, so
-# that color has no row.
+# gray too. The table has the first color of each choice. The three outside rows
+# are for the conductors that stay live with the disconnect off.
 [conductor_colors]
 columns = ["circuit", "color", "section", "source"]
 rows = [
@@ -189,4 +188,7 @@ rows = [
     ["power", "BLK", "13.2.4.3(1)", "nfpa79-p50"],
     ["ac_control", "RED", "13.2.4.3(2)", "nfpa79-p50"],
     ["dc_control", "BLU", "13.2.4.3(3)", "nfpa79-p50"],
+    ["outside_ac", "ORG", "13.2.4.1(1)", "nfpa79-p50"],
+    ["outside_dc", "ORG/BLU", "13.2.4.1(2)", "nfpa79-p50"],
+    ["outside_neutral", "WHT/ORG", "13.2.3.2(2)", "nfpa79-p50"],
 ]
