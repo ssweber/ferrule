@@ -33,7 +33,7 @@ from test_grid import (
     without,
 )
 from test_place import pages, same_in_any_order, sound
-from ways import directed
+from ways import WAYS, directed
 
 import ferrule
 from ferrule import symbols
@@ -49,8 +49,9 @@ from ferrule.built import (
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import Glyph, Grid
 from ferrule.grid.compose import grid
-from ferrule.grid.layers import layers
+from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.nets import check, nets
+from ferrule.grid.page import package
 from ferrule.grid.place import place
 from ferrule.ids import PinId
 from ferrule.style import PRESETS, STYLE, Style
@@ -327,6 +328,56 @@ def test_a_header_cell_of_the_last_contact_does_not_stand_in_for_the_cell_of_the
     (right,) = [at for at in places if at[1] > found.end]
     faults = check(_cut_after(found, right), built, sheet)
     assert "the name that LS1:14 returns to" in [f.text for f in faults]
+
+
+# ── The symbol of a load with a return ────────────────────────────────
+
+DC_LOAD = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Load
+
+
+class DcLoad(Device):
+    windings = Load("+", Return("-"), symbol="{symbol}", default=True)
+
+
+P, M = Rail.supply("P", "M", volts="24vdc")
+with Location("Main"):
+    FU1 = Fuse("FU1")
+with Location("Field"):
+    M1 = DcLoad("M1")
+with Sheet("S"):
+    with power(P, ret=M), wire(FU1("5")): load(M1)
+"""
+
+
+@pytest.mark.parametrize(("symbol", "style"), cross({n: n for n in sorted(symbols.NAMES)}, WAYS))
+def test_a_load_with_a_return_draws_with_any_symbol_on_every_page_style(
+    symbol: str, style: Style
+) -> None:
+    built = build(DC_LOAD.format(symbol=symbol))
+    # The load states no draw, so the build can't rate the fuse.
+    assert [f.code for f in built.findings] == ["rating-missing"]
+    drawn = package(built, style)
+    assert drawn.findings == ()
+    (page,) = drawn.pages
+    assert glyph(page.placed.grid, "M1").symbol == symbol
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_a_24_vdc_motor_stands_between_its_supply_and_its_return(style: Style) -> None:
+    drawn = package(build(DC_LOAD.format(symbol="motor")), style)
+    (page,) = drawn.pages
+    placed = page.placed
+    motor = index(placed.grid, "M1")
+    names = {
+        entry.at.pin: entry.text
+        for entry in placed.entries
+        if isinstance(entry.at, AtSlot) and entry.at.glyph == motor and entry.at.name == "pin"
+    }
+    assert names == {"in": "+", "out": "-"}
 
 
 # ── The symbol of a part that no set lists ────────────────────────────

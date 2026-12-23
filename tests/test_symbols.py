@@ -1406,6 +1406,52 @@ def test_stubs_names_the_stubs_that_a_symbol_has_a_pin_for(symbol_set: SymbolSet
         assert symbols.stubs(name, lines, style) == has
 
 
+@pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
+@pytest.mark.parametrize("symbol_set", SETS)
+def test_every_symbol_of_a_part_with_a_pin_on_its_right_has_that_pin_on_each_line(
+    symbol_set: SymbolSet, flow: Flow
+) -> None:
+    # The page prints the name of each pin at the pin, so a missing pin stops the drawing.
+    style = directed(styled(symbol_set), flow)
+    for name, lines in itertools.product(NAMES, LINES):
+        for nc in (False, True):
+            sym = symbols.symbol(name, lines, nc, style, through=True)
+            for pin, line in itertools.product(("in", "out"), range(lines)):
+                place = sym.pin(pin, line)
+                assert place is not None, (name, lines, pin, line)
+                assert any(touches(shape, place.x, place.y) for shape in sym.shapes), (name, place)
+                if sym.names in ("outside", "inside"):
+                    slots = [s for s in sym.slots if (s.name, s.pin, s.line) == ("pin", pin, line)]
+                    assert len(slots) == 1, (name, lines, pin, line)
+
+
+@pytest.mark.parametrize("looks", [False, True], ids=["plain", "look"])
+@pytest.mark.parametrize("lines", LINES)
+def test_a_motor_with_a_return_is_the_motor_with_its_leads_mirrored(
+    lines: int, looks: bool
+) -> None:
+    style = STYLE if looks else replace(STYLE, look=None)
+    plain = symbols.symbol("motor", lines, style=style)
+    through = symbols.symbol("motor", lines, style=style, through=True)
+    assert set(plain.shapes) < set(through.shapes)
+    assert through.width == plain.width and through.stub("return") is None
+    assert (through.pin("earth", 0), plain.pin("out", 0)) == (plain.pin("earth", 0), None)
+
+    def points(lead: Shape) -> list[tuple[float, float]]:
+        assert isinstance(lead, Line | Polyline)
+        if isinstance(lead, Line):
+            return [(lead.x1, lead.y1), (lead.x2, lead.y2)]
+        return list(lead.points)
+
+    left = [points(s) for s in plain.shapes if isinstance(s, Line | Polyline)]
+    right = [points(s) for s in through.shapes if s not in plain.shapes]
+    assert len(left) == len(right) == lines
+    for lead, other in zip(left, right, strict=True):
+        assert [(plain.width - x, y) for x, y in reversed(other)] == [
+            pytest.approx(point) for point in lead
+        ]
+
+
 NAME_SIDES = [
     ((), "top"),
     (("bottom",), "top"),

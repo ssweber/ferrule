@@ -30,12 +30,16 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     Its lines run the way that `Style.direction` says. The glyph must name a symbol: a name,
     an arrow or a join has none. A span's symbol is its box over lines one
     line gap apart (`spread()`). Every symbol has a chevron at a pin for
-    each plug of `Glyph.plugs`.
+    each plug of `Glyph.plugs`. When a line of the glyph has a pin on its
+    right, such as the `Return` pin of a load, every symbol has pin "out".
     """
     assert glyph.symbol is not None
     if glyph.parts:
         return spread(glyph, tuple(i * style.line_gap for i in range(glyph.lines)), style)
-    return symbols.symbol(glyph.symbol, glyph.lines, glyph.nc, style, style.labels, glyph.plugs)
+    through = any(last is not None for _, last in glyph.pins)
+    return symbols.symbol(
+        glyph.symbol, glyph.lines, glyph.nc, style, style.labels, glyph.plugs, through
+    )
 
 
 def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
