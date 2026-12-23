@@ -116,6 +116,10 @@ class Labels:
       plug.
     - `box_gap(style)` returns the gap along a line before, between and
       after the pin names that it prints in a box.
+    - `listed(to_end, up, style)` returns where a coil's contact list
+      starts, from the end of the coil's line: the x of its left edge and
+      the y of its first line. Each picture ends *to_end* right of the
+      left edge. The first line of the list reaches *up* over its own y.
     """
 
     flow: Flow
@@ -125,6 +129,7 @@ class Labels:
     lever: Callable[[Style], tuple[Way, float]]
     stub_gap: Callable[[float, float, Style], tuple[float, float]]
     box_gap: Callable[[Style], float]
+    listed: Callable[[float, float, Style], tuple[float, float]]
 
     def room(self, style: Style) -> float:
         """Return the least room that a symbol needs before its first line, across the lines, for its stack.
@@ -562,6 +567,8 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             # The stub runs down, and the names stand left of it. They move down past the plugs.
             stub_gap=lambda half, reach, style: (style.line_clear, style.pin_gap + reach),
             box_gap=lambda style: style.text_gap,
+            # The list stands right of the return rail, with its first contact level with the coil.
+            listed=lambda to_end, up, style: (style.label_gap, 0.0),
         ),
         UPRIGHT: Labels(
             UPRIGHT,
@@ -578,6 +585,8 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             # The name at the foot of a box stands over the end of its line. So the gap leaves
             # room for the part of the text under its baseline.
             box_gap=lambda style: max(style.text_gap, _descent("pin", style)),
+            # The list stands under the return rail, and the pictures end where the path does.
+            listed=lambda to_end, up, style: (-to_end, style.label_gap + up),
         ),
     }
 )
@@ -585,6 +594,11 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
 
 ON_FIGURES: Labels = LABELS[LEVEL]
 """The places of the texts on the figure of a block. A figure reads level on both pages."""
+
+
+def as_read(style: Style) -> Style:
+    """Return *style* for a drawing inside a line of text, whose own lines run from left to right on every page."""
+    return replace(style, direction=LEVEL)
 
 
 def labels_of(style: Style) -> Labels:

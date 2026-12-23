@@ -405,14 +405,14 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     assert text_in(parts["FU1.path"]) == ["FU1", "1", "2", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
-    # Under the coil, the zone of the contact that it moves: the zone of the
+    # In the coil's contact list, the pins of the contact that it moves and the zone of the
     # middle of the contact's lines.
     contact = lines_in(parts["CR1.contact"])
     xs = [x for line in contact for x in (line.x1, line.x2)]
     ys = [y for line in contact for y in (line.y1, line.y2)]
     middle = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
     zone = reference(small.sheets[0].number, *middle, replace(STYLE, border=IEC))
-    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", f"({zone})"]
+    assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", "13", "14", f"({zone})"]
     # The grid draws the contact in row C, column 2. A change that moves it fails here first.
     assert zone == "2-C-2"
 

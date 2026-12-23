@@ -643,7 +643,7 @@ def test_a_wire_on_a_page_that_a_cut_made_lists_that_page(tmp_path: Path) -> Non
     drawn = package(built)
     assert [p.label for p in drawn.pages] == ["2", "2.1", "2.2", "3"]
     page = {row.number: row.page for row in wire_list(built, drawn)}
-    assert [page[str(n)] for n in (1, 16, 17, 32, 33, 40, 41)] == [
+    assert [page[str(n)] for n in (1, 17, 18, 33, 34, 40, 41)] == [
         "2",
         "2",
         "2.1",
@@ -655,10 +655,10 @@ def test_a_wire_on_a_page_that_a_cut_made_lists_that_page(tmp_path: Path) -> Non
     # The rail P runs down every page, and a wire from it lists the page of its pin.
     rails = {row.end: row.page for row in wire_list(built, drawn) if row.start == "P"}
     assert rails["LS1:13"] == "2"
-    assert rails["LS17:13"] == "2.1"
+    assert rails["LS18:13"] == "2.1"
     assert rails["LS40:13"] == "2.2"
     returns = {row.end: row.page for row in wire_list(built, drawn) if row.start == "N1"}
-    assert [returns[f"R{n}:A2"] for n in (1, 17, 33)] == ["2", "2.1", "2.2"]
+    assert [returns[f"R{n}:A2"] for n in (1, 18, 34)] == ["2", "2.1", "2.2"]
 
 
 def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_draws_it(

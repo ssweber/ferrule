@@ -82,6 +82,7 @@ from ferrule.drawing import (
     ink,
     line_pins,
     line_ys,
+    mirrored,
     move,
     slash,
     snap,
@@ -350,6 +351,31 @@ def spread(
     if draw is None:
         raise LookupError(f"the entry of {name!r} in the set has no spread, so it spans no rows")
     return _symbol(draw(ys, style, spares), plugs, style)
+
+
+@dataclass(frozen=True)
+class Picture:
+    """The ink of a contact on a line of text. Its line runs to the right from x = 0 to `width`, at y = 0."""
+
+    shapes: tuple[Shape, ...]
+    width: float
+
+
+def picture(name: str, nc: bool, style: Style) -> Picture:
+    """Return the ink of contact *name* on one line, with its blade on the left pin and over the line.
+
+    The left pin of a changeover contact is its common, so the blade hangs
+    there. The rows draw an IEC contact with its blade on the other pin
+    (`HINGES`), and the blade of a closed one under the line. So the picture
+    of an IEC contact is mirrored, and that of a closed one is upside down
+    too. The mark of a timed contact turns with its blade, because the side
+    of the mark shows which way the blade is slow. *style* has level pages.
+    """
+    drawn = symbol(name, 1, nc, style, style.labels)
+    shapes = drawn.shapes
+    if entry(name, style.symbol_set).nc and HINGES[style.symbol_set] == "out":
+        shapes = tuple(mirrored(shape, drawn.width, nc, style) for shape in shapes)
+    return Picture(shapes, drawn.width)
 
 
 def _symbol(drawing: Drawing, plugs: Plugs, style: Style) -> Symbol:
@@ -2029,6 +2055,15 @@ IEC: Mapping[str, Entry] = MappingProxyType(
 
 SYMBOLS: Mapping[SymbolSet, Mapping[str, Entry]] = MappingProxyType({"ansi": ANSI, "iec": IEC})
 """Every set of symbols, by its name. `Style.symbol_set` names the set that a sheet draws."""
+
+HINGES: Mapping[SymbolSet, Literal["in", "out"]] = MappingProxyType({"ansi": "in", "iec": "out"})
+"""The pin that the blade of a contact hangs on, in each set.
+
+The plates of an ANSI contact have no hinge, and its other contacts hang on
+pin "in". An IEC blade hangs on pin "out". It leans over the line when the
+contact is open at rest, and under the line when it is closed. The blade of a
+selector switch leans by the position of its lever instead.
+"""
 
 NAMES = frozenset.intersection(*(frozenset(entries) for entries in SYMBOLS.values()))
 """Every `symbol=` that every set lists. The build warns about any other (`symbol-unknown`)."""

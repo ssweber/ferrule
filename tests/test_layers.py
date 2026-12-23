@@ -57,7 +57,8 @@ RECORDER = {
 # Quantities imports only recording modules, and they may not import data, so every
 # layer can read ratings. The boxes module reads a wire header of the built project as
 # series-parallel boxes. The board holds the lines of the figures of one page and imports
-# nothing. The figures module places the figure of each device drawn as a block. It
+# nothing. The coils module reads which contacts each coil moves from the built project, and
+# knows no page. The figures module places the figure of each device drawn as a block. It
 # reads the built project. It measures text with the fonts module, it takes the types of a box
 # and of a text role from the scene, its sizes from the style, the place of a wire's mark from
 # the labels and the form of a reference from the xref module. It puts the stubs and the jumpers
@@ -91,7 +92,8 @@ RECORDER = {
 # line or its symbol in each flow. It measures a turned text with the fonts. All three stand
 # outside the package, so that the symbols can read them. `GRID` lists every ferrule module that
 # each module of the package imports. It shows that none of the first eight imports the layers,
-# the placement, the drawing or the sheet module. The cut imports findings for the finding of a
+# the placement, the drawing or the sheet module. The lists module lays out the contact list of a
+# coil, and the placement puts it on the page. The cut imports findings for the finding of a
 # row that is taller or wider than a page. It asks its caller whether a page fits, and the sheet
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
@@ -117,6 +119,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "symbols": {"drawing", "flow", "fonts", "labels", "scene", "style"},
     "principles": {"fonts", "scene", "style", "symbols"},
     "boxes": {"built"},
+    "coils": {"built", "ids"},
     "board": set(),
     "frame": {"fonts", "scene", "style", "xref"},
     "tomlkeys": set(),
@@ -136,15 +139,17 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.mismatch": {"built", "findings", "grid"},
     "grid.cut": {"built", "findings", "grid"},
     "grid.text": {"grid"},
-    "grid.symbol": {"grid", "style", "symbols"},
-    "grid.layers": {"built", "grid", "style", "symbols", "under"},
+    "grid.symbol": {"grid", "labels", "style", "symbols"},
+    "grid.layers": {"built", "coils", "grid", "style", "symbols", "under"},
+    "grid.lists": {"coils", "fonts", "grid", "labels", "scene", "style", "symbols"},
     "grid.place": {"flow", "fonts", "frame", "grid", "labels", "scene", "style", "symbols"},
     "grid.draw": {"built", "grid", "scene"},
     "grid.owners": {"grid"},
-    "grid.refs": {"built", "fonts", "grid", "style", "xref"},
+    "grid.refs": {"built", "coils", "fonts", "grid", "style", "xref"},
     "grid.sheet": {"built", "frame", "grid", "scene", "style"},
     "grid.page": {
         "built",
+        "coils",
         "figures",
         "findings",
         "fonts",
@@ -301,9 +306,19 @@ GRID = {
     },
     "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
-    "grid.symbol": {"ferrule.grid.cells", "ferrule.style", "ferrule.symbols"},
+    "grid.symbol": {"ferrule.grid.cells", "ferrule.labels", "ferrule.style", "ferrule.symbols"},
+    "grid.lists": {
+        "ferrule.coils",
+        "ferrule.fonts",
+        "ferrule.grid.symbol",
+        "ferrule.labels",
+        "ferrule.scene",
+        "ferrule.style",
+        "ferrule.symbols",
+    },
     "grid.layers": {
         "ferrule.built",
+        "ferrule.coils",
         "ferrule.grid.cells",
         "ferrule.grid.screws",
         "ferrule.grid.symbol",
@@ -318,6 +333,7 @@ GRID = {
         "ferrule.frame",
         "ferrule.grid.cells",
         "ferrule.grid.layers",
+        "ferrule.grid.lists",
         "ferrule.grid.symbol",
         "ferrule.labels",
         "ferrule.scene",
@@ -336,6 +352,7 @@ GRID = {
     "grid.owners": {"ferrule.grid.cells"},
     "grid.refs": {
         "ferrule.built",
+        "ferrule.coils",
         "ferrule.fonts",
         "ferrule.grid.cells",
         "ferrule.grid.layers",
@@ -359,6 +376,7 @@ GRID = {
     },
     "grid.page": {
         "ferrule.built",
+        "ferrule.coils",
         "ferrule.figures",
         "ferrule.findings",
         "ferrule.fonts",
@@ -392,7 +410,7 @@ def test_a_module_of_the_grid_package_imports_exactly_its_list(name: str) -> Non
 
 # The functions of `ferrule.symbols` that only `ferrule.grid.symbol` calls in the grid package.
 # Each passes the text settings of the page's style, which a direct call can leave out.
-DRAWN = {"symbol", "spread", "stubs", "name_mark"}
+DRAWN = {"symbol", "spread", "stubs", "picture", "name_mark"}
 
 
 @pytest.mark.parametrize("path", sorted((SRC / "grid").glob("*.py")), ids=module_name)

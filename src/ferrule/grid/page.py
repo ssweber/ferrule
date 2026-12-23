@@ -42,6 +42,8 @@ Where things stand on a page:
 - The border, the zone bands, the line numbers and the title band are
   those of `ferrule.frame.border`. A line number prints at each line that
   a reference names.
+- The contact list of a coil stands past the last column of the rows, by the
+  end of the coil's line (`ferrule.grid.lists`).
 - `AtEnd(track)` is the band past the last column of the rows, beside a
   track. No layer puts anything there yet.
 
@@ -74,16 +76,17 @@ from dataclasses import dataclass, replace
 
 from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import BuiltProject, BuiltRailRef, not_clean
+from ferrule.coils import Moved
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.frame import Frame, border, page_title, title_cells, title_overflow
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
-from ferrule.grid.layers import AtSlot, Entry, marked
+from ferrule.grid.layers import AtList, AtSlot, Entry, marked
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
-from ferrule.grid.refs import PART_KINDS, Cite, Room, end, entries, room
+from ferrule.grid.refs import PART_KINDS, Cite, Room, contacts_of, end, entries, room
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
 from ferrule.ids import NodeId, PinId
@@ -340,6 +343,7 @@ def _refer(
     parts: dict[xref.Key, list[tuple[xref.Spot, bool]]] = {}
     rows: dict[tuple[str, str], list[xref.Spot]] = {}
     ends: list[xref.End] = []
+    contacts: dict[Moved, list[xref.Spot]] = {}
     rank = {put.grid.label: k for k, (_, put) in enumerate(placed)}
     # The place of each pin on each figure that draws it, in the order of the pages.
     on_figure: dict[tuple[str, str], list[xref.Spot]] = {}
@@ -350,6 +354,7 @@ def _refer(
             box = put.glyphs[index].box
             cx, cy = box.x + box.w / 2, box.y + box.h / 2
             if glyph.kind in PART_KINDS and glyph.device is not None:
+                spots: dict[int, xref.Spot] = {}
                 for line, part in parts_of(glyph):
                     if part is None:
                         continue
@@ -358,8 +363,10 @@ def _refer(
                     mx, my = put.middle(glyph.track + line, glyph.column)
                     at = (mx, my) if glyph.parts else (cx, cy)
                     # A reference by line names the line of the part, at y = `my`.
-                    spot = xref.Spot(label, *at, my)
-                    parts.setdefault((glyph.device, part), []).append((spot, glyph.nc))
+                    spots[line] = xref.Spot(label, *at, my)
+                    parts.setdefault((glyph.device, part), []).append((spots[line], glyph.nc))
+                for contact, line in contacts_of(grid, glyph, held.coils).items():
+                    contacts.setdefault(contact, []).append(spots[line])
             if glyph.kind not in NAME_KINDS:
                 for track, column in cells_of(glyph):
                     # The middle of the box along the lines, at the line of the pin.
@@ -431,6 +438,14 @@ def _refer(
                 if key is None or key not in on_figure:
                     return None
                 return Entry("references", at, on([key]))
+            case "contact":
+                contact = cite.contact
+                assert contact is not None
+                places = contacts.get(contact, ())
+                said = " ".join(xref.cite(spot, style, seen) for spot in places)
+                if not places and not contact.free:
+                    said = xref.NOT_DRAWN
+                return Entry("references", AtList(cite.glyph, cite.line), said, contact=contact)
 
     pages: list[tuple[int, Placed]] = []
     for number, put in placed:

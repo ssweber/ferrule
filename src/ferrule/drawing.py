@@ -376,6 +376,41 @@ def move(shape: Shape, dx: float, dy: float) -> Shape:
             return replace(shape, x=shape.x + dx, y=shape.y + dy)
 
 
+def mirrored(shape: Shape, width: float, over: bool, style: Style) -> Shape:
+    """Return *shape* of a level symbol of *width*, with its left and its right swapped.
+
+    With *over*, what stands under the line at y = 0 stands over it too, and
+    the other way round. A text still reads from left to right.
+    """
+    way = -1 if over else 1
+
+    def at(x: float, y: float) -> tuple[float, float]:
+        return width - x, way * y
+
+    match shape:
+        case Line():
+            (x1, y1), (x2, y2) = at(shape.x1, shape.y1), at(shape.x2, shape.y2)
+            return replace(shape, x1=x1, y1=y1, x2=x2, y2=y2)
+        case Polyline() | Polygon():
+            return replace(shape, points=tuple(at(x, y) for x, y in shape.points))
+        case Circle():
+            cx, cy = at(shape.cx, shape.cy)
+            return replace(shape, cx=cx, cy=cy)
+        case Arc():
+            cx, cy = at(shape.cx, shape.cy)
+            # Two swaps are half a turn. One swap also changes which end of the arc comes first.
+            start = (shape.start + 180 if over else 180 - shape.end) % 360
+            return replace(shape, cx=cx, cy=cy, start=start, end=start + shape.end - shape.start)
+        case Rect():
+            top = -shape.y - shape.h if over else shape.y
+            return replace(shape, x=width - shape.x - shape.w, y=top)
+        case Text():
+            # The middle of a text is about a third of its size above its baseline.
+            third = style.types[shape.role].size / 3
+            x, y = at(shape.x, shape.y - third)
+            return replace(shape, x=x, y=y + third)
+
+
 def ink(shapes: Sequence[Shape], style: Style) -> Box:
     """Return the box of the ink of *shapes*.
 

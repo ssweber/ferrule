@@ -1,16 +1,23 @@
 """The references layer of a page: which glyph prints a cross-reference, and what the reference names.
 
 `ferrule.xref` says what each reference reads. This module says where the
-grid prints one. Each is an entry of the layer "references" on slot "refs"
-of a glyph:
+grid prints one. Each is an entry of the layer "references". The first is
+an entry on a contact list (`AtList`), and the others are on slot "refs" of
+a glyph:
 
-- Under a part that moves other parts, such as a coil, one entry for each
-  place where a row names a part that it moves. Under a part that another
-  part moves, such as a contact, one entry for each place where a row
-  names the part that moves it.
-- Under a part of a device drawn as a block that prints none of those, one
-  entry with the mark of a figure. It names each figure of the device that
-  draws a pin of the part, at the place of the part's first pin on it.
+- On the contact list of a coil, one entry for each contact that the coil
+  moves (`ferrule.coils`). It names each place where a row draws the
+  contact, and it has no text for a free contact. The coil prints no
+  entry under it for a part that it moves. With `Style.contact_images`
+  "off", no coil has a list, and a coil prints what any other part prints.
+- Under a part that moves other parts, such as the poles of an overload,
+  one entry for each place where a row names a part that it moves. Under a
+  part that another part moves, such as a contact, one entry for each
+  place where a row names the part that moves it.
+- Under a part of a device drawn as a block that moves no part in use and
+  that no part moves, one entry with the mark of a figure. It names each
+  figure of the device that draws a pin of the part, at the place of the
+  part's first pin on it. So a coil whose contacts are all free has one.
 - At the name at an arrow to or from another sheet, one entry that names
   each arrow at the other end of the point.
 - At the name at an arrow of a page cut, one entry that names the arrow
@@ -47,14 +54,16 @@ less width than it holds.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
 from ferrule import fonts, xref
 from ferrule.built import BuiltProject
+from ferrule.coils import Coils, Moved
 from ferrule.grid.cells import CUT_KINDS, Glyph, Grid, cells_of, parts_of
-from ferrule.grid.layers import AtSlot, Entry, layers
+from ferrule.grid.layers import AtList, AtSlot, Entry, layers
 from ferrule.ids import NodeId, PinId
 from ferrule.style import STYLE, Style
 
@@ -75,7 +84,9 @@ class Room:
     place on a page of the project. `figures` holds each page that any
     earlier cut gave a figure of each pin of a block, by the pin's id,
     such as PLC1:X1. It can hold a page that the last cut no longer
-    draws that figure on.
+    draws that figure on. `coils` says which contacts each coil moves.
+    `contacts` holds how many times the rows draw each contact that a coil
+    moves. It leaves out a free contact, and one that they draw nowhere.
     """
 
     moves: xref.Moves
@@ -84,6 +95,8 @@ class Room:
     blocks: frozenset[str]
     outputs: frozenset[PinId]
     widest: str
+    coils: Coils
+    contacts: Mapping[Moved, int]
     figures: Mapping[PinId, frozenset[str]] = field(default_factory=dict)
 
     def on_figures(self, pins: Iterable[NodeId]) -> int:
@@ -106,12 +119,14 @@ class Cite:
       which is an arrow of a point or of a page cut.
     - "output": the terminal of supply output `pin` on each figure of its
       device that draws it.
+    - "contact": each place where a row draws `contact`.
     """
 
     glyph: int
-    kind: Literal["part", "figure", "arrow", "output"]
+    kind: Literal["part", "figure", "arrow", "output", "contact"]
     line: int = 0
     pin: PinId | None = None
+    contact: Moved | None = None
 
 
 def room(
@@ -130,6 +145,13 @@ def room(
     """
     named: dict[xref.Key, list[bool]] = {}
     ends: list[xref.End] = []
+    coils = Coils(built)
+    contacts = Counter(
+        contact
+        for grid in grids
+        for glyph in grid.glyphs
+        for contact in contacts_of(grid, glyph, coils)
+    )
     for grid in grids:
         for index, glyph in enumerate(grid.glyphs):
             if glyph.kind in PART_KINDS and glyph.device is not None:
@@ -154,8 +176,29 @@ def room(
         frozenset(device.tag for device in blocks),
         outputs,
         xref.widest_text(labels, style),
+        coils,
+        contacts,
         dict(figures or {}),
     )
+
+
+def contacts_of(grid: Grid, glyph: Glyph, coils: Coils) -> dict[Moved, int]:
+    """Return each contact of *coils* that *glyph* draws, with the first line that draws it.
+
+    The poles of one symbol are one place, so each of them has line 0. Only
+    a span draws a part on each line. A free contact is left out, because a
+    list gives it no reference.
+    """
+    if glyph.kind not in PART_KINDS or glyph.device is None:
+        return {}
+    found: dict[Moved, int] = {}
+    for line, at in enumerate(cells_of(glyph)):
+        part = glyph.parts[line] if glyph.parts else glyph.part
+        pins = {port.pin for port in grid.cells[at].ports if port.pin is not None}
+        for contact in coils.drawn(glyph.device, part, glyph.nc, pins):
+            if not contact.free:
+                found.setdefault(contact, line if glyph.parts else 0)
+    return found
 
 
 def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | None:
@@ -203,12 +246,19 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
     for index, glyph in enumerate(grid.glyphs):
         at = AtSlot(index, "refs")
         if glyph.kind in PART_KINDS and glyph.device is not None:
+            lists = _lists(index, glyph, room, style)
+            found += lists
             key = (glyph.device, glyph.part or "")
             lines = room.moves.lines(key, room.named) if glyph.part else 0
+            used = lines > 0
+            listed = [cite.contact for _, cite in lists if cite.contact and cite.line == 0]
+            if listed:
+                # A list names the places of the contacts, so nothing under the coil does.
+                lines, used = 0, not all(contact.free for contact in listed)
             mark = "no" if key in room.moves.moved else None
             for line in range(lines):
                 found.append((Entry("references", at, one, mark=mark), Cite(index, "part", line)))
-            if not lines and glyph.device in room.blocks:
+            if not used and glyph.device in room.blocks:
                 pins = [port.pin for cell in cells_of(glyph) for port in grid.cells[cell].ports]
                 count = room.on_figures(pin for pin in pins if pin is not None)
                 text = " ".join([wide] * (count - 1) + [one])
@@ -225,6 +275,28 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
         if pin is not None:
             text = " ".join([wide] * (room.on_figures([pin]) - 1) + [one])
             found.append((Entry("references", at, text), Cite(index, "output", pin=pin)))
+    return found
+
+
+def _lists(index: int, glyph: Glyph, room: Room, style: Style) -> list[tuple[Entry, Cite]]:
+    """Return an entry for each contact that a coil of *glyph* moves, with a stand-in for its references.
+
+    `Cite.line` is the line of the glyph that draws the coil. A free contact
+    has no text. Any other contact has room for a reference to each place
+    where the rows draw it. If they draw it nowhere, as with a contact that
+    `.pin()` wires, it reads "(not drawn)".
+    """
+    if style.contact_images == "off" or glyph.device is None:
+        return []
+    found: list[tuple[Entry, Cite]] = []
+    for line, part in parts_of(glyph):
+        for contact in room.coils.listed(glyph.device, part):
+            places = room.contacts.get(contact, 0)
+            text = " ".join([room.widest] * places)
+            if not places and not contact.free:
+                text = xref.NOT_DRAWN
+            entry = Entry("references", AtList(index, line), text, contact=contact)
+            found.append((entry, Cite(index, "contact", line, contact=contact)))
     return found
 
 

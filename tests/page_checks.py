@@ -51,7 +51,7 @@ from ferrule import figures, fonts, symbols, xref
 from ferrule.built import BuiltCords, BuiltProject, row_pins
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
-from ferrule.grid.layers import AtLead, AtPort, AtSlot, Entry
+from ferrule.grid.layers import AtLead, AtList, AtPort, AtSlot, Entry
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import overlaps, wires
 from ferrule.grid.refs import PART_KINDS, end
@@ -110,10 +110,13 @@ def cites(text: str) -> list[str]:
 
 
 def references(page: Page) -> dict[int, list[Entry]]:
-    """Return the references of *page* that print a text, by the glyph that prints them."""
+    """Return the references of *page* that print a text, by the glyph that prints them.
+
+    The references of a coil stand in its contact list.
+    """
     found: dict[int, list[Entry]] = {}
     for entry in page.placed.entries:
-        if entry.layer == "references" and isinstance(entry.at, AtSlot) and entry.text:
+        if entry.layer == "references" and isinstance(entry.at, AtSlot | AtList) and entry.text:
             found.setdefault(entry.at.glyph, []).append(entry)
     return found
 
@@ -178,6 +181,14 @@ def references_of(
                 key = (glyph.device, glyph.part or "")
                 lines: Lines = []
                 for entry in found:
+                    if entry.contact is not None:
+                        # A line of a contact list names each place that draws its contact.
+                        among = [f"{glyph.device}.{entry.contact.part}"]
+                        mark = "nc" if entry.contact.nc else "no"
+                        lines += [
+                            (mark, named(word, among, places, style)) for word in cites(entry.text)
+                        ]
+                        continue
                     if entry.mark == "figure":
                         # A reference to a figure lists every figure that draws a pin of the part.
                         among = [str(pin) for pin in ports(grid, glyph)]

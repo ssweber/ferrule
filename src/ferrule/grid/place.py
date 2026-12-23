@@ -59,7 +59,9 @@ room before its line and room after it.
 
 The last run of each row is long, so the loads stand in line at the
 return rail. In a style with a foot rail (`Style.foot`), the return
-rail stands at one place on every page, and the band past it is free.
+rail stands at one place on every page, and only contact lists stand in
+the band past it. The rail of a page stands elsewhere when the page's
+circuits or its lists are too long for that place (`_Placer._stretch`).
 In any other style, the column where the rows end stands halfway along
 the page or further. A wire number stands at the middle of its run:
 the straight line into a glyph, back to the pin, the corner or the hop
@@ -68,6 +70,18 @@ the other, at the middle of the shortest of those runs.
 The mark of a wire is a slash with words beside it. It stands between the
 number and the pin where the line ends, clear of both, and a mark on the
 line out of a part stands just past the part's pin (`_Placer._marks`).
+
+The contact list of a coil (`ferrule.grid.lists`) stands past the last
+column, at the track of the coil. It takes room in both directions, so the
+cut of a sheet counts it:
+
+- Across the lines, the tracks grow until each list ends before the line of
+  the next track and before the next list (`_fit_lists`). Only lists stand
+  past the last column, so a list can use the room beside the texts of the
+  rows around it.
+- Along the lines, the page keeps a tail past its last column, as long as
+  its longest list. The return rail moves back for the tail when the room
+  past the rail is shorter (`_stretch`).
 
 `Style.labels` sets where three texts stand. On an upright page a wire
 number is turned to read up its line, and it stands on the side of the
@@ -114,9 +128,9 @@ row on their other side.
 
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
-lead, a cell, the room after a track or the end of a track, which this
-module finds. `Placed.at()` returns the place of any anchor. `place()`
-raises `LookupError` for an anchor that the page does not have, such as
+lead, a cell, the room after a track, the end of a track or the contact
+list of a coil, which this module finds. `Placed.at()` returns the place
+of any anchor. `place()` raises `LookupError` for an anchor that the page does not have, such as
 a slot that the glyph's symbol lacks. It raises `LookupError` too for a
 glyph whose symbol the set of the style does not list. The build gives
 every part a listed symbol, so only a grid made by hand can hold one.
@@ -151,6 +165,7 @@ from ferrule.grid.layers import (
     AtCell,
     AtEnd,
     AtLead,
+    AtList,
     AtPort,
     AtRoom,
     AtSlot,
@@ -158,6 +173,7 @@ from ferrule.grid.layers import (
     Entry,
     OnGlyph,
 )
+from ferrule.grid.lists import Listed, Row, column_widths, lay_list
 from ferrule.grid.symbol import name_mark, roomy, spread, symbol
 from ferrule.labels import labels_of
 from ferrule.scene import Anchor as TextAnchor
@@ -199,7 +215,8 @@ class Put:
     `entry` is the index of the entry in `Placed.entries`. A text that
     wrapped has one `Text` for each line. `shapes` holds what the entry
     draws beside text: a stub with its earth mark, the small contact
-    before a reference, or the dashed line of a link.
+    before a reference, the picture of a line of a contact list, or the
+    dashed line of a link.
     """
 
     entry: int
@@ -285,7 +302,8 @@ class Placed:
         The room after a track is the corner where the first column
         starts and the track ends, or the last of the fixed tracks after
         it. The end of a track is where its line meets the end of the
-        last column.
+        last column, and the list of a coil starts from the end of the
+        coil's track.
         """
         match anchor:
             case AtSlot():
@@ -318,6 +336,8 @@ class Placed:
             case AtEnd():
                 end = self.columns[-1].end if self.columns else 0.0
                 return self.xy(end, self.tracks[anchor.track].at)
+            case AtList():
+                return self.at(AtEnd(self.grid.glyphs[anchor.glyph].track + anchor.line))
             case _:
                 assert_never(anchor)
 
@@ -434,12 +454,12 @@ class _Past(Exception):
 def overlaps(placed: Placed) -> list[Overlap]:
     """Return each text of *placed* that stands on another text, on the ink of a symbol, or on a line.
 
-    The ink of another glyph is the box of its symbol and the box of its
-    stub. A text can stand inside the box of its own symbol, such as the
-    name of a pin of a PLC. So only the strokes of that symbol and of its
-    stub count for the text (`ferrule.fonts.struck`). The lines are those
-    of `wires()`. A text may stand on none of them, not even on a line of
-    its own glyph.
+    The ink of another glyph is the box of its symbol, the box of its
+    stub and the box of each picture of its contact list. A text can stand
+    inside the box of its own symbol, such as the name of a pin of a PLC.
+    So only the strokes of that glyph count for the text
+    (`ferrule.fonts.struck`). The lines are those of `wires()`. A text may
+    stand on none of them, not even on a line of its own glyph.
     """
     st = placed.style
     grid = placed.grid
@@ -476,7 +496,7 @@ def overlaps(placed: Placed) -> list[Overlap]:
     own = {index: list(sym.shapes) for index, sym in enumerate(placed.glyphs)}
     for put in placed.puts:
         entry = placed.entries[put.entry]
-        if put.shapes and isinstance(entry.at, AtPort | AtWire):
+        if put.shapes and isinstance(entry.at, AtPort | AtWire | AtList):
             inks.append((symbols.ink(list(put.shapes), st), entry.at.glyph))
             own[entry.at.glyph] += put.shapes
     found: list[Overlap] = []
@@ -557,7 +577,8 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
     the widest text that the entry can print, and this function puts the
     entry there. The new entry hangs on the anchor of the stand-in. Its
     text and its mark can differ, and they take the place and the
-    alignment of the stand-in. An entry with no text prints nothing. No
+    alignment of the stand-in. An entry with no text prints nothing. Only a
+    line of a contact list still prints its pins and its picture then. No
     band changes its size. A turned text stays turned. Raise
     `ValueError` for a stand-in that printed more than one line, and for
     a mark on a turned text.
@@ -574,6 +595,10 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
             raise ValueError(f"{new.at}: the entry hangs on another anchor than {old.at}")
         held[put.entry] = new
         if not put.texts:
+            continue
+        if old.contact is not None:
+            texts = tuple(replace(t, text=new.text) if t.role == "xref" else t for t in put.texts)
+            puts[k] = replace(put, texts=tuple(t for t in texts if t.text))
             continue
         if len(put.texts) != 1:
             raise ValueError(f"{old.at}: only an entry of one line can get another text")
@@ -775,6 +800,8 @@ class _Placer:
                 self.after[column] = max(self.after[column], half)
         self.off = [0.0] * len(grid.glyphs)
         self._fit_symbols()
+        # Each line of a contact list, by the index of its entry, from the end of its track.
+        self.rows = self._lists()
         self.above = [st.row_clear] * tracks
         self.below = [st.row_clear] * tracks
         for t, fixed in enumerate(self.fixed):
@@ -947,7 +974,7 @@ class _Placer:
         """Raise `LookupError` unless the grid has the glyph, the line, the cell or the track of *at*."""
         grid = self.grid
         match at:
-            case AtSlot() | AtPort() | AtLead() | AtWire():
+            case AtSlot() | AtPort() | AtLead() | AtWire() | AtList():
                 if not 0 <= at.glyph < len(grid.glyphs):
                     raise LookupError(f"{at}: the grid has no glyph {at.glyph}")
                 if not isinstance(at, AtSlot) and not 0 <= at.line < grid.glyphs[at.glyph].lines:
@@ -960,6 +987,30 @@ class _Placer:
                     raise LookupError(f"{at}: the grid has no track {at.track}")
             case _:
                 assert_never(at)
+
+    def _lists(self) -> dict[int, Row]:
+        """Return the lines of every contact list, by the index of the entry.
+
+        Two coils on one track share one list, in the order of the entries.
+        So do two coils on tracks a fixed space apart, because no track
+        between them can grow. That list stands at the track of the first.
+        """
+        held: dict[int, list[tuple[int, int, Listed]]] = {}
+        for index, entry in enumerate(self.entries):
+            if isinstance(entry.at, AtList):
+                assert entry.contact is not None
+                track = self.grid.glyphs[entry.at.glyph].track + entry.at.line
+                listed = (entry.contact, entry.text)
+                held.setdefault(self._ends(track)[0], []).append((index, track, listed))
+        wide = column_widths((c for found in held.values() for _, _, (c, _) in found), self.st)
+        rows: dict[int, Row] = {}
+        for found in held.values():
+            laid = lay_list([listed for _, _, listed in found], wide, self.st)
+            first = found[0][1]
+            for (index, track, _), row in zip(found, laid, strict=True):
+                back = self._down(first, track) - self._down(track, first)
+                rows[index] = row.moved(*self.flow.xy(0.0, -back))
+        return rows
 
     def _symbol(
         self, index: int, offsets: tuple[tuple[float, float], ...] | None = None
@@ -1379,6 +1430,7 @@ class _Placer:
     def _size_tracks(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the tracks until everything that stands in them fits."""
         self._fit_tracks(laid)
+        self._fit_lists()
         self._fit_rooms()
 
     def _fit_columns(self, laid: dict[int, list[_Laid]]) -> None:
@@ -1651,6 +1703,48 @@ class _Placer:
             at += size
         return found
 
+    def _tail(self) -> float:
+        """Return how far the contact lists of the page reach past its last column, along the lines."""
+        ends = [self.flow.spans(row.box)[1] for row in self.rows.values()]
+        return max(ends) + self.st.label_gap / 2 if ends else 0.0
+
+    def _fit_lists(self) -> None:
+        """Grow the tracks until each contact list stands clear of the other lists and of the lines of other tracks.
+
+        The first list starts after the start of the first track, and the
+        last one ends before the end of the last track. Tracks that stand a
+        fixed space apart count as one here, as in `_fit_tracks`.
+        """
+        # How far the list of each such group reaches over its first line and under its last.
+        held: dict[int, tuple[float, float]] = {}
+        for index, row in self.rows.items():
+            at = self.entries[index].at
+            assert isinstance(at, AtList)
+            track = self.grid.glyphs[at.glyph].track + at.line
+            top, bottom = self._ends(track)
+            _, _, c0, c1 = self.flow.spans(row.box)
+            up, down = -c0 - self._down(top, track), c1 - self._down(track, bottom)
+            before = held.get(top, (0.0, 0.0))
+            held[top] = max(before[0], up), max(before[1], down)
+        clear = self.st.row_clear
+        # How far the last list reaches past the last line that the loop took.
+        reach, last = 0.0, 0
+        for top in (t for t, fixed in enumerate(self.fixed) if not fixed):
+            bottom = self._ends(top)[1]
+            space = self.above[top] + (self.below[last] if top else 0.0)
+            up, down = held.get(top, (0.0, 0.0))
+            if top in held or reach > 0:
+                short = self._snap(max(reach, 0.0) + up + clear - space)
+                if short > 0:
+                    self.above[top] += short
+                    space += short
+            reach -= space + self._down(top, bottom)
+            if top in held:
+                reach = max(reach, down)
+            last = bottom
+        if reach > 0:
+            self.below[last] = max(self.below[last], self._snap(reach + clear))
+
     def _stretch(self) -> None:
         """Lengthen the run into the column where the rows end, so that the loads stand far along the page.
 
@@ -1658,28 +1752,37 @@ class _Placer:
         stands that far before the end of the room. A page whose circuits
         are too long for that keeps its length, so its rail stands further
         on. Without `Style.foot`, the column
-        where the rows end stands halfway along the page or further.
+        where the rows end stands halfway along the page or further. In
+        both, the run stops growing where the contact lists would leave the
+        room.
         """
         st, end = self.st, self.grid.end
         if not any(g.column == end and not g.across for g in self.grid.glyphs):
             return
         sizes = [self._full(c) for c in range(self.grid.columns)]
         starts = self._starts(sizes, "columns")
+        _, last, _, _ = self.flow.spans(self.room)
+        last = math.floor(round(last / st.grid, 9)) * st.grid
+        free = last - self._tail() - (starts[-1] + sizes[-1])
         if st.foot is None:
             half = self.flow.along(st.page_width, st.page_height) / 2
             short = half - (starts[end] + sizes[end])
+            if self.rows:
+                short = min(short, free)
         else:
             rail = self.grid.rail
-            _, last, _, _ = self.flow.spans(self.room)
-            last = math.floor(round(last / st.grid, 9)) * st.grid
             # The column of the rail has no width on a page that draws no line there. The loads of
             # such a page stand in line with those of the other pages, so the rail counts as drawn.
             lead = max(self.before[rail], st.lane / 2) + self.body[rail] / 2
             short = last - st.foot * st.grid - (starts[rail] + lead)
-            # The longer run moves no column past the end of the room.
-            short = min(short, last - (starts[-1] + sizes[-1]))
+            # The longer run moves no column and no list past the end of the room.
+            short = min(short, free)
         if short > 0:
-            self.before[end] += self._snap(short)
+            longer = self._snap(short)
+            if self.rows and longer > free + 1e-9:
+                # A list need not end on the grid, so the room before it can end off the grid.
+                longer = math.floor(free / st.grid + 1e-9) * st.grid
+            self.before[end] += longer
 
     def _fit_rooms(self) -> None:
         """Give each track the room that the notes of its `AtRoom` anchor need, after its own.
@@ -1761,7 +1864,7 @@ class _Placer:
     def _cell(self, index: int) -> tuple[int, int]:
         """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0)."""
         at = self.entries[index].at
-        if isinstance(at, OnGlyph):
+        if isinstance(at, OnGlyph | AtList):
             glyph = self.grid.glyphs[at.glyph]
             return glyph.track, glyph.column
         return 0, 0
@@ -1798,8 +1901,8 @@ class _Placer:
         return Band(on(start), on(at), on(at + body / 2), on(end), before, body, after)
 
     def _corner(self, columns: tuple[Band, ...], tracks: tuple[Band, ...]) -> tuple[float, float]:
-        """Return where the last column and the last track end, on the page."""
-        along = columns[-1].end if columns else 0.0
+        """Return where the last column and the lists past it end, and where the last track does, on the page."""
+        along = columns[-1].end + self._tail() if columns else 0.0
         across = tracks[-1].end if tracks else 0.0
         return self.flow.xy(along, across)
 
@@ -1869,7 +1972,7 @@ class _Placer:
         )
 
     def _put(self, found: Placed, index: int, entry: Entry) -> Put:
-        """Return entry *index*, which hangs on a cell, on the room after a track or on the end of a track."""
+        """Return entry *index*, which hangs on a cell, the room after a track, the end of a track or a list."""
         st = self.st
         at = entry.at
         size = st.types["note"].size
@@ -1891,6 +1994,9 @@ class _Placer:
             case AtEnd():
                 x, y = self.labels.end(self.flow.along(x, y), self.flow.across(x, y), st)
                 return Put(index, (Text(x, y + nth * step, entry.text, "note"),))
+            case AtList():
+                row = self.rows[index].moved(x, y)
+                return Put(index, row.texts, row.shapes)
             case AtSlot() | AtPort() | AtLead() | AtWire():
                 raise LookupError(f"{at}: no entry of layer {entry.layer!r} can hang there")
             case _:

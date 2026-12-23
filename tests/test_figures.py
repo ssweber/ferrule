@@ -307,9 +307,10 @@ def test_a_part_with_the_lines_of_a_coil_or_a_contact_prints_no_line_to_its_figu
 ) -> None:
     # The row stays as tall as it is without the figure, and sheet 4 stays on one page.
     _, found = tumbler
-    for label, part in (("4", "coil[1]"), ("6", "ch[1]")):
-        lines = figure_lines(found.page(label), "R5-8", part)
-        assert lines and not any(lines)
+    lines = figure_lines(found.page("6"), "R5-8", "ch[1]")
+    assert lines and not any(lines)
+    # The references of the coil stand in its contact list, and nothing stands under the coil.
+    assert figure_lines(found.page("4"), "R5-8", "coil[1]") == []
     assert [page.label for page in found.pages] == ["2", "3", "4", "5", "6", "7", "8", "9"]
 
 

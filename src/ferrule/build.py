@@ -89,7 +89,7 @@ from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, Wir
 from ferrule.lock import lock_path, read_lock
 from ferrule.motors import motors
 from ferrule.nicknames import Joined, join_nicknames, read_nicknames
-from ferrule.parts import Contact, Part, is_contact_set, lone_returns
+from ferrule.parts import Contact, Part, Through, is_contact_set, lone_returns
 from ferrule.project import BusPower, DeviceRec, RecordedProject, name_order
 from ferrule.protection import (
     Protection,
@@ -279,6 +279,8 @@ def built_project(model: Model, shop: ShopColors) -> BuiltProject:
                 delay=part.delay,
                 turn=part.turn if isinstance(part, Contact) else None,
                 relay=None if (relay := rec.relay_of(name)) is None else relay.name,
+                poles=_pole_ids(rec, part, nc=False),
+                nc=_pole_ids(rec, part, nc=True),
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
@@ -616,6 +618,8 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
         symbol = _part_symbol(rec, name, part)
         contact = is_contact_set(part)
         relay = rec.relay_at(name)
+        # The rows draw the part under the same tag and name (`ferrule.sheets`).
+        shown_as = None if owner.shown_on is rec else (owner.tag, owner.built_name(key))
         out.append(
             BuiltPart(
                 name,
@@ -626,6 +630,9 @@ def _block_parts(rec: DeviceRec) -> list[BuiltPart]:
                 contact,
                 delay=part.delay,
                 relay=None if relay is None else relay.name,
+                poles=_pole_ids(owner, part, nc=False),
+                nc=_pole_ids(owner, part, nc=True),
+                shown_as=shown_as,
             )
         )
     return out
@@ -817,6 +824,18 @@ def _shown(rec: DeviceRec, pins: tuple[str, ...], tag: str) -> tuple[str, ...]:
     """
     ids = [rec.pin_id(pin) for pin in pins]
     return tuple(found.pin if found.tag == tag else str(found) for found in ids)
+
+
+def _pole_ids(rec: DeviceRec, part: Part, nc: bool) -> tuple[tuple[PinId, PinId], ...]:
+    """Return the ids of the two pins of each pole of *part* of *rec*.
+
+    With *nc*, they are the poles of the normally closed side of a contact.
+    Only a Through part has poles.
+    """
+    if not isinstance(part, Through):
+        return ()
+    poles = part.nc if nc else part.poles
+    return tuple((rec.pin_id(first.name), rec.pin_id(last.name)) for first, last in poles)
 
 
 def _listed(symbol: str) -> str:
