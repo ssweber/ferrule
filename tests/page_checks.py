@@ -680,17 +680,17 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
     A reader takes such a name to mean that a part of the block connects to
     the rail. No part does. A drawing that the build rejects can keep such
     a name left of the rows, because the name is all that the page draws of
-    the source (`_Composer._needless`). A page can also show the own output
-    of a supply once with no line, when a block that starts nothing starts
-    from it and no line leaves another name of it.
+    the source (`_Composer._needless`). A name that gives a terminal or the
+    pin of a supply can also stay when a block that starts nothing starts
+    there, and no name with a line gives that pin. The page can need such a
+    name for the wire that it draws.
     """
-    outputs: set[NodeId] = set()
+    starts: set[NodeId] = set()
 
     def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
         if isinstance(item, BuiltPower) and starts_nothing(item):
             refs = [ref for ref in item.sources if isinstance(ref, BuiltPartRef)]
-            pins = (line[0].pin for ref in refs for line in ref.pins if line)
-            outputs.update(pin for pin in pins if isinstance(pin, PinId))
+            starts.update(line[0].pin for ref in refs for line in ref.pins if line)
         for each in () if isinstance(item, BuiltEnd) else item.body:
             walk(each)
 
@@ -709,8 +709,7 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
         left = glyph.column < found.rail
         if line or (built.errors and left):
             continue
-        if left and has & outputs - shown:
-            shown |= has
+        if left and has & starts - shown:
             continue
         at = glyph.track, glyph.column
         faults.append(f"the rail {glyph.text!r} at {at} of page {found.label} has no line")

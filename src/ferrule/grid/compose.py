@@ -107,7 +107,7 @@ as a glyph of kind "source". A block that starts at a bank starts at the
 name of its rail, such as "TB / P", and each row passes its own terminal
 (`_supply`). The page leaves out the name of a block when no line leaves
 it and the page shows elsewhere what it gives. It also leaves out the
-name when no row and no end starts there (`_needless`).
+name of a rail when no row and no end starts there (`_needless`).
 
 A Return pin lands the same way as a block starts, on the far side of its
 load.
@@ -1018,22 +1018,17 @@ class _Composer:
     def _needless(self) -> set[_Head]:
         """Return the names of blocks that no line leaves, and that the page can do without.
 
-        Each row of such a block starts at a cell elsewhere, or no row and no
-        end starts where the block does (`starts_nothing`).
-
-        In the second case, the name goes. The name of a supply's own output
-        stays once when no name with a line gives the output, because
-        nothing else on the page shows the output then. The symbol of a
-        terminal or a part that the block starts at also stays. Only names go.
-
-        In the first case, the name of a rail stays when no other name with
-        a line gives the rail, because the check asks for the name of each
-        rail that a row or an end starts from.
+        Each row of such a block starts at a cell elsewhere, or no
+        row and no end starts at the block's rail (`starts_nothing`). In the
+        second case, the name of the rail goes. In
+        the first case, the name of a rail stays when no other name with a line
+        gives the rail, because the check asks for the name of each rail that
+        a row or an end starts from.
         Any other name stays when the sheet shows neither the rail nor a
         terminal that the name gives. "TB-1 / 1" is then all that says where
         the line into the bank comes from.
 
-        Such a name also stays when it gives a terminal that no row draws and
+        A name also stays when it gives a terminal that no row draws and
         no row of the block starts elsewhere. An error of the build leaves
         such a name, and it is then all that the page draws of the source.
         """
@@ -1053,19 +1048,14 @@ class _Composer:
         for name, (block, source, given) in self.started.items():
             if name in self.left:
                 continue
-            if starts_nothing(block):
-                # The name of a supply's own output draws the wire from the pin of the supply.
-                own = {PinId, SupplyId} <= {type(pin) for pin in given}
-                needless = not own or given <= shown
-                if not needless:
-                    shown |= given
-            elif isinstance(source, BuiltRailRef):
-                needless = given <= shown
+            if isinstance(source, BuiltRailRef):
+                needless = given <= shown or starts_nothing(block)
             elif name in passed:
                 # A name such as "TB / 1" gives neither, so the page loses nothing without it.
                 needless = not given or not given.isdisjoint(shown | symbols)
             else:
-                needless = {pin for pin in given if isinstance(pin, StripEnd | PinId)} <= drawn
+                ends = {pin for pin in given if isinstance(pin, StripEnd | PinId)}
+                needless = ends <= drawn or given <= shown
             if needless:
                 found.add(name)
         return found
