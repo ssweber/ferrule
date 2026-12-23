@@ -448,6 +448,23 @@ def test_a_relay_with_the_plug_of_a_clip_still_fits_its_socket(tmp_path: Path) -
     assert built.findings == []
 
 
+def test_a_relay_with_a_contact_that_its_plug_lacks_gets_no_second_plug(tmp_path: Path) -> None:
+    pins = '"A1", "A2", "15", "16", "18"'
+    head = (
+        "from ferrule.parts import Attach\n"
+        f'class Socket(RelaySocket):\n    relay = Attach({pins}, kind="relay")\n'
+        f'class Own(TimerRelay):\n    base = Attach({pins}, kind="relay", plug=True)\nMAIN = '
+    )
+    text = HEAD.replace("MAIN = ", head) + (
+        '    H1, H2 = PilotLight("H1"), PilotLight("H2")\n'
+        '    K1 = Own("K1", on_delay="5 s", contacts="SPDT").mount(Socket())\n'
+        'with Sheet("S"):\n    with power(P, ret=N):\n        load(K1)\n'
+        "        with wire(K1.timed): load(H1)\n        with wire(K1.contact): load(H2)\n"
+    )
+    _, built = build_all(tmp_path, text)
+    assert built.findings == []
+
+
 def test_a_socket_with_a_tag_of_its_own_builds_clean(tmp_path: Path) -> None:
     # The rows name the relay, and its wires land on the socket's screws. So the socket is in
     # use, and the relay's .spare("contact") covers the socket's 13 and 14.

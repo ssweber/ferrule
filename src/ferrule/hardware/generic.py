@@ -636,17 +636,18 @@ class ControlRelay(Device):
 def _relay_plug(defs: Mapping[str, Decl]) -> dict[str, Attach]:
     """Return the plug that fits a relay socket, or nothing when the class declares one of its own.
 
-    Its own plug has the name `plug`, or it has the pins of the coil and of
-    every contact, under any name and of any kind. A plug for something
-    else, such as an LED clip on the coil, stands beside the one that this
-    returns. The plug has every pin of the relay: the coil's, then those of
-    the contacts, then those of the inputs that a part class adds.
+    Its own plug has the name `plug`, or it has the pins of the coil and of a
+    contact, under any name and of any kind. It can lack another contact, one
+    that has screws on the relay itself. A plug for something else, such as
+    an LED clip on the coil, stands beside the one that this returns. The
+    plug has every pin of the relay: the coil's, then those of the contacts,
+    then those of the inputs that a part class adds.
     """
     coil = defs.get("coil")
     pins = list(coil.pin_names) if isinstance(coil, Load) else []
-    needed = {*pins, *(p for d in defs.values() if isinstance(d, Contact) for p in d.pin_names)}
+    needed = [{*pins, *part.pin_names} for part in defs.values() if isinstance(part, Contact)]
     if "plug" in defs or any(
-        needed <= face.pins_in(defs)
+        any(some <= face.pins_in(defs) for some in needed or [{*pins}])
         for face in defs.values()
         if isinstance(face, Attach) and face.plug
     ):
