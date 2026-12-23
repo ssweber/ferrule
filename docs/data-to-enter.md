@@ -26,20 +26,18 @@ Notes:
 
 Source: NFPA 79 2024, section 13.2, read on 2026-12-04 (NFPA free access, viewer page 50, printed page 79-47).
 
-The table `conductor_colors` in `nfpa79.toml` has the first color of each kind of circuit that the build can tell. The rows here are the kinds that it can't tell, and the other colors that a clause accepts.
+The table `conductor_colors` in `nfpa79.toml` has the first color of each kind of circuit, with its clause. The rows here are the other colors that a clause accepts.
 
 | Conductor role | Color (and any stripe) | Clause | Must or may |
 |---|---|---|---|
 | Equipment grounding (PE) | Green with yellow stripes, or green-and-yellow | 13.2.2.1 | must; reserved for PE |
 | Grounded AC (neutral) | Gray, or three white stripes on another color (not green, blue or orange) | 13.2.3.1 | must |
-| Grounded, left live with the disconnect off | White with an orange stripe | 13.2.3.2(2) | must |
-| Ungrounded AC, left live with the disconnect off | Orange | 13.2.4.1(1) | must; reserved for this |
-| Ungrounded DC, left live with the disconnect off | Orange with a blue stripe | 13.2.4.1(2) | must; reserved for this |
 
 Notes:
 - 13.2.1.1: every conductor is identified at each termination by a number, letter, color or a mix, matching the drawings. Wiring inside a bought, fully wired device needs no more.
 - 13.2.1.2: wire numbers are Arabic numerals; letters are Roman, either case.
 - PE exceptions: green may be used for other things in a multiconductor cable under 50 V or Class 2 (13.2.2.1 Exception 1); any color may be PE if marked at every access point (Exception 2); a grounded control circuit may use green, or a bare wire, from the transformer to the panel's ground terminal (Exception 3). Where PE is plain by its shape, such as a braid, no color is needed but the ends carry the ground symbol or green (13.2.2.2).
+- The colors for a conductor that is left live with the disconnect off are a must: 13.2.3.2(2) for a grounded one, and 13.2.4.1 for an ungrounded one. Orange, and orange with a blue stripe, are reserved for this use. These notes don't say whether 13.2.4.1 covers the main feed up to the disconnect. Sam ruled that it keeps its normal color (`decisions.md`).
 - Orange exceptions: wiring inside a bought, fully wired device; and insulation not made in that color, such as high-temperature wire (13.2.4.1 Exceptions 1 and 2).
 - 13.2.4.2: a color runs the whole length of the wire, by insulation or by color markers. Multiconductor cable may be reidentified at installation.
 - 13.2.3 Exception 2: where the required colors are too restrictive for a machine, other identification at selected places is allowed, such as color coding, marking tape or tagging, posted inside the main panel.

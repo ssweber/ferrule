@@ -109,13 +109,13 @@ class Three(Device):
     takes = {"amps": ("rating", "a", "b", "c")}
     a, b, c = Source("A"), Source("B"), Source("C")
 
-PE = Rail.earth("PE")
-L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
-X1, X2, X3, X0 = Rail.supply("X1", "X2", "X3", neutral="X0", volts="208y/120vac")
-Y1, Y2, Y0 = Rail.supply("Y1", "Y2", neutral="Y0", volts="120/240vac")
-Q1, Q2, Q0 = Rail.supply("Q1", "Q2", neutral="Q0")
-P, N = Rail.supply("P", neutral="N", volts="24vdc")
 with Location("Main"):
+    PE = Rail.earth("PE")
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    X1, X2, X3, X0 = Rail.supply("X1", "X2", "X3", neutral="X0", volts="208y/120vac")
+    Y1, Y2, Y0 = Rail.supply("Y1", "Y2", neutral="Y0", volts="120/240vac")
+    Q1, Q2, Q0 = Rail.supply("Q1", "Q2", neutral="Q0")
+    P, N = Rail.supply("P", neutral="N", volts="24vdc")
     TB = Strip("TB", T=Terminals(3))
 """
 

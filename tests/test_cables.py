@@ -61,7 +61,7 @@ def drawing(devices: str, sheet: str, cables: str = CABLES) -> str:
         "from ferrule import *\n"
         "from ferrule.hardware.generic import *\n"
         'PANEL, FIELD = Location("Panel"), Location("Field")\n'
-        'P, N1, N2 = Rail.supply("P", "N1", "N2", volts="24vac"); '
+        'with PANEL: P, N1, N2 = Rail.supply("P", "N1", "N2", volts="24vac"); '
         'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")\n'
         'PE = Rail.earth("PE")\n'
         + cables

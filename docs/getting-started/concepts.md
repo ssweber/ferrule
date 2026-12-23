@@ -27,7 +27,7 @@ A `Rail` is a point that power comes in on, or the ground bar. `Rail.supply` dec
 
 ```python
 with panel:
-    breaker       = Breaker("CB1", "Control power", poles=1)
+    breaker       = Breaker("CB1", "Control power", poles=1, main=True)
     power_supply  = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
     DC_24V, DC_0V = power_supply.pos("24vdc"), power_supply.neg("0vdc")
     fuse          = Fuse("FU1", "24V field power")
@@ -39,6 +39,8 @@ with machine:
 ```
 
 A device has a tag and a description, which the drawing prints. The Python name is for you: make it say what the device does, and the rows read well.
+
+`main=True` says that `breaker` is the main switch of the panel. ferrule uses it for the [wire colors](#power-that-stays-live).
 
 A power supply makes new points. `power_supply.pos("24vdc")` is its positive output, and `"24vdc"` is the name that the drawing prints on it.
 
@@ -134,12 +136,15 @@ with Sheet("Inputs"):
 
 ```toml
 [wire_colors]
-earth       = "GRN"
-neutral     = "WHT"
-grounded_dc = "WHT/BLU"
-power       = "BLK"
-ac_control  = "RED"
-dc_control  = "BLU"
+earth           = "GRN"
+neutral         = "WHT"
+grounded_dc     = "WHT/BLU"
+power           = "BLK"
+ac_control      = "RED"
+dc_control      = "BLU"
+outside_ac      = "ORG"
+outside_dc      = "ORG/BLU"
+outside_neutral = "WHT/ORG"
 ```
 
 This table in `ferrule.toml` holds the wire colors of your shop. The ones here are the NFPA 79 colors, and ferrule uses them for each line that you leave out. The build works out which circuit a wire belongs to, and the wire list prints the color. A wire that feeds a motor, a power supply, a transformer or a drive has the power color, even when it also feeds control loads. The control color starts where only control loads follow. The build leaves the color empty when it can't tell the circuit, as on a thermocouple.
@@ -148,9 +153,34 @@ The device type of a load says which circuit it is on, and the contact or contac
 
 A shop that uses black everywhere writes `"BLK"` for `power`, `ac_control` and `dc_control`. NFPA 79 13.2.4.4 asks you to post colors other than its own inside the main panel.
 
-For a supply with other colors, state them where you declare it. Orange is for power that stays live when the main disconnect is off, such as a supply from another panel: `Rail.supply("F1", neutral="FN", volts="120vac", color="ORG,WHT/ORG")`. The list has one color for each line, in order, and the neutral comes last. With one color, the neutral keeps the color of your shop. The wires keep the color of their supply through contacts, fuses and terminals.
+For a supply with other colors, state them where you declare it, such as `color="BRN,GRY"`. The list has one color for each line, in order, and the neutral comes last. With one color, the neutral keeps the color of your shop. The wires keep the color of their supply through contacts, fuses and terminals.
 
 For one wire that is different, state the color beside its number: `guard("101", color="VIO")`. Every wire with that number gets the color. On a wire that has the name of a supply, such as 0vdc, the color covers only the wire at that contact, and the rest of the supply keeps its color. On a `.pin()`, as in `CR1.pin("A1", DC_24V, color="VIO")`, it covers only the wires that this `.pin()` makes. The page draws a slash across the wire, with the color beside it. The pages don't print the colors of the table. A factory lead has the color that you state in `leads=` on its device. The [size and the kind](#the-size-and-the-kind-of-a-wire) of a wire go in the same place.
+
+### Power that stays live
+
+```python
+mcc2 = Location("MCC2")
+
+with mcc2:
+    F1, FN = Rail.supply("F1", neutral="FN", volts="120vac")
+with panel:
+    next_running = ControlRelay("CR4", "Next conveyor runs").spare("contact")
+
+with Sheet("Next conveyor"):
+    with power(F1, ret=FN):                       load(next_running)
+```
+
+The three `outside` lines are for wires that stay live when the main switch of the panel is off. Write `main=True` on that switch, as `breaker` has. You can write it on any disconnect or breaker, and on more than one when the panel has several main switches. ferrule turns them off and follows the wires:
+
+- A dead wire keeps its normal color.
+- A wire that is still live is orange, and its neutral is white with an orange stripe. Behind a power supply, it is orange with a blue stripe. The wires of `F1` are orange because `breaker` doesn't turn them off.
+- A wire that is tapped off ahead of the main switch is still live too. The [horn and the beacon](#relay-modules) are fed from `L` ahead of `breaker`, so their wires are orange.
+- The main feed up to the switch keeps its normal color. It is what comes in on the line side of the switch, such as pin 1 of `breaker`. A generator that comes in on the load side is orange.
+
+A supply that doesn't go through the main switch in the drawing counts as live. A 24 V rail can come from a power supply that you don't draw. If that power supply is behind the switch, write the usual color on the rail.
+
+ferrule never picks the main switch for you. When no switch has `main=True`, only a supply from another panel is orange, with everything that it feeds. Declare each supply under the panel that it comes from, as `F1` is under `mcc2`. When the locations of two supplies don't say which one is from another panel, ferrule leaves the colors empty and asks. You can also answer with `color="ORG,WHT/ORG"` on the supply that stays live.
 
 ### A color for a kind of circuit
 
@@ -360,7 +390,7 @@ M1  Contactor
 | File | What is in it |
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-9` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-10` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

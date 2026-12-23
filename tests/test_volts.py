@@ -312,8 +312,8 @@ def test_a_load_between_a_phase_and_the_neutral_has_the_voltage_to_neutral(
 
 # The utility gives L and N. A UPS gives UL and UN. Nothing ties the two together.
 TWO_SOURCES = (
-    'L, N = Rail.supply("L", neutral="N", volts="120vac")\n'
-    'UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")'
+    'with MAIN: L, N = Rail.supply("L", neutral="N", volts="120vac")\n'
+    'with MAIN: UL, UN = Rail.supply("UL", neutral="UN", volts="120vac")'
 )
 TWO_SOURCES_DEVICES = (
     'SV1 = GasValve("SV1", va=12, volts="120vac")\nSV2 = GasValve("SV2", va=24, volts="120vac")'

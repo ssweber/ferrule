@@ -99,6 +99,7 @@ from ferrule.parts import (
     Input,
     Jumper,
     Load,
+    Main,
     Pin,
     Port,
     Source,
@@ -195,10 +196,13 @@ class Breaker(Device):
     Each pole runs from its odd screw to its even one. Sam chose these
     labels for the generic breaker and fuse. No sheet in
     the repo confirms them yet, so they are marked unconfirmed.
+
+    `main=True` says that it is the main switch of the panel.
     """
 
     takes = {"amps": ("rating", "poles")}
     poles: PartOption[Literal[1, 2, 3]] = PartOption()
+    main: bool = Main()
 
     def define(self) -> dict[str, Decl]:
         parts = super().define()
@@ -217,8 +221,11 @@ class Disconnect(Device):
     """A three-pole disconnect with one handle and no overcurrent protection.
 
     Its IEC symbol is that of a switch-disconnector, which may open under load.
+
+    `main=True` says that it is the main switch of the panel.
     """
 
+    main: bool = Main()
     poles = Through(*_POLES, symbol="disconnect")
 
 
@@ -228,8 +235,11 @@ class FusedDisconnect(Device):
 
     Its IEC symbol is that of a switch-disconnector with fuses, which may open
     under load.
+
+    `main=True` says that it is the main switch of the panel.
     """
 
+    main: bool = Main()
     takes = {"amps": ("rating", "poles")}
     poles = Through(*_POLES, symbol="fused_disconnect", protects="fuse")
 

@@ -24,6 +24,9 @@ it is on:
   a point that another source is on too, such as a drive's common that a
   `.pin()` ties to the 0 V rail, the build can't tell which circuit the wires
   belong to.
+- A wire that stays live when the main switch is off is on an outside circuit
+  (outside.py). When the build can't tell, the wire has a color only if the
+  shop's table gives both answers the same one.
 - A `neutral=` rail, or a source that is bonded to earth, is a grounded
   conductor.
 - On any other conductor, the loads of the point decide between a power
@@ -34,7 +37,9 @@ it is on:
 
 A wire has no color when the build can't tell the circuit, and when circuits
 of two colors reach it. That is a finding only when two supplies state
-colors for the wire and have none in common (`wire_details.conflicts`).
+colors for the wire and have none in common (`wire_details.conflicts`), or when
+the drawing doesn't say which supply comes from another panel
+(`supplies_in_doubt()`).
 """
 
 from __future__ import annotations
@@ -43,8 +48,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, TypeVar
 
+from ferrule.another_panel import Answers, Supply, from_another_panel
 from ferrule.colors import Circuit, Color, ShopColors
 from ferrule.opened import paths_in
+from ferrule.outside import outside
 from ferrule.parts import Load, LoadCircuit, Source
 from ferrule.project import DeviceRec
 from ferrule.quantities import HP, Voltage
@@ -97,18 +104,24 @@ class WireColor:
     by: frozenset[By] = frozenset()
 
 
-def wire_colors(model: Model, shop: ShopColors) -> list[WireColor]:
-    """Return the color of each wire of *model*, in the order of `model.wires`."""
-    circuits = _circuits(model, shop)
+def wire_colors(model: Model, shop: ShopColors, answers: Answers | None = None) -> list[WireColor]:
+    """Return the color of each wire of *model*, in the order of `model.wires`.
+
+    *answers* says which supplies are from another panel. Without it,
+    `from_another_panel()` finds them.
+    """
+    if answers is None:
+        answers = from_another_panel(model, shop)
+    circuits = _circuits(model, shop, answers)
     found: list[WireColor] = []
-    for each in detailed_wires(model, "color"):
+    for index, each in enumerate(detailed_wires(model, "color")):
         if each.made:
             # A conductor of a maker at both ends has the color of each.
             found.append(WireColor(", ".join(dict.fromkeys(map(str, each.made)))))
             continue
         # The `two-colors` check reports two stated colors, and the wire then has none.
         if each.takes_circuit:
-            given = circuits.get(each.wire.point, [])
+            given = circuits[index]
         else:
             given = [_stated(said) for said in each.exceptions]
         color = _only(color for color, _ in given)
@@ -126,35 +139,70 @@ def _stated(said: Stated) -> _Given:
     return said.value, said
 
 
+def supplies_in_doubt(model: Model, shop: ShopColors) -> tuple[Supply, ...]:
+    """Return the supplies that the build asks about, because each can come from another panel.
+
+    The result is empty when the answer changes the color of no wire.
+    """
+    answers = from_another_panel(model, shop)
+    asked = tuple(supply for supply, answer in answers.items() if answer is None)
+    if not asked:
+        return ()
+    no, yes = (
+        [each.text for each in wire_colors(model, shop, answers | dict.fromkeys(asked, live))]
+        for live in (False, True)
+    )
+    return () if no == yes else asked
+
+
 # ── The color of a circuit ─────────────────────────────────────────────
 
 
-def _circuits(model: Model, shop: ShopColors) -> dict[int, list[_Given]]:
-    """Return each color that a circuit on a point gives its wires, by the point's index."""
+@dataclass(frozen=True)
+class _Fed:
+    """A feed that starts a circuit whose color the voltage decides, and not its name."""
+
+    ac: bool
+    grounded: bool
+
+
+def _circuits(model: Model, shop: ShopColors, answers: Answers) -> list[list[_Given]]:
+    """Return each color that a circuit gives each wire, in the order of `model.wires`."""
     fed = voltages(model).feeds
     stated = of_supplies(model, "color")
     grounded = {bond.other for bond in model.bonds}
+    stays = outside(model, answers)
     volts = {rail.name: rail.voltage for rail in model.project.rails}
-    starts: dict[int, frozenset[_Start]] = {}
+    starts: dict[int, frozenset[_Start | _Fed]] = {}
     for point in model.points:
         if not point.sources:
             continue
-        found: set[_Start] = set(stated.get(point.index, ()))
+        found: set[_Start | _Fed] = set(stated.get(point.index, ()))
         if not found and not model.collected.earth.isdisjoint(point.sources):
             found = {"earth"}
         if not found:
-            found = _named(model, point, shop)
+            found |= _named(model, point, shop)
         for feed in () if found else fed.get(point.index, ()):
             # A neutral has no voltage of its own, so its lines say whether it is AC.
             volt = next((v for name in feed.supply if (v := volts.get(name))), feed.voltage)
             if volt is None or volt.ac == volt.dc:
                 found.add(None)
-            elif feed.neutral or point.index in grounded:
-                found.add("neutral" if volt.ac else "grounded_dc")
-            else:
-                found.add("ac" if volt.ac else "dc")
+                continue
+            found.add(_Fed(volt.ac, feed.neutral or point.index in grounded))
         starts[point.index] = frozenset(found or {None})
     loads = _loads(model)
+
+    def kinds(start: _Start | _Fed, wire: int) -> list[_Start]:
+        if not isinstance(start, _Fed):
+            return [start]
+        ac = start.ac
+        ordinary: _Start = "ac" if ac else "dc"
+        hot: _Start = "outside_ac" if ac else "outside_dc"
+        if start.grounded:
+            ordinary, hot = "neutral" if ac else "grounded_dc", "outside_neutral"
+        # When the build can't tell, both kinds count, and two colors give the wire none.
+        answer = stays.wires.get(wire, False)
+        return [ordinary, hot] if answer is None else [hot if answer else ordinary]
 
     def color(start: _Start, index: int) -> _Given:
         if isinstance(start, Stated):
@@ -165,10 +213,19 @@ def _circuits(model: Model, shop: ShopColors) -> dict[int, list[_Given]]:
             start = _kind(start, loads.get(index, set()))
         return (None, None) if start is None else (shop.of(start), start)
 
-    return {
-        index: [color(start, index) for start in reached]
-        for index, reached in spread(model, starts).items()
-    }
+    reached = spread(model, starts)
+    if stays.opened:
+        # Only the supplies that keep a wire live give it a color. The main switches are open for them.
+        live = {index: starts[index] for index in starts.keys() & stays.live}
+        reached |= spread(model, live, stays.opened)
+    return [
+        [
+            color(kind, wire.point)
+            for start in reached.get(wire.point, ())
+            for kind in kinds(start, index)
+        ]
+        for index, wire in enumerate(model.wires)
+    ]
 
 
 def _named(model: Model, point: ModelPoint, shop: ShopColors) -> set[_Start]:

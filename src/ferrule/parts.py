@@ -56,6 +56,7 @@ __all__ = [
     "Joins",
     "Jumper",
     "Load",
+    "Main",
     "Pin",
     "Port",
     "Reference",
@@ -1289,6 +1290,23 @@ def Host() -> Any:
     An annotation alone never makes an option a host.
     """
     return field(default=None, metadata={HOST_OPTION: True})
+
+
+MAIN_OPTION = "ferrule.main"
+"""The key in a dataclass field's metadata that `Main()` sets."""
+
+
+def Main() -> Any:
+    """Declare the option that says that a switch is the main switch of a panel.
+
+    Write it as the option's default: `main: bool = Main()`. The default is
+    then False. Only a declaration in a drawing writes `main=True`, because
+    the same part can be the main switch of one panel and not of another.
+
+    The first pin of each pole of the switch must be its line side, as in
+    `Through("1L1", "2T1")`. The build finds the main feed there.
+    """
+    return field(default=False, metadata={MAIN_OPTION: True})
 
 
 Decl = Part | Pin | Attach | Jumper | Joins | Group | Bus

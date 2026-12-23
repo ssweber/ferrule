@@ -17,7 +17,7 @@ from ferrule.built import BuiltBranches, BuiltPartRef, BuiltProject, BuiltRailRe
 from ferrule.project import PowerBlock
 
 RAILS = (
-    'P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); '
+    'with MAIN: P, N1 = Rail.supply("P", neutral="N1", volts="24vdc"); '
     'P2, N2 = Rail.supply("P2", neutral="N2", volts="24vdc")'
 )
 

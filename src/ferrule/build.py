@@ -82,7 +82,8 @@ from ferrule.built import (
 from ferrule.capacity import group_currents, load_text
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
-from ferrule.checks.colors import circuit_unnamed, green_not_earth
+from ferrule.checks.colors import circuit_unnamed, green_not_earth, outside_unknown
+from ferrule.checks.details import detail_unused
 from ferrule.colors import ShopColors
 from ferrule.connect import collect
 from ferrule.cords import Mounted, chain, land
@@ -133,7 +134,9 @@ def build(
     *colors* are the shop colors of the project's ferrule.toml, which
     `ferrule.config.preset()` reads. None gives the colors of NFPA 79. The
     build adds a warning for each line there whose circuit no part names, and
-    for each line that makes a wire green that is not a ground wire.
+    for each line that makes a wire green that is not a ground wire. When the
+    drawing doesn't say which supply stays live when the main switch is off,
+    the build adds an info that asks.
     """
     if lock is None and project.file is not None:
         lock = lock_path(project.file)
@@ -145,6 +148,7 @@ def build(
     shop = colors or nfpa_colors()
     colored = wire_colors(model, shop)
     checked += circuit_unnamed(model, shop) + green_not_earth(model, shop, colored)
+    checked += detail_unused(model, shop) + outside_unknown(model, shop)
     built = built_project(model, colored)
     texts = dict(project._sources)
     if read.path is not None and read.text:

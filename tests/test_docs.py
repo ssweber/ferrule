@@ -21,6 +21,7 @@ import pytest
 
 import ferrule
 from ferrule.cli import main
+from ferrule.wirelist import wire_list
 
 DOCS = Path(__file__).parent.parent / "docs"
 INDEX = DOCS / "index.md"
@@ -32,12 +33,12 @@ CONCEPTS = DOCS / "getting-started" / "concepts.md"
 PICTURES = {
     "index-horn.svg": (INDEX, "horn.page-2.svg", "0 0 654 125"),
     "quickstart-control.svg": (QUICKSTART, "pump.page-3.svg", "0 0 766 205"),
-    "concepts-outputs.svg": (CONCEPTS, "conveyor.page-4.svg", "0 0 766 225"),
-    "concepts-fan.svg": (CONCEPTS, "conveyor.page-5.svg", "0 0 766 355"),
-    "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-6.svg", "0 0 766 310"),
-    "concepts-blower.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 295"),
-    "concepts-alarms.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 355"),
-    "concepts-oven.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 225"),
+    "concepts-outputs.svg": (CONCEPTS, "conveyor.page-5.svg", "0 0 766 225"),
+    "concepts-fan.svg": (CONCEPTS, "conveyor.page-6.svg", "0 0 766 355"),
+    "concepts-exhaust.svg": (CONCEPTS, "conveyor.page-7.svg", "0 0 766 310"),
+    "concepts-blower.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 295"),
+    "concepts-alarms.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 355"),
+    "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
 }
 
 pytestmark = pytest.mark.skipif(not INDEX.exists(), reason="docs/ is not in the sdist")
@@ -151,6 +152,21 @@ def test_the_drawing_of_each_page_builds(
         if shown_on == page:
             kept = (DOCS / "images" / drawn).read_text(encoding="utf-8")
             assert kept == picture(tmp_path, drawn), "run `uv run python tests/test_docs.py`"
+
+
+def test_the_concepts_page_says_which_wires_are_orange(tmp_path: Path) -> None:
+    name, text = drawing_of(CONCEPTS)
+    save(tmp_path, name, text)
+    built = ferrule.build(ferrule.record(tmp_path / name))
+    outside = {row.color: set[str]() for row in wire_list(built) if "ORG" in row.color}
+    for row in wire_list(built):
+        if row.color in outside:
+            outside[row.color].add(" ".join(sorted((row.start, row.end))))
+    # The feed from the other panel, and the horn and the beacon ahead of the main switch.
+    assert outside == {
+        "ORG": {"CR4:A1 F1", "L R5-8:13", "L R5-8:14", "AS1:A1 R5-8:9", "PL6:X1 R5-8:10"},
+        "WHT/ORG": {"CR4:A2 FN", "AS1:A2 N", "N PL6:X2"},
+    }
 
 
 @pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS], ids=lambda page: page.stem)

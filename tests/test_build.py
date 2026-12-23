@@ -2084,7 +2084,7 @@ BOND = """\
 from ferrule import *
 from ferrule.hardware.generic import *
 MAIN = Location("Main")
-L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
+with MAIN: L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")
 with MAIN:
     PWS1 = PowerSupply("PWS1", phases=3).pin(Earth, PE).pin("-", PE)
     DC_24V, DC_0V = PWS1.pos("DC_24V"), PWS1.neg("DC_0V")

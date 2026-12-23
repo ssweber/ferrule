@@ -32,6 +32,9 @@ Circuit = Literal[
     "power",
     "ac_control",
     "dc_control",
+    "outside_ac",
+    "outside_dc",
+    "outside_neutral",
 ]
 """A kind of circuit that the build finds itself, as `ShopColors` lists them."""
 
@@ -94,6 +97,11 @@ class ShopColors:
     ungrounded conductor of a power circuit, AC or DC. `ac_control` and
     `dc_control` are for an ungrounded conductor of a control circuit.
 
+    The next three are for a circuit that stays live when the main
+    disconnect is off, except the main feed itself (outside.py).
+    `outside_neutral` is for its grounded conductor, AC or DC. `outside_ac`
+    and `outside_dc` are for its ungrounded conductors.
+
     `named` has the color of each kind that a part class names, as in
     `Source("DCM", circuit="drive_signal")`. A kind that the shop states no
     color for is not in it. `places` says where the file writes each of its
@@ -106,6 +114,9 @@ class ShopColors:
     power: Color | None = None
     ac_control: Color | None = None
     dc_control: Color | None = None
+    outside_ac: Color | None = None
+    outside_dc: Color | None = None
+    outside_neutral: Color | None = None
     named: Mapping[str, Color | None] = field(default_factory=dict)
     places: Mapping[str, Where] = field(default_factory=dict)
 
@@ -116,6 +127,11 @@ class ShopColors:
     def of(self, circuit: str) -> Color | None:
         """Return the color of the wires of *circuit*, or None when it has none."""
         return getattr(self, circuit) if circuit in CIRCUITS else self.named.get(circuit)
+
+    @property
+    def ordinary(self) -> frozenset[Color | None]:
+        """The colors of the circuits that the main switch cuts off, without those in `named`."""
+        return frozenset(self.of(name) for name in CIRCUITS if not name.startswith("outside_"))
 
 
 @dataclass(frozen=True)

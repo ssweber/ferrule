@@ -20,7 +20,7 @@ from ferrule.checks.connectors import cable_crowded, cable_open, connectors
 from ferrule.checks.contactors import contactors_both_on
 from ferrule.checks.contacts import contacts_unused
 from ferrule.checks.data import data_file
-from ferrule.checks.details import detail_unused, two_details
+from ferrule.checks.details import two_details
 from ferrule.checks.devices import device_rules, unguarded
 from ferrule.checks.headers import branch_twice, or_always_closed
 from ferrule.checks.inrush import coil_inrush
@@ -123,7 +123,6 @@ CHECKS: tuple[Check, ...] = (
     lock_stale,
     two_names,
     two_details,
-    detail_unused,
     number_on_rail,
     lock_contradicts,
     lock_renumbered,

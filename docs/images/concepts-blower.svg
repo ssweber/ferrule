@@ -242,7 +242,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Blower</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 7</text>
+  <text class="title" x="1078" y="736.33">Sheet 8</text>
  </g>
  <g class="point" data-point="PS1:+">
   <g class="wire" data-wire="24vdc&gt;SS1:11">

@@ -490,27 +490,36 @@ def feeds(
     return spread(model, fed)
 
 
+def pole_links(model: Model, opened: Set[frozenset[int]] = frozenset()) -> dict[int, set[int]]:
+    """Return the points that each point feeds through one pole of a Through part.
+
+    Every pole carries, except the poles in *opened*, each written as its two
+    pins. A point with a source of its own takes nothing through a pole.
+    """
+    circuit = Circuit.of(model, opened)
+    links: dict[int, set[int]] = {}
+    for a, b, _ in circuit.edges:
+        for at, to in ((a, b), (b, a)):
+            if to not in circuit.sources:
+                links.setdefault(at, set()).add(to)
+    return links
+
+
 def spread(
     model: Model, fed: dict[int, frozenset[T]], opened: Set[frozenset[int]] = frozenset()
 ) -> dict[int, frozenset[T]]:
     """Return *fed* with each point that its points reach through the poles of Through parts.
 
-    Every pole carries, except the poles in *opened*, each written as its
-    two pins.
+    `pole_links()` says which poles carry, with those in *opened* open.
     """
-    # A point with a source of its own takes nothing through a pole.
-    links: dict[int, set[int]] = {}
-    for a, b, _ in Circuit.of(model, opened).edges:
-        links.setdefault(a, set()).add(b)
-        links.setdefault(b, set()).add(a)
-    sourced = {p.index for p in model.points if p.sources}
+    links = pole_links(model, opened)
     reached: dict[int, set[T]] = {}
     for start, found in fed.items():
         seen = {start}
         queue = [start]
         for at in queue:
             for nxt in links.get(at, ()):
-                if nxt not in seen and nxt not in sourced:
+                if nxt not in seen:
                     seen.add(nxt)
                     queue.append(nxt)
                     reached.setdefault(nxt, set()).update(found)

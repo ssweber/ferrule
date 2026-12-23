@@ -152,6 +152,9 @@ def test_the_nfpa_colors_are_those_of_the_table() -> None:
         "power": "BLK",
         "ac_control": "RED",
         "dc_control": "BLU",
+        "outside_ac": "ORG",
+        "outside_dc": "ORG/BLU",
+        "outside_neutral": "WHT/ORG",
     }
 
 
@@ -768,7 +771,7 @@ def test_the_wire_list_of_tumbler_lacks_a_color_only_on_the_thermocouple() -> No
 REVIEWED = (
     HEAD
     + """\
-L1, N = Rail.supply("L1", neutral="N", volts="120vac")
+with MAIN: L1, N = Rail.supply("L1", neutral="N", volts="120vac")
 with MAIN:
     PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
     DC_24V, DC_0V = PS1.pos("24vdc"), PS1.neg("0vdc")
@@ -886,7 +889,7 @@ from ferrule.parts import Load
 class Heater(Device):
     takes = {"watts": ("draw", "element"), "volts": ("volts", "element")}
     element = Load("1", "2", symbol="box", default=True)
-P1, P2 = Rail.supply("P1", "P2", volts="480vac")
+with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="480vac")
 with FIELD: H1 = Heater("H1", watts=5000, volts="480vac")
 """
 VALVES = """\
@@ -899,9 +902,10 @@ with Sheet("S"):
     with power(B, ret=DC_0V), wire(LS3("3")): load(R2)
     with power(C, ret=DC_0V), wire(LS4("4")): load(V2)
 """
-VALVES_ON_AC = 'X1, X2 = Rail.supply("X1", neutral="X2", volts="120vac")\n' + VALVES.replace(
-    "DC_24V", "X1"
-).replace("DC_0V", "X2")
+VALVES_ON_AC = (
+    'with MAIN: X1, X2 = Rail.supply("X1", neutral="X2", volts="120vac")\n'
+    + VALVES.replace("DC_24V", "X1").replace("DC_0V", "X2")
+)
 SMALL_HEATER = HEATER.replace("480vac", "24vac").replace("watts=5000", "watts=5")
 ON_A_FUSE = """\
 with Sheet("S"):
@@ -956,7 +960,7 @@ with Sheet("S"):
     ),
     "a coil on 480 VAC": (
         """\
-P1, P2 = Rail.supply("P1", "P2", volts="480vac")
+with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="480vac")
 with Sheet("S"):
     with power(P1, ret=P2), wire(LS1("50")): load(R1)
 """,
@@ -977,7 +981,7 @@ with Sheet("S"):
     ),
     "a relay on 250 VDC": (
         """\
-P1, P2 = Rail.supply("P1", "P2", volts="250vdc")
+with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="250vdc")
 with Sheet("S"):
     with power(P1, ret=P2), wire(LS1("50")): load(R1)
 """,
@@ -985,7 +989,7 @@ with Sheet("S"):
     ),
     "a relay on 300 VDC": (
         """\
-P1, P2 = Rail.supply("P1", "P2", volts="300vdc")
+with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="300vdc")
 with Sheet("S"):
     with power(P1, ret=P2), wire(LS1("50")): load(R1)
 """,
@@ -994,7 +998,7 @@ with Sheet("S"):
     # The other side of the coil is not wired, so the build knows no voltage across it.
     "a coil with one side on 480 VAC": (
         """\
-P1, P2 = Rail.supply("P1", "P2", volts="480vac")
+with MAIN: P1, P2 = Rail.supply("P1", "P2", volts="480vac")
 with Sheet("S"):
     with power(P1), wire(LS1("50")): load(R1)
 """,

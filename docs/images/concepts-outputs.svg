@@ -243,7 +243,7 @@ text.xref{font-size:7px}
   <text class="caption" x="560" y="716">TITLE</text>
   <text class="title" x="560" y="736.33">Outputs</text>
   <text class="caption" x="1078" y="716">SHEET</text>
-  <text class="title" x="1078" y="736.33">Sheet 4</text>
+  <text class="title" x="1078" y="736.33">Sheet 5</text>
  </g>
  <g class="point" data-point="PS1:+">
   <g class="wire" data-wire="24vdc&gt;PLC1:V1">
@@ -377,7 +377,7 @@ text.xref{font-size:7px}
   </g>
   <g class="layer references" data-glyph="1" data-device="PLC1">
    <rect class="symbol" x="163.56" y="104.67" width="6" height="4" />
-   <text class="xref" x="171.56" y="109">(4-05) (8-05)</text>
+   <text class="xref" x="171.56" y="109">(5-05) (9-05)</text>
   </g>
  </g>
  <g class="part" data-device="CR1" data-part="CR1.coil">
@@ -405,7 +405,7 @@ text.xref{font-size:7px}
    <line class="symbol" x1="677.13" y1="90.36" x2="677.13" y2="96.84" />
    <text class="pin" x="664.87" y="95.6" text-anchor="end">13</text>
    <text class="pin" x="686.15" y="95.6">14</text>
-   <text class="xref" x="695.82" y="95.93">(4-21)</text>
+   <text class="xref" x="695.82" y="95.93">(5-21)</text>
   </g>
  </g>
  <g class="part" data-device="CR1" data-part="CR1.contact">
@@ -428,7 +428,7 @@ text.xref{font-size:7px}
    <text class="description" x="187.2" y="197" text-anchor="middle">Box stop</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="CR1">
-   <text class="xref" x="187.2" y="206" text-anchor="middle">(4-09)</text>
+   <text class="xref" x="187.2" y="206" text-anchor="middle">(5-09)</text>
   </g>
  </g>
  <g class="part" data-device="SV1" data-part="SV1.coil">
@@ -476,23 +476,23 @@ text.xref{font-size:7px}
    <circle class="symbol" cx="1072.8" cy="64.8" r="1.8" />
    <line class="symbol" x1="1078" y1="57.6" x2="1078" y2="72" />
    <line class="line" x1="1074.6" y1="64.8" x2="1094.04" y2="64.8" />
-   <text class="xref" x="1121.08" y="67.13">(4-09)</text>
+   <text class="xref" x="1121.08" y="67.13">(5-09)</text>
   </g>
   <g class="pin" data-pin="PLC1:Y1" data-point="CR1:A1">
    <circle class="symbol" cx="1072.8" cy="79.2" r="1.8" />
    <line class="symbol" x1="1078" y1="72" x2="1078" y2="86.4" />
    <line class="line" x1="1074.6" y1="79.2" x2="1094.04" y2="79.2" />
-   <text class="xref" x="1121.08" y="81.53">(4-09)</text>
+   <text class="xref" x="1121.08" y="81.53">(5-09)</text>
   </g>
   <g class="pin" data-pin="PLC1:Y2" data-point="PLC1:Y2">
    <circle class="symbol" cx="1072.8" cy="93.6" r="1.8" />
    <line class="line" x1="1074.6" y1="93.6" x2="1094.04" y2="93.6" />
-   <text class="xref" x="1121.08" y="95.93">(8-09)</text>
+   <text class="xref" x="1121.08" y="95.93">(9-09)</text>
   </g>
   <g class="pin" data-pin="PLC1:Y3" data-point="PLC1:Y3">
    <circle class="symbol" cx="1072.8" cy="108" r="1.8" />
    <line class="line" x1="1074.6" y1="108" x2="1094.04" y2="108" />
-   <text class="xref" x="1121.08" y="110.33">(8-14)</text>
+   <text class="xref" x="1121.08" y="110.33">(9-14)</text>
   </g>
   <g class="pin" data-pin="PLC1:Y4">
    <circle class="symbol" cx="1072.8" cy="122.4" r="1.8" />

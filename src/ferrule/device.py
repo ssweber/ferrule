@@ -69,6 +69,7 @@ from ferrule.names import Written, call_node, declared_text, node_where, written
 from ferrule.parts import (
     DEFINING,
     HOST_OPTION,
+    MAIN_OPTION,
     Attach,
     Bus,
     Connector,
@@ -1133,6 +1134,9 @@ class Device:
     A type sets `estop = True` when it is an emergency stop. The build then
     warns when the device breaks only one channel of a safety relay, even if
     another one breaks the other channel (`ferrule.checks.channels`).
+    A type of switch that can be the main one of a panel has the option
+    `main: bool = Main()`. The build opens each device whose declaration says
+    `main=True`, to find the circuits that stay live (`ferrule.outside`).
     A type sets `premade = True` when it is a pre-made cable, whose
     connector fixes which core carries which pin. Its pieces may be in two
     Locations.
@@ -1434,7 +1438,7 @@ class Device:
             if (given := self.option(name)) is not None
         }
         # An option that names a host device is read into `bus`, so the record leaves it out too.
-        hosts = _host_options(cls)
+        hosts = _marked_options(cls, HOST_OPTION)
         options = {
             f.name: self.option(f.name)
             for f in fields(self)
@@ -1444,6 +1448,8 @@ class Device:
             and not (names_relays and f.name == "relays")
         }
         _check_literals(self, options, at)
+        # The record has an attribute of its own for the option that `Main()` declares.
+        main = next((options.pop(name) for name in _marked_options(cls, MAIN_OPTION)), None)
         _check_connectors(self, options, at)
         _check_texts(self, options, at)
         defs = self.define()
@@ -1521,6 +1527,7 @@ class Device:
             | self._part_symbols(),
             contactor=cls.contactor,
             estop=cls.estop,
+            main=main,
             premade=cls.premade,
             gauge=cls._gauge,
             pigtail=cls.pigtail and not any(a.kind == "connector" for a in attach.values()),
@@ -2826,8 +2833,8 @@ def _narrowable(cls: type[Device]) -> list[str]:
     """Return the options of *cls* that a part class may fix or narrow with a class keyword.
 
     They are the fields that a declaration writes, less the tag and the
-    description, the host options, and the options that `takes` maps, which
-    a part class states as class values. An option that
+    description, the options that `Host()` and `Main()` declare, and the
+    options that `takes` maps, which a part class states as class values. An option that
     `takes` maps to a signal is a mode of the part, such as 4-20 mA or
     0-10 V, so a part class narrows it on the class line too.
     """
@@ -2839,7 +2846,7 @@ def _narrowable(cls: type[Device]) -> list[str]:
         if f.init
         and f.name not in _BASE_FIELDS
         and (f.name not in cls.takes or cls.takes[f.name][0] == "signal")
-        and not f.metadata.get(HOST_OPTION)
+        and not (f.metadata.get(HOST_OPTION) or f.metadata.get(MAIN_OPTION))
     ]
 
 
@@ -2858,8 +2865,22 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     narrows it. For a part that the body writes under the name of an
     inherited option, the error says to return it from `define()`, or to
     give it another name when the option builds no part of its name.
+    Raise it for `main` on the class line or in the body, because each
+    declaration says for itself whether it is the main switch.
     """
     name_of = cls.__name__
+    for name in _marked_options(cls, MAIN_OPTION):
+        if isinstance(vars(cls).get(name), Decl):
+            raise TypeError(
+                f"{name_of}.{name}: {name}= is an option that {name_of} inherits, so a row can't "
+                "name a part by it. Give the part another name."
+            )
+        if name in given or name in vars(cls) or name in inspect.get_annotations(cls):
+            raise TypeError(
+                f"{name_of}: the drawing says which switch is the main one, and a class can't. "
+                f'Remove {name} from {name_of}, and write {name_of}("DISC1", {name}=True) where '
+                "you declare the switch."
+            )
     options = _narrowable(cls)
     narrowed = dict(cls._narrowed)
     for listing in _lists(cls):
@@ -3387,9 +3408,15 @@ def _settings(cls: type[Device], options: Mapping[str, Any], device: Device) -> 
 
 def _check_literals(device: Device, options: dict[str, Any], at: Where) -> None:
     cls = type(device)
+    # A type in a file that postpones its annotations has them as text.
+    flags = {f.name: (True, False) for f in fields(cls) if f.type in (bool, "bool")}
     allowed = _kept(cls, "_literals", _option_literals)
-    for name, values in allowed.items():
+    defaults = {f.name: f.default for f in fields(cls)}
+    for name, values in (flags | allowed).items():
         value = options[name] if name in options else getattr(device, name)
+        if name in flags and value is defaults[name]:
+            # The class chose this value, such as None, so the drawing can't correct it.
+            continue
         if not any(value == v and type(value) is type(v) for v in values):
             listed = ", ".join(repr(v) for v in values)
             raise OptionError(
@@ -3495,15 +3522,14 @@ def _text_options(cls: type[Device]) -> dict[str, bool]:
     return found
 
 
-def _host_options(cls: type[Device]) -> tuple[str, ...]:
-    """Return the options of *cls* that it declares with `Host()`, in field order.
+def _marked_options(cls: type[Device], mark: str) -> tuple[str, ...]:
+    """Return the options of *cls* whose field has *mark* in its metadata, in field order.
 
-    Such an option names the device that this one plugs into, and a `Bus`
-    reads it.
+    `HOST_OPTION` marks an option that `Host()` declares. It names the device
+    that this one plugs into, and a `Bus` reads it. `MAIN_OPTION` marks the
+    option that `Main()` declares.
     """
-    return tuple(
-        f.name for f in fields(cls) if f.name not in _BASE_FIELDS and f.metadata.get(HOST_OPTION)
-    )
+    return tuple(f.name for f in fields(cls) if f.name not in _BASE_FIELDS and f.metadata.get(mark))
 
 
 def _bus_power(
@@ -4748,7 +4774,7 @@ def _assemble(
             shared[name] = item
         elif isinstance(item, Bus):
             _check_part_name(cls, name)
-            if item.option not in _host_options(cls):
+            if item.option not in _marked_options(cls, HOST_OPTION):
                 raise TypeError(
                     f"{cls.__name__}.{name}: Bus reads the option {item.option!r}, and "
                     f"{cls.__name__} has no option {item.option} declared with Host()."
