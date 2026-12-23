@@ -465,6 +465,31 @@ def test_a_relay_with_a_contact_that_its_plug_lacks_gets_no_second_plug(tmp_path
     assert built.findings == []
 
 
+@pytest.mark.parametrize("tag", ["", '"S1"'])
+@pytest.mark.parametrize(
+    ("mount", "contacts", "code"),
+    [
+        (
+            'ADC_782_2C_24D("K1").mount(RelaySocket({}))',
+            '"contact[1]", "contact[2]"',
+            "mount-misfit",
+        ),
+        ('ControlRelay("K1").mount(ADC_782_2C_SKT({}))', '"contact"', "mount-misfit"),
+        ('ControlRelay("K1").mount(sokt=RelaySocket({}))', '"contact"', "mount-face"),
+    ],
+)
+def test_a_relay_mounted_on_the_wrong_socket_gives_one_finding(
+    tmp_path: Path, mount: str, contacts: str, code: str, tag: str
+) -> None:
+    # The mistake leaves the socket out, so nothing says that the socket is unused.
+    text = generic(
+        f"    K1 = {mount.format(tag)}.spare({contacts})\n",
+        "    with power(P, ret=N): load(K1)\n",
+    )
+    _, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings] == [code]
+
+
 def test_a_socket_with_a_tag_of_its_own_builds_clean(tmp_path: Path) -> None:
     # The rows name the relay, and its wires land on the socket's screws. So the socket is in
     # use, and the relay's .spare("contact") covers the socket's 13 and 14.

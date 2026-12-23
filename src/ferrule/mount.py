@@ -683,19 +683,16 @@ def _plug_side(r: Request, fits: list[_Fit]) -> DeviceRec:
 
     *fits* are the ways that the device could fit, free or not. The plug is
     on a home device when every way puts it on the same one. When the two
-    devices fit in no way, a block goes onto the other device, and so does
-    the only one that has a plug. So `B1.mount(M1)` and `M1.mount(B1)`
-    return the same device.
+    devices fit in no way, a block goes onto the other device. So
+    `B1.mount(M1)` and `M1.mount(B1)` return the same device.
     """
     if fits:
         homes = {id(f.home) for f in fits}
         if len(homes) == 1 and all(f.home.attach[f.home_face].plug for f in fits):
             return fits[0].home
         return r.device
-    both = (r.device, r.on)
-    blocks = [rec for rec in both if rec.parts_on_host]
-    plugs = [rec for rec in both if any(face.plug for face in rec.attach.values())]
-    return next((found[0] for found in (blocks, plugs) if len(found) == 1), r.device)
+    blocks = [rec for rec in (r.device, r.on) if rec.parts_on_host]
+    return blocks[0] if len(blocks) == 1 else r.device
 
 
 def _no_face(r: Request) -> Finding:
