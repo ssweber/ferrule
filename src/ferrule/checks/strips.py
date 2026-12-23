@@ -98,6 +98,11 @@ def screw_not_fed(model: Model) -> list[Finding]:
         label = f"nothing else connects {text}"
         if screw.ring:
             label = f"the wires from {text} lead back to it, and nothing else connects it"
+        elif screw.backward is not None:
+            rec = screw.element.device
+            line, load = (rec.number(pin) for pin in screw.backward)
+            label = f"the supply of {rec.called} is on pin {load}, its load side"
+            hint = f"move the supply to pin {line}, and start the wire to the load at pin {load}"
         found.append(
             finding(
                 "not-fed",

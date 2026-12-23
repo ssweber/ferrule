@@ -12,6 +12,7 @@ from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, code_list, spread
 from ferrule.markings import NOTE_HINT
+from ferrule.mount import pair
 from ferrule.parts import Through
 from ferrule.project import (
     DeviceRec,
@@ -29,8 +30,10 @@ def device_unused(model: Model) -> list[Finding]:
     """Report each device that nothing uses and no `.spare()` names.
 
     A device that borrows its tag gets no finding of its own when its lender
-    gets one, because the hint's `.spare()` on the lender clears both.
+    gets one, because the hint's `.spare()` on the lender clears both. A
+    device of a mount that fits no face has the finding of that mount.
     """
+    misfits = pair(model.project.mounts).misfits
     return [
         finding(
             "device-unused",
@@ -42,7 +45,9 @@ def device_unused(model: Model) -> list[Finding]:
             ),
         )
         for rec in model.project.devices
-        if not _checked(model, rec) and (rec.lender is None or _checked(model, rec.lender))
+        if not _checked(model, rec)
+        and (rec.lender is None or _checked(model, rec.lender))
+        and id(rec) not in misfits
     ]
 
 

@@ -158,7 +158,7 @@ class RelayRef(Ref):
         """Report `R5.pin(...)`, `R5.spare(...)` or `R5.mount(...)`, and leave out what it names."""
         found = self._part(name)
         points = [point for arg in args if isinstance(arg, dict) for point in arg.values()]
-        leave_out(current(), [*args, *points, *keywords.values()])
+        leave_out(current(), [*args, *points, *keywords.values()], in_row=False)
         return found
 
     @property

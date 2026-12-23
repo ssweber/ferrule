@@ -592,8 +592,12 @@ def test_joins_and_attach_read_a_pin_label_or_part(declaring: ferrule.RecordedPr
         coil = Load("A1", "A2")
         face = Attach("lamp", kind="coil")
 
-    with pytest.raises(TypeError, match=r"Bad.face: the type has no pin, label or part lamp\."):
-        Bad("B1")
+    # A second device with the face adds no finding.
+    assert not Bad("B1")._rec.attach and not Bad("B2")._rec.attach
+    finding = refused(declaring)
+    assert finding.code == "unknown-pin"
+    assert finding.message == "the face face of Bad names lamp, which Bad doesn't have"
+    assert finding.hint == "use a pin of Bad: A1, A2"
 
 
 def test_a_jumper_end_is_one_pin(declaring: ferrule.RecordedProject) -> None:

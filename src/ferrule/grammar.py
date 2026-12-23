@@ -116,7 +116,8 @@ class And(_Group):
     `strays` are the rails and named points between the contacts. The And
     does not report them itself. The `wire()` header or the `.pin()` that
     reads the And reports them, each with its own fix. `dropped` is True
-    when an item was not a contact, after a finding that says so.
+    when an item was not a contact, after a finding that says so. `unread`
+    holds each item that a finding reports.
     """
 
     def __init__(self, *items: Any) -> None:
@@ -124,6 +125,7 @@ class And(_Group):
         project = current()
         args = _args(project, "And", len(items))
         self.items: list[_Item | Or | And] = []
+        self.unread: list[object] = []
         self.end: object = None
         self.end_arg = Written()
         self.strays: list[tuple[Rail | Point, Written]] = []
@@ -132,6 +134,7 @@ class And(_Group):
             if spoiled(item):
                 # A finding reports the item, and a row that names the And records nothing.
                 self._dead = True
+                self.unread.append(item)
                 continue
             if 0 < i == len(items) - 1 and is_point(item):
                 self.end, self.end_arg = item, arg
@@ -156,6 +159,7 @@ class Or(_Group):
     """Parallel branches within one wire header, as in pyrung.
 
     A branch may start at a rail or a named point: `Or(Sel.hand, And(FEED, Relay, Sel.auto))`.
+    `unread` holds each branch that a finding reports.
     """
 
     def __init__(self, *branches: Any) -> None:
@@ -163,10 +167,12 @@ class Or(_Group):
         project = current()
         args = _args(project, "Or", len(branches))
         self.branches: list[_Item | Or | And] = []
+        self.unread: list[object] = []
         for branch, arg in zip(branches, args, strict=True):
             if spoiled(branch):
                 # A finding reports the branch, and a row that names the Or records nothing.
                 self._dead = True
+                self.unread.append(branch)
                 continue
             converted = _header_item(
                 project, branch, "Or", allow_point=True, at=self.where, arg=arg
@@ -243,6 +249,7 @@ class Sheet(_Block):
         for item, arg in zip(self.show, items, strict=True):
             if spoiled(item):
                 # A finding reports the item, and the sheet places nothing for it.
+                leave_out(project, [item])
                 continue
             if isinstance(item, Strip | Cable):
                 show.append(item)
@@ -1531,8 +1538,13 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
                 f"part for {verb}()",
             ),
             hint=lambda: _no_default(rec, verb, element.relay),
-            # The finding about a lost relay explains why its socket has no part.
-            explained=lambda: bool(rec.missing) and not (rec.names or rec.parts),
+            # The finding about a lost relay explains why its socket has no part of its own. The
+            # relay is either not on the socket, or it is on another device too.
+            explained=lambda: (
+                not rec.parts
+                and bool(rec.names or rec.missing)
+                and all(rec.shares(owner) for owner, _ in rec.names.values())
+            ),
         )
         return
     part = rec.parts[element.part]

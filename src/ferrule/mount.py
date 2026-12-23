@@ -221,6 +221,10 @@ class Mounting:
     devices that are mounted on each other in a cycle. `lost` lists each
     request that makes no pair, because of a mistake that no later call can
     correct. A plug that no device takes yet is not such a mistake.
+    `misfits` holds the ids of both devices of each request that makes no
+    pair because of a mistake inside its own call, such as a device that
+    fits no face. The mistake can be why such a device has no use and no
+    tag, so the build reports no `device-unused` and no `untagged` for it.
     """
 
     pairs: list[Pair] = field(default_factory=list)
@@ -229,6 +233,7 @@ class Mounting:
     findings: list[Finding] = field(default_factory=list)
     cycles: set[int] = field(default_factory=set)
     lost: list[Request] = field(default_factory=list)
+    misfits: set[int] = field(default_factory=set)
 
     def drop(self, rec: DeviceRec) -> None:
         """Add *rec* to `dropped`, once."""
@@ -252,9 +257,14 @@ def pair(requests: Sequence[Request]) -> Mounting:
     found: list[Pair] = []
     calls = [list(group) for _, group in groupby(requests, key=lambda r: r.call)]
     order = {id(r): (_call_key(call), i) for call in calls for i, r in enumerate(call)}
+    wrong: list[Request] = []
     for call in calls:
-        found += _call(call, order, out)
+        made_here = _call(call, order, out)
+        found += made_here
+        wrong += call if len(made_here) < len(call) else []
     found = [p for p in found if not out.is_dropped(p.plug)]
+    fit = {id(p.request) for p in found}
+    out.misfits = {id(rec) for r in wrong if id(r) not in fit for rec in (r.device, r.on)}
     called = list(found)
     found = _one_host(found, out)
     found = _across(found, out)
@@ -656,9 +666,12 @@ def _mistake(
 
 
 def _lost_home(x: DeviceRec, homes: Sequence[DeviceRec]) -> bool:
-    """Say whether a face of one of *homes* that a finding left out is of a kind that *x* has."""
-    kinds = {face.kind for face in x.attach.values()}
-    return any(kind in kinds for home in homes for kind in home.lost.values())
+    """Say whether *x* could fit one of *homes* by a face, of either device, that a finding left out."""
+
+    def shares(lost: DeviceRec, other: DeviceRec) -> bool:
+        return not {*lost.lost.values()}.isdisjoint(face.kind for face in other.attach.values())
+
+    return any(shares(home, x) or shares(x, home) for home in homes)
 
 
 def _interchangeable(x: DeviceRec, fits: list[_Fit]) -> bool:

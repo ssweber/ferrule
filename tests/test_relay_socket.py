@@ -998,8 +998,11 @@ def test_a_named_relay_in_two_modules_is_one_finding_in_any_order(
         "load(K1.coil); load(K3.coil)\n        with wire(K1.ch): load(H1)\n"
         "        with wire(K2.ch): load(H2)",
         "load(K1)\n        with wire(K1.ch[1], ~K1.ch): load(H1)\n        load(K2.nope)",
+        "load(m.coil[1]); load(m.coil[2]); load(m.coil[3])\n"
+        "        with wire(m.ch[1]): load(H1)\n        with wire(m.ch[2]): load(H2)",
+        "load(m.coil[2]); load(m.coil[7])\n        with wire(m.ch[2]): load(H2)",
     ],
-    ids=["alone", "parts", "wrong rows"],
+    ids=["alone", "parts", "wrong rows", "positions", "a wrong position"],
 )
 def test_the_order_of_a_second_mount_changes_no_finding(tmp_path: Path, rows: str) -> None:
     # The module has empty sockets and unused relays, which are mistakes of their own.
@@ -1020,7 +1023,31 @@ def test_the_order_of_a_second_mount_changes_no_finding(tmp_path: Path, rows: st
     assert [code for code, _, _ in said[0]].count("mount-twice") == 1
     # A name that the relay doesn't have can mean any screw, so it hides the whole module.
     missed = "K1-4:4 is unconnected" in [message for _, message, _ in said[0]]
-    assert missed == ("nope" not in rows)
+    assert missed == ("nope" not in rows and "coil[7]" not in rows)
+    assert ("unknown-part" in [code for code, _, _ in said[0]]) != missed
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["mount above the rows", "mount below"])
+@pytest.mark.parametrize("relays", [2, 3])
+def test_rows_by_position_on_a_relay_in_two_modules_add_no_finding(
+    tmp_path: Path, relays: int, late: bool
+) -> None:
+    def free(held: int) -> str:
+        """Return a .spare() of the screws of the sockets after the first *held*, which have a relay."""
+        screws = [f'"{4 * i + n}"' for i in range(4) for n in range(held + 1, 5)]
+        return f".spare({', '.join(screws)})"
+
+    others = "".join(f", socket{i}=RB105_DE()" for i in range(2, relays + 1))
+    lamps = "".join(f'    H{i} = PilotLight("H{i}")\n' for i in range(1, relays + 1))
+    text = HEAD + lamps + "    relay = RB105_DE()\n"
+    text += f'    m = RelayModule("K1-4").mount(socket1=relay{others}){free(relays)}\n'
+    again = f'with MAIN: other = RelayModule("K5-8").mount(socket1=relay){free(1)}\n'
+    sheet = 'with Sheet("S"):\n    with power(P, ret=N):\n' + "".join(
+        f"        load(m.coil[{i}])\n        with wire(m.ch[{i}]): load(H{i})\n"
+        for i in range(1, relays + 1)
+    )
+    _, built = build_all(tmp_path, text + (sheet + again if late else again + sheet))
+    assert [f.code for f in without_ratings(built.findings)] == ["mount-twice"]
 
 
 @pytest.mark.parametrize(

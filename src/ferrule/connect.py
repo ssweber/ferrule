@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import groupby, zip_longest
@@ -729,8 +729,12 @@ class _Collector:
                     self._connect("bar", bar, node, rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
-        covered = [*project.covered, *project.left_out.pins, *project.left_out.apart]
-        self.fed.update(self.out.pin(rec, name) for rec, name in covered)
+        hidden = [*project.left_out.pins, *project.left_out.apart]
+        # A wire to a pin of a relay lands on the screw of its socket, so that one is hidden too.
+        named = [*project.covered, *project.left_out.named]
+        covered = {self.out.pin(rec, name) for rec, name in hidden}
+        covered |= self._with_mounted(self.out.pin(rec, name) for rec, name in named)
+        self.fed |= covered
         for sheet in project.sheets:
             self.sheet = sheet
             self._body(sheet.body, [])
@@ -759,7 +763,7 @@ class _Collector:
             for group in rec.joins:
                 for a, b in zip(group, group[1:], strict=False):
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
-        self.out.unresolved.update(self.out.pin(rec, name) for rec, name in covered)
+        self.out.unresolved |= covered
         # The end of the wire of a point that only a left-out statement uses connects
         # nothing that the build can tell.
         for point in project.left_out.points:
@@ -777,6 +781,17 @@ class _Collector:
             if id(plug) in self.out.used:
                 self.out.used.add(id(socket))
         return self.out
+
+    def _with_mounted(self, nodes: Iterable[int]) -> set[int]:
+        """Return *nodes* with each pin that mounting joins to one of them."""
+        found: set[int] = set()
+        todo = [*nodes]
+        while todo:
+            node = todo.pop()
+            if node not in found:
+                found.add(node)
+                todo += self.mounted.get(node, ())
+        return found
 
     # ── nodes and connections ───────────────────────────────────────────
 

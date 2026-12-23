@@ -298,6 +298,12 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             )
             for name, part in rec.parts.items()
         ) + tuple(_block_parts(rec))
+        # The recorder still names the contacts of a block that a mistake keeps off the device.
+        have = {part.name for part in parts}
+        moves = {
+            mover: tuple(name for name in moved if name in have)
+            for mover, moved in rec.moves.items()
+        }
         # A device whose mounting has a mistake has no hosts.
         hosts = tuple(host.tag for host in rec.hosts) if id(rec) in col.fits else ()
         cords = _cords(rec, model, landed)
@@ -325,7 +331,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             plugs=_plugs(rec, cords),
             cords=cords,
             lands=_lands(rec, model),
-            moves=dict(rec.moves),
+            moves=moves,
             returns=lone_returns(rec.parts, rec.pins),
             fitted=tuple(device(other) for other in fitted.get(id(rec), [])),
             included_with=None if rec.included_with is None else rec.included_with.tag,

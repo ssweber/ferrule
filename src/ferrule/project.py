@@ -402,9 +402,15 @@ class Relay:
 
     @property
     def parts(self) -> tuple[str, ...]:
-        """The coil, and then the contacts that it moves. A relay off the module has none."""
+        """The coil, and then the contacts that it moves.
+
+        A relay off the module has none, and neither has one that is on
+        another module too.
+        """
         if self.refs:
-            on = {*(self.rec.names.values() or ((self.rec, name) for name in self.rec.parts))}
+            rec = self.rec
+            on = {*(rec.names.values() or ((rec, name) for name in rec.parts))}
+            on = {spot for spot in on if not rec.shares(spot[0])}
             return tuple(ref.part for ref in self.refs if ref.part and ref.spot in on)
         coils = self.rec.coils
         if self.place >= len(coils):
@@ -959,6 +965,14 @@ class DeviceRec:
             return self.places._spot(name)
         return dotted(quoted_index(name))
 
+    def shares(self, owner: DeviceRec) -> bool:
+        """Say whether *owner*, whose parts rows name on this device, is on another device too.
+
+        Each of the two devices names the parts, and the `mount-twice`
+        finding reports the mistake.
+        """
+        return owner is not self and owner.named_on is None
+
     @property
     def row_rec(self) -> DeviceRec | None:
         """The device on which rows name the parts and pins of this one, or None.
@@ -1409,6 +1423,9 @@ class LeftOut:
     these from every check that would report it on its own:
     - `pins`, as (device, pin name): the build counts each one as connected
       and fed, so no `unconnected-pin`, `not-fed` or `not-started` names it;
+    - `named`: those of `pins` that the statement names itself, by a part or
+      a screw. A wire to such a pin lands on the pin that mounting joins to
+      it, such as a screw of the socket, so the build hides that one too;
     - `apart`: the pins of two faces that are mounted on each other, when a
       mistake keeps the build from joining them. The build hides the same
       findings about them as about `pins`. But such a pin does not show that
@@ -1417,14 +1434,16 @@ class LeftOut:
     - `devices`: each counts as used, as mounted and as placed on a sheet, so
       no `device-unused`, `contacts-unused`, `untagged` or `block-sheet`
       names it;
-    - `entries`: the devices whose own `.pin()` or `.spare()` was left out.
-      Each hides what one of `devices` does, but not `block-sheet`, because
-      such an entry never puts a block on a sheet;
+    - `entries`: the devices that a left-out `.pin()` or `.spare()` names, as
+      the device of the call or as a target. Each hides what one of
+      `devices` does, but not `block-sheet`, because such an entry never puts
+      a block on a sheet;
     - `points`: each counts as used, and the build counts its wire's end as
       connected, so no `unused-point` or `unconnected-pin` names it.
     """
 
     pins: list[tuple[DeviceRec, str]] = field(default_factory=list)
+    named: list[tuple[DeviceRec, str]] = field(default_factory=list)
     apart: list[tuple[DeviceRec, str]] = field(default_factory=list)
     devices: list[DeviceRec] = field(default_factory=list)
     entries: list[DeviceRec] = field(default_factory=list)
@@ -1537,13 +1556,15 @@ class RecordedProject:
         devices: Sequence[DeviceRec] = (),
         points: Sequence[Point] = (),
         entries: Sequence[DeviceRec] = (),
+        named: Sequence[tuple[DeviceRec, str]] = (),
     ) -> None:
         """Add what a statement that a finding left out names to `left_out`.
 
         The build can't tell what the statement meant, so no check reports
         these pins, devices or points on their own (`LeftOut`).
         """
-        self.left_out.pins += pins
+        self.left_out.pins += [*pins, *named]
+        self.left_out.named += named
         self.left_out.devices += devices
         self.left_out.points += points
         self.left_out.entries += entries

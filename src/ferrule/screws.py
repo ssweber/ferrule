@@ -13,8 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from ferrule.connect import JOINING, Collected, Connection, Ret, groups
-from ferrule.parts import Through
-from ferrule.project import Element
+from ferrule.parts import Pin, Through
+from ferrule.project import DeviceRec, Element
 
 _Offer = tuple[int, bool]
 """A node that brings a circuit to a screw, and whether that node is a named screw itself."""
@@ -25,12 +25,16 @@ class UnfedScrew:
     """A screw that wires start from and that nothing else connects.
 
     `element` names the screw, and `node` is its pin. `ring` is True when the
-    wires that start at it lead back to it.
+    wires that start at it lead back to it. `backward` is the pole that has
+    `node` as its line pin, when a rail or a supply feeds its load pin. A
+    breaker with its supply on pin 2 has such a pole. A changeover contact
+    has none, because its common is the line pin of two poles.
     """
 
     element: Element
     node: int
     ring: bool = False
+    backward: tuple[Pin, Pin] | None = None
 
 
 @dataclass
@@ -276,7 +280,37 @@ class _Tracer:
         if named and not have & {node for _, node in named}:
             nodes = self.col.nodes
             el, node = min(named, key=lambda s: (_spot(s[0]), nodes[s[1]].key))
-            self.unfed.append(UnfedScrew(el, node, ring))
+            self.unfed.append(UnfedScrew(el, node, ring, self._reversed(el.device, node)))
+
+    def _reversed(self, rec: DeviceRec, node: int) -> tuple[Pin, Pin] | None:
+        """Return the pole of *rec* that starts at *node*, when its load side is the one that is fed."""
+        poles = [
+            (line, load)
+            for part in rec.parts.values()
+            if isinstance(part, Through) and not part.symmetric
+            for line, load in (*part.poles, *part.nc)
+            if self.col.pin(rec, line.name) == node
+        ]
+        # The common of a changeover contact starts two poles.
+        if len(poles) == 1 and self._fed(self.col.pin(rec, poles[0][1].name)):
+            return poles[0]
+        return None
+
+    def _fed(self, node: int) -> bool:
+        """Say whether a circuit comes to *node* from a rail that is no earth rail, or from a supply."""
+        col = self.col
+        after: dict[int, set[int]] = {}
+        starts = [(pin, n) for by in (self.rows, self.pins) for pin in by for n, _ in by[pin]]
+        for b, a in [*starts, *((end, a) for _, a, end in col.passes)]:
+            after.setdefault(self.whole(b), set()).add(self.whole(a))
+        sources = {
+            self.whole(n.index)
+            for n in col.nodes
+            if (n if n.supply_of is None else col.nodes[n.supply_of]).source
+            and n.index not in col.earth
+        }
+        at = self.whole(node)
+        return not sources.isdisjoint({at, *_follow(after, at)})
 
     # ── fed parts ───────────────────────────────────────────────────────
 

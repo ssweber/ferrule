@@ -987,16 +987,14 @@ class Attach:
         self.attr: str | None = None
         # What the call states in numbers=, and its place. Only `resolved()` knows the pins, so it
         # checks the numbers. A class body can run once for many drawings, so the recorder reports
-        # the mistake for each device that has the face (`ferrule.device.report_numbers`).
+        # the mistake for each device that has the face (`ferrule.device.report_faces`).
         self._stated: object = _as_tuple(numbers)
         self.numbers = self._stated if isinstance(self._stated, tuple) else None
         self.wrong: Wrong | None = None
-        self.at: Where | None = None
-        if numbers is not None:
-            # `ferrule.context` needs this module, so the import waits for a call.
-            from ferrule.context import where
+        # `ferrule.context` needs this module, so the import waits for a call.
+        from ferrule.context import where
 
-            self.at = where()
+        self.at: Where | None = where()
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name

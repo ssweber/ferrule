@@ -17,6 +17,7 @@ from texts import without_ratings
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.device import Device
+from ferrule.grid.page import package
 from ferrule.parts import Attach, Contact, Load, split_face
 
 HEAD = """\
@@ -627,6 +628,182 @@ NOT_LATE = {
 def test_a_mount_before_the_device_is_used_is_not_late(tmp_path: Path, devices: str) -> None:
     _, project = recorded(tmp_path, HEAD + "with MAIN:\n" + AUX + devices)
     assert late(project) == []
+
+
+# ── two devices that fit no face of each other ─────────────────────────
+
+SMALL = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Load, Pin, Return
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+"""
+LOAD_R1 = 'with Sheet("S"):\n    with power(P, ret=N): load(R1)\n'
+RELAY_R1 = 'ControlRelay("R1").spare("contact")'
+# Each case: R1, which a row loads, and a device that has no use except the mount.
+MISFITS = {
+    "a suppressor on a relay": (RELAY_R1, "Suppressor()"),
+    "a relay on a relay": (RELAY_R1, "ControlRelay()"),
+    "a socket on a contactor": ('Contactor("R1").spare("poles")', "RelaySocket()"),
+    "an interlock on a relay": (RELAY_R1, 'MechInterlock("B9")'),
+    "an overload on a relay": (RELAY_R1, 'Overload("OL1")'),
+    "a relay in the socket of another": (
+        'ADC_782_2C_24D("R1").spare("contact[1..2]")',
+        "RelaySocket()",
+    ),
+}
+
+
+def codes_of(tmp_path: Path, decls: str, rows: str) -> list[str]:
+    """Return the code of each finding of SMALL with *decls* in its location and *rows* after it."""
+    text = SMALL + "".join(f"    {line}\n" for line in decls.splitlines()) + rows
+    _, built = build_all(tmp_path, text)
+    package(built)
+    return [f.code for f in without_ratings(built.findings)]
+
+
+@pytest.mark.parametrize("call", ["other.mount(R1)", "R1.mount(other)"])
+@pytest.mark.parametrize("other_first", [False, True], ids=["R1 first", "R1 last"])
+@pytest.mark.parametrize(("relay", "other"), MISFITS.values(), ids=list(MISFITS))
+def test_a_misfit_is_one_finding_whichever_device_calls(
+    tmp_path: Path, relay: str, other: str, other_first: bool, call: str
+) -> None:
+    decls = [f"R1 = {relay}", f"other = {other}"]
+    assert codes_of(tmp_path, "\n".join([*decls[:: -1 if other_first else 1], call]), LOAD_R1) == [
+        "mount-misfit"
+    ]
+
+
+def test_a_second_socket_of_one_relay_is_one_finding(tmp_path: Path) -> None:
+    sockets = 'RelaySocket("S1"), RelaySocket("S2")'
+    assert codes_of(tmp_path, f"R1 = {RELAY_R1}\nR1.mount({sockets})", LOAD_R1) == ["mount-misfit"]
+
+
+@pytest.mark.parametrize("r1_first", [False, True], ids=["R1 last", "R1 first"])
+@pytest.mark.parametrize(
+    ("other", "wired", "rows", "lost"),
+    [
+        (
+            'ControlRelay("other")',
+            'H1.pin("X1", P).pin("X2", And(other.contact, N))',
+            "",
+            ["other:A1 is unconnected", "other:A2 (Return) is unconnected"],
+        ),
+        (
+            'Overload("other").spare("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "97..98")',
+            'H1.pin("X1", other["96"]).pin("X2", N)',
+            "",
+            ['nothing else connects other["96"]', "other:95 is unconnected"],
+        ),
+        (
+            'Contactor("other")',
+            'other.pin({"2T1": N, "4T2": N, "6T3": N})\nH1.pin("X1", P).pin("X2", N)',
+            "    with power(P, ret=N): load(other)\n",
+            [f"other:{pin} is unconnected" for pin in ("1L1", "3L2", "5L3")],
+        ),
+        ('Contactor("other")', 'H1.pin("X1", P).pin("X2", N)\nother.pin("A1", P)', "", None),
+    ],
+    ids=["a relay with no coil", "an overload with no feed", "open poles", "a coil half wired"],
+)
+def test_a_misfit_hides_no_finding_about_a_device_that_the_file_uses(
+    tmp_path: Path, other: str, wired: str, rows: str, lost: list[str] | None, r1_first: bool
+) -> None:
+    lines = [f"R1 = {RELAY_R1}", f"other = {other}"][:: 1 if r1_first else -1]
+    lines += ['H1 = PilotLight("H1")', *wired.splitlines()]
+    text = SMALL + "".join(f"    {line}\n" for line in lines)
+    said = []
+    for call in ("", "    other.mount(R1)\n"):
+        _, built = build_all(tmp_path, text + call + LOAD_R1 + rows)
+        said.append(sorted(f.message for f in without_ratings(built.findings)))
+    # The mount adds its own finding, and it takes none away.
+    assert said[1] == sorted([*said[0], "fits no face of other"])
+    assert lost is None or said[0] == sorted(lost)
+
+
+@pytest.mark.parametrize("order", ["C1, k", "k, C1"])
+def test_a_misfit_in_a_call_does_not_depend_on_its_place_there(tmp_path: Path, order: str) -> None:
+    decls = 's = RelaySocket()\nk = ControlRelay("R1").spare("contact")\nR1 = k\n'
+    decls += f'C1 = Contactor("C1")\ns.mount({order})\nC1.spare("poles")'
+    assert codes_of(tmp_path, decls, LOAD_R1) == ["mount-misfit"]
+
+
+@pytest.mark.parametrize("block", ['AuxBlock(aux="NO")', 'TimerBlock(on_delay="3 s")'])
+def test_a_block_on_two_contactors_stops_no_page(tmp_path: Path, block: str) -> None:
+    decls = f"b = {block}\n" + "".join(
+        f'{tag} = Contactor("{tag}").mount(b).spare("poles")\n' for tag in ("C1", "C2")
+    )
+    rows = 'with Sheet("S"):\n    with power(P, ret=N): load(C1); load(C2)\n'
+    assert codes_of(tmp_path, decls, rows) == ["mount-twice"]
+
+
+# ── a face that names a pin that the type doesn't have ─────────────────
+
+SOCKET = """\
+class Socket(Device):
+    coil = Load("A1", Return("A2"), symbol="coil")
+    c, d = Pin("13"), Pin("14")
+    relay = Attach("A1", "A2", "13", "99", kind="relay")
+"""
+
+
+@pytest.mark.parametrize(
+    "decls",
+    [
+        'R1 = ControlRelay("R1").mount(Socket()).spare("contact")',
+        's = Socket()\nR1 = ControlRelay("R1").spare("contact")\ns.mount(R1)',
+        'R1 = ControlRelay("R1").mount(Socket()).spare("contact")\n'
+        'R2 = ControlRelay("R2").mount(relay=Socket()).spare("contact", "coil")',
+        's = Socket("S1")\nR1 = ControlRelay("R1").mount(s).spare("contact")',
+        's = Socket("S1")\nR1 = ControlRelay("R1").spare("contact")\ns.mount(R1)',
+        's = Socket("S1")\nR1 = ControlRelay("R1").spare("contact")\ns.mount(relay=R1)',
+    ],
+    ids=[
+        *("the relay calls", "the socket calls", "two sockets"),
+        *("a socket with a tag", "a socket with a tag calls", "a socket names the face"),
+    ],
+)
+def test_a_face_with_an_unknown_pin_is_one_finding(tmp_path: Path, decls: str) -> None:
+    text = SMALL.replace("P, N =", SOCKET + "P, N =")
+    text += "".join(f"    {line}\n" for line in decls.splitlines()) + LOAD_R1
+    path, built = build_all(tmp_path, text)
+    package(built)
+    assert [f.code for f in without_ratings(built.findings)] == ["unknown-pin"]
+    finding = found(built.findings, "unknown-pin", path, line_of(text, "relay = Attach("))
+    assert finding.message == "the relay face of Socket names 99, which Socket doesn't have"
+    assert caret_text(finding) == '"99"'
+    assert finding.hint == "use a pin of Socket: A1, A2, 13, 14"
+
+
+def test_a_face_of_a_base_class_with_an_unknown_pin_is_a_finding_at_the_class(
+    tmp_path: Path,
+) -> None:
+    kind = "class IceCube(RelaySocket):\n    relay = Attach("
+    kind += '"K1", "K2", "COM", "NO", kind="relay", numbers=("A1", "A2", "13", "14"))\n'
+    text = SMALL.replace("P, N =", kind + "P, N =")
+    text += f"    R1 = {RELAY_R1.replace('.spare', '.mount(IceCube()).spare')}\n"
+    text += (
+        f"    R2 = {RELAY_R1.replace('.spare', '.mount(IceCube()).spare').replace('R1', 'R2')}\n"
+    )
+    path, built = build_all(tmp_path, text + LOAD_R1 + "    with power(P, ret=N): load(R2)\n")
+    assert [f.code for f in without_ratings(built.findings)] == ["unknown-pin"]
+    finding = found(built.findings, "unknown-pin", path, line_of(text, "class IceCube"))
+    assert finding.message == (
+        "the module face of IceCube names A1 and A2, which IceCube doesn't have"
+    )
+    assert finding.hint == "declare module again in IceCube, with pins of IceCube: K1, K2, COM, NO"
+
+
+def test_a_face_of_the_users_base_class_is_a_finding_at_the_face(tmp_path: Path) -> None:
+    text = SMALL.replace("P, N =", SOCKET + "class Mine(Socket): pass\n" + "P, N =")
+    text += f"    R1 = {RELAY_R1.replace('.spare', '.mount(Mine()).spare')}\n" + LOAD_R1
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in without_ratings(built.findings)] == ["unknown-pin"]
+    finding = found(built.findings, "unknown-pin", path, line_of(text, "relay = Attach("))
+    assert finding.message == "the relay face of Mine names 99, which Mine doesn't have"
+    assert finding.hint == "use a pin of Mine: A1, A2, 13, 14"
 
 
 # ── a part class that mounts its own accessories ───────────────────────

@@ -34,7 +34,7 @@ from ferrule.device import (
     check_fact_texts,
     class_key,
     mount_on,
-    report_numbers,
+    report_faces,
     spoiled,
 )
 from ferrule.findings import UnknownName, Where, count, site
@@ -1081,7 +1081,7 @@ class Strip(Places):
                 made = Attach(*pins, kind=face.kind, numbers=[str(p) for p in sorted(at)])
                 made.wrong, made.at = face.resolved([]).wrong, face.at
             made.attr, made.plug = name, False
-            report_numbers(project, [made])
+            report_faces(project, [made], "attach-numbers")
             self._rec.attach[name] = made
         if not self._own_groups:
             return

@@ -238,6 +238,22 @@ class Carries:
     def doubtful(self) -> tuple[LoadVolts, ...]:
         return self._why[1]
 
+    @cached_property
+    def alone(self) -> tuple[LoadVolts, ...]:
+        """The loads of `loads` that have no second path to a supply while the pole carries current.
+
+        The contacts of a second path may never close together with those
+        that the pole needs. It is then no path, such as the one through the
+        star contactor of a motor that runs in delta.
+        """
+        each = [(feed, x) for feed in self.feeds for x, ways in feed.takers.items() if ways]
+        beside = {
+            id(x.load)
+            for feed, x in each
+            if (x.whole or x) in feed.net.unsettled or feed._others(x)
+        }
+        return by_name(x.load for _, x in each if id(x.load) not in beside)
+
 
 @dataclass(frozen=True, eq=False)
 class Link:

@@ -338,6 +338,24 @@ def test_a_note_names_a_motor_once_when_a_pole_feeds_one_winding_or_two(tmp_path
     ]
 
 
+@pytest.mark.parametrize("turn", [lambda project: project, reverse], ids=["as written", "reversed"])
+@pytest.mark.parametrize("star", [STAR, ""], ids=["star contactor", "no star contactor"])
+def test_the_note_of_a_breaker_ahead_of_the_delta_contactor_gives_the_current_of_a_winding(
+    tmp_path: Path, star: str, turn: Callable[[RecordedProject], RecordedProject]
+) -> None:
+    devices = PARTS.replace('"F3", poles=3, amps=12', '"F3", poles=3') + MOTOR
+    if not star:
+        devices = devices.replace('KS = Contactor("KS", hp=7.5).spare("coil")\n', "")
+    built = ferrule.build(turn(record(tmp_path, devices, ROWS.replace(STAR, star))))
+    (note,) = (f for f in built.findings if f.code == "rating-missing")
+    assert note.message == (
+        "F3 states no rating. It feeds M1. M1's full-load current is 14 A in NEC Table 430.250. "
+        "In delta, each pole of F3 feeds one winding of M1, which carries 8.0829 A, 58% of the "
+        "motor's 14 A. The build sizes no breaker or fuse for a motor."
+    )
+    assert note.hint == "size F3 for M1 by NEC 430.52, and write its rating with amps="
+
+
 def test_a_motor_with_no_current_is_named_once_and_not_by_its_winding(tmp_path: Path) -> None:
     built = build(tmp_path, SOFT.format(10) + 'M1 = SixLead("M1", hp=10)', INSIDE)
     assert said(built) == [
