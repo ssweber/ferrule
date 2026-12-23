@@ -112,6 +112,15 @@ BANK_COUNTS = {
     950: (3, 0, "8c67db00"),
 }
 
+# The faults of `random_ahead()`, by the seed.
+AHEAD_FAULTS: dict[int, list[Known]] = {
+    # Two rows each bring a wire of their own to T3:1 (question (c) of #304).
+    16: [("twice", "T3:1 drawn 2 times")],
+    # The rows go on from T3:3 to T3:2, and the build has no bar between the two (question (b) of
+    # #304).
+    187: [("barless", "the line from T3:2 to T3:3")],
+}
+
 # The faults of `random_sheets()`, by the first seed of a batch of 50, with the count of each kind
 # and a hash as in `BANK_COUNTS`. The "twice" faults have the two causes that `BANK_COUNTS` names,
 # and the "barless" faults its one cause. Almost every "unlisted" fault comes from two rows that

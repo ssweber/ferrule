@@ -552,7 +552,32 @@ with Sheet("One"):
     (warning,) = [f for f in pages.findings if f.code == "comment-not-drawn"]
     assert warning.level == "warning" and '"said of nothing"' in warning.problem
     assert (HEAD + text).splitlines()[warning.where.line - 1].strip() == "feed(TB[1])"
+    assert warning.hint.startswith("another row draws the same terminal")
     assert not any(printed(page) for page in pages.pages)
+
+
+def test_a_comment_on_a_feed_of_the_bank_that_its_block_starts_from_says_that_no_wire_ends_there() -> (
+    None
+):
+    """No row draws the terminal on sheet Two, so the hint names no other row that does."""
+    text = """\
+with Location("Main"):
+    TB = Strip("TB", A=Bank(6))
+    L1 = PilotLight("L1")
+with Sheet("One"):
+    with power(P, ret=N):
+        feed(TB[1])
+        load(L1)
+with Sheet("Two"):
+    comment("said of the block")
+    with power(TB[1], ret=N):
+        comment("said of the feed")
+        feed(TB.A)
+"""
+    pages = package(build(HEAD + text))
+    left = [f for f in pages.findings if f.code == "comment-not-drawn"]
+    assert [f.problem.split('"')[1] for f in left] == ["said of the block", "said of the feed"]
+    assert all(f.hint.startswith("no wire ends at this row") for f in left)
 
 
 def page_faults(built: BuiltProject, pages: Package) -> list[tuple[int, str, str]]:

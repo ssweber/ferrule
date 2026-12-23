@@ -1,14 +1,16 @@
-"""Drawings of terminals that several lines use, and two makers of random ones.
+"""Drawings of terminals that several lines use, and three makers of random ones.
 
 Each drawing of `BANKS` has a line that enters or leaves a bank at another terminal than the one
 that the feed lands on, or items that name one terminal. `random_banks()` composes sheets from a
-few kinds of row. `random_sheets()` names terminals in most places that a row can.
+few kinds of row, and `random_ahead()` puts such rows after a switch or an `Or`.
+`random_sheets()` names terminals in most places that a row can.
 """
 
 from __future__ import annotations
 
 import random
 import re
+from collections.abc import Iterator
 
 _HEAD = """from ferrule import *
 from ferrule.hardware.generic import *
@@ -541,6 +543,79 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
         _SIX,
         ("P > N / with wire(LS9, TB.A, Or(LS1, And(TB.A, LS2))): load(R1)",),
     ),
+    # In these, the line into the `Or` comes out of a switch or of another `Or`, and feeds one row.
+    # It splits before the terminals, as a line from the rail does.
+    "an Or of the bank in a row under a switch": (
+        _SIX,
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    "an Or of the bank with three branches, in a row under a switch": (
+        _SIX,
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2, LS3)): load(R1)",),
+    ),
+    "an Or of the bank whose first branch is an Or, in a row under a switch": (
+        _SIX,
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(Or(LS1, LS2), LS3)): load(R1)",),
+    ),
+    "an Or of the bank whose first branch has two switches, in a row under a switch": (
+        _SIX,
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(And(LS1, LS2), LS3)): load(R1)",),
+    ),
+    "an Or of the bank that the row names twice, in a row under a switch": (
+        _SIX,
+        ("P > N / with wire(LS9): /     with wire(TB.A, TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    "an Or of the bank, with one wire on each terminal, in a row under a switch": (
+        "A=Bank(6, wires=1)",
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    "an Or of the bank in a row under the row that names the bank": (
+        _SIX,
+        (
+            "P > N / with wire(LS9): /     with wire(TB.A):"
+            " /         with wire(Or(LS1, LS2)): load(R1)",
+        ),
+    ),
+    "an Or of the bank in a row under a switch and the bank": (
+        _SIX,
+        ("P > N / with wire(LS9, TB.A): /     with wire(Or(LS1, LS2)): load(R1)",),
+    ),
+    "an Or of the bank in a row under an Or": (
+        _SIX,
+        ("P > N / with wire(Or(LS8, LS9)): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    # The row and the row around it both name the bank.
+    "an Or of the bank in a row that names the bank again": (
+        _SIX,
+        ("P > N / with wire(TB.A): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    "an Or of the bank in a row that names the bank again, under a switch": (
+        _SIX,
+        ("P > N / with wire(LS9, TB[1]): /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    "an Or of the bank under a switch, above a load": (
+        _SIX,
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, LS2)): load(R1) /     load(R2)",),
+    ),
+    "an Or of the bank under a switch, below a load": (
+        _SIX,
+        ("P > N / with wire(LS9): /     load(R2) /     with wire(TB.A, Or(LS1, LS2)): load(R1)",),
+    ),
+    "a comb under a switch, with its second bank in a branch": (
+        _COMB,
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, And(TB.B, LS2))): load(R1)",),
+    ),
+    "a comb under a switch, with a terminal of a bank in each branch": (
+        _COMB,
+        (
+            "P > N / with wire(LS9):"
+            " /     with wire(TB.B, Or(And(TB.A, LS1), And(TB[5], LS2))): load(R1)",
+        ),
+    ),
+    "a bank under a switch, with a terminal of no bank in a branch": (
+        "A=Bank(4), T=Terminals([5, 6], wires=6)",
+        ("P > N / with wire(LS9): /     with wire(TB.A, Or(LS1, And(TB[5], LS2))): load(R1)",),
+    ),
     "an Or of the bank in a branch of an Or": (
         _SIX,
         (
@@ -921,23 +996,68 @@ def random_banks(seed: int) -> str:
             out.append(f"    with power({source}, ret=N):")
             for _ in range(pick.randint(1, 3)):
                 at = pick.choice(["TB.A", "TB.A", "TB.A", f"TB[{pick.randint(1, 3)}]"])
-                a, b = next(switches), next(switches)
-                rows = {
-                    "feed": [f"feed({at})"],
-                    "load": [next(loads)],
-                    "row": [f"with wire({at}, {a}): {next(loads)}"],
-                    "or": [f"with wire({at}, Or({a}, {b})): {next(loads)}"],
-                    "both": [f"with wire(Or(And({at}, {a}), And(TB.A, {b}))): {next(loads)}"],
-                    "one": [f"with wire(Or({a}, And({at}, {b}))): {next(loads)}"],
-                    "body": [
-                        f"with wire({at}):",
-                        f"    with wire({a}): {next(loads)}",
-                        f"    with wire({at}, {b}): {next(loads)}",
-                        f"    {next(loads)}",
-                    ],
-                }
+                rows = _rows(at, "TB.A", switches, loads)
                 out += ["        " + row for row in rows[pick.choice([*rows, "row", "row"])]]
     return _drawing(strip, "\n".join(out) + "\n")
+
+
+def _rows(
+    at: str, bank: str, switches: Iterator[str], loads: Iterator[str]
+) -> dict[str, list[str]]:
+    """Return the lines of one row of each kind from *at*, which is *bank* or a terminal of it."""
+    a, b = next(switches), next(switches)
+    return {
+        "feed": [f"feed({at})"],
+        "load": [next(loads)],
+        "row": [f"with wire({at}, {a}): {next(loads)}"],
+        "or": [f"with wire({at}, Or({a}, {b})): {next(loads)}"],
+        "both": [f"with wire(Or(And({at}, {a}), And({bank}, {b}))): {next(loads)}"],
+        "one": [f"with wire(Or({a}, And({at}, {b}))): {next(loads)}"],
+        "body": [
+            f"with wire({at}):",
+            f"    with wire({a}): {next(loads)}",
+            f"    with wire({at}, {b}): {next(loads)}",
+            f"    {next(loads)}",
+        ],
+    }
+
+
+def random_ahead(seed: int) -> str:
+    """Return a drawing of one sheet whose banks stand after a switch or an `Or`.
+
+    Each line that comes out of a switch or an `Or` has a strip of its own,
+    with one bank or with two that a comb joins. It often feeds one row
+    alone, and one to three rows otherwise.
+    """
+    pick = random.Random(seed)
+    switches = iter(f"LS{n}" for n in range(1, 500))
+    loads = iter(f"load(R{n})" for n in range(1, 500))
+    strips = ""
+    out = ['with Sheet("A"):', "    with power(P, ret=N):"]
+    for n in range(1, pick.randint(2, 4) + 1):
+        strip = pick.choice(["A=Bank(6)", "A=Bank(6, wires=1)", "A=Bank(3), J=Comb(), B=Bank(4)"])
+        strips += f'    T{n} = Strip("T{n}", {strip})\n'
+        bank = pick.choice([f"T{n}.A", f"T{n}.B"]) if "J=" in strip else f"T{n}.A"
+        a, b = next(switches), next(switches)
+        head = pick.choice([a, a, f"Or({a}, {b})", f"TB.A, {a}"])
+        ends = pick.choice(["", "", "", f", {bank}"])
+        out.append(f"        with wire({head}{ends}):")
+        for _ in range(pick.choice([1, 1, 1, 2, 3])):
+            at = pick.choice([f"T{n}.A", f"T{n}.A", bank, f"T{n}[{pick.randint(1, 3)}]"])
+            a, b, c = next(switches), next(switches), next(switches)
+            rows = _rows(at, bank, switches, loads) | {
+                "twice": [f"with wire({bank}, {at}, Or({a}, {b})): {next(loads)}"],
+                "under": [f"with wire({at}):", f"    with wire(Or({a}, {b})): {next(loads)}"],
+                "again": [
+                    f"with wire({at}):",
+                    f"    with wire({bank}, Or({a}, {b})): {next(loads)}",
+                ],
+                "three": [f"with wire({at}, Or(Or({a}, {b}), {c})): {next(loads)}"],
+                "ands": [f"with wire({at}, Or(And({a}, {b}), {c})): {next(loads)}"],
+            }
+            out += ["            " + row for row in rows[pick.choice([*rows, "or"])]]
+    text = _drawing("A=Bank(8)", "\n".join(out) + "\n")
+    return text.replace("    TB = Strip(", strips + "    TB = Strip(", 1)
 
 
 _WIDE_STRIPS = (

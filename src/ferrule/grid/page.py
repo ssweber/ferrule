@@ -82,7 +82,15 @@ from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 
 from ferrule import figures, fonts, principles, symbols, xref
-from ferrule.built import BuiltEnd, BuiltPower, BuiltProject, BuiltRailRef, BuiltRow, not_clean
+from ferrule.built import (
+    BuiltEnd,
+    BuiltPower,
+    BuiltProject,
+    BuiltRailRef,
+    BuiltRow,
+    not_clean,
+    part_refs,
+)
 from ferrule.coils import Moved
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
@@ -632,22 +640,38 @@ def _comments_left(built: BuiltProject, grids: Mapping[int, Grid]) -> list[Findi
     """Return a warning for each `comment()` on a block or an end that its sheet does not draw.
 
     A load, a sense or a feed takes no track when another row of the sheet
-    draws each terminal that it names. Nor does a block that holds only
-    such ends.
+    draws each terminal that it names. It draws nothing either when it names
+    a bank and no wire ends there, as a feed of the bank that its block
+    starts from. A block that holds only such ends takes no track.
     """
 
-    def inside(items: Iterable[BuiltPower | BuiltRow | BuiltEnd]) -> Iterator[tuple[str, int, str]]:
+    def inside(
+        items: Iterable[BuiltPower | BuiltRow | BuiltEnd],
+    ) -> Iterator[BuiltPower | BuiltRow | BuiltEnd]:
         for item in items:
-            if item.comment and item.comment.strip():
-                yield item.file, item.line, item.comment
+            yield item
             if not isinstance(item, BuiltEnd):
                 yield from inside(item.body)
 
     found: list[Finding] = []
     for sheet in built.sheets:
-        ranges = grids[sheet.number].ranges
-        drawn = Counter((each.file, each.line, each.comment or "") for each in ranges)
-        for file, line, text in (Counter(inside(sheet.blocks)) - drawn).elements():
+        grid = grids[sheet.number]
+        drawn = Counter((each.file, each.line, each.comment or "") for each in grid.ranges)
+        pins_drawn = {port.pin for cell in grid.cells.values() for port in cell.ports}
+        said: Counter[tuple[str, int, str]] = Counter()
+        # The comments whose row names a terminal that the sheet draws.
+        elsewhere: set[tuple[str, int, str]] = set()
+        for item in inside(sheet.blocks):
+            if not item.comment or not item.comment.strip():
+                continue
+            key = (item.file, item.line, item.comment)
+            said[key] += 1
+            ends = [each for each in inside([item]) if isinstance(each, BuiltEnd)]
+            refs = [ref for each in ends for ref in part_refs(each.item)]
+            if any(pin.pin in pins_drawn for ref in refs for line in ref.pins for pin in line):
+                elsewhere.add(key)
+        for key in (said - drawn).elements():
+            file, line, text = key
             found.append(
                 finding(
                     "comment-not-drawn",
@@ -656,6 +680,9 @@ def _comments_left(built: BuiltProject, grids: Mapping[int, Grid]) -> list[Findi
                     hint=(
                         "another row draws the same terminal. Put the comment above that row, or"
                         " remove it"
+                        if key in elsewhere
+                        else "no wire ends at this row, so there is nothing to draw. Put the"
+                        " comment above another row, or remove it"
                     ),
                     level="warning",
                 )

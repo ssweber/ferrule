@@ -45,9 +45,9 @@ arrow that the sheet draws as one page. Each fault is one of these:
     is not enough. So the symbol where the line of a feed ends is not
     enough for a row that goes on from the terminal. The
     line can also leave a name that gives the terminal, such as
-    "TB-1 / P", when it leads to that next pin. A name of another terminal
-    of the bar is "strayed" there, and then the symbol where a feed ends is
-    not "loose" too.
+    "TB-1 / P", when it leads to that next pin. When the line leaves a name
+    of another terminal of the bar, the check reports "strayed". It then
+    does not also report the symbol where the feed ends as "loose".
   - A row can end at a terminal with nothing after it, as when the only
     block in its body starts at another rail. That terminal needs no line.
   - A line may end at a terminal of a jumper bar, as at a feed, when the

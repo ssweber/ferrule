@@ -2,7 +2,8 @@
 
 Each row, and each branch of an `Or`, leaves the rail at a dot and passes
 its own terminal. So a line splits before the terminals of a jumper bar,
-and no terminal looks as if another one feeds it. The build says which
+and no terminal looks as if another one feeds it. A line that comes out of
+a part or of another `Or` splits in the same way. The build says which
 terminal each branch uses (`starts`).
 
 `branched()` moves the terminals of a header to fit that rule:
@@ -20,7 +21,8 @@ The rows of a body follow the same rule as the branches of an `Or`.
 `opened()` moves a terminal at the end of a header into the first item of
 the body that uses it, when another item uses another terminal of its bar.
 The page then draws `with wire(TB.A):` over the rows of LS1 and
-`wire(TB.A, LS2)` as if each of the two rows stood by itself.
+`wire(TB.A, LS2)` as if each of the two rows stood by itself. The branches
+of an `Or` that starts a row count as items of the body here.
 
 This module reads the boxes of a header (`ferrule.boxes`) and the wires of
 the build. It knows no column and no track. `ferrule.grid.compose` draws
@@ -124,6 +126,7 @@ def opened(
     item: Body,
     screws: Screws,
     fars: Fars,
+    table: Claims,
     rails: Mapping[str, NodeId],
     points: Collection[NodeId | None] = (),
 ) -> Body:
@@ -144,7 +147,7 @@ def opened(
     if isinstance(item, BuiltRow) and not item.points:
         while item.items:
             place = box(item.items[-1], rails)
-            k = _user(place, item.body, screws, fars, rails)
+            k = _user(place, item.body, screws, fars, table, rails)
             named = [pin.pin for pin in _pins_into(part_refs(item.items[-1]))]
             into = _outs(item.items[:-1], rails) if len(item.items) > 1 else points
             if k is None or not set(place.ins) <= set(into):
@@ -158,7 +161,7 @@ def opened(
         points = [point for source in item.sources for point in _outs([source], rails)]
     elif item.items:
         points = _outs(item.items, rails)
-    body = tuple(opened(each, screws, fars, rails, points) for each in item.body)
+    body = tuple(opened(each, screws, fars, table, rails, points) for each in item.body)
     return replace(item, body=body)
 
 
@@ -211,7 +214,12 @@ def _led(place: BuiltItem, item: Body) -> BuiltRow:
 
 
 def _user(
-    place: Box, body: tuple[Body, ...], screws: Screws, fars: Fars, rails: Mapping[str, NodeId]
+    place: Box,
+    body: tuple[Body, ...],
+    screws: Screws,
+    fars: Fars,
+    table: Claims,
+    rails: Mapping[str, NodeId],
 ) -> int | None:
     """Return the item of *body* that takes the terminals of *place*, which ends the header above it, or None."""
 
@@ -225,7 +233,8 @@ def _user(
             case BuiltRow(items=()):
                 return [pin for each in item.body for pin in firsts(each, line)]
             case BuiltRow():
-                return _firsts(header(item.items, rails), line)
+                found = branched(header(item.items, rails), screws, fars, table)
+                return _firsts(found, line)
 
     order = [k for k, item in enumerate(body) if not isinstance(item, BuiltPower)]
     return _first_user(place, order, lambda k, line: firsts(body[k], line), screws, fars)

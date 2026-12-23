@@ -23,12 +23,20 @@ from bank_shapes import (
     _drawing,
     _sheets,
     fed_from,
+    random_ahead,
     random_banks,
     random_errors,
     random_sheets,
 )
 from crossed import HYPOTHESIS, cross
-from terminal_faults import BANK_COUNTS, BANK_FAULTS, SHEET_COUNTS, Known, faults
+from terminal_faults import (
+    AHEAD_FAULTS,
+    BANK_COUNTS,
+    BANK_FAULTS,
+    SHEET_COUNTS,
+    Known,
+    faults,
+)
 from test_grid import erased, holes, lost_lines, without
 from test_resolve import reverse
 from ways import STYLES
@@ -275,6 +283,37 @@ def test_the_pages_of_random_rows_through_terminals_have_only_known_faults(first
     assert (dict(counts), digest) == SHEET_COUNTS[first], "\n".join(lines)
 
 
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize(
+    "first", [0, *(pytest.param(n, marks=HYPOTHESIS) for n in range(25, 300, 25))]
+)
+def test_the_pages_of_random_rows_after_a_switch_match_the_wiring(first: int, style: str) -> None:
+    """The batch has the known faults of `AHEAD_FAULTS`, and no other."""
+    found = {}
+    for seed in range(first, first + 25):
+        if faulty := faults(_built(random_ahead(seed)), STYLES[style]):
+            found[seed] = faulty
+    assert found == {
+        seed: AHEAD_FAULTS[seed] for seed in AHEAD_FAULTS if first <= seed < first + 25
+    }
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+def test_a_name_stays_when_the_sheet_shows_nothing_that_it_gives(style: str) -> None:
+    """Sheet A brings the wire to TB:1, and sheet B draws only TB:2 and TB:3."""
+    first = "P > N / with wire(LS9, TB[1]): load(R9)"
+    bank = "TB.A > N / with wire(TB[3], LS1): load(R1)"
+    built = _built(
+        _drawing(
+            "A=Bank(6)",
+            _sheets(first, f"{bank} / TB[2] > N / with wire(TB[3], LS2): load(R2)"),
+        )
+    )
+    *_, (_, page) = _pages(built, style)
+    assert [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text] == ["TB-1 / 1"]
+    assert faults(built, STYLES[style]) == []
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -322,6 +361,41 @@ def test_an_or_of_a_bank_splits_before_the_terminals() -> None:
         "│ └ ─ P:-LS3[13|14]- ┘ │",
         "└ P:-TB[3]- ─ ─ P:-LS4[13|14]- ─ 2:-R2[A1|A2]- ─ ┘",
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        (
+            "an Or of the bank in a row under a switch",
+            [
+                "└ P:-LS9[13|14]- ┬ 1:-TB[1]- ─ 1:-LS1[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
+                "└ -TB-2[2]- ─ 1:-LS2[13|14]- ┘",
+            ],
+        ),
+        (
+            "an Or of the bank in a row under an Or",
+            [
+                "└ ─ ┬ P:-LS8[13|14]- ┬ ─ ┬ 1:-TB[1]- ─ 1:-LS1[13|14]- ┬ 2:-R1[A1|A2]- ─ ┘",
+                "└ P:-LS9[13|14]- ┘ └ -TB-2[2]- ─ 1:-LS2[13|14]- ┘",
+            ],
+        ),
+        (
+            "an Or of the bank in a row that names the bank again",
+            [
+                "├ P:-TB[1]- ─ P:-LS1[13|14]- ┬ 1:-R1[A1|A2]- ─ ┘",
+                "└ -TB-2[2]- ─ P:-LS2[13|14]- ┘",
+            ],
+        ),
+    ],
+)
+def test_a_line_splits_before_the_terminals_wherever_it_comes_from(
+    name: str, expected: list[str]
+) -> None:
+    """The wire into the bank ends at TB:1, and TB:2 stands in the branch of LS2."""
+    ((_, page),) = _pages(_built(BANKS[f"bank, {name}"]))
+    rows = [line.split("row", 1)[1].split() for line in dump(page).splitlines() if " row " in line]
+    assert [" ".join(row) for row in rows] == expected
 
 
 def test_the_rows_of_a_body_split_before_the_terminals() -> None:

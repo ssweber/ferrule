@@ -10,9 +10,10 @@ The composer reads a row's header as series-parallel boxes
 - The items of a header or of an `And` stand side by side.
 - The branches of an `Or` are stacked. Lanes left of them split each line,
   and lanes right of them join it on the point that the build states.
-  Branches that start at terminals of a jumper bar split from the line of
-  the rail itself, and each one passes its own terminal
-  (`ferrule.grid.branches`).
+  When the branches start at several terminals of a jumper bar, the line
+  splits before the terminals, and each branch passes its own
+  (`ferrule.grid.branches`). A line from a rail splits in the lane that it
+  has. A line that comes out of a part or of an `Or` takes a new lane.
 - The first item of a row's body goes on the row's own tracks. Each later
   item goes below, and its lines drop from lanes right of the header.
   Rows of a body that use different terminals of a jumper bar split before
@@ -314,7 +315,7 @@ def grid(
     low: frozenset[tuple[int, Tap]] = frozenset()
     bare: frozenset[_Head] = frozenset()
     table = claims(built, sheet)
-    built, sheet = _opened(built, sheet)
+    built, sheet = _opened(built, sheet, table)
     walks = 0
     while True:
         composer = _Composer(
@@ -360,7 +361,9 @@ def grid(
         known = composer.places
 
 
-def _opened(built: BuiltProject, sheet: BuiltSheet) -> tuple[BuiltProject, BuiltSheet]:
+def _opened(
+    built: BuiltProject, sheet: BuiltSheet, table: Claims
+) -> tuple[BuiltProject, BuiltSheet]:
     """Return the build and *sheet* with each terminal in the row that uses it (`ferrule.grid.branches`)."""
     screws, cords = Screws(built), drawn_cords(built)
     rails = {rail.name: point.id for point in reversed(built.points) for rail in point.rails}
@@ -371,7 +374,7 @@ def _opened(built: BuiltProject, sheet: BuiltSheet) -> tuple[BuiltProject, Built
             far = screws.far(pin.wire, cords[pin.pin].lands)
         return set() if far is None else {far}
 
-    blocks = tuple(opened(block, screws, begun, rails) for block in sheet.blocks)
+    blocks = tuple(opened(block, screws, begun, table, rails) for block in sheet.blocks)
     found = replace(sheet, blocks=blocks)
     sheets = tuple(found if each.number == sheet.number else each for each in built.sheets)
     return replace(built, sheets=sheets), found
@@ -424,6 +427,15 @@ class _At:
     def left(self) -> Column:
         """The column that the line comes from, for what stands on another track."""
         return self.column if self.lane is None else self.lane
+
+    @property
+    def open(self) -> bool:
+        """Whether the line can split in its lane, because no join stands there.
+
+        That is the lane of a rail or of a tap, or one that a split or a
+        header gave the line. A line that comes out of a part has no lane.
+        """
+        return self.lane is not None and (self.straight or self.lane != self.column)
 
 
 @dataclass(eq=False)
@@ -1006,18 +1018,24 @@ class _Composer:
         Each row of such a block starts at a cell elsewhere. The name of a
         rail stays when no other name with a line gives the rail, because
         the check asks for the name of each rail that a block starts from.
-        Any other name stays when it gives a terminal that no row draws and
+        Any other name stays when the sheet shows neither the rail nor a
+        terminal that the name gives. "TB-1 / 1" is then all that says where
+        the line into the bank comes from.
+
+        A name also stays when it gives a terminal that no row draws and
         no row of the block starts elsewhere. An error of the build leaves
         such a name, and it is then all that the page draws of the source.
         """
         shown = {pin for name in self.left & self.started.keys() for pin in self.started[name][1]}
-        # The pins that a row draws. No row starts at the symbol where the line of a feed ends.
-        drawn = {
-            port.pin
-            for cell in self.pen.glyphs.values()
-            if cell.glyph is not None and self.glyphs[cell.glyph].kind != "end"
-            for port in cell.ports
-        }
+        # The pins that a symbol draws, and those that a row draws. No row starts at the symbol
+        # where the line of a feed ends.
+        symbols: set[NodeId | None] = set()
+        drawn: set[NodeId | None] = set()
+        for cell in self.pen.glyphs.values():
+            pins_ = {port.pin for port in cell.ports}
+            symbols |= pins_
+            if cell.glyph is not None and self.glyphs[cell.glyph].kind != "end":
+                drawn |= pins_
         # The names whose line a row would leave if it did not start at a cell elsewhere.
         passed = {at.name for at in self.instead.values() if at is not None}
         found: set[_Head] = set()
@@ -1025,12 +1043,13 @@ class _Composer:
             if name in self.left:
                 continue
             if isinstance(source, BuiltRailRef):
-                if given <= shown:
-                    found.add(name)
-            elif (
-                name in passed
-                or {pin for pin in given if isinstance(pin, StripEnd | PinId)} <= drawn
-            ):
+                needless = given <= shown
+            elif name in passed:
+                # A name such as "TB / 1" gives neither, so the page loses nothing without it.
+                needless = not given or not given.isdisjoint(shown | symbols)
+            else:
+                needless = {pin for pin in given if isinstance(pin, StripEnd | PinId)} <= drawn
+            if needless:
                 found.add(name)
         return found
 
@@ -2090,8 +2109,9 @@ class _Composer:
                 fed.append(None)
                 continue
             if self._splits(found, i, at):
-                # Each branch leaves the line in its lane, and starts at its own terminal.
-                fed.append(at)
+                # Each branch starts at its own terminal. The line splits in the lane that it has,
+                # or in the one that `_parallel` gives it.
+                fed.append(at if at.open else self._drop(at, top + i))
                 continue
             screw = self._starts_at(found, at)
             if screw is not None and not (
@@ -2108,20 +2128,17 @@ class _Composer:
         return self._fars([pin], pin.point)
 
     def _splits(self, found: Box, line: int, at: _At) -> bool:
-        """Say whether line *line* splits in the lane that *at* has, before the terminals of the `Or` *found*.
+        """Say whether line *line*, which comes from *at*, splits before the terminals of the `Or` *found*.
 
         That is so when the branches start at terminals of a jumper bar, and
         not all at one (`ferrule.grid.branches`). It is also so when the
         topmost branch starts or goes on from a terminal that the line does
-        not leave, because that branch has a line of its own. The line needs a lane
-        that no join stands in: the lane of a rail or of a tap, or one that
-        a split or a header gave it.
+        not leave, because that branch has a line of its own. What the line
+        comes from makes no difference.
         """
         while found.kind == "series" and found.boxes:
             found = found.boxes[0]
-        if found.kind != "parallel" or at.lane is None:
-            return False
-        if not (at.straight or at.lane != at.column):
+        if found.kind != "parallel":
             return False
         if len(starts(found, line, self.screws, self._begun)) > 1:
             return True
@@ -2186,8 +2203,8 @@ class _Composer:
         line enters a part at counts. The pin that the line leaves the
         part at can be on the same point, when a load has one point on
         both sides, and its wire belongs to the return. The value is None
-        when those wires start at no terminal or core, or at several, or at
-        one that *feed* leaves. It is also None when a name on *feed* leads
+        when those wires do not all start at one terminal or core, or when
+        *feed* leaves it. It is also None when a name on *feed* leads
         to the terminal, because a second line from the terminal could run
         through a part. A `straight` line runs through none yet, so it
         still starts at the terminal.
@@ -2195,13 +2212,12 @@ class _Composer:
         entered = self._entered(found)
         first = [line[0] for ref in entered for line in ref.pins if line]
         own = {pin.pin for ref in entered for pin in pins(ref)}
-        screws: set[StripEnd] = set()
-        for far in self._fars(first, feed.point) - own:
-            if self.screws.terminal(far):
-                screws.add(far)
-        if len(screws) != 1 or not feed.pins.isdisjoint(screws):
+        fars = self._fars(first, feed.point) - own
+        if len(fars) != 1 or not feed.pins.isdisjoint(fars):
             return None
-        screw = screws.pop()
+        screw = fars.pop()
+        if not self.screws.terminal(screw):
+            return None
         return None if not feed.straight and self._route(screw, feed.names) else screw
 
     def _fars(self, found: Sequence[BuiltPinAt], point: NodeId | None) -> set[NodeId]:
@@ -2518,7 +2534,7 @@ class _Composer:
             at = ats[i] if i < len(ats) else None
             # A line that no branch takes in ends where it is. It does not run to the split.
             at = at if at and at.point in _enters(found, i) else None
-            if at is not None and self._splits(found, i, at):
+            if at is not None and at.open and self._splits(found, i, at):
                 kept = True
                 split.append(at)
                 continue
