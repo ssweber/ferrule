@@ -1001,6 +1001,11 @@ BACKWARD = {
         "",
         'CB1.pin("2", PS1.pos)',
     ),
+    "a supply with a name": (
+        f'{CB1}\nPS1 = PowerSupply("PS1", volts_out="24vdc")\nX = PS1.pos("24V")',
+        "",
+        'CB1.pin("2", X)',
+    ),
     "three poles": (
         'CB1 = Breaker("CB1", poles=3)',
         "",
@@ -1024,8 +1029,8 @@ def test_a_switch_that_is_fed_at_its_load_side_says_so(
     _, built = build_any(tmp_path, panel(f"{devices}\n{R1}\n{R2}\n{lines}", f"{LOAD_R1}\n{rows}"))
     assert not_fed(built) == {
         'CB1["1"]': (
-            "CB1 is fed at pin 2, its load side",
-            "the feed belongs on pin 1, and the wire to the load then starts at pin 2",
+            "the supply of CB1 is on pin 2, its load side",
+            "move the supply to pin 1, and start the wire to the load at pin 2",
         )
     }
 
@@ -1037,7 +1042,7 @@ def test_a_core_of_a_cable_feeds_a_load_side(tmp_path: Path) -> None:
         'with Sheet("T"):\n    with power(P): feed(W1.BK)\n'
     )
     _, built = build_any(tmp_path, panel(f"{CB1}\n{R1}\n{R2}", LOAD_R1, after))
-    assert not_fed(built)['CB1["1"]'][0] == "CB1 is fed at pin 2, its load side"
+    assert not_fed(built)['CB1["1"]'][0] == "the supply of CB1 is on pin 2, its load side"
 
 
 @pytest.mark.parametrize("wire_first", [False, True], ids=["pin first", "wire first"])

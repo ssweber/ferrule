@@ -729,9 +729,11 @@ class _Collector:
                     self._connect("bar", bar, node, rec.where)
         for sheet in project.sheets:
             self._find_powers(sheet.body, ())
-        hidden = [*project.covered, *project.left_out.pins, *project.left_out.apart]
-        # A row that names a relay lands on the screws of its socket, so those are hidden too.
-        covered = self._with_mounted(self.out.pin(rec, name) for rec, name in hidden)
+        hidden = [*project.left_out.pins, *project.left_out.apart]
+        # A wire to a pin of a relay lands on the screw of its socket, so that one is hidden too.
+        named = [*project.covered, *project.left_out.named]
+        covered = {self.out.pin(rec, name) for rec, name in hidden}
+        covered |= self._with_mounted(self.out.pin(rec, name) for rec, name in named)
         self.fed |= covered
         for sheet in project.sheets:
             self.sheet = sheet

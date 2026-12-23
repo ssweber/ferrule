@@ -266,6 +266,7 @@ def leave_out(
     from ferrule.project import Lines, Point
 
     pins: list[tuple[DeviceRec, str]] = []
+    named: list[tuple[DeviceRec, str]] = []
     devices: list[DeviceRec] = []
     points: list[Point] = []
 
@@ -285,11 +286,11 @@ def leave_out(
             rec = item.device
             devices.append(rec)
             if item.screw is not None:
-                pins.append((rec, item.screw))
+                named.append((rec, item.screw))
             elif item.doubt is not None:
-                pins.extend(side_pins(meant_sides(item)))
+                named.extend(side_pins(meant_sides(item)))
             elif item.part is not None and item.part in rec.parts:
-                pins.extend((rec, name) for name in rec.parts[item.part].pin_names)
+                named.extend((rec, name) for name in rec.parts[item.part].pin_names)
             else:
                 pins.extend((rec, name) for name in rec.pins)
         elif isinstance(item, StandIn):
@@ -323,9 +324,9 @@ def leave_out(
     if entry_of is not None:
         whole(entry_of)
     if in_row and entry_of is None:
-        project.cover(pins, devices, points)
+        project.cover(pins, devices, points, named=named)
     else:
-        project.cover(pins, points=points, entries=devices)
+        project.cover(pins, points=points, entries=devices, named=named)
 
 
 def spoiled(item: object) -> bool:
@@ -1987,7 +1988,7 @@ class Device:
                 _report_bad_key(project, key, what_at or at)
                 continue
             if spoiled(target):
-                project.cover([self._owner(name) for name, _ in resolved])
+                project.cover(named=[self._owner(name) for name, _ in resolved])
                 leave_out(project, [target], in_row=False)
                 continue
             point_of = _pin_target(project, target, arg.at or at, arg)
@@ -4844,7 +4845,8 @@ def _assemble(
             label = f"the {name} face of {kind} names {_and(unknown)}, which {kind} doesn't have"
             hint = f"use a pin of {kind}: {texts}" if texts else f"declare the pin in {kind}"
             lost[name] = face = copy.copy(point)
-            if name in cls._class_defs and name not in vars(cls):
+            owner = next((c for c in cls.__mro__ if name in vars(c)), cls)
+            if owner is not cls and owner.__module__.startswith("ferrule.hardware"):
                 # The class inherits the face, and the user can't correct a class of ferrule.
                 face.at = cls._class_at
                 hint = f"declare {name} again in {kind}, with pins of {kind}: {texts}"
@@ -4897,8 +4899,8 @@ def _assemble(
                 f"{cls.__name__}. A jumper's when= must name an option of the device that "
                 f"{cls.__name__} is mounted on."
             )
-    shared = _groups(cls, shared, parts, pins)
-    return parts, pins, faces, lost, jumpers, tuple(groups), shared, buses
+    named_groups = _groups(cls, shared, parts, pins)
+    return parts, pins, faces, lost, jumpers, tuple(groups), named_groups, buses
 
 
 def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Attach]) -> None:

@@ -796,6 +796,16 @@ def test_a_face_of_a_base_class_with_an_unknown_pin_is_a_finding_at_the_class(
     assert finding.hint == "declare module again in IceCube, with pins of IceCube: K1, K2, COM, NO"
 
 
+def test_a_face_of_the_users_base_class_is_a_finding_at_the_face(tmp_path: Path) -> None:
+    text = SMALL.replace("P, N =", SOCKET + "class Mine(Socket): pass\n" + "P, N =")
+    text += f"    R1 = {RELAY_R1.replace('.spare', '.mount(Mine()).spare')}\n" + LOAD_R1
+    path, built = build_all(tmp_path, text)
+    assert [f.code for f in without_ratings(built.findings)] == ["unknown-pin"]
+    finding = found(built.findings, "unknown-pin", path, line_of(text, "relay = Attach("))
+    assert finding.message == "the relay face of Mine names 99, which Mine doesn't have"
+    assert finding.hint == "use a pin of Mine: A1, A2, 13, 14"
+
+
 # ── a part class that mounts its own accessories ───────────────────────
 
 

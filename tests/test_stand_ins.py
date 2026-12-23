@@ -383,6 +383,47 @@ def test_a_left_out_row_hides_the_screws_that_its_relay_lands_on(
     assert found == [*loose, ("unknown-part", "PilotLight has no part 'nope'")]
 
 
+MOUNTED = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    H1 = PilotLight("H1").pin("X2", N)
+"""
+# Each case: the devices, the statement with the typo, and what the build still reports about the
+# device that the misspelled one is mounted on.
+TYPOS = {
+    "a suppressor on a contactor": (
+        's = Suppressor()\nC1 = Contactor("C1").mount(s).spare("poles")',
+        'H1.pin("X1", s.nope)',
+        ["C1:A1", "C1:A2"],
+    ),
+    "a suppressor on a contactor with one wire": (
+        's = Suppressor()\nC1 = Contactor("C1").mount(s).spare("poles").pin("A1", P)',
+        'H1.pin("X1", s.nope)',
+        ["C1:A2"],
+    ),
+    "a relay in a socket": (
+        'K1 = ControlRelay("K1").mount(RelaySocket("S1")).pin("A1", P)',
+        'K1.pin("A3", N)',
+        ["S1:13", "S1:14", "S1:A2"],
+    ),
+}
+
+
+@pytest.mark.parametrize(("devices", "typo", "loose"), TYPOS.values(), ids=list(TYPOS))
+def test_a_typo_hides_no_pin_of_the_device_under_it(
+    tmp_path: Path, devices: str, typo: str, loose: list[str]
+) -> None:
+    path = tmp_path / "panel.py"
+    lines = "".join(f"    {line}\n" for line in [*devices.splitlines(), typo])
+    path.write_text(MOUNTED + lines + 'with Sheet("S"):\n    pass\n', encoding="utf-8")
+    findings = ferrule.build(ferrule.record(path)).findings
+    said = " ".join(f.message for f in findings if f.code == "unconnected-pin")
+    assert [pin for pin in loose if pin not in said] == [], [str(f) for f in findings]
+
+
 def test_a_hint_lists_no_bank_whose_name_a_dot_cant_write(tmp_path: Path) -> None:
     body = (
         "    TB2 = Strip('TB2', **{'2x': Bank(3)}, T=Terminals(2))\n"

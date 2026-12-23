@@ -224,7 +224,7 @@ class Mounting:
     `misfits` holds the ids of both devices of each request that makes no
     pair because of a mistake inside its own call, such as a device that
     fits no face. The mistake can be why such a device has no use and no
-    tag, so the build reports neither of the two.
+    tag, so the build reports no `device-unused` and no `untagged` for it.
     """
 
     pairs: list[Pair] = field(default_factory=list)

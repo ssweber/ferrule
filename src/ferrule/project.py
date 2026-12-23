@@ -1423,6 +1423,9 @@ class LeftOut:
     these from every check that would report it on its own:
     - `pins`, as (device, pin name): the build counts each one as connected
       and fed, so no `unconnected-pin`, `not-fed` or `not-started` names it;
+    - `named`: those of `pins` that the statement names itself, by a part or
+      a screw. A wire to such a pin lands on the pin that mounting joins to
+      it, such as a screw of the socket, so the build hides that one too;
     - `apart`: the pins of two faces that are mounted on each other, when a
       mistake keeps the build from joining them. The build hides the same
       findings about them as about `pins`. But such a pin does not show that
@@ -1440,6 +1443,7 @@ class LeftOut:
     """
 
     pins: list[tuple[DeviceRec, str]] = field(default_factory=list)
+    named: list[tuple[DeviceRec, str]] = field(default_factory=list)
     apart: list[tuple[DeviceRec, str]] = field(default_factory=list)
     devices: list[DeviceRec] = field(default_factory=list)
     entries: list[DeviceRec] = field(default_factory=list)
@@ -1552,13 +1556,15 @@ class RecordedProject:
         devices: Sequence[DeviceRec] = (),
         points: Sequence[Point] = (),
         entries: Sequence[DeviceRec] = (),
+        named: Sequence[tuple[DeviceRec, str]] = (),
     ) -> None:
         """Add what a statement that a finding left out names to `left_out`.
 
         The build can't tell what the statement meant, so no check reports
         these pins, devices or points on their own (`LeftOut`).
         """
-        self.left_out.pins += pins
+        self.left_out.pins += [*pins, *named]
+        self.left_out.named += named
         self.left_out.devices += devices
         self.left_out.points += points
         self.left_out.entries += entries

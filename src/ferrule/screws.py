@@ -303,7 +303,12 @@ class _Tracer:
         starts = [(pin, n) for by in (self.rows, self.pins) for pin in by for n, _ in by[pin]]
         for b, a in [*starts, *((end, a) for _, a, end in col.passes)]:
             after.setdefault(self.whole(b), set()).add(self.whole(a))
-        sources = {self.whole(n.index) for n in col.nodes if n.source and n.index not in col.earth}
+        sources = {
+            self.whole(n.index)
+            for n in col.nodes
+            if (n if n.supply_of is None else col.nodes[n.supply_of]).source
+            and n.index not in col.earth
+        }
         at = self.whole(node)
         return not sources.isdisjoint({at, *_follow(after, at)})
 

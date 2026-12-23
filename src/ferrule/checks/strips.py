@@ -101,8 +101,8 @@ def screw_not_fed(model: Model) -> list[Finding]:
         elif screw.backward is not None:
             rec = screw.element.device
             line, load = (rec.number(pin) for pin in screw.backward)
-            label = f"{rec.called} is fed at pin {load}, its load side"
-            hint = f"the feed belongs on pin {line}, and the wire to the load then starts at pin {load}"
+            label = f"the supply of {rec.called} is on pin {load}, its load side"
+            hint = f"move the supply to pin {line}, and start the wire to the load at pin {load}"
         found.append(
             finding(
                 "not-fed",
