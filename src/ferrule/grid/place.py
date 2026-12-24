@@ -100,9 +100,9 @@ their sizes, as any text that wraps does (`_wrap_comments`):
 - In a column beside the rows, the comments of a page share one width. It
   is the room that the columns and the lists leave, and at most
   `Style.comment_width`.
-- In a band under the rows, each comment has the room around its own track
-  (`_around_tracks`). The band is as deep as the deepest comment of the
-  page.
+- In a band under the rows, each comment ends halfway to the next path on
+  either side (`_around_tracks`). The branches of a row are one path with
+  it. The band is as deep as the deepest comment of the page.
 
 A page with no comment has neither the column nor the band.
 
@@ -973,6 +973,16 @@ class _Placer:
             track: narrowest((entries[i].text for i in held), style)
             for track, held in self.said.items()
         }
+        # The last track of the path over each place of comments, for a band under the rows.
+        # Comments in a column beside the rows leave it empty, because each stands by one line.
+        paths, _ = self.flow.xy(dict, self._paths)
+        self.paths: dict[int, int] = paths()
+        # The tracks of the branches of those paths. A comment may stand under their lines.
+        self.branches = frozenset(
+            track
+            for at, stop in self.paths.items()
+            for track in range(self._ends(at)[1] + 1, stop + 1)
+        )
         # Each comment is as narrow as it gets until `_wrap_comments()` gives it its width.
         self.notes = self._noted(self.narrow)
         # The room that the comments take along the lines. It starts at the least that any width
@@ -1258,6 +1268,28 @@ class _Placer:
         for track, index in sorted(said):
             held.setdefault(self._ends(track)[0], []).append((track, index))
         return {found[0][0]: [index for _, index in found] for found in held.values()}
+
+    def _paths(self) -> dict[int, int]:
+        """Return the last track of the path over each place of comments, by the track of the place.
+
+        The path has every track of the block, the row or the end that the
+        comment describes (`Grid.ranges`), up to the next comment. Where
+        several comments stand, the shortest path counts. So does it when a
+        row and a row in it have the same text.
+        """
+        found: dict[int, int] = {}
+        stop = len(self.grid.tracks)
+        for track in sorted(self.said, reverse=True):
+            top, bottom = self._ends(track)
+            texts = {self.entries[index].text for index in self.said[track]}
+            stops = [
+                r.stop
+                for r in self.grid.ranges
+                if r.comment in texts and r.track <= bottom and track < r.stop
+            ]
+            found[track] = max(bottom, min([*stops, stop]) - 1)
+            stop = top
+        return found
 
     def _noted(self, widths: Mapping[int, float]) -> dict[int, Row]:
         """Return each comment, by the index of its entry, in the width of its track in *widths*."""
@@ -1730,7 +1762,7 @@ class _Placer:
         # The lists and the comments stand beside each other, so each has the room of its own.
         self._fit_past(lists)
         notes = [(t, self.notes[i]) for t, held in self.said.items() for i in held]
-        self._fit_past(notes, self.empty)
+        self._fit_past(notes, self.empty | self.branches)
         self._fit_rooms()
 
     def _fit_columns(self, laid: dict[int, list[_Laid]]) -> None:
@@ -2357,10 +2389,14 @@ class _Placer:
     def _around_tracks(self) -> dict[int, float]:
         """Return the width of the comments of each track, when they stand side by side under the rows.
 
-        A comment is centered on the line of its track. It ends
-        `Style.row_clear` before the next line that the page draws on either
-        side, and before the comment there. Two comments share the room
-        between them evenly, but for a word that needs more than half of it.
+        A comment is centered on the line of its track. It ends halfway to
+        the next path on either side, so that two comments there stand
+        `Style.row_clear` apart. A word that needs more than half of that
+        room still has it, and the comment beside it then has less.
+
+        The edge of the room is no path. Neither is a track that holds only
+        the names over the rails of a block, or the names or the arrows of a
+        page cut. A comment ends `Style.row_clear` before each of them.
         """
         clear = self.st.row_clear
         sizes = [a + b for a, b in zip(self.above, self.below, strict=True)]
@@ -2370,16 +2406,28 @@ class _Placer:
         last = max(last, starts[-1] + sizes[-1])
         said = sorted(self.said)
         inked = [track for track in range(len(lines)) if track not in self.empty]
+        names = {t for t in inked if self.grid.tracks[t].kind in ("head", "names", "arrows")}
+        # A row beside the block can have its line on the same track as the names.
+        names -= {t for (t, _), cell in self.grid.cells.items() if {"E", "W"} & {*cell.sides}}
+        names -= {*said}
         found: dict[int, float] = {}
         for k, track in enumerate(said):
-            top, bottom = self._ends(track)
-            before = max((lines[t] for t in inked if t < top), default=first)
-            after = min((lines[t] for t in inked if t > bottom), default=last)
+            at, top, stop = lines[track], self._ends(track)[0], self.paths[track]
+            halves = [
+                at - max([first, *(lines[t] for t in names if t < top)]) - clear,
+                min([last, *(lines[t] for t in names if t > stop)]) - at - clear,
+            ]
+            ends = [t for t in inked if t not in names]
+            before = [t for t in ends if t < top]
+            inside = [t for t in ends if top <= t <= stop]
+            after = [t for t in ends if t > stop]
+            if before:
+                halves.append(at - (lines[before[-1]] + lines[inside[0]] + clear) / 2)
+            if after:
+                halves.append((lines[inside[-1]] + lines[after[0]] - clear) / 2 - at)
             least = self.narrow[track] / 2
-            halves = [lines[track] - before - clear, after - lines[track] - clear]
             for other in (*said[max(k - 1, 0) : k], *said[k + 1 : k + 2]):
-                between = abs(lines[other] - lines[track]) - clear
-                halves.append(min(between / 2, between - self.narrow[other] / 2))
+                halves.append(abs(lines[other] - lines[track]) - clear - self.narrow[other] / 2)
             half = max(least, min(halves))
             found[track] = min(self.st.comment_width, 2 * half)
         return found

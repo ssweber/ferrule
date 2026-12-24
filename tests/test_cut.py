@@ -186,6 +186,15 @@ def _point(page: Grid, glyph: Glyph) -> NodeId | None:
     return port.point
 
 
+def _held(found: Grid) -> list[set[tuple[str, int, int]]]:
+    """Return the blocks, the rows and the ends that hold each track of *found*, by kind, line and depth."""
+    held: list[set[tuple[str, int, int]]] = [set() for _ in found.tracks]
+    for r in found.ranges:
+        for track in range(r.track, r.stop):
+            held[track].add((r.kind, r.line, r.depth))
+    return held
+
+
 def placed(found: Cut, whole: Grid) -> list[tuple[Grid, int, int, bool, bool, bool, bool]]:
     """Return each page of *found* with its first track and column on the sheet, and what the cut added.
 
@@ -211,6 +220,7 @@ def placed(found: Cut, whole: Grid) -> list[tuple[Grid, int, int, bool, bool, bo
         return any(side in _sides(page, kind) for page in found.pages if page.piece[axis] == piece)
 
     out = []
+    held = _held(whole)
     for page in found.pages:
         i, j = page.piece
         (top, foot), (left, right) = bands[i], strips[j]
@@ -219,6 +229,8 @@ def placed(found: Cut, whole: Grid) -> list[tuple[Grid, int, int, bool, bool, bo
         assert len(page.tracks) == foot - top + over + under
         assert page.columns == right - left + before + after
         assert page.tracks[over : len(page.tracks) - under] == whole.tracks[top:foot]
+        # Each track of the page is in the same blocks, rows and ends as on the sheet.
+        assert _held(page)[over : len(page.tracks) - under] == held[top:foot]
         assert not over or page.tracks[0].kind == "names"
         assert not under or page.tracks[-1].kind == "arrows"
         out.append((page, top, left, over, under, before, after))
