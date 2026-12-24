@@ -361,6 +361,10 @@ with Sheet("S"):
 """
 BOTH = '    with power(PS1["+", "-"])'
 BY_PIN = {
+    "a block from the parts": (
+        "    with power(PS1.pos, PS1.neg), wire(CB1):\n        load(HTR1)\n        load(HTR2)\n",
+        1,
+    ),
     "one block": (f"{BOTH}, wire(CB1):\n        load(HTR1)\n        load(HTR2)\n", 1),
     "two blocks": (f"{BOTH}, wire(CB1): load(HTR1)\n{BOTH}: load(HTR2)\n", 2),
     "a block in a block": (
@@ -388,6 +392,66 @@ def test_a_block_from_the_pins_of_a_supply_starts_at_the_names_of_its_outputs(
     assert names.count("PS1 / 24vdc") == 1 + blocks
     assert not [g for each in found for g in each.glyphs if g.kind == "source"]
     shapes.check_grid(text, style)
+
+
+NAMED = 'DC, DC0 = PS1.pos("24vdc"), PS1.neg("0vdc")\n'
+RELAY = '    R1 = ControlRelay("R1").spare("contact")\n'
+RELAY_ROW = "    with power(DC, ret=DC0): load(R1)\n"
+# Each case is the line that names outputs of the supply, the row of the relay, and the names that
+# the pages print over the lines from "+" and from "-".
+NO_RAIL = {
+    "outputs with no name": ("", "", ("PS1 / 1", "PS1 / 2")),
+    "names that no row uses": (NAMED, "", ("PS1 / 1", "PS1 / 2")),
+    "a name on + only": (
+        'DC = PS1.pos("24vdc")\n',
+        '    with power(DC, ret=PS1["-"]): load(R1)\n',
+        ("PS1 / 24vdc", "PS1 / 1"),
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "rows", "style"), cross(NO_RAIL, BY_PIN, WAYS))
+def test_each_output_of_a_block_starts_at_a_name_when_no_rail_is_on_it(
+    case: tuple[str, str, tuple[str, str]], rows: tuple[str, int], style: Style
+) -> None:
+    """Point 2 of issue 473: the page drew the supply twice, and its texts stood on each other."""
+    named, relay, names = case
+    text = OUTPUTS_BY_PIN.replace(NAMED, named).replace(RELAY_ROW, relay) + rows[0]
+    text = text if relay else text.replace(RELAY, "")
+    built = ferrule.build(shapes._record(text))
+    assert built.errors == []
+    found = [composed(built, sheet, style) for sheet in built.sheets]
+    printed = [g.text for each in found for _, g in rails(each) if g.kind == "rail"]
+    for name in names:
+        assert printed.count(name) == rows[1] + bool(relay)
+    assert not [g for each in found for g in each.glyphs if g.kind == "source"]
+    assert [f.concise() for f in package(built, style).findings if f.level != "info"] == []
+    shapes.check_grid(text, style)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize("earth", ["", '.pin("X2", PE)'], ids=["no earth", "an earth"])
+def test_a_block_from_the_pins_of_a_transformer_prints_the_names_of_the_pins(
+    earth: str, style: Style
+) -> None:
+    """A transformer has no figure, so no other place on the pages says which number is X1."""
+    supply = 'PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)'
+    assert supply in OUTPUTS_BY_PIN
+    text = OUTPUTS_BY_PIN.replace(
+        supply, f'T1 = Transformer("T1", primary="120vac", secondary="24vac"){earth}'
+    )
+    for old in (NAMED, RELAY, RELAY_ROW):
+        text = text.replace(old, "")
+    text = text.replace("power(L, ret=N): load(PS1)", "power(L, N): load(T1)")
+    text = text.replace('    CB1 = Breaker("CB1", poles=2)\n', "")
+    text += '    with power(T1["X1", "X2"]):\n        load(HTR1)\n        load(HTR2)\n'
+    built = ferrule.build(shapes._record(text))
+    assert built.errors == []
+    found = package(built, style)
+    glyphs = [g for page in found.pages for g in page.placed.grid.glyphs if g.kind == "source"]
+    assert [pin for g in glyphs for line in g.pins for pin in line if pin] == ["X1", "X2"]
+    told = [f.code for f in found.findings if f.level == "warning"]
+    assert told == ["earth-not-drawn"] * bool(earth)
 
 
 # Each case is a drawing whose second block starts at pins on the line side of a device, and the

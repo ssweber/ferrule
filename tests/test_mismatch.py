@@ -6,12 +6,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
+import page_checks
 import pytest
-from crossed import HYPOTHESIS
+from crossed import HYPOTHESIS, cross
 from page_drawings import block, panel
 from test_build import SINGLE, build_text
 from test_field_box import FIELD_BOX
 from test_grid import erased, lost_lines, without, without_line
+from test_shapes import check_grid
 from ways import STYLES, WAYS
 
 import ferrule
@@ -21,9 +23,10 @@ from ferrule.findings import Finding
 from ferrule.grid import page
 from ferrule.grid.cells import Grid
 from ferrule.grid.cut import Cut
-from ferrule.grid.mismatch import _not_drawn_yet, _Words, mismatches
+from ferrule.grid.mismatch import _Words, mismatches
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import package
+from ferrule.ids import PinId
 from ferrule.style import STYLE, Style
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -81,8 +84,8 @@ def _checks(monkeypatch: pytest.MonkeyPatch, change: Callable[[Grid], Grid]) -> 
     not take a glyph away.
     """
 
-    def changed(built, sheet, pages) -> list[Finding]:
-        return mismatches(built, sheet, [change(each) for each in pages])
+    def changed(built, sheet, pages, undrawn) -> list[Finding]:
+        return mismatches(built, sheet, [change(each) for each in pages], undrawn)
 
     monkeypatch.setattr(page, "mismatches", changed)
 
@@ -193,7 +196,10 @@ FU1.pin("2", X)
     "text, line, said",
     [
         (
-            SINGLE.format(option=", single_phase=True"),
+            # No row draws the coil, so no page would draw the wire of its `.pin(Return, N)` either.
+            SINGLE.format(option=", single_phase=True").replace(
+                '.pin(Return, N).spare("A1")', '.spare("A1", "A2")'
+            ),
             11,
             'sheet 2 "S" does not draw the jumper from OL1:4T2 to C1:5L3',
         ),
@@ -215,6 +221,384 @@ def test_a_wire_that_ferrule_does_not_draw_yet_is_an_info(
     assert "report" not in found.hint
     assert main(["check", "--strict", str(path)]) == 0
     assert said in capsys.readouterr().out
+
+
+GROUNDS = """from ferrule import *
+from ferrule.hardware.generic import *
+MAIN, FIELD = Location("Main"), Location("Field")
+with MAIN:
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
+    X1 = Strip("X1", G=Terminals([1, 2, "PE"]))
+"""
+MOTOR = """with FIELD: M1 = Motor("M1").pin(Earth, X1.PE)
+with Sheet("S"):
+    with power(L1, L2, L3): load(M1)
+    with power(PE): feed(X1.PE)
+"""
+DRIVE = """with MAIN: VFD1 = Drive("VFD1").pin(Earth, PE)
+with FIELD: M1 = Motor("M1").pin(Earth, VFD1.earth)
+with Sheet("S"):
+    with power(L1, L2, L3): load(VFD1)
+    with power(VFD1.output): load(M1)
+"""
+LAMP = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    R1, R2 = (ControlRelay(tag).spare("contact") for tag in ("R1", "R2"))
+    TB = Strip("TB", T=Terminals(2, wires=4))
+    LT1 = PilotLight("LT1")%s
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1, TB[2]) as X1: load(R1)
+with Sheet("T"):
+    with power(X1, ret=N): load(R2)
+"""
+# Each case is a drawing with a wire that no page draws, the line of the file that asks for the
+# wire, and the message.
+ON_NO_PAGE = {
+    "no row draws the earth pin": (
+        GROUNDS + MOTOR,
+        8,
+        "no sheet draws the wire from X1:PE to M1:PE",
+    ),
+    "another row draws the earth pin": (
+        GROUNDS + MOTOR + "    with power(PE): feed(M1.earth)\n",
+        8,
+        'sheet 2 "S" does not draw the wire from X1:PE to M1:PE',
+    ),
+    "other rows draw the pin and a terminal of a jumpered bank": (
+        GROUNDS
+        + '    B1 = Strip("B1", G=Bank(2))\n'
+        + MOTOR.replace("X1.PE", "B1[1]")
+        + "    with power(PE): feed(M1.earth)\n",
+        9,
+        'sheet 2 "S" does not draw the wire from B1:1 to M1:PE',
+    ),
+    "the earth pin of a drive": (
+        GROUNDS + DRIVE,
+        9,
+        "no sheet draws the wire from VFD1:PE to M1:PE",
+    ),
+    "a lamp on two rails that the page names": (
+        LAMP % '.pin("X1", P).pin("X2", N)',
+        8,
+        "no sheet draws the wire from P to LT1:X1 and the wire from N to LT1:X2",
+    ),
+    "a lamp on a terminal behind an arrow": (
+        LAMP % '.pin("X1", TB[2]).pin("X2", N)',
+        8,
+        "no sheet draws the wire from TB:2 to LT1:X1 and the wire from N to LT1:X2",
+    ),
+    "a lamp on the pins of a coil": (
+        LAMP % '.pin("X1", R1["A1"]).pin("X2", R1["A2"])',
+        8,
+        'sheet 2 "S" does not draw the wire from R1:A1 to LT1:X1 and the wire from R1:A2 to LT1:X2',
+    ),
+    "a coil on two rails that the page names": (
+        (LAMP % "")
+        .replace("LS1, TB", "LS1, R3.contact, TB")
+        .replace('LT1 = PilotLight("LT1")', 'R3 = ControlRelay("R3").pin("A1", P).pin("A2", N)'),
+        8,
+        "no sheet draws the wire from P to R3:A1 and the wire from N to R3:A2",
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(ON_NO_PAGE, WAYS))
+def test_a_wire_that_no_page_draws_is_named_by_an_info(
+    tmp_path: Path, case: tuple[str, int, str], style: Style
+) -> None:
+    """Issue 458: other wires stood at each end of the wire, or only a name listed it."""
+    text, line, said = case
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert built.errors == []
+    (found,) = _mismatches(built, style)
+    assert (found.code, found.level) == ("wire-not-drawn", "info")
+    assert (found.where.line, found.message) == (line, said)
+
+
+FED_BY_PINS = """from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Load
+class Heater(Device):
+    element = Load(("1", "2"), symbol="valve", default=True)
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+PE = Rail.earth("PE")
+with Location("Main"):
+    %s
+    %s
+"""
+DRIVE_PINS = 'VFD1 = Drive("VFD1").pin("R/L1", L1).pin("S/L2", L2).pin("T/L3", L3).pin(Earth, PE)'
+SUPPLY_PINS = (
+    'PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc")'
+    '.pin("L", L1).pin("N", L2).pin(Earth, PE)'
+)
+# Each case is the device, a load, the outputs that a block starts from, the line that names
+# them, and the wires that only a `.pin()` of the device asks for.
+NO_ROW = {
+    "a drive": (
+        DRIVE_PINS,
+        'Motor("%s").pin(Earth, PE)',
+        ("U/T1", "V/T2", "W/T3"),
+        'OUT = VFD1.output("T1,T2,T3")',
+        "the wire from L1 to VFD1:R/L1, the wire from L2 to VFD1:S/L2,"
+        " the wire from L3 to VFD1:T/L3 and the wire from PE to VFD1:PE",
+    ),
+    "a supply": (
+        SUPPLY_PINS,
+        'Heater("%s")',
+        ("+", "-"),
+        'OUT, OUT0 = PS1.pos("24vdc"), PS1.neg("0vdc")',
+        "the wire from L1 to PS1:L, the wire from L2 to PS1:N and the wire from PE to PS1:PE",
+    ),
+}
+Fed = tuple[str, str, tuple[str, ...], str, str]
+SHEETS = {"one sheet": 1, "two sheets": 2}
+
+
+def _by_pins(tmp_path: Path, case: Fed, sheets: int, named: bool) -> BuiltProject:
+    """Return the build of a device that no row feeds, with a block from its outputs on each sheet."""
+    device, load, outputs, names, _ = case
+    tag = device.split(" = ")[0]
+    loads = "; ".join(f"H{i} = {load % f'H{i}'}" for i in range(sheets))
+    text = FED_BY_PINS % (device, loads)
+    starts = ", ".join(f'{tag}["{pin}"]' for pin in outputs)
+    if named:
+        text += f"{names}\n"
+        starts = names.split(" = ")[0]
+    for i in range(sheets):
+        text += f'with Sheet("S{i}"):\n    with power({starts}): load(H{i})\n'
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert built.errors == []
+    return built
+
+
+@pytest.mark.parametrize(("case", "sheets", "style"), cross(NO_ROW, SHEETS, WAYS))
+def test_the_first_page_with_the_number_of_an_output_has_the_figure_of_the_device(
+    tmp_path: Path, case: Fed, sheets: int, style: Style
+) -> None:
+    """The page printed "VFD1 / 1", and no page said which output has the number 1."""
+    built = _by_pins(tmp_path, case, sheets, named=False)
+    found = package(built, style)
+    assert [f.concise() for f in found.findings if f.code != "page-crowded"] == []
+    assert len(found.pages) == sheets
+    names = {pin: point.name for point in built.points for pin in point.pins}
+    (numbers,) = [
+        {pin: names[PinId(device.tag, pin)] for pin in case[2]}
+        for device in built.devices
+        if device.drawn_as == "block"
+    ]
+    (figure,) = found.pages[0].figures
+    assert set(numbers) <= {terminal.pin for terminal in figure.terminals}
+    assert not [f for each in found.pages[1:] for f in each.figures]
+    for each in found.pages:
+        # The figure prints the number of each output, and the names on the page have the same ones.
+        printed = {g.text.split(" / ")[1] for g in each.placed.grid.glyphs if g.kind == "rail"}
+        assert printed == set(numbers.values())
+    assert page_checks.figure_faults(built, found, style) == []
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_the_number_of_a_return_adds_no_second_figure(tmp_path: Path, style: Style) -> None:
+    """Twelve rows and a figure don't fit on one page in the iec style."""
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        'L, N = Rail.supply("L", neutral="N", volts="120vac")\nPE = Rail.earth("PE")\n'
+        'with Location("Main"):\n'
+        '    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)\n'
+        '    FU1 = Fuse("FU1", amps=2)\n'
+        '    LS = [LimitSwitch(f"LS{i}") for i in range(12)]\n'
+        '    R = [ControlRelay(f"R{i}").spare("contact") for i in range(12)]\n'
+        'with Sheet("Power"):\n    with power(L, ret=N): load(PS1)\n'
+        "    with power(PS1.pos), wire(FU1) as F24: ...\n"
+        'with Sheet("Control"):\n    with power(F24, ret=PS1.neg):\n'
+        "        for i in range(12):\n            with wire(LS[i]): load(R[i])\n"
+    )
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert built.errors == []
+    found = package(built, style)
+    assert [len(page.figures) for page in found.pages] == [1, 0]
+    assert found.findings == ()
+
+
+@pytest.mark.parametrize(("case", "sheets", "style"), cross(NO_ROW, SHEETS, WAYS))
+def test_the_wires_of_a_device_with_no_figure_are_named_by_an_info(
+    tmp_path: Path, case: Fed, sheets: int, style: Style
+) -> None:
+    """The check took each block device for one with a figure, and no row draws a pin of this one."""
+    built = _by_pins(tmp_path, case, sheets, named=True)
+    assert not [f for each in package(built, style).pages for f in each.figures]
+    (found,) = _mismatches(built, style)
+    assert (found.code, found.message) == ("wire-not-drawn", f"no sheet draws {case[4]}")
+
+
+def test_an_info_names_a_few_wires_and_counts_the_others(tmp_path: Path) -> None:
+    lamps = "\n    ".join(f'PilotLight("T{i}").pin("X1", P).pin("X2", N)' for i in range(4))
+    text = (LAMP % "").replace('LT1 = PilotLight("LT1")', lamps)
+    (found,) = _mismatches(build_text(tmp_path, text, "panel.py")[1])
+    assert found.message.endswith("the wire from P to T1:X1 and 5 others")
+    assert found.hint is not None
+    assert "write it as a row in place of the .pin()" in found.hint
+
+
+# The rows of the first sheet and of the second sheet, and the sheet that names the wire.
+SPLIT = {
+    "the bar": (("X1.PE",), ("M1", "M1.earth"), '3 "T"'),
+    "the bar and the motor": (("X1.PE", "M1"), ("M1.earth",), '3 "T"'),
+    "the earth pin": (("M1.earth",), ("M1", "X1.PE"), '2 "S"'),
+    "the earth pin and the motor": (("M1.earth", "M1"), ("X1.PE",), '2 "S"'),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(SPLIT, WAYS))
+def test_a_fault_that_follows_from_an_undrawn_wire_gives_no_warning(
+    tmp_path: Path, case: tuple[tuple[str, ...], tuple[str, ...], str], style: Style
+) -> None:
+    """The check asked the sheet of the earth pin for the symbol of X1:PE, which the other sheet draws."""
+    first, second, sheet = case
+    text = GROUNDS + 'with FIELD: M1 = Motor("M1").pin(Earth, X1.PE)\n'
+    for title, ends in (("S", first), ("T", second)):
+        text += f'with Sheet("{title}"):\n'
+        for end in ends:
+            motor = "L1, L2, L3): load(M1)"
+            text += f"    with power({motor if end == 'M1' else f'PE): feed({end})'}\n"
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert built.errors == []
+    (found,) = _mismatches(built, style)
+    assert (found.code, found.message) == (
+        "wire-not-drawn",
+        f"sheet {sheet} does not draw the wire from X1:PE to M1:PE",
+    )
+
+
+def test_a_fault_beside_an_undrawn_wire_still_gives_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The line to the earth pin has nothing to do with the wire that no page draws."""
+    text = GROUNDS + MOTOR + "    with power(PE): feed(M1.earth)\n"
+    built = build_text(tmp_path, text, "panel.py")[1]
+    _wrong(monkeypatch, lambda found: without_line(found, "X1:PE", "W"))
+    warning, info = _mismatches(built)
+    assert (warning.level, info.level) == ("warning", "info")
+    assert "the wire from PE to X1:PE is not drawn from end to end" in warning.message
+
+
+TWO_SHEETS = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+    R1, R2, R3 = (ControlRelay(f"R{i}").spare("contact") for i in (1, 2, 3))
+    TB = Strip("TB", T=Terminals(4, wires=4))
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1%s) as X1: load(R1)
+        with wire(LS2%s) as X2: load(R2)
+with Sheet("Two"):
+    with power(%s, ret=N):
+        with wire(Or(X1, X2)): load(R3)
+"""
+# The terminal that each row of the first sheet ends at, and the source of the second sheet.
+NAMED_APART = {
+    "a terminal in the first row": (", TB[1]", "", "X2"),
+    "a terminal in the second row": ("", ", TB[1]", "X2"),
+    "a terminal in both rows": (", TB[1]", ", TB[2]", "X2"),
+    "a block from the row of the terminal": (", TB[1]", "", "X1"),
+    "a block from a rail": (", TB[1]", "", "P"),
+}
+
+
+def _matches(tmp_path: Path, text: str, style: Style) -> None:
+    """Assert that *text* builds with no error and that its pages in *style* match the wiring."""
+    built = build_text(tmp_path, text, "panel.py")[1]
+    assert built.errors == []
+    assert _mismatches(built, style) == []
+    check_grid(text, style)
+
+
+# The rows of the second sheet, when a block starts at X1 and a header names X1 and X2.
+BOTH_NAMED = {
+    "in the block": "    with power(X1, ret=N):\n        with wire(Or(X2, X1)): load(R3)\n        load(R4)\n",
+    "in another block": (
+        "    with power(P, ret=N):\n        with wire(Or(X2, X1)): load(R3)\n"
+        "    with power(X1, ret=N): load(R4)\n"
+    ),
+    "a return": (
+        "    with power(P, ret=N):\n        with wire(Or(X2, X1)): load(R3)\n"
+        "    with power(P, ret=X1): load(R4)\n"
+    ),
+    "on a third sheet": (
+        "    with power(P, ret=N):\n        with wire(Or(X2, X1)): load(R3)\n"
+        'with Sheet("Three"):\n    with power(X1, ret=N): load(R4)\n'
+    ),
+}
+ENDS = {"the other row": ("", ", TB[2]"), "both rows": (", TB[1]", ", TB[2]")}
+
+
+@pytest.mark.parametrize(("rows", "ends", "style"), cross(BOTH_NAMED, ENDS, WAYS))
+def test_a_block_from_one_name_asks_only_for_the_terminal_of_its_own_row(
+    tmp_path: Path, rows: str, ends: tuple[str, str], style: Style
+) -> None:
+    """The check asked the second sheet for TB:2, where only the row of X2 ends."""
+    first, _, _ = (TWO_SHEETS % (*ends, "P")).partition('with Sheet("Two"):\n')
+    first = first.replace("R1, R2, R3 =", "R1, R2, R3, R4 =").replace("(1, 2, 3)", "(1, 2, 3, 4)")
+    _matches(tmp_path, f'{first}with Sheet("Two"):\n{rows}', style)
+
+
+@pytest.mark.parametrize(("ends", "style"), cross(NAMED_APART, WAYS))
+def test_a_name_in_a_header_stands_for_the_terminal_on_another_sheet(
+    tmp_path: Path, ends: tuple[str, str, str], style: Style
+) -> None:
+    """Point 1 of issue 473: the check asked the second sheet for the symbol of TB:1."""
+    _matches(tmp_path, TWO_SHEETS % ends, style)
+
+
+BANK_APART = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS1, LS2, LS3 = LimitSwitch("LS1"), LimitSwitch("LS2"), LimitSwitch("LS3")
+    R1, R2, R3, R4 = (ControlRelay(f"R{i}").spare("contact") for i in (1, 2, 3, 4))
+    TB = Strip("TB", T=Bank(4))
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1%s) as X1: load(R1)
+        with wire(LS3, TB[3]): load(R4)
+with Sheet("Two"):
+    with power(P, ret=N):
+        with wire(LS2, TB[2]) as X2: load(R2)
+        with wire(Or(X2, X1)): load(R3)
+"""
+# What the row of X1 has after the switch.
+SAME_BANK = {"the row of X1 ends at a switch": "", "the row of X1 ends at a terminal": ", TB[1]"}
+
+
+@pytest.mark.parametrize(("end", "style"), cross(SAME_BANK, WAYS))
+def test_a_name_stands_for_a_terminal_of_a_bank_that_the_sheet_uses_elsewhere(
+    tmp_path: Path, end: str, style: Style
+) -> None:
+    """The check took TB:3, which the sheet draws, for another terminal of the same bank."""
+    built = build_text(tmp_path, BANK_APART % end, "panel.py")[1]
+    assert built.errors == []
+    assert _mismatches(built, style) == []
+
+
+def test_a_block_that_starts_at_a_terminal_by_name_still_asks_for_its_symbol(
+    tmp_path: Path,
+) -> None:
+    """The line of the block leaves TB:1, so the page draws the terminal under the arrow."""
+    text = TWO_SHEETS % (", TB[1]", "", "X1")
+    text = text.replace("        with wire(Or(X1, X2)): load(R3)", "        load(R3)")
+    built = build_text(tmp_path, text, "panel.py")[1]
+    sheet = built.sheets[1]
+    (found,) = _final(built, "us")(sheet)
+    assert check_pages([found], built, sheet) == []
+    (index,) = [i for i, g in enumerate(found.glyphs) if g.symbol == "terminal"]
+    assert "undrawn" in {f.kind for f in check_pages([without(found, index)], built, sheet)}
 
 
 def test_a_sheet_with_another_fault_too_gets_a_warning_and_an_info(
@@ -244,8 +628,10 @@ def test_a_return_wire_that_the_page_leaves_out_is_a_warning(
     assert _mismatches(built) == []
     _wrong(monkeypatch, lambda found: without_line(found, "R2:A2", "E"))
     assert [f.level for f in _mismatches(built)] == ["warning"]
-    # Also when no pin and no name of the page carries the wire.
-    assert wires["N>R2:A2"].id not in _not_drawn_yet(built, ())
+    # Also when no port of the page lists the wire.
+    lost = {wires["N>R2:A2"].id: {PinId("R2", "A2")}}
+    monkeypatch.setattr(page, "undrawn_ends", lambda built, pages, figured: lost)
+    assert [f.level for f in _mismatches(built)] == ["warning"]
 
 
 LONG = """from ferrule import *
