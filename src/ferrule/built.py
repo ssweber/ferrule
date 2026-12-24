@@ -11,7 +11,7 @@ as LS1:2, and a rail prints its name, such as 24vdc or L1.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
@@ -583,6 +583,24 @@ class BuiltBranches:
     points: tuple[NodeId | None, ...] = ()
 
 
+@dataclass(frozen=True)
+class BuiltWindow:
+    """The window of a sensor that lines of a row pass through, such as that of a current transformer.
+
+    The wires are not cut there, so it has no pins. `device` and `part` name
+    the sensor and its Window part. `line` is the number of the one line that
+    passes, as in `(CT1, ..., ...)`, or None when every line of the row does.
+    `wires` has the id of each wire that passes through the window at this
+    place. A wire of a chain counts as the rows draw it (`BuiltWire.drawn`).
+    """
+
+    device: str
+    part: str | None
+    wires: tuple[WireId, ...]
+    line: int | None = None
+    kind: Literal["window"] = field(default="window", init=False)
+
+
 BuiltItem: TypeAlias = (
     BuiltRailRef
     | BuiltPointRef
@@ -591,6 +609,7 @@ BuiltItem: TypeAlias = (
     | BuiltGround
     | BuiltLines
     | BuiltBranches
+    | BuiltWindow
 )
 
 
@@ -1570,6 +1589,24 @@ def chained_cords(built: BuiltProject) -> dict[NodeId, BuiltCords]:
     }
 
 
+def cutting(items: Sequence[BuiltItem]) -> tuple[BuiltItem, ...]:
+    """Return *items* of a header or a branch without the windows of sensors, which cut no wire."""
+    return tuple(item for item in items if not isinstance(item, BuiltWindow))
+
+
+def windows_of(sheet: BuiltSheet) -> list[tuple[BuiltRow, BuiltWindow]]:
+    """Return each window that a header of *sheet* names, with its row."""
+
+    def walk(item: object, row: BuiltRow | None) -> list[tuple[BuiltRow, BuiltWindow]]:
+        if isinstance(item, BuiltWindow) and row is not None:
+            return [(row, item)]
+        row = item if isinstance(item, BuiltRow) else row
+        inside = (*getattr(item, "items", ()), *getattr(item, "body", ()))
+        return [pair for each in inside for pair in walk(each, row)]
+
+    return [pair for block in sheet.blocks for pair in walk(block, None)]
+
+
 def row_refs(sheet: BuiltSheet, switched: Mapping[PinId, OddReturn]) -> list[tuple[BuiltRef, bool]]:
     """Return each part that a row of *sheet* draws, and whether a block starts from it.
 
@@ -1693,7 +1730,7 @@ def starts_nothing(block: BuiltPower) -> bool:
 
     def named(item: BuiltItem) -> bool:
         if isinstance(item, BuiltBranches):
-            first = item.items if item.kind == "or" else item.items[:1]
+            first = item.items if item.kind == "or" else cutting(item.items)[:1]
             return bool(first) and all(map(named, first))
         return isinstance(item, BuiltPointRef)
 
@@ -1701,7 +1738,9 @@ def starts_nothing(block: BuiltPower) -> bool:
         isinstance(each, BuiltPower)
         or (
             isinstance(each, BuiltRow)
-            and any(isinstance(item, BuiltBranches) and named(item) for item in each.items[:1])
+            and any(
+                isinstance(item, BuiltBranches) and named(item) for item in cutting(each.items)[:1]
+            )
         )
         for each in block.body
     )

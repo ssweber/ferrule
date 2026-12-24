@@ -6,6 +6,8 @@ sides say what the cell joins:
 
 - "wire": every open side is one net. The sides give the shape: a level
   wire is "EW", a wire down is "NS", a corner is "ES", and a tee is "ESW".
+  The loop of a sensor that a wire passes through stands around a level
+  wire (`Glyph.kind` "window"). It changes nothing that the cell joins.
 - "crossing": the line from W to E crosses the line from N to S and does
   not join it. The cell holds two nets, and it is the only cell that
   does. The composer sets it where a level line and an upright line both
@@ -88,6 +90,7 @@ GlyphKind = Literal[
     "ground",
     "onward",
     "from",
+    "window",
 ]
 PlugPin = Literal["in", "out", "earth", "return"]
 """A pin of a glyph's symbol that a chevron can stand at (`Glyph.plugs`)."""
@@ -164,8 +167,8 @@ class Cell:
     `sides` holds the open sides, in the order N, E, S, W: the sides of
     the links of the cell and of the links of the cells to its W and N.
     `glyph` is the index in `Grid.glyphs` of the glyph that the cell is a
-    line of, and `line` is that line. Both are None on a wire and on a
-    crossing. `w` is the
+    line of, and `line` is that line. Both are None on a crossing, and on
+    a wire that no sensor stands around. `w` is the
     port of the W side of a part, and of the one net of a screw, a name or
     an arrow. `e` is the port of the E side of a part. `number` is the text
     that stands over the wire into the cell: a wire number or a rail's
@@ -234,6 +237,10 @@ class Glyph:
       sheet. Its cell is an "arrow".
     - "from": the name where a line comes from another page of its
       sheet. Its cell is a "name".
+    - "window": the loop of a sensor, such as a current transformer,
+      around the lines that pass through it. Each of its cells is a "wire",
+      because the lines are not cut there. It has no pins. `loop` is the
+      number of the one line inside, or None when every line is.
 
     `symbol` is the symbol that the build gives the part
     (`BuiltPart.symbol`), such as "coil", and "terminal" on a strip or a
@@ -328,6 +335,7 @@ class Glyph:
     cable: str | None = None
     notes: tuple[str, ...] = ()
     joins: int | None = None
+    loop: int | None = None
 
 
 @dataclass(frozen=True)

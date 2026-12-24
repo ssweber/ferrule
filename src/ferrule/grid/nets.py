@@ -79,6 +79,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
   (`Glyph.joins`). The symbol is of the device of the earth pin, it has an
   earth pin, and it stands over the end of the line with nothing between.
   One line comes to its earth pin, and a stub there is a line too.
+- "misplaced": a wire that passes through the window of a sensor and runs
+  outside its loops, or a wire inside a loop that does not pass there.
 - "twice": a second symbol for one terminal on the sheet. The rules
   for terminal symbols follow the rules for a page cut.
 
@@ -93,6 +95,9 @@ A sheet asks its pages for each of these:
   pin asks for the terminals and the cores, because a sheet draws each of
   them once. A full bank needs a symbol for each wire that an item brings
   to it, and one for each item that brings no wire.
+- The loop of each window that a wire passes through
+  (`BuiltWindow.wires`). Each of these wires runs along a link inside a
+  loop of the window, and no other wire does.
 - For each wire that the build brings into the first pin of a line of
   such a part, a W port of that pin whose `Port.wire` is that wire. No
   W port of the pin names another wire. A W port of the pin can name no
@@ -375,12 +380,14 @@ from ferrule.built import (
     BuiltRef,
     BuiltRow,
     BuiltSheet,
+    BuiltWindow,
     BuiltWire,
     chained_cords,
     drawing_sheets,
     drawn_cords,
     odd_returns,
     starts_nothing,
+    windows_of,
 )
 from ferrule.grid.cells import (
     BACK,
@@ -391,6 +398,7 @@ from ferrule.grid.cells import (
     Grid,
     Port,
     Side,
+    cells_of,
     groups,
     parts_of,
 )
@@ -887,6 +895,35 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             found.append(Fault("false", text, at, pages[k].label, ends=on))
     found += _continued(pages, whole)
     found += _misjoined(pages)
+    found += _misplaced(pages, sheet)
+    return found
+
+
+def _misplaced(pages: Sequence[Grid], sheet: BuiltSheet) -> list[Fault]:
+    """Return a fault for each window of *sheet* with no loop, and for each wire on the wrong side of a loop."""
+    asked: dict[tuple[str, str | None], set[WireId]] = {}
+    for _, window in windows_of(sheet):
+        asked.setdefault((window.device, window.part), set()).update(window.wires)
+    inside: dict[tuple[str, str | None], set[WireId]] = {}
+    for page in pages:
+        for glyph in page.glyphs:
+            if glyph.kind == "window" and glyph.device is not None:
+                drawn = inside.setdefault((glyph.device, glyph.part), set())
+                for line, at in enumerate(cells_of(glyph)):
+                    if glyph.loop in (None, line) and (link := page.link(at, "E")) is not None:
+                        drawn.update(link.wires)
+    found: list[Fault] = []
+    for part in sorted(asked.keys() | inside.keys(), key=str):
+        wanted, passing = asked.get(part, set()), inside.get(part)
+        text = f"{part[0]}.{part[1]}"
+        if passing is None:
+            found.append(Fault("undrawn", text, part=part))
+            continue
+        for side, wires in (("outside", wanted - passing), ("inside", passing - wanted)):
+            found += [
+                Fault("misplaced", f"{side} the loop of {text}", wire=wire)
+                for wire in sorted(wires, key=str)
+            ]
     return found
 
 
@@ -1482,6 +1519,8 @@ def _follow(item: BuiltItem, lines: list[set[NodeId]], steps: list[_Step]) -> li
             return [{line[-1].pin} if line else set() for line in item.pins]
         case BuiltPointRef():
             return [{point} for point in item.points]
+        case BuiltWindow():
+            return lines
         case BuiltBranches() if item.kind != "or":
             for each in item.items:
                 lines = _follow(each, lines, steps)

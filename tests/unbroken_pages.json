@@ -8,6 +8,18 @@
    "ad6aeab28267686c",
    "b86461122b5f5f74"
   ],
+  "a bank and a row through a window": [
+   "66b995eace276591"
+  ],
+  "a bank and an Or": [
+   "389762072edf39bb"
+  ],
+  "a bank and three rows": [
+   "3d17a128be61e109"
+  ],
+  "a bank in the header": [
+   "cb3683ed6141123f"
+  ],
   "a block from a core of a field cable, a sheet before the cable's rows": [
    "274a35b885c7319f",
    "0382a716dbb715d9"
@@ -90,8 +102,14 @@
   "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
    "a4d1d227caff053c"
   ],
+  "a branch of an Or": [
+   "d43d1fcbd7762228"
+  ],
   "a branch that ends on another point than the join, seed 144": [
    "892fa0b4fab318c9"
+  ],
+  "a branch that starts at a bank": [
+   "fe3bf71d6f544fc5"
   ],
   "a chain and a grounded neutral on the last of two pages": [
    "a9f7fa459847bac5",
@@ -482,12 +500,18 @@
   "a ground row under each of two motors": [
    "9142fc159fd8c6b5"
   ],
+  "a ground wire": [
+   "3efea69d8ecc4da8"
+  ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
    "fdae008eb7cdf960"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
    "9748e97db8726ef8",
    "7ea7790a88e3d577"
+  ],
+  "a line and its neutral": [
+   "84fde91da9fd11d6"
   ],
   "a load's return on a field cable, a sheet before the cable's rows": [
    "4cb2db13ebc738c3",
@@ -841,6 +865,9 @@
   "a nested block whose row has an or with a named branch": [
    "f6bedc4b10b2d762"
   ],
+  "a neutral as the second line": [
+   "a0fa9d7eec2775b3"
+  ],
   "a neutral grounded on the first of two pages": [
    "7461aa1b53194564",
    "466c2e6b25103d94",
@@ -958,11 +985,17 @@
    "b4df7fb8e575bd82",
    "07b121afafe2cdf8"
   ],
+  "a row that ends on a terminal": [
+   "00cce02fa95f67a1"
+  ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "fbd4c38fd323f93d",
    "cc3a805dc910b9b9",
    "aea49f9c247f7e1c",
    "1e510f6d986256bb"
+  ],
+  "a row that goes on from a load": [
+   "0ccaf7c6ff63554c"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
    "d9e8df24811df2ab",
@@ -998,6 +1031,12 @@
    "e936296ebfd823eb",
    "a45ec70438581ade",
    "710d6b1659d5acb2"
+  ],
+  "a sensor before and after a part": [
+   "ea116316f9c19ad6"
+  ],
+  "a sensor on each line": [
+   "24bf474ccf00f343"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "07201f61a244463f",
@@ -1787,8 +1826,26 @@
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "22340544c19801e5"
   ],
+  "a window and nothing else in the header": [
+   "4e43359640d8afb6"
+  ],
+  "a window before a contact and a branch from a bank": [
+   "adb418dda2092034"
+  ],
+  "a window before the breaker": [
+   "6320a095bb5fedba"
+  ],
+  "a window between two parts": [
+   "ff231214bb81e9ee"
+  ],
+  "a window over rows of a body": [
+   "e836478ee0f8393c"
+  ],
   "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
    "56e95dfedeab5d00"
+  ],
+  "a wire of its own beside a chain": [
+   "25d90047fa2c2ca6"
   ],
   "a wire that the build names at two places, seed 274": [
    "39fecdffc8e7fc8a"
@@ -1822,6 +1879,24 @@
    "a6707a622996f18f",
    "19221684533cf887",
    "7c5824deb2c0d9a2"
+  ],
+  "a wire that two loads share": [
+   "43de42126447d164"
+  ],
+  "a wire with a name": [
+   "73a2dc58a647b640"
+  ],
+  "after an Or": [
+   "18b6f95c5cc99470"
+  ],
+  "an And of sensors in a branch": [
+   "7d50bb4ed7130a79"
+  ],
+  "an And with a sensor alone": [
+   "fb240113018b5b6a"
+  ],
+  "an And with two sensors alone": [
+   "a4a958a2fff9fe04"
   ],
   "an Or of one-line branches beside a motor on rails of its own, issue 235": [
    "e1b7797203b9028f"
@@ -1912,11 +1987,17 @@
   "an output on a ZIPLink and a row from its module terminal": [
    "5750eaa641622ee9"
   ],
+  "before an Or": [
+   "21395f8a94e6d181"
+  ],
   "block from a supply output and terminals": [
    "27b959f86719745f"
   ],
   "block from terminals and a supply output": [
    "8e31fc46d9854b0e"
+  ],
+  "branches from a bank": [
+   "bfb7040fa954f09b"
   ],
   "deep nesting": [
    "1722935e2f4166a9"
@@ -1979,6 +2060,30 @@
   ],
   "off-page end inside a nested ret= block": [
    "66a8925cfcdaa3c9"
+  ],
+  "one line": [
+   "58147a3957bc059c"
+  ],
+  "one line of each branch": [
+   "716abb9aaefa8b09"
+  ],
+  "one line of three": [
+   "07b5f7e52763033f"
+  ],
+  "one line of three after names": [
+   "906e0980a850dc8f"
+  ],
+  "one line of three before the breaker": [
+   "96dc5235f8115d45"
+  ],
+  "one line of three from a strip": [
+   "1378f35506a354d2"
+  ],
+  "one line, and all lines after it": [
+   "ab5fe3460e7c5080"
+  ],
+  "one sensor on each of two branches": [
+   "191392c2c9416c3f"
   ],
   "one stub at a join, then a name on its point and a part of three lines": [
    "51e1956055551896"
@@ -2376,6 +2481,12 @@
   "row of a group of three terminals, first body item an or": [
    "c75da750c51748fd"
   ],
+  "rows from a bank": [
+   "4093d042251adb4c"
+  ],
+  "rows from a bank through a window alone": [
+   "b01e2249f4b0f487"
+  ],
   "rows in rows that end at one place, seed 11": [
    "464740ba43c40581",
    "a528a1b8a3e599ae",
@@ -2404,6 +2515,9 @@
    "b6c51b7052098338",
    "f45e3a7586d80b89",
    "86c009b6467f2089"
+  ],
+  "rows of two points through one window": [
+   "5290fb4a505beb01"
   ],
   "screws, a nested and and or with a name, first, 1 lines": [
    "f844e3fa01bf7ed2"
@@ -2729,6 +2843,9 @@
   "terminal column, nested block from a row": [
    "196dfa61d1b110d8"
   ],
+  "terminals and a cable": [
+   "da266aabcb984e55"
+  ],
   "terminals and a supply, rows of three lines": [
    "921600af0c49a080"
   ],
@@ -2750,8 +2867,23 @@
   "the row's name twice in an or that ends a row with a name": [
    "6ef625b484c51576"
   ],
+  "the second line of three": [
+   "cff15c5c7d64ca11"
+  ],
+  "three contacts after a full screw": [
+   "d8cc24952cc18731"
+  ],
+  "three loads after a full screw": [
+   "94d9b14bb44df9d6"
+  ],
   "three nested rets": [
    "83d6f18ca0f2e484"
+  ],
+  "three phases in a header inside another": [
+   "fba856090c3e3eb2"
+  ],
+  "three phases to a motor": [
+   "048eacd79a4bee5f"
   ],
   "three terminals that a page draws again for a block that starts from the name on them, Hypothesis": [
    "d5932e795f178e8d",
@@ -2770,6 +2902,12 @@
    "ae299772def1fab3",
    "5b196f364a8c5406"
   ],
+  "two contactors that meet at a motor": [
+   "7eaad95b21cab424"
+  ],
+  "two loads from a bank": [
+   "5661083b8df56954"
+  ],
   "two motors on rails of their own beside an Or of three-pole breakers, issue 235": [
    "c666f0bb29447539"
   ],
@@ -2781,6 +2919,12 @@
   ],
   "two rows of an or, each with a ret= block": [
    "ac271408f0cc2711"
+  ],
+  "two sensors on one wire": [
+   "2686869d76f8496f"
+  ],
+  "two sensors on two wires": [
+   "5fc5ece39bf51a18"
   ],
   "valve, its ground row through a terminal and a core": [
    "d6ab7598cccfbaa3"
@@ -2800,6 +2944,18 @@
    "38b14d2086f29150",
    "2e0a766b262918a5",
    "4ea54d83e085a0f8"
+  ],
+  "a bank and a row through a window": [
+   "f74b596cc774274b"
+  ],
+  "a bank and an Or": [
+   "39242f4fdacdc5ef"
+  ],
+  "a bank and three rows": [
+   "c61aab9846d1e9f7"
+  ],
+  "a bank in the header": [
+   "16580a0c93943b81"
   ],
   "a block from a core of a field cable, a sheet before the cable's rows": [
    "b295f442d8f5f5bb",
@@ -2883,8 +3039,14 @@
   "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
    "d73462662d85dca4"
   ],
+  "a branch of an Or": [
+   "774a63f7947fd482"
+  ],
   "a branch that ends on another point than the join, seed 144": [
    "2cb6bc7a3d14e0ee"
+  ],
+  "a branch that starts at a bank": [
+   "6090e3a6d4b7824f"
   ],
   "a column of parts, a nested and and or with a name, first, 1 lines": [
    "8fd4b40191738c86"
@@ -3262,12 +3424,18 @@
   "a ground row under each of two motors": [
    "f5f46448f682bd4b"
   ],
+  "a ground wire": [
+   "2466d8162db4a234"
+  ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
    "653ec34c1a428711"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
    "434e0bb2225f550c",
    "6a3444118be2cb03"
+  ],
+  "a line and its neutral": [
+   "a4125c3b3d4bfdd1"
   ],
   "a load's return on a field cable, a sheet before the cable's rows": [
    "7a50e68bddfaf7a8",
@@ -3597,6 +3765,9 @@
   "a nested block whose row has an or with a named branch": [
    "c613a27e691880e0"
   ],
+  "a neutral as the second line": [
+   "add57fd2edfb3b8b"
+  ],
   "a one-line branch and a name beside a breaker of three poles, issue 235": [
    "0dce232c1ded6425"
   ],
@@ -3628,8 +3799,14 @@
   "a row of one line in a block of three, then a row of three terminals": [
    "5b9ec6e7484b3286"
   ],
+  "a row that ends on a terminal": [
+   "547771f7c65e7254"
+  ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "ff8862ece969d3eb"
+  ],
+  "a row that goes on from a load": [
+   "06ffa5905cba9c8b"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
    "823671bbb9f080df",
@@ -3640,6 +3817,12 @@
   ],
   "a row that only names its point, for the return of a block": [
    "d0ca2b01df2275a5"
+  ],
+  "a sensor before and after a part": [
+   "1e32be4025c0cd26"
+  ],
+  "a sensor on each line": [
+   "3efde275c76ca91c"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "e27da4f0983e8f2e",
@@ -4422,8 +4605,26 @@
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "edeaf7e6bedbdb69"
   ],
+  "a window and nothing else in the header": [
+   "a51f031207576a31"
+  ],
+  "a window before a contact and a branch from a bank": [
+   "f9b6ddba5acab61f"
+  ],
+  "a window before the breaker": [
+   "4b36a0e31921f346"
+  ],
+  "a window between two parts": [
+   "e91b99a8c2bbad98"
+  ],
+  "a window over rows of a body": [
+   "e4c2a2a5ef9967fe"
+  ],
   "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
    "d0671d6b90481f80"
+  ],
+  "a wire of its own beside a chain": [
+   "a75883519d1a8f63"
   ],
   "a wire that the build names at two places, seed 274": [
    "33ad7feb5c106dc8"
@@ -4436,6 +4637,24 @@
   ],
   "a wire that the build names at two places, seed 716": [
    "6db5ecb53d2acbd2"
+  ],
+  "a wire that two loads share": [
+   "4a62725ca4dc14d0"
+  ],
+  "a wire with a name": [
+   "d100c0778a77f7e6"
+  ],
+  "after an Or": [
+   "f8f4f6c9bcbb4ca6"
+  ],
+  "an And of sensors in a branch": [
+   "380f843113233dba"
+  ],
+  "an And with a sensor alone": [
+   "d1e88f7417a5aec9"
+  ],
+  "an And with two sensors alone": [
+   "c08a4717e2e48f7b"
   ],
   "an Or of one-line branches beside a motor on rails of its own, issue 235": [
    "734c6da0d1d379da"
@@ -4515,11 +4734,17 @@
   "an output on a ZIPLink and a row from its module terminal": [
    "5cc3bdb0fb7e1506"
   ],
+  "before an Or": [
+   "7322857edcc07c34"
+  ],
   "block from a supply output and terminals": [
    "430d60bdb2050c69"
   ],
   "block from terminals and a supply output": [
    "4d5243615552dfa5"
+  ],
+  "branches from a bank": [
+   "95e38c3a9a3179d6"
   ],
   "deep nesting": [
    "7ad0a180dcc6e33d"
@@ -4574,6 +4799,30 @@
   ],
   "off-page end inside a nested ret= block": [
    "35bc4927bb4a3d5f"
+  ],
+  "one line": [
+   "4cd3ccf6300d15eb"
+  ],
+  "one line of each branch": [
+   "9c7fcccfc75a03b4"
+  ],
+  "one line of three": [
+   "bbfce62efc7f8400"
+  ],
+  "one line of three after names": [
+   "019b77329eb7bf97"
+  ],
+  "one line of three before the breaker": [
+   "81e9f6cb8a7c5e78"
+  ],
+  "one line of three from a strip": [
+   "ccb979af9b058d1d"
+  ],
+  "one line, and all lines after it": [
+   "b5f49abd817fdd6b"
+  ],
+  "one sensor on each of two branches": [
+   "98ac19dd7ffc460f"
   ],
   "one stub at a join, then a name on its point and a part of three lines": [
    "97a1761495559a00"
@@ -4971,6 +5220,15 @@
   "row of a group of three terminals, first body item an or": [
    "b7c150b71e6002ba"
   ],
+  "rows from a bank": [
+   "cf39af28752ec1d9"
+  ],
+  "rows from a bank through a window alone": [
+   "bb434eebf161f9e8"
+  ],
+  "rows of two points through one window": [
+   "61f7f91187cf7108"
+  ],
   "screws, a nested and and or with a name, first, 1 lines": [
    "69ed8c770f4cd019"
   ],
@@ -5292,6 +5550,9 @@
   "terminal column, nested block from a row": [
    "d638ae1cc19b8753"
   ],
+  "terminals and a cable": [
+   "17cba82ad767cab3"
+  ],
   "terminals and a supply, rows of three lines": [
    "fb1c95c44f8c346f"
   ],
@@ -5313,8 +5574,23 @@
   "the row's name twice in an or that ends a row with a name": [
    "1ebf2e7d36ac1e67"
   ],
+  "the second line of three": [
+   "3d6af10c6a5957bc"
+  ],
+  "three contacts after a full screw": [
+   "db93e0199c726886"
+  ],
+  "three loads after a full screw": [
+   "47786d8c3312ea53"
+  ],
   "three nested rets": [
    "e6733b230b26c220"
+  ],
+  "three phases in a header inside another": [
+   "6559fb15c2a20af6"
+  ],
+  "three phases to a motor": [
+   "c6e88df4cecbcf75"
   ],
   "transformer, its ground row through a terminal and a core": [
    "250f9d73e6c66813"
@@ -5329,6 +5605,12 @@
    "05e3a9a0605b1f3e",
    "5b196f364a8c5406"
   ],
+  "two contactors that meet at a motor": [
+   "f2f003eaff71a50d"
+  ],
+  "two loads from a bank": [
+   "b0d07ae107afaf19"
+  ],
   "two motors on rails of their own beside an Or of three-pole breakers, issue 235": [
    "29f62a3d97414dfc"
   ],
@@ -5340,6 +5622,12 @@
   ],
   "two rows of an or, each with a ret= block": [
    "b7aa4d56cf09b79f"
+  ],
+  "two sensors on one wire": [
+   "cd0c63022ea84c62"
+  ],
+  "two sensors on two wires": [
+   "47524d99529b7f25"
   ],
   "valve, its ground row through a terminal and a core": [
    "3fd5a3c074ebbb87"
@@ -5359,6 +5647,18 @@
    "b958055ee6bc2174",
    "0df37f922b5de15d",
    "5ce6228035be15b9"
+  ],
+  "a bank and a row through a window": [
+   "f3f4b3b77db91e11"
+  ],
+  "a bank and an Or": [
+   "eda5525edb84dc4b"
+  ],
+  "a bank and three rows": [
+   "2e473201f968a71c"
+  ],
+  "a bank in the header": [
+   "b750c5656922e20a"
   ],
   "a block from a core of a field cable, a sheet before the cable's rows": [
    "f315deb200b43ba4",
@@ -5442,8 +5742,14 @@
   "a block named Z1 in the body of a row of one line beside an Or of three-pole branches, Hypothesis": [
    "89440eda340d1d01"
   ],
+  "a branch of an Or": [
+   "d3dd26d5fe8b22f6"
+  ],
   "a branch that ends on another point than the join, seed 144": [
    "8c7191ff9167ca35"
+  ],
+  "a branch that starts at a bank": [
+   "5517312a903ce66c"
   ],
   "a column of parts, a nested and and or with a name, first, 1 lines": [
    "1a61151a86f2dd0a"
@@ -5821,12 +6127,18 @@
   "a ground row under each of two motors": [
    "b368dabf6850e3b8"
   ],
+  "a ground wire": [
+   "0851fcd04c5c490a"
+  ],
   "a lead placed after the drop of its own row's end, from Hypothesis": [
    "00ff2a34d37e89e1"
   ],
   "a limit switch to a ZIPLink's terminal, a sheet after the free pins": [
    "c662fda8a552a1dd",
    "9ecb2267de0fec2f"
+  ],
+  "a line and its neutral": [
+   "3c44689914b07701"
   ],
   "a load's return on a field cable, a sheet before the cable's rows": [
    "38da8bb7e7837a38",
@@ -6156,6 +6468,9 @@
   "a nested block whose row has an or with a named branch": [
    "17642ebb537cecfa"
   ],
+  "a neutral as the second line": [
+   "f69ac0051718c1d8"
+  ],
   "a one-line branch and a name beside a breaker of three poles, issue 235": [
    "a45f7858d248a97c"
   ],
@@ -6187,8 +6502,14 @@
   "a row of one line in a block of three, then a row of three terminals": [
    "7a25a5e948ec6aa0"
   ],
+  "a row that ends on a terminal": [
+   "da376db353c0741a"
+  ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "f2e599e81386cb3d"
+  ],
+  "a row that goes on from a load": [
+   "be680ca70dbee630"
   ],
   "a row that only names its point, a sheet after the free pin of a ZIPLink": [
    "8fb1f29efcef8f53",
@@ -6199,6 +6520,12 @@
   ],
   "a row that only names its point, for the return of a block": [
    "0344baf2170ce459"
+  ],
+  "a sensor before and after a part": [
+   "187fb0762f6b5f30"
+  ],
+  "a sensor on each line": [
+   "e05f6b16437e97c1"
   ],
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "8142de1da946d38f",
@@ -6981,8 +7308,26 @@
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "14bce53bfbdab5f6"
   ],
+  "a window and nothing else in the header": [
+   "893f43187344c74f"
+  ],
+  "a window before a contact and a branch from a bank": [
+   "d9efb8f5ab5947a2"
+  ],
+  "a window before the breaker": [
+   "08d9a107e939c1af"
+  ],
+  "a window between two parts": [
+   "6092cccfa8e199ae"
+  ],
+  "a window over rows of a body": [
+   "5050d945adf8bdc8"
+  ],
   "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
    "66382491eaf779d2"
+  ],
+  "a wire of its own beside a chain": [
+   "4a2139448eca9b73"
   ],
   "a wire that the build names at two places, seed 274": [
    "8962d3f366ae6fc3"
@@ -6995,6 +7340,24 @@
   ],
   "a wire that the build names at two places, seed 716": [
    "9d57a065ec01a1f4"
+  ],
+  "a wire that two loads share": [
+   "015c0da90a557d73"
+  ],
+  "a wire with a name": [
+   "c5ff9969430a06f8"
+  ],
+  "after an Or": [
+   "8174c839cf3bb596"
+  ],
+  "an And of sensors in a branch": [
+   "970fdfa1f7a913b8"
+  ],
+  "an And with a sensor alone": [
+   "deff8c325b10359e"
+  ],
+  "an And with two sensors alone": [
+   "1b2c3310168ce986"
   ],
   "an Or of one-line branches beside a motor on rails of its own, issue 235": [
    "9feb8f58bfc40541"
@@ -7074,11 +7437,17 @@
   "an output on a ZIPLink and a row from its module terminal": [
    "d1da79f16ffcbec0"
   ],
+  "before an Or": [
+   "698076807c1ccd05"
+  ],
   "block from a supply output and terminals": [
    "88a529ca60acd2d2"
   ],
   "block from terminals and a supply output": [
    "57b0272c8da98b70"
+  ],
+  "branches from a bank": [
+   "bb95198063f9851b"
   ],
   "deep nesting": [
    "c576bd48f0000f68"
@@ -7133,6 +7502,30 @@
   ],
   "off-page end inside a nested ret= block": [
    "a9057e50298d99a7"
+  ],
+  "one line": [
+   "b320395930740599"
+  ],
+  "one line of each branch": [
+   "f75c3a001c708f8d"
+  ],
+  "one line of three": [
+   "4cd6f0e1cb5a5eb3"
+  ],
+  "one line of three after names": [
+   "253a6930374242b6"
+  ],
+  "one line of three before the breaker": [
+   "ed21ccb2f8bd3343"
+  ],
+  "one line of three from a strip": [
+   "fe0346f3e1c75161"
+  ],
+  "one line, and all lines after it": [
+   "5940c4a26cfa970c"
+  ],
+  "one sensor on each of two branches": [
+   "93af03794d2d4abd"
   ],
   "one stub at a join, then a name on its point and a part of three lines": [
    "752457553ca94d93"
@@ -7530,6 +7923,15 @@
   "row of a group of three terminals, first body item an or": [
    "586d8c3d7a244028"
   ],
+  "rows from a bank": [
+   "014093165a408359"
+  ],
+  "rows from a bank through a window alone": [
+   "10d2535c1bd6c9fc"
+  ],
+  "rows of two points through one window": [
+   "cf375c0b98a94f0a"
+  ],
   "screws, a nested and and or with a name, first, 1 lines": [
    "80e383edb25f7421"
   ],
@@ -7851,6 +8253,9 @@
   "terminal column, nested block from a row": [
    "d69ff43fc3743df7"
   ],
+  "terminals and a cable": [
+   "5d54ffaf47b818e7"
+  ],
   "terminals and a supply, rows of three lines": [
    "3a8c4d276b3e6c55"
   ],
@@ -7872,8 +8277,23 @@
   "the row's name twice in an or that ends a row with a name": [
    "6c8ee2db33284793"
   ],
+  "the second line of three": [
+   "4739bb44698c90e6"
+  ],
+  "three contacts after a full screw": [
+   "150b12dbf8bfda5e"
+  ],
+  "three loads after a full screw": [
+   "40c1b636ddc641a9"
+  ],
   "three nested rets": [
    "e92c9ee77c3d0158"
+  ],
+  "three phases in a header inside another": [
+   "3b0d70f62796a535"
+  ],
+  "three phases to a motor": [
+   "392d0266b05dca00"
   ],
   "transformer, its ground row through a terminal and a core": [
    "d958e0ebc7231563"
@@ -7888,6 +8308,12 @@
    "0ab9e5813abdee84",
    "382c6cc0fa080595"
   ],
+  "two contactors that meet at a motor": [
+   "f2f96008dea84284"
+  ],
+  "two loads from a bank": [
+   "ba98bc7952ab3625"
+  ],
   "two motors on rails of their own beside an Or of three-pole breakers, issue 235": [
    "21b59ae9753ccb23"
   ],
@@ -7899,6 +8325,12 @@
   ],
   "two rows of an or, each with a ret= block": [
    "96febf53a30b30eb"
+  ],
+  "two sensors on one wire": [
+   "44d547d7379afaa7"
+  ],
+  "two sensors on two wires": [
+   "82bb1cce38066881"
   ],
   "valve, its ground row through a terminal and a core": [
    "b7b7df54d40840a9"

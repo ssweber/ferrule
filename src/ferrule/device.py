@@ -109,6 +109,7 @@ from ferrule.parts import (
     PinFunction,
     PinLike,
     Through,
+    Window,
     counted,
     is_output_pair,
     pins_named,
@@ -176,7 +177,7 @@ __all__ = [
 ]
 
 ROLES: dict[Verb, tuple[str, ...]] = {
-    "wire": ("Through", "Terminal"),
+    "wire": ("Through", "Terminal", "Window"),
     "load": ("Load", "Transform"),
     "sense": ("Input",),
     "feed": ("Through", "Terminal"),
@@ -287,7 +288,7 @@ def leave_out(
     """
     from ferrule.grammar import And, Or
     from ferrule.markings import Places
-    from ferrule.project import Lines, Point
+    from ferrule.project import Lines, Point, Windows
 
     pins: list[tuple[DeviceRec, str]] = []
     named: list[tuple[DeviceRec, str]] = []
@@ -304,6 +305,8 @@ def leave_out(
             walk([*item.branches, *item.unread])
         elif isinstance(item, Lines):
             walk(item.places)
+        elif isinstance(item, Windows):
+            walk(item.sensors)
         elif isinstance(item, Point):
             points.append(item)
         elif isinstance(item, Element):
@@ -2528,13 +2531,15 @@ def _part_list(device: Device, as_key: bool) -> str:
     """Return the parts of *device* as a hint lists them, separated by commas.
 
     With *as_key*, write each family as `.pin()` and `.spare()` read it:
-    `coil[1..4]` when its indexes count up by one. Otherwise write each
-    family as a row writes it after the device's name, such as `coil[1],
-    coil[2]` or `coil[1] to coil[4]` (`_run_or_list()`).
+    `coil[1..4]` when its indexes count up by one. Leave out a part with no
+    pins. Otherwise write each family as a row writes it after the device's
+    name, such as `coil[1], coil[2]` or `coil[1] to coil[4]` (`_run_or_list()`).
     """
     names: dict[str, None] = {}
     for key in device._parts:
         family = key.split("[")[0]
+        if as_key and not device._parts[key].pins:
+            continue
         if "[" not in key:
             names[family] = None
         elif as_key:
@@ -2829,12 +2834,14 @@ def _written(item: Any) -> str:
 
 def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) -> Any:
     from ferrule.declare import Cable, Rail
-    from ferrule.grammar import And, point_codes, switched
+    from ferrule.grammar import And, dots, point_codes, switched, window_point
     from ferrule.project import Point
     from ferrule.strips import strip_method
 
     if isinstance(target, Rail | Point):
         return target
+    if dots(project, target, at, arg):
+        return None
     if isinstance(target, And):
         return switched(project, target, at)
     if isinstance(target, Ref | Device):
@@ -2846,6 +2853,9 @@ def _pin_target(project: RecordedProject, target: Any, at: Where, arg: Written) 
         if role == "Terminal" or el.screw is not None:
             # A finding about the terminal points here, not at `DC_0V = TB2.N`.
             return replace(el, where=at)
+        if role == "Window":
+            window_point(project, replace(el, where=at), ".pin()")
+            return None
     hint: Words = (
         "give a Rail, a supply output such as PWS1.neg, a terminal or a bank such as TB2.N, "
         'a cable core, a screw of a device such as L1["X2"], or a point named with `as NAME`'
@@ -5746,6 +5756,8 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
     A host with no part of its own means a block's part only when it is the one
     part that rows can name on the host, as on a pushbutton operator with one
     block.
+    A Window goes only in wire(). The name of a device means it there when no
+    other part of the device goes in wire().
     """
     names = rec.names or {key: (rec, key) for key in rec.parts}
     # A bare strip names none of its terminals.
@@ -5756,6 +5768,11 @@ def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | 
             part = rec.parts[key]
             if part.default and part.role in roles:
                 return name
+    windows = {name for name, key in own.items() if isinstance(rec.parts[key], Window)}
+    if windows and verb == "wire":
+        fitting = [name for name, key in own.items() if rec.parts[key].role in ROLES[verb]]
+        return fitting[0] if len(fitting) == 1 else None
+    own = {name: key for name, key in own.items() if name not in windows}
     if verb in ("wire", "power") and rec.contacts:
         sides, family = rec.contacts_in(None), None
         if all(side.delay is None for side in sides):

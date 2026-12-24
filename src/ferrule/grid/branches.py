@@ -27,6 +27,11 @@ of an `Or` that starts a row count as items of the body here.
 This module reads the boxes of a header (`ferrule.boxes`) and the wires of
 the build. It knows no column and no track. `ferrule.grid.compose` draws
 the rows and the boxes that it returns.
+
+A terminal never moves past the window of a sensor (`Box.before`), which
+would then stand on its other side. When the lines after a loop start at
+several terminals of a bar, the check of the page reports the ones that the
+loop misses (`ferrule.grid.nets`, "misplaced").
 """
 
 from __future__ import annotations
@@ -45,6 +50,7 @@ from ferrule.built import (
     BuiltPower,
     BuiltRef,
     BuiltRow,
+    cutting,
     part_refs,
 )
 
@@ -113,7 +119,8 @@ def branched(found: Box, screws: Screws, fars: Fars, table: Claims) -> Box:
     for each in reversed(found.boxes):
         after = out[0] if out else None
         k = _taker(each, after, screws, fars) if after is not None else None
-        if after is None or k is None:
+        # A terminal stays on its side of the window of a sensor.
+        if after is None or k is None or each.before or after.before:
             out.insert(0, each)
         else:
             # The branch can be an `Or` too, which splits before the terminal as well.
@@ -230,7 +237,7 @@ def _user(
                 return []
             case BuiltEnd():
                 return _firsts(box(item.item, rails), line)
-            case BuiltRow(items=()):
+            case BuiltRow() if not cutting(item.items):
                 return [pin for each in item.body for pin in firsts(each, line)]
             case BuiltRow():
                 found = branched(header(item.items, rails), screws, fars, table)
@@ -332,7 +339,8 @@ def _lifted(found: Box, screws: Screws, fars: Fars, table: Claims) -> Box:
         pin = _pin(place, 0)
         if pin is None or givers[pin.pin] != k:
             continue
-        if place is branch or len(branch.boxes) < 2 or used[k] != {pin.pin}:
+        # A window before the terminal is around the line of this branch alone.
+        if place is branch or len(branch.boxes) < 2 or used[k] != {pin.pin} or place.before:
             continue
         rest = replace(branch, boxes=branch.boxes[1:])
         if whole == {pin.pin}:

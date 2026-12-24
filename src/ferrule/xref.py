@@ -21,6 +21,10 @@ reference names the line instead. These are the references:
   these lines too, and no list.
 - Under a part that another part moves, such as a contact, one line for
   each place where the part that moves it is drawn.
+- Under the window of a sensor, such as a current transformer, one line for
+  each place where an output of the sensor is drawn, such as its
+  secondary. Under the output, one line for each place where wires pass
+  through the window.
 - After the name at an arrow to or from another sheet, on the same line,
   the zone of each arrow at the other end of its point.
 - Beside the arrow under a rail that a page break splits, and after the
@@ -195,13 +199,19 @@ def cite(spot: Spot, style: Style = STYLE, seen: set[Spot] | None = None) -> str
 
 
 class Moves:
-    """Which part of each device moves which others, from `BuiltDevice.moves`."""
+    """Which part of each device moves which others, from `BuiltDevice.moves`.
+
+    The window of a sensor counts as the part that moves each output of the
+    sensor, because the current through the window decides what the output does.
+    """
 
     def __init__(self, built: BuiltProject) -> None:
         # The parts that each part moves, by the part that moves them.
         self.moved: dict[Key, tuple[str, ...]] = {}
         # The part that moves each part that one moves, by the moved part.
         self.operator: dict[Key, str] = {}
+        # The outputs of sensors that are no contacts, so a reference to one shows no contact.
+        self.plain: set[Key] = set()
         # Each moved part whose every pin is spare (`BuiltProject.spares`).
         self.spare: set[Key] = set()
         # A part prints a pin of its own tag without the tag, and a pin of another tag in full.
@@ -211,11 +221,25 @@ class Moves:
                 self.moved[device.tag, mover] = moved
                 for part in moved:
                     self.operator[device.tag, part] = mover
+            outputs = {
+                (device.tag, part.name): part.contact
+                for part in device.parts
+                if part.role in ("Source", "Through")
+                and (device.tag, part.name) not in self.operator
+            }
+            for window in (part.name for part in device.parts if part.role == "Window"):
+                self.moved[device.tag, window] = tuple(name for _, name in outputs)
+                self.operator |= dict.fromkeys(outputs, window)
+                self.plain |= {key for key, contact in outputs.items() if not contact}
             for part in device.parts:
                 if (device.tag, part.name) in self.operator and all(
                     pin in spares or f"{device.tag}:{pin}" in spares for pin in part.pins
                 ):
                     self.spare.add((device.tag, part.name))
+
+    def marked(self, key: Key) -> bool:
+        """Say whether a line of references under part *key* starts with a small contact."""
+        return any((key[0], part) not in self.plain for part in self.moved.get(key, ()))
 
     def lines(self, key: Key, named: Mapping[Key, Sequence[bool]]) -> int:
         """Return how many lines of references part *key* prints at most.
@@ -262,9 +286,10 @@ class Moves:
                     if (device, part) not in self.spare:
                         out.append(XRef(NOT_DRAWN))
                     continue
-                out += [XRef(cite(spot, style, seen), _contact(nc)) for spot, nc in places]
+                marks = (None, None) if (device, part) in self.plain else ("no", "nc")
+                out += [XRef(cite(spot, style, seen), marks[nc]) for spot, nc in places]
                 missing = Counter(rows) - Counter(nc for _, nc in places)
-                out += [XRef(NOT_DRAWN, _contact(nc)) for nc in sorted(missing.elements())]
+                out += [XRef(NOT_DRAWN, marks[nc]) for nc in sorted(missing.elements())]
             return tuple(out)
         operator = self.operator.get(key)
         if operator is None:
@@ -273,10 +298,6 @@ class Moves:
         out = [XRef(cite(spot, style, seen)) for spot, _ in places]
         missing = max(len(named.get((device, operator), ())), 1) - len(places)
         return tuple(out + [XRef(NOT_DRAWN)] * missing)
-
-
-def _contact(nc: bool) -> Literal["no", "nc"]:
-    return "nc" if nc else "no"
 
 
 def matches(end: End, other: End) -> bool:

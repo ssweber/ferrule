@@ -8,7 +8,7 @@ from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.grammar import And, Or
 from ferrule.parts import Terminal
-from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, WireBlock
+from ferrule.project import Element, Endpoint, Lines, Point, PowerBlock, Windows, WireBlock
 from ferrule.resolve import Model
 
 
@@ -81,13 +81,15 @@ def _closed(item: object) -> bool:
     return False
 
 
-def _text(item: Element | Lines | Rail | Point | Or | And) -> str:
+def _text(item: Element | Lines | Windows | Rail | Point | Or | And) -> str:
     """Return *item* as the row wrote it."""
     match item:
         case Element():
             return item.text
         case Lines():
             return "(" + ", ".join(place.text for place in item.places) + ")"
+        case Windows():
+            return repr(item)
         case Rail() | Point():
             return item.name or "an unnamed point"
         case Or():

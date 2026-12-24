@@ -924,6 +924,7 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
             | "ground"
             | "onward"
             | "from"
+            | "window"
         ):
             return None
         case _:

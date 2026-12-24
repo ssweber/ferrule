@@ -1201,6 +1201,42 @@ class Lines:
 
 
 @dataclass(eq=False)
+class Windows:
+    """The sensors that the lines of a row pass through at one place of its `wire()` header.
+
+    `entries` has an entry for each line, as `(CT1, ..., ...)` writes them:
+    the window that the line passes through, or None for `...`, where the
+    line goes straight on. `bare` is True for a sensor without parentheses.
+    It is then the only entry, and every line passes through it. `where` is
+    where the row writes the group or the sensor.
+    """
+
+    entries: list[Element | None]
+    where: Where
+    bare: bool = False
+
+    @property
+    def sensors(self) -> list[Element]:
+        """The windows among the entries."""
+        return [el for el in self.entries if el is not None]
+
+    @property
+    def code(self) -> Code:
+        """The group in the code of a hint, or the one sensor that every line passes through."""
+        codes = [Code("...") if el is None else el.words for el in self.entries]
+        return codes[0] if self.bare else Code("(", code_list(codes), ")")
+
+    def at(self, line: int) -> Element | None:
+        """Return the window that line number *line* of the row passes through, or None."""
+        if self.bare:
+            return self.entries[0]
+        return self.entries[line] if line < len(self.entries) else None
+
+    def __repr__(self) -> str:
+        return lines_text(["..." if el is None else el.text for el in self.entries])
+
+
+@dataclass(eq=False)
 class Point:
     """The end of a wire, named by `with wire(...) as NAME`.
 
@@ -1311,7 +1347,7 @@ class WireBlock:
     no `as` has none.
     """
 
-    header: list[Element | Lines | Or | And]
+    header: list[Element | Lines | Windows | Or | And]
     where: Where
     seq: int
     comment: str | None = None

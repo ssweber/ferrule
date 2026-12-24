@@ -63,9 +63,20 @@ __all__ = [
     "Source",
     "Through",
     "Transform",
+    "Window",
 ]
 
-Role = Literal["Source", "Through", "Load", "Transform", "Input", "Port", "Reference", "Terminal"]
+Role = Literal[
+    "Source",
+    "Through",
+    "Load",
+    "Transform",
+    "Input",
+    "Port",
+    "Reference",
+    "Terminal",
+    "Window",
+]
 
 LoadCircuit = Literal["power", "control"]
 """The kind of circuit that a load is on. It decides the color of the wires that feed the load."""
@@ -986,6 +997,32 @@ class Reference(_Ends):
     def ref(self) -> str:
         """The pin that must be on the other side of that supply."""
         return self.pins[1].name
+
+
+class Window(Part):
+    """The opening of a sensor that a wire passes through, such as that of a current transformer.
+
+    A device type lists it beside the pins of the sensor's own circuit:
+
+        class CurrentTransformer(Device):
+            line = Window()
+            out = Source("X1", "X2")
+
+    A row names the opening in a `wire()` header. Every line of the row
+    passes through `wire(CT1)`, and only the first of three through
+    `wire((CT1, ..., ...))`. The wire is not cut there and lands on no
+    screw, so a Window has no pins. The wire keeps its number and its one
+    entry in the wire list. The sheet draws the symbol `symbol=` around it.
+
+    In a `wire()` header, the bare name of a device means its Window. A
+    device that also has a contact, such as a current switch, has no default
+    part there, so the row names the one that it means.
+    """
+
+    role = "Window"
+
+    def __init__(self, *, symbol: str = "current_transformer") -> None:
+        super().__init__((), symbol=symbol, default=False)
 
 
 class Terminal(Part):

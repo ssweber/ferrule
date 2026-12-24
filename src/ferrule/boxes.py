@@ -5,7 +5,8 @@ Each item is a box with a port on each side of each of its lines. The
 items of a header or of an `And` stand side by side. The branches of an
 `Or` are stacked, between the place where each line splits and the place
 where it joins. A rail or a point that the header names starts its lines,
-so its box has no port on the left.
+so its box has no port on the left. A window gets no box of its own,
+because the lines pass through it. The box after it lists it (`Box.before`).
 
 A box says how many lines it runs on, whether a line can enter it, and
 which built point each of its ports is on. Every point comes from the built
@@ -17,7 +18,7 @@ gives each box a rectangle of cells.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, assert_never
 
 from ferrule.built import (
@@ -29,6 +30,7 @@ from ferrule.built import (
     BuiltPartRef,
     BuiltPointRef,
     BuiltRailRef,
+    BuiltWindow,
 )
 
 if TYPE_CHECKING:
@@ -66,6 +68,10 @@ class Box:
     name's point. On a parallel it is the point of the line's join, as the
     build states it. It is empty on a series, whose lines leave from its
     last boxes.
+
+    `before` holds the windows of sensors that the lines pass through on
+    their way into the box, in order. `after` holds those that they pass
+    after the last box of a series.
     """
 
     kind: Literal["part", "group", "name", "series", "parallel"]
@@ -74,6 +80,8 @@ class Box:
     boxes: tuple[Box, ...] = ()
     ins: tuple[NodeId | None, ...] = ()
     outs: tuple[NodeId | None, ...] = ()
+    before: tuple[BuiltWindow, ...] = ()
+    after: tuple[BuiltWindow, ...] = ()
 
     @property
     def fed(self) -> bool:
@@ -139,6 +147,8 @@ def box(item: BuiltItem, rails: Mapping[str, NodeId]) -> Box:
         case BuiltPointRef():
             points: tuple[NodeId | None, ...] = item.points or (None,)
             return Box("name", item, len(points), outs=points)
+        case BuiltWindow():
+            return _series(None, (item,), rails)
         case BuiltBranches(kind="and"):
             return _series(item, item.items, rails)
         case BuiltBranches():
@@ -150,5 +160,13 @@ def box(item: BuiltItem, rails: Mapping[str, NodeId]) -> Box:
 
 
 def _series(item: BuiltItem | None, items: Sequence[BuiltItem], rails: Mapping[str, NodeId]) -> Box:
-    boxes = tuple(box(each, rails) for each in items)
-    return Box("series", item, max((b.lines for b in boxes), default=1), boxes)
+    boxes: list[Box] = []
+    windows: tuple[BuiltWindow, ...] = ()
+    for each in items:
+        if isinstance(each, BuiltWindow):
+            windows += (each,)
+        else:
+            boxes.append(replace(box(each, rails), before=windows))
+            windows = ()
+    lines = max((b.lines for b in boxes), default=1)
+    return Box("series", item, lines, tuple(boxes), after=windows)

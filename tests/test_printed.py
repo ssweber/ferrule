@@ -21,11 +21,12 @@ from typing import Any
 import pytest
 
 import ferrule
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltProject, windows_of
 from ferrule.device import Device
 from ferrule.grid.page import draw, package
 from ferrule.hardware import automationdirect, generic
 from ferrule.ids import PinId, TerminalId
+from ferrule.parts import Window
 from ferrule.project import Element, RecordedProject
 from ferrule.strips import Strip
 from ferrule.svg import svg
@@ -101,6 +102,10 @@ NAMED = {
     "pressure switch": 'PS1 = PressureSwitch("PS1")',
     "flow switch": 'FL1 = FlowSwitch("FL1")',
     "limit switch": 'LS1 = LimitSwitch("LS1")',
+    "current transformer": 'CT1 = CurrentTransformer("CT1")',
+    "ground-fault transformer": 'CT1 = GroundFaultTransformer("CT1")',
+    "current switch": 'CS1 = CurrentSwitch("CS1")',
+    "current transducer": 'CT1 = CurrentTransducer("CT1")',
     "temperature switch": 'TS1 = TempSwitch("TS1")',
     "sensor": 'PX1 = Sensor("PX1")',
     "sensor with two outputs": 'PX1 = Sensor("PX1", contacts="NO NC")',
@@ -278,6 +283,13 @@ def test_a_row_takes_each_name_and_lands_on_its_pins(
         name = re.split(r"[.\[)]", name)[0]
         assert name.startswith("my_") == (names == "other names"), line
         (device,) = [d for d in built.devices if d.tag == tags[name]]
+        if isinstance(project.device(device.tag).parts.get(line.pins), Window):
+            # The line of a window has its name and no pins. A wire passes through the window,
+            # and lands on no pin of the sensor.
+            passed = [(w.device, w.part) for sheet in built.sheets for _, w in windows_of(sheet)]
+            assert passed == [(device.tag, line.pins)]
+            assert device.tag not in landed(built)
+            continue
         # The build names a pin by its name in the type. Two pins of a card can print one label.
         pins = project.device(device.tag).pins
         ends = landed(built)[device.tag]

@@ -40,6 +40,7 @@ PICTURES = {
     "concepts-alarms.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 355"),
     "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
     "concepts-ground.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 235"),
+    "concepts-pump.svg": (CONCEPTS, "conveyor.page-12.svg", "0 0 766 280"),
 }
 
 pytestmark = pytest.mark.skipif(not INDEX.exists(), reason="docs/ is not in the sdist")
@@ -111,7 +112,7 @@ def test_the_concepts_page_shows_what_print_shows(
 
 
 def test_the_motor_type_of_the_concepts_page_gets_the_current_of_a_winding(tmp_path: Path) -> None:
-    own, six = (x for x in blocks(CONCEPTS, "python") if "(Device)" in x or "(Motor)" in x)
+    own, six, *_ = (x for x in blocks(CONCEPTS, "python") if "(Device)" in x or "(Motor)" in x)
     text = f"""from ferrule import *
 from ferrule.hardware.generic import *
 {own.split("with machine")[0]}

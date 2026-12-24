@@ -469,12 +469,12 @@ def dashed(shape: Shape, sym: Symbol) -> bool:
     return upright or (sym.names == "cable" and isinstance(shape, Arc))
 
 
-def marks_a_cable(shape: Shape, name: str) -> bool:
-    """Say whether *shape* is a solid capsule of a cable or the slash of a core.
+def marks_a_wire(shape: Shape, name: str) -> bool:
+    """Say whether *shape* is a mark around lines or across them: a cable's, or a sensor's window.
 
-    A core itself is a level line, and it keeps the stroke of a symbol.
+    A line itself is level, and it keeps the stroke of a symbol.
     """
-    if name not in ("core", "cable", "shielded_cable"):
+    if name not in ("core", "cable", "shielded_cable", "current_transformer"):
         return False
     return isinstance(shape, Arc) or (isinstance(shape, Line) and shape.y1 != shape.y2)
 
@@ -491,7 +491,7 @@ def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
         elif shape.role == "link":
             assert dashed(shape, sym), shape
         elif shape.role == "detail":
-            assert marks_a_cable(shape, name), shape
+            assert marks_a_wire(shape, name), shape
         else:
             assert shape.role == "symbol", shape
 
@@ -1890,7 +1890,7 @@ def test_with_the_look_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_l
         elif shape.role == "link":
             assert dashed(shape, sym), shape
         elif shape.role == "detail":
-            assert marks_a_cable(shape, name), shape
+            assert marks_a_wire(shape, name), shape
         else:
             assert shape.role == "symbol", shape
 

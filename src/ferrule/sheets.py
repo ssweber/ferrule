@@ -38,6 +38,8 @@ from ferrule.built import (
     BuiltStrip,
     BuiltStripTerminal,
     BuiltTerminalPart,
+    BuiltWindow,
+    cutting,
     place_order,
 )
 from ferrule.cords import Mounted
@@ -54,11 +56,14 @@ from ferrule.project import (
     PowerBlock,
     ShownGroup,
     Switched,
+    Windows,
     WireBlock,
 )
 from ferrule.strips import Seat, TerminalPart
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from ferrule.connect import Connection, Place
     from ferrule.declare import Cable
     from ferrule.project import DeviceRec, SheetBlock
@@ -87,6 +92,9 @@ def sheet_numbers(
             previous += 1
             numbered.append((previous, "derived"))
     return numbered
+
+
+_Item = Rail | Point | Element | Lines | Or | And
 
 
 class Drawing:
@@ -152,13 +160,17 @@ class Drawing:
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
         # the wire that joins that end. `named` maps a labeled supply output's node and
         # the id of its name to the wire between them. Each value is an index in `model.wires`.
+        # `passed` maps the id of an element that names a window to the wires that pass through.
         # `grounds` maps the id of a `feed(PE)` to the node that its wire comes from, and to
         # the index of the wire.
         self.lands: dict[tuple[int, int], int] = {}
         self.grounds: dict[int, tuple[int, int]] = {}
         self.joins: dict[tuple[int, int], int] = {}
         self.named: dict[tuple[int, NodeId], int] = {}
+        self.passed: dict[int, set[int]] = defaultdict(set)
         for c, index in model.wire_of:
+            for el in c.windows:
+                self.passed[id(el)].add(index)
             if c.kind in ("row", "ret") and c.element is not None:
                 self.lands.setdefault((id(c.element), c.b), index)
             elif c.ground is not None:
@@ -263,7 +275,7 @@ class Drawing:
     def row(self, block: WireBlock) -> BuiltRow:
         """Return the wire *block* as plain data."""
         return BuiltRow(
-            items=tuple(self.item(item) for item in block.header),
+            items=self.series(block.header),
             body=self.body(block.body),
             points=tuple(self.point(p) for p in block.points),
             pinned=tuple(sorted({pin for p in block.points for pin in self.pinned[id(p)]})),
@@ -272,7 +284,24 @@ class Drawing:
             line=block.where.line,
         )
 
-    def item(self, item: Rail | Point | Element | Lines | Or | And) -> BuiltItem:
+    def series(self, items: Sequence[_Item | Windows]) -> tuple[BuiltItem, ...]:
+        """Return *items*, which stand in series, as plain data, with an item for each window that a wire passes."""
+        out: list[BuiltItem] = []
+        for item in items:
+            if not isinstance(item, Windows):
+                made = self.item(item)
+                # An And of sensors alone has no wire of its own, so its windows stand here.
+                alone = isinstance(made, BuiltBranches) and made.items and not cutting(made.items)
+                out += made.items if alone else [made]
+                continue
+            for k, el in enumerate(item.entries):
+                if el is not None and id(el) in self.passed:
+                    wires = tuple(self.wire_ids[index] for index in sorted(self.passed[id(el)]))
+                    ref = self.part(el)
+                    out.append(BuiltWindow(ref.device, ref.part, wires, None if item.bare else k))
+        return tuple(out)
+
+    def item(self, item: _Item) -> BuiltItem:
         """Return an item of a wire header or of a `power()` call as plain data."""
         match item:
             case Lines():
@@ -285,7 +314,7 @@ class Drawing:
                 self.ors.pop()
                 return BuiltBranches("or", branches, joins, leaves, points)
             case And():
-                return BuiltBranches("and", tuple(self.item(each) for each in item.items))
+                return BuiltBranches("and", self.series(item.items))
             case Rail() | Point() | Element():
                 return self.target(item)
             case other:

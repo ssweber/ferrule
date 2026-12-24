@@ -318,6 +318,7 @@ def symbol(
     plugs: Plugs = (),
     through: bool = False,
     terminals: Terminals | None = None,
+    loop: int | None = None,
 ) -> Symbol:
     """Return symbol *name* on *lines* lines, in its own coordinates, from the set that *style* names.
 
@@ -328,7 +329,9 @@ def symbol(
     (`plugged()`). *through* is True for a part with a pin on the right of
     a line. Every symbol then has pin "out" on each line (`Entry.through`).
     *terminals* lists the pins where a PLC card draws a terminal, and None
-    draws one at every pin. No other symbol reads it.
+    draws one at every pin. No other symbol reads it. *loop* is the number of
+    the one line that a sensor's window goes around. The other lines run
+    straight past, and None puts the window around every line.
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -337,7 +340,13 @@ def symbol(
         style = replace(style, labels=labels)
     found = entry(name, style.symbol_set)
     draw = (found.through or found.draw) if through else found.draw
-    return _symbol(draw(max(lines, 1), nc and found.nc, style), plugs, style, terminals)
+    drawing = draw(max(lines, 1) if loop is None else 1, nc and found.nc, style)
+    if loop is not None:
+        ys, w = line_ys(lines, style), drawing.width
+        straight = [Line(0, y, w, y) for i, y in enumerate(ys) if i != loop]
+        around = [move(shape, 0, ys[loop]) for shape in drawing.shapes]
+        drawing = finish([*straight, *around], w, line_pins(ys, w), style)
+    return _symbol(drawing, plugs, style, terminals)
 
 
 @cache
@@ -1541,6 +1550,54 @@ def plugged(sym: Symbol, plugs: Plugs, style: Style) -> Symbol:
     return replace(sym, shapes=shapes, box=box, slots=tuple(slots), earth=earth, ret=ret)
 
 
+# ── Windows ────────────────────────────────────────────────────────────
+
+
+def _window(ys: list[float], w: float, style: Style) -> list[Shape]:
+    """Return a US current transformer: a winding of two loops around every line, with its two leads.
+
+    It has the form of Table 1 of Square D's Wiring Diagram Book. The lines
+    are not cut, so the marks draw in the role "detail" and none ends on a
+    line. The loops start half their radius above the first.
+    """
+    k = style.sizes
+    c, r = w / 2, k.window_loop
+    top, low = ys[0] - r / 2, ys[-1] + k.window_lead
+    return [
+        *(Line(0, y, w, y) for y in ys),
+        Arc(c - r, top, r, 180, 360, "detail"),
+        Arc(c + r, top, r, 180, 360, "detail"),
+        Line(c - 2 * r, top, c - 2 * r, low, "detail"),
+        Line(c, top, c, low - k.window_lead / 2, "detail"),
+        Line(c + 2 * r, top, c + 2 * r, low, "detail"),
+    ]
+
+
+def _iec_window(ys: list[float], w: float, style: Style) -> list[Shape]:
+    """Return an IEC current transformer: a loop around every line, with a lead that has two strokes.
+
+    It is form 1 of IEC 60617. The two strokes across the lead count the
+    conductors of the secondary. Around several lines, the half circles start
+    a third of their radius outside, so that no mark ends on a line.
+    """
+    k = style.sizes
+    c, r = w / 2, k.window_radius
+    shapes: list[Shape] = [Line(0, y, w, y) for y in ys]
+    foot, half = ys[-1] + r, k.window_stroke
+    if len(ys) == 1:
+        shapes.append(Circle(c, ys[0], r, "detail"))
+    else:
+        top, bottom = ys[0] - r / 3, ys[-1] + r / 3
+        shapes += [Arc(c, top, r, 180, 360, "detail"), Arc(c, bottom, r, 0, 180, "detail")]
+        shapes += [Line(x, top, x, bottom, "detail") for x in (c - r, c + r)]
+        foot = bottom + r
+    shapes.append(Line(c, foot, c, foot + k.window_lead, "detail"))
+    for at in (1 / 3, 2 / 3):
+        y = foot + k.window_lead * at
+        shapes.append(Line(c - half, y + half / 2, c + half, y - half / 2, "detail"))
+    return shapes
+
+
 # ── Bodies ─────────────────────────────────────────────────────────────
 
 
@@ -2059,6 +2116,8 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         ),
         "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),
         "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
+        # The window of a sensor that the lines pass through, whatever the sensor puts out.
+        "current_transformer": Entry(_spans(_window), per_line=False),
         "coil": _COIL,
         # A US drawing marks the timer's contact, and prints the delay in words at the coil.
         "on_delay_coil": _COIL,
@@ -2135,6 +2194,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             ),
             per_line=True,
         ),
+        "current_transformer": Entry(_spans(_iec_window), per_line=False),
         "coil": _IEC_COIL,
         "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
         "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),
