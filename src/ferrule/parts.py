@@ -973,20 +973,33 @@ class Reference(_Ends):
 
     `Reference("V1", "C0")` says that C0 must be on the other side of the
     supply that V1 is on, as on a CLICK's outputs. The first pin is the one
-    that the supply reaches, and the second is the reference pin. The part
-    says nothing about which side is +, so a sourcing and a sinking module
-    use it the same way. It draws no current by design, so no total and no
-    output current counts or lists it. No row names it. The device's
-    declaration connects both pins with `.pin()`. The `reference-supply`
-    check reports the reference pin when the build can't tell a voltage
-    between the two pins.
+    that the supply reaches, and the second is the reference pin. It draws no
+    current by design, so no total and no output current counts or lists it.
+    No row names it. The device's declaration connects both pins with
+    `.pin()`. The `reference-supply` check reports the reference pin when the
+    build can't tell a voltage between the two pins.
+
+    `plus=` names the pin that takes +, as in
+    `Reference("V1", "C0", plus="V1")` on a sourcing module. The `polarity`
+    check then reports a module that is wired the other way round. Without
+    `plus=`, the build doesn't check which pin is on +.
     """
 
     role = "Reference"
     default_symbol = "reference"
 
-    def __init__(self, pin: PinLike, ref: PinLike, *, confirmed: bool = True) -> None:
+    def __init__(
+        self, pin: PinLike, ref: PinLike, *, plus: str | None = None, confirmed: bool = True
+    ) -> None:
         super().__init__(pin, ref, confirmed=confirmed)
+        names = [p.name for p in self.pins]
+        if plus is not None and plus not in names:
+            problem = f"plus={shown(plus)} is neither of the two pins of this Reference"
+            hint = f'write plus="{names[0]}" or plus="{names[1]}", or leave it out'
+            self._keep(Wrong(problem, hint, "plus="))
+            plus = None
+        # A place and not a name, because the `labels` of a type can rename the pins.
+        self._plus = None if plus is None else names.index(plus)
 
     @property
     def pin(self) -> str:
@@ -997,6 +1010,13 @@ class Reference(_Ends):
     def ref(self) -> str:
         """The pin that must be on the other side of that supply."""
         return self.pins[1].name
+
+    @property
+    def polar(self) -> tuple[str, str] | None:
+        """The + pin and the - pin, or None when the part doesn't say which pin is +."""
+        if self._plus is None:
+            return None
+        return self.pins[self._plus].name, self.pins[1 - self._plus].name
 
 
 class Window(Part):

@@ -35,7 +35,8 @@ def reference_supply(model: Model) -> list[Finding]:
     through a fuse or a contact, on another supply, or on an AC line next to
     a DC supply. It also covers a reference pin that `.spare()` marks. The check says
     nothing about which pin is +, because a sinking module and a sourcing
-    module differ there. It skips an unconnected reference pin, which the
+    module differ there. The `polarity` check does that for a part that
+    states `plus=`. This check skips an unconnected reference pin, which the
     `unconnected-pin` check reports, and a pin that another finding covers.
 
     A reference pin gets one finding for all the first pins on one supply.

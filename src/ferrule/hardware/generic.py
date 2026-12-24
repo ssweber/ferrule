@@ -852,8 +852,9 @@ class PlcModule(Device):
     - A digital input is `Input("X1")`, in a `Group` with its common.
     - A digital output is `Through(common, "Y1")`, in a `Group` with its
       common. A transistor output adds `Reference(common, other)`, where
-      *other* is the other side of the output's supply. A relay output
-      writes `symmetric=True` and no `Reference`.
+      *other* is the other side of the output's supply. `plus=` names the one
+      of the two that takes +. A relay output writes `symmetric=True` and no
+      `Reference`.
     - An analog or thermocouple input is `Input("CH1+", "CH1-")`.
     - A CPU takes its own supply through a `Load` named `logic`. A module
       that takes its power through the CPU's bus writes

@@ -42,25 +42,11 @@ def contactors_both_on(model: Model) -> list[Finding]:
     another line of the same supply to the point. From the same line, the
     contact is only a second way to turn the load on. So it gets no warning.
     """
-    col = model.collected
     views = device_views(model)
     view_of = {id(rec): view for rec, view in zip(model.project.devices, views, strict=True)}
-    # A device with no pins that has a rule, mounted on both contactors, is a mechanical interlock.
-    interlocks = [
-        {id(host) for host in rec.hosts}
-        for rec in model.project.devices
-        if rec.check is not None and not rec.pins and id(rec) in col.fits
-    ]
+    interlocks = _interlocks(model)
     found: list[Finding] = []
-    feeders = Feeders(model.project, col)
-    pairs = [
-        (one, two)
-        for one, two in combinations(feeders.starters, 2)
-        if _feeds(model, feeders, one[1]) & _feeds(model, feeders, two[1])
-        and not feeders.bypasses(id(one[0]), id(two[0]))
-    ]
-    pairs += _relays_beside(model, feeders)
-    for pair in pairs:
+    for pair in _pairs(model):
         (one, pins), (two, others) = sorted(pair, key=lambda c: (c[0].tag, _spot(c[0].where)))
         missing: list[str] = []
         warned = False
@@ -87,6 +73,35 @@ def contactors_both_on(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def never_both(model: Model) -> list[set[int]]:
+    """Return the `id()`s of each set of devices that `contactors_both_on` or an interlock covers."""
+    return [{id(one[0]), id(two[0])} for one, two in _pairs(model)] + _interlocks(model)
+
+
+def _interlocks(model: Model) -> list[set[int]]:
+    """Return the `id()` of each host of each mechanical interlock.
+
+    A device with no pins that has a rule, mounted on both contactors, is one.
+    """
+    return [
+        {id(host) for host in rec.hosts}
+        for rec in model.project.devices
+        if rec.check is not None and not rec.pins and id(rec) in model.collected.fits
+    ]
+
+
+def _pairs(model: Model) -> list[tuple[Starter, Starter]]:
+    """Return each pair of contactors, soft starters and relays that `contactors_both_on` looks at."""
+    feeders = Feeders(model.project, model.collected)
+    pairs = [
+        (one, two)
+        for one, two in combinations(feeders.starters, 2)
+        if _feeds(model, feeders, one[1]) & _feeds(model, feeders, two[1])
+        and not feeders.bypasses(id(one[0]), id(two[0]))
+    ]
+    return pairs + _relays_beside(model, feeders)
 
 
 def _relays_beside(model: Model, feeders: Feeders) -> list[tuple[Starter, Starter]]:

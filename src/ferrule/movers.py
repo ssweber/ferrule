@@ -33,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from itertools import combinations
 
-from ferrule.parts import Contact, Through
+from ferrule.parts import Contact, Load, Through
 from ferrule.project import DeviceRec
 
 Throw = tuple[Hashable, frozenset[int], int]
@@ -82,6 +82,24 @@ def moved_in_panel(rec: DeviceRec, name: str) -> bool:
     host, _ = rec.named_part(name)
     movers = _movers(rec, name)
     return bool(movers or host.channels) and set(host.motors).isdisjoint(movers)
+
+
+def coil_of(rec: DeviceRec, name: str) -> tuple[DeviceRec, str, frozenset[int]] | None:
+    """Return the coil that moves part *name* of *rec*, and the positions in which it surely has power.
+
+    The coil comes as its device and the name of its part. The result is None
+    when something else moves the part, or more than one coil does.
+    """
+    host, _ = rec.named_part(name)
+    movers = _movers(rec, name)
+    if len(movers) != 1 or not moved_in_panel(rec, name):
+        return None
+    # The coils of a relay module are parts of the relays that it holds.
+    owner, coil = host.names.get(movers[0], (host, movers[0]))
+    if not isinstance(owner.parts[coil], Load):
+        return None
+    ways = {x.delay.way for x in host.contacts_in(None) if x.delay is not None}
+    return owner, coil, frozenset({1, 2} if ways == {"on"} else {1})
 
 
 def trips(rec: DeviceRec, name: str) -> bool:

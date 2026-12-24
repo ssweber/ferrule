@@ -123,7 +123,8 @@ CASES = {
         "with power(P, ret=N):\n    with wire(PLC1.y[1]): load(SV1)",
         [],
     ),
-    # A sinking module is wired this way, so the core does not judge which side is +.
+    # A sinking module is wired this way, so this check does not judge which side is +. The
+    # polarity check reports the CLICK, whose outputs are sourcing.
     "V1 on 0 V, C0 on +": (
         click('("V1", "V2"): DC_0V, "C0": DC_24V', '"X1..X8", "Y1..Y6", "ETH"'),
         "pass",

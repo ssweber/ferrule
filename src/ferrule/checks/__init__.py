@@ -71,6 +71,7 @@ from ferrule.checks.rated import rated_current
 from ferrule.checks.ratings import part_twice, rating_differs
 from ferrule.checks.references import reference_supply
 from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
+from ferrule.checks.shorts import short_when_closed
 from ferrule.checks.signals import signal_mismatch
 from ferrule.checks.strips import (
     bar_cut,
@@ -140,6 +141,7 @@ CHECKS: tuple[Check, ...] = (
     earth_on_supply,
     earth_bonds,
     bypassed,
+    short_when_closed,
     fed_by_itself,
     same_supply,
     reference_supply,
