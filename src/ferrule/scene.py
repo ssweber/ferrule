@@ -25,13 +25,14 @@ Anchor: TypeAlias = Literal["start", "middle", "end"]
 Side: TypeAlias = Literal["left", "right", "top", "bottom"]
 """A side of the page, or of a box on it."""
 
-Stroke: TypeAlias = Literal["line", "symbol", "detail", "link", "outline", "grid"]
+Stroke: TypeAlias = Literal["line", "symbol", "detail", "link", "location", "outline", "grid"]
 """The role of a drawn line.
 
 - "line": the line of a wire, a rail or a drop between rows, and a dot where lines join.
 - "symbol": the outline of a symbol.
 - "detail": a mark around a line or across it: the solid capsule of a cable, and the slash of a core.
 - "link": the dashed link between the poles of one device, and the dashed capsule of a shielded cable.
+- "location": the dash-dot box around the devices of a location outside the panel.
 - "outline": the outer frame of the sheet and the top of the title band.
 - "grid": the zone grid, the inner frame and the dividers of the title band.
 """
@@ -56,7 +57,7 @@ Font: TypeAlias = Literal[
 - "tag": a device's tag alone, such as "OL1".
 - "port": a device's tag and one of its pins as one text, such as "R3:2".
 - "cable": a cable's tag over its capsule, such as "W3".
-- "description": a device's description, or a rating under its symbol.
+- "description": a device's description, a rating under its symbol, or the name of a location in its box.
 - "pin": a pin's name beside a symbol, or a terminal's marking.
 - "number": a wire number, or a rail's name on a wire.
 - "rail": the name at the top of a rail, or at the end of a line that leaves the sheet.

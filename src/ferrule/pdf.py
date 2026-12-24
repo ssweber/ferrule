@@ -398,7 +398,7 @@ class _Pen:
         kind = self._style.pens[role]
         rule: list[float] = []
         if kind.dash is not None:
-            rule = (dashes(path, kind.dash) if self._fit else []) or [kind.dash]
+            rule = (dashes(path, kind) if self._fit else []) or [kind.dash, *kind.between]
         wanted = {
             "w": num(kind.width),
             "J": str(_CAPS[cap(self._style, role)]),

@@ -862,6 +862,10 @@ def test_every_dashed_line_that_the_grid_draws_starts_and_ends_on_a_dash(name: s
             for element in root.iter():
                 if element.get("class", "").split(" ")[0] not in dashed:
                     continue
+                if element.tag == f"{SVG}polyline":
+                    # The sides of a box have corners. `test_locations.py` checks their dashes.
+                    assert element.attrib["class"] == "location"
+                    continue
                 assert element.tag == f"{SVG}line", element.attrib
                 x1, y1, x2, y2 = (float(element.attrib[k]) for k in ("x1", "y1", "x2", "y2"))
                 length = math.hypot(x2 - x1, y2 - y1)

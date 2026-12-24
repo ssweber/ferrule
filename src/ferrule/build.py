@@ -50,6 +50,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import assert_never
 
+from ferrule.another_panel import panels
 from ferrule.built import (
     BOX,
     BuiltBond,
@@ -150,6 +151,7 @@ def build(
     checked += circuit_unnamed(model, shop) + green_not_earth(model, shop, colored)
     checked += detail_unused(model, shop) + outside_unknown(model, shop)
     built = built_project(model, colored)
+    built.panels = panels(model, shop)
     texts = dict(project._sources)
     if read.path is not None and read.text:
         texts[str(read.path)] = read.text

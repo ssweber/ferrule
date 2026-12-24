@@ -39,6 +39,8 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   line than that of its own pin, or leaves out.
 - `weight_faults()` reports a connected line that changes its pen along the
   way.
+- `location_faults()` reports a device outside the panel that stands in no
+  box of its own location, and a box that holds something else.
 """
 
 from __future__ import annotations
@@ -64,7 +66,7 @@ from ferrule.built import (
 )
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
-from ferrule.grid.layers import AtLead, AtList, AtPort, AtSlot, Entry
+from ferrule.grid.layers import AtBox, AtLead, AtList, AtPort, AtSlot, Entry, OnGlyph
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import overlaps, wires
 from ferrule.grid.refs import PART_KINDS, end
@@ -800,7 +802,125 @@ def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) ->
         *room_faults(built, pages),
         *address_faults(built, pages),
         *weight_faults(built, pages, style),
+        *location_faults(built, pages, style),
     ]
+
+
+def location_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
+    """Return what the boxes around locations hold that they may not hold, or lack, as sentences.
+
+    Each symbol of a device or a terminal outside the panel stands inside
+    one box, and the box prints the name of its location. No box touches
+    any other symbol, a name of a rail or an arrow, or another box. The texts in
+    a box are its name and those of its symbols, and no text of the page stands
+    on a side. A line crosses a side only along a row of a symbol in the box, so
+    no line of another row runs through it.
+
+    The check reads the drawn boxes and the locations of the build. It
+    doesn't ask `ferrule.grid.locations`, which finds the boxes.
+    """
+    places = {each.tag: each.location for each in (*built.devices, *built.strips)}
+    out: list[str] = []
+    for page in pages.pages:
+        put, start = page.placed, f"page {page.label}: "
+        items = draw(built, page).items
+        boxes = [
+            (" ".join(text.text for text in _texts(group.items)), shape)
+            for group in _groups(items)
+            if "location" in dict(group.data)
+            for shape in group.items
+            if isinstance(shape, Polyline)
+        ]
+        frames = [(name, _bounds(shape)) for name, shape in boxes]
+        for (name, one), (other, two) in combinations(frames, 2):
+            if not _apart(one, two):
+                out.append(f"{start}a box of {name} touches a box of {other}")
+        held: list[set[int]] = [set() for _ in frames]
+        for index, (glyph, sym) in enumerate(zip(put.grid.glyphs, put.glyphs, strict=True)):
+            symbol = glyph.cable is None and (
+                glyph.kind not in NAME_KINDS or glyph.joins is not None
+            )
+            at = places.get(glyph.device or "") if symbol and built.panels else None
+            wanted = at if at is not None and at not in built.panels else None
+            touched = [n for n, (_, box) in enumerate(frames) if not _apart(box, sym.box)]
+            for n in touched:
+                name, box = frames[n]
+                if name != wanted:
+                    out.append(f"{start}a box of {name} touches {glyph.text}, which is in {at}")
+                elif not _inside(box, sym.box):
+                    out.append(f"{start}a box of {name} cuts {glyph.text}")
+                else:
+                    held[n].add(index)
+            if wanted is not None and len(touched) != 1:
+                out.append(f"{start}{glyph.text} in {wanted} stands in {len(touched)} boxes")
+        lines, texts = wires(put), [(text.text, fonts.box(text, style)) for text in _texts(items)]
+        for n, (name, box) in enumerate(frames):
+            if not held[n]:
+                out.append(f"{start}a box of {name} is empty")
+            tracks = {track for index in held[n] for track, _ in cells_of(put.grid.glyphs[index])}
+            # The letter in a symbol, such as the "M" of a motor, is part of the symbol.
+            mine = [text for index in held[n] for text in _texts(put.glyphs[index].shapes)]
+            for each in put.puts:
+                at = put.entries[each.entry].at
+                if at.glyph in held[n] if isinstance(at, OnGlyph) else isinstance(at, AtBox):
+                    mine += each.texts
+            own = [(text.text, fonts.box(text, style)) for text in mine]
+            for text, around in texts:
+                if _inside(box, around) and (text, around) not in own:
+                    out.append(f"{start}{text!r} stands in a box of {name}, and is not of the box")
+            for side in _edges(box):
+                for text, around in texts:
+                    if not _apart(side, around):
+                        out.append(f"{start}{text!r} stands on a side of a box of {name}")
+                for line, _, at in lines:
+                    if _apart(side, line) or put.grid.cells[at].glyph in held[n]:
+                        continue
+                    if style.direction.along(line.w, line.h) <= EPS or at[0] not in tracks:
+                        out.append(f"{start}a line at {at} runs through a box of {name}")
+    return out
+
+
+def _groups(items: Iterable[Item]) -> Iterator[Group]:
+    """Yield each group of *items*, with the groups inside it."""
+    for item in items:
+        if isinstance(item, Group):
+            yield item
+            yield from _groups(item.items)
+
+
+def _texts(items: Iterable[Item]) -> Iterator[Text]:
+    """Yield each text of *items*, without those of the border."""
+    for item in items:
+        if isinstance(item, Text):
+            yield item
+        elif isinstance(item, Group) and "border" not in item.classes:
+            yield from _texts(item.items)
+
+
+def _bounds(shape: Polyline) -> Box:
+    """Return the box around the points of *shape*."""
+    xs, ys = [x for x, _ in shape.points], [y for _, y in shape.points]
+    return Box(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def _edges(box: Box) -> tuple[Box, ...]:
+    """Return the four sides of *box*, each as a box with no width or no height."""
+    return (
+        replace(box, h=0.0),
+        replace(box, y=box.y + box.h, h=0.0),
+        replace(box, w=0.0),
+        replace(box, x=box.x + box.w, w=0.0),
+    )
+
+
+def _inside(outer: Box, inner: Box) -> bool:
+    """Say whether *inner* stands inside *outer*."""
+    return (
+        outer.x <= inner.x
+        and outer.y <= inner.y
+        and inner.x + inner.w <= outer.x + outer.w
+        and inner.y + inner.h <= outer.y + outer.h
+    )
 
 
 def room_faults(built: BuiltProject, pages: Package) -> list[str]:

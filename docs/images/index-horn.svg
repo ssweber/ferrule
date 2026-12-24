@@ -7,6 +7,7 @@ text{fill:black;stroke:none}
 .symbol{stroke-width:0.72}
 .detail{stroke-width:0.48}
 .link{stroke-width:0.48;stroke-dasharray:2.7}
+.location{stroke-width:0.48;stroke-dasharray:8.1 1.8 1.08 1.8}
 .outline{stroke-width:1.08}
 .grid{stroke-width:0.48}
 text.tag{font-size:8px;font-weight:bold}

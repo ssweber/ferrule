@@ -69,7 +69,7 @@ from ferrule.grid.cells import (
     groups,
     lead_sides,
 )
-from ferrule.grid.layers import AtCell, AtComment, AtLead, AtRoom, AtWire, Entry
+from ferrule.grid.layers import AtBox, AtCell, AtComment, AtLead, AtRoom, AtWire, Entry
 from ferrule.grid.owners import Owners, owners
 from ferrule.grid.place import Placed
 from ferrule.ids import NodeId, WireId
@@ -152,6 +152,8 @@ def _entry(
         return (("cell", f"{at.track},{at.column}"),), None
     if isinstance(at, (AtRoom, AtComment)):
         return (("track", str(at.track)),), None
+    if isinstance(at, AtBox):
+        return (("location", entry.text),), None
     index = at.glyph
     glyph = grid.glyphs[index]
     data: tuple[tuple[str, str], ...] = (("glyph", str(index)),)

@@ -18,6 +18,7 @@ The anchors:
 - `AtList`: the contact list of a coil, past the last column.
 - `AtComment`: the place of a row's comment, in the column or the band of
   the comments of the page.
+- `AtBox`: the box around the symbols of one location.
 
 The layers:
 
@@ -42,6 +43,8 @@ The layers:
 - "comments": the text of each `comment()`, on the track of the first
   symbol of its row (`Cell.comments`).
 - "links": a dashed line between two cells. `layers()` returns none.
+- "locations": the box around each run of devices that are in one location
+  outside the panel, and the name of the location (`ferrule.grid.locations`).
 
 `layers(grid, built, style)` returns the entries that the glyphs and the
 stubs of a grid print. It reads the style for the symbol set and for
@@ -66,13 +69,24 @@ from ferrule.grid.cells import (
     fixed_tracks,
     parts_of,
 )
+from ferrule.grid.locations import areas
 from ferrule.grid.screws import Screws
 from ferrule.grid.symbol import NAME_MARKS, symbol
 from ferrule.ids import BankId, PinId, WireId
 from ferrule.style import Style
 from ferrule.under import Under
 
-Layer = Literal["labels", "pins", "numbers", "marks", "references", "stubs", "comments", "links"]
+Layer = Literal[
+    "labels",
+    "pins",
+    "numbers",
+    "marks",
+    "references",
+    "stubs",
+    "comments",
+    "links",
+    "locations",
+]
 RefMark = Literal["no", "nc", "figure"]
 
 
@@ -159,8 +173,15 @@ class AtList:
     line: int = 0
 
 
+@dataclass(frozen=True)
+class AtBox:
+    """The box around the symbols of the glyphs *glyphs*, which holds no other symbol."""
+
+    glyphs: tuple[int, ...]
+
+
 OnGlyph = AtSlot | AtPort | AtLead | AtWire
-Anchor = OnGlyph | AtCell | AtRoom | AtComment | AtList
+Anchor = OnGlyph | AtCell | AtRoom | AtComment | AtList | AtBox
 
 
 @dataclass(frozen=True)
@@ -199,7 +220,7 @@ class Entry:
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
-    """Return the entries of the labels, pins, numbers, stubs, marks and comments of *grid*."""
+    """Return the entries of the labels, pins, numbers, stubs, marks, comments and locations of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
     earths = sum(rail.earth for rail in built.rails)
@@ -248,6 +269,7 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
         for text in cell.comments
         if text.strip()
     ]
+    found += [Entry("locations", AtBox(area.glyphs), area.location) for area in areas(grid, built)]
     return tuple(found)
 
 
