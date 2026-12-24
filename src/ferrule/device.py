@@ -22,11 +22,13 @@ is decided by the build.
 from __future__ import annotations
 
 import ast
+import contextlib
 import copy
 import functools
 import inspect
 import itertools
 import json
+import linecache
 import re
 import sys
 import types
@@ -34,7 +36,7 @@ import typing
 from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import KW_ONLY, MISSING, Field, dataclass, field, fields, replace
+from dataclasses import KW_ONLY, MISSING, Field, dataclass, fields, replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -47,7 +49,8 @@ from typing import (
     overload,
 )
 
-from ferrule.carets import assigned_value, keys_of, line_of
+from ferrule.carets import assigned_value, class_keyword, keys_of, line_of, lines_of
+from ferrule.class_facts import CHANNELS, LABELS, named_dict, wrong_fact, wrong_value
 from ferrule.colors import color_of_marking, near_marking
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, receiver, recording, user_frame, where
@@ -56,6 +59,7 @@ from ferrule.findings import (
     STAND_IN,
     Finding,
     Frame,
+    PartError,
     RecordError,
     StandIn,
     UnknownName,
@@ -75,6 +79,7 @@ from ferrule.parts import (
     Connector,
     Contact,
     Decl,
+    Declared,
     Faces,
     Group,
     Joins,
@@ -1063,6 +1068,8 @@ class PartOption(Generic[V]):
 
     # Whether the option builds a part. The option of a module that names its relays builds none.
     builds: ClassVar[bool] = True
+    # Holds a mistake when the class body gives the option a wrong name.
+    mistakes: tuple[PartError, ...] = ()
 
     def __init__(self, default: V = REQUIRED) -> None:
         self.default = default
@@ -1124,10 +1131,17 @@ class Device:
     maker's sheet: `class C0_04THM(PlcModule): part = "C0-04THM"`. A
     declaration of the class is a device of that part:
     `C0_04THM("AI2", cpu=PLC1)`. A subclass writes the three as plain class
-    attributes, each text or None. `Device` raises TypeError at the class
-    statement for any other value, for blank text, and for an annotation of
-    one of them, such as `part: str = "X"`. An annotation under `@dataclass`
-    would make it a keyword of the declaration again.
+    attributes, each text or None. The class statement refuses any other
+    value, blank text, and an annotation of one of them, such as
+    `part: str = "X"`. An annotation under `@dataclass` would make it a
+    keyword of the declaration again.
+
+    While a file records, a class statement that is refused is one
+    `part-class` finding at the line of the mistake. The build then leaves out
+    each device of the class. A mistake that only a declaration shows, such as
+    a `takes` that names no part, is reported in the same way. Each recording
+    that uses the class, or a subclass of it, has the finding. Outside a
+    recording, each of them raises PartError, which is a TypeError.
 
     A subclass of a part class that sets its own `part` names another part.
     It inherits `maker`, and it states its own `catalog` or has none. The
@@ -1195,8 +1209,8 @@ class Device:
     moves. A part that the value lists and that a device of the type does
     not have, such as `aux` on a contactor with none, is left out. The
     default coil also moves each timed contact that `moves` leaves out. A part
-    listed under two parts, or a part that the type cannot build, raises
-    TypeError. A type that builds parts in its own `define()` can build
+    listed under two parts, or a part that the type cannot build, is a
+    mistake. A type that builds parts in its own `define()` can build
     any name, so only its own tests catch a misspelled one there. The
     sheet lists the moved parts under the part that moves them and names
     that part at each of them. A type that cannot state which coil moves
@@ -1214,7 +1228,7 @@ class Device:
     in the other (`one-channel`), and when an output feeds an input that has
     another output of its own (`wrong-test-output`). An input is left out
     when an option leaves out its part or the part of its output. Any other
-    value of `channels` raises TypeError.
+    value of `channels` is a mistake.
     A rule that no flag on a part covers is a `check(view)` static method.
 
     `watts`, `va`, `ma`, `hp`, `fla`, `amps` and `volts` state a draw, a
@@ -1263,7 +1277,7 @@ class Device:
       out, or writes another value, gets `option-value`.
 
     Every value must be one that the type's annotation allows. Otherwise
-    the class statement raises TypeError. So does a plain attribute or an
+    the class statement is refused. So is one with a plain attribute or an
     annotation in the class body that restates an inherited option. A class
     keyword that a mixin's `__init_subclass__` names goes on to the mixin.
     A required option that no
@@ -1273,7 +1287,7 @@ class Device:
     the exception, because it is a mode of the part: `class X(Transmitter,
     signal=("4..20ma", "0..10vdc"))` narrows it, and the declaration's text
     must be one of those texts as written. Each value must read as a
-    signal. Otherwise the class statement raises TypeError.
+    signal. Otherwise the class statement is refused.
     """
 
     tag: str | None = None
@@ -1323,23 +1337,30 @@ class Device:
     _stated: ClassVar[Mapping[str, _Stated]] = {}
     # The values that the class and the classes above it narrow each option to.
     _narrowed: ClassVar[Mapping[str, tuple[Any, ...]]] = {}
-    # The options that the class's own class line names, and the line of its class statement.
-    _lined: ClassVar[frozenset[str]] = frozenset()
+    # The keywords of the class's own class line, and the line of its class statement.
+    _lined: ClassVar[Mapping[str, object]] = {}
     _class_at: ClassVar[Where | None] = None
+    # The mistake of the class statement, also of a class above. The build leaves out each device.
+    _mistake: ClassVar[PartError | None] = None
 
     def __new__(cls, *args: Any, **kwargs: Any) -> Self:
         # A type declared with a plain @dataclass takes its options positionally too. The
         # build tells a value of `takes` that the declaration writes by its keyword, so a
         # positional one would pass for the type's default.
         positional = [f.name for f in fields(cls) if f.init and not f.kw_only][: len(args)]
-        for name, value in zip(positional, args, strict=False):
-            if name in cls.takes:
-                raise TypeError(
-                    f"{cls.__name__}(...): write {name}={shown(value)} as a keyword. "
-                    f"Declare the type with @dataclass(kw_only=True), so that a "
-                    f"declaration can't give {name} by its place."
-                )
         device = super().__new__(cls)
+        for name, value in zip(positional, args, strict=False):
+            if cls._mistake is None and name in cls.takes:
+                err = PartError(
+                    f"{cls.__name__}(...)",
+                    f"{shown(value)} gives {name} by its place",
+                    f"write {name}={shown(value)} as a keyword, and declare the type with "
+                    f"@dataclass(kw_only=True), so that no declaration gives {name} by its place",
+                    where=where(_assemblers(cls)),
+                    code="option-value",
+                )
+                _report_mistake(cls, err)
+                device.__dict__["_dead"] = True
         # The keywords that the declaration writes. The generated `__init__` writes a
         # default for each option that it leaves out, so only this call tells them apart.
         device.__dict__["_given"] = frozenset(kwargs)
@@ -1350,15 +1371,48 @@ class Device:
         # `class QO120(Breaker, poles=1)`. `_narrow` reads them.
         # A keyword that a mixin after Device in the MRO names in its own __init_subclass__
         # goes on to it. `_narrow` reports any other keyword that is no option.
+        cls._lined = options
         taken = _mixin_keywords(cls)
         super().__init_subclass__(**{k: v for k, v in options.items() if k in taken})
         options = {k: v for k, v in options.items() if k not in taken}
+        if "_class_at" not in vars(cls):
+            # `@dataclass(slots=True)` makes a copy of the class, and the copy keeps the line.
+            cls._class_at = _class_statement()
+        assemble = vars(cls).get("__post_init__")
+        if isinstance(assemble, types.FunctionType):
+            # A `.mount()` that the class's own __post_init__ makes mounts what ships with the
+            # part. A class with a mistake needs this too, so that the build leaves out what
+            # the __post_init__ makes.
+            cls.__post_init__ = _assembling(assemble)  # ty: ignore[invalid-assignment]
+        if cls._mistake is not None:
+            _report_class(cls)
+            return
+        try:
+            cls._read_class(options)
+        except PartError as err:
+            # The build leaves out each device of the class (`__post_init__`).
+            cls._mistake = err
+            _report_mistake(cls, err)
+            for name in inspect.get_annotations(cls):
+                # `@dataclass` runs after this, and it stops the run at a default that is a list
+                # or a dict.
+                if type(vars(cls).get(name)).__hash__ is None:
+                    setattr(cls, name, None)
+
+    @classmethod
+    def _read_class(cls, options: Mapping[str, object]) -> None:
+        """Check the class statement and keep what it states. Raise PartError for a mistake.
+
+        *options* holds the keywords of the class line that fix or narrow options.
+        """
         if "__slots__" in vars(cls):
             # A slotted copy of the class would hide its keyword values and leave its parts
             # owned by the first class.
-            raise TypeError(
-                f"{cls.__name__}: a device type has no __slots__. Remove slots=True from its "
-                "@dataclass, or the __slots__ from its body."
+            raise _in_body(
+                cls,
+                "__slots__",
+                "a device type has no __slots__",
+                "remove slots=True from its @dataclass, or the __slots__ from its body",
             )
         defs = dict(cls._class_defs)
         for name, value in list(vars(cls).items()):
@@ -1366,43 +1420,34 @@ class Device:
                 _check_part_name(cls, name)
             if isinstance(value, Part | Pin | Attach | Jumper | Joins | Group | Bus):
                 defs[name] = value
-        rule = vars(cls).get("check")
-        if rule is not None and not isinstance(rule, staticmethod):
-            raise TypeError(
-                f"{cls.__name__}.check: declare it with @staticmethod. A rule reads only the "
-                "view that the build passes to it."
-            )
-        if cls.drawn_as not in (None, "block"):
-            raise TypeError(
-                f"{cls.__name__}.drawn_as: {cls.drawn_as!r} is not a way to draw a device. "
-                'Write drawn_as = "block", or leave it out.'
-            )
+        cls._class_defs = defs
+        part_options = [v for v in vars(cls).values() if isinstance(v, PartOption)]
+        _check_calls(cls, [*defs.values(), *part_options, *_pins_in(_class_terminals(cls))])
+        _check_facts(cls)
         # Check the inherited entries too: a subclass may change an option's annotation.
         _check_takes(cls, cls.takes)
         for listing in _lists(cls):
             if listing.option in cls.word_lists:
-                raise TypeError(
-                    f"{cls.__name__}: word_lists and contact_list both read {listing.option}=. "
-                    "Give one of the two lists an option of its own."
+                raise _in_body(
+                    cls,
+                    "word_lists",
+                    f"word_lists and contact_list both read {listing.option}=",
+                    "give one of the two lists an option of its own",
                 )
         _check_moves(cls)
         _check_part_facts(cls)
         cls._gauge = class_gauge(cls) if cls.premade else None
-        _check_labels(cls)
         if "__repr__" not in vars(cls):
             # @dataclass writes a `__repr__` for a class that has none of its own. That one
             # reads each field, and reading `lamp` on a button with no lamp is a finding.
             cls.__repr__ = cls.__repr__
         cls._narrowed = _narrow(cls, options)
-        cls._lined = frozenset(options)
         _check_fixed_parts(cls, defs)
-        cls._class_at = statement = _class_statement()
+        cls._stated = _class_values(cls, cls._class_at or _class_statement())
         if not any("define" in vars(k) for k in cls.__mro__ if k is not Device):
             # A type that builds parts in define() may build its faces there too, so
             # _assemble() checks its face names once the device is declared.
             _check_faces(cls, defs, {k: v for k, v in defs.items() if isinstance(v, Attach)})
-        cls._stated = _class_values(cls, statement)
-        cls._class_defs = defs
         cls._families = _each_families(cls)
         own = vars(cls).get("define")
         if isinstance(own, types.FunctionType):
@@ -1410,12 +1455,15 @@ class Device:
             # as its owner, so the build knows which class stated its rating.
             # A wrapper is not the method type that ty reads from the annotation of define().
             cls.define = _owned_define(cls, own)  # ty: ignore[invalid-assignment]
-        assemble = vars(cls).get("__post_init__")
-        if isinstance(assemble, types.FunctionType):
-            # A `.mount()` that the class's own __post_init__ makes mounts what ships with the part.
-            cls.__post_init__ = _assembling(assemble)  # ty: ignore[invalid-assignment]
 
     def __post_init__(self) -> None:
+        if spoiled(self):
+            # The finding about a value that the declaration gives by its place says why.
+            return
+        if self._mistake is not None:
+            _report_class(type(self))
+            self._dead = True
+            return
         if any(spoiled(device) for device in _ASSEMBLING.get()):
             # A device that the part class of a left-out device makes is left out with it,
             # and the finding about that device says why.
@@ -1433,9 +1481,15 @@ class Device:
             # The build leaves the device out, and every statement that names it.
             current().refuse(err)
             self._dead = True
+        except PartError as err:
+            _report_mistake(type(self), err)
+            self._dead = True
 
     def _declare(self) -> None:
-        """Record the declaration of the device. Raise RecordError when it can't be recorded."""
+        """Record the declaration of the device.
+
+        Raise RecordError when it can't be recorded, and PartError when its type contradicts itself.
+        """
         project = current()
         cls = type(self)
         # A part class's own __post_init__ calls this one, and the device is declared where
@@ -1471,6 +1525,7 @@ class Device:
             setattr(self, name, stated.raw)
         # A value that the class does not allow leaves the device out before the value is parsed.
         # The list of contacts is parsed first, because the class states its values parsed too.
+        _check_list_options(self)
         _read_contacts(self, at)
         _read_word_lists(self, at)
         _pick_options(self, at)
@@ -1500,12 +1555,12 @@ class Device:
         main = next((options.pop(name) for name in _marked_options(cls, MAIN_OPTION)), None)
         _check_connectors(self, options, at)
         _check_texts(self, options, at)
-        defs = self.define()
+        defs = _defined(self)
         _check_used_options(self, defs, at)
         defs = _with_delay(self, defs, at)
         defs |= self._own_faces(defs)
         _check_contact_numbers(self, defs, at)
-        parts, pins, attach, jumpers, joins, groups, buses, unknown = _assemble(
+        parts, pins, attach, jumpers, joins, groups, buses, lost, missed = _assemble(
             cls, defs, tuple(self.terminals)
         )
         sides = _sides(cls, self.sides(), pins)
@@ -1527,8 +1582,6 @@ class Device:
         }
         _check_moved_parts(cls, parts)
         report_faces(project, attach.values())
-        for code, declared, wrong in unknown.found:
-            _report_once(project, code, declared, wrong)
         channels = _channels(cls, parts)
         self._parts = parts
         self._pins = pins
@@ -1566,11 +1619,11 @@ class Device:
             sides=sides,
             where=at,
             attach=attach,
-            lost=unknown.faces,
+            lost=lost,
             jumpers=jumpers,
             joins=joins,
             groups=groups,
-            missing=tuple(unknown.groups),
+            missing=tuple(missed),
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
@@ -1585,7 +1638,7 @@ class Device:
             premade=cls.premade,
             gauge=cls._gauge,
             pigtail=cls.pigtail
-            and "connector" not in {*unknown.faces.values(), *(a.kind for a in attach.values())},
+            and "connector" not in {*lost.values(), *(a.kind for a in attach.values())},
             moves=_moved_parts(cls.moves, parts),
             channels=channels,
             shipped=cls.__module__.startswith("ferrule.hardware"),
@@ -2805,7 +2858,148 @@ def is_point(item: object) -> bool:
     return isinstance(item, Rail | Point)
 
 
-def _check_part_name(cls: type, name: str) -> None:
+def _in_body(
+    cls: type,
+    name: str,
+    label: str,
+    hint: str,
+    token: str = "",
+    where: Where | None = None,
+    code: str = "part-class",
+) -> PartError:
+    """Return the error for a mistake in what the body of *cls* gives the attribute *name*.
+
+    `{kind}` in *label* and *hint* stands for the name of the class with the
+    mistake (`_at_fault`). *where* is the place of the mistake, when what the
+    body assigns knows it.
+    """
+    owner, shipped = _at_fault(cls, name)
+    if shipped:
+        # The user can't correct a class of ferrule.
+        hint, where = f"declare {name} again in {{kind}}, and {hint}", None
+    label, hint = (text.replace("{kind}", owner.__name__) for text in (label, hint))
+    what = f"{owner.__name__}.{name}"
+    # A subclass can have other pins, but the mistake is still the one of the class above it.
+    key = (cls if shipped else _declarer(cls, name)[0], name, token)
+    err = PartError(what, label, hint, name=name, token=token, where=where, code=code, key=key)
+    return _placed(cls, err)
+
+
+def _at_fault(cls: type, name: str) -> tuple[type, bool]:
+    """Return the class to name for a mistake in the attribute *name* of *cls*.
+
+    It is the highest class with that attribute and with the same parts and
+    pins as *cls*, so each class below it has the same finding. When a
+    class of ferrule declares the attribute, it is *cls*, and the second
+    value is True.
+    """
+    owner, shipped = _declarer(cls, name)
+    if shipped:
+        return cls, True
+    mro = cls.__mro__
+    makes = ("_class_defs", "terminals", "define")
+    same = [
+        c
+        for c in mro[: mro.index(owner) + 1]
+        if c is cls or all(getattr(c, a, None) == getattr(cls, a, None) for a in makes)
+    ]
+    return same[-1], False
+
+
+def _on_line(cls: type, name: str, label: str, hint: str) -> PartError:
+    """Return the error for a mistake in the keyword *name* of the class line of *cls*."""
+    return _placed(cls, PartError(f"{cls.__name__}({name}=...)", label, hint, token=f"{name}="))
+
+
+def _placed(cls: type, err: PartError) -> PartError:
+    """Return *err*, a mistake of the type *cls*, with its place while a file records."""
+    if recording() is not None:
+        err.where = _mistake_at(cls, err)
+    return err
+
+
+def _report_mistake(cls: type[Device], err: PartError) -> None:
+    """Report *err*, a mistake of the type *cls*, once. Raise it outside a recording."""
+    project = recording()
+    if project is None:
+        raise err
+    project.report_part(err if err.where is not None else _placed(cls, err))
+
+
+def _report_class(cls: type[Device]) -> None:
+    """Report the mistakes of the class statement of *cls*, or of a class above it.
+
+    Python runs a file of parts once, so in a later recording only the
+    classes and the devices below that class bring the findings.
+    """
+    assert cls._mistake is not None
+    with contextlib.suppress(PartError):
+        _check_calls(cls, [*cls._class_defs.values(), *_pins_in(_class_terminals(cls))])
+    _report_mistake(cls, cls._mistake)
+
+
+def _check_calls(cls: type[Device], made: Iterable[Declared | PartOption[Any]]) -> None:
+    """Report each mistake in the calls that made *made*. Raise the first one that is fatal."""
+    found = [err for item in made for err in item.mistakes]
+    for err in found:
+        _report_mistake(cls, err)
+    for err in found:
+        if err.fatal:
+            raise err
+
+
+def _mistake_at(cls: type, err: PartError) -> Where:
+    """Return the place of *err*, a mistake of the type *cls*.
+
+    It is where the user's file declares the attribute with the mistake. It
+    is the class line of *cls* when the mistake is there, or when the class
+    inherits the attribute from a class of ferrule.
+    """
+    line = _word_at(getattr(cls, "_class_at", None) or Where("?", 0), cls.__name__)
+    if err.name:
+        owner, shipped = _declarer(cls, err.name)
+        if shipped:
+            return line
+        value: Any = vars(owner).get(err.name)
+        value = inspect.unwrap(value)
+        if isinstance(value, types.FunctionType):
+            code = value.__code__
+            return _word_at(Where(code.co_filename, code.co_firstlineno), err.name)
+        # The caret can go on a word of the value only when the place covers the value.
+        found = assigned_value(owner, err.name) if err.token else None
+        spot = line_of(owner, err.name) if found is None else found[1](found[0])
+        if spot is not None and err.where in (None, Where(spot.file, spot.line)):
+            return spot
+    return err.where or class_keyword(cls, err.token.removesuffix("=")) or line
+
+
+def _word_at(line: Where, word: str) -> Where:
+    """Return the place of *word* on *line*, or *line* itself when the word doesn't stand there."""
+    source = current()._sources.get(line.file)
+    if source is None:
+        # A sheet file may have changed since an earlier record read it.
+        linecache.checkcache(line.file)
+        source = "".join(linecache.getlines(line.file))
+    text = lines_of(source)[line.line - 1 : line.line]
+    found = re.search(rf"\b{re.escape(word)}\b", "".join(text))
+    return line if found is None else replace(line, col=found.start() + 1, length=len(word))
+
+
+def _declarer(cls: type, name: str) -> tuple[type, bool]:
+    """Return the class that declares *name* for *cls*, and whether that is a class of ferrule above it.
+
+    A name that no class body assigns comes from `define()`, so the class
+    that writes `define()` declares it.
+    """
+    # A body can also hold a bare annotation, such as `poles: int`.
+    owners = (c for c in cls.__mro__ if name in vars(c) or name in inspect.get_annotations(c))
+    owner = next(owners, None) or next((c for c in cls.__mro__ if "define" in vars(c)), cls)
+    if owner is Device:
+        return cls, False
+    return owner, owner is not cls and owner.__module__.startswith("ferrule.hardware")
+
+
+def _check_part_name(cls: type[Device], name: str) -> None:
     """Report a part, a pin or a face of *cls* with the name of a method or a field of Device.
 
     It is a `part-name` finding while a project records, and a TypeError
@@ -2821,7 +3015,7 @@ def _check_part_name(cls: type, name: str) -> None:
         raise TypeError(f"{cls.__name__}.{base}: {label}. Rename the part.")
     if name in vars(cls):
         found = assigned_value(cls, name)
-        line = _class_statement() if found is None else found[1](found[0])
+        line = (cls._class_at or _class_statement()) if found is None else found[1](found[0])
         at = Where(line.file, line.line)
         delattr(cls, name)
     elif any((owner, base) in project._part_names for owner in cls.__mro__):
@@ -2925,19 +3119,25 @@ def _mixin_keywords(cls: type[Device]) -> set[str]:
     return names - set(_narrowable(cls))
 
 
-def _restated_default(value: object) -> str:
-    """Return the text of the default that a restated option gives, or `...` when it gives none.
+def _restated(cls: type[Device], name: str) -> tuple[str, str]:
+    """Return the value that the body of *cls* gives the option *name*, and what to say before it.
 
-    *value* is what the class body assigns to the option: a plain value, a
-    PartOption, a dataclass field, or MISSING when the body assigns nothing.
+    The body assigns a plain value, a PartOption or a dataclass field. When
+    it gives none, the value is the first one that the option allows, or
+    `...` when any value may be right.
     """
-    if isinstance(value, PartOption):
+    value = vars(cls).get(name, MISSING)
+    if isinstance(value, PartOption | Field):
         value = value.default
-    elif isinstance(value, Field):
-        value = value.default
-    if value is MISSING or value is REQUIRED:
-        return "..."
-    return shown(value)
+    if value is not MISSING and value is not REQUIRED:
+        # The class line narrows an option with a tuple.
+        return shown(tuple(value) if isinstance(value, list) else value), "write "
+    # The annotation in the body of *cls* hides the one that says which values are right.
+    above = next(c for c in cls.__mro__[1:] if issubclass(c, Device))
+    allowed = _option_literals(above).get(name)
+    if allowed is None:
+        return "...", "write "
+    return shown(allowed[0]), f"write {name}={_listed(allowed)} on the class line, such as "
 
 
 def _narrowable(cls: type[Device]) -> list[str]:
@@ -2966,7 +3166,7 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
 
     *given* holds the keywords of the class statement, such as
     `class QO120(Breaker, poles=1)`: one value fixes the option, and a tuple
-    narrows it. Raise TypeError, with the fix, for a
+    narrows it. Raise PartError, with the fix, for a
     keyword that is no option, an empty tuple, a value written twice, a list
     or a set, and a value that the option's annotation does not allow. Raise
     it for a list of contacts on a class that states its own contacts as
@@ -2980,18 +3180,28 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
     declaration says for itself whether it is the main switch.
     """
     name_of = cls.__name__
+
+    def line(option: str, text: str) -> str:
+        """Return the class line with `option=text` added to what it has."""
+        words = {k: shown(v) for k, v in cls._lined.items()} | {option: text}
+        bases = [base.__name__ for base in cls.__bases__]
+        return f"class {name_of}({', '.join([*bases, *(f'{k}={v}' for k, v in words.items())])})"
+
     for name in _marked_options(cls, MAIN_OPTION):
         if isinstance(vars(cls).get(name), Decl):
-            raise TypeError(
-                f"{name_of}.{name}: {name}= is an option that {name_of} inherits, so a row can't "
-                "name a part by it. Give the part another name."
+            raise _in_body(
+                cls,
+                name,
+                f"{name}= is an option that {name_of} inherits, so a row can't name a part by it",
+                "give the part another name",
             )
         if name in given or name in vars(cls) or name in inspect.get_annotations(cls):
-            raise TypeError(
-                f"{name_of}: the drawing says which switch is the main one, and a class can't. "
-                f'Remove {name} from {name_of}, and write {name_of}("DISC1", {name}=True) where '
-                "you declare the switch."
+            label = "the drawing says which switch is the main one, and a class can't"
+            hint = (
+                f'remove {name} from {name_of}, and write {name_of}("DISC1", {name}=True) where '
+                "you declare the switch"
             )
+            raise (_on_line if name in given else _in_body)(cls, name, label, hint)
     options = _narrowable(cls)
     narrowed = dict(cls._narrowed)
     for listing in _lists(cls):
@@ -3003,21 +3213,22 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
         if option in given and any(
             _family(name) == listing.family for name in {*parts, *cls._class_defs} - {option}
         ):
-            raise TypeError(
-                f"{name_of}({option}=...): {name_of} states its own contacts, so it takes no "
-                f"{option}=. Leave {option}= out, or remove the {listing.family} parts from the "
-                "body."
+            raise _on_line(
+                cls,
+                option,
+                f"{name_of} states its own contacts, so it takes no {option}=",
+                f"leave {option}= out, or remove the {listing.family} parts from the body",
             )
         body = vars(cls).get(option)
         if isinstance(body, Contact):
             sides = [("NO", body.poles), ("NC", body.nc)]
             listed = {f"{a.name}..{b.name}": kind for kind, poles in sides for a, b in poles}
-            bases = ", ".join(base.__name__ for base in cls.__bases__)
-            raise TypeError(
-                f"{name_of}.{option}: {option}= lists the contacts of {name_of}. Write them on "
-                f"the class line, class {name_of}({bases}, "
-                f"{option}={json.dumps(listed, ensure_ascii=False)}), and remove {option} = ... "
-                "from the body."
+            raise _in_body(
+                cls,
+                option,
+                f"{option}= lists the contacts of {name_of}, so the class line writes them",
+                f"write {line(option, json.dumps(listed, ensure_ascii=False))}, and remove "
+                f"{option} = ... from the body",
             )
     for name, value in vars(cls).items():
         # The class line refuses a part, so the error for a part gives another way.
@@ -3025,85 +3236,104 @@ def _narrow(cls: type[Device], given: Mapping[str, object]) -> dict[str, tuple[A
             # An option with no default leaves nothing under its name on the class.
             above = (vars(base)[name] for base in cls.__mro__[1:] if name in vars(base))
             builds_part = isinstance(next(above, None), PartOption)
-            raise TypeError(
-                f"{name_of}.{name}: {name} is an option that {name_of} inherits, "
-                + (
-                    f"and the device builds the part {name} from it. To give {name_of} a part of "
-                    f'its own, return it from define(): return {{**super().define(), "{name}": '
-                    f"...}}. Remove {name} = {shown(value)} from the body."
-                    if builds_part
-                    else f"so a row can't name a part by it. Give {shown(value)} another name."
+            label = f"{name} is an option that {name_of} inherits, "
+            if builds_part:
+                label += f"and the device builds the part {name} from it"
+                hint = (
+                    f"to give {name_of} a part of its own, return it from define(): "
+                    f'return {{**super().define(), "{name}": ...}}, and remove {name} = '
+                    f"{shown(value)} from the body"
                 )
-            )
+            else:
+                label += "so a row can't name a part by it"
+                hint = f"give {shown(value)} another name"
+            raise _in_body(cls, name, label, hint)
     annotated = inspect.get_annotations(cls)
     for name in annotated:
         # `fields()` still holds the inherited fields here, because @dataclass runs on the
         # class after this. So a name among them is an option that the class restates.
         if name in options:
-            raise TypeError(
-                f"{name_of}.{name}: {name} is an option that {name_of} inherits. A part class "
-                f"fixes or narrows it on its class line, such as class {name_of}(..., "
-                f"{name}={_restated_default(vars(cls).get(name, MISSING))}). Remove "
-                f"{name}: ... from the body."
+            text, write = _restated(cls, name)
+            raise _in_body(
+                cls,
+                name,
+                f"{name} is an option that {name_of} inherits, and only its class line changes it",
+                f"{write}{line(name, text)}, and remove {name}: ... from the body",
             )
     for name, value in vars(cls).items():
         if name in options and not isinstance(value, PartOption):
-            raise TypeError(
-                f"{name_of}.{name}: a part class fixes or narrows an option on its class "
-                f"line, such as class {name_of}(..., {name}={shown(value)}). Remove "
-                f"{name} = {shown(value)} from the body."
+            raise _in_body(
+                cls,
+                name,
+                f"{name} is an option that {name_of} inherits, and only its class line changes it",
+                f"write {line(name, _restated(cls, name)[0])}, and remove {name} = "
+                f"{shown(value)} from the body",
             )
     allowed: dict[str, tuple[Any, ...]] | None = None
     for name, value in given.items():
         if name not in options:
-            stated = name in cls.takes or name in (*KEYWORDS, "tolerance")
-            raise TypeError(
-                f"{name_of}({name}=...): "
-                + (
-                    f"{name} is a value that the part states. Write {name} = ... in the "
-                    "body of the class."
-                    if stated
-                    else f"{name} is not an option of {name_of}. Its options are "
-                    f"{', '.join(options) or 'none'}."
+            if name in cls.takes or name in (*KEYWORDS, "tolerance"):
+                label = f"{name} is a value that the part states"
+                hint = f"write {name} = {shown(value)} in the body of the class"
+            else:
+                label = f"{name} is not an option of {name_of}"
+                hint = (
+                    f"use an option of {name_of}: {', '.join(options)}"
+                    if options
+                    else f"remove {name}=, because {name_of} has no options"
                 )
-            )
+            raise _on_line(cls, name, label, hint)
         value = _class_contacts(cls, name, value)
         if isinstance(value, (list, set, frozenset)) or (
             isinstance(value, tuple) and not all(isinstance(v, _PLAIN) for v in value)
         ):
-            raise TypeError(
-                f"{name_of}({name}=...) is a {type(value).__name__}. Write the values that the "
-                f"part allows as a tuple of text, numbers or None, such as {name}=(...), or "
-                "write one value."
+            raise _on_line(
+                cls,
+                name,
+                f"{name}= is a {type(value).__name__} that can't be read as values",
+                f"write the values that the part allows as a tuple of text, numbers or None, "
+                f"such as {name}=(...), or write one value",
             )
         values = value if isinstance(value, tuple) else (value,)
         if not all(isinstance(v, _PLAIN) for v in values):
-            raise TypeError(
-                f"{name_of}({name}=...): {shown(value)} is not a value. Write text, a number, "
-                "None or a connector, or a tuple of them."
+            raise _on_line(
+                cls,
+                name,
+                f"{shown(value)} is not a value",
+                "write text, a number, None or a connector, or a tuple of them",
             )
         if not values:
-            raise TypeError(
-                f"{name_of}({name}=()): the tuple is empty. Give the values that the part "
-                f"allows, such as {name}=(...), or one value."
+            raise _on_line(
+                cls,
+                name,
+                f"{name}=() is empty",
+                f"give the values that the part allows, such as {name}=(...), or one value",
             )
-        if len(set(map(repr, values))) != len(values):
-            raise TypeError(f"{name_of}({name}=...): a value is written twice. Write each once.")
+        for v in values:
+            if isinstance(v, Connector):
+                _check_calls(cls, [v])
+        twice = [v for v in values if list(map(repr, values)).count(repr(v)) > 1]
+        if twice:
+            raise _on_line(
+                cls, name, f"{shown(twice[0])} is written twice", f"write {shown(twice[0])} once"
+            )
         if allowed is None:
             allowed = _option_literals(cls)
         if name in allowed:
             wrong = [v for v in values if not _among(v, allowed[name])]
             if wrong:
-                raise TypeError(
-                    f"{name_of}({name}=...): {shown(wrong[0])} is not a value of {name}. "
-                    f"Write one of {_listed(allowed[name])}, or a tuple of them."
+                raise _on_line(
+                    cls,
+                    name,
+                    f"{shown(wrong[0])} is not a value of {name}",
+                    f"write one of {_listed(allowed[name])}, or a tuple of them",
                 )
         if name in cls.takes:
             # A signal option holds text, and each value that the part allows must read.
             for v in values:
                 read = parse(name, v, cls.takes[name][0])
                 if isinstance(read, Wrong):
-                    raise TypeError(f"{name_of}({name}=...): {read.message}. Hint: {read.hint}.")
+                    raise _on_line(cls, name, read.message, read.hint)
         narrowed[name] = values
     return narrowed
 
@@ -3112,7 +3342,7 @@ def _class_contacts(cls: type[Device], name: str, value: Any) -> Any:
     """Return *value*, the class line's keyword *name*, with each list of contacts or of words in it parsed.
 
     Any other keyword comes back as it is. A tuple holds the lists that the
-    declaration can pick from. Raise TypeError for a list that can't be read.
+    declaration can pick from. Raise PartError for a list that can't be read.
     """
     # A Python list can hold words. It never lists contacts.
     listing = None if isinstance(value, list) else _listing(cls, name)
@@ -3127,7 +3357,7 @@ def _class_contacts(cls: type[Device], name: str, value: Any) -> Any:
         else:
             found = read(name, given, listing.first, hosted=cls.positioned, delayed=listing.delayed)
         if isinstance(found, Wrong):
-            raise TypeError(f"{cls.__name__}: {found.message}. Hint: {found.hint}.")
+            raise _on_line(cls, name, found.message, found.hint)
         return found
 
     return tuple(one(v) for v in value) if isinstance(value, tuple) else one(value)
@@ -3137,6 +3367,27 @@ def _lists(cls: type[Device]) -> tuple[ContactList, ...]:
     """Return each list of contacts that *cls* has (`Device.contact_list`)."""
     found = cls.contact_list
     return () if found is None else found if isinstance(found, tuple) else (found,)
+
+
+def _check_list_options(device: Device) -> None:
+    """Raise PartError when `contact_list` or `word_lists` names an option that *device* lacks.
+
+    The class statement can't check it, because a base class may state the
+    list and leave the option to its subclasses.
+    """
+    cls = type(device)
+    listed = [("contact_list", one.option, "ContactsText") for one in _lists(cls)]
+    listed += [("word_lists", option, "WordsText") for option in cls.word_lists]
+    known = {f.name for f in fields(cls)}.union(device.__dict__, *map(vars, cls.__mro__))
+    for name, option, kind in listed:
+        if option not in known:
+            raise _in_body(
+                cls,
+                name,
+                f"the type has no option {option}",
+                f"declare it in {{kind}}: {option}: {kind} | None = None",
+                f'"{option}"',
+            )
 
 
 def _listing(cls: type[Device], option: str) -> ContactList | None:
@@ -3364,7 +3615,7 @@ def _option_matters(device: Device, option: str, defs: Mapping[str, Decl]) -> bo
     else:
         others = _option_literals(cls).get(option, (True, False) if isinstance(given, bool) else ())
     project = current()
-    known = len(project.findings)
+    known, mistakes = len(project.findings), dict(project._part_mistakes)
     # define() may keep what it reads on the device, so each value is tried on a copy.
     trial = object.__new__(cls)
     try:
@@ -3380,6 +3631,7 @@ def _option_matters(device: Device, option: str, defs: Mapping[str, Decl]) -> bo
         return True
     finally:
         del project.findings[known:]
+        project._part_mistakes = mistakes
     # With no other value to try, nothing says that the option is ignored.
     return not others
 
@@ -3546,11 +3798,14 @@ def _check_connectors(device: Device, options: dict[str, Any], at: Where) -> Non
     and `Connector` alone does not. A required one has the default
     `REQUIRED`, which `_pick_options` reports when the declaration leaves
     it out. So `define()` reads a connector, or None
-    where the annotation allows it, and checks nothing.
+    where the annotation allows it, and checks nothing. A connector whose
+    own table has a mistake raises that mistake again.
     """
     cls = type(device)
     for name, takes_none in _kept(cls, "_connectors", _connector_options).items():
         value = options.get(name)
+        if isinstance(value, Connector):
+            _check_calls(cls, [value])
         if isinstance(value, Connector) or (value is None and takes_none):
             continue
         raise OptionError(
@@ -3706,7 +3961,7 @@ _PER_PART = ("catalog",)
 def _check_part_facts(cls: type[Device]) -> None:
     """Check the part facts that *cls* states, and drop the ones that describe another part.
 
-    Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets
+    Raise PartError when *cls* annotates `part`, `maker` or `catalog`, or sets
     one to a value that is not text or to blank text. Under `@dataclass`, an
     annotation would make the name a field. The generated `__init__` would
     then write the field's default on each device and hide the class's value.
@@ -3728,7 +3983,7 @@ def _check_part_facts(cls: type[Device]) -> None:
 
 
 def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
-    """Raise TypeError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
+    """Raise PartError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
 
     A device's part class and a cable's part class both state these facts.
     *facts* names the ones to check. A strip class
@@ -3737,51 +3992,86 @@ def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
     annotated = inspect.get_annotations(cls)
     for name in facts:
         if name in annotated:
-            raise TypeError(
-                f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
-                f'{name} = "...", with no annotation. Under @dataclass, an annotation makes it '
-                "a keyword of the declaration."
-            )
+            raise _annotated(cls, name, f'{name} = "..."')
         value = getattr(cls, name)
         if value is not None and not isinstance(value, str):
-            raise TypeError(
-                f"{cls.__name__}.{name}: {value!r} is not text. Write it in quotes, such as "
-                f'{name} = "{value}".'
-            )
+            hint = f'write it in quotes, such as {name} = "{shown(value)}"'
+            raise _in_body(cls, name, f"{shown(value)} is not text", hint)
         if value is not None and not value.strip():
-            raise TypeError(
-                f"{cls.__name__}.{name}: the text is blank. Write the {name}, or leave "
-                f"{name} out of the class."
-            )
+            hint = f"write the {name}, or leave {name} out of the class"
+            raise _in_body(cls, name, "the text is blank", hint)
 
 
-def _check_labels(cls: type[Device]) -> None:
-    """Raise TypeError when *cls* annotates `labels`, or sets it to anything but a dict of text.
+def _annotated(cls: type, name: str, example: str) -> PartError:
+    """Return the error for the annotation of *name*, a fact that a class states as a plain attribute."""
+    return _in_body(
+        cls,
+        name,
+        f"the annotation makes {name} a keyword of the declaration",
+        f"write it as a plain class attribute, such as {example}, with no annotation",
+    )
+
+
+# The facts of a class body that are True or False, such as `contactor`.
+_FLAGS = [n for n, kind in inspect.get_annotations(Device).items() if kind == "ClassVar[bool]"]
+
+
+def _check_facts(cls: type[Device]) -> None:
+    """Raise PartError for the first fact of *cls* whose value has a wrong type.
 
     Under `@dataclass`, an annotation would make `labels` a keyword of the
-    declaration, as it would make `part` one. The class statement is the
-    place to fix the others, and no declaration is needed to see them.
+    declaration, as it would make `part` one.
     """
-    example = 'such as labels = {"13": "1", "14": "2"}'
     if "labels" in inspect.get_annotations(cls):
-        raise TypeError(
-            f"{cls.__name__}.labels: write it as a plain class attribute, {example}, with no "
-            "annotation. Under @dataclass, an annotation makes it a keyword of the declaration."
+        raise _annotated(cls, "labels", LABELS)
+    if found := wrong_fact(cls, _FLAGS):
+        name, wrong = found
+        raise _in_body(cls, name, wrong.message, wrong.hint, wrong.token)
+
+
+def _check_own(device: Device, name: str) -> None:
+    """Raise PartError when *device* has a wrong value for the fact *name*, such as one from a property."""
+    if wrong := wrong_value(name, getattr(device, name)):
+        raise _in_body(type(device), name, wrong.message, wrong.hint, wrong.token)
+
+
+def _defined(device: Device) -> dict[str, Decl]:
+    """Return what `define()` of *device* declares, or raise PartError when it is no dict of parts.
+
+    `define()` can set `terminals` on the device too, so this checks them as well.
+    """
+    _check_own(device, "define")
+    _check_own(device, "sides")
+    cls, made = type(device), device.define()
+    if not named_dict(made):
+        raise _in_body(
+            cls,
+            "define",
+            f"define() returns {shown(made)}, which is not a dict from names to parts",
+            "return the parts at its end, such as return "
+            '{**super().define(), "lamp": Load("X1", "X2")}',
         )
-    value = cls.labels
-    if value is None:
-        return
-    if not isinstance(value, Mapping):
-        raise TypeError(
-            f"{cls.__name__}.labels: {shown(value)} is not a dict. Map each pin that the part "
-            f"prints another label for, by its name in the type, to that label, {example}."
-        )
-    for key, label in value.items():
-        if not isinstance(key, str) or not isinstance(label, str) or not key or not label:
-            raise TypeError(
-                f"{cls.__name__}.labels: {shown(key)}: {shown(label)} is not a pin name and a "
-                f"label. Write each of them as text, {example}."
+    for name, item in made.items():
+        if not isinstance(item, Decl):
+            raise _in_body(
+                cls,
+                "define",
+                f"define() returns {shown(item)} for {name}, which declares nothing",
+                "return a Part, a Pin, an Attach, a Jumper, a Joins, a Group or a Bus",
             )
+    _check_own(device, "terminals")
+    _check_calls(cls, [*made.values(), *_pins_in(device.terminals)])
+    return dict(made)
+
+
+def _class_terminals(cls: type[Device]) -> Sequence[PinLike]:
+    """Return the `terminals` that the class body of *cls* lists, or none when a property gives them."""
+    listed = cls.terminals
+    return listed if isinstance(listed, tuple | list) else ()
+
+
+def _pins_in(terminals: Sequence[PinLike]) -> list[Pin]:
+    return [t for t in terminals if isinstance(t, Pin)]
 
 
 def _generic(cls: type[Device]) -> str:
@@ -3904,7 +4194,7 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
     `tolerance` is one too, on a type that takes `volts=`. *at* is the line
     of the class statement of *cls*.
 
-    Raise TypeError when the class:
+    Raise PartError when the class:
 
     - states a value for a keyword that the type does not take;
     - states no part number, or keeps the part number of a class above it;
@@ -3929,56 +4219,64 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
             if name in inspect.get_annotations(owner):
                 continue
             if not issubclass(owner, Device):
-                raise TypeError(
-                    f"{cls.__name__}.{name}: {owner.__name__} states {name} = "
-                    f"{shown(vars(owner)[name])}, and only a part class states a keyword value. "
-                    f"Move it to the part class {cls.__name__}."
+                raise _in_body(
+                    cls,
+                    name,
+                    f"{owner.__name__} states {name} = {shown(vars(owner)[name])}, and only a "
+                    "part class states a keyword value",
+                    f"move it to the part class {cls.__name__}",
                 )
             inherited = vars(owner).get("_stated", {}).get(name)
             if inherited is None:
                 continue
             if entry is None or tuple(entry[1:]) != inherited.parts:
-                where = f"leaves out {name}=" if entry is None else f"maps {name}= to other parts"
-                raise TypeError(
-                    f"{cls.__name__}.takes {where}, but {owner.__name__} states "
+                does = f"leaves out {name}=" if entry is None else f"maps {name}= to other parts"
+                raise _in_body(
+                    cls,
+                    "takes",
+                    f"takes {does}, but {owner.__name__} states "
                     f"{name} = {shown(inherited.raw)} for {_and(list(inherited.parts))}, and "
-                    f"{cls.__name__} keeps its part number {cls.part}. Keep the takes entry of "
-                    f"{owner.__name__}, or set part to name another part."
+                    f"{cls.__name__} keeps its part number {cls.part}",
+                    f"keep the takes entry of {owner.__name__}, or set part to name another part",
                 )
             found[name] = inherited
             continue
         if name in inspect.get_annotations(cls):
             if name in (*KEYWORDS, "tolerance"):
-                raise TypeError(
-                    f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
-                    f"{name} = {shown(vars(cls)[name])}, with no annotation. Device already "
-                    f"declares {name}= as a keyword of the declaration."
-                )
+                raise _annotated(cls, name, f"{name} = {shown(vars(cls)[name])}")
             continue
         if entry is None:
-            raise TypeError(
-                f"{cls.__name__}.{name}: {cls.__name__} takes no {name}=, so the value describes "
-                f"no part. Remove it, or map {name!r} to its parts in takes."
+            raise _in_body(
+                cls,
+                name,
+                f"{cls.__name__} takes no {name}=, so the value describes no part",
+                f"remove it, or map {name!r} to its parts in takes",
             )
         stater = _part_class(cls)
         if stater is None:
-            raise TypeError(
-                f"{cls.__name__}.{name}: only a part class states a keyword value, and "
-                f"{cls.__name__} states no part number. Set part, or write {name}= in each "
-                "declaration."
+            raise _in_body(
+                cls,
+                name,
+                f"only a part class states a keyword value, and {cls.__name__} states no part "
+                "number",
+                f'set part = "...", or write {name}= in each declaration',
             )
         if stater is not cls:
-            raise TypeError(
-                f"{cls.__name__}.{name}: {cls.__name__} keeps the part number {cls.part} of "
-                f"{stater.__name__}, so its ratings are {stater.__name__}'s. Set part to name "
-                f"another part, or remove {name}."
+            raise _in_body(
+                cls,
+                name,
+                f"{cls.__name__} keeps the part number {cls.part} of {stater.__name__}, so its "
+                f"ratings are {stater.__name__}'s",
+                f"set part to name another part, or remove {name}",
             )
         field = getattr(cls, "__dataclass_fields__", {}).get(name)
         unset = field is not None and any(field.default is d for d in (MISSING, REQUIRED))
         if field is not None and unset and field.default_factory is MISSING:
-            raise TypeError(
-                f"{cls.__name__}.{name}: each declaration must write {name}=, so a class value "
-                f"never stands in for it. Remove {name}, and write {name}= in each declaration."
+            raise _in_body(
+                cls,
+                name,
+                f"each declaration must write {name}=, so a class value never stands in for it",
+                f"remove {name}, and write {name}={shown(vars(cls)[name])} in each declaration",
             )
         raw = vars(cls)[name]
         kind, *parts = entry
@@ -3990,7 +4288,7 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
             # A supply output pair gives AC or DC, as a Rail.supply() does.
             read = Wrong(f"{name}={shown(raw)} gives AC and DC", "state one of them", f"{name}=")
         if isinstance(read, Wrong):
-            raise TypeError(f"{cls.__name__}.{name}: {read.message}. Hint: {read.hint}.")
+            raise _in_body(cls, name, read.message, read.hint)
         found[name] = _Stated(raw, read, kind, tuple(parts), class_key(cls), at)
     slots: dict[tuple[str, frozenset[str]], list[str]] = {}
     for name, stated in found.items():
@@ -3998,19 +4296,22 @@ def _class_values(cls: type[Device], at: Where) -> dict[str, _Stated]:
             slots.setdefault((stated.kind, frozenset(stated.parts)), []).append(name)
     for (kind, _), names in slots.items():
         if len(names) > 1:
-            raise TypeError(
-                f"{cls.__name__}: {_and(names)} each state the {kind} of the same parts. Keep one."
+            raise _in_body(
+                cls,
+                names[-1],
+                f"{_and(names)} each state the {kind} of the same parts",
+                f"keep {_or(names)}",
             )
     return found
 
 
 def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
-    """Raise TypeError when *cls* fixes an option of `takes` to another value than its part writes.
+    """Raise PartError when *cls* fixes an option of `takes` to another value than its part writes.
 
     `class Contra(LoopTransmitter, signal="4..20ma")` with `loop =
     Through(..., signal="0..10vdc")` in its body states two signals for one
     part. The build would read the part's and drop the class line's, so the
-    class statement stops with both values. Only the parts
+    error names both values. Only the parts
     in the class body are checked, because define() runs when a device is
     declared.
     """
@@ -4029,10 +4330,13 @@ def _check_fixed_parts(cls: type[Device], defs: Mapping[str, Decl]) -> None:
                 # *cls* as the class whose part writes the other value.
                 owner = _option_owner(cls, name)
                 its = "its" if owner is cls else f"{cls.__name__}'s"
-                raise TypeError(
+                raise _in_body(
+                    cls,
+                    key,
                     f"{owner.__name__}(..., {name}={shown(values[0])}) fixes {name} to {fixed}, "
-                    f"and {its} part {key} writes {name}={written}. Write the {name} "
-                    "in one place."
+                    f"and {its} part {key} writes {name}={written}",
+                    f"write the {name} in one place",
+                    token=f"{name}=",
                 )
 
 
@@ -4098,15 +4402,18 @@ def _unrated(group: Group) -> Group:
 
 
 def _check_moves(cls: type[Device]) -> None:
-    """Raise TypeError when the type's `moves` lists one part under two parts that move it."""
+    """Raise PartError when the type's `moves` lists one part under two parts that move it."""
     mover_of: dict[str, str] = {}
     for mover, moved in cls.moves.items():
         for part in moved:
             other = mover_of.setdefault(part, mover)
             if other != mover:
-                raise TypeError(
-                    f"{cls.__name__}.moves: {other!r} and {mover!r} both move {part!r}. "
-                    "List each part under the one part that moves it."
+                raise _in_body(
+                    cls,
+                    "moves",
+                    f"{other!r} and {mover!r} both move {part!r}",
+                    f"list {part!r} only under the part that moves it",
+                    token=f'"{part}"',
                 )
 
 
@@ -4155,7 +4462,7 @@ def _pin_declared_at(cls: type[Device], defs: Mapping[str, Decl], pin: str) -> W
         owner = next((k for k in cls.__mro__ if vars(k).get(name) is item), None)
         if owner is not None and (found := line_of(owner, name)) is not None:
             return found
-    listed = (t.name if isinstance(t, Pin) else str(t) for t in cls.terminals)
+    listed = (t.name if isinstance(t, Pin) else str(t) for t in _class_terminals(cls))
     if pin in listed:
         owner = next((k for k in cls.__mro__ if "terminals" in vars(k)), None)
         if owner is not None:
@@ -4164,7 +4471,7 @@ def _pin_declared_at(cls: type[Device], defs: Mapping[str, Decl], pin: str) -> W
 
 
 def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
-    """Raise TypeError when the type's `moves` names a part that the device cannot have.
+    """Raise PartError when the type's `moves` names a part that the device cannot have.
 
     Each part that moves others must be a part of the device. A moved part
     that the device does not have is left out of the record. That is right
@@ -4176,39 +4483,30 @@ def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
     builds = cls.define is not Device.define
     for mover, moved in cls.moves.items():
         if mover not in parts:
-            raise TypeError(
-                f"{cls.__name__}.moves: the type has no part {mover!r} to move others. "
-                f"Name one of its parts: {', '.join(parts)}."
+            raise _in_body(
+                cls,
+                "moves",
+                f"the type has no part {mover!r} to move others",
+                f"name one of its parts: {', '.join(parts)}",
+                token=f'"{mover}"',
             )
         for part in moved:
             if part not in parts and part not in options and not builds:
-                raise TypeError(
-                    f"{cls.__name__}.moves: the type has no part {part!r} for {mover!r} to move. "
-                    f"Name one of its parts: {', '.join(parts)}."
+                raise _in_body(
+                    cls,
+                    "moves",
+                    f"the type has no part {part!r} for {mover!r} to move",
+                    f"name one of its parts: {', '.join(parts)}",
+                    token=f'"{part}"',
                 )
 
 
 def _channels(cls: type[Device], parts: Mapping[str, Part]) -> tuple[dict[str, str], ...]:
     """Return the type's `channels`, without the inputs that an option leaves out.
 
-    Raise TypeError when `channels` is no tuple of two or more dicts, when an
-    input stands in two of them, or when a name is not an Input part or a
-    Source part that the type can have.
+    Raise PartError when an input stands in two of them, or when a name is not
+    an Input part or a Source part that the type can have.
     """
-    stated: object = cls.channels
-    if stated == ():
-        return ()
-    example = '({"s12": "s11"}, {"s22": "s21"})'
-    if not (
-        isinstance(stated, tuple)
-        and len(stated) > 1
-        and all(isinstance(each, Mapping) and each for each in stated)
-        and all(isinstance(name, str) for each in stated for pair in each.items() for name in pair)
-    ):
-        raise TypeError(
-            f"{cls.__name__}.channels is {stated!r}. Write a tuple with a dict for each of two or "
-            f"more channels, from each input to the test output that feeds it: {example}."
-        )
     options, builds = _part_options(cls), cls.define is not Device.define
     names = Counter(name for each in cls.channels for name in each)
     for name, role in [
@@ -4217,15 +4515,20 @@ def _channels(cls: type[Device], parts: Mapping[str, Part]) -> tuple[dict[str, s
     ]:
         left_out = name not in parts and (name in options or builds)
         if not left_out and (name not in parts or parts[name].role != role):
-            raise TypeError(
-                f"{cls.__name__}.channels: {name!r} is not {'an' if role == 'Input' else 'a'} "
-                f"{role} part of the type. Write each input with the test output that feeds it, "
-                f"such as {example}."
+            raise _in_body(
+                cls,
+                "channels",
+                f"{name!r} is not {'an' if role == 'Input' else 'a'} {role} part of the type",
+                f"write each input with the test output that feeds it, such as {CHANNELS}",
+                token=f'"{name}"',
             )
         if names[name] > 1:
-            raise TypeError(
-                f"{cls.__name__}.channels: {name!r} stands in two channels. "
-                "Write each input in the one channel that needs it."
+            raise _in_body(
+                cls,
+                "channels",
+                f"{name!r} stands in two channels",
+                f"write {name!r} in the one channel that needs it",
+                token=f'"{name}"',
             )
     return tuple(
         {name: output for name, output in each.items() if name in parts and output in parts}
@@ -4234,7 +4537,7 @@ def _channels(cls: type[Device], parts: Mapping[str, Part]) -> tuple[dict[str, s
 
 
 def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
-    """Raise TypeError unless *takes* maps each keyword or text option to `(kind, part, ...)`.
+    """Raise PartError unless *takes* maps each keyword or text option to `(kind, part, ...)`.
 
     @dataclass makes the fields after this runs, so the check reads the
     annotations. define() can add parts, so _assemble() checks the part names.
@@ -4242,9 +4545,12 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
     hints = ChainMap(*(inspect.get_annotations(c) for c in cls.__mro__))
     for name, entry in takes.items():
         if name not in KEYWORDS and (name in _BASE_FIELDS or hints.get(name) not in _TEXT):
-            raise TypeError(
-                f"{cls.__name__}.takes: {name!r} is not a keyword or an option annotated "
-                f"as str or str | None. The keywords are {', '.join(KEYWORDS)}."
+            raise _in_body(
+                cls,
+                "takes",
+                f"{name!r} is not a keyword or an option annotated as str or str | None",
+                f"name such an option of {cls.__name__}, or a keyword: {', '.join(KEYWORDS)}",
+                token=f'"{name}"',
             )
         kinds = ("draw", "rating", "size") if name in NUMBERS else ("volts",)
         if name not in KEYWORDS:
@@ -4257,20 +4563,30 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
             kinds = ("inrush",)
         shaped = isinstance(entry, tuple) and len(entry) > 1 and entry[0] in kinds
         if not shaped or not all(isinstance(part, str) for part in entry[1:]):
-            raise TypeError(
-                f"{cls.__name__}.takes: write {name!r} as "
-                f'({_or([repr(k) for k in kinds])}, "part", ...).'
+            raise _in_body(
+                cls,
+                "takes",
+                f"{shown(entry)} doesn't say what {name}= describes",
+                f'write {name!r} as ({_or([repr(k) for k in kinds])}, "part", ...)',
+                token=f'"{name}"',
             )
         if entry[0] in ("draw", "size", "setting") and len(entry) != 2:
             # A draw summed over several parts can't be split among them.
-            raise TypeError(
-                f"{cls.__name__}.takes: a {entry[0]} describes one part, "
-                f'so write {name!r} as ({entry[0]!r}, "part").'
+            raise _in_body(
+                cls,
+                "takes",
+                f"a {entry[0]} describes one part, and {name}= names {_and(entry[1:])}",
+                f'write {name!r} as ({entry[0]!r}, "part")',
+                token=f'"{name}"',
             )
         if entry[0] == "inrush" and len(entry) != 3:
-            raise TypeError(
-                f"{cls.__name__}.takes: an inrush describes the two outputs of a supply, "
-                f'so write {name!r} as ("inrush", "x1", "x2").'
+            raise _in_body(
+                cls,
+                "takes",
+                "an inrush describes the two outputs of a supply, and "
+                f"{name}= names {_and(entry[1:])}",
+                f'write {name!r} as ("inrush", "x1", "x2")',
+                token=f'"{name}"',
             )
 
 
@@ -4533,32 +4849,41 @@ def _sides(cls: type[Device], given: Faces, pins: Mapping[str, Pin]) -> dict[Sid
     """Return the side lists *given* that hold a terminal, in the order north, south, east, west.
 
     Each face of *given* is one string of terminal names with a space
-    between them. Raise TypeError when *given* is not a `Faces`, when a
+    between them. Raise PartError when *given* is not a `Faces`, when a
     face is not a string, when the type is not drawn as a block, when a
     list names a terminal that the device does not have, or when the lists
     do not hold every terminal exactly once.
     """
+    # A type whose faces come from sides() ignores the class attributes.
+    built = cls.sides is not Device.sides
     if not isinstance(given, Faces):
-        raise TypeError(
-            f"{cls.__name__}: sides() returns {type(given).__name__}. "
-            'Return a Faces, such as Faces(west="1 2 3", east="4 5 6").'
+        raise _in_body(
+            cls,
+            "sides",
+            f"sides() returns {type(given).__name__}",
+            'return a Faces, such as Faces(west="1 2 3", east="4 5 6")',
         )
     sides: dict[Side, tuple[str, ...]] = {}
     for side in typing.get_args(Side):
         face = getattr(given, side)
         if not isinstance(face, str):
-            raise TypeError(
-                f"{cls.__name__}: {side} is {type(face).__name__}. Write the terminals of a "
-                f'face as one string, with a space between the names, such as {side} = "1 2 3".'
+            raise _in_body(
+                cls,
+                "sides" if built else side,
+                f"{side} is {type(face).__name__}",
+                "write the terminals of a face as one string, with a space between the names, "
+                f'such as {side} = "1 2 3"',
             )
         if face.split():
             sides[side] = tuple(face.split())
     if not sides:
         return {}
     if cls.drawn_as != "block":
-        raise TypeError(
-            f"{cls.__name__}: only a device drawn as a block has side lists. "
-            'Write drawn_as = "block", or remove the lists.'
+        raise _in_body(
+            cls,
+            "sides" if built else next(iter(sides)),
+            "only a device drawn as a block has side lists",
+            'write drawn_as = "block", or remove the lists',
         )
     listed = Counter(name for names in sides.values() for name in names)
     unknown = [name for name in listed if name not in pins]
@@ -4568,29 +4893,30 @@ def _sides(cls: type[Device], given: Faces, pins: Mapping[str, Pin]) -> dict[Sid
         labeled = [name for name in unknown if name in given_by]
         olds = [given_by[name] for name in labeled]
         why = (
-            f" Write the type's name{'s' if len(olds) > 1 else ''} {_and(olds)}, which "
-            f"{_labels_owner(cls).__name__}.labels renames to {_and(labeled)}."
+            f". Write the type's name{'s' if len(olds) > 1 else ''} {_and(olds)}, which "
+            f"{_labels_owner(cls).__name__}.labels renames to {_and(labeled)}"
             if labeled
             else ""
         )
-        raise TypeError(
-            f"{cls.__name__}: the side lists name {', '.join(unknown)}, and the type has no "
-            f"such terminal. Its terminals are {', '.join(pins)}.{why}"
+        raise _in_body(
+            cls,
+            "sides" if built else next(side for side in sides if unknown[0] in sides[side]),
+            f"the side lists name {', '.join(unknown)}, and the type has no such terminal",
+            f"use its terminals: {', '.join(pins)}{why}",
         )
     twice = [name for name, n in listed.items() if n > 1]
     missing = [name for name in pins if name not in listed]
     if twice or missing:
         said = [f"{', '.join(twice)} is listed twice"] if twice else []
         said += [f"{', '.join(missing)} is in no list"] if missing else []
-        # A type whose faces come from sides() ignores the class attributes, so the
-        # hint names the place where the faces are written.
         fix = (
-            "Put each terminal on one face of the Faces that sides() returns, "
-            'such as Faces(west="1 2 3").'
-            if cls.sides is not Device.sides
-            else "Put each terminal in one of the class attributes north, south, east and west."
+            "put each terminal on one face of the Faces that sides() returns, "
+            'such as Faces(west="1 2 3")'
+            if built
+            else "put each terminal in one of the class attributes north, south, east and west"
         )
-        raise TypeError(f"{cls.__name__}: {' and '.join(said)}. {fix}")
+        at = next((side for side in sides if twice and twice[0] in sides[side]), next(iter(sides)))
+        raise _in_body(cls, "sides" if built else at, " and ".join(said), fix)
     return sides
 
 
@@ -4819,52 +5145,27 @@ def _relabel(
     )
 
 
-@dataclass
-class _Unknown:
-    """The names in the declarations of the type *cls* that no pin or part of it has.
+def _unknown(
+    cls: type[Device],
+    what: str,
+    name: str,
+    at: Where | None,
+    unknown: Sequence[str],
+    known: Iterable[str],
+    code: Literal["unknown-pin", "unknown-part"] = "unknown-pin",
+) -> PartError:
+    """Return the error for the declaration *name* of *cls*, whose entries *unknown* name nothing.
 
-    `found` lists each mistake: the code of its finding, its place and its
-    text. `faces` maps each `Attach` with such a name to its kind, and
-    `groups` lists each such `Group`. The device gets none of them.
+    *what* names the declaration in the message, such as "x face". *known* are
+    the names that it could write.
     """
-
-    cls: type[Device]
-    found: list[tuple[str, Where, Wrong]] = field(default_factory=list)
-    faces: dict[str, str] = field(default_factory=dict)
-    groups: list[str] = field(default_factory=list)
-
-    def add(
-        self,
-        what: str,
-        name: str,
-        at: Where | None,
-        unknown: Sequence[str],
-        known: Iterable[str],
-        code: Literal["unknown-pin", "unknown-part"] = "unknown-pin",
-    ) -> None:
-        """Add the mistake of the declaration *name*, whose entries *unknown* name nothing.
-
-        *what* names the declaration in the message, such as "x face".
-        *known* are the names that it could write.
-        """
-        cls, noun = self.cls, code.removeprefix("unknown-")
-        owner = next((c for c in cls.__mro__ if name in vars(c)), cls)
-        shipped = owner is not cls and owner.__module__.startswith("ferrule.hardware")
-        # A class with the same pins and parts as the user's own class above it has that class's
-        # mistake. A class that changes them can have a mistake that the class above doesn't.
-        same = not shipped and all(
-            getattr(cls, attr) == getattr(owner, attr)
-            for attr in ("_class_defs", "terminals", "define")
-        )
-        kind, texts = (owner if same else cls).__name__, ", ".join(dict.fromkeys(known))
-        label = f"the {what} of {kind} names {_and(unknown)}, which {kind} doesn't have"
-        hint = f"use a {noun} of {kind}: {texts}" if texts else f"declare the {noun} in {kind}"
-        if shipped:
-            # The class inherits the declaration, and the user can't correct a class of ferrule.
-            at = cls._class_at
-            hint = f"declare {name} again in {kind}, with {noun}s of {kind}: {texts}"
-        if at is not None:
-            self.found.append((code, at, Wrong(label, hint, f'"{unknown[0]}"')))
+    noun, texts = code.removeprefix("unknown-"), ", ".join(dict.fromkeys(known))
+    label = f"the {what} of {{kind}} names {_and(unknown)}, which {{kind}} doesn't have"
+    hint = f"use a {noun} of {{kind}}: {texts}" if texts else f"declare the {noun} in {{kind}}"
+    err = _in_body(cls, name, label, hint, f'"{unknown[0]}"', at, code)
+    # The first unknown name can differ between two devices, and the message lists them all.
+    err.key = err.key[:2]
+    return err
 
 
 def _assemble(
@@ -4877,18 +5178,21 @@ def _assemble(
     tuple[tuple[str, ...], ...],
     dict[str, Group],
     dict[str, Bus],
-    _Unknown,
+    dict[str, str],
+    list[str],
 ]:
     """Return what the type *cls* has, from *defs*, its declarations.
 
     They are the parts, the pins in drawing order, the faces, the jumpers,
-    the joins, the groups, the power that the device takes through a host's
-    bus, and the names in all of these that the type doesn't have. A face, a
-    jumper or a group with such a name is left out. A `Joins` with one still
-    joins the pins that its other entries name.
+    the joins, the groups, and the power that the device takes through a
+    host's bus. Then come the kind of each face, and the name of each group,
+    that is left out for a mistake.
 
-    Raise TypeError when the type contradicts itself in any other way, such
-    as a jumper end that names two pins.
+    A face, a `Joins`, a jumper, a group or a `guards=` only names pins and
+    parts. A mistake in one is reported here, and the device goes without
+    it. A `Joins` with an unknown name still joins the pins that its other
+    entries name. Raise PartError when the type contradicts itself in any
+    other way, such as a pin with two functions.
     """
     pins: dict[str, Pin] = {}
     parts: dict[str, Part] = {}
@@ -4898,16 +5202,30 @@ def _assemble(
     shared: dict[str, Group] = {}
     buses: dict[str, Bus] = {}
 
-    def add(pin: Pin) -> None:
+    def add(name: str, pin: Pin) -> None:
         old = pins.get(pin.name)
         if old is None:
             pins[pin.name] = pin
             return
         if old.function and pin.function and old.function != pin.function:
-            raise TypeError(f"{cls.__name__}: pin {pin.name} has two functions.")
+            both = _and(sorted([old.function, pin.function]))
+            raise _in_body(
+                cls,
+                name,
+                f"pin {pin.name} has two functions: {both}",
+                f"give pin {pin.name} one function",
+                token=f'"{pin.name}"',
+            )
         numbers = {p.wires for p in (old, pin) if counted(p.wires)}
         if len(numbers) > 1:
-            raise TypeError(f"{cls.__name__}: pin {pin.name} has two numbers of wires.")
+            both = _and([str(n) for n in sorted(n for n in numbers if n is not None)])
+            raise _in_body(
+                cls,
+                name,
+                f"pin {pin.name} has two numbers of wires: {both}",
+                f"write the same wires= in each place that names pin {pin.name}",
+                token=f'"{pin.name}"',
+            )
         # A right number wins over a wrong one. If every number is wrong, the pin
         # keeps one: it already has a finding, and the screw then has no limit,
         # so the screw gets no second finding.
@@ -4926,9 +5244,9 @@ def _assemble(
             _check_part_name(cls, name)
             parts[name] = item
             for pin in item.pins:
-                add(pin)
+                add(name, pin)
         elif isinstance(item, Pin):
-            add(item)
+            add(name, item)
         elif isinstance(item, Attach):
             attach[name] = item
         elif isinstance(item, Jumper):
@@ -4940,103 +5258,147 @@ def _assemble(
         elif isinstance(item, Bus):
             _check_part_name(cls, name)
             if item.option not in _marked_options(cls, HOST_OPTION):
-                raise TypeError(
-                    f"{cls.__name__}.{name}: Bus reads the option {item.option!r}, and "
-                    f"{cls.__name__} has no option {item.option} declared with Host()."
+                raise _in_body(
+                    cls,
+                    name,
+                    f"Bus reads the option {item.option!r}, and {{kind}} has no option "
+                    f"{item.option} declared with Host()",
+                    f"declare it in {{kind}}: {item.option}: Device | None = Host()",
+                    token=f'"{item.option}"',
                 )
             buses[name] = item
-        else:
-            raise TypeError(
-                f"{cls.__name__}.define(): {name} is not a Part, a Pin, an Attach, a Jumper, "
-                "a Joins, a Group or a Bus."
-            )
     if terminals:
-        order = [t if isinstance(t, Pin) else Pin(str(t)) for t in terminals]
+        order = [t if isinstance(t, Pin) else Pin(t) for t in terminals]
         names = [t.name for t in order]
         extra = [n for n in pins if n not in names]
         if extra:
-            raise TypeError(f"{cls.__name__}.terminals does not list {', '.join(extra)}.")
+            raise _in_body(
+                cls,
+                "terminals",
+                f"terminals does not list {', '.join(extra)}",
+                "list every pin of {kind} in its terminals, also "
+                + _and([json.dumps(n, ensure_ascii=False) for n in extra]),
+            )
         for pin in order:
-            add(pin)
+            add("terminals", pin)
         pins = {n: pins[n] for n in names}
     for verb, groups in _MARKS.items():
         for roles in groups:
             marked = [n for n, p in parts.items() if p.default and p.role in roles]
             if len(marked) > 1:
-                raise TypeError(
-                    f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
-                    "Mark at most one."
+                raise _in_body(
+                    cls,
+                    marked[-1],
+                    f"{_and(marked)} are all marked default for {verb}()",
+                    "write default=True on at most one of them",
+                    token="default=",
                 )
-    unknown = _Unknown(cls)
     texts = [pin.text for pin in pins.values()]
     faces: dict[str, Attach] = {}
+    lost: dict[str, str] = {}
     for name, point in attach.items():
         named, lacking = _named(point.pins, parts, pins)
         if lacking:
-            unknown.faces[name] = point.kind
-            unknown.add(f"{name} face", name, point.at, lacking, texts)
+            lost[name] = point.kind
+            err = _unknown(cls, f"{name} face", name, point.at, lacking, texts)
+            _report_mistake(cls, err)
         else:
             faces[name] = point.resolved(named)
     groups: list[tuple[str, ...]] = []
     for name, group in joins.items():
+        if not group.pins:
+            # A `Joins()` that names nothing has its finding.
+            continue
         named, lacking = _named(group.pins, parts, pins)
         joined = tuple(dict.fromkeys(pin for one in named for pin in one))
         if lacking:
-            unknown.add(f"Joins {name}", name, group.at, lacking, texts)
+            err = _unknown(cls, f"Joins {name}", name, group.at, lacking, texts)
+            _report_mistake(cls, err)
         elif len(joined) < 2:
-            raise TypeError(
-                f"{cls.__name__}.{name}: Joins needs two pins or more, and "
-                f"{', '.join(group.pins)} names {len(joined)}."
+            label = (
+                f"the Joins {name} of {{kind}} names one pin, {joined[0]}, and joins it to nothing"
             )
+            others = [p.text for p in pins.values() if p.name != joined[0]]
+            hint = f"remove {name}, because {{kind}} has no other pin"
+            if others:
+                written = json.dumps(pins[joined[0]].text, ensure_ascii=False)
+                hint = f"name {written} with another pin of {{kind}}: {', '.join(others)}"
+            _report_mistake(cls, _in_body(cls, name, label, hint, "", group.at))
         if len(joined) > 1:
             groups.append(joined)
+    misread = _check_faces(cls, {**pins, **parts, **jumpers}, attach)
     for name, part in parts.items():
         guards = part.guards
-        if guards is not None and split_face(guards, attach)[0] is None:
-            if not pins_named(parts, pins, guards):
-                raise TypeError(
-                    f"{cls.__name__}.{name}: the type has no pin, label or part {guards} to guard."
-                )
+        if guards is None:
+            continue
+        if split_face(guards, attach)[0] is None and not pins_named(parts, pins, guards):
+            if name not in misread:
+                label = f"the {type(part).__name__} {name} of {{kind}} guards {guards}, "
+                label += "which {kind} doesn't have"
+                own_names = {name, *(pin.text for pin in part.pins)}
+                known = ", ".join(t for t in dict.fromkeys([*texts, *parts]) if t not in own_names)
+                hint = f"use a pin or a part of {{kind}}: {known}"
+                token, at = f'"{guards}"', part.declared
+                _report_mistake(cls, _in_body(cls, name, label, hint, token, at, "unknown-pin"))
+            misread.add(name)
+        if name in misread:
+            parts[name] = copy.copy(part)
+            parts[name].guards = None
     own = {f.name for f in fields(cls)}
     for keyword, (kind, *on) in cls.takes.items():
         for name in on:
             if name not in parts:
-                raise TypeError(
-                    f"{cls.__name__}.takes: {keyword!r} names {name!r}, "
-                    f"which is not a part of {cls.__name__}."
+                raise _in_body(
+                    cls,
+                    "takes",
+                    f"{keyword!r} names {name!r}, which is not a part of {{kind}}",
+                    f"use a part of {{kind}}: {', '.join(parts)}",
+                    token=f'"{name}"',
                 )
             if kind == "setting" and not isinstance(parts[name], Through):
                 # The motor checks walk from the load side of a setting's poles (motors.py).
-                raise TypeError(
-                    f"{cls.__name__}.takes: {keyword!r} is a setting of {name!r}, "
-                    "and a setting describes a Through part, such as an overload's poles."
+                raise _in_body(
+                    cls,
+                    "takes",
+                    f"{keyword!r} is a setting of {name!r}, and a setting describes a Through part",
+                    "name a Through part, such as an overload's poles",
+                    token=f'"{name}"',
                 )
-    _check_faces(cls, {**pins, **parts, **jumpers}, attach)
     linked: dict[str, Jumper] = {}
     for name, jumper in jumpers.items():
+        if name in misread:
+            continue
         ends = [end for end in jumper.ends if split_face(end, attach)[0] is None]
         named, lacking = _named(ends, parts, pins)
+        found_wrong: list[PartError] = []
+        single = {found[0] for found in named if len(found) == 1}
         for end, found in zip(ends, named, strict=True):
             if len(found) > 1:
-                raise TypeError(
-                    f"{cls.__name__}.{name}: {end} names {len(found)} pins. A jumper end is one pin."
-                )
+                label = f"the Jumper {name} of {{kind}} names {end}, which is {len(found)} pins, "
+                label += f"{_and(found)}. A jumper end is one pin"
+                free = [f'"{pin}"' for pin in found if pin not in single]
+                hint = f"write {_or(free)} in place of {json.dumps(end, ensure_ascii=False)}"
+                found_wrong.append(_in_body(cls, name, label, hint, f'"{end}"', jumper.at))
         if jumper.when in own:
-            raise TypeError(
-                f"{cls.__name__}.{name}: when={jumper.when!r} names an option of "
-                f"{cls.__name__}. A jumper's when= must name an option of the device that "
-                f"{cls.__name__} is mounted on."
-            )
+            label = f"when={jumper.when!r} of the Jumper {name} names an option of {{kind}} itself"
+            hint = "name an option of the device that {kind} is mounted on, or leave out when="
+            found_wrong.append(_in_body(cls, name, label, hint, "when=", jumper.at))
         if lacking:
-            unknown.add(f"Jumper {name}", name, jumper.at, lacking, texts)
-        else:
+            found_wrong.append(_unknown(cls, f"Jumper {name}", name, jumper.at, lacking, texts))
+        for err in found_wrong:
+            _report_mistake(cls, err)
+        if not found_wrong:
             linked[name] = jumper
-    named_groups = _groups(cls, shared, parts, pins, unknown)
-    return parts, pins, faces, linked, tuple(groups), named_groups, buses, unknown
+    named_groups, missed = _groups(cls, shared, parts, pins)
+    return parts, pins, faces, linked, tuple(groups), named_groups, buses, lost, missed
 
 
-def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Attach]) -> None:
-    """Raise TypeError when a guard or a jumper end in *defs* with a colon is not read one way only.
+def _check_faces(
+    cls: type[Device], defs: Mapping[str, object], faces: Mapping[str, Attach]
+) -> set[str]:
+    """Return the names of *defs* with a guard or a jumper end that is not read one way only.
+
+    Report each such mistake of *cls*.
 
     A name such as `top:coil` names the pin, label or part coil of the
     device mounted on the face top, when the type declares that face
@@ -5045,11 +5407,13 @@ def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Atta
     neither, is an error, so ferrule never guesses which one it means.
     """
     own = _own_names(defs)
+    misread: set[str] = set()
     for name, item in defs.items():
         if isinstance(item, Part):
             ends: tuple[str, ...] = () if item.guards is None else (item.guards,)
+            at = item.declared
         elif isinstance(item, Jumper):
-            ends = item.ends
+            ends, at = item.ends, item.at
         else:
             continue
         for end in ends:
@@ -5057,19 +5421,22 @@ def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Atta
             if not colon:
                 continue
             face = split_face(end, faces)[0]
-            if face is not None and end in own:
-                raise TypeError(
-                    f"{cls.__name__}.{name}: {end} names a part or pin of the device on the face "
-                    f"{face}, and a pin or part of {cls.__name__} too. Rename the face {face}."
-                )
-            if face is not None or end in own:
+            if (face is None) == (end in own):
                 continue
-            listed = ", ".join(faces)
-            known = f"Its faces are {listed}." if faces else "It declares no face with Attach."
-            raise TypeError(
-                f"{cls.__name__}.{name}: {end} names the face {prefix}, and {cls.__name__} has no "
-                f"face {prefix}. {known}"
-            )
+            misread.add(name)
+            what, token = f"the {type(item).__name__} {name} of {{kind}}", f'"{end}"'
+            if face is not None:
+                label = f"{what} names {end}, a part or pin of the device on the face {face}, "
+                label += "and {kind} has a part or pin of that name too"
+                hint = f"rename the face {face}"
+                _report_mistake(cls, _in_body(cls, name, label, hint, token, at))
+                continue
+            label = f"{what} names the face {prefix}, which {{kind}} doesn't have"
+            hint = f"use a face of {{kind}}: {', '.join(faces)}"
+            if not faces:
+                hint = f"declare the face in {{kind}}: {prefix} = Attach(...)"
+            _report_mistake(cls, _in_body(cls, name, label, hint, token, at, "unknown-face"))
+    return misread
 
 
 def _own_names(defs: Mapping[str, object]) -> set[str]:
@@ -5085,23 +5452,27 @@ def _own_names(defs: Mapping[str, object]) -> set[str]:
 
 
 def _groups(
-    cls: type,
+    cls: type[Device],
     groups: Mapping[str, Group],
     parts: Mapping[str, Part],
     pins: Mapping[str, Pin],
-    unknown: _Unknown,
-) -> dict[str, Group]:
+) -> tuple[dict[str, Group], list[str]]:
     """Return each group with the parts and the common pins that its entries name.
 
-    Leave out a group with an entry that names no part, family or pin of
-    the type, and add the mistake to *unknown*. Raise TypeError when the
-    parts are not all Through or all Input parts, when a part is in two
-    groups, or when a pole of an output does not have exactly one pin among
-    the common pins.
+    Report each mistake in a group, and return the names of the groups that
+    have one apart. An entry can name no part, family or pin of the type. The
+    parts have to be all Through or all Input parts, and each of them in one
+    group. A pole of an output has exactly one pin among the common pins.
     """
     found: dict[str, Group] = {}
-    owner: dict[str, str] = {}
+    missed: list[str] = []
     for name, group in groups.items():
+        if not group.parts or not group.common:
+            # The call has a mistake (`Group.__init__`).
+            missed.append(name)
+            continue
+        errs: list[PartError] = []
+        what, at = f"Group {name}", group.named_at
         members: list[str] = []
         strays: list[str] = []
         for entry in group.parts:
@@ -5110,63 +5481,73 @@ def _groups(
             strays += [] if named else [entry]
         members = list(dict.fromkeys(members))
         commons, lacking = _named(group.common, parts, pins)
-        if strays or lacking:
-            unknown.groups.append(name)
-            what = f"Group {name}"
-            if strays:
-                families = [_family(key) for key in parts]
-                unknown.add(what, name, group.named_at, strays, families, "unknown-part")
-            if lacking:
-                texts = [pin.text for pin in pins.values()]
-                unknown.add(what, name, group.named_at, lacking, texts)
-            continue
-        roles = {"Through" if isinstance(parts[m], Through) else parts[m].role for m in members}
-        if roles not in ({"Through"}, {"Input"}):
-            raise TypeError(
-                f"{cls.__name__}.{name}: a Group holds Through parts only or Input parts only."
-            )
-        for member in members:
-            if member in owner:
-                raise TypeError(
-                    f"{cls.__name__}: {member} is in {owner[member]} and in {name}. "
-                    "Put each part in one Group."
-                )
-            owner[member] = name
         common = tuple(dict.fromkeys(pin for one in commons for pin in one))
-        output = roles == {"Through"}
-        for member in members:
-            part = parts[member]
-            if not isinstance(part, Through):
-                continue
-            for a, b in (*part.poles, *part.nc):
-                if (a.name in common) == (b.name in common):
-                    raise TypeError(
-                        f"{cls.__name__}.{name}: {member}'s pole {a.name}-{b.name} has "
-                        f"{'both pins' if a.name in common else 'no pin'} in common=. "
-                        "Name one pin of each output's pole as a common pin."
-                    )
+        roles = {m: "Through" if isinstance(parts[m], Through) else parts[m].role for m in members}
+        output = set(roles.values()) == {"Through"}
+        if strays:
+            families = [_family(key) for key in parts]
+            errs.append(_unknown(cls, what, name, at, strays, families, "unknown-part"))
+        if lacking:
+            errs.append(_unknown(cls, what, name, at, lacking, [p.text for p in pins.values()]))
+        if not errs and not output and set(roles.values()) != {"Input"}:
+            listed = ", ".join(f"{member} ({role})" for member, role in roles.items())
+            label = f"the {what} of {{kind}} lists {listed}"
+            hint = "list only Through parts, or only Input parts"
+            errs.append(_in_body(cls, name, label, hint, "", at))
+        elif not errs and output:
+            poles = [
+                (member, a.name, b.name)
+                for member in members
+                if isinstance(part := parts[member], Through)
+                for a, b in (*part.poles, *part.nc)
+            ]
+            for member, a, b in poles:
+                if (a in common) == (b in common):
+                    has = "both pins" if a in common else "no pin"
+                    label = f"the pole {a}-{b} of {member} has {has} in common= of the {what} of "
+                    label += "{kind}"
+                    hint = "name one pin of each pole in common="
+                    errs.append(_in_body(cls, name, label, hint, "common=", at))
+                    break
+        for err in errs:
+            _report_mistake(cls, err)
+        if errs:
+            missed.append(name)
+            continue
         found[name] = group.resolved(members, common, output)
         for keyword in ("per_point", "per_common") if not output else ():
             if getattr(group, keyword) is not None:
-                wrong = Wrong(
-                    f"an input group takes no {keyword}=", f"remove {keyword}=", f"{keyword}="
-                )
-                accepted(wrong, group.at)
+                label, token = f"an input group takes no {keyword}=", f"{keyword}="
+                hint, code = f"remove {token}", "rating-value"
+                err = PartError(what, label, hint, token=token, where=group.at, code=code)
+                _report_mistake(cls, err)
                 setattr(found[name], keyword, None)
-    return found
+    listed_in: dict[str, list[str]] = {}
+    for name, group in found.items():
+        for member in group.parts:
+            listed_in.setdefault(member, []).append(name)
+    # The build keeps none of the groups that share a part, so their order decides nothing.
+    for member, names in listed_in.items():
+        if len(names) > 1:
+            names = sorted(names)
+            count = "two" if len(names) == 2 else len(names)
+            label = f"{member} is in {count} Groups of {{kind}}, {_and(names)}"
+            hint = f"keep {member} in one of them"
+            name = names[-1]
+            at = groups[name].named_at
+            _report_mistake(cls, _in_body(cls, name, label, hint, f'"{member}"', at))
+            missed += [each for each in names if found.pop(each, None) is not None]
+    return found, missed
 
 
 def report_faces(project: RecordedProject, faces: Iterable[Attach]) -> None:
     """Report the mistake in the `numbers=` of each of *faces*, once for all devices with the face."""
     for face in faces:
-        if face.wrong is not None and face.at is not None:
-            _report_once(project, "attach-numbers", face.at, face.wrong)
-
-
-def _report_once(project: RecordedProject, code: str, at: Where, wrong: Wrong) -> None:
-    """Report *wrong* as *code* at *at*, once, however many devices of the type have the mistake."""
-    if not any((f.code, f.where, f.message) == (code, at, wrong.message) for f in project.findings):
-        project.report(code, site(at, wrong.message, wrong.token), hint=wrong.hint)
+        if (wrong := face.wrong) is not None and face.at is not None:
+            message, hint, token = wrong.message, wrong.hint, wrong.token
+            err = PartError("Attach", message, hint, token=token, code="attach-numbers")
+            err.where = face.at
+            project.report_part(err)
 
 
 def _named(

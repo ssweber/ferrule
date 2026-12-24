@@ -5,10 +5,10 @@ Every draw and rating in these drawings is made up, except the CLICK's, which co
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_resolve import reverse
 
 import ferrule
@@ -730,7 +730,7 @@ def test_a_type_of_your_own_takes_power_through_a_bus(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("hint", ["str | None", "Device | None"])
-def test_a_bus_that_reads_an_option_not_declared_with_host_raises(
+def test_a_bus_that_reads_an_option_not_declared_with_host_is_a_finding(
     tmp_path: Path, hint: str
 ) -> None:
     # An annotation alone never makes an option a host.
@@ -741,8 +741,8 @@ def test_a_bus_that_reads_an_option_not_declared_with_host_raises(
         '    power = Bus("rack", "supply")\n'
         'C1 = Card("C1")'
     )
-    with pytest.raises(TypeError, match=re.escape("no option rack declared with Host()")):
-        build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
+    built = build(tmp_path, "from dataclasses import dataclass\n" + devices, "pass")
+    assert "no option rack declared with Host()" in class_mistake(built)
 
 
 @pytest.mark.parametrize(

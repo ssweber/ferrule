@@ -32,6 +32,7 @@ from ferrule.findings import (
     Finding,
     Frame,
     Level,
+    PartError,
     RecordError,
     StandIn,
     Where,
@@ -1563,6 +1564,8 @@ class RecordedProject:
         # The findings that may explain a statement that `refuse()` left out, which
         # `finish()` adds when no other finding is the same.
         self._related: list[Finding] = []
+        # The mistakes in part classes, by declaration, which `finish()` reports (`report_part`).
+        self._part_mistakes: dict[tuple[object, ...], PartError] = {}
         # The blocks that record nothing, because a finding reports a mistake in their
         # header, or in the header of a block around them (`grammar._Block`).
         self._spoiled: set[PowerBlock | WireBlock] = set()
@@ -1636,6 +1639,27 @@ class RecordedProject:
         found = finding(code, *sites, hint=hint, problem=problem, level=level)
         self.findings.append(found)
         return found
+
+    def report_part(self, err: PartError) -> None:
+        """Add *err* to the mistakes that `finish()` reports, one for each declaration and code.
+
+        Two devices of one class can have different pins, and then the same
+        mistake has two texts. The one that sorts first stays, so the order of
+        the devices decides neither the text nor the number of findings.
+        """
+        assert err.where is not None
+        key = (err.code, *(err.key or (err.where, err.label)))
+        kept = self._part_mistakes.get(key)
+        if kept is None or (str(err), str(err.where)) < (str(kept), str(kept.where)):
+            self._part_mistakes[key] = err
+
+    def report_parts(self) -> None:
+        """Report each mistake that `report_part()` collected."""
+        for err in self._part_mistakes.values():
+            assert err.where is not None
+            frame = Frame(err.where, err.label, err.token)
+            self.report(err.code, frame, hint=err.hint, level=err.level)
+        self._part_mistakes = {}
 
     def report_colon(
         self,

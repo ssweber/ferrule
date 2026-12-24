@@ -51,7 +51,7 @@ from ferrule.device import (
     spoiled,
     stands_in,
 )
-from ferrule.findings import STAND_IN, UnknownName, site
+from ferrule.findings import STAND_IN, PartError, UnknownName, site
 from ferrule.hints import Code, Hint, Named, Words, is_name, py_name, spread
 from ferrule.markings import Places
 from ferrule.mount import Mounting, pair
@@ -82,7 +82,15 @@ class RelayOption(PartOption[str | None]):
 
     def __set_name__(self, owner: type, name: str) -> None:
         if name != "relays":
-            raise TypeError(f"{owner.__name__}.{name}: call the RelayOption relays.")
+            # Python 3.11 turns an error that this method raises into a RuntimeError. The class
+            # statement raises this one (`Device.__init_subclass__`).
+            err = PartError(
+                f"{owner.__name__}.{name}",
+                f"a RelayOption can't be called {name}",
+                "call the RelayOption relays",
+                name=name,
+            )
+            self.mistakes = (err,)
         super().__set_name__(owner, name)
 
     @overload

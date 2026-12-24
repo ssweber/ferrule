@@ -153,7 +153,7 @@ def test_a_plain_cable_has_an_empty_bom_line(tmp_path: Path) -> None:
     [
         ("part = 7", "Bad.part: 7 is not text"),
         ('catalog = " "', "Bad.catalog: the text is blank"),
-        ("part: str = 'X'", "Bad.part: write it as a plain class attribute"),
+        ("part: str = 'X'", "Bad.part: the annotation makes part a keyword of the declaration"),
         ("cores = 0", "Bad.cores: 0 is not a number of cores or a list of them"),
         ('cores = "BN"', "Bad.cores: 'BN' is not a number of cores"),
     ],

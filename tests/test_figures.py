@@ -14,6 +14,7 @@ import oracle
 import page_checks
 import pytest
 from page_drawings import TWO_SHEETS, card
+from refused import class_mistake
 from test_build import TUMBLER, build_text
 from ways import directed
 
@@ -770,35 +771,35 @@ with Location("Main"):
     [
         (
             'drawn_as = "block"\n    west = "A1 A2"',
-            "Meter: S1 is in no list. Put each terminal in one of the class attributes north, south, east and west.",
+            "S1 is in no list. Hint: put each terminal in one of the class attributes north, south, east and west.",
         ),
         (
             'drawn_as = "block"\n    west = "A1 A2 S1"\n    east = "S1"',
-            "Meter: S1 is listed twice. Put each terminal in one of the class attributes north, south, east and west.",
+            "S1 is listed twice. Hint: put each terminal in one of the class attributes north, south, east and west.",
         ),
         (
             'drawn_as = "block"\n    west = "A1 A2 S1 S9"',
-            "Meter: the side lists name S9, and the type has no such terminal. "
-            "Its terminals are A1, A2, S1.",
+            "the side lists name S9, and the type has no such terminal. "
+            "Hint: use its terminals: A1, A2, S1.",
         ),
         (
             'west = "A1 A2 S1"',
-            "Meter: only a device drawn as a block has side lists. "
-            'Write drawn_as = "block", or remove the lists.',
+            "only a device drawn as a block has side lists. "
+            'Hint: write drawn_as = "block", or remove the lists.',
         ),
         (
             'drawn_as = "block"\n    west = ("A1", "A2", "S1")',
-            "Meter: west is tuple. Write the terminals of a face as one string, with a space "
+            "west is tuple. Hint: write the terminals of a face as one string, with a space "
             'between the names, such as west = "1 2 3".',
         ),
         (
             'drawn_as = "block"\n    def sides(self):\n        return {"west": "A1 A2 S1"}',
-            "Meter: sides() returns dict. "
-            'Return a Faces, such as Faces(west="1 2 3", east="4 5 6").',
+            "sides() returns dict. "
+            'Hint: return a Faces, such as Faces(west="1 2 3", east="4 5 6").',
         ),
         (
             'drawn_as = "block"\n    def sides(self):\n        return Faces(west="A1 A2")',
-            "Meter: S1 is in no list. Put each terminal on one face of the Faces that sides() "
+            "S1 is in no list. Hint: put each terminal on one face of the Faces that sides() "
             'returns, such as Faces(west="1 2 3").',
         ),
     ],
@@ -812,14 +813,12 @@ with Location("Main"):
         "missing from sides()",
     ],
 )
-def test_a_type_whose_side_lists_do_not_hold_each_terminal_once_stops_the_run(
+def test_a_type_whose_side_lists_do_not_hold_each_terminal_once_is_a_finding(
     tmp_path: Path, body: str, said: str
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(SIDES.format(body=body), encoding="utf-8")
-    with pytest.raises(TypeError) as raised:
-        ferrule.record(path)
-    assert str(raised.value) == said
+    assert class_mistake(ferrule.record(path)) == said
 
 
 SHIPPED = """\

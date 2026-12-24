@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_resolve import reverse, shuffle
 
 import ferrule
@@ -213,8 +214,7 @@ def test_an_inrush_describes_two_outputs(tmp_path: Path, entry: str, message: st
     path = tmp_path / "panel.py"
     text = HEAD.replace('("inrush", "x1", "x0")', entry) + "    pass\n"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(TypeError, match=message):
-        ferrule.record(path)
+    assert message in class_mistake(ferrule.record(path))
 
 
 # ── What the figures lack ───────────────────────────────────────────────

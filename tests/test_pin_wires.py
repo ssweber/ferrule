@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_build import build_text, caret_text
 from test_resolve import both_orders, shuffled
 from test_ret import R1, R2, R3, panel
@@ -407,8 +408,7 @@ def test_a_subclass_cannot_change_a_number_that_the_type_fixes(tmp_path: Path, k
     args, pin = DEFINED[kind][0]
     path = tmp_path / "panel.py"
     path.write_text(subclassed(kind, args, pin), encoding="utf-8")
-    with pytest.raises(TypeError, match=f"pin {pin} has two numbers of wires"):
-        ferrule.record(path)
+    assert f"pin {pin} has two numbers of wires" in class_mistake(ferrule.record(path))
 
 
 @pytest.mark.parametrize("kind", DEFINED)
@@ -424,8 +424,7 @@ def test_a_subclass_pin_that_the_type_lacks_is_not_dropped(tmp_path: Path, kind:
         "does not list ZZ",
     )
     if kind in refuses:
-        with pytest.raises(TypeError, match=refuses[kind]):
-            ferrule.record(path)
+        assert refuses[kind] in class_mistake(ferrule.record(path))
     else:
         _, big = ferrule.record(path).devices
         assert big.pins["ZZ"].wires == 3
@@ -453,8 +452,7 @@ def test_two_numbers_on_one_pin(tmp_path: Path) -> None:
     text = own('Pin("2", wires=3)').replace(
         "default=True)\n", 'default=True)\n    other = Pin("2", wires=4)\n', 1
     )
-    with pytest.raises(TypeError, match="Own: pin 2 has two numbers of wires"):
-        build_any(tmp_path, text)
+    assert "pin 2 has two numbers of wires: 3 and 4" in class_mistake(build_any(tmp_path, text))
 
 
 def test_a_wrong_number_beside_a_right_one(tmp_path: Path) -> None:

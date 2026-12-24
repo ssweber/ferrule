@@ -9,6 +9,7 @@ from pathlib import Path
 
 import page_checks
 import pytest
+from refused import class_mistake
 from test_build import build_all
 from test_shapes import check_grid
 from test_strips import wires
@@ -128,8 +129,8 @@ def test_a_part_class_fixes_the_words_on_its_class_line() -> None:
     text = text.replace("L1, N =", maker + "L1, N =", 1)
     assert of_switch(text) == []
     assert ("L1", "SS1:5", "L1") in wires(built(text))
-    with pytest.raises(TypeError, match="has the key"):
-        ferrule.record(Path("panel.py"), source=text.replace('"5..6"', '"5"'))
+    wrong = ferrule.record(Path("panel.py"), source=text.replace('"5..6"', '"5"'))
+    assert "has the key" in class_mistake(wrong)
 
 
 def test_the_built_device_has_the_words_of_the_declaration() -> None:

@@ -1109,7 +1109,7 @@ def test_a_class_never_says_that_it_is_the_main_switch() -> None:
         type("MainBreaker", (generic.Breaker,), {}, main=True)
     with pytest.raises(TypeError, match=wanted):
         type("MainBreaker", (generic.Breaker,), {"main": True})
-    with pytest.raises(TypeError, match="Give the part another name"):
+    with pytest.raises(TypeError, match="give the part another name"):
         type("MainBreaker", (generic.Breaker,), {"main": Through("1", "2")})
 
 

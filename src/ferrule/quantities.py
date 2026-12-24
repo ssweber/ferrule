@@ -45,7 +45,7 @@ class Wrong:
 
     message: str
     hint: str
-    token: str
+    token: str = ""
 
 
 @dataclass(frozen=True)
@@ -91,13 +91,20 @@ class _Short(reprlib.Repr):
     def repr_instance(self, x: object, level: int) -> str:
         # When repr() raises, the base class shows an address that changes from run to run.
         try:
-            repr(x)
+            text = repr(x)
         except Exception:
             return f"<{type(x).__name__}>"
-        return super().repr_instance(x, level)
+        if not re.search(_ADDRESS, text):
+            return super().repr_instance(x, level)
+        # The base class cuts out the middle of a long text, so the address has to go first.
+        text = re.sub(_ADDRESS, "", text)
+        half = (self.maxother - 3) // 2
+        return text if len(text) <= self.maxother else f"{text[:half]}...{text[-half:]}"
 
 
 _SHORT = _Short()
+# The address in the repr of an object that has no text of its own. It changes from run to run.
+_ADDRESS = r" at 0x[0-9A-Fa-f]+"
 
 
 def shown(value: object) -> str:
@@ -284,12 +291,20 @@ def tolerance_of(kind: str) -> TableTolerance:
     """Return the tolerance in the row of *kind*, such as "motor", of a tolerances table.
 
     A type writes it on a part: `Load("T1", "T2", "T3", tolerance=tolerance_of("motor"))`.
-    The build looks the number up. Raise TypeError when *kind* is not text.
+    The build looks the number up. A *kind* that is not text gives a `Wrong`,
+    and the part or the declaration that states it reports it. Outside a
+    recording it raises TypeError.
     """
     if not isinstance(kind, str) or not kind.strip():
-        raise TypeError(
-            f'tolerance_of({kind!r}): name the row of a tolerances table in quotes, such as "motor".'
-        )
+        problem = f"tolerance_of({shown(kind)}) names no tolerance"
+        hint = 'name the row of a tolerances table in quotes, such as "motor"'
+        wrong = Wrong(problem, hint, "tolerance=")
+        # context.py imports this module, as in accepted().
+        from ferrule.context import recording
+
+        if recording() is None:
+            accepted(wrong)
+        return wrong  # ty: ignore[invalid-explicit-return]
     return TableTolerance(kind)
 
 
@@ -299,9 +314,9 @@ def tolerance(name: str, given: object) -> Tolerance | TableTolerance | Wrong:
     A number is the same fraction both ways, so 0.10 is ±10 %. A tuple of
     two is (below, above), so (0.15, 0.10) is -15 % and +10 %. Each
     fraction must be from 0 to 1. A `TableTolerance` from `tolerance_of()`
-    is returned as it is.
+    is returned as it is, and so is a `Wrong` from it.
     """
-    if isinstance(given, TableTolerance):
+    if isinstance(given, TableTolerance | Wrong):
         return given
     pair = given if isinstance(given, tuple) and len(given) == 2 else (given, given)
     ends = []

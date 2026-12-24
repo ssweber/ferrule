@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from ferrule.colors import Color
 from ferrule.data import listed_size, listed_sizes
+from ferrule.findings import PartError
 
 if TYPE_CHECKING:
     from ferrule.findings import Where
@@ -102,13 +103,15 @@ def class_gauge(cls: type) -> Gauge | None:
     inherits the size of a class that names no part, such as one for a whole
     series.
 
-    Raise TypeError for a value that is no wire size, and for an annotation,
+    Raise PartError for a value that is no wire size, and for an annotation,
     which would make the size a keyword of the declaration.
     """
     if "gauge" in inspect.get_annotations(cls):
-        raise TypeError(
-            f"{cls.__name__}.gauge: write it as a plain class attribute, such as "
-            'gauge = "18 AWG", with no annotation.'
+        raise PartError(
+            f"{cls.__name__}.gauge",
+            "the annotation makes gauge a keyword of the declaration",
+            'write it as a plain class attribute, such as gauge = "18 AWG", with no annotation',
+            name="gauge",
         )
     part = next((vars(each)["part"] for each in cls.__mro__ if "part" in vars(each)), None)
     value: object = None
@@ -124,9 +127,8 @@ def class_gauge(cls: type) -> Gauge | None:
         type.__setattr__(cls, "gauge", None)
     read = read_gauge(value) if isinstance(value, str) else None
     if value is not None and read is None:
-        hint = gauge_hint()
-        raise TypeError(
-            f"{cls.__name__}.gauge: {value!r} is not a wire size. {hint[0].upper()}{hint[1:]}."
+        raise PartError(
+            f"{cls.__name__}.gauge", f"{value!r} is not a wire size", gauge_hint(), name="gauge"
         )
     return read
 

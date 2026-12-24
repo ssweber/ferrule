@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import typed_parts
-from refused import refused
+from refused import class_mistake, refused
 from test_build import build_all, build_text
 from test_ret import R1, panel
 
@@ -206,18 +206,24 @@ def test_a_value_that_the_part_does_not_allow_is_option_value(
     [
         ('Sensor, switching="PNP NPN"', r"\.\.\.\): 'PNP NPN' is not a value of switching"),
         ('Sensor, contacts=("NO", 1)', r"\.\.\.\): 1 is not a value of contacts"),
-        ("Sensor, contacts=()", r"Bad\(contacts=\(\)\): the tuple is empty"),
-        ('Sensor, contacts=("NO", "NO")', "a value is written twice"),
-        ('Sensor, contacts=["NO", "NC"]', r"Bad\(contacts=\.\.\.\) is a list\. Write .* a tuple"),
-        ('Sensor, contacts={"NO", "NC"}', r"Bad\(contacts=\.\.\.\) is a set\. Write .* a tuple"),
-        ('Sensor, contacts=("NO", ["NC"])', r"is a tuple\. Write .* a tuple of text"),
-        ("Breaker, poles=[2, 3]", r"Bad\(poles=\.\.\.\) is a list\. Write .* a tuple"),
+        ("Sensor, contacts=()", r"Bad\(contacts=\.\.\.\): contacts=\(\) is empty"),
+        ('Sensor, contacts=("NO", "NO")', "'NO' is written twice"),
+        ('Sensor, contacts=["NO", "NC"]', r"contacts= is a list that .* write .* a tuple"),
+        ('Sensor, contacts={"NO", "NC"}', r"contacts= is a set that .* write .* a tuple"),
+        ('Sensor, contacts=("NO", ["NC"])', r"is a tuple that .* write .* a tuple of text"),
+        ("Breaker, poles=[2, 3]", r"poles= is a list that .* write .* a tuple"),
         (
             'Sensor, color="red"',
-            "color is not an option of Bad. Its options are switching, contacts",
+            "color is not an option of Bad. Hint: use an option of Bad: switching, contacts",
         ),
-        ('Sensor, volts="24vdc"', r"volts is a value that the part states\. Write volts = \.\.\."),
-        ("Breaker, poles=Breaker", r"is not a value\. Write text, a number, None or a connector"),
+        (
+            'Sensor, volts="24vdc"',
+            "volts is a value that the part states. Hint: write volts = '24vdc'",
+        ),
+        (
+            "Breaker, poles=Breaker",
+            r"is not a value\. Hint: write text, a number, None or a connector",
+        ),
     ],
 )
 def test_a_class_keyword_that_the_type_does_not_allow_is_a_type_error(
@@ -232,9 +238,12 @@ def test_a_class_keyword_that_the_type_does_not_allow_is_a_type_error(
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ('switching = "PNP"', r"class Bad\(\.\.\., switching='PNP'\)\. Remove switching = 'PNP'"),
-        ('contacts = ("NO", "NC")', r"class Bad\(\.\.\., contacts=\('NO', 'NC'\)\)"),
-        ("poles = 1", r"class Bad\(\.\.\., poles=1\)\. Remove poles = 1 from the body"),
+        (
+            'switching = "PNP"',
+            r"class Bad\(Sensor, switching='PNP'\), and remove switching = 'PNP'",
+        ),
+        ('contacts = ("NO", "NC")', r"class Bad\(Sensor, contacts=\('NO', 'NC'\)\)"),
+        ("poles = 1", r"class Bad\(Breaker, poles=1\), and remove poles = 1 from the body"),
     ],
 )
 def test_a_plain_class_attribute_for_an_option_is_a_type_error(body: str, message: str) -> None:
@@ -292,11 +301,11 @@ def test_a_part_in_the_body_for_an_option_goes_in_define(
         path.write_text(OWN_PART.format(base=base, body=body, args=args, row=row), "utf-8")
         return path
 
-    with pytest.raises(TypeError, match=rf"Own\.{name}: .* return it from define\(\)") as error:
-        ferrule.record(drawing(f"{name}{note} = {part}"))
-    assert "class Own(" not in str(error.value)
+    said = class_mistake(ferrule.record(drawing(f"{name}{note} = {part}")))
+    assert "return it from define()" in said
+    assert "class Own(" not in said
     # The advice works.
-    assert f'return {{**super().define(), "{name}": ...}}' in str(error.value)
+    assert f'return {{**super().define(), "{name}": ...}}' in said
     body = f'def define(self): return {{**super().define(), "{name}": {part}}}'
     built = ferrule.build(ferrule.record(drawing(body)))
     assert built.findings == []
@@ -313,7 +322,9 @@ def test_a_part_in_the_body_for_an_option_that_builds_no_such_part_needs_another
         f"from ferrule.hardware.generic import {base}\nfrom ferrule.parts import Contact\n"
         f"class Own({base}):\n    {{}} = Contact(no=('83', '84'))\n"
     )
-    message = rf"Own\.{name}: .* a row can't name a part by it\. Give Contact\(.*\) another name\."
+    message = (
+        rf"Own\.{name}: .* a row can't name a part by it\. Hint: give Contact\(.*\) another name\."
+    )
     with pytest.raises(TypeError, match=message):
         exec(source.format(name), {})
     exec(source.format("extra"), {})
@@ -322,7 +333,7 @@ def test_a_part_in_the_body_for_an_option_that_builds_no_such_part_needs_another
 def test_a_part_in_the_body_for_an_option_with_no_default_needs_another_name() -> None:
     own = "class Own(Bad):\n    ports = Contact(no=('1', '2'))\n"
     source = ANNOTATED.format(body="ports: int") + "from ferrule.parts import Contact\n" + own
-    with pytest.raises(TypeError, match=r"Own\.ports: .* Give Contact\(.*\) another name\."):
+    with pytest.raises(TypeError, match=r"Own\.ports: .* give Contact\(.*\) another name\."):
         exec(source, {})
 
 
@@ -340,8 +351,8 @@ def test_an_annotation_that_restates_an_inherited_option_is_a_type_error() -> No
     source = ANNOTATED.format(body='switching: Literal["NPN"] = "NPN"')
     with pytest.raises(
         TypeError,
-        match=r"Bad\.switching: switching is an option that Bad inherits\. .* "
-        r"class Bad\(\.\.\., switching='NPN'\)\. Remove switching: \.\.\. from the body",
+        match=r"Bad\.switching: switching is an option that Bad inherits, .* "
+        r"class Bad\(Sensor, switching='NPN'\), and remove switching: \.\.\. from the body",
     ):
         exec(source, {})
 
@@ -366,11 +377,13 @@ def test_a_restated_part_option_shows_its_default_in_the_hint() -> None:
         "class Bad(Breaker):\n"
         "    poles: int = {value}\n"
     )
-    with pytest.raises(TypeError, match=r"class Bad\(\.\.\., poles=2\)\. Remove poles: \.\.\."):
+    with pytest.raises(TypeError, match=r"class Bad\(Breaker, poles=2\), and remove poles: \.\.\."):
         exec(source.format(value="PartOption(2)"), {})
-    # A PartOption with no default shows `...` in its place.
+    # A PartOption with no default shows the values that the type allows.
     with pytest.raises(
-        TypeError, match=r"class Bad\(\.\.\., poles=\.\.\.\)\. Remove poles: \.\.\."
+        TypeError,
+        match=r"write poles=1, 2 or 3 on the class line, such as class Bad\(Breaker, poles=1\), "
+        r"and remove poles: \.\.\.",
     ):
         exec(source.format(value="PartOption()"), {})
 

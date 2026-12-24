@@ -6,14 +6,13 @@ incoming lines, which its drawing prints.
 
 from __future__ import annotations
 
-import re
 import reprlib
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
-from refused import refused
+from refused import class_mistake, refused
 from test_build import caret_text
 from test_strips import build_any
 
@@ -376,7 +375,7 @@ WRITE_A_NUMBER = "write 'va' as ('draw', 'rating' or 'size', \"part\", ...)"
         ('{"label": ("draw", "coil")}', "write 'label' as ('volts' or 'signal', \"part\", ...)"),
     ],
 )
-def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) -> None:
+def test_a_mistake_in_takes_is_a_finding(tmp_path: Path, takes: str, message: str) -> None:
     types = (
         "from typing import Literal\n"
         "from ferrule.device import Device, PartOption\nfrom ferrule.parts import Load\n"
@@ -387,8 +386,7 @@ def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) ->
         "    label: str | None = None\n"
         '    coil = Load("A1", Return("A2"))\n'
     )
-    with pytest.raises(TypeError, match=re.escape(f"Own.takes: {message}")):
-        build_any(tmp_path, drawing('D1 = Own("D1")', types=types))
+    assert message in class_mistake(build_any(tmp_path, drawing('D1 = Own("D1")', types=types)))
 
 
 @pytest.mark.parametrize(
@@ -396,20 +394,23 @@ def test_a_mistake_in_a_type_raises(tmp_path: Path, takes: str, message: str) ->
     [
         (
             '{"ma": ("draw", "a", "b")}',
-            "a draw describes one part, so write 'ma' as ('draw', \"part\").",
+            "a draw describes one part, and ma= names a and b. "
+            "Hint: write 'ma' as ('draw', \"part\").",
         ),
         (
             '{"ma": ("draw", "a"), "va": ("draw", "a", "b")}',
-            "a draw describes one part, so write 'va' as ('draw', \"part\").",
+            "a draw describes one part, and va= names a and b. "
+            "Hint: write 'va' as ('draw', \"part\").",
         ),
         (
             '{"hp": ("size", "a", "b")}',
-            "a size describes one part, so write 'hp' as ('size', \"part\").",
+            "a size describes one part, and hp= names a and b. "
+            "Hint: write 'hp' as ('size', \"part\").",
         ),
     ],
     ids=["one-draw-on-two-parts", "two-draws-that-overlap", "one-size-on-two-parts"],
 )
-def test_a_draw_or_a_size_on_more_than_one_part_raises(
+def test_a_draw_or_a_size_on_more_than_one_part_is_a_finding(
     tmp_path: Path, takes: str, message: str
 ) -> None:
     # The build can't split one draw among two parts, so a type can't ask it to.
@@ -420,8 +421,7 @@ def test_a_draw_or_a_size_on_more_than_one_part_raises(
         '    a = Load("1", Return("2"))\n'
         '    b = Load("3", Return("4"))\n'
     )
-    with pytest.raises(TypeError, match=re.escape(f"Twin.takes: {message}")):
-        build_any(tmp_path, drawing('T1 = Twin("T1")', types=types))
+    assert class_mistake(build_any(tmp_path, drawing('T1 = Twin("T1")', types=types))) == message
 
 
 # ── Voltages ────────────────────────────────────────────────────────────

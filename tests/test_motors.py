@@ -12,6 +12,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_resolve import reverse, shuffle
 from texts import without_ratings
 
@@ -605,12 +606,11 @@ def test_only_amps_can_be_a_setting_of_one_part(
         type("Relay", (Device,), {"takes": takes})
 
 
-def test_a_setting_of_a_part_that_is_not_through_is_a_type_error(tmp_path: Path) -> None:
+def test_a_setting_of_a_part_that_is_not_through_is_a_finding(tmp_path: Path) -> None:
     devices = (
         "class Heater(Device):\n"
         '    takes = {"amps": ("setting", "coil")}\n'
         '    coil = Load("1", Return("2"))\n'
         'H1 = Heater("H1", amps=(1, 2))'
     )
-    with pytest.raises(TypeError, match=re.escape("a setting describes a Through part")):
-        build(tmp_path, devices, "")
+    assert "a setting describes a Through part" in class_mistake(build(tmp_path, devices, ""))

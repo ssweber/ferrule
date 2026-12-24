@@ -213,6 +213,42 @@ class RecordError(Exception):
         return self.finding.where
 
 
+class PartError(TypeError):
+    """Raised when a device type contradicts itself, such as when its `moves` names no part of it.
+
+    While a file records, ferrule reports the error with
+    `RecordedProject.report_part()` and goes on. Outside a recording, the
+    error reaches the caller.
+
+    *what* is what the message starts with, such as "Card.moves". `name` is
+    the attribute of the type that the mistake is in, or "". `where` is None
+    until ferrule finds the place of that attribute. `fatal` is True when the
+    mistake leaves the pins or the options of the type unknown. The build then
+    leaves out each device of the type. `key` names the declaration that is
+    wrong, or is () when the text of the error alone tells it from others.
+    """
+
+    def __init__(
+        self,
+        what: str,
+        label: str,
+        hint: Words,
+        *,
+        name: str = "",
+        token: str = "",
+        where: Where | None = None,
+        code: str = "part-class",
+        level: Level = "error",
+        fatal: bool = True,
+        key: tuple[object, ...] = (),
+    ) -> None:
+        super().__init__(f"{what}: {label}. Hint: {hint}.")
+        self.label, self.hint, self.token = label, hint, token
+        self.name, self.where, self.code = name, where, code
+        self.level: Level = level
+        self.fatal, self.key = fatal, key
+
+
 class UnknownName(RecordError, AttributeError):
     """Raised when a row or declaration names a part or pin the device does not have."""
 

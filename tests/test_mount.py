@@ -482,12 +482,13 @@ def test_a_face_prefix_must_name_a_face_of_the_type() -> None:
             top = Attach(kind="k", plug=True)
 
     assert str(raised.value) == (
-        "Trip.trip: back:coil names the face back, and Trip has no face back. Its faces are top."
+        "Trip.trip: the Contact trip of Trip names the face back, which Trip doesn't have. "
+        "Hint: use a face of Trip: top."
     )
 
 
 def test_a_face_prefix_in_a_type_with_no_face() -> None:
-    with pytest.raises(TypeError, match=r"It declares no face with Attach\."):
+    with pytest.raises(TypeError, match=r"declare the face in Bare: top = Attach\(\.\.\.\)"):
 
         @dataclass(kw_only=True)
         class Bare(Device):
@@ -518,8 +519,8 @@ def test_a_name_that_reads_both_ways_is_refused() -> None:
             top = Attach(kind="k", plug=True)
 
     assert str(raised.value) == (
-        "Both.trip: top:coil names a part or pin of the device on the face top, and a pin or "
-        "part of Both too. Rename the face top."
+        "Both.trip: the Contact trip of Both names top:coil, a part or pin of the device on the "
+        "face top, and Both has a part or pin of that name too. Hint: rename the face top."
     )
 
 
@@ -696,7 +697,10 @@ def test_a_second_socket_of_one_relay_is_one_finding(tmp_path: Path) -> None:
             'Overload("other").spare("1L1", "2T1", "3L2", "4T2", "5L3", "6T3", "97..98")',
             'H1.pin("X1", other["96"]).pin("X2", N)',
             "",
-            ['nothing else connects other["96"]', "other:95 is unconnected"],
+            [
+                'nothing else connects other["96"], and other:95 on the other side of its pole is '
+                "unconnected too"
+            ],
         ),
         (
             'Contactor("other")',
@@ -903,7 +907,9 @@ def test_a_face_of_a_base_class_with_an_unknown_pin_is_a_finding_at_the_class(
     assert finding.message == (
         "the module face of IceCube names A1 and A2, which IceCube doesn't have"
     )
-    assert finding.hint == "declare module again in IceCube, with pins of IceCube: K1, K2, COM, NO"
+    assert (
+        finding.hint == "declare module again in IceCube, and use a pin of IceCube: K1, K2, COM, NO"
+    )
 
 
 def test_a_face_of_the_users_base_class_is_a_finding_at_the_face(tmp_path: Path) -> None:

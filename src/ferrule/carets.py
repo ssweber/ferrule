@@ -107,6 +107,15 @@ def assigned_value(cls: type, name: str) -> tuple[ast.expr, _At] | None:
     return None if value is None else (value, _placed(file, lines))
 
 
+def class_keyword(cls: type, name: str) -> Where | None:
+    """Return where the class line of *cls* writes the keyword *name*, or None when it isn't found."""
+    found = _statement(cls)
+    if found is None:
+        return None
+    file, lines, stmt = found
+    return next((_placed(file, lines)(k) for k in stmt.keywords if k.arg == name), None)
+
+
 def _placed(file: str, lines: list[str]) -> _At:
     """Return the function that gives the Where of a node in *file*, whose lines are *lines*."""
 

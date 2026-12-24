@@ -52,7 +52,7 @@ Devices mounted on each other in a cycle are a `mount-cycle`.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import groupby
 
@@ -266,6 +266,9 @@ def pair(requests: Sequence[Request]) -> Mounting:
         made_here = _call(call, order, out)
         found += made_here
         wrong += call if len(made_here) < len(call) else []
+    failed = [r for r in wrong if id(r) not in {id(p.request) for p in found}]
+    # A device that other calls plug in stays there, so its open pins keep their findings.
+    out.dropped = [rec for rec in out.dropped if not _plugged_elsewhere(rec, found, failed)]
     found = [p for p in found if not out.is_dropped(p.plug)]
     fit = {id(p.request) for p in found}
     out.misfits = {id(rec) for r in wrong if id(r) not in fit for rec in (r.device, r.on)}
@@ -289,6 +292,18 @@ def pair(requests: Sequence[Request]) -> Mounting:
     out.pairs = sorted(found, key=_socket_order)
     out.findings += [found for p in out.pairs if (found := _labels(p)) is not None]
     return out
+
+
+def _plugged_elsewhere(rec: DeviceRec, found: Iterable[Pair], failed: Iterable[Request]) -> bool:
+    """Say whether calls with no mistake about *rec* plug in each of its plugs.
+
+    *found* are the pairs of all calls, and *failed* the requests that make
+    none. An interlock can have one plug in a contactor and miss the other
+    one because of the mistake. It is then not mounted.
+    """
+    calls = {r.call for r in failed if rec in (r.device, r.on)}
+    taken = {p.plug_face for p in found if p.plug is rec and p.request.call not in calls}
+    return bool(taken) and {face for face, at in rec.attach.items() if at.plug} <= taken
 
 
 def _load_only(p: Pair) -> bool:

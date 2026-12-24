@@ -1076,9 +1076,59 @@ def test_a_pole_with_no_feed_keeps_its_finding_beside_the_turned_poles(tmp_path:
     devices = f'{MOTOR}CB3 = Breaker("CB3", poles=3)\n{R1}\n' + FED_AT_2.replace(', "6": L3', "")
     rows = f'{LOAD_R1}\nwith power(CB3["1", "3", "5"]): load(M1)'
     _, built = build_any(tmp_path, panel(devices, rows))
-    assert sorted(f.message for f in built.findings if f.code == "not-fed") == [
-        'nothing else connects CB3["5"]',
-        "the supply of CB3 is on pins 2 and 4, its load side",
+    # One finding names both pins of the pole, and CB3:6 has none of its own.
+    assert sorted((f.code, f.message) for f in without_ratings(built.findings)) == [
+        (
+            "not-fed",
+            'nothing else connects CB3["5"], and CB3:6 on the other side of its pole is '
+            "unconnected too",
+        ),
+        ("not-fed", "the supply of CB3 is on pins 2 and 4, its load side"),
+    ]
+
+
+@pytest.mark.parametrize(("start", "other"), [("1", "2"), ("2", "1")])
+def test_a_pole_with_no_wire_on_either_side_is_one_finding(
+    tmp_path: Path, start: str, other: str
+) -> None:
+    rows = f'{LOAD_R1}\nwith power(CB1["{start}"], ret=N1): load(R2)'
+    _, built = build_any(tmp_path, panel(f"{CB1}\n{R1}\n{R2}", rows))
+    assert [(f.code, f.message, f.hint) for f in without_ratings(built.findings)] == [
+        (
+            "not-fed",
+            f'nothing else connects CB1["{start}"], and CB1:{other} on the other side of its '
+            "pole is unconnected too",
+            "connect both screws to their points with a row, a .pin() or ret=",
+        )
+    ]
+    # A spare on the other side is no open pin.
+    spare = CB1 + f'.spare("{other}")'
+    _, built = build_any(tmp_path, panel(f"{spare}\n{R1}\n{R2}", rows))
+    assert [f.message for f in without_ratings(built.findings)] == [
+        f'nothing else connects CB1["{start}"]'
+    ]
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["feed first", "wire first"])
+def test_a_load_side_with_only_the_neutral_names_the_neutral(
+    tmp_path: Path, wire_first: bool
+) -> None:
+    lines = "\n".join(['CB1.pin("2", N1)', FROM_CB1][:: -1 if wire_first else 1])
+    _, built = build_any(tmp_path, panel(f"{CB1}\n{R1}\n{R2}\n{lines}", LOAD_R1))
+    assert not_fed(built) == {
+        'CB1["1"]': (
+            "only the neutral N1 comes to pin 2 of CB1, its load side, and nothing comes to pin 1",
+            "feed pin 1 from a line, and put the wire to the load on pin 2",
+        )
+    }
+
+
+def test_a_load_side_with_a_line_and_the_neutral_has_the_supply(tmp_path: Path) -> None:
+    devices = f'CB1 = Breaker("CB1", poles=2).pin({{"2": P, "4": N1}})\n{R1}\n{R2}'
+    rows = f'{LOAD_R1}\nwith power(CB1["1"], ret=CB1["3"]): load(R2)'
+    said = not_fed(build_any(tmp_path, panel(devices, rows))[1])
+    assert [message for message, _ in said.values()] == [
+        "the supply of CB1 is on pins 2 and 4, its load side"
     ]
 
 

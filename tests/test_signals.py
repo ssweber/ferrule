@@ -426,7 +426,7 @@ def test_a_signal_that_the_class_leaves_open_is_a_setting(
             r"Bad\(signal=\.\.\.\): signal='0\.\.10v' is not a signal",
         ),
         ("signal=None", r"Bad\(signal=\.\.\.\): signal=None is not a signal"),
-        ('signal=["4..20ma"]', r"Bad\(signal=\.\.\.\) is a list"),
+        ('signal=["4..20ma"]', r"Bad\(signal=\.\.\.\): signal= is a list"),
     ],
 )
 def test_a_class_signal_that_does_not_read_is_a_type_error(line: str, message: str) -> None:
@@ -443,7 +443,7 @@ def test_a_signal_in_the_class_body_is_a_type_error() -> None:
         "class Bad(Transmitter):\n"
         '    signal = "4..20ma"\n'
     )
-    with pytest.raises(TypeError, match=r"class Bad\(\.\.\., signal='4\.\.20ma'\)"):
+    with pytest.raises(TypeError, match=r"class Bad\(Transmitter, signal='4\.\.20ma'\)"):
         exec(source, {})
 
 
@@ -460,7 +460,7 @@ def test_a_class_line_that_fixes_another_signal_than_its_part_writes_is_a_type_e
         TypeError,
         match=(
             r"Contra\(\.\.\., signal='4\.\.20ma'\) fixes signal to 4\.\.20 mA, and its part "
-            r"loop writes signal=0\.\.10 VDC\. Write the signal in one place\."
+            r"loop writes signal=0\.\.10 VDC\. Hint: write the signal in one place\."
         ),
     ):
         exec(source, {})
@@ -483,7 +483,7 @@ def test_a_part_that_writes_another_signal_than_a_parent_class_line_fixes_names_
         TypeError,
         match=(
             r"Fixed\(\.\.\., signal='4\.\.20ma'\) fixes signal to 4\.\.20 mA, and Contra's part "
-            r"loop writes signal=0\.\.10 VDC\. Write the signal in one place\."
+            r"loop writes signal=0\.\.10 VDC\. Hint: write the signal in one place\."
         ),
     ):
         exec(source, {})
@@ -506,10 +506,14 @@ with Location("Main"):
 """
 
 
-def test_a_takes_option_given_by_its_place_is_a_type_error(tmp_path: Path) -> None:
+def test_a_takes_option_given_by_its_place_is_a_finding(tmp_path: Path) -> None:
     # A plain @dataclass lets a declaration give an option by its place, and the build
     # reads a signal that the declaration writes only from its keyword.
     path = tmp_path / "panel.py"
     path.write_text(POSITIONAL, encoding="utf-8")
-    with pytest.raises(TypeError, match=r"Loose\(\.\.\.\): write signal='0\.\.10vdc' as a keyword"):
-        ferrule.record(path)
+    finding = refused(ferrule.record(path))
+    assert (finding.code, finding.message) == (
+        "option-value",
+        "'0..10vdc' gives signal by its place",
+    )
+    assert (finding.hint or "").startswith("write signal='0..10vdc' as a keyword")

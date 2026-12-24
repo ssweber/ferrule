@@ -471,6 +471,30 @@ def test_a_third_block_on_a_contactor_with_two_sockets(tmp_path: Path) -> None:
     assert names_on(tmp_path, text, "AUX3") == {}
 
 
+@pytest.mark.parametrize("wrong_first", [False, True], ids=["mounted first", "misfit first"])
+def test_a_misfit_hides_no_open_pin_of_a_device_that_another_call_mounts(
+    tmp_path: Path, wrong_first: bool
+) -> None:
+    # OL1 fits no face of the socket, and it stays on K1. The two spellings of the wrong call
+    # leave the same findings for its pins.
+    said = []
+    for wrong in ("x.mount(OL1)", "OL1.mount(x)"):
+        calls = ["K1.mount(OL1)", wrong][:: -1 if wrong_first else 1]
+        lines = ['K1 = Contactor("K1")', 'OL1 = Overload("OL1")', 'x = RelaySocket("B9")', *calls]
+        text = "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        text += 'with Location("Main"):\n' + "".join(f"    {line}\n" for line in lines)
+        path, built = build_text(tmp_path, text, "panel.py")
+        found(built.findings, "mount-misfit", path, line_of(text, wrong))
+        said.append({f.message for f in built.findings if f.code != "mount-misfit"})
+    assert said[0] == said[1]
+    pins = ("2T1", "4T2", "6T3", "95", "96", "97", "98")
+    assert {f"OL1:{pin} is unconnected" for pin in pins} <= said[0]
+    # A device that no other call mounts has the misfit as its only finding.
+    text = text.replace("    K1.mount(OL1)\n", "").replace("OL1.mount(x)", "x.mount(OL1)")
+    _, built = build_text(tmp_path, text, "alone.py")
+    assert not [f.message for f in built.findings if f.message.startswith("OL1")]
+
+
 def test_a_block_with_no_free_socket_adds_nothing_to_its_host(tmp_path: Path) -> None:
     text = NO_ROOM.replace("{fitted}", "B1, B2, B3, B4")
     _, built = build_text(tmp_path, text, "panel.py")

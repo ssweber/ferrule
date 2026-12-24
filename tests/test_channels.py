@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_build import build_all, caret_text
 
 import ferrule
@@ -953,7 +954,7 @@ def test_an_option_can_leave_out_a_channel(tmp_path: Path) -> None:
     assert codes(tmp_path, two) == ["one-channel"]
 
 
-FORM = "Write a tuple with a dict for each of two or more channels"
+FORM = "write a tuple with a dict for each of two or more channels"
 
 
 @pytest.mark.parametrize(
@@ -975,13 +976,12 @@ FORM = "Write a tuple with a dict for each of two or more channels"
         ("None", FORM),
     ],
 )
-def test_channels_that_the_type_cannot_have_raise(tmp_path: Path, channels: str, said: str) -> None:
+def test_channels_that_the_type_cannot_have_are_a_finding(
+    tmp_path: Path, channels: str, said: str
+) -> None:
     path = tmp_path / "panel.py"
     path.write_text(own(channels, "", ""), encoding="utf-8")
-    with pytest.raises(TypeError) as raised:
-        ferrule.record(path)
-    assert str(raised.value).startswith("Relay.channels")
-    assert said in str(raised.value)
+    assert said in class_mistake(ferrule.record(path))
 
 
 # ── the order of the file, and what stands beside the channels ──────────

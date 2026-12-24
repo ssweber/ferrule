@@ -8,6 +8,7 @@ from pathlib import Path
 
 import page_checks
 import pytest
+from refused import class_mistake
 from test_build import caret_text
 from test_shapes import check_grid
 from ways import WAYS
@@ -1001,7 +1002,5 @@ def test_a_finding_names_the_relay_as_the_page_and_its_hint_as_the_file() -> Non
 
 def test_the_option_has_one_name(tmp_path: Path) -> None:
     text = HEAD + OWN.replace("relays: RelayOption", "names: RelayOption")
-    # Python 3.11 raises a RuntimeError from the TypeError of the descriptor.
-    with pytest.raises((TypeError, RuntimeError)) as err:
-        ferrule.record(tmp_path / "panel.py", source=text)
-    assert "TwoRelays.names: call the RelayOption relays." in str(err.value.__cause__ or err.value)
+    said = class_mistake(ferrule.record(tmp_path / "panel.py", source=text))
+    assert said == "a RelayOption can't be called names. Hint: call the RelayOption relays."
