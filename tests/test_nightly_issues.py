@@ -140,6 +140,8 @@ def test_a_test_with_no_parameters_names_no_case(run) -> None:
     assert title == "nightly: tests/test_crossed.py::test_alone fails"
     assert "The nightly Hypothesis run failed `tests/test_crossed.py::test_alone`." in text
     assert "- `" not in text
+    # The report of a worker crash holds no failing example. tests/conftest.py prints it to the log.
+    assert "look for `Failing example of` in the log of the run." in text
 
 
 def test_only_the_first_tests_get_an_issue_and_each_counts_the_others(nightly, run) -> None:
