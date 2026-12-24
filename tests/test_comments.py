@@ -30,6 +30,7 @@ from ferrule.built import (
     BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -159,7 +160,7 @@ def refs(item: Item | BuiltItem) -> list[BuiltItem]:
 
 def draws(page: Page, track: int, item: Item) -> bool:
     """Say whether *page* draws a pin of *item* on *track*."""
-    parts = [ref for ref in refs(item) if isinstance(ref, BuiltPartRef | BuiltBankRef)]
+    parts = [r for r in refs(item) if isinstance(r, BuiltPartRef | BuiltBankRef | BuiltGround)]
     pins = {str(at.pin) for ref in parts for line in ref.pins for at in line}
     cells = page.placed.grid.cells.items()
     return any(pins & {str(p.pin) for p in cell.ports} for (t, _), cell in cells if t == track)

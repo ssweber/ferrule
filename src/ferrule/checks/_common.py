@@ -63,6 +63,14 @@ def shorted(model: Model, point: ModelPoint) -> bool:
     return len(point.sources) > 1 and not all(nodes[n].minus for n in point.sources)
 
 
+def sources_at(model: Model, node: int) -> frozenset[int]:
+    """Return the sources that *node* is connected to, with itself. An earth rail is one."""
+    at = model.point_of.get(node)
+    if at is None:
+        return frozenset({node} if model.collected.nodes[node].source else ())
+    return frozenset(model.points[at].sources)
+
+
 def source_text(model: Model, node: int) -> str:
     """Return a source as a reader knows it: a rail's name, or a pin with its supply name."""
     nodes = model.collected.nodes

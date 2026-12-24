@@ -133,6 +133,23 @@ In a style with a foot rail, the loads of one block that return to one
 place share one rail with one name (`_Composer._share`). In any other
 style, each load with no rail on its point ends at a name of its own.
 
+A ground row ends in the column of the loads too. A row that ends on an
+earth pin, as with `feed(M1.earth)`, runs up to the pin when the symbol of
+the device stands over the end of the row with nothing between them
+(`_over`). Otherwise the row ends at the name of the pin. The earth pin of
+a symbol takes one line. A tail of a `.pin()` has it before a row does, and
+the first row has it before a later one. When the ground row is the next
+row under its device, its last terminal or core on a strip or a cable of
+the device's row stands in the column of that one (`_beside`). A row that
+ends on a rail, as with `feed(PE)`, ends at an earth mark.
+
+A row whose line runs up to the symbol above it belongs to the block of
+that symbol, as the fourth line beside the three phases of a motor does.
+So it starts at a name on its own track, close under the block, and its
+range is inside the range of the block (`_Composer.risen`). Its tracks
+follow those of the phases, so one capsule holds the cores of a cable
+that the two rows share.
+
 A header can stand below a line that starts at one of its pins, so one
 walk over the sheet cannot know every cell. `grid()` walks the sheet
 again until every such line starts at the cell that the walk put. It also
@@ -148,7 +165,7 @@ or removes a line.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import islice, pairwise
@@ -165,6 +182,7 @@ from ferrule.built import (
     BuiltDevice,
     BuiltEnd,
     BuiltFreePin,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltNote,
@@ -202,8 +220,10 @@ from ferrule.grid.cells import (
     TrackKind,
     cells_of,
     fixed_tracks,
+    renumbered,
 )
 from ferrule.grid.claims import Claims, claims
+from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.pen import Column, Finished, Pen, Tap, before
 from ferrule.grid.screws import Screws, StripEnd, pins
 from ferrule.grid.stamp import stamp
@@ -325,6 +345,9 @@ def grid(
     a symbol that stands after the part needs no more of them. So the
     rounds end.
 
+    A finished walk also shows which rows belong to the block above them
+    (`_Composer.risen`). The next walk draws those close under it.
+
     The cells keep moving when a header stands right of a line that
     starts at one of its own pins, since the line then pushes the header
     further right on each walk. Such a line starts at a name of the pin
@@ -343,8 +366,9 @@ def grid(
     low: frozenset[tuple[int, Tap]] = frozenset()
     bare: frozenset[_Head] = frozenset()
     pads: dict[_Mover, int] = {}
+    close: frozenset[int] = frozenset()
     table = claims(built, sheet)
-    built, sheet = _opened(built, sheet, table)
+    built, sheet = _opened(on_their_lines(built), sheet, table)
     walks = 0
     while True:
         composer = _Composer(
@@ -356,6 +380,7 @@ def grid(
             ended,
             low,
             bare,
+            close,
             carries,
             spreads,
             draw_spares,
@@ -385,9 +410,14 @@ def grid(
                 bare = frozenset()
                 continue
             # A name that the page leaves out keeps its lane, so the next walk moves no line.
-            if composer.unused <= bare:
+            if not composer.unused <= bare:
+                bare |= composer.unused
+                continue
+            if composer.risen <= close:
                 return found
-            bare |= composer.unused
+            # A row that belongs to the block above takes one track less, so the tracks move.
+            close |= composer.risen
+            known = composer.places
             continue
         walks += 1
         if walks > len(composer.places) + 1:
@@ -540,7 +570,7 @@ class _Return:
 class _Ending:
     """A load, a sense or a feed, which waits for the column where the rows end."""
 
-    item: BuiltRef
+    item: BuiltRef | BuiltGround
     ats: tuple[_At | None, ...]
     track: int
     ret: _Ret | None
@@ -630,6 +660,8 @@ class _Composer:
     lowered: frozenset[tuple[int, Tap]] = frozenset()
     # The names of blocks that no line leaves and that the page can do without (`_needless`).
     bare: frozenset[_Head] = frozenset()
+    # The blocks that belong to the block above them, by their `id()` (`risen`).
+    close: frozenset[int] = frozenset()
     # The stubs that each symbol has a pin for, or None when every part can have every stub.
     carries: Carries | None = None
     # Which symbols can stand as one box over the rows of a span, or None when every symbol can.
@@ -697,6 +729,8 @@ class _Composer:
     started: dict[_Head, tuple[BuiltPower, object, frozenset[NodeId]]] = field(default_factory=dict)
     left: set[_Head] = field(default_factory=set)
     unused: set[_Head] = field(default_factory=set)
+    # The blocks whose line runs up to the earth pin of the symbol above, by their `id()`.
+    risen: set[int] = field(default_factory=set)
     # The row or the end that the walk is at, by its `id()`, and how many branches of an `Or` in
     # its header the walk has met.
     item: int = 0
@@ -933,6 +967,8 @@ class _Composer:
         top = 0
         shared: dict[_Shared, _At] = {}
         names: tuple[str, ...] = ()
+        # Each block with one end, by the place of the end in `pending`.
+        alone: dict[int, int] = {}
         for block in self.sheet.blocks:
             if id(block) in self.quiet:
                 # The block draws nothing, so it takes no track (`_quiet`).
@@ -941,9 +977,16 @@ class _Composer:
             if rails is None or set(rails) != set(names):
                 shared = {}
             names = rails or ()
-            began = self._drawn_yet()
+            began, inside = self._drawn_yet(), len(self.ranges)
             start, top = self._power(block, (), top, self.group - 1, None, 0, shared)
+            if len(self.pending) == began[1] + 1:
+                alone[began[1]] = id(block)
             self._range(block, start, top, 0, began)
+            if id(block) in self.close:
+                # The row belongs to the block above, so a page keeps the two together.
+                above = max(k for k, r in enumerate(self.ranges[:inside]) if r.depth == 0)
+                self.ranges[above] = replace(self.ranges[above], stop=top)
+                self.ranges[inside:] = [replace(r, depth=r.depth + 1) for r in self.ranges[inside:]]
         for pin in sorted(self.headed):
             cell = self.pen.find(pin)
             if cell is not None:
@@ -959,6 +1002,11 @@ class _Composer:
             default=0,
         )
         land, depth = self._ends(end)
+        self.risen = {
+            alone[k]
+            for k, drew in self.drawn_at_end.items()
+            if k in alone and any(self.glyphs[index].joins is not None for index in drew)
+        }
         stubs = self._stubs()
         done = self.pen.finish(land + 2 + depth)
         self.wrong = self._misled() | self.pen.astray(done)
@@ -1881,7 +1929,8 @@ class _Composer:
                 moved = cell.line if line is None else line + (cell.line or 0)
                 cells[at] = replace(cell, glyph=index, line=moved)
         stubs = tuple(replace(stub, glyph=where[stub.glyph][0]) for stub in found.stubs)
-        return replace(found, cells=cells, glyphs=tuple(glyphs), stubs=stubs)
+        moves = {index: to for index, (to, _) in where.items()}
+        return replace(found, cells=cells, glyphs=renumbered(glyphs, moves), stubs=stubs)
 
     # ── Blocks ─────────────────────────────────────────────────────────
 
@@ -1989,9 +2038,13 @@ class _Composer:
             at = self._tap(pin, where, top, id(block))
             lines[i] = replace(at, pins=at.pins | joined.pins, names=joined.names)
         head = top
-        if fresh or block.ret is not None:
+        # The line of a block that belongs to the block above starts at a name on its own track.
+        close = id(block) in self.close and block.ret is None
+        if (fresh and not close) or block.ret is not None:
             self.kinds[top] = "head"
             top += 1
+        elif close:
+            self.kinds[top] = "close"
         elif shared:
             self.kinds[top] = "block"
         base = self._lanes(column) if depth else 0
@@ -2019,7 +2072,7 @@ class _Composer:
             ink = (_Ink(partial(self.left.add, name)),)
             at = _At(point, head, lane, lane, True, given, bank, _names(source), name=name, ink=ink)
             ats.append(at)
-            if shared is not None:
+            if shared is not None and not close:
                 shared[_key(source, point)] = at
         if depth and fresh:
             column = self._symbol_column(base + len(fresh))
@@ -2241,6 +2294,7 @@ class _Composer:
                 )
                 top = self._lower(item, top)
                 ats, column = self._enter(found, feeds, top, column)
+                column = self._beside(item, found, column)
                 first = len(self.glyphs)
                 outs, column = self._box(found, tuple(ats), top, column, "part")
                 head = self._first(found)
@@ -3318,6 +3372,10 @@ class _Composer:
             lines = self._lines(waiting)
             column = end - self.group * self._deep(lines, waiting.ats)
             ats, _, chained = self._into(lines, waiting.ats, column, "end")
+            if isinstance(waiting.item, BuiltGround) or self._earthed(waiting.item):
+                self._ground(waiting.item, ats[0], waiting.track, end)
+                self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
+                continue
             outs = self._part(waiting.item, ats, waiting.track, end, "end", chained)
             self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
             if not waiting.load:
@@ -3522,6 +3580,118 @@ class _Composer:
             if at is not None and _same(at.point, point):
                 self._join(at, waiting.track + i, end)
 
+    # ── The ends of ground rows ────────────────────────────────────────
+
+    def _earthed(self, ref: BuiltRef) -> bool:
+        """Say whether *ref*, where a row ends, is the earth pin of a device drawn part by part.
+
+        Only `feed(M1.earth)` ends a row on a pin and not on a part. The
+        figure of a block device, such as a drive, draws its earth pin. So
+        the row ends at a screw there, with a reference to the figure.
+        """
+        if not isinstance(ref, BuiltPartRef) or ref.screw is None or not any(ref.pins):
+            return False
+        return ref.part is None and ref.device not in self.blocks
+
+    def _beside(self, item: BuiltRow, found: Box, column: int) -> int:
+        """Return the first column, from *column* on, for *found*, the header of row *item*.
+
+        A ground row under the row of its device often goes through the same
+        cable or the same strip. Its last such core or terminal then stands
+        in the column of the other row's, so the cores of the cable stand
+        under each other. Any other header starts at *column*.
+        """
+        end = item.body[0] if len(item.body) == 1 else None
+        above = self.pending[-1] if self.pending else None
+        if (
+            not isinstance(end, BuiltEnd)
+            or not isinstance(end.item, BuiltPartRef)
+            or not self._earthed(end.item)
+            or not isinstance(above, _Ending)
+            or not isinstance(above.item, BuiltPartRef)
+            or above.item.device != end.item.device
+        ):
+            return column
+        tracks = range(above.track, above.track + max(len(above.item.pins), 1))
+        beside = {glyph.device: glyph.column for glyph in self.glyphs if glyph.track in tracks}
+        for k, each in reversed(list(enumerate(found.boxes))):
+            if isinstance(each.item, BuiltPartRef) and each.item.device in beside:
+                return max(column, beside[each.item.device] - k * self.group)
+        return column
+
+    def _ground(self, item: BuiltRef | BuiltGround, at: _At | None, track: int, end: int) -> None:
+        """Draw the end of a ground row in column *end*: at an earth pin, or at the mark of a rail."""
+        pin = item.pins[0][0] if item.pins and item.pins[0] else None
+        fed = at is not None and pin is not None and _same(at.point, pin.point)
+        if isinstance(item, BuiltGround):
+            glyph = Glyph("ground", None, track, end, 1, item.name)
+            number = item.name
+        else:
+            assert pin is not None
+            label = _pin_name(pin.pin)
+            glyph = Glyph(
+                "pin",
+                None,
+                track,
+                end,
+                1,
+                f"{item.device}:{label}",
+                pins=((label, None),),
+                device=item.device,
+                joins=self._over(item.device, pin, track, end),
+            )
+            number = self._number(pin.point)
+        port = Port(pin.pin, pin.point, wire=pin.wire) if pin is not None else None
+        cell = Cell("screw", "", len(self.glyphs), 0, port, number=number if fed else None)
+        self.pen.put(track, end, cell)
+        self.glyphs.append(glyph)
+        if fed and at is not None and pin is not None:
+            self._cross(at, pin)
+            self._join(at, track, end)
+
+    def _over(self, tag: str, pin: BuiltPinAt, track: int, end: int) -> int | None:
+        """Return the glyph whose earth pin the line on *track* can run up to, or None.
+
+        It is the topmost symbol of device *tag* with an earth pin, when it
+        stands over the track in column *end* and nothing stands between
+        the two. A symbol takes one line at its earth pin. So the value is
+        None when another row or a tail of a `.pin()` has that place, also
+        for another earth pin of the device.
+        """
+        mine = {
+            PinId(tag, name)
+            for each in self.built.devices
+            if each.tag == tag
+            for name in each.points
+        }
+        if self._tail(mine, pin.wire) or any(
+            glyph.device == tag and glyph.joins is not None for glyph in self.glyphs
+        ):
+            return None
+        tracks = [
+            (glyph.track, index)
+            for index, glyph in enumerate(self.glyphs)
+            if glyph.device == tag and "earth" in glyph.stubs
+        ]
+        if not tracks:
+            return None
+        _, index = min(tracks)
+        glyph = self.glyphs[index]
+        under = glyph.track + glyph.lines
+        clear = all((t, end) not in self.pen.glyphs for t in range(under, track))
+        return index if glyph.column == end and under <= track and clear else None
+
+    def _tail(self, pins: Set[NodeId], wire: WireId | None) -> bool:
+        """Say whether a `.pin()` wires one of *pins* to an earth rail with another wire than *wire*."""
+        rails = {RailId(rail.name) for rail in self.built.rails if rail.earth}
+        return any(
+            each.id != wire
+            and not pins.isdisjoint((each.start, each.end))
+            and not rails.isdisjoint((each.start, each.end))
+            and any(place.kind == "pin" for places in each.places for place in places)
+            for each in self.built.wires
+        )
+
     # ── Stubs ──────────────────────────────────────────────────────────
 
     def _stubs(self) -> tuple[Stub, ...]:
@@ -3542,6 +3712,14 @@ class _Composer:
             for port in (cell.w, cell.e)
             if port is not None and port.pin is not None
         }
+        # The wire that a ground row brings to each earth pin. A tail draws the others there.
+        rowed = {
+            port.pin: port.wire
+            for cell in self.pen.glyphs.values()
+            if cell.glyph is not None and self.glyphs[cell.glyph].kind == "pin"
+            if (port := cell.w) is not None and port.pin is not None
+        }
+        tailed = {pin for pin, wire in rowed.items() if self._tail({pin}, wire)}
         first: dict[tuple[str, str], int] = {}
         order = sorted(range(len(self.glyphs)), key=lambda i: (self.glyphs[i].track, i))
         for i in order:
@@ -3552,7 +3730,7 @@ class _Composer:
         on: dict[NodeId | None, list[tuple[WireId, tuple[NodeId, ...]]]] = {}
         for wire in self.built.wires:
             # A bar on no point is on no stub's point (`BuiltWire.point`).
-            if wire.point is not None:
+            if wire.point is not None and wire.id not in rowed.values():
                 on.setdefault(wire.point, []).append(
                     (wire.id, wire.drawn or (wire.start, wire.end))
                 )
@@ -3595,7 +3773,7 @@ class _Composer:
                     break
                 if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
                     continue
-                ports = self._ports(device, entry.pins, drawn)
+                ports = self._ports(device, entry.pins, drawn - tailed)
                 if ports:
                     to = Port(None, self.rails.get(entry.target.name), (RailId(entry.target.name),))
                     found.append(stub(earthed, "earth", ports, to))

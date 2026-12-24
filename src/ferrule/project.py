@@ -517,10 +517,10 @@ class DeviceRec:
     the part names and common pins that its entries name.
     `check` is the type's `check(view)` rule. `contactor` is True when the
     type is a contactor, `soft_starter` when it is a soft starter, and
-    `estop` when it is an emergency stop. `main` is
-    True when the declaration says `main=True`, and None when the type has no
-    such option. `premade`
-    is True when the type is a pre-made cable, such as a cordset. `pigtail`
+    `estop` when it is an emergency stop. `groundable` is True when a panel
+    may connect an output of the type to earth. `main` is True when the
+    declaration says `main=True`, and None when the type has no such option.
+    `premade` is True when the type is a pre-made cable, such as a cordset. `pigtail`
     is True when the pins are the leads of a cable that comes out of the
     device, such as a sensor with no connector. `moves` is the type's
     `moves`, with only the moved parts that the device has. Once a block
@@ -669,6 +669,7 @@ class DeviceRec:
     part_symbols: dict[str, str] = field(default_factory=dict)
     contactor: bool = False
     soft_starter: bool = False
+    groundable: bool = False
     estop: bool = False
     main: bool | None = None
     premade: bool = False
@@ -997,6 +998,21 @@ class DeviceRec:
         """Return pin *name* in the code of a hint, as `power()` starts at a screw: `R1["A1"]`."""
         return Code(self.row_code, f"[{json.dumps(self.written(name), ensure_ascii=False)}]")
 
+    @property
+    def earths(self) -> list[str]:
+        """The names of the earth pins."""
+        return [name for name, pin in self.pins.items() if pin.function == "Earth"]
+
+    def earth_name(self, pin: str) -> str:
+        """Return what a row writes after the device for earth pin *pin*: `.earth`, or `["PE2"]` of several."""
+        if self.earths == [pin]:
+            return ".earth"
+        return f"[{json.dumps(self.written(pin), ensure_ascii=False)}]"
+
+    def earth_code(self, pin: str) -> Code:
+        """Return earth pin *pin* in the code of a hint: `pump.earth`."""
+        return Code(self.row_code, self.earth_name(pin))
+
     def named_part(self, name: str) -> tuple[DeviceRec, str]:
         """Return the device on which a row names part *name*, and the name of the part there.
 
@@ -1064,11 +1080,12 @@ class Element:
     only NO contact of several, or `PB1` for the one part that a block adds
     to PB1. `via_device` is the device whose name the row used, such as M1,
     when the part is a block's. `screw` is the pin that
-    the file names in brackets, as in `L1["X1"]`. `part` is then None, and
-    `via` is the name with its brackets. `labels_at` is where the call that wrote `labels` is, such
-    as `PWS1.pos("24vdc")` on the line that keeps it in a variable. It is
-    None when the element has no labels. `doubt` says which contacts the row
-    names when its words fit no single one of them. `part` is then None.
+    the file names in brackets, as in `L1["X1"]`, or as `M1.earth`. `part`
+    is then None, and `via` is the name with its brackets. `labels_at` is
+    where the call that wrote `labels` is, such as `PWS1.pos("24vdc")` on
+    the line that keeps it in a variable. It is None when the element has no
+    labels. `doubt` says which contacts the row names when its words fit no
+    single one of them. `part` is then None.
     `details` is what `color=`, `gauge=` and `kind=` state in the same call as
     the labels.
     `relay` is the relay of a module that the row names alone, such as the
@@ -1089,6 +1106,11 @@ class Element:
     doubt: Doubt | None = None
     details: Details = NONE_STATED
     relay: Relay | None = None
+
+    @property
+    def earth(self) -> str | None:
+        """The earth pin that the row names, as `M1.earth` or `M1["PE"]`, or None."""
+        return self.screw if self.screw in self.device.earths else None
 
     @property
     def bank_or_part(self) -> str | None:
@@ -1262,11 +1284,19 @@ def misplaced_detail(detail: Detail, on: str, at: Where) -> Finding:
 
 
 @dataclass(eq=False)
+class Ground:
+    """The earth rail that a row ends on, as in `feed(PE)`. `where` is where the row names it."""
+
+    rail: Rail
+    where: Where
+
+
+@dataclass(eq=False)
 class Endpoint:
     """`load(...)`, `sense(...)` or `feed(...)`: where a row ends."""
 
     verb: Literal["load", "sense", "feed"]
-    element: Element | Lines
+    element: Element | Lines | Ground
     where: Where
     seq: int
     comment: str | None = None
@@ -1305,6 +1335,13 @@ class PowerBlock:
     body: list[PowerBlock | WireBlock | Endpoint] = field(default_factory=list)
     ret: Rail | Point | Element | None = None
     ret_at: Where | None = None
+
+    @property
+    def earth_beside(self) -> list[Rail]:
+        """The earth rails that stand beside other lines. That is a mistake, and a finding reports it."""
+        rails = [s for s in self.sources if not isinstance(s, Point | Element | Lines)]
+        earths = [rail for rail in rails if rail.is_earth]
+        return earths if len(earths) < len(self.sources) else []
 
 
 @dataclass(eq=False)

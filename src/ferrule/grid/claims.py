@@ -62,6 +62,7 @@ from ferrule.boxes import Box, box, header
 from ferrule.built import (
     BuiltBankRef,
     BuiltEnd,
+    BuiltGround,
     BuiltPartRef,
     BuiltPinAt,
     BuiltPower,
@@ -228,7 +229,7 @@ def _parts(
     item: BuiltRow | BuiltEnd, spot: Spot, found: Box, leads: bool = True
 ) -> Iterator[_Mention]:
     """Yield each line of each part in *found*, which stands at *spot*."""
-    if found.kind == "part":
+    if found.kind == "part" and not isinstance(found.item, BuiltGround):
         assert isinstance(found.item, BuiltPartRef | BuiltBankRef)
         for i, line in enumerate(found.item.pins):
             yield _Mention(item, spot._replace(place=(*spot.place, i)), found.item, line, leads)

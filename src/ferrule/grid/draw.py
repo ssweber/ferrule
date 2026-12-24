@@ -146,7 +146,8 @@ def _entry(
 ) -> tuple[tuple[tuple[str, str], ...], Owner]:
     """Return the data of the group of *entry*, and what the group sits in."""
     grid = placed.grid
-    at = entry.at
+    # The line from a ground row up to an earth pin belongs to the wire of the row.
+    at = entry.to if entry.layer == "stubs" and entry.to is not None else entry.at
     if isinstance(at, AtCell):
         return (("cell", f"{at.track},{at.column}"),), None
     if isinstance(at, (AtRoom, AtComment)):
@@ -158,7 +159,7 @@ def _entry(
         data += (("device", glyph.device),)
     if entry.stub is not None:
         return data, stubs.get(entry.stub)
-    if entry.layer == "stubs":
+    if entry.layer == "stubs" and entry.to is None:
         # The name at the end of a stub belongs where the stub belongs.
         under = [i for i, stub in enumerate(grid.stubs) if stub.glyph == index]
         return data, stubs.get(under[0]) if len(under) == 1 else ("glyph", str(index))
@@ -305,7 +306,7 @@ def _leads(placed: Placed, track: int, column: int) -> list[tuple[Side, list[Sha
         lead: list[Shape] = []
         if start != end:
             drawn = Line(*start, *end, "line")
-            if pin.bare and len(found.sides) == 1:
+            if pin.bare and len(found.sides) == 1 and glyph.joins is None:
                 # The one line into a pin with no ink ends free, and stops short of it.
                 drawn = drawn.stopped(placed.style.free_end)
             elif side not in found.sides:

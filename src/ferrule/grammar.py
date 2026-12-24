@@ -52,10 +52,12 @@ from ferrule.mount import pair
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through
 from ferrule.project import (
+    EARTH,
     DeviceRec,
     Doubt,
     Element,
     Endpoint,
+    Ground,
     Lines,
     Point,
     PowerBlock,
@@ -67,6 +69,7 @@ from ferrule.project import (
     Verb,
     WireBlock,
     _Comment,
+    earth_rails,
     lines_code,
     lines_text,
     py_name,
@@ -484,6 +487,13 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
             block.ret_at = self._ret_arg.at or self.where
             block.ret = _ret(project, self._ret, self.where, self._ret_arg)
         spoils = spoiled([*self._sources, self._ret]) or parent in project._spoiled
+        for item, arg in zip(self._sources, self._args, strict=True):
+            if isinstance(item, Rail) and item in block.earth_beside:
+                project.report_named(
+                    "earth-line",
+                    site(arg.at or self.where, "earth beside the lines of a supply"),
+                    hint=lambda rail=item: Hint("write ", _ground_row(rail, block)),
+                )
         _open(project, parent, block, spoils)
         self._block = block
 
@@ -715,6 +725,9 @@ def feed(*items: Any) -> None:
 
     `power()` on the part starts from its load side. A terminal or a bank is
     one point, so `power()` on it starts from the same point.
+
+    A ground row ends on the earth pin of a device, as `feed(M1.earth)`, or
+    on an earth rail, as `feed(PE)`.
     """
     _endpoint("feed", items)
 
@@ -1021,12 +1034,19 @@ def _source_lines(
         return [Lines(places, place, reported=nested)] if places else []
     good = [isinstance(item, Rail | Point | Ref | Device) for item, _ in leaves]
     if any(good):
+        earths = [item for item, _ in leaves if isinstance(item, Rail) and item.is_earth]
+        # An earth rail can't stand beside the other lines without the parentheses either.
+        beside = earths if len(earths) < len(leaves) else []
+        lines = [written_code(*leaf) for leaf in leaves if leaf[0] not in beside]
+        flat = Hint("write ", Code("power(", code_list(lines), ")"))
         project.report(
             "bad-item",
             site(place, "parentheses accept only a core, a terminal, a bank or a screw"),
-            hint=Hint("write ", Code("power(", code_list([written_code(*x) for x in leaves]), ")"))
-            if all(good)
-            else "remove the parentheses",
+            hint="remove the parentheses"
+            if not all(good)
+            else Hint(flat, ", and ", _ground_row(beside[0]))
+            if beside
+            else flat,
         )
     sources = [_source(project, item, at, one) for item, one in leaves]
     return [source for source in sources if source is not None]
@@ -1061,8 +1081,10 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         leave_out(project, items, verb)
         return
     item = items[0] if len(items) == 1 else None
-    element: Element | Lines
-    if isinstance(item, tuple) and (verb == "feed" or _all_places(item)):
+    element: Element | Lines | Ground
+    if isinstance(item, Rail) and item.is_earth and verb == "feed":
+        element = Ground(item, args[0].at or at)
+    elif isinstance(item, tuple) and (verb == "feed" or _all_places(item)):
         element = _lines(project, "feed", item, at, args[0])
         if verb != "feed":
             element.reported = True
@@ -1112,6 +1134,22 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
     parent.body.append(
         Endpoint(verb, element, at, project.next_seq(), comment=_take_comment(project, parent))
     )
+
+
+def _ground_row(rail: Rail, block: PowerBlock | None = None) -> Hint:
+    """Return the words of a hint that say to write the line of earth *rail* as a row of its own.
+
+    They show the whole row when one device in *block*, where the line
+    stands beside others, has one earth pin.
+    """
+    named = {id(el.device): el.device for el in elements(block)} if block is not None else {}
+    grounded = [rec for rec in named.values() if len(rec.earths) == 1]
+    if len(grounded) != 1:
+        return Hint("the ground line as a row of its own, which starts from ", rail.code)
+    (rec,) = grounded
+    end = rec.earth_code(rec.earths[0])
+    row = Code("with power(", rail.code, "): feed(", end, ")")
+    return Hint("the ground line as a row of its own: ", row)
 
 
 def _all_places(group: Sequence[Any]) -> bool:
@@ -1335,14 +1373,15 @@ def _fresh(item: Or | And) -> Or | And:
 
 def _point_in_header(project: RecordedProject, item: Rail | Point, at: Where, arg: Written) -> None:
     text = arg.text or _text(item)
+    code = written_code(item, arg)
+    start = Hint("start from it with ", Code("power(", code, ")"))
+    fix = Hint(start, ", or make it the first element of an Or branch")
+    if isinstance(item, Rail) and item.is_earth:
+        fix = Hint(start, ", or end the row on it with ", Code("feed(", code, ")"))
     project.report(
         "point-in-header",
         site(at, f"a {'rail' if isinstance(item, Rail) else 'named point'}, not a device", text),
-        hint=Hint(
-            "start from it with ",
-            Code("power(", written_code(item, arg), ")"),
-            ", or make it the first element of an Or branch",
-        ),
+        hint=fix,
     )
 
 
@@ -1362,6 +1401,19 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
     label = "not a device or one of its parts"
+    if isinstance(item, Rail) and item.is_earth:
+        label = f"an earth rail, and only feed() ends on one, not {verb}()"
+        hint = Hint("end the row on it with ", Code("feed(", item.code, ")"))
+    elif isinstance(item, Rail) and verb == "feed":
+        label = "a line of a supply, and feed() accepts only an earth rail"
+        hint = "end the row on a terminal, or on a part that passes the power on, such as feed(C1.poles)"
+        if item.neutral:
+            hint = Hint(
+                "for the return of a load, write ",
+                Code("ret=", item.code),
+                " in the power() of its row. To ground the neutral, start a row from it: ",
+                Code("with power(", item.code, "): feed(", _earth_code(project), ")"),
+            )
     if method := strip_method(item):
         label, hint = method
     if isinstance(item, list) and _all_places(item):
@@ -1376,6 +1428,11 @@ def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None
         else:
             hint = Hint("write ", places)
     project.report("bad-item", site(at, label), hint=hint)
+
+
+def _earth_code(project: RecordedProject) -> Code:
+    """Return the first earth rail of the drawing in the code of a hint, or `PE` with none."""
+    return next((rail.code for rail in earth_rails(project)), Code(EARTH))
 
 
 def _bare_family(project: RecordedProject, item: RefList, at: Where) -> None:
@@ -1522,7 +1579,7 @@ def _named_part(rec: DeviceRec, name: str) -> Part:
 def check_element(project: RecordedProject, element: Element, verb: Verb) -> None:
     """Report a part that *verb* doesn't take, a misused `~`, or an empty label."""
     if element.screw is not None:
-        if verb != "power":
+        if verb != "power" and not (verb == "feed" and element.earth is not None):
             _screw_item(project, element, verb)
         return
     rec = element.device
@@ -1674,6 +1731,24 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
     rec = element.device
     pin = element.screw or ""
     project.covered.append((rec, pin))
+    if element.earth is not None:
+
+        def hint_of_earth() -> Hint:
+            pin_code = rec.earth_code(pin)
+            end = Hint("end the row on it with ", Code("feed(", pin_code, ")"))
+            if verb != "wire":
+                return end
+            return Hint(end, ", and go on from there with ", Code("power(", pin_code, ")"))
+
+        label = f"an earth pin, and only feed() ends a row on one, not {verb}()"
+        if verb == "feed":
+            label = "an earth pin, which takes a row of its own"
+        project.report_named(
+            "bad-item",
+            site(element.where, label),
+            hint=hint_of_earth,
+        )
+        return
 
     def hint() -> Hint:
         parts = [
@@ -1821,7 +1896,7 @@ def elements(item: PowerBlock | WireBlock | Endpoint) -> Iterator[Element]:
             assert_never(other)
 
 
-def _named(item: Rail | Point | Element | Lines | Or | And) -> Iterator[Element]:
+def _named(item: Rail | Point | Element | Lines | Ground | Or | And) -> Iterator[Element]:
     """Yield the parts that one item of a header, a `power()` or an end names."""
     match item:
         case Element():
@@ -1834,7 +1909,7 @@ def _named(item: Rail | Point | Element | Lines | Or | And) -> Iterator[Element]
         case And():
             for each in item.items:
                 yield from _named(each)
-        case Rail() | Point():
+        case Rail() | Point() | Ground():
             return
         case other:
             assert_never(other)

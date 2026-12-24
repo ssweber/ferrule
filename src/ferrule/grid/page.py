@@ -390,6 +390,9 @@ def _refer(
     rows: dict[tuple[str, str], list[xref.Spot]] = {}
     ends: list[xref.End] = []
     contacts: dict[Moved, list[xref.Spot]] = {}
+    # The first symbol of each device, and the first one that has an earth pin.
+    firsts: dict[str, xref.Spot] = {}
+    earthed: dict[str, xref.Spot] = {}
     rank = {put.grid.label: k for k, (_, put) in enumerate(placed)}
     # The place of each pin on each figure that draws it, in the order of the pages.
     on_figure: dict[tuple[str, str], list[xref.Spot]] = {}
@@ -413,6 +416,10 @@ def _refer(
                     parts.setdefault((glyph.device, part), []).append((spots[line], glyph.nc))
                 for contact, line in contacts_of(grid, glyph, held.coils).items():
                     contacts.setdefault(contact, []).append(spots[line])
+                for spot in spots.values():
+                    firsts.setdefault(glyph.device, spot)
+                    if "earth" in glyph.stubs:
+                        earthed.setdefault(glyph.device, spot)
             if glyph.kind not in NAME_KINDS:
                 for track, column in cells_of(glyph):
                     # The middle of the box along the lines, at the line of the pin.
@@ -484,6 +491,12 @@ def _refer(
                 if key is None or key not in on_figure:
                     return None
                 return Entry("references", at, on([key]))
+            case "pin":
+                tag = glyph.device or ""
+                spot = earthed.get(tag) or firsts.get(tag)
+                if spot is None:
+                    return None
+                return Entry("references", at, xref.cite(spot, style, seen))
             case "contact":
                 contact = cite.contact
                 assert contact is not None

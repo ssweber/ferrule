@@ -74,6 +74,10 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "barless": a line between two terminals of a jumper bar that stands for
   no wire, and for no bar whose terminals the sheet draws. The rules for
   these two follow the rules for a stretch.
+- "misjoined": the line of a ground row that runs up to the wrong symbol
+  (`Glyph.joins`). The symbol is of the device of the earth pin, it has an
+  earth pin, and it stands over the end of the line with nothing between.
+  One line comes to its earth pin, and a stub there is a line too.
 - "twice": a second symbol for one terminal on the sheet. The rules
   for terminal symbols follow the rules for a page cut.
 
@@ -120,6 +124,9 @@ A sheet asks its pages for each of these:
 - A name for each rail that a block starts from, when a row or an end
   starts there. The rail of a `ret=` needs a name only where a load
   returns to it. The rule for Return pins asks for that name.
+- An earth mark for each row that ends on an earth rail, as with
+  `feed(PE)`. The check reads the wire into the rail on the point of the
+  row's line, as the composer does (`ferrule.grid.grounds`).
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
 - A net that joins the Return pin of each load with a name of the pin's
@@ -355,6 +362,7 @@ from ferrule.built import (
     BuiltBankRef,
     BuiltBranches,
     BuiltEnd,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -385,6 +393,7 @@ from ferrule.grid.cells import (
     groups,
     parts_of,
 )
+from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.screws import Screws
 from ferrule.ids import BankId, CoreId, PinId, RailId, TerminalId, tag_of
 
@@ -392,7 +401,7 @@ if TYPE_CHECKING:
     from ferrule.ids import NodeId, WireId
 
 # The kinds of glyph that draw a part reference of a header or of an end.
-_ROWS = ("part", "terminal", "core", "end")
+_ROWS = ("part", "terminal", "core", "end", "pin", "ground")
 # The kinds of those glyphs that a row goes on from. A `load()`, a `sense()` or a `feed()` is the
 # end of its row, so no line need leave its last pin.
 _ON = ("part", "terminal", "core")
@@ -694,6 +703,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
 
     *pages* holds every page of the sheet, in order.
     """
+    built = on_their_lines(built)
     found = [
         Fault(p.kind, p.text, (p.track, p.column), page.label)
         for page in pages
@@ -732,6 +742,11 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         for pin in sorted(asked.started - asked.named - cells - given)
     ]
     found += [Fault("undrawn", f"the name of rail {name}") for name in sorted(asked.rails - given)]
+    drawn_by = [pages[k].glyphs[cell.glyph] for k, _, cell in every if cell.glyph is not None]
+    marks = Counter(glyph.text for glyph in drawn_by if glyph.kind == "ground")
+    found += [
+        Fault("undrawn", f"the earth mark of rail {name}") for name in sorted(asked.marks - marks)
+    ]
     found += [
         Fault("undrawn", f"the name of the rail of {pin}", ends=(pin,))
         for pin, rails in sorted(asked.outputs.items())
@@ -869,6 +884,38 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             on = tuple(dict.fromkeys(end for p in line.ports for end in _first(p)))
             found.append(Fault("false", text, at, pages[k].label, ends=on))
     found += _continued(pages, whole)
+    found += _misjoined(pages)
+    return found
+
+
+def _misjoined(pages: Sequence[Grid]) -> list[Fault]:
+    """Return a fault for each ground row whose line runs up to the wrong symbol.
+
+    The module docstring states the rule.
+    """
+    found: list[Fault] = []
+    for page in pages:
+        lines = Counter(stub.glyph for stub in page.stubs if stub.name == "earth")
+        lines += Counter(glyph.joins for glyph in page.glyphs if glyph.joins is not None)
+        for (track, column), cell in sorted(page.cells.items()):
+            end = page.glyphs[cell.glyph] if cell.glyph is not None else None
+            if end is None or end.joins is None or cell.w is None or cell.w.pin is None:
+                continue
+            symbol = page.glyphs[end.joins]
+            under = symbol.track + symbol.lines
+            between = any((t, column) in page.cells for t in range(under, track))
+            if (
+                symbol.device != tag_of(cell.w.pin)
+                or "earth" not in symbol.stubs
+                or symbol.column != column
+                or under > track
+                or between
+                or lines[end.joins] > 1
+            ):
+                text = f"the line to {cell.w.pin}, which runs to the wrong symbol"
+                found.append(
+                    Fault("misjoined", text, (track, column), page.label, ends=(cell.w.pin,))
+                )
     return found
 
 
@@ -1022,7 +1069,8 @@ class _Asked:
     it from the pin or from another terminal of its bar. It is also the point
     of an `as` name that the row ends at. Each comes with the pins that such
     a wire starts at. For a row that runs along a bar to the next terminal,
-    that is the next terminal.
+    that is the next terminal. `marks` counts the rows that end on each
+    earth rail, by the name of the rail.
     """
 
     named: set[NodeId] = field(default_factory=set)
@@ -1039,6 +1087,7 @@ class _Asked:
     into: dict[NodeId, set[WireId]] = field(default_factory=dict)
     before: dict[NodeId, set[NodeId]] = field(default_factory=dict)
     left: dict[NodeId, dict[NodeId, set[NodeId]]] = field(default_factory=dict)
+    marks: Counter[str] = field(default_factory=Counter)
 
     def leave(self, pin: NodeId, to: NodeId, start: NodeId) -> None:
         """Note that a row goes on from *pin* to *to*, and that the line to *to* can leave *start*."""
@@ -1182,7 +1231,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     def idle(item: BuiltPower | BuiltRow | BuiltEnd) -> bool:
         """Say whether *item* only feeds banks that no wire ends at, so that the page draws none of it."""
         if isinstance(item, BuiltEnd):
-            return all(map(nowhere, _parts(item.item)))
+            return not isinstance(item.item, BuiltGround) and all(map(nowhere, _parts(item.item)))
         return isinstance(item, BuiltPower) and bool(item.body) and all(map(idle, item.body))
 
     def walk(
@@ -1209,6 +1258,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 lines = [line.union(*(ended.get(each, ()) for each in line)) for line in lines]
         match item:
             case BuiltEnd():
+                if isinstance(item.item, BuiltGround):
+                    found.marks[item.item.name] += 1
                 heads: tuple[BuiltItem, ...] = (item.item,)
                 for ref in _parts(item.item) if item.kind == "load" else ():
                     heads += tuple(returns(ref))
@@ -1903,6 +1954,7 @@ def _in_air(
     """
     of = {place: line for line in lines for place in line.ends}
     wired = {wire.point for wire in built.wires if wire.point is not None}
+    earths = {RailId(rail.name) for rail in built.rails if rail.earth}
     # The pins that a line leaves, and the first cell of each pin that no line leaves there.
     reached: set[NodeId] = set()
     in_air: dict[NodeId, Fault] = {}
@@ -1948,6 +2000,7 @@ def _in_air(
                 going = [of[k, at, side] for side in SIDES if side in sides and side in cell.sides]
                 if port.pin is None:
                     # A name that gives a terminal, such as "TB-1 / P", stands for it on its line.
+                    # A row from an earth pin starts at a name that gives the pin, such as "M1 PE".
                     on = {
                         name
                         for line in going
@@ -1955,7 +2008,9 @@ def _in_air(
                         for name in _labels(end)
                     }
                     for name in port.names:
-                        if isinstance(name, _PLACED):
+                        if isinstance(name, _PLACED) or (
+                            port.point in earths and name != port.point
+                        ):
                             named.setdefault(name, set()).update(on)
                 elif any(len(line.ends) > 1 for line in going):
                     reached.add(port.pin)

@@ -25,6 +25,8 @@ a glyph:
 - At the name of a rail that stands for a supply output of a device drawn
   as a block, one entry that names the output's terminal on each figure
   that draws it.
+- At the name of an earth pin where a ground row ends, such as "MTR1:PE",
+  one entry that names the symbol of the device.
 
 Slot "refs" of a name stands under the name, or over the name when the
 name stands over its line (`ferrule.symbols.name_mark`). Beside its line,
@@ -88,6 +90,7 @@ class Room:
     draws that figure on. `coils` says which contacts each coil moves.
     `contacts` holds how many times the rows draw each contact that a coil
     moves. It leaves out a free contact, and one that they draw nowhere.
+    `drawn` holds the tag of each device that a row draws a part of.
     """
 
     moves: xref.Moves
@@ -99,6 +102,7 @@ class Room:
     coils: Coils
     contacts: Mapping[Moved, int]
     figures: Mapping[PinId, frozenset[str]] = field(default_factory=dict)
+    drawn: frozenset[str] = frozenset()
 
     def on_figures(self, pins: Iterable[NodeId]) -> int:
         """Return how many pages `figures` gives the figures of *pins*, at least 1."""
@@ -121,10 +125,12 @@ class Cite:
     - "output": the terminal of supply output `pin` on each figure of its
       device that draws it.
     - "contact": each place where a row draws `contact`.
+    - "pin": the first symbol of the glyph's device that has an earth pin,
+      or else its first symbol.
     """
 
     glyph: int
-    kind: Literal["part", "figure", "arrow", "output", "contact"]
+    kind: Literal["part", "figure", "arrow", "output", "contact", "pin"]
     line: int = 0
     pin: PinId | None = None
     contact: Moved | None = None
@@ -180,6 +186,12 @@ def room(
         coils,
         contacts,
         dict(figures or {}),
+        frozenset(
+            glyph.device
+            for grid in grids
+            for glyph in grid.glyphs
+            if glyph.kind in PART_KINDS and glyph.device is not None
+        ),
     )
 
 
@@ -286,6 +298,8 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
         if pin is not None:
             text = " ".join([wide] * (room.on_figures([pin]) - 1) + [one])
             found.append((Entry("references", at, text), Cite(index, "output", pin=pin)))
+        elif glyph.kind == "pin" and glyph.joins is None and glyph.device in room.drawn:
+            found.append((Entry("references", at, wide), Cite(index, "pin")))
     return found
 
 

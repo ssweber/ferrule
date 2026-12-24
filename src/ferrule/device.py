@@ -753,6 +753,29 @@ class ScrewRef(Ref):
         return json.dumps(self.key, ensure_ascii=False)
 
 
+class EarthRef(ScrewRef):
+    """An earth pin of a device by its name in the class: `M1.earth`.
+
+    It is the screw that `M1["PE"]` names. On a device with several earth
+    pins, the messages name it by its label.
+    """
+
+    __slots__ = ()
+
+    @property
+    def name(self) -> str:
+        """The label of the pin, as `Pin.name` gives it on the class."""
+        return self.pin
+
+    @property
+    def text(self) -> str:
+        return f"{py_name(self.device._rec.tag)}{self.rec.earth_name(self.pin)}"
+
+    @property
+    def plain_code(self) -> Code:
+        return Code(self.device._rec.row_code, self.rec.earth_name(self.pin))
+
+
 class RefList:
     """A family of indexed parts before the index: `PLC1.x` in `PLC1.x[1]`.
 
@@ -1151,6 +1174,9 @@ class Device:
     motor themselves, as a soft starter's do. A contactor on the same lines
     may then bypass them (`ferrule.feeders`). A subclass of `SoftStarter`
     inherits it.
+    A type sets `groundable = True` when a panel may connect one of its
+    outputs, its Source parts, to earth, as with the secondary of a
+    transformer. On any other type, such as a drive, that wire is a short.
     A type sets `estop = True` when it is an emergency stop. The build then
     warns when the device breaks only one channel of a safety relay, even if
     another one breaks the other channel (`ferrule.checks.channels`).
@@ -1282,6 +1308,7 @@ class Device:
     word_lists: ClassVar[Mapping[str, str]] = {}
     contactor: ClassVar[bool] = False
     soft_starter: ClassVar[bool] = False
+    groundable: ClassVar[bool] = False
     estop: ClassVar[bool] = False
     premade: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
@@ -1552,6 +1579,7 @@ class Device:
             | self._part_symbols(),
             contactor=cls.contactor,
             soft_starter=cls.soft_starter,
+            groundable=cls.groundable,
             estop=cls.estop,
             main=main,
             premade=cls.premade,
@@ -1809,12 +1837,62 @@ class Device:
             return RefList(self, name)
         if name in rec.groups:
             return GroupRef(self, name)
+        if name == "earth":
+            return self._earth()
         raise UnknownName(
             "unknown-part",
             where(),
             f"{type(self).__name__} has no part {name!r}",
             self._no_part_hint(name),
             token=name,
+        )
+
+    def _ground(self, pin: Pin) -> Any:
+        """Return what a name such as `M1.second` means when the class body gives it earth pin *pin*.
+
+        That is *pin* on the device. The name `earth` means the only earth
+        pin (`_earth`). Before the device has its parts, both are *pin* itself.
+        """
+        if "_parts" not in self.__dict__ and not spoiled(self):
+            return pin
+        if getattr(type(self), "earth", None) is pin:
+            return self._lookup("earth")
+        return self._earth_pin(pin.name)
+
+    @stands_in
+    def _earth_pin(self, name: str) -> ScrewRef:
+        """Return earth pin *name*, or raise UnknownName when `define()` left it out."""
+        if name not in self._pins:
+            return self._screw(name)
+        return EarthRef(self, name, *self._owner(name))
+
+    def _earth(self) -> EarthRef:
+        """Return the only earth pin of the device. Raise UnknownName when it has none, or several."""
+        found = [name for name, pin in self._pins.items() if pin.function == "Earth"]
+        if len(found) == 1:
+            return EarthRef(self, found[0], *self._owner(found[0]))
+        rec = self._rec
+        if not found:
+            raise UnknownName(
+                "unknown-pin",
+                where(),
+                f"{type(self).__name__} has no earth pin",
+                Hint(
+                    f"if {rec.tag} has one, add it to its type, such as ",
+                    Code('earth = Earth("PE")'),
+                    ". If not, remove the row",
+                ),
+                token="earth",
+            )
+        raise UnknownName(
+            "unknown-pin",
+            where(),
+            f"{rec.tag} has {len(found)} earth pins, {_and(found)}",
+            Hint(
+                "name each by its label: ",
+                spread([rec.screw_code(name) for name in found], last=" and "),
+            ),
+            token="earth",
         )
 
     def _no_part_hint(self, name: str) -> Words:
@@ -2145,6 +2223,8 @@ class Device:
         if isinstance(key, Pin):
             # A lone pin written as a class attribute: `LS4.pin(LS4.ret, DC_0V)`.
             key = key.name
+        if isinstance(key, EarthRef) and key.device is self:
+            key = str(key.key)
         if isinstance(key, int) and not isinstance(key, bool):
             key = str(key)
         if not isinstance(key, str):
@@ -2440,6 +2520,8 @@ def _key_text(key: Any) -> str:
     # Written with double quotes, as the drawing file writes them.
     if isinstance(key, Pin):
         return f'"{key.name}"'
+    if isinstance(key, EarthRef):
+        return f'"{key.key}"'
     if isinstance(key, str):
         return f'"{key}"'
     return repr(key)

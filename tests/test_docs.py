@@ -39,6 +39,7 @@ PICTURES = {
     "concepts-blower.svg": (CONCEPTS, "conveyor.page-8.svg", "0 0 766 295"),
     "concepts-alarms.svg": (CONCEPTS, "conveyor.page-9.svg", "0 0 766 355"),
     "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
+    "concepts-ground.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 235"),
 }
 
 pytestmark = pytest.mark.skipif(not INDEX.exists(), reason="docs/ is not in the sdist")

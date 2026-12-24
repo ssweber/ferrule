@@ -158,6 +158,7 @@ class _Tracer:
             steps=[*col.steps, *((a, load) for _, a, load in started)],
             unresolved=col.unresolved | dead,
             screws=[],
+            grounds=None,
         )
         return out
 

@@ -140,6 +140,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.branches": {"boxes", "built", "grid"},
     "grid.stamp": {"built", "grid"},
     "grid.claims": {"boxes", "built", "grid"},
+    "grid.grounds": {"built"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.mismatch": {"built", "findings", "grid"},
@@ -282,6 +283,8 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
 # composer. It asks `grid.screws`, which reads only the built project, what a bank is, as the
 # composer does, so the two have one rule for it. The cells import nothing.
+# The check and the composer both ask `grid.grounds` on which line the wire of a bond is drawn,
+# because the build puts that wire on the point of the earth rail.
 # The claims read only the build. The check does not import them, because a mistake in the claims
 # would then hide the fault that it makes on a page.
 # The cut reads the cells and the nets, and nothing of the composer either.
@@ -296,6 +299,7 @@ GRID = {
         "ferrule.grid.screws",
         "ferrule.ids",
     },
+    "grid.grounds": {"ferrule.built"},
     "grid.branches": {"ferrule.boxes", "ferrule.built"},
     "grid.compose": {
         "ferrule.boxes",
@@ -303,6 +307,7 @@ GRID = {
         "ferrule.grid.branches",
         "ferrule.grid.cells",
         "ferrule.grid.claims",
+        "ferrule.grid.grounds",
         "ferrule.grid.pen",
         "ferrule.grid.screws",
         "ferrule.grid.stamp",
@@ -312,6 +317,7 @@ GRID = {
     "grid.nets": {
         "ferrule.built",
         "ferrule.grid.cells",
+        "ferrule.grid.grounds",
         "ferrule.grid.screws",
         "ferrule.ids",
     },

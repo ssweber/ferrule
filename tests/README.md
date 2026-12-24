@@ -22,7 +22,7 @@ The 150 are the same on every run. `make test-hypothesis` draws 2000 more, and o
 
 ## The drawings of `tests/test_shapes.py`
 
-`check_grid()` also runs on about 620 generated drawings. Each one starts a block from one kind of source, such as rails, a supply output, terminals, screws or a name of several points. Each one puts one kind of body item first or later in a row of one line or three. `make test` draws 84 of them. Together they have every pair of values from any two of these lists: the source, the item, the place in the row and the number of lines. `make test-hypothesis` draws the rest. The test also draws the hand-written shapes of `tests/test_shapes.py` and the drawings of `tests/pinned_shapes.py`, which an earlier layout drew wrong.
+`check_grid()` also runs on about 620 generated drawings. Each one starts a block from one kind of source, such as rails, a supply output, terminals, screws or a name of several points. Each one puts one kind of body item first or later in a row of one line or three. `make test` draws 84 of them. Together they have every pair of values from any two of these lists: the source, the item, the place in the row and the number of lines. `make test-hypothesis` draws the rest. The test also draws three sets of files: the hand-written shapes of `tests/test_shapes.py`, the drawings of `tests/pinned_shapes.py`, which an earlier layout drew wrong, and the ground rows of `tests/ground_rows.py`.
 
 `tests/test_shapes.py` also puts a text of each length from 1 to 24 letters right of the column where a row ends, beside a right rail: a name at an arrow, a bracket's name, a motor's description and the name of a rail at an earth mark. `check_grid()` runs on each one.
 

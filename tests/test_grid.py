@@ -75,6 +75,7 @@ from ferrule.built import (
 from ferrule.grid import compose, stamp
 from ferrule.grid.cells import (
     BACK,
+    CAPSULES,
     CUT_KINDS,
     NAME_KINDS,
     SIDES,
@@ -249,7 +250,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
             bare(tuple((c.w.pin if c.w else None, c.e.pin if c.e else None) for c in cells)),
         )
         for g in found.glyphs
-        if g.kind in ("part", "terminal", "core", "end")
+        if g.kind in ("part", "terminal", "core", "end", "pin")
         for part, cells in _drawn(found, g)
         # A line of a card's box that draws a free pin of a ZIPLink cable is named by no row.
         if not (g.parts and all(p.pin in tied for c in cells for p in c.ports))
@@ -644,6 +645,7 @@ SHAPES = {
     **shapes.generated(),
     **{name: shapes.drawing(rows) for name, rows in shapes.SHAPES.items()},
     **shapes.PINNED,
+    **shapes.GROUND_ROWS,
     **SHORTS,
     **FOUND,
 }
@@ -1196,12 +1198,16 @@ def shown(found: Grid) -> tuple[Counter[object], set[frozenset[NodeId]]]:
     A glyph of a pin counts by its symbol, its text and its pins. A
     block's own drawing of a screw and a line's drawing of it count the
     same. A name counts by its kind and its lines, because the number
-    in its text follows the order of the rows.
+    in its text follows the order of the rows. The capsule of a cable counts
+    by its cores, because only rows that follow each other share a capsule.
     """
     glyphs: Counter[object] = Counter()
     for glyph in found.glyphs:
         if glyph.kind in NAME_KINDS:
             glyphs[glyph.kind, glyph.lines] += 1
+        elif glyph.symbol in CAPSULES:
+            for core, pin in zip(glyph.parts, glyph.pins, strict=True):
+                glyphs[glyph.symbol, glyph.text, core, pin] += 1
         else:
             glyphs[glyph.symbol, glyph.text, glyph.pins, glyph.nc] += 1
     return glyphs, joined(found)
@@ -1360,10 +1366,11 @@ def test_a_line_from_a_pin_of_a_header_to_its_right_starts_at_a_name(
 
 
 # The usual run takes each glyph away on the drawings of `REMOVALS`: the drawings that
-# Hypothesis found, and one shape in 12. Tumbler, the pump and the probes have each kind of
-# glyph, and their tests take each glyph away too. `make test-hypothesis` does it on every
-# shape.
-REMOVALS = {*SHORTS, *FOUND, *sorted(set(SHAPES) - {*SHORTS, *FOUND})[::12]}
+# Hypothesis found, the ground rows, and one of the other shapes in 12. Tumbler, the pump, the
+# probes and the ground rows have each kind of glyph, and their tests take each glyph away too.
+# `make test-hypothesis` does it on every shape.
+_ALWAYS = {*SHORTS, *FOUND, *shapes.GROUND_ROWS}
+REMOVALS = {*_ALWAYS, *sorted(set(SHAPES) - _ALWAYS)[::12]}
 
 
 # The usual run composes each shape that `SAMPLED_SHAPES` takes and each shape of `REMOVALS`.
@@ -1412,6 +1419,7 @@ def test_the_check_reports_each_lost_line_of_tumbler_and_the_pump(tumbler) -> No
 def test_the_usual_run_takes_a_glyph_of_each_kind_away(tumbler, tmp_path: Path) -> None:
     builds = [tumbler, ferrule.build(ferrule.record(PUMP))]
     builds += [build_text(tmp_path, probes.SOURCES[name], "panel.py")[1] for name in PROBES]
+    builds += [ferrule.build(shapes._record(text)) for text in shapes.GROUND_ROWS.values()]
     kinds = {g.kind for b in builds for sheet in ladders(b) for g in grid(b, sheet).glyphs}
     # A cut adds the other two kinds, and `tests/test_cut.py` takes those away.
     assert kinds == set(get_args(GlyphKind)) - CUT_KINDS

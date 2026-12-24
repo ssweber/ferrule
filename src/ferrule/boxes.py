@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Literal, assert_never
 from ferrule.built import (
     BuiltBankRef,
     BuiltBranches,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -113,7 +114,7 @@ def header(items: Sequence[BuiltItem], rails: Mapping[str, NodeId]) -> Box:
 def box(item: BuiltItem, rails: Mapping[str, NodeId]) -> Box:
     """Return *item* of a wire header, or of a `power()`, a `load()` or a `feed()`, as a box."""
     match item:
-        case BuiltPartRef() | BuiltBankRef():
+        case BuiltPartRef() | BuiltBankRef() | BuiltGround():
             n = max(len(item.pins), 1)
             lines = [item.pins[i] if i < len(item.pins) else () for i in range(n)]
             return Box(

@@ -27,8 +27,9 @@ the wires back on their screws. The steps:
    When rows that stand join two such outputs while some contacts are
    closed, the model lists them in `outputs_meet`.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
-   in `PWS1.pin("-", PE)`, bonds that supply output to earth. A bond joins
-   no points.
+   in `PWS1.pin("-", PE)`, bonds that supply output to earth. So does the
+   last wire of a row that grounds a supply output or a neutral, as in
+   `with power(X2), wire(TB2[22]): feed(PE)`. A bond joins no points.
 3. Conflicts. A pin is contested when a `.pin()` claims it and its claims
    name more than one place. The drawing (rows, mounting and device
    jumpers) and the `.pin()`s that claim no contested pin decide where it
@@ -103,6 +104,7 @@ from ferrule.connect import (
     Node,
     Ret,
     Run,
+    groups,
     run_connections,
 )
 from ferrule.feeders import Feeders, Joint, Parallel, Side
@@ -295,7 +297,11 @@ class ModelPoint:
 
 @dataclass(frozen=True)
 class Bond:
-    """A connection that bonds the source *other_node* to the earth rail *earth_node*."""
+    """A connection that bonds the source *other_node* to the earth rail *earth_node*.
+
+    In a `feed(PE)`, *other_node* can be a terminal or a core on the point of
+    the source.
+    """
 
     earth: int
     other: int
@@ -557,19 +563,65 @@ class Model:
 
 
 def is_bond(collected: Collected, c: Connection) -> bool:
-    """Say whether *c* bonds a supply to earth: one end is the earth rail, the other a Source pin.
+    """Say whether *c* bonds a supply to earth.
 
-    Only a supply's own pin is bonded, as in `PWS1.pin("-", PE)`. A rail or
-    any other pin that a connection joins to the earth rail is on its point.
+    That is a connection between the earth rail and a Source pin of a type
+    that says `groundable = True`, as in `PWS1.pin("-", PE)`. It is also the
+    wire of a `feed(PE)` whose other end is on a line that may be grounded
+    (`_grounds`). Anything else that a connection joins to the earth rail is
+    on its point.
     """
+    if c.ground is not None:
+        return c.order in _grounds(collected)
 
     def supply_pin(index: int) -> bool:
         node = collected.nodes[index]
-        return node.kind == "pin" and node.source
+        return node.kind == "pin" and node.source and groundable(node)
 
     return (c.a in collected.earth and supply_pin(c.b)) or (
         c.b in collected.earth and supply_pin(c.a)
     )
+
+
+def _grounds(collected: Collected) -> frozenset[int]:
+    """Return the order of each `feed(PE)` connection that grounds a supply.
+
+    The other end of such a wire is on a source that may be grounded
+    (`groundable`), maybe through terminals and cores. A `feed(PE)` from
+    any other source is no bond, so the source and the rail are one point,
+    and a check reports the short. A `feed(PE)` from a terminal that no
+    supply reaches puts the terminal on the point of the rail.
+    """
+    if collected.grounds is None:
+        nodes = collected.nodes
+        ends = [c for c in collected.connections if c.ground is not None]
+        place = groups(
+            [
+                (c.a, c.b)
+                for c in collected.connections
+                if c.ground is None and not is_bond(collected, c)
+            ]
+        )
+        on: dict[int, list[Node]] = {}
+        for node in nodes:
+            if node.source:
+                on.setdefault(place(node.index), []).append(node)
+        collected.grounds = frozenset(
+            c.order
+            for c in ends
+            if (sources := on.get(place(c.a))) and all(map(groundable, sources))
+        )
+    return collected.grounds
+
+
+def groundable(source: Node) -> bool:
+    """Say whether a panel may ground *source*: a neutral, or an output of a type that says so.
+
+    A neutral is also the 0 V of a DC supply.
+    """
+    if source.rail is not None:
+        return source.rail.neutral
+    return source.device is not None and source.device.groundable
 
 
 def printed_pins(col: Collected) -> dict[PinId, int]:
