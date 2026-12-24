@@ -192,8 +192,8 @@ PASSED = {
     ),
     # A chain moves the wires of these. The current through the window is the same.
     "two contactors that meet at a motor": (
-        "with power(L1, L2, L3), wire(CB3) as (A, B, C):\n    with wire(FWD<<, CT1>>): load(M1)\n"
-        "with power(C, B, A):\n    with wire(REV<<, CT1>>): load(M1)\n"
+        "with power(L1, L2, L3), wire(CB3) as (A, B, C):\n    with wire(FWD<<, CT2>>): load(M1)\n"
+        "with power(C, B, A):\n    with wire(REV<<, CT2>>): load(M1)\n"
         "with power(P, ret=N):\n"
         "    with wire(~REV.aux): load(FWD)\n    with wire(~FWD.aux): load(REV)"
     ),

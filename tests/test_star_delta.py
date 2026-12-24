@@ -104,6 +104,29 @@ def carried(built: BuiltProject) -> dict[str, list[float]]:
     return {x.device: [round(p.amps, 4) for p in x.poles] for x in built.protections}
 
 
+@pytest.mark.parametrize(
+    ("place", "group", "message"),
+    [
+        ("wire(F1", "(CT1, ..., ...)", "14 A for M1 passes through CT1, over its {}"),
+        (
+            "wire(F2",
+            "(CT1, ..., ...)",
+            "8.0829 A for a winding of M1 passes through CT1, over its {}",
+        ),
+        ("wire(F1", "CT1", "all lines of M1 pass through this sensor, so it reads about zero"),
+        ("wire(F2", "CT1", "all lines of M1 pass through this sensor, so it reads about zero"),
+    ],
+)
+def test_a_sensor_measures_a_line_or_a_winding_of_a_motor_in_delta(
+    tmp_path: Path, place: str, group: str, message: str
+) -> None:
+    sensor = 'CT1 = CurrentTransformer("CT1", ratio="5:5").spare()\n'
+    rows = ROWS.replace(place, place.replace("(", f"({group}, "))
+    built = build(tmp_path, PARTS + MOTOR + sensor, rows)
+    said = [f.message for f in built.findings if f.code.startswith("sensor-")]
+    assert said == [message.format("primary current of 5 A")]
+
+
 def test_a_starter_that_is_sized_for_the_windings_gets_no_finding(tmp_path: Path) -> None:
     built = build(tmp_path, PARTS + MOTOR, ROWS)
     assert said(built) == []

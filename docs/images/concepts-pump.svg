@@ -559,10 +559,13 @@ text.xref{font-size:7px}
    <text class="tag" x="194.4" y="85.2" text-anchor="middle">CT1</text>
   </g>
   <g class="layer labels" data-glyph="8" data-device="CT1">
-   <text class="description" x="194.4" y="139.4" text-anchor="middle">Pump current</text>
+   <text class="description" x="194.4" y="139.4" text-anchor="middle">100:5</text>
+  </g>
+  <g class="layer labels" data-glyph="8" data-device="CT1">
+   <text class="description" x="194.4" y="148.4" text-anchor="middle">Pump current</text>
   </g>
   <g class="layer references" data-glyph="8" data-device="CT1">
-   <text class="xref" x="194.4" y="148.4" text-anchor="middle">(12-22)</text>
+   <text class="xref" x="194.4" y="157.4" text-anchor="middle">(12-22)</text>
   </g>
  </g>
  <g class="part" data-device="GF1" data-part="GF1.line">
