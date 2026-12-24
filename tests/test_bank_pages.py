@@ -172,6 +172,30 @@ def test_a_line_into_a_bank_from_a_place_that_does_not_feed_it_is_false(
     assert "TB:1 runs to no other pin" in told.message
 
 
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize(
+    ("name", "pins"),
+    [
+        ("a comb, and a block of another sheet from the bank that feeds a row", ["2", "5"]),
+        ("a comb, and rows of another sheet from its other bank", ["2", "5"]),
+        ("a comb, and blocks of two sheets from one terminal", ["5", "3"]),
+    ],
+)
+def test_the_sheet_that_names_the_ends_of_a_wire_along_a_bar_has_to_draw_them(
+    name: str, pins: list[str], style: str
+) -> None:
+    """A row of sheet B runs along the bar and counts on the wire. Only sheet A names both ends."""
+    built = _built(BANKS[f"bank, {name}"])
+    sheet, page = next(_pages(built, style))
+    assert sheet.title == "A"
+    for number in pins:
+        (at,) = [a for a, c in page.cells.items() if c.w and c.w.pin == TerminalId("TB", number)]
+        index = page.cells[at].glyph
+        assert index is not None
+        (told,) = mismatches(built, sheet, [without(page, index)])
+        assert f"TB:{number}" in told.message
+
+
 def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:
     assert set(BANK_FAULTS) <= set(DRAWINGS)
 

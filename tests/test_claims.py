@@ -302,6 +302,19 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
             "0.1.0.0 end 1.0": "draw TB:4",
         },
     ),
+    "the branch that goes on from a terminal draws it for the branch that brings its wire": (
+        "A=Bank(2), J=Comb(), B=Bank(4)",
+        "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
+        " / with wire(TB.A, LS3): load(R3)"
+        " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4)",
+        {
+            "0.0 header 0.0": "draw TB:1",
+            "0.1 header 0.0": "draw TB:2",
+            "0.2 header 0.0": "draw TB:3",
+            "0.3 header 0.0.0.0": "draw TB:4",
+            "0.3 header 0.1.0.0": "other TB:4",
+        },
+    ),
     "a full bank has a symbol for each row that names it": (
         "A=Bank(1)",
         "P > N / with wire(LS1, TB.A, LS2): load(R1) / with wire(LS3, TB.A, LS4): load(R2)"

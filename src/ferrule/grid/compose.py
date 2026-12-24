@@ -203,6 +203,7 @@ from ferrule.built import (
     drawn_cords,
     first_sheets,
     odd_returns,
+    part_refs,
     row_lines,
     source_pins,
     starts_nothing,
@@ -2923,6 +2924,7 @@ class _Composer:
                 # Other items draw each terminal of the branch. Its lines leave those terminals
                 # and run on to the join.
                 outs = [self._drop(at, track + i) for i, at in enumerate(outs)]
+            outs, after = self._to_join(found, k, outs, track, after)
             ends.append(outs)
             track += self._height(branch)
             right = max(right, after)
@@ -2967,6 +2969,41 @@ class _Composer:
                 )
                 self.crossed |= {(far, names) for far in self._joined_to(found, i) - given}
         return left, self._symbol_column(base + n)
+
+    def _to_join(
+        self, found: Box, k: int, outs: list[_At | None], track: int, column: int
+    ) -> tuple[list[_At | None], int]:
+        """Return where each line of branch *k* of *found*, an `Or`, goes on to the join from.
+
+        A branch can end at one terminal of a jumper bar, while the wire
+        that joins it to another branch ends at a second one. The line then
+        passes the second terminal too, unless a branch ends at that one.
+        """
+        item = found.item
+        outs = list(outs)
+        if not isinstance(item, BuiltBranches):
+            return outs, column
+        last = [ref for each in item.items for ref in list(part_refs(each))[-1:]]
+        for i, (at, joins) in enumerate(zip(outs, item.joins, strict=False)):
+            if at is None or not self._barred(at.pins):
+                continue
+            # The wire of a branch starts at its end. The wires of the other branches end where
+            # the line leaves the `Or`.
+            own = joins[k]
+            ways = [self.screws.ends_of(each) for each in ([own] if own else joins) if each]
+            if any(frozenset(way) in self.screws.tied for way in ways):
+                # A wire between two banks of a comb joins the branches. No rule draws it yet (#424).
+                continue
+            ends = {way[0 if own else 1] for way in ways}
+            named = {line[-1].pin for ref in last for line in ref.pins[i : i + 1] if line}
+            bar = {self.screws.one(pin) for pin in at.pins}
+            if len(ends) != 1 or not ends.isdisjoint(named | at.pins):
+                continue
+            (screw,) = ends
+            if isinstance(screw, StripEnd) and self.screws.one(screw) in bar:
+                pin = BuiltPinAt(screw, at.point)
+                outs[i] = self._from(pin, at, track + i, column, id(item))
+        return outs, self._right(column, outs)
 
     def _joins(self, joined: Sequence[_At], lane: int, top: int, given: frozenset[NodeId]) -> None:
         """Draw the lines at *joined* to *lane*, and up the lane to track *top*."""

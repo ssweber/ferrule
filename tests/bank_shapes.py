@@ -853,6 +853,76 @@ _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
             " / TB[1] > N / with wire(TB[1], LS4): load(R2)",
         ),
     ),
+    # In the next drawings, a row uses both banks of a comb, or an `Or` joins at a second terminal
+    # of the bar (#424).
+    "three rows of a comb, and an Or of both banks": (
+        "A=Bank(2), J=Comb(), B=Bank(4)",
+        (
+            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
+            " / with wire(TB.A, LS3): load(R3)"
+            " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4)",
+        ),
+    ),
+    "an Or of both banks of a comb, and three rows": (
+        "A=Bank(2), J=Comb(), B=Bank(4)",
+        (
+            "P > N / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4)"
+            " / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
+            " / with wire(TB.A, LS3): load(R3)",
+        ),
+    ),
+    "five rows of a comb, and an Or of both banks": (
+        "A=Bank(2), J=Comb(), B=Bank(4)",
+        (
+            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
+            " / with wire(TB.A, LS3): load(R3) / with wire(TB.A, LS4): load(R4)"
+            " / with wire(TB.A, LS5): load(R5)"
+            " / with wire(Or(And(TB.A, LS6), And(TB.B, LS7))): load(R6)",
+        ),
+    ),
+    "three rows of a comb, and an Or with two branches from its other bank": (
+        "A=Bank(2), J=Comb(), B=Bank(6)",
+        (
+            "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
+            " / with wire(TB.A, LS3): load(R3)"
+            " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5), And(TB.B, LS6))): load(R4)",
+        ),
+    ),
+    "an Or of both banks of a comb, and the first bank is full": (
+        "A=Bank(1, wires=1), J=Comb(), B=Bank(4)",
+        ("P > N / with wire(Or(And(TB.A, LS1), And(TB.B, LS2))): load(R1)",),
+    ),
+    "a comb, and a block of another sheet from the bank that feeds a row": (
+        "A=Bank(3), J=Comb(), B=Bank(8)",
+        (
+            "TB[2] > N / with wire(TB[5], LS1): load(R1)",
+            "TB.A > N / load(R2) / P > N / with wire(TB[1], TB[4], TB.A, LS9): load(R6)",
+        ),
+    ),
+    "a comb, and rows of another sheet from its other bank": (
+        "A=Bank(3), J=Comb(), B=Bank(8)",
+        (
+            "P > N / with wire(TB.A, TB[5], LS1): load(R1)",
+            "P > N / with wire(TB[4]): /     load(R2) /     with wire(TB.A, LS2): load(R3)"
+            " /     with wire(TB[1], LS3): load(R4)",
+        ),
+    ),
+    "a comb, and blocks of two sheets from one terminal": (
+        "A=Bank(3), J=Comb(), B=Bank(8)",
+        (
+            "TB[5] > N / with wire(TB[3], LS1): load(R1)",
+            "TB[5] > N / with wire(TB.A, LS2): load(R2) / with power(TB[1], ret=N): feed(TB[4])"
+            " / P > N / with wire(TB.A, LS3): load(R3)",
+        ),
+    ),
+    "an Or whose last branch ends at a terminal": (
+        _SIX,
+        ("P > N / with wire(Or(LS1, And(LS2, TB[2]))): load(R1)",),
+    ),
+    "an Or whose first branch ends at a terminal": (
+        _SIX,
+        ("P > N / with wire(Or(And(LS2, TB[2]), LS1)): load(R1)",),
+    ),
 }
 
 # A block of terminals in the field: each port has a terminal for the supply, for the return and
