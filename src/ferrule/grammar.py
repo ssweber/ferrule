@@ -1267,6 +1267,20 @@ def _header_points(project: RecordedProject, group: Or | And, where_in: str, at:
         _point_in_header(project, first, at, Written())
     for stray, arg in group.strays:
         _point_in_header(project, stray, arg.at or group.where, arg)
+    if (
+        isinstance(first, Rail | Point)
+        and where_in == "Or"
+        and any(map(_from_points, group.items[1:2]))
+    ):
+        text = _text(first)
+        label = f"{text} leads nowhere, because each branch of the next Or starts from a point"
+        project.report(
+            "point-in-header",
+            site(group.where, label),
+            hint=Hint(
+                "remove ", written_code(first, Written()), ", or start a branch from a device"
+            ),
+        )
     for inner in group.items:
         if isinstance(inner, Or | And):
             _header_points(project, inner, "And", group.where)
@@ -1286,6 +1300,18 @@ def _header_points(project: RecordedProject, group: Or | And, where_in: str, at:
                 "))",
             ),
         )
+
+
+def _from_points(item: object) -> bool:
+    """Say whether every line into *item* starts from a rail or a named point in it."""
+    match item:
+        case Rail() | Point():
+            return True
+        case And(items=[first, *_]):
+            return _from_points(first)
+        case Or(branches=[_, *_]):
+            return not item.unread and all(map(_from_points, item.branches))
+    return False
 
 
 def _pin_problem(group: Or | And, top: bool) -> tuple[str, str] | None:

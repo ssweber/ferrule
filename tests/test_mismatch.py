@@ -11,8 +11,8 @@ from crossed import HYPOTHESIS
 from page_drawings import block, panel
 from test_build import SINGLE, build_text
 from test_field_box import FIELD_BOX
-from test_grid import lost_lines, without, without_line
-from ways import STYLES
+from test_grid import erased, lost_lines, without, without_line
+from ways import STYLES, WAYS
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
@@ -24,7 +24,7 @@ from ferrule.grid.cut import Cut
 from ferrule.grid.mismatch import _not_drawn_yet, _Words, mismatches
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import package
-from ferrule.style import STYLE
+from ferrule.style import STYLE, Style
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 
@@ -549,6 +549,23 @@ def test_a_part_that_is_drawn_once_of_two_times_is_not_called_undrawn(tmp_path: 
     assert "OL1.poles is not drawn" not in said
 
 
+def test_a_name_that_lost_its_line_is_said_to_have_none(tmp_path: Path) -> None:
+    text = PANEL.replace("with wire(LS1): load(R1)", "with wire(LS1) as X1: load(R1)")
+    text += "    with power(X1):\n        with power(P, ret=N): load(R4)\n"
+    text = text.replace("    R3 = ", '    R4 = ControlRelay("R4").spare("contact")\n    R3 = ')
+    built = build_text(tmp_path, text, "panel.py")[1]
+    (sheet,) = built.sheets
+    (found,) = (p.placed.grid for p in package(built).pages)
+    assert _clauses([found], built, sheet) == []
+    (at,) = [
+        at
+        for at, cell in found.cells.items()
+        if cell.glyph is not None and found.glyphs[cell.glyph].text == "X1"
+    ]
+    said = _clauses(erased([found], [(0, at, "W")]), built, sheet)
+    assert "no line leads to the name X1" in said
+
+
 @pytest.mark.parametrize("tag", ["LS1", "R1.coil"])
 def test_a_part_that_the_page_leaves_out_comes_first_without_its_pins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag: str
@@ -634,3 +651,56 @@ def test_the_sheet_warns_of_each_line_lost_from_its_final_pages(
 def test_the_sheet_warns_of_each_line_lost_from_the_final_pages_of_an_example(name: str) -> None:
     built = ferrule.build(ferrule.record(EXAMPLES / name / f"{name}.py"))
     assert lost_lines(built, _final(built, "us"), _warns) == []
+
+
+# A transformer of the user's own, whose secondary is one part with both pins. The field is the
+# rest of the row of T1.
+SECONDARY = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import *
+
+class Tx(Device):
+    groundable = True
+    primary = Load("H1", Return("H2"), symbol="coil", default=True)
+    secondary = Source("X1", "X2")
+
+class Heater(Device):
+    element = Load("A1", "A2", symbol="coil", default=True)
+
+P, N = Rail.supply("P", "N")
+PE = Rail.earth("PE")
+with Location("Main"):
+    T1 = Tx("T1")%s
+    HTR1 = Heater("HTR1")
+    R1 = ControlRelay("R1").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N): load(T1)
+"""
+SECONDARIES = {
+    "the page draws the pin": "    with power(T1.secondary): load(HTR1)\n",
+    "the page draws no cell of the pin": '    with power(T1["X1"], ret=T1["X2"]): load(R1)\n',
+}
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize("rows", SECONDARIES.values(), ids=SECONDARIES)
+def test_a_ground_wire_that_a_pin_of_a_supply_asks_for_has_the_row_in_its_hint(
+    rows: str, style: Style, tmp_path: Path
+) -> None:
+    """Point 2 of issue 456: the warning asked the user to report the page, and gave no row."""
+    unused = "HTR1" if "HTR1" not in rows else "R1"
+    head = "".join(
+        line for line in SECONDARY.splitlines(True) if not line.startswith(f"    {unused} = ")
+    )
+    built = build_text(tmp_path, head % '.pin("X2", PE)' + rows, "panel.py")[1]
+    assert not [f for f in built.findings if f.level != "info"]
+    (warning,) = [f for f in package(built, style).findings if f.level != "info"]
+    assert (warning.code, warning.level) == ("earth-not-drawn", "warning")
+    assert "PE" in warning.problem and "X2" in warning.problem
+    assert "write a row from pin X2 of T1 that ends with feed() on the rail PE" in warning.hint
+    # The page with the row of the hint draws the wire, and has no finding.
+    row = 'with power(T1["X2"]): feed(PE)'
+    built = build_text(tmp_path, head % "" + rows + f"    {row}\n", "panel.py")[1]
+    assert not [f for f in package(built, style).findings if f.level != "info"]

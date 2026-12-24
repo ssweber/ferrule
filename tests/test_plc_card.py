@@ -16,6 +16,8 @@ import page_checks
 import pytest
 from test_build import TUMBLER
 from test_cable_drawing import PANEL, WIRED, build_text
+from test_grid import ladders
+from test_shapes import _record, check_grid
 from ways import WAYS
 
 import ferrule
@@ -26,6 +28,7 @@ from ferrule.grid.cells import Glyph, parts_of
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.place import overlaps
+from ferrule.grid.sheet import composed
 from ferrule.iolist import channels
 from ferrule.scene import Circle, Line, Polyline
 from ferrule.style import PRESETS, Style
@@ -439,3 +442,77 @@ def test_a_device_with_one_card_symbol_is_a_card_in_any_order_of_its_rows(
         )
         assert page_checks.package_faults(built, pages, WAYS[way]) == [], order
     assert said == {frozenset({"PLC1", "X1", "X001", "X2", "X002", "24V", "0V"})}
+
+
+# ── The channels of two pins ───────────────────────────────────────────
+
+# A card on no cable, with channels of two pins and one input of one pin. The fields are the
+# number of channels, the thermocouples, and the rows.
+CHANNELS = """\
+from ferrule import *
+from ferrule.device import Each
+from ferrule.hardware.generic import *
+from ferrule.parts import Input
+
+class Analog(PlcModule):
+    part = "ANALOG"
+    ch = Each()
+
+    def define(self):
+        channels = {
+            f"ch[{n}]": Input(f"IN{n}+", f"IN{n}-", symbol="plc_analog_input")
+            for n in range(1, %s + 1)
+        }
+        return super().define() | channels | {"run": Input("RUN", symbol="plc_input")}
+
+P, N = Rail.supply("P", "N")
+with Location("Panel"):
+    A1 = Analog("A1")
+%s    LS1 = LimitSwitch("LS1")
+    R1 = ControlRelay("R1").spare("contact")
+with Sheet("S"):
+%s"""
+CHANNEL = "    with power(TH{0}): sense(A1.ch[{0}])\n"
+RUN = "    with power(P), wire(LS1): sense(A1.run)\n"
+RELAY = "    with power(P, ret=N): load(R1)\n"
+
+
+def channel_card(rows: str) -> str:
+    """Return a drawing of *rows*, each `CHANNEL` of which has a thermocouple of its own."""
+    count = rows.count("(TH")
+    tags = "".join(f'    TH{n} = Thermocouple("TH{n}")\n' for n in range(1, count + 1))
+    return CHANNELS % (count, tags, rows)
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_channels_of_two_pins_on_rows_that_follow_each_other_are_one_box(way: str) -> None:
+    """Point 4 of issue 456: each channel had a box of its own under the tag of the card."""
+    one, two, three = map(CHANNEL.format, (1, 2, 3))
+    text = channel_card(one + RELAY + two + three + RUN)
+    check_grid(text, WAYS[way])
+    built = ferrule.build(_record(text))
+    assert built.errors == []
+    (sheet,) = ladders(built)
+    boxes = [g for g in composed(built, sheet, WAYS[way]).glyphs if g.device == "A1"]
+    # The name of rail P stands over the row of the last input, so the two boxes stay apart.
+    assert [g.part if not g.parts else g.parts for g in boxes] == [
+        "ch[1]",
+        ("ch[2]", "ch[2]", "ch[3]", "ch[3]"),
+        "run",
+    ]
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_a_page_ends_between_two_channels_and_never_between_the_pins_of_one(way: str) -> None:
+    text = channel_card("".join(map(CHANNEL.format, range(1, 23))) + RELAY + RUN)
+    check_grid(text, WAYS[way])
+    built = ferrule.build(_record(text))
+    found = package(built, WAYS[way])
+    boxes = [
+        [name or "" for name, _ in g.pins]
+        for page in found.pages
+        for g in page.placed.grid.glyphs
+        if g.device == "A1" and g.part != "run"
+    ]
+    assert len(boxes) > 1
+    assert all(pins[0][-1:] == "+" and pins[-1][-1:] == "-" for pins in boxes), boxes

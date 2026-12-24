@@ -13,13 +13,13 @@ import page_checks
 import pytest
 import test_shapes as shapes
 from crossed import cross
-from test_grid import without
+from test_grid import lost_lines, without
 from ways import WAYS
 
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import Glyph, Grid
-from ferrule.grid.nets import check, check_pages
+from ferrule.grid.nets import check, check_pages, stretches
 from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
 from ferrule.ids import PinId
@@ -333,3 +333,160 @@ def test_a_block_with_no_row_of_its_own_draws_no_line(rows: str, style: Style) -
     assert "E" not in left.sides
     pages = [page.placed.grid for page in package(built, style).pages if page.number == 2]
     assert check_pages(pages, built, sheet) == []
+
+
+# A supply whose two outputs have names, and blocks that start at both outputs together. The
+# field is the rows after the row of the relay.
+OUTPUTS_BY_PIN = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Load
+
+class Heater(Device):
+    element = Load("A1", "A2", symbol="coil", default=True)
+
+L, N = Rail.supply("L", "N", volts="120vac")
+PE = Rail.earth("PE")
+with Location("Main"):
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE)
+    CB1 = Breaker("CB1", poles=2)
+    R1 = ControlRelay("R1").spare("contact")
+    HTR1 = Heater("HTR1")
+    HTR2 = Heater("HTR2")
+DC, DC0 = PS1.pos("24vdc"), PS1.neg("0vdc")
+with Sheet("S"):
+    with power(L, ret=N): load(PS1)
+    with power(DC, ret=DC0): load(R1)
+"""
+BOTH = '    with power(PS1["+", "-"])'
+BY_PIN = {
+    "one block": (f"{BOTH}, wire(CB1):\n        load(HTR1)\n        load(HTR2)\n", 1),
+    "two blocks": (f"{BOTH}, wire(CB1): load(HTR1)\n{BOTH}: load(HTR2)\n", 2),
+    "a block in a block": (
+        f"{BOTH}:\n        with wire(CB1): load(HTR1)\n    {BOTH}: load(HTR2)\n",
+        1,
+    ),
+    "a block on another sheet": (
+        f'{BOTH}, wire(CB1): load(HTR1)\nwith Sheet("Two"):\n{BOTH}: load(HTR2)\n',
+        2,
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(BY_PIN, WAYS))
+def test_a_block_from_the_pins_of_a_supply_starts_at_the_names_of_its_outputs(
+    case: tuple[str, int], style: Style
+) -> None:
+    """Point 1 of issue 456: the page drew the supply again, and its texts stood on each other."""
+    rows, blocks = case
+    text = OUTPUTS_BY_PIN + rows
+    built = ferrule.build(shapes._record(text))
+    assert built.errors == []
+    found = [composed(built, sheet, style) for sheet in built.sheets]
+    names = [g.text for each in found for _, g in rails(each) if g.kind == "rail"]
+    assert names.count("PS1 / 24vdc") == 1 + blocks
+    assert not [g for each in found for g in each.glyphs if g.kind == "source"]
+    shapes.check_grid(text, style)
+
+
+# Each case is a drawing whose second block starts at pins on the line side of a device, and the
+# pairs of pins that a line joins. The pins are on rails, and they are no output of a supply.
+SCREWS = {
+    "breakers": (
+        shapes.drawing(
+            "    with power(L1, L2, L3):\n"
+            "        with wire(CB1): load(MTR1)\n"
+            '    with power(CB1["1", "3", "5"]), wire(CB2): load(MTR2)\n'
+        ),
+        {("CB1:1", "CB2:1"), ("CB1:3", "CB2:3"), ("CB1:5", "CB2:5")},
+    ),
+    "a reversing pair": (
+        shapes.RAILS
+        + """\
+with Location("Main"):
+    I1 = MechInterlock("I1")
+    C1 = Contactor("C1").mount(I1).spare("A1", "A2")
+    C2 = Contactor("C2").mount(I1).spare("A1", "A2")
+    OL1 = Overload("OL1").spare("trip")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(C1): feed(OL1.poles)
+    with power(C1["5L3", "3L2", "1L1"]):
+        with wire(C2): feed(OL1.poles)
+    with power(OL1.poles): load(MTR1)
+""",
+        {("C1:5L3", "C2:1L1"), ("C1:3L2", "C2:3L2"), ("C1:1L1", "C2:5L3")},
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(SCREWS, WAYS))
+def test_a_block_from_the_line_side_of_a_device_runs_from_the_cells_of_its_pins(
+    case: tuple[str, set[tuple[str, str]]], style: Style
+) -> None:
+    text, pairs = case
+    built = ferrule.build(shapes._record(text))
+    assert built.errors == []
+    (sheet,) = [sheet for sheet in built.sheets if sheet.blocks]
+    found = composed(built, sheet, style)
+    lines = [{str(port.pin) for port in line.ends.values()} for line in stretches([found])]
+    for start, end in pairs:
+        assert any({start, end} <= line for line in lines), (start, end)
+    # No block starts at a name of the device, such as "CB1 / L1".
+    device = min(pairs)[0].partition(":")[0]
+    assert not [g.text for _, g in rails(found) if g.text.startswith(device)]
+    shapes.check_grid(text, style)
+
+
+# Each case is the rows after the first block. X1 is the name of a row of that block, issue 456.
+NO_LINE = {
+    "a block from other rails": (
+        "    with power(X1, ret=N1): load(R2)\n"
+        "    with power(X1):\n"
+        "        with power(L1, L2, L3): load(MTR1)\n",
+        1,
+    ),
+    "the only block from the name": (
+        "    with power(X1):\n        with power(L1, L2, L3): load(MTR1)\n",
+        0,
+    ),
+    "an empty block": ("    with power(X1): ...\n    with power(X1, ret=N1): load(R2)\n", 1),
+    "a row that starts at other names": (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "        with wire(LS3) as X3: load(R3)\n"
+        "    with power(X1, ret=N1):\n        with wire(Or(X2, X3)): load(R4)\n",
+        0,
+    ),
+    "a block from the same name": (
+        "    with power(X1, ret=N1):\n        with power(X1, ret=N1): load(R2)\n",
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(NO_LINE, WAYS))
+def test_a_page_leaves_out_an_as_name_that_starts_no_line(
+    case: tuple[str, int], style: Style
+) -> None:
+    rows, count = case
+    head = "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+    built, found = drawn(head + rows, style)
+    starts = [
+        g
+        for g in found.glyphs
+        if g.kind == "point" and g.text == "X1" and found.tracks[g.track].kind == "head"
+    ]
+    assert len(starts) == count
+    assert page_checks.idle_rails(built, found) == []
+    shapes.check_grid(shapes.drawing(head + rows), style)
+
+
+def test_the_check_reports_the_lost_line_of_a_name_whose_other_block_starts_nothing() -> None:
+    head = "    with power(P, ret=N1):\n        with wire(LS1) as X1: load(R1)\n"
+    other = "    with power(X1):\n        with power(L1, L2, L3): load(MTR1)\n"
+    # On another sheet the name is an arrow.
+    for rows in (other, 'with Sheet("Two"):\n' + other):
+        assert lost_lines(ferrule.build(shapes._record(shapes.drawing(head + rows)))) == []

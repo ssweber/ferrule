@@ -505,7 +505,7 @@
    "aa2623b490b22251",
    "31526d96ecadad1d",
    "a364747bcc78aa36",
-   "6a955ba506240573"
+   "956d79bd9323344a"
   ],
   "a name inside a header, seed 81": [
    "8776ca27e78484d1",
@@ -872,8 +872,8 @@
   ],
   "a rail chains past a page that starts it only under a bracket, Hypothesis": [
    "9a2f34893e7ddec0",
-   "32496c05b9020416",
-   "765e8d029e7ccd92"
+   "11a1e9b6ba0dab52",
+   "3b71357b2c842619"
   ],
   "a rail that cites the first arrow of a name of three points, Hypothesis": [
    "cce9f0e946a1c892",
@@ -922,7 +922,7 @@
    "0971fd4d96c261b9"
   ],
   "a row of one line in a block of three, then a row of three terminals": [
-   "f67ddacfe3f975e4"
+   "f86b014a760db251"
   ],
   "a row of twelve limit switches into an input on a ZIPLink": [
    "cf6297b68d8cf3d8",
@@ -981,7 +981,7 @@
    "40c0d8095510d89e",
    "8ec1f2d5ba686ee0",
    "7fb672cf2e7beedf",
-   "57942d831104b935",
+   "6fa106b32a104435",
    "bc2c7a5a13e6737d"
   ],
   "a row too long for the sheet, seed 470": [
@@ -1785,7 +1785,7 @@
    "0f3471d7e3f24ad7"
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
-   "97b17dcd52cbfdc6"
+   "707fce131aa18e22"
   ],
   "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
    "4f5325255e9a2ae1"
@@ -1815,7 +1815,7 @@
    "0e89cd7baaf7ccb3"
   ],
   "a wire that the build names at two places, seed 865": [
-   "15bb33a6826618f1",
+   "1384b2e5f3dc5033",
    "c94c6cb57a11d5eb"
   ],
   "a wire that the build names at two places, seed 905": [
@@ -1841,7 +1841,7 @@
    "c6670a00c9cf83d8"
   ],
   "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": [
-   "4cd8b88a85da199d"
+   "1d0f723f6da13ef5"
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "d38094ac3bdbd94f"
@@ -2754,7 +2754,7 @@
    "9ad23697ff9c5ff0"
   ],
   "three terminals that a page draws again for a block that starts from the name on them, Hypothesis": [
-   "d5331a063ba06949",
+   "6a2a90830cffe45f",
    "0526f1d0d7292da1"
   ],
   "transformer, its ground row through a terminal and a core": [
@@ -3626,7 +3626,7 @@
    "203643ddaf8659e6"
   ],
   "a row of one line in a block of three, then a row of three terminals": [
-   "f6d8d7b8532247a6"
+   "04f421312e2e1a01"
   ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "286753e7e84dad87"
@@ -4420,7 +4420,7 @@
    "efe4f805d65e9b8a"
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
-   "6d2918e97f73cca7"
+   "c751e14d5adf5567"
   ],
   "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
    "91e5286a29299bb8"
@@ -4447,7 +4447,7 @@
    "1d1020836ef4c9be"
   ],
   "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": [
-   "23381e0d3a17e9b1"
+   "b170228ffbbc5386"
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "46fa1898c70ca117"
@@ -6185,7 +6185,7 @@
    "2f61784464fc007b"
   ],
   "a row of one line in a block of three, then a row of three terminals": [
-   "c50c7632b2b09ff2"
+   "e56b11ec146a6843"
   ],
   "a row that fits the sheet made too long for a wide wire number, from a review": [
    "4c1f9d515d91b31e"
@@ -6979,7 +6979,7 @@
    "53476aed628b21c3"
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
-   "ef3cf15bd60a67b2"
+   "7647b56dcc97f603"
   ],
   "a wire of an Or in an Or that a break draws in two pieces, Hypothesis": [
    "2110c1b4a5de6b8a"
@@ -7006,7 +7006,7 @@
    "9221c0ef0ca37563"
   ],
   "an Or whose branches are all terminals, with its name started again by a later block, Hypothesis": [
-   "ba25be0955f92528"
+   "5cd4a2d64f73a030"
   ],
   "an Or with a branch from a named point through a terminal, over a row that starts at a terminal, Hypothesis": [
    "381d9ec570a10776"

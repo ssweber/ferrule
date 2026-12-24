@@ -18,7 +18,8 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   missing reference.
 - `figure_faults()` checks the figures of the devices drawn as blocks.
 - `cut_faults()` checks the reference at each arrow and name of a page cut.
-- `idle_rails()` reports the name of a rail that no line starts or ends at.
+- `idle_rails()` reports the name of a rail, and an `as` name, that no line
+  starts or ends at.
 - `earth_faults()` checks the name beside each earth mark.
 - `silent_faults()` reports a text of a slot that prints nothing.
 - `spare_faults()` reports a line that runs into the stub of a spare core
@@ -675,7 +676,7 @@ def cut_faults(pages: Package, style: Style = STYLE) -> list[str]:
 
 
 def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
-    """Return a sentence for each name of a rail on *found* that no line starts or ends at.
+    """Return a sentence for each rail and each `as` name on *found* that no line starts or ends at.
 
     A reader takes such a name to mean that a part of the block connects to
     the rail. No part does. A drawing that the build rejects can keep such
@@ -683,7 +684,8 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
     the source (`_Composer._needless`). A name that gives a terminal or the
     pin of a supply can also stay when a block that starts nothing starts
     there, and no name with a line gives that pin. The page can need such a
-    name for the wire that it draws.
+    name for the wire that it draws. An arrow to or from another sheet does
+    not count (issue #444).
     """
     starts: set[NodeId] = set()
 
@@ -697,7 +699,7 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
     for sheet in built.sheets:
         for block in sheet.blocks:
             walk(block)
-    names = [glyph for glyph in found.glyphs if glyph.kind == "rail"]
+    names = [glyph for glyph in found.glyphs if glyph.kind in ("rail", "point")]
     pins = [
         {pin for at in cells_of(glyph) for port in found.cells[at].ports for pin in port.names}
         for glyph in names
@@ -712,7 +714,7 @@ def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
         if left and has & starts - shown:
             continue
         at = glyph.track, glyph.column
-        faults.append(f"the rail {glyph.text!r} at {at} of page {found.label} has no line")
+        faults.append(f"the {glyph.kind} {glyph.text!r} at {at} of page {found.label} has no line")
     return faults
 
 
