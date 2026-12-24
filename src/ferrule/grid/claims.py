@@ -21,7 +21,11 @@ that the page stacks the rows and the branches of each `Or`:
 - A row can name a bank whole, take its wire in at one terminal and go on
   from another. The header is then the end of a line at the terminal that
   the wire comes in at. It draws that terminal, and a header whose row
-  goes on from the terminal draws it too.
+  goes on from the terminal draws it too. Two branches of
+  one `Or` can share the symbol. This happens when the first brings a wire
+  to the terminal and goes on from another one, and the second goes on from
+  the terminal and brings no wire. The second branch then draws the
+  terminal, with the wire of the first.
 - A header that brings a wire of its own draws the terminal again. So does
   a header that brings the same wire after a part that both rows repeat.
   Question (c) of issue #304 asks how the page should show them.
@@ -132,7 +136,9 @@ class _Mention(NamedTuple):
     """A line of an item that names a terminal, with the wire that it brings.
 
     `item` is the row or the end. `leads` says whether only terminals stand
-    before the part on its line, back to the split of an `Or`.
+    before the part on its line, back to the split of an `Or`. `fork` is
+    the place of the `Or` that has a branch that starts with the part, or
+    None.
     """
 
     item: BuiltRow | BuiltEnd
@@ -140,13 +146,14 @@ class _Mention(NamedTuple):
     ref: BuiltRef
     line: Sequence[BuiltPinAt]
     leads: bool
+    fork: Path | None = None
 
 
 def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
     """Return the table of *sheet*."""
     screws = Screws(built)
     wrong = {(at.where.file, at.where.line) for error in built.errors for at in error.frames}
-    found: list[tuple[tuple[int, bool], Spot, StripEnd, WireId | None, bool, bool]] = []
+    found: list[tuple[tuple[int, bool], Spot, StripEnd, WireId | None, _Mention, bool]] = []
     lines: dict[tuple[int, int], Spot] = {}
     mentions = list(_mentions(sheet.blocks, (), odd_returns(built)))
     for k, each in enumerate(mentions):
@@ -161,16 +168,25 @@ def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
             rank = 0 if _leaves(each, pin, mentions[k + 1 :], screws) else 1
         # The error can be the reason that the build has no wire here.
         lost = wire is None and (each.item.file, each.item.line) in wrong
-        found.append(((rank, wire is None), spot, pin, wire, each.leads, lost))
+        found.append(((rank, wire is None), spot, pin, wire, each, lost))
         if spot.role != "contact":
             lines[id(each.ref), spot.place[-1]] = spot
     found.sort(key=lambda each: each[0])
     spots: dict[Spot, Claim] = {}
     owner: dict[StripEnd, Spot] = {}
+    # The row and the `Or` of each header that starts a branch at a terminal, brings no wire, and
+    # draws the terminal.
+    forks: dict[Spot, tuple[Path, Path | None]] = {}
     # Each terminal with a symbol, and the wire that the symbol draws the end of.
     symbols: set[tuple[StripEnd, WireId | None]] = set()
-    for _, spot, pin, wire, leads, lost in found:
-        own = wire is not None and not (leads and (pin, wire) in symbols)
+    for (rank, _), spot, pin, wire, each, lost in found:
+        fork, first = (spot.node, each.fork), owner.get(pin)
+        # The place of a branch that is one part has 2 more levels than the `Or`, and the place of
+        # the first part of an `And` has 3.
+        deeper = 0 if each.fork is None else len(spot.place) - len(each.fork)
+        # This branch goes on from another terminal, and the branch of `first` from this one.
+        shared = rank == 1 and deeper == 3 and first is not None and forks.get(first) == fork
+        own = wire is not None and not shared and not (each.leads and (pin, wire) in symbols)
         full = wire is None and isinstance(pin, BankId)
         draws = lost or (
             not screws.bare(pin) and (pin not in owner or own or full or spot.role == "contact")
@@ -178,6 +194,9 @@ def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
         spots[spot] = Claim(pin, draws)
         if draws:
             owner.setdefault(pin, spot)
+            if deeper in (2, 3) and wire is None:
+                forks[spot] = fork
+        if draws or shared:
             symbols.add((pin, wire))
     return Claims(spots, owner, lines)
 
@@ -226,17 +245,23 @@ def _mentions(
 
 
 def _parts(
-    item: BuiltRow | BuiltEnd, spot: Spot, found: Box, leads: bool = True
+    item: BuiltRow | BuiltEnd, spot: Spot, found: Box, leads: bool = True, fork: Path | None = None
 ) -> Iterator[_Mention]:
-    """Yield each line of each part in *found*, which stands at *spot*."""
+    """Yield each line of each part in *found*, which stands at *spot*.
+
+    *leads* and *fork* are those of the `_Mention` of its first part.
+    """
     if found.kind == "part" and not isinstance(found.item, BuiltGround):
         assert isinstance(found.item, BuiltPartRef | BuiltBankRef)
         for i, line in enumerate(found.item.pins):
-            yield _Mention(item, spot._replace(place=(*spot.place, i)), found.item, line, leads)
+            at = spot._replace(place=(*spot.place, i))
+            yield _Mention(item, at, found.item, line, leads, fork if found.lines == 1 else None)
     for k in found.stack if found.kind == "parallel" else range(len(found.boxes)):
         each = found.boxes[k]
         at = spot._replace(place=(*spot.place, k))
-        yield from _parts(item, at, each, leads or found.kind == "parallel")
+        parallel = found.kind == "parallel"
+        start = spot.place if parallel else fork if k == 0 else None
+        yield from _parts(item, at, each, leads or parallel, start)
         if found.kind == "series" and leads:
             inside = pins(each.item) if each.item is not None else ()
             leads = bool(inside) and all(isinstance(pin.pin, StripEnd) for pin in inside)

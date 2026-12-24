@@ -16,6 +16,10 @@ terminal each branch uses (`starts`).
 - When every branch uses one terminal, it stands before the split.
 - When only some branches use a terminal, it stands in the first of them,
   and the others split off after it.
+- A branch can bring a wire into one terminal and go on from another. When
+  a second branch goes on from the terminal that the wire comes into, the
+  second branch draws the wire. The first branch starts at the terminal
+  that it goes on from.
 
 The rows of a body follow the same rule as the branches of an `Or`.
 `opened()` moves a terminal at the end of a header into the first item of
@@ -43,6 +47,7 @@ from typing import TYPE_CHECKING
 from ferrule.boxes import Box, box, header
 from ferrule.built import (
     BuiltBankRef,
+    BuiltBranches,
     BuiltEnd,
     BuiltItem,
     BuiltPartRef,
@@ -151,6 +156,8 @@ def opened(
     """
     if isinstance(item, BuiltEnd):
         return item
+    if isinstance(item, BuiltRow):
+        item = replace(item, items=tuple(_handed(each, table) for each in item.items))
     if isinstance(item, BuiltRow) and not item.points:
         while item.items:
             place = box(item.items[-1], rails)
@@ -170,6 +177,41 @@ def opened(
         points = _outs(item.items, rails)
     body = tuple(opened(each, screws, fars, table, rails, points) for each in item.body)
     return replace(item, body=body)
+
+
+def _handed(item: BuiltItem, table: Claims) -> BuiltItem:
+    """Return *item* with each terminal that two branches of an `Or` share in one of them.
+
+    One branch brings the terminal its wire and goes on from another
+    terminal. The table gives it no symbol (`ferrule.grid.claims`), so the
+    branch starts at that other terminal. The branch that goes on from the
+    shared terminal takes the wire.
+    """
+    if not isinstance(item, BuiltBranches):
+        return item
+    items = [_handed(each, table) for each in item.items]
+    boxes = [box(each, {}) for each in items]
+    for k in range(len(items)) if item.kind == "or" else ():
+        pin = _pin(_head(boxes[k]), 0)
+        if pin is None or pin.wire is None or _draws(boxes[k], table):
+            continue
+        if not isinstance(items[k], BuiltBranches):
+            continue
+        for j, other in enumerate(boxes):
+            if _pin(_head(other), 0) == replace(pin, wire=None) and _draws(other, table):
+                items[j], items[k] = _entered_at(items[j], pin), _entered_at(items[k], None)
+                break
+    # The composer tells the parts of a row apart by their `id()`, so what stays keeps its object.
+    return item if tuple(items) == item.items else replace(item, items=tuple(items))
+
+
+def _entered_at(branch: BuiltItem, pin: BuiltPinAt | None) -> BuiltItem:
+    """Return *branch* with *pin* at its first part, or without that part when *pin* is None."""
+    if isinstance(branch, BuiltBranches):
+        first = () if pin is None else (_entered_at(branch.items[0], pin),)
+        return replace(branch, items=(*first, *branch.items[1:]))
+    assert isinstance(branch, BuiltPartRef | BuiltBankRef) and pin is not None
+    return replace(branch, pins=((pin, *branch.pins[0][1:]),))
 
 
 def _outs(items: Sequence[BuiltItem], rails: Mapping[str, NodeId]) -> tuple[NodeId | None, ...]:
@@ -355,7 +397,10 @@ def _lifted(found: Box, screws: Screws, fars: Fars, table: Claims) -> Box:
             named = {at.pin for each in inside[:n] if (at := _pin(each, 0)) is not None}
             if pin.pin in named:
                 break
-            if n is not None and starts(inside[n], 0, screws, fars) == {pin.pin}:
+            # A terminal behind another one gets its line from that one. So a terminal that a wire
+            # from off the bar comes into stays at the start of its branch.
+            fed = pin.wire is None or named.intersection(fars(pin))
+            if n is not None and starts(inside[n], 0, screws, fars) == {pin.pin} and (fed or not n):
                 found = _with(found, k, rest)
                 taken = Box("series", None, 1, (*inside[:n], place, *inside[n:]))
                 found = _with(found, upper, taken)

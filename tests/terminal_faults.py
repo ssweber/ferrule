@@ -28,12 +28,12 @@ def twice(number: int) -> Known:
 BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
     # The wire that joins the two branches starts at TB:2, and the page draws only TB:1.
     "bank, a branch around two switches that is the terminal before the Or": (
-        "#304",
+        "#424",
         [("strayed", "TB:2>LS2:14"), ("undrawn", "TB:2, the end of TB:2>LS2:14")],
     ),
     # The build joins the two branches by a wire between TB:6 and TB:1, and the page draws neither.
     "bank, a comb whose banks end the two branches of an Or": (
-        "#304",
+        "#424",
         [
             ("barless", "the line from TB:2 to TB:7"),
             ("undrawn", "TB:1, the end of TB:6>TB:1"),
@@ -71,11 +71,8 @@ BANK_FAULTS: dict[str, tuple[str, list[Known]]] = {
     ),
     # The row of sheet B that names TB:5 stands for the wire that sheet A brings to TB:2.
     "bank, a comb with rows and a branch that enter both banks": (
-        "#304",
-        [
-            ("unlisted", "TB:12>TB:2 at TB:5"),
-            ("undrawn", "TB:12, the end of TB:12>TB:2"),
-        ],
+        "#424",
+        [("unlisted", "TB:12>TB:2 at TB:5")],
     ),
 }
 
@@ -126,9 +123,6 @@ AHEAD_FAULTS: dict[int, list[Known]] = {
 # and the "barless" faults its one cause. Almost every "unlisted" fault comes from two rows that
 # go through the same two terminals in opposite directions. The page then draws the wire between
 # the two twice (question (c) of #304).
-#
-# In seed 911 the page of sheet B draws no line for the wire TB:5>TB:A, as in "a comb with rows
-# and a branch that enter both banks" (#304).
 SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
     0: ({"barless": 3, "twice": 31, "unlisted": 5}, "5932bdf4"),
     50: ({"barless": 2, "twice": 32, "unlisted": 13}, "a42d836c"),
@@ -148,7 +142,7 @@ SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
     750: ({"barless": 1, "twice": 38, "unlisted": 12}, "937b7447"),
     800: ({"twice": 12, "unlisted": 6}, "f6f0c6f0"),
     850: ({"barless": 5, "twice": 26, "unlisted": 6}, "9f1ea650"),
-    900: ({"barless": 4, "twice": 23, "undrawn": 2, "unlisted": 8}, "80387f0a"),
+    900: ({"barless": 4, "twice": 23, "unlisted": 8}, "9e003e64"),
     950: ({"twice": 29, "unlisted": 6}, "f4cdab65"),
 }
 
