@@ -35,7 +35,9 @@ from ferrule.findings import Where, site
 # tolerance_of, because a declaration may write it as its tolerance=.
 __all__ = ["HP", "VA", "Amps", "Watts"]
 
-Kind = Literal["draw", "rating", "inrush", "size", "setting", "volts", "tolerance", "signal"]
+Kind = Literal[
+    "draw", "rating", "inrush", "size", "setting", "range", "ratio", "volts", "tolerance", "signal"
+]
 T = TypeVar("T")
 
 
@@ -194,11 +196,12 @@ class HP(Quantity):
 
 @dataclass(frozen=True)
 class AmpRange(Quantity):
-    """The currents that a part can be set to trip at, such as an overload relay's 2.5 to 4 A.
+    """The currents that a part can be set to trip at, or those that a sensor measures.
 
-    A part with one setting has `low` equal to `high`. The recorder makes
-    it from `amps=(2.5, 4)` or `amps=4` on a type whose `takes` maps
-    `amps=` to a "setting".
+    An overload relay's `amps=(2.5, 4)` is a "setting" in the `takes` of its
+    type. A part with one setting, such as `amps=4`, has `low` equal to
+    `high`. A current switch's `amps=(0, 50)` is a "range", and its `low`
+    can be 0.
     """
 
     low: float
@@ -209,6 +212,18 @@ class AmpRange(Quantity):
         if self.low == self.high:
             return f"{self.low:g} A"
         return f"{self.low:g}..{self.high:g} A"
+
+
+@dataclass(frozen=True)
+class Ratio(Quantity):
+    """The ratio of a current transformer, read from text by `ratio()`: 100 A gives 5 A in "100:5"."""
+
+    primary: float
+    secondary: float
+
+    def __str__(self) -> str:
+        """Return the ratio as a nameplate prints it: "100:5"."""
+        return f"{self.primary:g}:{self.secondary:g}"
 
 
 @dataclass(frozen=True)
@@ -755,17 +770,23 @@ NUMBERS: dict[str, tuple[Callable[[float], Quantity], float]] = {
 KEYWORDS = (*NUMBERS, "volts")
 
 
-def amp_range(name: str, given: object) -> AmpRange | Wrong:
+def amp_range(name: str, given: object, *, measured: bool = False) -> AmpRange | Wrong:
     """Read *given*, written as `name=`, as the currents that a part can be set to, or say why it isn't one.
 
     A tuple of two currents in amps, such as `(2.5, 4)`, gives a range, lower
     current first. One current, such as `4`, gives a part with one setting.
+    With *measured*, they are the currents that a sensor measures. The lowest
+    can then be 0, and one current is no range.
     """
     hint = f"write {name}= as one current, such as {name}=4, or two, such as {name}=(2.5, 4)"
+    if measured:
+        hint = f"write the lowest and the highest current in amps, such as {name}=(0, 50)"
     if isinstance(given, tuple) and len(given) == 2:
-        low, high = number(name, given[0]), number(name, given[1])
+        zero = measured and type(given[0]) in (int, float) and given[0] == 0
+        low, high = 0.0 if zero else number(name, given[0]), number(name, given[1])
         if isinstance(low, Wrong) or isinstance(high, Wrong):
-            return Wrong(f"{name}={shown(given)} needs two numbers above 0", hint, f"{name}=")
+            need = "a first number of 0 or more and a second one" if measured else "two numbers"
+            return Wrong(f"{name}={shown(given)} needs {need} above 0", hint, f"{name}=")
         if low > high:
             return Wrong(
                 f"{name}={shown(given)} gives the higher current first",
@@ -773,24 +794,43 @@ def amp_range(name: str, given: object) -> AmpRange | Wrong:
                 f"{name}=",
             )
         return AmpRange(low, high)
-    if isinstance(given, tuple | list):
-        return Wrong(
-            f"{name}={shown(given)} is not one current or a tuple of two", hint, f"{name}="
-        )
+    if measured or isinstance(given, tuple | list):
+        need = "a tuple of two currents" if measured else "one current or a tuple of two"
+        return Wrong(f"{name}={shown(given)} is not {need}", hint, f"{name}=")
     one = number(name, given)
     if isinstance(one, Wrong):
         return Wrong(one.message, hint, one.token)
     return AmpRange(one, one)
 
 
+_RATIO = re.compile(rf"({_NUMBER}):({_NUMBER})a?")
+
+
+def ratio(name: str, given: object) -> Ratio | Wrong:
+    """Read the text *given*, written as `name=`, as the ratio of a current transformer, or say why it isn't one.
+
+    The text is the primary current and the secondary current in amps, such
+    as "100:5". Spaces don't matter.
+    """
+    if found := _RATIO.fullmatch(_text(given)):
+        primary, secondary = (number(name, float(text)) for text in found.groups())
+        if isinstance(primary, float) and isinstance(secondary, float):
+            return Ratio(primary, secondary)
+    hint = 'write the primary and the secondary current in amps, such as "100:5"'
+    return Wrong(f"{name}={shown(given)} is not a ratio", hint, f"{name}=")
+
+
 def parse(name: str, given: object, kind: Kind | None = None) -> Quantity | Wrong:
     """Read *given* as the quantity of the number keyword *name*, or else as a voltage.
 
-    A keyword that the type takes as a "setting" reads as an `AmpRange`,
-    and an option that it takes as a "signal" reads as a `Signal`.
+    A keyword that the type takes as a "setting" or a "range" reads as an
+    `AmpRange`. An option that it takes as a "ratio" reads as a `Ratio`, and
+    one that it takes as a "signal" reads as a `Signal`.
     """
-    if kind == "setting":
-        return amp_range(name, given)
+    if kind in ("setting", "range"):
+        return amp_range(name, given, measured=kind == "range")
+    if kind == "ratio":
+        return ratio(name, given)
     if kind == "signal":
         return signal(name, given)
     if name not in NUMBERS:
@@ -818,6 +858,9 @@ class Value:
       counts it;
     - "setting", the currents that the part can be set to trip at, as an
       AmpRange, such as an overload relay's `amps=(2.5, 4)`;
+    - "range", the currents that a sensor measures in its window, as an
+      AmpRange, such as a current switch's `amps=(0, 50)`;
+    - "ratio", the ratio of a current transformer, as a Ratio;
     - "volts", the part's voltage, as a Voltage. On an output pair, it is
       the voltage between the two outputs.
     - "tolerance", how far the part may run from its own voltage, as a

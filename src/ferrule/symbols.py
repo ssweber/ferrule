@@ -2117,7 +2117,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "cable": Entry(_evenly(_CABLE), per_line=False, spread=_CABLE),
         "shielded_cable": Entry(_evenly(_SHIELDED_CABLE), per_line=False, spread=_SHIELDED_CABLE),
         # The window of a sensor that the lines pass through, whatever the sensor puts out.
-        "current_transformer": Entry(_spans(_window), per_line=False),
+        "current_transformer": Entry(_spans(_window), per_line=False, rated=True),
         "coil": _COIL,
         # A US drawing marks the timer's contact, and prints the delay in words at the coil.
         "on_delay_coil": _COIL,
@@ -2194,7 +2194,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
             ),
             per_line=True,
         ),
-        "current_transformer": Entry(_spans(_iec_window), per_line=False),
+        "current_transformer": Entry(_spans(_iec_window), per_line=False, rated=True),
         "coil": _IEC_COIL,
         "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
         "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),

@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from ferrule import symbols
 from ferrule.built import BuiltDevice, BuiltProject
 from ferrule.positions import Turn
-from ferrule.quantities import AmpRange, Amps
+from ferrule.quantities import AmpRange, Amps, Ratio
 from ferrule.style import Style
 
 
@@ -61,7 +61,8 @@ class Under:
 
         Only a symbol whose entry is `rated` prints a rating, such as a
         fuse, a breaker or an overload. An overload prints the range that
-        it can be set to, such as "2.5..4 A". A coil that moves timed
+        it can be set to, such as "2.5..4 A". A sensor prints its ratio, such
+        as "100:5", or the range that it measures. A coil that moves timed
         contacts prints their delay, such as "OFF DELAY 30 S".
         """
         if part is not None and (delay := self.delays.get((tag, part))) is not None:
@@ -78,8 +79,8 @@ class Under:
             match value.quantity:
                 case Amps(amps=float() | int() as stated) if value.kind == "rating":
                     return f"{stated:g} A"
-                case AmpRange() as setting if value.kind == "setting":
-                    return str(setting)
+                case AmpRange() | Ratio() as stated:
+                    return str(stated)
         return None
 
 

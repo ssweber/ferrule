@@ -372,7 +372,10 @@ WRITE_A_NUMBER = "write 'va' as ('draw', 'rating' or 'size', \"part\", ...)"
         ('{"va": ("draw",)}', WRITE_A_NUMBER),
         ('{"va": ("volts", "coil")}', WRITE_A_NUMBER),
         ('{"volts": ("draw", "coil")}', "write 'volts' as ('volts', \"part\", ...)"),
-        ('{"label": ("draw", "coil")}', "write 'label' as ('volts' or 'signal', \"part\", ...)"),
+        (
+            '{"label": ("draw", "coil")}',
+            "write 'label' as ('volts', 'signal' or 'ratio', \"part\", ...)",
+        ),
     ],
 )
 def test_a_mistake_in_takes_is_a_finding(tmp_path: Path, takes: str, message: str) -> None:

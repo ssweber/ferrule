@@ -339,7 +339,7 @@ def test_a_chain_does_not_go_on_from_the_far_end_of_a_wire_through_a_window(tmp_
 # ── The findings ──────────────────────────────────────────────────────
 
 FED = "with power(L1, L2, L3), wire(CB3): load(M1)"
-PASS = "with power(L1, L2, L3), wire(CB3, CT1): load(M1)"
+PASS = "with power(L1, L2, L3), wire(CB3, (CT1, ..., ...)): load(M1)"
 
 # The rows of each wrong form, then the code, the message, the caret and the fix.
 DOTS = "not in parentheses beside a sensor, in a wire() header"
@@ -383,19 +383,19 @@ WRONG = {
             "the jumper from TB1:1 to TB1:2 passes through this window",
             "CT1",
             "end the row on a terminal of another strip, or name the sensor in the row that runs "
-            "to the load: with wire(CT1): load(M2)",
+            "to the load",
         ),
     ),
     "a window in three jumpers": (
         f"{PASS}\nwith power(L1, L2, L3): feed(TB1[1, 2, 3])\n"
-        "with power(TB1[1, 2, 3]), wire(CT1): feed(TB1[4, 5, 6])\n"
+        "with power(TB1[1, 2, 3]), wire(CT2): feed(TB1[4, 5, 6])\n"
         "with power(TB1[4, 5, 6]): load(M2)",
         (
             "window-jumper",
             "the jumper from TB1:1 to TB1:4 passes through this window",
-            "CT1",
+            "CT2",
             "end the row on a terminal of another strip, or name the sensor in the row that runs "
-            "to the load: with wire(CT1): load(M3)",
+            "to the load",
         ),
     ),
     "a window before an Or of names": (
@@ -423,11 +423,11 @@ WRONG = {
         ),
     ),
     "a wire number on a window": (
-        'with power(L1, L2, L3), wire(CB3, CT1("T1,T2,T3")): load(M1)',
+        'with power(L1, L2, L3), wire(CB3, CT2("T1,T2,T3")): load(M1)',
         (
             "label-window",
             "wire number on a window, and the wire only passes through it",
-            'CT1("T1,T2,T3")',
+            'CT2("T1,T2,T3")',
             'write the number on the part that the wire leaves, such as CB3("T1")',
         ),
     ),
@@ -525,7 +525,7 @@ WRONG = {
         ("stray-dots", DOTS, "...", DOTS_FIX),
     ),
     "a ... of its own": (
-        "with power(L1, L2, L3), wire(CB3, CT1, ...): load(M1)",
+        "with power(L1, L2, L3), wire(CB3, CT2, ...): load(M1)",
         ("stray-dots", DOTS, "...", DOTS_FIX),
     ),
     "a sensor in brackets": (
@@ -550,8 +550,8 @@ WRONG = {
         ("stray-dots", DOTS, "...", DOTS_FIX),
     ),
     "a window with a ~": (
-        "with power(L1, L2, L3), wire(CB3, ~CT1): load(M1)",
-        ("no-nc", "~ on a part that is not a contact", "~CT1", "remove the ~ and write CT1"),
+        "with power(L1, L2, L3), wire(CB3, ~CT2): load(M1)",
+        ("no-nc", "~ on a part that is not a contact", "~CT2", "remove the ~ and write CT2"),
     ),
 }
 
