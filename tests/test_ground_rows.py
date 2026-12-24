@@ -515,6 +515,136 @@ def test_a_wrong_form_says_what_to_write(
     assert [(f.code, f.message, caret_text(f), str(f.hint)) for f in found] == [wanted]
 
 
+# A device with a shield, the row that feeds it, and the form of its hint.
+SHIELDED = """\
+from ferrule.device import Device
+from ferrule.parts import Load
+class Encoder(Device):
+    shield = Shield("SH")
+    parts = Load("+", Return("-"))
+with FIELD: E1 = Encoder("E1")"""
+SHIELDED_ROW = "with power(P, ret=N): load(E1)"
+PIN_THE_SHIELD = (
+    'no row ends on a shield pin: write E1.pin("SH", PE), or name the terminal in place of PE'
+)
+TO_THE_PIN = (
+    "a ground line starts at the earth rail: with power(PE): feed(M1.earth). "
+    "Name the terminals and cores that it passes in a wire() header"
+)
+GROUND_T1 = (
+    'to ground T1:X2, write the row with power(T1["X2"]): feed(PE) in place of its .pin(). '
+    "Remove the row to this terminal if nothing else uses it"
+)
+LAMP = f"{MOTOR}\nwith MAIN: LT1 = PilotLight('LT1')"
+
+# The devices and the rows of each ground line that the file writes the wrong way, then the code
+# of each finding, the hint of the first one, and the devices and the rows that the hint asks for.
+TURNED = {
+    "a row from the earth pin to the rail": (
+        MOTOR,
+        f"{FED}\nwith power(M1.earth): feed(PE)",
+        ["not-fed"],
+        TO_THE_PIN,
+        MOTOR,
+        f"{FED}\nwith power(PE): feed(M1.earth)",
+    ),
+    "a row from the earth pin through a core and a terminal": (
+        MOTOR,
+        f"{FED}\nwith power(M1.earth), wire(W1.GNYE):\n    with wire(X1.PE): feed(PE)",
+        ["not-fed"],
+        TO_THE_PIN,
+        MOTOR,
+        f"{FED}\nwith power(PE), wire(X1.PE, W1.GNYE): feed(M1.earth)",
+    ),
+    "a row from a shield pin to the rail": (
+        SHIELDED,
+        f'{SHIELDED_ROW}\nwith power(E1["SH"]): feed(PE)',
+        ["not-fed"],
+        PIN_THE_SHIELD,
+        f'{SHIELDED}\nE1.pin("SH", PE)',
+        SHIELDED_ROW,
+    ),
+    "a row to a shield pin": (
+        SHIELDED,
+        f'{SHIELDED_ROW}\nwith power(PE): feed(E1["SH"])',
+        ["bad-item"],
+        PIN_THE_SHIELD,
+        f'{SHIELDED}\nE1.pin("SH", PE)',
+        SHIELDED_ROW,
+    ),
+    "a row through a terminal to a shield pin": (
+        SHIELDED,
+        f'{SHIELDED_ROW}\nwith power(PE), wire(X1.PE): feed(E1["SH"])',
+        ["bad-item"],
+        PIN_THE_SHIELD,
+        f'{SHIELDED}\nE1.pin("SH", X1.PE)',
+        f"{SHIELDED_ROW}\nwith power(PE): feed(X1.PE)",
+    ),
+    "a .pin() that grounds a transformer at a terminal": (
+        f'{T1}\nT1.pin("X2", X1.PE)',
+        f"{T1_ROWS}\nwith power(PE): feed(X1.PE)",
+        ["two-sources"],
+        GROUND_T1,
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X2"]): feed(PE)',
+    ),
+    # The row ends on a terminal of another circuit. That is a second mistake, which stays.
+    "a row from the earth pin to a 24 V terminal": (
+        LAMP,
+        f"{FED}\nwith power(P): feed(X1[1])\nwith power(X1[1], ret=N): load(LT1)\n"
+        "with power(M1.earth): feed(X1[1])",
+        ["not-fed", "rows-joined"],
+        TO_THE_PIN,
+        LAMP,
+        f"{FED}\nwith power(P): feed(X1[1])\nwith power(X1[1], ret=N): load(LT1)\n"
+        "with power(PE): feed(M1.earth)",
+    ),
+    "a row from the earth pin to a 0 V terminal": (
+        LAMP,
+        f"{FED}\nwith power(N): feed(X1[1])\nwith power(P, ret=X1[1]): load(LT1)\n"
+        "with power(M1.earth): feed(X1[1])",
+        ["not-fed", "rows-joined"],
+        TO_THE_PIN,
+        LAMP,
+        f"{FED}\nwith power(N): feed(X1[1])\nwith power(P, ret=X1[1]): load(LT1)\n"
+        "with power(PE): feed(M1.earth)",
+    ),
+    "a row from a shield pin to a 24 V terminal": (
+        f"{SHIELDED}\nwith MAIN: LT1 = PilotLight('LT1')",
+        f"{SHIELDED_ROW}\nwith power(P): feed(X1[1])\nwith power(X1[1], ret=N): load(LT1)\n"
+        'with power(E1["SH"]): feed(X1[1])',
+        ["not-fed", "rows-joined"],
+        PIN_THE_SHIELD,
+        f"{SHIELDED}\nwith MAIN: LT1 = PilotLight('LT1')\nE1.pin(\"SH\", PE)",
+        f"{SHIELDED_ROW}\nwith power(P): feed(X1[1])\nwith power(X1[1], ret=N): load(LT1)",
+    ),
+}
+
+
+@pytest.mark.parametrize("turned", [False, True], ids=["in order", "reversed"])
+@pytest.mark.parametrize("name", TURNED)
+def test_a_ground_line_written_the_wrong_way_says_what_to_write(
+    tmp_path: Path, name: str, turned: bool
+) -> None:
+    devices, rows, codes, hint, *right = TURNED[name]
+    path = tmp_path / "panel.py"
+    path.write_text(drawing(devices, rows), encoding="utf-8")
+    project = ferrule.record(path)
+    built = ferrule.build(reverse(project) if turned else project)
+    found = {f.code: str(f.hint) for f in built.findings if f.level != "info"}
+    assert sorted(found) == codes and len(reported(built)) == len(codes)
+    assert found[codes[0]] == hint
+    assert reported(build(tmp_path, drawing(*right))) == []
+
+
+def test_the_hint_for_a_ground_line_names_no_rail_when_there_are_two(tmp_path: Path) -> None:
+    rows = f"{FED}\nwith power(PE2): feed(X1.PE)\nwith power(M1.earth): feed(X1.PE)"
+    built = build(tmp_path, drawing(f'PE2 = Rail.earth("PE2")\n{MOTOR}', rows))
+    assert {"rows-joined", "not-fed"} <= set(reported(built))
+    (found,) = [f for f in built.findings if f.code == "not-fed"]
+    assert "PE" not in found.hint
+
+
 # ── The page ──────────────────────────────────────────────────────────
 
 

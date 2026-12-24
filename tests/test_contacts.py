@@ -18,6 +18,7 @@ import pytest
 from crossed import HYPOTHESIS, covering, cross
 from refused import class_mistake, refused
 from test_build import build_all, caret_text
+from test_resolve import reverse
 from test_strips import wires
 
 import ferrule
@@ -1491,3 +1492,221 @@ def test_two_blocks_that_print_their_own_numbers_say_to_write_the_words(tmp_path
     )
     _, built = build_all(tmp_path, text)
     assert through(built) == ("23", "24")
+
+
+# Two rows that use one contact.
+TWO_ROWS = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+L1, N = Rail.supply("L1", neutral="N", volts="24vdc")
+with Location("Main"):
+    R1, R2 = (ControlRelay(f"R{n}").spare("contact") for n in (1, 2))
+    starter = DECLARED
+SPARE
+with Sheet("S"):
+    with power(L1, ret=N):
+        COIL
+        with wire(FIRST): load(R1)
+        with wire(SECOND): load(R2)
+"""
+STARTER = ("load(starter)", 'starter.spare("poles")')
+
+
+def twice(declared: str, first: str, second: str, coil: str = "...", spare: str = "") -> str:
+    """Return a drawing where row R1 names contact *first* and row R2 names contact *second*."""
+    words = {"DECLARED": declared, "COIL": coil, "SPARE": spare, "FIRST": first, "SECOND": second}
+    text = TWO_ROWS
+    for word, to in words.items():
+        text = text.replace(word, to, 1)
+    return text
+
+
+# The declaration, the contact that both rows name, the coil and the spares, the start of the hint,
+# and the contact that the second row then names.
+OTHER_CONTACTS = {
+    "a contact that no row uses": (
+        ('Contactor("M1", aux="NO NO")', "starter.aux[1]", *STARTER),
+        "use starter.aux[2] here, or end ",
+        "starter.aux[2]",
+    ),
+    "a relay in its socket": (
+        ('ADC_782_2C_24D("CR1").mount(ADC_782_2C_SKT())', "starter.contact[1]", STARTER[0]),
+        "use starter.contact[2] here, or end ",
+        "starter.contact[2]",
+    ),
+    "an NC contact": (
+        ('Contactor("M1", aux="NC NC")', "~starter.aux[1]", *STARTER),
+        "use ~starter.aux[2] here, or end ",
+        "~starter.aux[2]",
+    ),
+    "a selector contact that closes in the same position": (
+        (
+            'Selector("SS1", positions="HAND OFF AUTO", contacts="AUTO HAND HAND")',
+            "starter.hand[2]",
+            "...",
+            'starter.spare("auto")',
+        ),
+        "use starter.hand[3] here, or end ",
+        "starter.hand[3]",
+    ),
+}
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("case", OTHER_CONTACTS)
+def test_the_hint_of_a_contact_in_two_rows_names_another_contact(
+    tmp_path: Path, case: str, turned: bool
+) -> None:
+    (declared_as, contact, *rest), hint, other = OTHER_CONTACTS[case]
+    path = tmp_path / "panel.py"
+    path.write_text(twice(declared_as, contact, contact, *rest), encoding="utf-8")
+    project = ferrule.record(path)
+    built = ferrule.build(reverse(project) if turned else project)
+    (found,) = [f for f in built.findings if f.code == "contact-twice"]
+    assert found.hint.startswith(hint), found.hint
+    _, built = build_all(tmp_path, twice(declared_as, contact, other, *rest))
+    assert [str(f) for f in built.findings if f.level != "info"] == []
+
+
+def test_the_hint_of_a_contact_in_two_rows_takes_a_spare_contact(tmp_path: Path) -> None:
+    spare = 'starter.spare("poles", "aux[2]", "aux[3]")'
+    text = twice(
+        'Contactor("M1", aux="NO NO NC")', "starter.aux[1]", "starter.aux[1]", STARTER[0], spare
+    )
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "contact-twice"]
+    assert found.hint.startswith("take starter.aux[2] out of .spare() and use it here, or end ")
+
+
+# Devices whose other contact can mean something else than the one that both rows name.
+OTHER_MEANING = """from ferrule.device import Device, Each
+from ferrule.parts import Contact, Load, Return
+
+class Two(Device):
+    supply = Load("A1", Return("A2"), default=True)
+
+class Drive1(Two):
+    fault = Contact(no=("R1A", "R1B"))
+    at_speed = Contact(no=("R2A", "R2B"))
+
+class Level(Two):
+    low = Contact(no=("1", "2"))
+    high = Contact(no=("3", "4"))
+
+class Protector(Two):
+    aux = Contact(no=("13", "14"))
+    tripped = Contact(no=("97", "98"))
+
+class Coils(Device):
+    moves = {"c1": ("a",), "c2": ("b",)}
+    c1 = Load("A1", Return("A2"), default=True)
+    c2 = Load("B1", Return("B2"))
+    a = Contact(no=("13", "14"))
+    b = Contact(no=("23", "24"))
+
+class Points(Two):
+    out = Each()
+
+    def define(self):
+        first, second = Contact(no=("1", "2")), Contact(no=("3", "4"))
+        return super().define() | {"out[1]": first, "out[2]": second}
+
+"""
+
+
+# The start of the hint for each contact of a device that has no like contact to name.
+NO_OTHER = {
+    'Drive1("U1")': "fault",
+    'Level("U1")': "low",
+    'Protector("U1")': "aux",
+    'Coils("U1")': "a",
+    'Points("U1")': "out[1]",
+    'ControlRelay("U1", contacts="NO")': "contact",
+    'RS4N_DE("U1-4")': "ch[1]",
+    # The front of the contactor is full.
+    'Contactor("U1", aux="NO").mount(TimerBlock(on_delay="5 s"))': "aux",
+}
+
+
+@pytest.mark.parametrize("declared_as", NO_OTHER)
+def test_the_hint_of_a_contact_in_two_rows_names_no_contact_that_can_mean_something_else(
+    tmp_path: Path, declared_as: str
+) -> None:
+    contact = f"starter.{NO_OTHER[declared_as]}"
+    text = twice(declared_as, contact, contact).replace("L1, N", f"{OTHER_MEANING}L1, N", 1)
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "contact-twice"]
+    assert found.hint.startswith("use another part, or end ")
+
+
+def test_the_hint_of_a_contact_in_two_rows_offers_no_spare_contact_that_means_something_else(
+    tmp_path: Path,
+) -> None:
+    text = twice(
+        'Drive1("U1")', "starter.fault", "starter.fault", spare='starter.spare("at_speed")'
+    ).replace("L1, N", f"{OTHER_MEANING}L1, N", 1)
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "contact-twice"]
+    assert found.hint.startswith("use another part, or end ")
+
+
+@pytest.mark.parametrize(
+    ("declared_as", "contact"),
+    [
+        ('Contactor("M1", aux="NO")', "starter.aux"),
+        ('Pushbutton("PB1", contacts="NO")', "starter"),
+    ],
+)
+def test_the_hint_of_a_contact_in_two_rows_says_when_a_block_fits(
+    tmp_path: Path, declared_as: str, contact: str
+) -> None:
+    _, built = build_all(tmp_path, twice(declared_as, contact, contact))
+    (found,) = [f for f in built.findings if f.code == "contact-twice"]
+    assert found.hint.startswith("mount a contact block on starter for one more contact, or end ")
+
+
+# A relay that builds its contact in `define()`, with the names that its coil moves.
+BUILT = """\
+from ferrule.device import Device
+from ferrule.parts import Contact, Load, Return
+
+class K(Device):
+    moves = {"coil": MOVED}
+
+    def define(self):
+        return super().define() | {
+            "coil": Load("A1", Return("A2")), "contact": Contact(no=("13", "14"))
+        }
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("moved", "wrong"),
+    [
+        ('("contct",)', "contct"),
+        ('("contacts", "aux")', "contacts"),
+        # These can be the names of parts that `define()` leaves out for some devices.
+        ('("contact", "aux")', None),
+        ('("contact", "contact[2]")', None),
+        ('("contact2",)', None),
+        ('("timed",)', None),
+    ],
+)
+def test_a_misspelled_name_in_moves_is_a_finding_when_define_builds_the_parts(
+    tmp_path: Path, moved: str, wrong: str | None
+) -> None:
+    text = drawing('C1 = K("C1").spare("coil")\nC2 = K("C2").spare()', "C1.contact")
+    text = text.replace("MAIN = ", BUILT.replace("MOVED", moved) + "MAIN = ")
+    _, built = build_all(tmp_path, text)
+    found = [f for f in built.findings if f.code == "part-class"]
+    assert len(found) == (wrong is not None)
+    if wrong is not None:
+        # `define()` can leave the part out, so the name may be right.
+        assert found[0].level == "warning"
+        assert found[0].message == f"the type has no part {wrong!r} for 'coil' to move"
+        assert (caret_text(found[0]), found[0].hint) == (
+            f'"{wrong}"',
+            "name one of its parts: coil, contact",
+        )

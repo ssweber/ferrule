@@ -150,14 +150,14 @@ def _records(model: Model) -> list[DeviceRec]:
 def core_sizes(model: Model) -> dict[int, Stated]:
     """Return the size of each core whose cable's class states one, by the core's node.
 
-    A cable with a plug at each end, such as an extension, has no loose
-    core. Each of its pins is a core.
+    A screw of a pre-made cable is none (`DeviceRec.cores`).
     """
     found: dict[int, Stated] = {}
     for rec in _records(model):
         if (size := rec.gauge) is not None:
             said = Stated("gauge", size, LineValues((size,), str(size), rec.where), cable=rec)
-            found |= {model.collected.pin(rec, pin): said for pin in rec.conductors or rec.pins}
+            cores = rec.cores if rec.premade else rec.conductors or rec.pins
+            found |= {model.collected.pin(rec, pin): said for pin in cores}
     return found
 
 

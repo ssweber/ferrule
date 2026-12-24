@@ -28,6 +28,7 @@ DEVICE_FACTS = (
     "terminals",
     "links",
     "labels",
+    "leads",
     "contact_list",
     "word_lists",
     "channels",
@@ -122,6 +123,8 @@ CHANNELS = 'channels = ({"s12": "s11"}, {"s22": "s21"})'
 """The example in a hint about `channels`."""
 LABELS = 'labels = {"13": "1", "14": "2"}'
 """The example in a hint about `labels`."""
+LEADS = 'leads = {"1": "WHT/BRN"}'
+"""The example in a hint about `leads` in a class body."""
 
 _FACTS = {
     # `Device` reads each entry of `takes` itself, because the right ones depend on the keyword.
@@ -149,6 +152,11 @@ _FACTS = {
         lambda v: v is None or named_dict(v, _name),
         "a dict from each pin, by its name in the type, to the label that the part prints",
         LABELS,
+    ),
+    "leads": _Fact(
+        lambda v: v is None or named_dict(v, _name),
+        "a dict from each pin that is a factory lead to its color",
+        LEADS,
     ),
     "contact_list": _Fact(
         _contact_lists,

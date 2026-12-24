@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import json
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
@@ -1174,6 +1175,26 @@ def _ground_row(rail: Rail, block: PowerBlock | None = None) -> Hint:
     return Hint("the ground line as a row of its own: ", row)
 
 
+def ground_hint(project: RecordedProject, rec: DeviceRec, pin: str) -> Hint | None:
+    """Return the hint that grounds earth or shield pin *pin* of *rec*.
+
+    It is None for any other pin, and when the drawing has no earth rail or
+    several, because the hint can't know which rail is meant.
+    """
+    rails = earth_rails(project)
+    if len(rails) != 1 or rec.pins[pin].function not in ("Earth", "Shield"):
+        return None
+    rail = rails[0].code
+    if pin in rec.earths:
+        row = Code("with power(", rail, "): feed(", rec.earth_code(pin), ")")
+        words = Hint("a ground line starts at the earth rail: ", row)
+        return Hint(words, ". Name the terminals and cores that it passes in a wire() header")
+    name = json.dumps(rec.written(pin), ensure_ascii=False)
+    pinned = Code(rec.code, f".pin({name}, ", rail, ")")
+    words = Hint("no row ends on a shield pin: write ", pinned)
+    return Hint(words, ", or name the terminal in place of ", rail)
+
+
 def _all_places(group: Sequence[Any]) -> bool:
     items = [item for item, _ in _leaves(group, Written())]
     return bool(items) and all(isinstance(item, TerminalRef) for item in items)
@@ -1961,6 +1982,8 @@ def _screw_item(project: RecordedProject, element: Element, verb: Verb) -> None:
         return
 
     def hint() -> Hint:
+        if verb == "feed" and (ground := ground_hint(project, rec, pin)) is not None:
+            return ground
         parts = [
             rec.part_code(name)
             for name, part in rec.parts.items()

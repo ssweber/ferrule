@@ -63,6 +63,7 @@ from ferrule.class_facts import (
     CHANNELS,
     DEVICE_FACTS,
     LABELS,
+    LEADS,
     TERMINAL_FACTS,
     fact_example,
     field_names,
@@ -1156,7 +1157,9 @@ class Device:
     accessories that come with the part. The BOM lists them as included
     with it.
     A lead key is a pin name, `"in"` or `"out"` for the one pole of the
-    device's only Through part, or `"part.in"` and `"part.out"`.
+    device's only Through part, or `"part.in"` and `"part.out"`. A class
+    states the leads of its part in its body: `leads = {"1": "WHT/BRN"}`. A
+    declaration that names one of these leads gives it another color.
 
     A part class is a subclass that names one part that you can buy. It sets
     `part` to the part number, `maker` to the name of the company that makes
@@ -1244,8 +1247,9 @@ class Device:
     not have, such as `aux` on a contactor with none, is left out. The
     default coil also moves each timed contact that `moves` leaves out. A part
     listed under two parts, or a part that the type cannot build, is a
-    mistake. A type that builds parts in its own `define()` can build
-    any name, so only its own tests catch a misspelled one there. The
+    mistake. A type that builds parts in its own `define()` can leave any
+    of them out. There a missing name gets a warning, and only when it is
+    nearly the name of a part that nothing moves. The
     sheet lists the moved parts under the part that moves them and names
     that part at each of them. A type that cannot state which coil moves
     which contact sets nothing, and its parts print no references until
@@ -1742,6 +1746,7 @@ class Device:
                     hint="write " + " or ".join(f'"{each}"' for each in near),
                     level="warning",
                 )
+        self._class_leads(rec, at)
         for other in project.devices if tagged else ():
             if other.tagged and other.tag == tag:
                 token = f'"{tag}"'
@@ -2465,6 +2470,26 @@ class Device:
             token,
             members,
         )
+
+    def _class_leads(self, rec: DeviceRec, at: Where) -> None:
+        """Add to *rec* each lead that the class states and that the declaration leaves out."""
+        cls, project = type(self), current()
+        for key, color in (cls.leads or {}).items():
+            try:
+                pin = self._lead_pin(key, at)
+            except RecordError as err:
+                label, hint = err.finding.message, err.finding.hint
+                project.report_part(_in_body(cls, "leads", label, hint, f'"{key}"'))
+                continue
+            if pin not in rec.leads:
+                rec.leads[pin] = color
+                rec.conductors[pin] = color_of_marking(color)
+            if near := near_marking(color):
+                hint = "write " + " or ".join(f'"{each}"' for each in near)
+                label, token = f"{color!r} is not a color", f'"{color}"'
+                wrong = _in_body(cls, "leads", label, hint, token, code="color-unknown")
+                wrong.level = "warning"
+                project.report_part(wrong)
 
     def _lead_at(self, key: str, at: Where) -> Where:
         """Return where the declaration at *at* writes *key* in `leads=`.
@@ -4128,12 +4153,13 @@ _BODY_FACTS = (*_PART_FACTS, "gauge", *DEVICE_FACTS, *_FLAGS, *TERMINAL_FACTS, *
 
 
 def _check_annotations(cls: type[Device]) -> None:
-    """Raise PartError when *cls* annotates `labels`, or another fact that `@dataclass` would refuse.
+    """Raise PartError when *cls* annotates `labels` or `leads`, or a fact that `@dataclass` would refuse.
 
     `@dataclass` stops the run at an annotated fact whose value is a dict or
     a list, such as `takes: dict = {...}`. Without `@dataclass` it is right.
     """
     check_plain(cls, "labels", LABELS)
+    check_plain(cls, "leads", LEADS)
     own = vars(cls)
     refused = [name for name in DEVICE_FACTS if type(own.get(name)).__hash__ is None]
     if refused and is_dataclass_statement(cls):
@@ -4667,10 +4693,13 @@ def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
     that the device does not have is left out of the record. That is right
     only for a part that an option builds. So the part must be a
     `PartOption` of the type, or the type must build parts in its own
-    `define()`, as `Motor` builds its speed switch.
+    `define()`, as `Motor` builds its speed switch. In such a type, a name
+    that is nearly the name of a part that nothing moves gets a warning.
     """
     options = _part_options(cls)
     builds = cls.define is not Device.define
+    families = {_family(name) for name in parts}
+    still = families - {name for moved in cls.moves.values() for name in moved} - cls.moves.keys()
     for mover, moved in cls.moves.items():
         if mover not in parts:
             raise _in_body(
@@ -4681,14 +4710,22 @@ def _check_moved_parts(cls: type[Device], parts: Mapping[str, object]) -> None:
                 token=f'"{mover}"',
             )
         for part in moved:
-            if part not in parts and part not in options and not builds:
-                raise _in_body(
-                    cls,
-                    "moves",
-                    f"the type has no part {part!r} for {mover!r} to move",
-                    f"name one of its parts: {', '.join(parts)}",
-                    token=f'"{part}"',
-                )
+            if part in parts or part in options:
+                continue
+            # The names of numbered parts, such as "contact2", are always near each other.
+            near = [name for name in still if name.strip("0123456789") != part.strip("0123456789")]
+            wrong = _in_body(
+                cls,
+                "moves",
+                f"the type has no part {part!r} for {mover!r} to move",
+                f"name one of its parts: {', '.join(parts)}",
+                token=f'"{part}"',
+            )
+            if not builds:
+                raise wrong
+            if _family(part) not in families and get_close_matches(part, near, 1, 0.8):
+                wrong.level = "warning"
+                current().report_part(wrong)
 
 
 def _channels(cls: type[Device], parts: Mapping[str, Part]) -> tuple[dict[str, str], ...]:

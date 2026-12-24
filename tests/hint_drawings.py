@@ -647,6 +647,38 @@ with Sheet("S"):
     ),
     (
         "contact-twice",
+        "aux contact that a block can add",
+        """\
+with MAIN:
+    M1 = Contactor("M1", aux="NO")
+    M1.spare("poles")
+    CR1 = ControlRelay("CR1")
+    CR2 = ControlRelay("CR2")
+with Sheet("S"):
+    with power(L1, ret=N):
+        load(M1)
+        with wire(M1.aux): load(CR1)
+        with wire(M1.aux): load(CR2)
+""",
+    ),
+    (
+        "contact-twice",
+        "aux contact beside an unused one",
+        """\
+with MAIN:
+    M1 = Contactor("M1", aux="NO NO")
+    M1.spare("poles")
+    CR1 = ControlRelay("CR1")
+    CR2 = ControlRelay("CR2")
+with Sheet("S"):
+    with power(L1, ret=N):
+        load(M1)
+        with wire(M1.aux[1]): load(CR1)
+        with wire(M1.aux[1]): load(CR2)
+""",
+    ),
+    (
+        "contact-twice",
         "contact in two rows",
         """\
 with MAIN:

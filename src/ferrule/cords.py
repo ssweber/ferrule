@@ -44,7 +44,9 @@ class Mounted:
     in flying leads. `lands` maps each pin whose cables end in a device or
     a strip to the place where a wire to the pin ends. `leads` maps each
     pin of a cable whose chain ends in flying leads to the pin of the
-    device that it is drawn at.
+    device that it is drawn at, and `sensors` maps it to that device. A
+    field box has a sensor on each port. `users` has the first of them, and
+    `sensors` the first that is on the core.
     """
 
     def __init__(self, model: Model) -> None:
@@ -52,6 +54,7 @@ class Mounted:
         self.flying: set[int] = set()
         self.lands: dict[NodeId, NodeId] = {}
         self.leads: dict[NodeId, PinId] = {}
+        self.sensors: dict[NodeId, DeviceRec] = {}
         for rec in sorted(model.project.devices, key=lambda each: each.order()):
             for name in rec.pins:
                 cords: list[tuple[DeviceRec, str]] = []
@@ -66,4 +69,6 @@ class Mounted:
                     self.users.setdefault(id(cord), rec)
                     if end.premade:
                         self.flying.add(id(cord))
-                        self.leads.setdefault(land(model, cord, under), rec.pin_id(name))
+                        core = land(model, cord, under)
+                        self.leads.setdefault(core, rec.pin_id(name))
+                        self.sensors.setdefault(core, rec)

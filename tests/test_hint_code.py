@@ -30,6 +30,10 @@ CHOICES = {
     ("block-sheet", "module"): "the reader picks the sheet that draws the device",
     ("chained", "five coils"): "the reader picks where each wire of the chain starts",
     ("chained", "two contactors and a motor"): "the reader starts the row of one contactor again",
+    (
+        "contact-twice",
+        "aux contact that a block can add",
+    ): "the reader picks the contact or the block",
     ("contact-twice", "contact in two rows"): "the reader names the end of the first row",
     ("endpoint-outside-row", "load"): BLOCK,
     ("guard-not-in-series", "overload"): BLOCK,

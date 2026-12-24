@@ -40,7 +40,7 @@ from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass
 from itertools import permutations
 
-from ferrule.checks._common import joined, what_at
+from ferrule.checks._common import contact_use, contacts_like, joined, what_at
 from ferrule.findings import Finding, Where, finding
 from ferrule.grammar import elements
 from ferrule.hints import Code, Hint
@@ -137,22 +137,24 @@ def _second_contact(
     model: Model, circuit: Circuit, one: Sequence[_Input], device: DeviceRec, end: Code
 ) -> Hint:
     """Return the hint that puts a contact of *device*, which breaks *one*, in series with *end*."""
-    pin, indexes = model.collected.pin, {id(r): i for i, r in enumerate(model.project.devices)}
+    indexes = {id(r): i for i, r in enumerate(model.project.devices)}
     ways = [(each, sides) for each in one if (sides := each.contacts.get(device))]
     devices = model.project.devices
     kinds = {(_turn(devices[i], part), nc) for _, sides in ways for i, part, nc in sides}
     move = None
-    for side in device.contacts_in(None):
-        # A contact of a selector switch helps only when it closes in the same positions.
-        if (_turn(side.owner, side.part), side.nc) not in kinds or side.delay is not None:
+    broken = {(devices[i], part, nc) for _, sides in ways for i, part, nc in sides}
+    for side in contacts_like(device, broken):
+        if side.delay is not None:
             continue
-        ends = [each.name for pole in side.poles for each in pole]
-        nodes = {pin(side.owner, name) for name in ends}
-        nodes |= {pin(*side.owner.screw(name)) for name in ends}
-        if not nodes & model.connected:
-            if nodes & model.spared.keys():
-                return Hint("take ", side.code, " out of .spare(), and put it in series with ", end)
-            return Hint("put ", side.code, " in series with ", end)
+        match contact_use(model, side):
+            case "free":
+                return Hint("put ", side.code, " in series with ", end)
+            case "spare":
+                take = Hint("take ", side.code, " out of .spare(), and put it in series with ")
+                return Hint(take, end)
+    for side in device.contacts_in(None):
+        if side.delay is not None or (side.owner, side.part, side.nc) not in broken:
+            continue
         # The device has to break its first channel also without the contact that moves.
         this = {(indexes[id(side.owner)], side.part, side.nc)}
         if any(this <= sides for _, sides in ways) and any(
@@ -163,6 +165,16 @@ def _second_contact(
         return Hint("move ", move, ", so that it is in series with ", end)
     kind = "NC" if any(nc for _, nc in kinds) else "NO"
     article = "an" if kind == "NC" else "a"
+    # A type can declare its contacts one by one, and then the build can't tell which open together.
+    alone = not device.contacts and all(turn is None for turn, _ in kinds)
+    free = alone and any(
+        side.nc == (kind == "NC") and side.delay is None and contact_use(model, side) == "free"
+        for side in device.contacts_in(None)
+    )
+    if free:
+        first = Hint("use a free contact of ", device.code, " that opens with it")
+    else:
+        first = Hint(f"add {article} {kind} contact to ", device.code)
     # The build doesn't know whether the device takes another contact, so the hint gives both ways.
     # The contact of a second device would not open when somebody pushes this e-stop, so the other
     # way is one device with two contacts.
@@ -175,8 +187,7 @@ def _second_contact(
     else:
         other = "a relay" if device.coils else "a device"
     return Hint(
-        f"add {article} {kind} contact to ",
-        device.code,
+        first,
         f", or use {other} with a second {kind} contact, and put that contact in series with ",
         end,
     )

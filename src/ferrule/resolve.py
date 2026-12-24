@@ -2666,9 +2666,13 @@ def _name_points(model: Model) -> None:
     used += list(model.lock.numbers.values())
     highest = max([model.lock.highest_used, *map(counted, used)])
     model.highest_used = highest
+    # The page prints the name of a rail and of a supply output on its wires, as it prints a number.
+    names = {node.text for node in nodes if node.kind in ("rail", "supply")}
     for point in model.points:
         if point.wired and point.name is None:
             highest += 1
+            while str(highest) in names:
+                highest += 1
             point.name, point.origin, point.where = str(highest), "derived", None
             point.anchor = _anchor(model, point)
             if point.anchor is not None:

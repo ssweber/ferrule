@@ -1124,6 +1124,31 @@ def test_a_number_written_with_a_rails_name(tmp_path: Path) -> None:
     assert finding.message == "The number 0vdc is also the name of a rail or supply output."
 
 
+@pytest.mark.parametrize("supply", ["rail", "supply output"])
+def test_the_build_never_picks_the_name_of_a_rail_as_a_number(tmp_path: Path, supply: str) -> None:
+    psu = 'PowerSupply("PWS1", volts_in="24vdc", volts_out="24vdc").pin("L", A).pin("N", B)'
+    names = {
+        "rail": ('Rail.supply("1", neutral="2", volts="24vdc")', ""),
+        "supply output": ('Rail.supply("L", neutral="M", volts="24vdc")', f"PWS1 = {psu}"),
+    }
+    rail, device = names[supply]
+    start, ret = ('PWS1.pos("1")', 'PWS1.neg("2")') if device else ("A", "B")
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        f'A, B = {rail}\nwith Location("M"):\n    {device or "pass"}\n'
+        '    LS = [LimitSwitch(f"LS{n}") for n in (1, 2)]\n'
+        '    LT = [PilotLight(f"LT{n}") for n in (1, 2)]\n'
+        f'with Sheet("S"):\n    with power({start}, ret={ret}):\n'
+        "        with wire(LS[0]): load(LT[0])\n        with wire(LS[1]): load(LT[1])\n"
+    )
+    path = tmp_path / "panel.py"
+    path.write_text(text, encoding="utf-8")
+    built = ferrule.build(ferrule.record(path))
+    assert [p.name for p in built.points if p.origin == "derived"] == ["3", "4"]
+    assert "number-two-points" not in {f.code for f in built.findings}
+    assert built.highest_used == 4
+
+
 def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
     (tmp_path / "ferrule.lock").write_text('[numbers]\n"TS2:2" = "0vdc"\n', encoding="utf-8")
     _, built = build_text(tmp_path, tumbler())
