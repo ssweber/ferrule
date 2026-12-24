@@ -194,8 +194,7 @@ def test_the_pages_print_each_note_once_with_the_spares_on_or_off(
     built = build_any(tmp_path, text)[1]
     assert [f.code for f in built.findings if f.level == "error"] == []
     found = checked(built, preset, draw_spares)
-    # The row of three lines is crowded with a note or without one.
-    assert {f.code for f in found.findings} <= {"page-crowded"}
+    assert found.findings == ()
     glyphs = [g for page in found.pages for g in page.placed.grid.glyphs]
     plain = [line for g in glyphs for line in g.notes if line.endswith(" spare")]
     assert [line for g in glyphs for line in g.notes if line not in plain] == notes

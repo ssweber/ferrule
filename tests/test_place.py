@@ -26,6 +26,7 @@ import test_shapes as shapes
 from crossed import cross
 from terminal_faults import assert_pages
 from test_build import build_text
+from test_cables import MISTAKE_DRAWINGS
 from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
 from ways import directed
 
@@ -483,20 +484,18 @@ def test_the_upright_page_gives_a_level_number_room_from_the_line_beside_its_own
     assert [each for each in overlaps(level) if each.wire is not None] == []
 
 
-CROWDED = "one-line or after a three-line part"
+ONE_LINE_OR = "one-line or after a three-line part"
 
 
 @WAYS
-def test_a_part_that_starts_on_a_line_under_another_part_is_a_problem(flow: Flow) -> None:
-    built = ferrule.build(shapes._record(SHAPES[CROWDED]))
+def test_a_branch_beside_a_part_of_three_lines_starts_after_its_last_line(flow: Flow) -> None:
+    """LS2 stands under LS1. No tag stands between two lines of CB1, and its lines stay close."""
+    built = ferrule.build(shapes._record(SHAPES[ONE_LINE_OR]))
     (found,) = pages(built, flow)
-    starts = [p for p in found.problems if " starts right under another line " in p.text]
-    assert starts and all(p.kind == "crowded" for p in starts)
-    fixed = {t for g in found.grid.glyphs for t in range(g.track + 1, g.track + g.lines)}
-    assert {p.track for p in starts} <= fixed | {
-        t for t, track in enumerate(found.grid.tracks) if track.kind == "line"
-    }
-    # The tags stand between the lines of the glyph, and they do not spread them.
+    assert found.problems == ()
+    glyphs = {glyph.device: glyph for glyph in found.grid.glyphs if glyph.device}
+    assert glyphs["LS1"].track == glyphs["CB1"].track
+    assert glyphs["LS2"].track == glyphs["CB1"].track + glyphs["CB1"].lines
     gap = found.style.line_gap
     for glyph in found.grid.glyphs:
         if not glyph.across:
@@ -504,8 +503,21 @@ def test_a_part_that_starts_on_a_line_under_another_part_is_a_problem(flow: Flow
             assert [round(b - a, 6) for a, b in pairwise(lines)] == [gap] * (glyph.lines - 1)
 
 
+@WAYS
+def test_a_part_right_under_another_of_its_group_is_a_problem(flow: Flow) -> None:
+    """The build rejects a switch in a group of terminals. The page draws it on the line of its place.
+
+    The parts of a group stand on lines next to each other, so the composer can't move the switch.
+    """
+    built = ferrule.build(shapes._record(MISTAKE_DRAWINGS["group, a device"]))
+    (found,) = pages(built, flow)
+    assert [p.text for p in found.problems if p.kind == "crowded"] == [
+        "LS1 starts right under another line of its row, so its labels have no room of their own"
+    ]
+
+
 def test_what_hangs_under_lines_one_gap_apart_gets_its_room_after_the_last_of_them() -> None:
-    built = ferrule.build(shapes._record(SHAPES[CROWDED]))
+    built = ferrule.build(shapes._record(SHAPES[ONE_LINE_OR]))
     (found,) = pages(built, LEVEL)
     for put in found.puts:
         entry = found.entries[put.entry]
