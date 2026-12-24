@@ -7,6 +7,8 @@ bank for 24 V, a bank for 0 V and a terminal for each signal. Its face
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,10 +23,14 @@ from ways import WAYS
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.fieldlist import field_list
+from ferrule.grid.cells import Port
+from ferrule.grid.mismatch import mismatches
+from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
+from ferrule.ids import TerminalId
 from ferrule.parts import Attach
 from ferrule.strips import Strip
-from ferrule.style import PRESETS
+from ferrule.style import PRESETS, Style
 from ferrule.terminallist import terminal_list
 from ferrule.wirelist import wire_list
 
@@ -801,23 +807,121 @@ with Sheet("Valves"):
 """
 
 
-@pytest.mark.parametrize("way", sorted(WAYS))
-def test_a_valve_on_an_extension_draws_the_0_v_terminal_of_its_port(way: str) -> None:
-    check_grid(VALVES, WAYS[way])
-    built = ferrule.build(_record(VALVES))
+def _swapped(text: str) -> str:
+    """Return *text* with the rows of LS1 and LS2 in the other order."""
+    lines = text.splitlines(keepends=True)
+    (one,) = [k for k, line in enumerate(lines) if "wire(LS1)" in line]
+    (two,) = [k for k, line in enumerate(lines) if "wire(LS2)" in line]
+    lines[one], lines[two] = lines[two], lines[one]
+    return "".join(lines)
+
+
+# The 0 V of each valve comes by a `.pin()`, and the block has no `ret=`.
+PINNED = VALVES.replace('("SV1")', '("SV1").pin("BU", N)').replace(
+    '("SV2")', '("SV2").pin("BU", N)'
+)
+PINNED = PINNED.replace("power(P, ret=N)", "power(P)")
+# A row feeds the 0 V bank of the box, and the valves return to the bank.
+FED_BOX = VALVES.replace("ret=N", "ret=BOX1.N") + "    with power(N): feed(BOX1.N)\n"
+# SV1 is on port 1 alone. It has two coils with one return.
+COILS = VALVES.replace(
+    '    coil = Load("BK", Return("BU"), symbol="coil")\n',
+    '    a = Load("BK", Return("BU"), symbol="coil")\n'
+    '    b = Load("WH", Return("BU"), symbol="coil")\n',
+)
+for _old, _new in {
+    'Attach("BU", "BK", kind="connector", plug=True, numbers=["3", "4"])': (
+        'Attach("WH", "BU", "BK", kind="connector", plug=True, numbers=["2", "3", "4"])'
+    ),
+    'Terminals(["1.4", "2.4"])': 'Terminals(["1.4", "1.2", "2.4"])',
+    'Attach("1.3", "1.4", kind="connector", numbers=["3", "4"])': (
+        'Attach("1.2", "1.3", "1.4", kind="connector", numbers=["2", "3", "4"])'
+    ),
+    '    SV2 = Valve("SV2")\n': "",
+    ", port2=[M12Ext(), SV2]": "",
+    "load(SV1)": "load(SV1.a)",
+    "load(SV2)": "load(SV1.b)",
+}.items():
+    assert _old in COILS
+    COILS = COILS.replace(_old, _new)
+JUMPERED = {
+    "ret= at a rail": VALVES,
+    "a .pin() at a rail": PINNED,
+    "ret= at the bank of the box": FED_BOX,
+    "two coils on one return": COILS,
+    "two coils on one return, by a .pin()": COILS.replace(
+        '("SV1")', '("SV1").pin("BU", N)'
+    ).replace("power(P, ret=N)", "power(P)"),
+}
+
+
+@pytest.mark.parametrize("way", list(WAYS.values()), ids=list(WAYS))
+@pytest.mark.parametrize("swapped", [False, True], ids=["as written", "swapped"])
+@pytest.mark.parametrize("text", list(JUMPERED.values()), ids=list(JUMPERED))
+def test_a_valve_on_an_extension_draws_the_0_v_terminal_of_its_port(
+    text: str, swapped: bool, way: Style
+) -> None:
+    text = _swapped(text) if swapped else text
+    check_grid(text, way)
+    built = ferrule.build(_record(text))
     assert built.errors == []
+    assert [f for f in package(built, way).findings if f.code == "page-mismatch"] == []
+    (sheet,) = ladders(built)
+    found = composed(built, sheet, way)
+    drawn: dict[str | None, list[str]] = {}
+    for glyph in found.glyphs:
+        if glyph.kind == "end" and glyph.device != "BOX1":
+            drawn.setdefault(glyph.device, []).extend(
+                str(cell.w.pin)
+                for (track, column), cell in sorted(found.cells.items())
+                if track == glyph.track and column > glyph.column and cell.w and cell.w.pin
+            )
+    ends: dict[str | None, list[str]] = {"SV1": ["BOX1:1.3"], "SV2": ["BOX1:2.3"]}
+    assert drawn == {tag: ends[tag] for tag in drawn}
+
+
+@pytest.mark.parametrize("way", ["us", "iec"])
+@pytest.mark.parametrize("swapped", [False, True])
+def test_the_name_after_the_0_v_terminal_of_a_valve_gives_the_rail(swapped: bool, way: str) -> None:
+    """It says "0V", and not "BOX1-2.3 / 0V", because the wire of the valve comes from the rail."""
+    built = ferrule.build(_record(_swapped(PINNED) if swapped else PINNED))
     (sheet,) = ladders(built)
     found = composed(built, sheet, WAYS[way])
-    drawn = {
-        glyph.device: [
-            str(cell.w.pin)
-            for (track, column), cell in sorted(found.cells.items())
-            if track == glyph.track and column > glyph.column and cell.w is not None and cell.w.pin
-        ]
-        for glyph in found.glyphs
-        if glyph.kind == "end"
+    assert {glyph.text for glyph in found.glyphs if glyph.kind == "return"} == {"0V"}
+
+
+def _redrawn(text: str, change: Callable[[Port], Port]) -> list[str]:
+    """Return the `page-mismatch` messages of drawing *text* after *change* to each port of a screw or a name."""
+    built = ferrule.build(_record(text))
+    (sheet,) = ladders(built)
+    found = composed(built, sheet, WAYS["us"])
+    cells = {
+        at: replace(cell, w=change(cell.w)) if cell.w and cell.token in ("screw", "name") else cell
+        for at, cell in found.cells.items()
     }
-    assert drawn == {"SV1": ["BOX1:1.3"], "SV2": ["BOX1:2.3"]}
+    return [f.message for f in mismatches(built, sheet, [replace(found, cells=cells)])]
+
+
+PORT_1, PORT_2 = TerminalId("BOX1", "1.3"), TerminalId("BOX1", "2.3")
+
+
+def test_a_return_that_ends_at_the_name_of_another_terminal_of_the_bar_is_a_fault() -> None:
+    def named(port: Port) -> Port:
+        return replace(port, names=(PORT_2,)) if port.pin is None and not port.names else port
+
+    (told,) = _redrawn(PINNED, named)
+    assert "what feeds BOX1:1.3 is not drawn" in told
+
+
+def test_a_return_drawn_at_another_terminal_of_the_bar_is_a_fault() -> None:
+    """The plug of SV1 sits on BOX1:1.3, and no wire joins SV1:BU to BOX1:2.3."""
+
+    def moved(port: Port) -> Port:
+        return replace(port, pin=PORT_2) if port.pin == PORT_1 else port
+
+    (told,) = _redrawn(COILS, moved)
+    assert "the line that joins SV1:BU and BOX1:2.3 runs to no other pin" in told
+    assert "BOX1:2.3 is drawn as a terminal, but no wire of this sheet ends at it" in told
 
 
 @pytest.mark.parametrize("mounts", ["port1=PX2, port2=PX3", "port2=PX3, port1=PX2"])
