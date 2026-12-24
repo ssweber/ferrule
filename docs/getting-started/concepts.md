@@ -59,6 +59,8 @@ with panel:
 
 Every pin needs an answer. A row lands on it, `.pin()` says what it connects to, or `.spare()` says that you left it empty on purpose. ferrule reports a pin with no answer.
 
+A row runs through the poles of a switch that are not spare. With `Disconnect("DS2").spare("3..6")`, a row with one line can run through a three-pole disconnect.
+
 Write pins by the labels on the part, such as `"C1"`. `Earth` means whichever pin is the ground.
 
 ## Terminals
