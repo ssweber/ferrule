@@ -221,6 +221,8 @@ def row_of(line: Line) -> str:
         return f'with Sheet("S"):\n    with power({rails}): {line.code}'
     if line.code.startswith("power"):
         return f'with Sheet("S"):\n    with {line.code}: {end}'
+    if line.code.endswith(".earth"):
+        return f'with Sheet("S"):\n    with power(PE): feed({line.code})'
     if pin := re.fullmatch(r'(\w+)\[(".+")\]', line.code):
         # The row starts from the pin, so the pin needs a point of its own.
         point = "PE" if line.what == "Earth" else "N"
@@ -321,6 +323,24 @@ def test_a_contactor_with_a_block(tmp_path: Path) -> None:
         "  aux[5]  53-54                      NO  C1.aux[5]\n"
         "  aux[6]  61-62                      NC  ~C1.aux[6]\n"
     )
+
+
+TWO_EARTHS = """\
+from ferrule.parts import Earth
+class Two(Device):
+    motor = Load("U", "V", "W")
+    first = Earth("PE")
+    second = Earth("PE2")
+M1 = Two("M1")
+"""
+
+
+def test_the_only_earth_pin_has_the_name_that_a_row_uses(tmp_path: Path) -> None:
+    """A device with two earth pins has no single pin that `.earth` can mean."""
+    one = printed(tmp_path, 'pump = Motor("M1")').splitlines()[-1]
+    assert one.split() == ["PE", "Earth", "pump.earth"]
+    two = printed(tmp_path, TWO_EARTHS).splitlines()[-2:]
+    assert [line.split()[-1] for line in two] == ['M1["PE"]', 'M1["PE2"]']
 
 
 def test_a_block_is_named_on_its_host(tmp_path: Path) -> None:

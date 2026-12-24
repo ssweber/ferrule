@@ -246,8 +246,12 @@ def test_the_marking_of_a_core_stands_clear_of_its_line_and_its_slash(
 def test_the_stack_stands_over_and_under_a_level_symbol() -> None:
     found = by_name(slots(LEVEL))
     assert found["tag"].grow == "up" and found["tag"].y == -6 - STYLE.label_gap
-    lowest = max(s.y for s in slots(LEVEL) if s.name == "pin")
-    assert spans(LEVEL, found["description"])[2] == pytest.approx(lowest + STYLE.label_gap)
+    # The names of the pins do not count, because the symbol does not know their texts. The stack
+    # moves down under them later (`Symbol.cleared()`).
+    under = found["description"]
+    top = fonts.text_box(under.x, under.y, "Door", under.font, under.anchor, STYLE).y
+    assert top == pytest.approx(24 + STYLE.label_gap)
+    assert found["description"].clear == found["refs"].clear == ("pin",)
     assert found["refs"].after == "description"
     assert {found[name].x for name in ("tag", "description", "refs")} == {30}
 

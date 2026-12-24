@@ -437,55 +437,55 @@ text.xref{font-size:7px}
  <g class="point" data-point="PE">
   <g class="wire" data-wire="PE&gt;X1:PE">
    <g class="cell name" data-cell="4,0">
-    <line class="line" x1="79.2" y1="158.4" x2="72.36" y2="158.4" />
+    <line class="line" x1="79.2" y1="151.2" x2="72.36" y2="151.2" />
    </g>
    <g class="cell wire" data-cell="4,1">
-    <line class="line" x1="93.6" y1="158.4" x2="86.4" y2="158.4" />
-    <line class="line" x1="79.2" y1="158.4" x2="86.4" y2="158.4" />
+    <line class="line" x1="93.6" y1="151.2" x2="86.4" y2="151.2" />
+    <line class="line" x1="79.2" y1="151.2" x2="86.4" y2="151.2" />
    </g>
    <g class="cell wire" data-cell="4,2">
-    <line class="line" x1="108" y1="158.4" x2="100.8" y2="158.4" />
-    <line class="line" x1="93.6" y1="158.4" x2="100.8" y2="158.4" />
+    <line class="line" x1="108" y1="151.2" x2="100.8" y2="151.2" />
+    <line class="line" x1="93.6" y1="151.2" x2="100.8" y2="151.2" />
    </g>
    <g class="cell wire" data-cell="4,3">
-    <line class="line" x1="172.8" y1="158.4" x2="144" y2="158.4" />
-    <line class="line" x1="108" y1="158.4" x2="144" y2="158.4" />
+    <line class="line" x1="172.8" y1="151.2" x2="144" y2="151.2" />
+    <line class="line" x1="108" y1="151.2" x2="144" y2="151.2" />
    </g>
    <g class="cell screw" data-cell="4,7" data-device="X1">
-    <line class="line" x1="172.8" y1="158.4" x2="187.2" y2="158.4" />
+    <line class="line" x1="172.8" y1="151.2" x2="187.2" y2="151.2" />
    </g>
    <g class="layer numbers" data-glyph="9" data-device="X1">
-    <text class="number" x="129.6" y="155.4" text-anchor="middle">PE</text>
+    <text class="number" x="129.6" y="148.2" text-anchor="middle">PE</text>
    </g>
   </g>
   <g class="wire" data-wire="X1:PE&gt;W1:GNYE">
    <g class="cell screw" data-cell="4,7" data-device="X1">
-    <line class="line" x1="208.8" y1="158.4" x2="194.4" y2="158.4" />
+    <line class="line" x1="208.8" y1="151.2" x2="194.4" y2="151.2" />
    </g>
    <g class="cell screw" data-cell="4,11" data-device="W1">
-    <line class="line" x1="208.8" y1="158.4" x2="223.2" y2="158.4" />
+    <line class="line" x1="208.8" y1="151.2" x2="223.2" y2="151.2" />
    </g>
    <g class="layer numbers" data-glyph="7" data-device="W1">
-    <text class="number" x="208.8" y="155.4" text-anchor="middle">PE</text>
+    <text class="number" x="208.8" y="148.2" text-anchor="middle">PE</text>
    </g>
   </g>
   <g class="wire" data-wire="W1:GNYE&gt;MTR1:PE">
    <g class="cell screw" data-cell="4,11" data-device="W1">
-    <line class="line" x1="273.6" y1="158.4" x2="252" y2="158.4" />
+    <line class="line" x1="273.6" y1="151.2" x2="252" y2="151.2" />
    </g>
    <g class="cell screw" data-cell="4,15" data-device="MTR1">
-    <line class="line" x1="273.6" y1="158.4" x2="576" y2="158.4" />
+    <line class="line" x1="273.6" y1="151.2" x2="576" y2="151.2" />
    </g>
    <g class="layer stubs" data-glyph="11" data-device="MTR1">
     <line class="symbol" x1="576" y1="124.2" x2="576" y2="129.6" />
-    <line class="line" x1="576" y1="129.6" x2="576" y2="158.4" />
+    <line class="line" x1="576" y1="129.6" x2="576" y2="151.2" />
    </g>
    <g class="layer numbers" data-glyph="11" data-device="MTR1">
-    <text class="number" x="397.7" y="155.4" text-anchor="middle">PE</text>
+    <text class="number" x="397.7" y="148.2" text-anchor="middle">PE</text>
    </g>
   </g>
   <g class="layer labels" data-glyph="8">
-   <text class="rail" x="69" y="160.73" text-anchor="end">PE</text>
+   <text class="rail" x="69" y="153.53" text-anchor="end">PE</text>
   </g>
  </g>
  <g class="part" data-device="CB2" data-part="CB2.poles">
@@ -529,7 +529,7 @@ text.xref{font-size:7px}
    <text class="pin" x="159.4" y="129.4">6</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="CB2">
-   <text class="description" x="144" y="139.4" text-anchor="middle">Belt motor</text>
+   <text class="description" x="144" y="137.67" text-anchor="middle">Belt motor</text>
   </g>
  </g>
  <g class="terminal" data-device="X1" data-terminal="X1:1">
@@ -550,12 +550,12 @@ text.xref{font-size:7px}
    <line class="detail" x1="246.6" y1="111.6" x2="250.2" y2="104.4" />
    <line class="symbol" x1="223.2" y1="122.4" x2="252" y2="122.4" />
    <line class="detail" x1="246.6" y1="126" x2="250.2" y2="118.8" />
-   <line class="symbol" x1="223.2" y1="158.4" x2="252" y2="158.4" />
-   <line class="detail" x1="246.6" y1="162" x2="250.2" y2="154.8" />
-   <line class="detail" x1="234" y1="90" x2="234" y2="162" />
-   <line class="detail" x1="241.2" y1="90" x2="241.2" y2="162" />
+   <line class="symbol" x1="223.2" y1="151.2" x2="252" y2="151.2" />
+   <line class="detail" x1="246.6" y1="154.8" x2="250.2" y2="147.6" />
+   <line class="detail" x1="234" y1="90" x2="234" y2="154.8" />
+   <line class="detail" x1="241.2" y1="90" x2="241.2" y2="154.8" />
    <path class="detail" d="M 234 90 A 3.6 3.6 0 0 1 241.2 90" />
-   <path class="detail" d="M 241.2 162 A 3.6 3.6 0 0 1 234 162" />
+   <path class="detail" d="M 241.2 154.8 A 3.6 3.6 0 0 1 234 154.8" />
   </g>
   <g class="layer labels" data-glyph="7" data-device="W1">
    <text class="cable" x="237.6" y="74.4" text-anchor="middle">W1</text>
@@ -573,7 +573,7 @@ text.xref{font-size:7px}
    <text class="pin" x="251.2" y="120.16">GY</text>
   </g>
   <g class="layer pins" data-glyph="7" data-device="W1">
-   <text class="pin" x="251.2" y="156.16">GNYE</text>
+   <text class="pin" x="251.2" y="148.96">GNYE</text>
   </g>
  </g>
  <g class="part" data-device="MTR1" data-part="MTR1.windings">
@@ -625,16 +625,16 @@ text.xref{font-size:7px}
  </g>
  <g class="terminal" data-device="X1" data-terminal="X1:PE">
   <g class="cell screw" data-cell="4,7" data-device="X1">
-   <circle class="symbol" cx="190.8" cy="158.4" r="1.8" />
-   <line class="symbol" x1="187.2" y1="158.4" x2="189" y2="158.4" />
-   <line class="symbol" x1="192.6" y1="158.4" x2="194.4" y2="158.4" />
+   <circle class="symbol" cx="190.8" cy="151.2" r="1.8" />
+   <line class="symbol" x1="187.2" y1="151.2" x2="189" y2="151.2" />
+   <line class="symbol" x1="192.6" y1="151.2" x2="194.4" y2="151.2" />
   </g>
   <g class="layer pins" data-glyph="9" data-device="X1">
-   <text class="pin" x="190.8" y="155.6" text-anchor="middle">X1-PE</text>
+   <text class="pin" x="190.8" y="148.4" text-anchor="middle">X1-PE</text>
   </g>
  </g>
  <g class="layer locations" data-location="Machine">
-  <polyline class="location" points="543.4,72.58 610.26,72.58 610.26,165.6 543.4,165.6 543.4,72.58" style="stroke-dasharray:7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 14.79 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 14.79 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 14.79 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54" />
+  <polyline class="location" points="543.4,72.58 610.26,72.58 610.26,158.4 543.4,158.4 543.4,72.58" style="stroke-dasharray:7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 15.5 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 15.5 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 15.5 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25 1.8 1.08 1.8 8.25" />
   <text class="description" x="546.4" y="79.61">Machine</text>
  </g>
 </svg>

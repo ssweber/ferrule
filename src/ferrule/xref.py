@@ -257,6 +257,14 @@ class Moves:
             return max(1, len(named.get((key[0], operator), ())))
         return 0
 
+    def undrawn(self, key: Key, named: Mapping[Key, Sequence[bool]]) -> bool:
+        """Say whether a line of references of part *key* reads "(not drawn)", with *named* as for `lines()`."""
+        if key in self.moved:
+            parts = [part for part in self.moved[key] if (key[0], part) not in self.spare]
+        else:
+            parts = [self.operator[key]] if key in self.operator else []
+        return any(not named.get((key[0], part)) for part in parts)
+
     def refs(
         self,
         key: Key,

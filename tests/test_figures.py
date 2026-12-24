@@ -196,7 +196,7 @@ def test_a_terminal_prints_its_points_name_and_the_zone_of_the_row_that_draws_it
     # A row of sheet 4 draws X1 and Y4.
     assert beside(plc, "X1") == ["1", "(4-B-7)"]
     # This zone is a copy of the grid's own output, not a value read from the PDF.
-    assert beside(plc, "Y4") == ["12", "(4-I-2)"]
+    assert beside(plc, "Y4") == ["12", "(4-H-2)"]
     # The rows draw V1 in four places. The figure names the first.
     assert beside(plc, "V1") == ["24vdc", "(4-G-2)"]
     # `.pin()` wires C1, and no row draws it.

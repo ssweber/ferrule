@@ -34,7 +34,7 @@ from ferrule.fonts import text_box, text_width
 from ferrule.grid.page import draw, package
 from ferrule.grid.symbol import spreads
 from ferrule.labels import LABELS
-from ferrule.scene import Arc, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
+from ferrule.scene import Arc, Box, Circle, Group, Line, Polygon, Polyline, Rect, Scene, Shape, Text
 from ferrule.style import (
     PRESETS,
     STYLE,
@@ -611,13 +611,44 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
         return
     (description,) = descriptions
     assert (description.x, description.anchor) == (sym.width / 2, "middle")
-    assert description.y - size > box.y + box.h
+    # The stack stands by the ink, however low the names of the pins are. A stub moves it, so the
+    # pin of a stub does not count here.
+    lines_of = [pin.y for pin in sym.pins if pin.name not in ("earth", "return")]
+    foot = max(box.y + box.h, *lines_of)
+    assert text_box(0, description.y, "", "description").y == pytest.approx(foot + STYLE.label_gap)
     # The references follow the lines of the description.
     assert refs.after == "description"
     assert refs.y == description.y
-    for slot in sym.slots:
-        if slot.name == "pin":
-            assert description.y - size > slot.y, slot
+    assert {slot.clear for slot in (description, refs)} == {("pin",)}
+
+
+@pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
+def test_the_stack_under_a_level_symbol_stands_under_the_names_of_the_pins(
+    symbol_set: SymbolSet, name: str, lines: int, nc: bool
+) -> None:
+    sym = symbols.symbol(name, lines, nc, styled(symbol_set))
+    description = sym.slot("description")
+    if sym.names != "outside" or description is None:
+        return
+    pins = [text_box(s.x, s.y, "2T1", s.font, s.anchor) for s in sym.slots if s.name == "pin"]
+    middle = [description.x, description.y]
+
+    def under(width: float) -> Symbol:
+        return sym.cleared(
+            {"pin": pins, "description": [Box(middle[0] - width / 2, middle[1], width, 5)]}
+        )
+
+    assert sym.cleared({"pin": pins}).slots == sym.slots
+    # A short description stands at the same height as a long one.
+    moved = under(3 * sym.width)
+    assert under(0.5).slots == moved.slots
+    after, refs = moved.slot("description"), moved.slot("refs")
+    assert after is not None and refs is not None
+    lowest = max(box.y + box.h for box in pins)
+    top = text_box(0, after.y, "", "description").y
+    before = text_box(0, description.y, "", "description").y
+    assert top == pytest.approx(max(before, lowest + STYLE.text_gap))
+    assert refs.y == after.y
 
 
 @pytest.mark.parametrize("symbol_set", SETS)
@@ -1297,7 +1328,7 @@ def filled(sym: Symbol, stub: Stub | None) -> list[tuple[Slot, Any]]:
             for slot in sym.slots_for(stub)
             if slot.name == name
         ]
-        for name in ("pin", "position")
+        for name in ("pin", "position", "description", "refs")
     }
     moved = sym.cleared(cast(Any, between))
     if stub is not None:

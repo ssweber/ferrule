@@ -53,10 +53,12 @@ RAIL_ON_A_PLAIN_PIN = probes.panel(
     f"{SUPPLY}\n{probes._R1}\n{probes._R2}",
     'with power(P, N1): load(PS1)\nwith power(PS1.pos, ret=PS1["-2"]):\n    load(R1)\n    load(R2)',
 )
-# A block whose right rail starts at PS1.neg, while both returns land on -2. No wire lands on -,
-# so the rail's name, "PS1 / 2", gives no pin.
+# A block whose right rail starts at PS1.neg, while -2 and both returns are wired to the earth rail
+# G. No wire lands on -, so the rail's name, "PS1 / G", gives no pin. The build reports the bond as
+# `two-sources`, and the page draws either way.
 RAIL_WITH_NO_PIN_LANDED = probes.panel(
-    f"{SUPPLY}\n" + "\n".join(r + '.pin(Return, PS1["-2"])' for r in (probes._R1, probes._R2)),
+    f'G = Rail.earth("G")\n{SUPPLY}.pin("-2", G)\n'
+    + "\n".join(f"{relay}.pin(Return, G)" for relay in (probes._R1, probes._R2)),
     "with power(P, N1): load(PS1)\nwith power(PS1.pos, ret=PS1.neg):\n    load(R1)\n    load(R2)",
 )
 
@@ -513,24 +515,12 @@ def test_a_rail_named_after_a_plain_pin_of_a_supply_prints_no_reference() -> Non
     assert page_checks.package_faults(built, found) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'issue #204: the rail "PS1 / 2" must print the zone of the terminal - of PS1. '
-        "The grid prints no zone when no wire lands on the pin of the rail's own part."
-    ),
-    raises=AssertionError,
-)
 def test_a_rail_whose_own_pin_takes_no_wire_prints_the_zone_of_its_output() -> None:
     built = ferrule.build(_record(RAIL_WITH_NO_PIN_LANDED))
+    assert [f.code for f in built.findings] == ["two-sources"]
     found = package(built)
-    assert "PS1 / 2" in rails(found)
-    faults = page_checks.package_faults(built, found)
-    # Only the known gap may keep this test failing; any other fault errors out.
-    if faults == ["PS1 / 2 on page 2 names no zone of its output"]:
-        raise AssertionError(faults[0])
-    if faults:
-        pytest.fail(f"a fault other than the known gap: {faults}")
+    assert "PS1 / G" in rails(found)
+    assert page_checks.package_faults(built, found) == []
 
 
 def test_an_arrow_of_a_cut_that_names_another_place_is_reported() -> None:

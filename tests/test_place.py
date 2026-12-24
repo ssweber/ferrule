@@ -427,8 +427,9 @@ def test_a_page_of_the_shape_is_the_same_in_any_order_of_its_glyphs(name: str, f
 def test_an_upright_power_sheet_gives_each_long_pin_name_room(tumbler, side: str) -> None:
     """A long pin name stands between its line and the next one, so it spreads those two lines.
 
-    On the right of its line, "480v-3" needs more than one line gap. On the
-    left, the name of the first line has the room of its track.
+    On the right of its line, "480v-3" at the primary of T1 needs more than
+    one line gap. On the left, "24v-3" on the second line of the secondary
+    does. The name of the first line has the room of its track there.
     """
     style = texts(upright_pins=side)
     for number in (2, 6, 8):
@@ -442,8 +443,7 @@ def test_an_upright_power_sheet_gives_each_long_pin_name_room(tumbler, side: str
         if [text.text for text in put.texts] == ["480v-3"]
     }
     gap = found.tracks[track + 1].at - found.tracks[track].at
-    assert gap == pytest.approx(style.line_gap) or side == "right"
-    assert gap > style.line_gap + 1 or side == "left"
+    assert gap > style.line_gap + 1
     # A pin name of this sheet that fits leaves its lines one line gap apart.
     gaps = [b.at - a.at for a, b in pairwise(found.tracks)]
     assert min(gaps) == pytest.approx(style.line_gap)

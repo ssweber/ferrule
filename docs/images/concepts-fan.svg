@@ -446,7 +446,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="107.8">A2</text>
   </g>
   <g class="layer labels" data-glyph="5" data-device="M1">
-   <text class="description" x="583.2" y="118.9" text-anchor="middle">Fan</text>
+   <text class="description" x="583.2" y="116.93" text-anchor="middle">Fan</text>
   </g>
   <g class="layer references" data-glyph="5" data-device="M1">
    <line class="symbol" x1="670.21" y1="100.8" x2="677.23" y2="100.8" />
@@ -518,10 +518,10 @@ text.xref{font-size:7px}
    <text class="pin" x="188.2" y="208.6">14</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="M1">
-   <text class="description" x="172.8" y="218.6" text-anchor="middle">Fan</text>
+   <text class="description" x="172.8" y="216.87" text-anchor="middle">Fan</text>
   </g>
   <g class="layer references" data-glyph="2" data-device="M1">
-   <text class="xref" x="172.8" y="227.6" text-anchor="middle">(6-10)</text>
+   <text class="xref" x="172.8" y="225.87" text-anchor="middle">(6-10)</text>
   </g>
  </g>
  <g class="part" data-device="PL1" data-part="PL1.lamp">
@@ -545,7 +545,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="208.6">X2</text>
   </g>
   <g class="layer labels" data-glyph="6" data-device="PL1">
-   <text class="description" x="583.2" y="219.56" text-anchor="middle">Fan running</text>
+   <text class="description" x="583.2" y="217.59" text-anchor="middle">Fan running</text>
   </g>
  </g>
  <g class="part" data-device="M1" data-part="M1.aux[2]">
@@ -565,10 +565,10 @@ text.xref{font-size:7px}
    <text class="pin" x="188.2" y="266.2">24</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="M1">
-   <text class="description" x="172.8" y="276.2" text-anchor="middle">Fan</text>
+   <text class="description" x="172.8" y="274.47" text-anchor="middle">Fan</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="M1">
-   <text class="xref" x="172.8" y="285.2" text-anchor="middle">(6-10)</text>
+   <text class="xref" x="172.8" y="283.47" text-anchor="middle">(6-10)</text>
   </g>
  </g>
  <g class="part" data-device="PL2" data-part="PL2.lamp">
@@ -592,7 +592,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="266.2">X2</text>
   </g>
   <g class="layer labels" data-glyph="7" data-device="PL2">
-   <text class="description" x="583.2" y="277.16" text-anchor="middle">Belt cooling</text>
+   <text class="description" x="583.2" y="275.19" text-anchor="middle">Belt cooling</text>
   </g>
  </g>
  <g class="part" data-device="M1" data-part="M1.aux[3]">
@@ -613,10 +613,10 @@ text.xref{font-size:7px}
    <text class="pin" x="188.2" y="323.8">32</text>
   </g>
   <g class="layer labels" data-glyph="4" data-device="M1">
-   <text class="description" x="172.8" y="333.8" text-anchor="middle">Fan</text>
+   <text class="description" x="172.8" y="332.07" text-anchor="middle">Fan</text>
   </g>
   <g class="layer references" data-glyph="4" data-device="M1">
-   <text class="xref" x="172.8" y="342.8" text-anchor="middle">(6-10)</text>
+   <text class="xref" x="172.8" y="341.07" text-anchor="middle">(6-10)</text>
   </g>
  </g>
  <g class="part" data-device="PL3" data-part="PL3.lamp">
@@ -640,7 +640,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="323.8">X2</text>
   </g>
   <g class="layer labels" data-glyph="8" data-device="PL3">
-   <text class="description" x="583.2" y="334.76" text-anchor="middle">Fan stopped</text>
+   <text class="description" x="583.2" y="332.79" text-anchor="middle">Fan stopped</text>
   </g>
  </g>
 </svg>

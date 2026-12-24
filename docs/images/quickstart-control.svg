@@ -384,7 +384,7 @@ text.xref{font-size:7px}
    <text class="pin" x="145" y="107.8">12</text>
   </g>
   <g class="layer labels" data-glyph="1" data-device="PB1">
-   <text class="description" x="129.6" y="117.8" text-anchor="middle">Stop</text>
+   <text class="description" x="129.6" y="116.07" text-anchor="middle">Stop</text>
   </g>
  </g>
  <g class="part" data-device="PB2" data-part="PB2.contact[1]">
@@ -406,7 +406,7 @@ text.xref{font-size:7px}
    <text class="pin" x="217" y="107.8">14</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="PB2">
-   <text class="description" x="201.6" y="117.8" text-anchor="middle">Start</text>
+   <text class="description" x="201.6" y="116.07" text-anchor="middle">Start</text>
   </g>
  </g>
  <g class="part" data-device="OL1" data-part="OL1.trip">
@@ -427,10 +427,10 @@ text.xref{font-size:7px}
    <text class="pin" x="289" y="107.8">96</text>
   </g>
   <g class="layer labels" data-glyph="4" data-device="OL1">
-   <text class="description" x="273.6" y="117.8" text-anchor="middle">Pump overload</text>
+   <text class="description" x="273.6" y="116.07" text-anchor="middle">Pump overload</text>
   </g>
   <g class="layer references" data-glyph="4" data-device="OL1">
-   <text class="xref" x="273.6" y="126.8" text-anchor="middle">(2-08)</text>
+   <text class="xref" x="273.6" y="125.07" text-anchor="middle">(2-08)</text>
   </g>
  </g>
  <g class="part" data-device="M1" data-part="M1.coil">
@@ -449,7 +449,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="107.8">A2</text>
   </g>
   <g class="layer labels" data-glyph="5" data-device="M1">
-   <text class="description" x="583.2" y="118.9" text-anchor="middle">Pump starter</text>
+   <text class="description" x="583.2" y="116.93" text-anchor="middle">Pump starter</text>
   </g>
   <g class="layer references" data-glyph="5" data-device="M1">
    <line class="symbol" x1="670.21" y1="100.8" x2="677.23" y2="100.8" />
@@ -505,10 +505,10 @@ text.xref{font-size:7px}
    <text class="pin" x="217" y="165.4">14</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="M1">
-   <text class="description" x="201.6" y="175.4" text-anchor="middle">Pump starter</text>
+   <text class="description" x="201.6" y="173.67" text-anchor="middle">Pump starter</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="M1">
-   <text class="xref" x="201.6" y="184.4" text-anchor="middle">(3-10)</text>
+   <text class="xref" x="201.6" y="182.67" text-anchor="middle">(3-10)</text>
   </g>
  </g>
 </svg>
