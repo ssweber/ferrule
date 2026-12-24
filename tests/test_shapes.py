@@ -54,6 +54,7 @@ from test_banks import loads
 from windows import WINDOWS
 
 import ferrule
+from ferrule.grid.mismatch import undrawn_ends
 from ferrule.grid.page import draw, package
 from ferrule.grid.place import Placed, overlaps, wires
 from ferrule.grid.sheet import composed
@@ -1419,6 +1420,13 @@ def check_grid(text: str, style: Style = STYLE) -> None:
             assert premade_faults(whole, built) == []
             assert pieces(grids, whole) == [], labels
     every = [page.placed.grid for page in found.pages]
+    # Only a wire that no row draws can be on no page. The findings of the package name it.
+    lost = (
+        {}
+        if rejected
+        else undrawn_ends(built, every, {f.device for page in found.pages for f in page.figures})
+    )
+    assert [wire.id for wire in built.wires if wire.id in lost and wire.sheet is not None] == []
     assert spares_once(every, built) == []
     assert premade_rules(every, built) == []
     for page in found.pages:

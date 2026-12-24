@@ -281,7 +281,11 @@ a sheet:
   out. The end of a jumper bar asks for neither, because the line
   between two terminals of the bar draws it. Neither does an end that
   the place of an `as` name puts on the sheet. The block draws an arrow
-  there, and the rows of the other sheet draw the terminal.
+  there, and the rows of the other sheet draw the terminal. An `as` name
+  in the header of a row, such as `wire(Or(X1, X2))`, stands for the
+  terminals of its point too, because the page draws an arrow for the name.
+  When a `ret=` or a block with a line starts from X1 too, the sheet asks
+  for the terminal where the row of X1 ends. The line starts at its symbol.
 - At most one symbol that a line leaves for each terminal and each core,
   across all the pages. A line can also end at the terminal, as at a
   feed. The sheet accepts one such symbol for each wire that lands there.
@@ -360,7 +364,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence, Set
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import product, zip_longest
 from typing import TYPE_CHECKING
 
@@ -880,7 +884,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     found += _bare_names(pages)
     # A pin that a row names is "undrawn" already when no cell draws it.
     named = asked.named | asked.started
-    terminals = _terminals(pages, built, sheet, named)
+    terminals = _terminals(pages, built, sheet, named, asked.by_name)
     found += [
         f
         for f in terminals
@@ -1099,7 +1103,8 @@ class _Asked:
     full bank stands for: a wire that an item brings to the bank, or the
     `id()` of an item that brings none. `screws` holds each terminal and
     each core where a place of the sheet puts an end of a wire
-    (`BuiltWire.places`). `into` holds each wire
+    (`BuiltWire.places`). It leaves out those of `by_name`, which holds each
+    one that an `as` name in a header stands for. `into` holds each wire
     that the build brings into the first pin of a line that a header or
     an end names, by the pin. `before` holds the pins and the points that
     a row's line comes from, by the pin that the line runs into. `left`
@@ -1123,6 +1128,7 @@ class _Asked:
     away: set[NodeId] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
     screws: set[NodeId] = field(default_factory=set)
+    by_name: set[NodeId] = field(default_factory=set)
     into: dict[NodeId, set[WireId]] = field(default_factory=dict)
     before: dict[NodeId, set[NodeId]] = field(default_factory=dict)
     left: dict[NodeId, dict[NodeId, set[NodeId]]] = field(default_factory=dict)
@@ -1232,6 +1238,10 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     found = _Asked()
     on: dict[NodeId, frozenset[NodeId]] = {p.id: frozenset(p.pins) for p in built.points}
     steps: list[_Step] = []
+    # The points of the `as` names in the headers, and the names that a line starts at because a
+    # block or a `ret=` names them.
+    headed: set[NodeId] = set()
+    begun: set[BuiltPointRef] = set()
     # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
     cabled: set[NodeId] = set()
 
@@ -1304,6 +1314,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     heads += tuple(returns(ref))
             case BuiltRow():
                 heads = item.items
+                headed.update(p for name in _uses(replace(item, body=())) for p in name.points)
                 inside = Counter(name for each in item.body for name in _starts(each))
                 for name in item.points:
                     # A row with a body needs no line to the name when only blocks in it use the name.
@@ -1323,6 +1334,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             case BuiltPower():
                 heads = ()
                 nothing = starts_nothing(item)
+                names = (item.ret,) if nothing else (*item.sources, item.ret)
+                begun.update(name for name in names if isinstance(name, BuiltPointRef))
                 if not nothing:
                     found.rails.update(
                         RailId(source.name)
@@ -1387,6 +1400,13 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
         )
     for block in sheet.blocks:
         walk(block, frozenset(), [], {})
+    for wire in built.wires:
+        if wire.point in headed:
+            found.by_name.update(wire.drawn or (wire.start, wire.end))
+    found.by_name &= found.screws - found.named - found.started
+    for other in built.sheets if found.by_name else ():
+        found.by_name -= _row_ends(other.blocks, begun)
+    found.screws -= found.by_name
     for come, pin in steps:
         found.before.setdefault(pin, set()).update(come)
     # The wires at each terminal and at the others of its bar, with the two ends of each.
@@ -1503,6 +1523,23 @@ def _uses(item: BuiltPower | BuiltRow | BuiltEnd) -> list[BuiltPointRef]:
             todo += each.items
         elif isinstance(each, BuiltPointRef) and each.name:
             found.append(each)
+    return found
+
+
+def _row_ends(
+    items: Sequence[BuiltPower | BuiltRow | BuiltEnd], names: Set[BuiltPointRef]
+) -> set[NodeId]:
+    """Return where the lines of each row with one of *names* end, in *items* at any depth."""
+    found: set[NodeId] = set()
+    for item in items:
+        if isinstance(item, BuiltEnd):
+            continue
+        if isinstance(item, BuiltRow) and not names.isdisjoint(item.points):
+            lines: list[set[NodeId]] = []
+            for each in item.items:
+                lines = _follow(each, lines, [])
+            found.update(*lines)
+        found |= _row_ends(item.body, names)
     return found
 
 
@@ -1674,7 +1711,7 @@ class _Lines:
         self.pages = pages
         self.lines = lines
         self.screws = screws
-        self.here = set(map(screws.one, here))
+        self.here = here
         self.at = {place: line for line in lines for place in line.ends}
         # The first cell that draws each pin, and the point that the pin is on.
         self.stands: dict[NodeId, tuple[int, tuple[int, int]]] = {}
@@ -1721,15 +1758,16 @@ class _Lines:
         One stretch joins the two ends, or a name of *point* on the stretch
         at each end does. The far end comes first, because a wire mostly
         runs into it. An end that the sheet neither names nor draws needs a
-        name of *point* somewhere on the pages. Each terminal of a jumper bar
-        stands for the others (`Screws.one`).
+        name of *point* somewhere on the pages, also when the sheet draws
+        another terminal of its jumper bar. For any other end, each terminal
+        of a bar stands for the others (`Screws.one`).
         """
         one, two = (self.of.get(self.screws.one(end), set()) for end in ends)
         if one & two:
             return None
         names = self.named.get(point, set()) if point is not None else set()
         for end, held in ((ends[1], two), (ends[0], one)):
-            if not (held & names or (self.screws.one(end) not in self.here and names)):
+            if not (held & names or (end not in self.here and names)):
                 return end
         return None
 
@@ -2106,13 +2144,19 @@ def _in_air(
 
 
 def _terminals(
-    pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet, named: Collection[NodeId]
+    pages: Sequence[Grid],
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    named: Collection[NodeId],
+    by_name: Collection[NodeId],
 ) -> list[Fault]:
     """Return a fault for each terminal that *pages* draw and the build did not place on *sheet*.
 
     The list also holds a fault for each terminal that the build placed on
     *sheet* and the pages draw nowhere, and for each terminal that the
-    pages draw more than once. The module docstring states the rules.
+    pages draw more than once. *named* holds the pins that the sheet names,
+    and *by_name* the terminals that an `as` name stands for. The module
+    docstring states the rules.
     """
     # A row of the sheet names a terminal, or a block starts at it. A bank stands for a terminal
     # only where a wire ends at it, because the bank was full (`Screws.text`).
@@ -2140,7 +2184,7 @@ def _terminals(
                 placed.add(end)
                 # A bar is drawn by the line between its terminals, or by a name of the terminal
                 # before it (`Screws.rail`). So the end of a bar asks for no symbol.
-                if wire.kind != "bar":
+                if wire.kind != "bar" and end not in by_name:
                     asking.setdefault(end, set()).add(wire.id)
     # The sheet that draws a free pin draws the module's terminal that the pin is tied to. Only
     # a `.pin()` puts a wire on that terminal, and a `.pin()` is on no sheet.

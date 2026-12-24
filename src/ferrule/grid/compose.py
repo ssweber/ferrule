@@ -826,19 +826,14 @@ class _Composer:
                 for name in _started(block):
                     self.starts[name] = self.starts.get(name, 0) + 1
                 self.returned.update(_returned(block))
-                for row in _rows(block):
-                    found = header(row.items, self.rails)
-                    left = self._leaving(found)
-                    for ref in row.points:
-                        if ref.name is not None:
-                            self.rows[ref] = left
-                    if other is self.sheet:
-                        for place in _joins(found):
-                            line = self._leaving(place)
-                            for name in line.names:
-                                self.touched.setdefault(name, []).append(line)
-                            for pin in line.pins:
-                                self.joined[pin] = self.joined.get(pin, _Touched()) | line
+                self._note_rows(block, _Touched())
+                for row in _rows(block) if other is self.sheet else ():
+                    for place in _joins(header(row.items, self.rails)):
+                        line = self._leaving(place)
+                        for name in line.names:
+                            self.touched.setdefault(name, []).append(line)
+                        for pin in line.pins:
+                            self.joined[pin] = self.joined.get(pin, _Touched()) | line
         for name, line in self.rows.items():
             self.touched.setdefault(name, []).append(line)
         # The odd return of each Return pin that has one, by the pin.
@@ -900,6 +895,26 @@ class _Composer:
         """The `as` names that start a line on the page and stand nowhere on the line of their row."""
         through = {name for far, names in self.crossed for name in self._route(far, names)}
         return (self.apart | through) & self.unended - self.shown
+
+    def _note_rows(self, item: _Body, around: _Touched) -> None:
+        """Note in `rows` what the lines touch at the end of each named row in *item*.
+
+        *around* is what the lines into *item* touch. A row whose header the
+        build emptied, because of an error in it, ends where those lines are.
+        """
+        match item:
+            case BuiltEnd():
+                return
+            case BuiltPower():
+                around = _Touched()
+                for source in item.sources:
+                    around |= self._leaving(box(source, self.rails))
+            case BuiltRow():
+                if item.items:
+                    around = self._leaving(header(item.items, self.rails))
+                self.rows |= {ref: around for ref in item.points if ref.name is not None}
+        for each in item.body:
+            self._note_rows(each, around)
 
     def _leaving(self, found: Box) -> _Touched:
         """Return what the lines touch where they leave *found*."""
@@ -1977,7 +1992,7 @@ class _Composer:
         # The lines that run from a cell of the page: the index of each, its pin and the cell.
         tapped: list[tuple[int, BuiltPinAt, _Where]] = []
         after = column
-        sources = [each for source in block.sources for each in self._outputs(source)]
+        sources = [each for source in block.sources for each in self._outputs(source, block)]
         for k, source in enumerate(sources):
             found = box(source, self.rails)
             named = isinstance(source, BuiltRailRef | BuiltPointRef) or (
@@ -3894,19 +3909,22 @@ class _Composer:
             case BuiltEnd():
                 return box(item.item, self.rails).lines
 
-    def _outputs(self, source: BuiltItem) -> list[BuiltItem]:
-        """Return *source* of a block, with each line of a named output as a source of its own.
+    def _outputs(self, source: BuiltItem, block: BuiltPower) -> list[BuiltItem]:
+        """Return *source* of *block*, with each line of a named output as a source of its own.
 
         Each line of a drive's output "U,V,W" is a rail with its own name,
-        as L1, L2 and L3 of a supply are. An output with no name on any
-        line stays one part. Pins that the drawing names one by one, such as
-        `PS1["+", "-"]`, stay together, and only a named output is a source of
-        its own. The line side of a breaker is on a rail too, but it is no
-        output, so the lines run from the cells that draw it.
+        as L1, L2 and L3 of a supply are. An output with no name on any line
+        stays one part. Of the pins that the drawing names one by one, such
+        as `PS1["+", "-"]`, each output of a supply is a source of its own
+        (`_one_of_several`), and the others stay together. The line side of
+        a breaker is on a rail too, but it is no output, so the lines run
+        from the cells that draw it.
         """
         if isinstance(source, BuiltLines):
             split: list[BuiltItem] = []
-            for named, run in groupby(source.places, self._is_output):
+            for named, run in groupby(
+                source.places, lambda ref: self._is_output(ref) or self._one_of_several(ref, block)
+            ):
                 places = tuple(run)
                 split += places if named else [BuiltLines(places)]
             return split
@@ -3931,14 +3949,36 @@ class _Composer:
         ]
         return any(point is not None and point.origin == "rail" for point in points)
 
+    def _one_of_several(self, ref: BuiltRef, block: BuiltPower) -> bool:
+        """Say whether *ref* is one pin of a supply's output and starts one of several lines of *block*.
+
+        Such a line starts at the name of its point, as the line of a named
+        output and the return of a block do. A symbol of the supply on each
+        line would print its tag and its reference on the line beside it.
+        The figure of a block device says which output has which number, and
+        `ferrule.grid.page` places the figure for these names too. A
+        transformer is no block device. It starts at its pins, because no
+        page would say which number is X1.
+        """
+        return (
+            isinstance(ref, BuiltPartRef)
+            and ref.device in self.blocks
+            and len(ref.pins) == 1
+            and any(ref in _parts(source) for source in block.sources)
+            and any(at.pin in self.outputs for at in ref.pins[0])
+            and sum(box(source, self.rails).lines for source in block.sources) > 1
+        )
+
     def _supply(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> BuiltPoint | None:
         """Return the point whose name starts the lines from *ref*, or None when *ref* itself starts them.
 
         *ref* starts *block*. The output of a supply starts at the name of
         its rail. So does a bank, because each row from the bank passes a
-        terminal of its own (`ferrule.grid.branches`). A bank on no rail
-        starts at the number of its point. When such a bank is full, and the
-        sheet draws no bar from its last terminal, the block draws the bank.
+        terminal of its own (`ferrule.grid.branches`). An output on no rail
+        starts at the number of its point when the block has other lines
+        beside it (`_one_of_several`), and a bank on no rail always does.
+        When such a bank is full, and the sheet draws no bar from its last
+        terminal, the block draws the bank.
         """
         first = ref.pins[0][0] if ref.pins and len(ref.pins[0]) == 1 else None
         point = self.points.get(first.point) if first and first.point else None
@@ -3947,7 +3987,7 @@ class _Composer:
         if point.origin == "rail":
             return point
         if not isinstance(ref, BuiltBankRef):
-            return None
+            return point if self._one_of_several(ref, block) else None
         pin = self.screws.leaves(ref, block)[0].pin
         bar = self.screws.bar_into(pin)
         drawn = bar is not None and self.sheet.number in bar.sheets
