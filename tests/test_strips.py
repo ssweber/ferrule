@@ -464,11 +464,11 @@ def test_the_wires_of_an_or_are_no_proof_of_one_circuit(tmp_path: Path, text: st
 
 
 # The Or joins Y to B, and the one row on TB[4] passes. So the rows on TB[2] are one circuit.
-# The fuse keeps them from being two paths of switches.
+# LS3 starts at another rail, so they are not two paths from one wire.
 PASSED_ROWS = (
     "with power(P):\n    with wire(LS1) as X: ...\n"
     "with power(X):\n    with wire(TB[4]) as B: ...\n"
-    "with power(P):\n    with wire(FU1, Or(LS3, B)) as Y: ...\n"
+    "with power(N2):\n    with wire(FU1, Or(LS3, B)) as Y: ...\n"
     "with power(X): feed(TB[2])\nwith power(Y): feed(TB[2])\nwith power(TB[2]): load(R1)"
 )
 PASSED_DEVICES = f"TB = Strip('TB', T=Terminals(4, wires=3))\n{LS1}\n{FU1}\n{LS3}\n{R1N}"

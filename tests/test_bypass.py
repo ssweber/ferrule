@@ -493,6 +493,22 @@ def test_a_relay_from_another_line_gets_the_warning(
         assert again == {f.message for f in answers(built)}
 
 
+@pytest.mark.parametrize(("line", "code"), [("L1", None), ("L3", "short-when-closed")])
+def test_a_solid_state_relay_beside_a_contactor_can_short_two_lines(
+    tmp_path: Path, line: str, code: str | None
+) -> None:
+    """`contactors-both-on` would ask for an NC contact, and a solid-state relay has none."""
+    relay = 'SolidStateRelay("CR1")\n    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")'
+    supply = 'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
+    text = HEAD.replace("PE = Rail", f"{supply}PE = Rail") + RELAY.format('Contactor("F")', relay)
+    text += "    with power(P, ret=N), wire(LS1): load(F)\n"
+    text += "    with power(P, ret=N), wire(LS2): load(CR1)\n"
+    text += f'CR1.pin("1", {line}).pin("2", M1["T1"])\n'
+    built = build_text(tmp_path, text, "panel.py")[1]
+    found = [f.code for f in built.findings if "F" in f.message and "CR1" in f.message]
+    assert found == ([code] if code else [])
+
+
 def test_a_relay_and_a_contactor_that_lock_each_other_out_are_clean(tmp_path: Path) -> None:
     devices = ('Contactor("F", aux="NC")', 'ControlRelay("CR1", contacts="NO NC")')
     supply = 'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
