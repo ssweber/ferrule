@@ -18,7 +18,8 @@ holds:
   ends free at the edge of the cell, and stops short of it by
   `Style.free_end`.
 - A name or an arrow: the lines end where the name's line ends, in the
-  middle of the cell. A name with no arrow or terminal draws no ink
+  middle of the cell. An arrow that stands over its text ends before
+  the middle. A name with no arrow or terminal draws no ink
   there (`Pin.bare`), so the one line into it ends free and stops short
   of it by `Style.free_end`.
 

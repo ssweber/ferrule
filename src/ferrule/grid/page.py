@@ -423,8 +423,9 @@ def _refer(
                     for port in grid.cells[track, column].ports:
                         if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
                             rows.setdefault(key, []).append(spot)
-            where = xref.Spot(label, *put.middle(glyph.track, glyph.column))
-            found = end(grid, index, where)
+            # A reference to an arrow names the place where its first line ends.
+            first_pin = put.glyphs[index].pins[0]
+            found = end(grid, index, xref.Spot(label, first_pin.x, first_pin.y))
             if found is not None:
                 ends.append(found)
         for figure in drawn.get(label, ()):
@@ -473,8 +474,7 @@ def _refer(
                 ]
                 return figure_ref(cite.glyph, glyph, on(pins), style)
             case "arrow":
-                where = xref.Spot(grid.label, *put.middle(glyph.track, glyph.column))
-                own = end(grid, cite.glyph, where)
+                own = end(grid, cite.glyph)
                 assert own is not None
                 named = 1 if own.pair is not None else xref.expected(own, held.ends)
                 said = xref.arrow_text(own, ends, named, style, seen)

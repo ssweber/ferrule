@@ -18,10 +18,13 @@ place for a text, and it does not know which way the page runs.
 
 `name_slots()` places the texts of a name, such as the name of a rail at the
 end of a line. The name goes by the sides that its own lines leave on, and
-the rule is the same on both pages. There is one exception. The name that a
-page cut adds at an upright line stands at the angle of a wire number, which
-comes from the table (`Sides.number_angle`). A level name there would push the
-lines of an upright page about four gaps apart.
+the rule is the same on both pages. There are two exceptions, because a level
+name beside an upright line would push the lines about four gaps apart:
+
+- The name that a page cut adds at an upright line stands at the angle of a
+  wire number, which comes from the table (`Sides.number_angle`).
+- The name at an arrow to another sheet stands under the arrow on an upright
+  page (`Labels.arrow_over_text`).
 """
 
 from __future__ import annotations
@@ -143,6 +146,10 @@ class Labels:
       the lines start, along the lines. *first* is the first place clear
       of the contact lists. A comment that starts after *last* leaves the
       page.
+    - `arrow_over_text` is True when an arrow to another sheet stands over
+      its text, which is centered on the line of the arrow. The text ends
+      before the loads start, and its references break into lines. On a
+      level page it is False, and the text follows the arrow on one line.
     """
 
     flow: Flow
@@ -156,6 +163,7 @@ class Labels:
     card_mark: bool
     listed: Callable[[float, float, Style], tuple[float, float]]
     commented: Callable[[float, float], float]
+    arrow_over_text: bool
 
     def room(self, style: Style) -> float:
         """Return the least room that a symbol needs before its first line, across the lines, for its stack.
@@ -653,6 +661,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             listed=lambda to_end, up, style: (style.label_gap, 0.0),
             # The comments are a column right of the lists, near the rows.
             commented=lambda first, last: first,
+            arrow_over_text=False,
         ),
         UPRIGHT: Labels(
             UPRIGHT,
@@ -683,6 +692,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             listed=lambda to_end, up, style: (-to_end, style.label_gap + up),
             # The comments are a band along the foot of the page.
             commented=max,
+            arrow_over_text=True,
         ),
     }
 )

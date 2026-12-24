@@ -833,7 +833,6 @@ class _Splicer:
             glyphs=tuple(drawn),
             end=grid.end + dc if left <= grid.end < right else width - 1,
             rail=grid.rail + dc if left <= grid.rail < right else width - 1,
-            one_return=grid.one_return,
             stubs=tuple(
                 replace(stub, glyph=moved[stub.glyph]) for stub in grid.stubs if stub.glyph in moved
             ),

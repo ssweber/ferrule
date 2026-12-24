@@ -17,7 +17,6 @@ import test_shapes as shapes
 from crossed import cross
 from return_shapes import RETURNS, drawing
 from test_cut import cut_clean
-from test_grid import without
 from test_label_room import COMPOSED
 from ways import WAYS
 
@@ -271,21 +270,6 @@ def test_two_blocks_with_one_return_have_a_rail_each() -> None:
         "    with power(P, ret=N1):\n" + row(1) + row(2) + "    with power(Q, ret=N1):\n" + row(3)
     )
     assert [g.text for _, g in right(found)] == ["N1", "N1"]
-
-
-def test_a_ret_that_no_load_reaches_draws_no_name() -> None:
-    rows = "    with power(L1, L2, L3, ret=N1): load(MTR1)\n"
-    assert right(one(rows)) == []
-    assert [g.text for _, g in right(one(rows, WAYS["iec-level"]))] == ["N1"]
-
-
-def test_the_check_asks_for_the_name_of_a_ret_only_where_the_style_draws_it() -> None:
-    rows = "    with power(L1, L2, L3, ret=N1): load(MTR1)\n"
-    built = build(drawing(rows))
-    found = one(rows, WAYS["iec-level"])
-    ((index, _),) = right(found)
-    faults = check(without(found, index), built, built.sheets[0])
-    assert [(f.kind, f.text) for f in faults] == [("undrawn", "the name of rail N1")]
 
 
 def test_a_circuit_too_long_for_the_foot_stands_its_rail_further_on_one_page() -> None:

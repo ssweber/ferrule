@@ -1641,6 +1641,32 @@ def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
     return found
 
 
+def starts_nothing(block: BuiltPower) -> bool:
+    """Say whether no row and no end starts at the source of *block*.
+
+    That is so when the block holds only other blocks, and rows that start
+    at names, such as `wire(Or(X1, X2))`. A row in the block starts at the
+    names and not at the source of the block. An empty block starts nothing.
+    A row that starts at one name outside an `Or` is an error of the build.
+    It does not count here.
+    """
+
+    def named(item: BuiltItem) -> bool:
+        if isinstance(item, BuiltBranches):
+            first = item.items if item.kind == "or" else item.items[:1]
+            return bool(first) and all(map(named, first))
+        return isinstance(item, BuiltPointRef)
+
+    return all(
+        isinstance(each, BuiltPower)
+        or (
+            isinstance(each, BuiltRow)
+            and any(isinstance(item, BuiltBranches) and named(item) for item in each.items[:1])
+        )
+        for each in block.body
+    )
+
+
 def part_refs(item: BuiltItem) -> list[BuiltRef]:
     """Return each part reference in *item*, at any depth."""
     match item:

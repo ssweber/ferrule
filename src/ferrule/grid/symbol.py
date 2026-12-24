@@ -171,6 +171,16 @@ NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
 """What each kind of glyph of `ferrule.grid.cells.NAME_KINDS` draws at its name."""
 
 
+def over_text(glyph: Glyph, sides: frozenset[symbols.Side], style: Style) -> bool:
+    """Say whether *glyph* is an arrow that stands over its text (`Labels.arrow_over_text`).
+
+    *sides* holds each side of the page on which a line leaves the glyph.
+    An arrow that a row comes in from has a line on another side than the
+    top, and it never stands over its text.
+    """
+    return glyph.kind == "arrow" and sides == {"top"} and labels_of(style).arrow_over_text
+
+
 def name_mark(
     glyph: Glyph,
     sides: frozenset[symbols.Side],
@@ -183,4 +193,5 @@ def name_mark(
     and *ends* where each line of the name ends, from the end of line 0.
     """
     found = NAME_MARKS[glyph.kind]
-    return symbols.name_mark(sides, ends, found.mark, style, found.beside, found.turned)
+    under = over_text(glyph, sides, style)
+    return symbols.name_mark(sides, ends, found.mark, style, found.beside, found.turned, under)

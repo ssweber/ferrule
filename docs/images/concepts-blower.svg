@@ -338,10 +338,10 @@ text.xref{font-size:7px}
    </g>
   </g>
   <g class="wire" data-wire="PS1:-&gt;0vdc">
-   <g class="layer labels" data-glyph="5">
+   <g class="layer labels" data-glyph="7">
     <text class="rail" x="633.6" y="52.8" text-anchor="middle">PS1 / 0vdc</text>
    </g>
-   <g class="layer references" data-glyph="5">
+   <g class="layer references" data-glyph="7">
     <text class="xref" x="633.6" y="61.8" text-anchor="middle">(2-07)</text>
    </g>
   </g>
@@ -364,7 +364,7 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="1,7" data-device="M3">
     <line class="line" x1="309.6" y1="108" x2="568.8" y2="108" />
    </g>
-   <g class="layer numbers" data-glyph="6" data-device="M3">
+   <g class="layer numbers" data-glyph="5" data-device="M3">
     <text class="number" x="435.6" y="105" text-anchor="middle">113</text>
    </g>
   </g>
@@ -415,7 +415,7 @@ text.xref{font-size:7px}
    <g class="cell part" data-cell="3,7" data-device="PL5">
     <line class="line" x1="309.6" y1="252" x2="568.8" y2="252" />
    </g>
-   <g class="layer numbers" data-glyph="7" data-device="PL5">
+   <g class="layer numbers" data-glyph="6" data-device="PL5">
     <text class="number" x="356.4" y="249" text-anchor="middle">114</text>
    </g>
   </g>
@@ -496,19 +496,19 @@ text.xref{font-size:7px}
    <line class="symbol" x1="591.3" y1="108" x2="597.6" y2="108" />
    <circle class="symbol" cx="583.2" cy="108" r="8.1" />
   </g>
-  <g class="layer labels" data-glyph="6" data-device="M3">
+  <g class="layer labels" data-glyph="5" data-device="M3">
    <text class="tag" x="583.2" y="96.9" text-anchor="middle">M3</text>
   </g>
-  <g class="layer pins" data-glyph="6" data-device="M3">
+  <g class="layer pins" data-glyph="5" data-device="M3">
    <text class="pin" x="567.8" y="115" text-anchor="end">A1</text>
   </g>
-  <g class="layer pins" data-glyph="6" data-device="M3">
+  <g class="layer pins" data-glyph="5" data-device="M3">
    <text class="pin" x="598.6" y="115">A2</text>
   </g>
-  <g class="layer labels" data-glyph="6" data-device="M3">
+  <g class="layer labels" data-glyph="5" data-device="M3">
    <text class="description" x="583.2" y="126.1" text-anchor="middle">Blower</text>
   </g>
-  <g class="layer references" data-glyph="6" data-device="M3">
+  <g class="layer references" data-glyph="5" data-device="M3">
    <line class="symbol" x1="670.21" y1="108" x2="677.23" y2="108" />
    <line class="symbol" x1="680.47" y1="108" x2="687.49" y2="108" />
    <line class="symbol" x1="677.23" y1="104.76" x2="677.23" y2="111.24" />
@@ -516,7 +516,7 @@ text.xref{font-size:7px}
    <text class="pin" x="668.21" y="110" text-anchor="end">1L1</text>
    <text class="pin" x="689.49" y="110">2T1</text>
   </g>
-  <g class="layer references" data-glyph="6" data-device="M3">
+  <g class="layer references" data-glyph="5" data-device="M3">
    <line class="symbol" x1="670.21" y1="119" x2="677.23" y2="119" />
    <line class="symbol" x1="680.47" y1="119" x2="687.49" y2="119" />
    <line class="symbol" x1="677.23" y1="115.76" x2="677.23" y2="122.24" />
@@ -524,7 +524,7 @@ text.xref{font-size:7px}
    <text class="pin" x="668.21" y="121" text-anchor="end">3L2</text>
    <text class="pin" x="689.49" y="121">4T2</text>
   </g>
-  <g class="layer references" data-glyph="6" data-device="M3">
+  <g class="layer references" data-glyph="5" data-device="M3">
    <line class="symbol" x1="670.21" y1="130" x2="677.23" y2="130" />
    <line class="symbol" x1="680.47" y1="130" x2="687.49" y2="130" />
    <line class="symbol" x1="677.23" y1="126.76" x2="677.23" y2="133.24" />
@@ -602,16 +602,16 @@ text.xref{font-size:7px}
    <line class="symbol" x1="588.46" y1="257.26" x2="591.16" y2="259.96" />
    <text class="mark" x="583.2" y="254.67" text-anchor="middle">A</text>
   </g>
-  <g class="layer labels" data-glyph="7" data-device="PL5">
+  <g class="layer labels" data-glyph="6" data-device="PL5">
    <text class="tag" x="583.2" y="241.04" text-anchor="middle">PL5</text>
   </g>
-  <g class="layer pins" data-glyph="7" data-device="PL5">
+  <g class="layer pins" data-glyph="6" data-device="PL5">
    <text class="pin" x="567.8" y="259" text-anchor="end">X1</text>
   </g>
-  <g class="layer pins" data-glyph="7" data-device="PL5">
+  <g class="layer pins" data-glyph="6" data-device="PL5">
    <text class="pin" x="598.6" y="259">X2</text>
   </g>
-  <g class="layer labels" data-glyph="7" data-device="PL5">
+  <g class="layer labels" data-glyph="6" data-device="PL5">
    <text class="description" x="583.2" y="269.96" text-anchor="middle">Blower not in hand</text>
   </g>
  </g>

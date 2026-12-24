@@ -538,6 +538,7 @@ def name_mark(
     style: Style = STYLE,
     beside: bool = False,
     turned: bool = False,
+    under: bool = False,
 ) -> Symbol:
     """Return what the grid draws at a name: an arrow or a terminal on each line, a bracket, and the slots of the text.
 
@@ -560,13 +561,16 @@ def name_mark(
     are turned, the name and then its references stand past the end of the
     line, in line with it. The texts at a level line stay level.
 
+    With *under*, the texts stand under the lines, level and centered on
+    them. No line may leave the name down the page then.
+
     A name of several lines has a bracket between its lines and its
     text, when the lines stand side by side along the text's side. With
     *mark* "arrow", each line has an arrow along it that points the way
     the current runs, which is to the right or down the page. With
     "return", each line has a terminal.
     """
-    side = _name_side(sides)
+    side = "bottom" if under else _name_side(sides)
     angle = 0.0
     if turned and sides in (frozenset({"top"}), frozenset({"bottom"})):
         angle = labels_of(style).sides(style.labels).number_angle
