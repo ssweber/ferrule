@@ -20,7 +20,7 @@ from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, Termina
 
 if TYPE_CHECKING:
     from ferrule.positions import Turn
-    from ferrule.project import Numbering, Side
+    from ferrule.project import Side
     from ferrule.quantities import Delay, Quantity, Unusable, Value, Voltage
 
 
@@ -35,9 +35,7 @@ class BuiltPoint:
 
     `name` is the point's wire number or rail name. It is None when the point
     has no wire, such as the point that mounting an overload on its contactor
-    makes. It is also None under `numbering="sheet-line"` for a point with
-    no rail, no number in its rows and no lock entry, because the build does
-    not derive sheet-line numbers yet.
+    makes.
     `origin` says where the name came from:
 
     - `"rail"`: a Rail, or a supply output labeled with its name.
@@ -1101,8 +1099,10 @@ class BuiltDevice:
     such as a module that fits no face. Its `tag` is then the name of its
     type in angle brackets, and the BOM counts it under no tag.
 
-    `premade` is True for a pre-made cable, such as a cordset. `gauge` is
-    then the size that its class states for the cores, or None.
+    `premade` is True for a pre-made cable, such as a cordset. `cores` lists
+    the pins that are cores of that cable, so a screw of a field box is not
+    in it. It is empty for any other device. `gauge` is the size that the
+    class of the cable states for the cores, or None.
     """
 
     tag: str
@@ -1135,6 +1135,7 @@ class BuiltDevice:
     settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
     premade: bool = False
+    cores: tuple[str, ...] = ()
     gauge: str | None = None
 
 
@@ -1439,6 +1440,9 @@ class BuiltProject:
     around the devices of every other location. When `panels` is empty, the drawing
     doesn't say which location is the panel, and no page has such a box.
 
+    `highest_used` is the highest wire number that this build or an earlier
+    one used, or that a row or the lock states. `write_lock()` records it.
+
     `lock_text` is the text of the lock that the build read, or "" when
     there was no lock. `write_lock()` compares the file with it. It is no
     result of the build, so `as_dict()` leaves it out.
@@ -1446,7 +1450,6 @@ class BuiltProject:
 
     project: str
     file: str | None
-    numbering: Numbering
     title_block: dict[str, str] = field(default_factory=dict)
     points: list[BuiltPoint] = field(default_factory=list)
     wires: list[BuiltWire] = field(default_factory=list)
@@ -1472,6 +1475,7 @@ class BuiltProject:
     findings: list[Finding] = field(default_factory=list)
     channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
     panels: tuple[str, ...] = ()
+    highest_used: int = 0
     lock_text: str = field(default="", repr=False, compare=False)
 
     @property

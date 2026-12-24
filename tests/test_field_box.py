@@ -20,6 +20,7 @@ from ways import WAYS
 
 import ferrule
 from ferrule.built import BuiltProject
+from ferrule.fieldlist import field_list
 from ferrule.grid.sheet import composed
 from ferrule.parts import Attach
 from ferrule.strips import Strip
@@ -579,6 +580,143 @@ def test_a_screw_of_a_field_box_is_no_core(tmp_path: Path, listed: bool) -> None
     assert findings(built) == []
     (row,) = [row for row in wire_list(built) if "BOX1:FE" in (row.start, row.end)]
     assert (row.color, row.gauge) == ("GRN/YEL", "14 AWG")
+
+
+# Two boxes with a screw each: a box with one port, and a box with two (issue #412).
+SCREWS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Earth, Pin, Shield
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+PE = Rail.earth("PE")
+
+class One(FieldBox, connector=M12_4):
+    part = "B-1"
+    BN, BU, WH, YE = Pin("BN"), Pin("BU"), Pin("WH"), Pin("YE")
+    SCREW
+    port1 = Attach("BN", "BU", "WH", kind="connector", numbers=["1", "3", "4"])
+
+class Two(FieldBox, connector=M12_4):
+    part = "B-2"
+    BN, BU, WH, GN, YE = Pin("BN"), Pin("BU"), Pin("WH"), Pin("GN"), Pin("YE")
+    SCREW
+    port1 = Attach("BN", "BU", "WH", kind="connector", numbers=["1", "3", "4"])
+    port2 = Attach("BN", "BU", "GN", kind="connector", numbers=["1", "3", "4"])
+
+class Prox(Sensor, connector=M12_4):
+    part = "PX-1"
+
+with Location("Main"):
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
+with Location("Field"):
+    PX1, PX2, PX3 = Prox("PX1"), Prox("PX2"), Prox("PX3")
+    BOX1 = One("BOX1").mount(port1=PX1)
+    BOX2 = Two("BOX2").mount(port1=PX2, port2=PX3)
+with Sheet("S"):
+    with power(P, ret=N):
+ROWS
+"""
+SCREW_ROWS = [f"        with wire(PX{n}): load(R{n})\n" for n in (1, 2, 3)]
+
+
+def screws(
+    tmp_path: Path, screw: str, more: str = "", rows: str = "".join(SCREW_ROWS)
+) -> BuiltProject:
+    """Build `SCREWS` with the line *screw* in each box, and with *more* under the sheet."""
+    text = SCREWS.replace("SCREW", screw).replace("ROWS\n", rows) + more
+    return build_all(tmp_path, text)[1]
+
+
+@pytest.mark.parametrize("box", ["BOX1", "BOX2"])
+def test_a_wire_on_a_screw_of_a_field_box_takes_its_own_details(tmp_path: Path, box: str) -> None:
+    wires = "".join(f'{b}.pin("FE", PE, color="GRN/YEL")\n' for b in ("BOX1", "BOX2"))
+    built = screws(tmp_path, 'FE = Earth("FE")\n    gauge = "22 AWG"', wires)
+    assert findings(built) == []
+    rows = [row for row in wire_list(built) if box in row.start + row.end]
+    said = {end: (row.color, row.gauge) for row in rows for end in (row.start, row.end)}
+    assert said[f"{box}:FE"] == ("GRN/YEL", "")
+    assert said[f"{box}:WH"] == ("WHT", "22 AWG")
+    # The Cable column lists the core, and not the screw.
+    cables = {row[1]: row[3] for row in field_list(built) if row[1].startswith(box)}
+    assert (cables[f"{box}:FE"], cables[f"{box}:WH"]) == ("", f"{box}:WH")
+
+
+@pytest.mark.parametrize("rows", [SCREW_ROWS, SCREW_ROWS[::-1]], ids=["in order", "reversed"])
+@pytest.mark.parametrize("kind", ["Pin", "Earth"])
+def test_a_screw_of_a_field_box_with_no_wire_is_a_finding(
+    tmp_path: Path, kind: str, rows: list[str]
+) -> None:
+    built = screws(tmp_path, f'T1 = {kind}("T1")', rows="".join(rows))
+    name = "T1" if kind == "Pin" else "T1 (Earth)"
+    assert sorted(findings(built)) == [
+        ("unconnected-pin", f"BOX1:{name} is unconnected"),
+        ("unconnected-pin", f"BOX2:{name} is unconnected"),
+    ]
+    # No port uses the core YE, so it is spare.
+    spares = {name for name in map(str, built.spares) if name.startswith("BOX")}
+    assert spares == {"BOX1:YE", "BOX2:YE"}
+    # The pages list the spare cores of a box, and a screw is none.
+    cords = [cords for d in built.devices for cords in d.cords.values()]
+    assert cords
+    assert {core for each in cords for cord in each.cords for core in cord.spares} == {"YE"}
+
+
+def test_a_row_to_a_screw_of_a_field_box_is_drawn_at_the_box(tmp_path: Path) -> None:
+    rows = "    with power(PE):\n        feed(BOX1.FE)\n        feed(BOX2.FE)\n"
+    built = screws(tmp_path, 'FE = Earth("FE")', rows="".join(SCREW_ROWS) + rows)
+    assert findings(built) == []
+    check_clean(built)
+    printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
+    assert {text for text in printed if "FE" in text} == {"BOX1:FE", "BOX2:FE"}
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_the_drain_of_a_cordset_is_a_lead(tmp_path: Path, listed: bool) -> None:
+    """A cordset has no box, so it has no screw. The type makes no difference between its pins."""
+    text = SCREWS.replace("SCREW", "pass").replace("ROWS\n", "".join(SCREW_ROWS))
+    colors = 'colors = {1: "BN", 2: "SH", 3: "BU", 4: "BK"}' if listed else ""
+    text = text.replace(
+        "class Prox(",
+        'class Cord(Cordset, connector=M12_4):\n    part = "C-1"\n    gauge = "22 AWG"\n'
+        f'    {colors}\n    SH = Shield("SH")\n\nclass Prox(',
+    )
+    text = text.replace(
+        '    BOX1 = One("BOX1").mount(port1=PX1)\n', '    CB1 = Cord("CB1")\n    PX1.mount(CB1)\n'
+    )
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == []
+    assert "CB1:SH" in {str(pin) for pin in built.spares}
+    _, built = build_all(tmp_path, text + 'CB1.pin("SH", PE)\n')
+    assert findings(built) == []
+    (row,) = [row for row in wire_list(built) if "CB1:SH" in (row.start, row.end)]
+    assert (row.color, row.gauge) == ("", "22 AWG")
+
+
+def test_leads_makes_a_core_of_a_pin_that_no_port_lists(tmp_path: Path) -> None:
+    text = SCREWS.replace("SCREW", 'SH = Shield("SH")').replace("ROWS\n", "".join(SCREW_ROWS))
+    for box in ("BOX1", "BOX2"):
+        text = text.replace(f'("{box}")', f'("{box}", leads={{"SH": "BARE"}})')
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == []
+    assert {"BOX1:SH", "BOX2:SH"} <= {str(pin) for pin in built.spares}
+
+
+def test_a_core_of_a_field_box_takes_a_note_and_a_screw_takes_none(tmp_path: Path) -> None:
+    built = screws(
+        tmp_path,
+        'T1 = Pin("T1")',
+        'BOX1.spare("YE", note="cut")\nBOX2.spare("YE", note="cut")\n'
+        'BOX1.spare("T1", note="cut")\nBOX2.spare("T1", note="cut")\n',
+    )
+    assert findings(built) == [
+        ("spare-note", "BOX1:T1 takes no note"),
+        ("spare-note", "BOX2:T1 takes no note"),
+    ]
+    assert [(note.text, note.cores) for note in built.notes] == [("cut", ("YE",))] * 2
+    check_clean(built)
 
 
 def test_the_cores_under_an_empty_port_of_a_field_box_are_spare(tmp_path: Path) -> None:

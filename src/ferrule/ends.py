@@ -83,13 +83,12 @@ class Ends:
                 self._sources[rail] = on
         # The location of each rail that a Location block declares.
         self._mounted = {r.name: r.location for r in built.rails if r.location is not None}
-        # The pins of the pre-made cables, such as the leads of a cordset, as the wire list
+        # The cores of the pre-made cables, such as the leads of a cordset, as the wire list
         # prints them.
         self.leads: set[NodeId] = {
             PinId(d.tag, d.seated.get(name, name))
             for d in _every(built.devices)
-            if d.premade
-            for name in d.points
+            for name in d.cores
         }
         # The names of the relays that each pin of a module belongs to, such as R5 for R5-8:5.
         self._relays: dict[PinId, set[str]] = {}

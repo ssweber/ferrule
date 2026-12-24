@@ -207,8 +207,6 @@ def _then(entry: Entry, model: Model, lock: Lock) -> str:
     if others:
         pin, number = others[0]
         return f"The lock also has the number {number} at {pin}, on the same point. The next build uses that."
-    if model.project.numbering != "sequential":
-        return f'The build derives no numbers with numbering="{model.project.numbering}".'
     freed = next(number for pin, number in lock.numbers.items() if str(pin) == entry.key)
     again = f" It never uses {freed} again." if counted(freed) else ""
     return f"The next build gives the point a new number.{again}"

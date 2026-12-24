@@ -3,8 +3,9 @@
 A note is free text that says what to do with a spare conductor, such as
 "cut" or "wrap, heat shrink". ferrule prints it and reads no meaning into
 it. A conductor is a core of a `Cable`, a flying lead of a pre-made cable
-such as a cordset, or a lead of a pigtail. A `.spare()` on a sensor names a lead of its
-cordset when it names the sensor's pin that the lead goes to.
+such as a cordset, a core of a `FieldBox`, or a lead of a pigtail. A
+`.spare()` on a sensor names a lead of its cordset when it names the
+sensor's pin that the lead goes to.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def lead_notes(project: RecordedProject) -> dict[Lead, tuple[str, SpareDecl]]:
 def lead_of(rec: DeviceRec, pin: str) -> tuple[DeviceRec, str] | None:
     """Return the flying lead that pin *pin* of *rec* is or goes to, or None when there is none."""
     seen = {id(rec)}
-    while not rec.flying:
+    while pin not in rec.loose:
         seat = rec.seats.get(pin)
         if seat is None or id(seat[0]) in seen:
             return None

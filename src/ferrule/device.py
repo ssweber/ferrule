@@ -1232,7 +1232,8 @@ class Device:
     `main=True`, to find the circuits that stay live (`ferrule.outside`).
     A type sets `premade = True` when it is a pre-made cable, whose
     connector fixes which core carries which pin. Its pieces may be in two
-    Locations.
+    Locations. A type sets `boxed = True` too when the cable is molded onto a
+    box, which can have screws beside the cores of the cable.
     A type sets `pigtail = True` when its pins are the leads of a cable
     that comes out of it, such as a sensor's. A spare lead can then take
     a `note=`. A device with a connector has no pigtail.
@@ -1358,6 +1359,7 @@ class Device:
     groundable: ClassVar[bool] = False
     estop: ClassVar[bool] = False
     premade: ClassVar[bool] = False
+    boxed: ClassVar[bool] = False
     pigtail: ClassVar[bool] = False
     # The size that `gauge` of a pre-made cable states, read at the class statement.
     _gauge: ClassVar[Gauge | None] = None
@@ -1655,6 +1657,7 @@ class Device:
             estop=cls.estop,
             main=main,
             premade=cls.premade,
+            boxed=cls.boxed,
             gauge=cls._gauge,
             pigtail=cls.pigtail
             and "connector" not in {*lost.values(), *(a.kind for a in attach.values())},

@@ -340,6 +340,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             settings=dict(rec.settings),
             tagged=rec.tagged or rec.lender is not None,
             premade=rec.premade,
+            cores=tuple(rec.cores),
             gauge=None if rec.gauge is None else str(rec.gauge),
         )
 
@@ -369,7 +370,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
     built = BuiltProject(
         project=project.name,
         file=project.file,
-        numbering=project.numbering,
+        highest_used=model.highest_used,
         title_block=project.title_block.stated(),
         points=points,
         wires=wires,
@@ -775,7 +776,7 @@ def _cords(rec: DeviceRec, model: Model, landed: set[NodeId]) -> dict[str, Built
         built: list[BuiltCord] = []
         for k, (cord, pin) in enumerate(cords):
             outer = cords[k + 1][0] if k + 1 < len(cords) else cord.seats.get(pin, (None, ""))[0]
-            pins = tuple(cord.pins)
+            pins = tuple(cord.cores)
             spares = tuple(each for each in pins if land(model, *_end(cord, each)) not in landed)
             built.append(
                 BuiltCord(

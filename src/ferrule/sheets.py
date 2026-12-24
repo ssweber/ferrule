@@ -379,9 +379,10 @@ class Drawing:
         elif part is not None:
             part = rec.built_name(part)
         text = el.text
-        # A lead of a cordset is drawn at the sensor, so `CB["BK"]` is read as `PX1["BK"]`.
+        # A lead of a cordset is drawn at the sensor, so `CB["BK"]` is read as `PX1["BK"]`. A
+        # screw of a field box is no lead, so it stays at the box.
         leads: dict[NodeId, PinId] = {}
-        if id(rec) in self.mounted.flying:
+        if id(rec) in self.mounted.flying and el.screw in rec.cores:
             rec, leads = self.mounted.users[id(rec)], self.mounted.leads
             text = text.replace(el.device.tag, rec.tag, 1)
         return BuiltPartRef(

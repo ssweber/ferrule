@@ -1340,14 +1340,17 @@ class FieldBox(PremadeCable):
     You mount each sensor into its port: `Box4("BOX1").mount(port1=PX1,
     port2=PX2)`. A row that names a sensor's pin lands its wire on the core
     under it, so the sensors on the BN core share one wire to the panel.
-    A core keeps its own color, as the core of a `Cable` does. On a box with
-    several ports, an `Earth` or a `Shield` pin whose name is no color is a
-    screw of the box, such as `Earth("FE")`. So is any other pin whose name
-    is no color and that no port lists.
+    A core keeps its own color, as the core of a `Cable` does. An `Earth`
+    or a `Shield` pin whose name is no color is a screw of the box, such as
+    `Earth("FE")`. So is any other pin whose name is no color and that no
+    port lists. A screw needs a wire or a `.spare()`, as the pin of any
+    device does. If a core has such a name, the declaration states its
+    marking in `leads=`.
     A box whose home run plugs into it, or whose cable lands on
     screw terminals, is a `Strip` with a face for each port instead.
     """
 
+    boxed = True
     connector: Connector = REQUIRED
 
 

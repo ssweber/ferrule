@@ -197,31 +197,12 @@ def lock_stale(model: Model) -> list[Finding]:
     return found
 
 
-def numbering(model: Model) -> list[Finding]:
-    """Report a numbering format that the build does not derive numbers for yet."""
-    project = model.project
-    if project.numbering == "sequential":
-        return []
-    return [
-        finding(
-            "numbering",
-            site(
-                project.declared_at or _at(model),
-                "not built yet, so no point gets a new number",
-                "numbering=",
-            ),
-            hint='use numbering="sequential" for now',
-        )
-    ]
-
-
 def _delete(model: Model, key: PinId) -> str:
     """Return how to delete the number at *key* from the lock, as a hint says it.
 
-    The hint gives the command where it can. A number that a person deletes
-    by hand can be used again, because only the command records it. The
-    command reads the lock beside the drawing, so it is no help when a
-    script gave the build another lock.
+    The hint gives the command where it can. The command reads the lock
+    beside the drawing, so it is no help when a script gave the build another
+    lock.
     """
     file, path = model.project.file or "", model.lock.path
     command = unlock_command(file, "numbers", str(key))

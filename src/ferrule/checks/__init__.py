@@ -33,7 +33,6 @@ from ferrule.checks.names import (
     name_two_points,
     number_no_wire,
     number_on_rail,
-    numbering,
     two_names,
 )
 from ferrule.checks.nesting import not_tapped
@@ -133,7 +132,6 @@ CHECKS: tuple[Check, ...] = (
     lock_renumbered,
     number_no_wire,
     name_two_points,
-    numbering,
     two_sources,
     both_grounded,
     shared_minus,

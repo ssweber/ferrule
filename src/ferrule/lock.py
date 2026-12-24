@@ -20,10 +20,16 @@ that the chain runs through after it, in order:
 
 `ferrule unlock` deletes the entry of a number, a terminal or a chain
 (`ferrule.unlock`). A wire number is never used again, because a marker with
-it may still be in the panel. So the command also records the highest number
-that it ever deleted, above the tables. The next new number is higher:
+it may still be in the panel. So the lock also records, above the tables, the
+highest number that a build has used or that a row has written:
 
-    highest_freed = "27"
+    highest_used = "27"
+
+The next new number is higher. So a number stays unused after its row drops
+it, after a person edits it in the lock, and after a person deletes its entry.
+After a mistake such as 5000 for 50, a person corrects the row, deletes the
+entries above 5000, and changes the line to the highest number that was
+right. A build with an error writes no lock, so it records no number.
 
 The lock holds no setting of the project and no place on a page. So when you
 delete the lock, the build derives the numbers and the terminals again, and
@@ -57,10 +63,11 @@ _HEADER = """\
 # ferrule.lock: the wire numbers that the build derived, the terminals that it
 # picked, the chains that it made, and any you set by hand. The build adds
 # entries and never changes one. To change a number, a terminal or a chain,
-# edit its entry. To let the build choose again, run `ferrule unlock`. That
-# command writes highest_freed, so that the build never uses a freed number again.
+# edit its entry. To let the build choose again, run `ferrule unlock`. The next
+# new number is above highest_used, so that no wire gets a number that is on an
+# old marker.
 """
-_FREED = "highest_freed"
+_HIGHEST = "highest_used"
 _DIGITS = "0123456789"
 _LINE = re.compile(r"[^\r\n]*(?:\r*\n|\r)|[^\r\n]+")
 _VALUE = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|[^\s#]+)""")
@@ -90,7 +97,8 @@ class Lock:
     tag ends and what kind of end each name is. `terminals.pick` reads the
     key against the drawing.
     `chains` maps the screw of a chain to the screws that the chain passes, in order.
-    `highest_freed` is the highest number that `ferrule unlock` deleted, or 0.
+    `highest_used` is the highest number that a build has used or that a row has
+    written, or 0.
     `lines` holds the line of each number and terminal, and `chain_lines` the
     line of each chain. `tables` holds the line of each table.
     `ok` is False when the file exists and the build could not read all of
@@ -104,7 +112,7 @@ class Lock:
     numbers: dict[PinId, str] = field(default_factory=dict)
     terminals: dict[str, str] = field(default_factory=dict)
     chains: dict[PinId, tuple[PinId, ...]] = field(default_factory=dict)
-    highest_freed: int = 0
+    highest_used: int = 0
     lines: dict[PinId | str, int] = field(default_factory=dict)
     chain_lines: dict[PinId, int] = field(default_factory=dict)
     tables: dict[str, int] = field(default_factory=dict)
@@ -241,30 +249,24 @@ def read_lock(path: str | Path | None) -> Lock:
         else:
             lock.chains[pin] = screws
             _keep_line(lock.chain_lines, pin, lines["chains"], key)
-    if _FREED in data:
-        value = data.pop(_FREED)
+    if _HIGHEST in data:
+        value = data.pop(_HIGHEST)
         plain = isinstance(value, str | int) and not isinstance(value, bool)
-        lock.highest_freed = counted(str(value)) if plain else 0
-        if not lock.highest_freed:
+        lock.highest_used = counted(str(value)) if plain else 0
+        if not lock.highest_used:
             label = f"{value!r} is not a wire number"
-            hint = f'write the highest number that you freed, such as {_FREED} = "27"'
-            _report(lock, "lock-value", top.get(_FREED, 0), label, hint, token=_FREED)
+            hint = f'write the highest number that is on a marker, such as {_HIGHEST} = "27"'
+            _report(lock, "lock-value", top.get(_HIGHEST, 0), label, hint, token=_HIGHEST)
     if any(f.code == "lock-value" for f in lock.findings):
         # Adding to the file could repeat a key that the build skipped.
         lock.ok = False
-    for key, value in data.items():
-        hint = "remove it, or update ferrule"
-        if key == "numbering":
-            hint = (
-                "set the format in the drawing file instead: delete this line and write "
-                f'Project("Name", numbering="{value}") under the import'
-            )
+    for key in data:
         _report(
             lock,
             "lock-unknown",
             top.get(key, 0),
             f"this version of ferrule does not read {key!r}",
-            hint,
+            "remove it, or update ferrule",
             token=key,
             level="warning",
         )
@@ -306,9 +308,13 @@ Entry = str | tuple[PinId, ...]
 """The value of a lock entry: a number, a terminal, or the screws of a chain."""
 
 
-def render_lock(new: dict[str, dict[Key, Entry]]) -> str:
-    """Return the text of a new lock file with the entries of each table in *new*."""
-    return _insert(_HEADER + "\n[numbers]\n", new)
+def render_lock(new: dict[str, dict[Key, Entry]], highest: int = 0) -> str:
+    """Return the text of a new lock file with the entries of each table in *new*.
+
+    *highest* is its `highest_used`. A lock with no number has none.
+    """
+    text = _insert(_HEADER + "\n[numbers]\n", new)
+    return "".join(_raised(_LINE.findall(text), highest)) if highest else text
 
 
 def _numbers(built: BuiltProject) -> dict[PinId, str]:
@@ -376,8 +382,8 @@ def reread(built: BuiltProject, path: Path) -> Lock:
     # The earlier call added its entries to the old text, or wrote a new file.
     if lock.text not in (
         built.lock_text,
-        add_entries(built.lock_text, ours),
-        render_lock(ours),
+        add_entries(built.lock_text, ours, built.highest_used),
+        render_lock(ours, built.highest_used),
     ):
         raise LockChanged(
             f"{path} is not the lock that the build read, or it changed since; "
@@ -389,7 +395,8 @@ def reread(built: BuiltProject, path: Path) -> Lock:
 def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
     """Add the new numbers, terminals and chains of *built* to its lock file.
 
-    Return True if the file changed.
+    Also raise `highest_used` in the file to that of *built*. Return True if
+    the file changed.
 
     *path* defaults to `ferrule.lock` next to the drawing file. Pass the lock
     that the build read, if it read another one. A missing lock is created.
@@ -415,31 +422,35 @@ def write_lock(built: BuiltProject, path: str | Path | None = None) -> bool:
         "chains": {k: v for k, v in _chains(built).items() if k not in lock.chains},
     }
     if not target.exists():
-        target.write_text(render_lock(new), encoding="utf-8", newline="\n")
+        target.write_text(render_lock(new, built.highest_used), encoding="utf-8", newline="\n")
         return True
-    if not lock.ok or not any(new.values()):
+    if not lock.ok or not (any(new.values()) or built.highest_used > lock.highest_used):
         return False
-    text = add_entries(lock.text, new)
+    text = add_entries(lock.text, new, built.highest_used)
     if text is None:
         return False
     target.write_text(text, encoding="utf-8", newline="\n")
     return True
 
 
-def add_entries(text: str, new: dict[str, dict[Key, Entry]]) -> str | None:
+def add_entries(text: str, new: dict[str, dict[Key, Entry]], highest: int = 0) -> str | None:
     """Return the lock *text* with the *new* entries of each table, or None if that is not safe.
 
-    The result must read back as the old entries plus the new ones. That fails
+    `highest_used` in the result is at least *highest*. The result must read
+    back as the old entries plus the new ones. That fails
     when the file writes a table as an inline or dotted table, or already
     has one of the new keys.
     """
     try:
         old = tomllib.loads(text)
+        expected = dict(old)
         result = _insert(text, new)
+        if highest > counted(str(old.get(_HIGHEST, ""))):
+            result = "".join(_raised(_LINE.findall(result), highest))
+            expected[_HIGHEST] = str(highest)
         after = tomllib.loads(result)
     except tomllib.TOMLDecodeError:
         return None
-    expected = dict(old)
     for name, added in new.items():
         table = old.get(name, {})
         if added:
@@ -456,7 +467,7 @@ def add_entries(text: str, new: dict[str, dict[Key, Entry]]) -> str | None:
 def without_entry(text: str, table: str, key: str) -> str | None:
     """Return the lock *text* without the entry *key* of *table*, or None if that is not safe.
 
-    When the entry is a number that the build could derive, `highest_freed`
+    When the entry is a number that the build could derive, `highest_used`
     in the result is at least that number. The rest of the file stays as it
     was, to the byte. The result must read back as the old lock
     without the entry. That fails when the file writes the table as an
@@ -471,9 +482,9 @@ def without_entry(text: str, table: str, key: str) -> str | None:
         return None
     if table == "numbers":
         freed = counted(str(value))
-        if freed > counted(str(expected.get(_FREED, ""))):
-            cut = _freed(cut, freed)
-            expected[_FREED] = str(freed)
+        if freed > counted(str(expected.get(_HIGHEST, ""))):
+            cut = _raised(cut, freed)
+            expected[_HIGHEST] = str(freed)
     result = "".join(cut)
     try:
         return mark + result if _loads(result) == expected else None
@@ -504,12 +515,12 @@ def _cut(lines: list[str], key: str, expected: dict[str, Any]) -> list[str] | No
     return None
 
 
-def _freed(lines: list[str], number: int) -> list[str]:
-    """Return *lines* with `highest_freed` set to *number*, above the first table."""
+def _raised(lines: list[str], number: int) -> list[str]:
+    """Return *lines* with `highest_used` set to *number*, above the first table."""
     table = next((i for i, line in enumerate(lines) if _TABLE.match(line)), len(lines))
     for i, line in enumerate(lines[:table]):
         found = _KEY.match(line)
-        if found is not None and _key_text(found) == _FREED:
+        if found is not None and _key_text(found) == _HIGHEST:
             # The user may have a comment behind the value.
             rest = _VALUE.sub(f' "{number}"', line[found.end() :], count=1)
             return [*lines[:i], line[: found.end()] + rest, *lines[i + 1 :]]
@@ -517,7 +528,7 @@ def _freed(lines: list[str], number: int) -> list[str]:
     while table and lines[table - 1].lstrip().startswith("#"):
         table -= 1
     end = lines[0][len(lines[0].rstrip("\r\n")) :] if lines else "\n"
-    return [*lines[:table], f'{_FREED} = "{number}"{end}', end, *lines[table:]]
+    return [*lines[:table], f'{_HIGHEST} = "{number}"{end}', end, *lines[table:]]
 
 
 def _loads(text: str) -> dict[str, Any]:

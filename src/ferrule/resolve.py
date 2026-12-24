@@ -445,6 +445,7 @@ class Model:
     `motors.motors()` works out, in the same way. `paths` holds the sources,
     and the paths to them, that `opened.carried_by()` reads, in the same way.
     `net` holds the poles and the loads that currents.py reads, in the same way.
+    `highest_used` is the highest wire number so far, which the lock records.
     """
 
     project: RecordedProject
@@ -488,6 +489,7 @@ class Model:
     motors: list[MotorLoad] | None = None
     paths: Paths | None = None
     net: Net | None = None
+    highest_used: int = 0
 
     def one_source(self, a: int, b: int) -> bool:
         """Say whether *a* and *b* are Source pins that a device joins inside."""
@@ -2249,10 +2251,10 @@ class _Resolver:
         `self.crowded`, for the check `cable-crowded`. `self.leads` holds
         every lead.
 
-        A pin of a pre-made cable with no plug face, such as a `FieldBox`,
-        is a lead too, whose place is the pin itself. In such a box the plug
-        pins of two sensors can sit on one pin of the cable, and they land
-        on it as they would on a flying lead.
+        A loose end of a pre-made cable with no plug face, such as a core
+        of a `FieldBox`, is a lead too (`DeviceRec.loose`). Its place is the
+        pin itself. In such a box the plug pins of two sensors can sit on one
+        core, and they land on it as they would on a flying lead.
 
         `self.landed` maps each plug pin to the lead, when the place under
         the plug pin has a lead and the plug pin is no lead.
@@ -2287,10 +2289,11 @@ class _Resolver:
             self.lead_at[place] = min(there, key=self._pin_order)
         self.crowded.sort()
         # A pre-made cable with no plug face, such as a box whose cable is molded on, is loose
-        # at its far end. Each of its pins is a lead, whose place is the pin itself.
+        # at its far end. The place of each of its leads is the pin itself. A screw of the box is
+        # no lead, so a wire lands on it as on the pin of any device.
         for rec in self.project.devices:
-            if rec.premade and rec.attach and not any(f.plug for f in rec.attach.values()):
-                for name in rec.pins:
+            if rec.premade and not any(f.plug for f in rec.attach.values()):
+                for name in rec.loose:
                     core = self.col.pin(rec, name)
                     self.leads.add(core)
                     self.lead_at.setdefault(self.col.bar(core), core)
@@ -2304,10 +2307,10 @@ class _Resolver:
     def _idle_leads(self, seat: Mapping[int, int]) -> set[int]:
         """Return the cores that no plug sits on, which are spare when no wire reaches them either.
 
-        A core is a lead (`_leads`): a flying lead, or a pin of a pre-made
-        cable with no plug face, such as a `FieldBox`, whose cores are loose
-        at the far end. A core with a plug on it is left out, so an unwired
-        pin of the plug, such as a sensor's output, is still `unconnected-pin`.
+        A core is a lead (`_leads`): a flying lead, or a loose end of a
+        pre-made cable with no plug face, such as a core of a `FieldBox`. A
+        core with a plug on it is left out, so an unwired pin of the plug,
+        such as a sensor's output, is still `unconnected-pin`.
         The second of two parallel leads is in, because no wire lands on it
         unless a wire names it.
         """
@@ -2663,19 +2666,22 @@ def _name_points(model: Model) -> None:
             node = model.lock_nodes[key]
             assert node is not None, key
             point.anchor = model.pin_id(node)
-    if model.project.numbering != "sequential":
-        return
     # A number is never used again, and a gap is never filled. Otherwise one number could
-    # stand on the markers of two wires in the history of one panel. That holds for a number
-    # that `ferrule unlock` freed too, and the lock has the highest of those.
+    # stand on the markers of two wires in the history of one panel. The lock has the highest
+    # number of the earlier builds, because a row or the lock may not have it any more.
     used = [label.text for label in model.collected.labels]
     used += list(model.lock.numbers.values())
-    nxt = 1 + max([model.lock.highest_freed, *map(counted, used)])
+    highest = max([model.lock.highest_used, *map(counted, used)])
+    model.highest_used = highest
     for point in model.points:
         if point.wired and point.name is None:
-            point.name, point.origin, point.where = str(nxt), "derived", None
+            highest += 1
+            point.name, point.origin, point.where = str(highest), "derived", None
             point.anchor = _anchor(model, point)
-            nxt += 1
+            if point.anchor is not None:
+                # The lock can't hold a number with no anchor, so each build derives it again.
+                # If the lock counted it, the number would rise at each build.
+                model.highest_used = highest
 
 
 def _name_at(at: Node | Point) -> str:
