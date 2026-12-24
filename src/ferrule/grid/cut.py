@@ -210,6 +210,7 @@ from ferrule.grid.cells import (
     Side,
     Track,
     cells_of,
+    goes_on,
     groups,
 )
 
@@ -864,9 +865,10 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
 
     The value is None when a cut runs through a glyph of any other kind,
     or through a part that is not a span, such as a breaker of three
-    poles. The cut asks before it ends a page between two tracks, and it
-    ends no page where the value is None. The whole glyph then goes onto
-    one page.
+    poles. It is None too when a cut runs between two lines of one part of
+    a span, such as a channel with two pins that a row uses. The cut asks
+    before it ends a page between two tracks, and it ends no page where the
+    value is None. The whole glyph then goes onto one page.
     """
     rows = sorted({track for track, _ in cells_of(glyph)})
     top, stop = rows[0], rows[-1] + 1
@@ -879,6 +881,8 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
             # spare cores on its lines.
             cable = glyph.symbol in CAPSULES
             cores = glyph.lines - len(glyph.spares)
+            if any(goes_on(glyph, t - glyph.track) for t in inside[1:-1]):
+                return None
             pieces: list[Glyph] = []
             for first, last in pairwise(t - glyph.track for t in inside):
                 pieces.append(

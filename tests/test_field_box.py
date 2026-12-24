@@ -11,10 +11,15 @@ from pathlib import Path
 
 import pytest
 from test_build import build_all, caret_text
+from test_grid import ladders
+from test_shapes import _record, check_grid
 from test_strips import wires
 from test_tagged_cords import check_clean, texts
+from ways import WAYS
 
+import ferrule
 from ferrule.built import BuiltProject
+from ferrule.grid.sheet import composed
 from ferrule.parts import Attach
 from ferrule.strips import Strip
 from ferrule.style import PRESETS
@@ -593,3 +598,63 @@ def test_a_sensor_on_an_extension_draws_as_one_in_the_port(tmp_path: Path, box: 
     check_clean(built)
     printed = {text for page in texts(built, PRESETS["us"]) for text, _, _ in page}
     assert EXTENDED_TEXTS[box] <= printed
+
+
+# Two valves on ports of a box with no home run, each on an extension. Their 0 V comes by `ret=`.
+VALVES = """\
+from dataclasses import dataclass
+
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Connector, Load, Return
+
+@dataclass(kw_only=True)
+class Valve(Device):
+    connector: Connector | None = M12_4
+    prefix = "SV"
+    coil = Load("BK", Return("BU"), symbol="coil")
+    cord = Attach("BU", "BK", kind="connector", plug=True, numbers=["3", "4"])
+
+class M12Ext(Extension, connector=M12_4):
+    part = "EXT12"
+
+class Box2(Strip, connector=M12_4):
+    part, maker = "BOX-2", "Generic"
+    N = Bank(["1.3", "2.3"])
+    S = Terminals(["1.4", "2.4"])
+    port1 = Attach("1.3", "1.4", kind="connector", numbers=["3", "4"])
+    port2 = Attach("2.3", "2.4", kind="connector", numbers=["3", "4"])
+
+P, N = Rail.supply("24V", neutral="0V", volts="24vdc")
+with Location("Panel"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Location("Machine"):
+    SV1 = Valve("SV1")
+    SV2 = Valve("SV2")
+    BOX1 = Box2("BOX1").mount(port1=[M12Ext(), SV1], port2=[M12Ext(), SV2])
+with Sheet("Valves"):
+    with power(P, ret=N):
+        with wire(LS1): load(SV1)
+        with wire(LS2): load(SV2)
+"""
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_a_valve_on_an_extension_draws_the_0_v_terminal_of_its_port(way: str) -> None:
+    check_grid(VALVES, WAYS[way])
+    built = ferrule.build(_record(VALVES))
+    assert built.errors == []
+    (sheet,) = ladders(built)
+    found = composed(built, sheet, WAYS[way])
+    drawn = {
+        glyph.device: [
+            str(cell.w.pin)
+            for (track, column), cell in sorted(found.cells.items())
+            if track == glyph.track and column > glyph.column and cell.w is not None and cell.w.pin
+        ]
+        for glyph in found.glyphs
+        if glyph.kind == "end"
+    }
+    assert drawn == {"SV1": ["BOX1:1.3"], "SV2": ["BOX1:2.3"]}

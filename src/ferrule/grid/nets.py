@@ -255,6 +255,7 @@ a sheet:
     starts at it.
   - The sheet draws a wire that ends at the terminal (`drawing_sheets`).
   - The terminal is tied to a free pin that the sheet draws.
+  - A pre-made cable joins the terminal to a pin that the sheet names.
 
   A bank that a row names is placed only when a wire of the build ends
   at the bank. So a symbol of a bank that no wire ends at is "unplaced".
@@ -1143,20 +1144,25 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     found = _Asked()
     on: dict[NodeId, frozenset[NodeId]] = {p.id: frozenset(p.pins) for p in built.points}
     steps: list[_Step] = []
+    # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
+    cabled: set[NodeId] = set()
 
     def returns(ref: BuiltRef) -> list[BuiltRef]:
         """Note where each Return pin of load *ref* ends, and return the contacts of its odd returns.
 
         The line of a Return pin with an odd return ends at the last pin
-        of the last contact.
+        of the last contact. Loads that share a Return pin on a cable join
+        before its core, so only the first of them notes what follows.
         """
         contacts: list[BuiltRef] = []
-        seen: set[NodeId] = set()
+        seen = set(cabled)
         for line in ref.pins:
             if len(line) < 2 or line[-1].pin in seen:
                 continue
             last: BuiltPinAt | None = line[-1]
             seen.add(line[-1].pin)
+            if line[-1].pin in lands:
+                cabled.add(line[-1].pin)
             chain = switched.get(line[-1].pin)
             for contact in chain.contacts if chain else ():
                 contacts.append(contact)
@@ -2020,6 +2026,9 @@ def _terminals(
     for cable in built.free_pins:
         if cable.sheet == sheet.number:
             placed |= {each.terminal for each in cable.pins if each.terminal is not None}
+    # The sheet draws the cores under each pin that it names, and the terminal where the last one ends.
+    cords = drawn_cords(built)
+    placed |= {cords[pin].lands for pin in named if pin in cords}
     drawn: dict[NodeId, list[tuple[int, tuple[int, int]]]] = {}
     # A name can give a terminal, as "TB-1 / P" over a block whose first row leaves TB:1.
     given = {name for page in pages for stub in page.stubs for name in stub.to.names}
@@ -2032,7 +2041,7 @@ def _terminals(
             if cell.token == "screw" and isinstance(port.pin, _PLACED):
                 drawn.setdefault(port.pin, []).append((k, at))
     found: list[Fault] = []
-    landings = {cords.lands for cords in drawn_cords(built).values()}
+    landings = {each.lands for each in cords.values()}
     for pin, cells in sorted(drawn.items(), key=str):
         if pin not in placed:
             for k, at in cells:

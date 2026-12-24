@@ -21,7 +21,7 @@ cables, are in `tests/once.py` (`uncabled`, `span_faults`, `pieces`,
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
@@ -34,19 +34,21 @@ from test_build import build_text
 from test_cables import GOOD
 from test_cut import check_pages
 from test_grid import ladders, problems
-from test_shapes import SHAPES, SHEETS, _record, drawing
-from ways import STYLES
+from test_shapes import SHAPES, SHEETS, _record, check_grid, drawing
+from ways import STYLES, WAYS
 
 import ferrule
 from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
 from ferrule.fonts import text_box
 from ferrule.grid import layers
 from ferrule.grid import page as page_steps
-from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
+from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of, parts_of
 from ferrule.grid.compose import _Composer, grid
+from ferrule.grid.cut import split
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.place import _Laid, _Placer, overlaps, wires
+from ferrule.grid.sheet import composed
 from ferrule.grid.symbol import symbol
 from ferrule.ids import PinId, TerminalId
 from ferrule.scene import Box, Group, Line, Polyline, Scene, Shape, Text
@@ -1069,3 +1071,225 @@ def test_a_lead_or_a_note_that_does_not_print_is_reported(tmp_path: Path) -> Non
         broken = replace(page, placed=replace(page.placed, entries=entries))
         faults = page_checks.lead_faults(built, replace(found, pages=(broken, *rest)))
         assert any(text in fault for fault in faults), (text, faults)
+
+
+# A card whose channels have two pins each, on a ZIPLink cable, issue 432. The first field is
+# the rest of the row of A1, and the second lists a thermocouple for each channel in use.
+TWO_PIN_CARD = """\
+from ferrule import *
+from ferrule.device import Each
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import *
+
+P, N = Rail.supply("P", "N", volts="24vdc")
+
+class Analog(PlcModule):
+    part = "ANALOG"
+    ch = Each()
+    def define(self):
+        pins = [f"IN{n}{sign}" for n in range(1, 11) for sign in "+-"]
+        numbers = [str(n) for n in range(1, 21)]
+        return super().define() | {
+            **{f"ch[{n}]": Input(f"IN{n}+", f"IN{n}-", symbol="plc_analog_input") for n in range(1, 11)},
+            "io": Attach(*pins, kind="click-20", plug=True, numbers=numbers),
+        }
+
+with Location("Panel"):
+    A1 = Analog("A1")%s
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), A1])
+%s
+with Sheet("Therm"):
+"""
+
+
+def two_pin_card(channels: Sequence[int], pinned: Sequence[int] = ()) -> str:
+    """Return a drawing with a thermocouple on each of *channels*, and a `.pin()` to N on the plus of each of *pinned*."""
+    wired = "".join(f'.pin("IN{n}+", N).spare("IN{n}-")' for n in pinned)
+    free = [f'"IN{n}{s}"' for n in range(1, 11) if n not in {*channels, *pinned} for s in "+-"]
+    wired += f".spare({', '.join(free)})" if free else ""
+    tags = "\n".join(f'    TH{n} = Thermocouple("TH{n}")' for n in channels)
+    rows = "".join(f"    with power(TH{n}): sense(A1.ch[{n}])\n" for n in channels)
+    return TWO_PIN_CARD % (wired, tags) + rows
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+@pytest.mark.parametrize(
+    ("channels", "pinned"),
+    [((1,), ()), ((5,), ()), ((10,), ()), ((4, 1), ()), ((3,), (9,)), (tuple(range(1, 11)), ())],
+    ids=["first", "middle", "last", "two", "beside a pinned one", "all"],
+)
+def test_a_channel_of_two_pins_on_a_ziplink_draws_both_beside_the_free_pins(
+    channels: tuple[int, ...], pinned: tuple[int, ...], way: str
+) -> None:
+    text = two_pin_card(channels, pinned)
+    check_grid(text, WAYS[way])
+    built = ferrule.build(_record(text))
+    assert built.errors == []
+    (sheet,) = ladders(built)
+    card = [g for g in composed(built, sheet, WAYS[way]).glyphs if g.device == "A1"]
+    # Each pin of the card is on one line, and each channel in use is drawn once.
+    pins = [pin for g in card for pin, _ in g.pins]
+    assert sorted(map(str, pins)) == sorted(f"IN{n}{s}" for n in range(1, 11) for s in "+-")
+    ends = [part for g in card if g.kind == "end" for line, part in parts_of(g) if line == 0]
+    assert ends == [f"ch[{n}]" for n in channels]
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_a_channel_of_two_pins_stands_in_a_box_apart_from_the_inputs_above_it(way: str) -> None:
+    inputs = [f"X{n}" for n in range(1, 5)]
+    text = TWO_PIN_CARD.replace(
+        'pins = [f"IN{n}{sign}" for n in range(1, 11)',
+        f'pins = {inputs} + [f"IN{{n}}{{sign}}" for n in range(1, 9)',
+    ).replace(
+        'symbol="plc_analog_input") for n in range(1, 11)}',
+        'symbol="plc_analog_input") for n in range(1, 9)},\n'
+        '            **{f"x[{n}]": Input(f"X{n}", symbol="plc_input") for n in range(1, 5)}',
+    )
+    free = ["X3", "X4", *(f"IN{n}{s}" for n in range(1, 9) if n != 5 for s in "+-")]
+    devices = (
+        '    TH5 = Thermocouple("TH5")\n    LS1 = LimitSwitch("LS1")\n    LS2 = LimitSwitch("LS2")'
+    )
+    text = text % (f".spare(*{free})", devices) + (
+        "    with power(P):\n"
+        "        with wire(LS1): sense(A1.x[1])\n"
+        "        with wire(LS2): sense(A1.x[2])\n"
+        "    with power(TH5): sense(A1.ch[5])\n"
+    )
+    check_grid(text, WAYS[way])
+    built = ferrule.build(_record(text))
+    assert built.errors == []
+    (sheet,) = ladders(built)
+    boxes = [g.parts[:3] for g in composed(built, sheet, WAYS[way]).glyphs if g.device == "A1"]
+    assert boxes[0][:2] == ("x[1]", "x[2]")
+    assert any(parts[:2] == ("ch[5]", "ch[5]") for parts in boxes)
+
+
+def test_no_page_ends_between_the_two_pins_of_a_channel_in_the_box_of_its_card() -> None:
+    built = ferrule.build(_record(two_pin_card([1])))
+    (sheet,) = ladders(built)
+    (box,) = [g for g in composed(built, sheet).glyphs if g.device == "A1"]
+    assert box.parts[:4] == ("ch[1]", "ch[1]", "", "ch[2]")
+    assert split(box, (box.track + 1,)) is None
+    pieces = split(box, (box.track + 2,))
+    assert pieces is not None
+    assert [piece.lines for piece in pieces] == [2, 18]
+
+
+# A card with a relay coil that returns through the card, on a ZIPLink cable, issue 434. The fields
+# are more parts of B1, the devices before B1, the rest of the row of B1, and the rows.
+RETURN_CARD = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+from ferrule.parts import *
+
+P, N = Rail.supply("P", "N", volts="24vdc")
+
+class Board(PlcModule):
+    drawn_as, part = "block", "BOARD"
+    def define(self):
+        numbers = [str(n) for n in range(1, 21)]
+        pins = ["V", "O1", "K2", "K1", "K3", *(f"X{n}" for n in range(1, 16))]
+        return super().define() | {
+            "out": Through("V", "O1", symbol="plc_output", address="Y001"),
+            **{f"x{n}": Input(f"X{n}", symbol="plc_input") for n in range(1, 16)},
+            "k": Load("K1", Return("K2"), symbol="coil"),
+            "m": %s,
+            "io": Attach(*pins, kind="click-20", plug=True, numbers=numbers),
+        }
+
+with Location("Panel"):
+%s    B1 = Board("B1").spare(*(f"X{n}" for n in range(1, 16)))%s
+    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), B1])
+with Sheet("Coils"):
+%s"""
+DEVICES = {
+    "H1": '    H1 = Horn("H1")\n',
+    "LS1": '    LS1 = LimitSwitch("LS1")\n',
+    "TB": '    TB = Strip("TB", T=Terminals(1, wires=4))\n',
+}
+HORN = "        with wire(B1.out): load(H1)\n"
+
+
+def return_card(rows: str, wired: str = "", second: str = 'Pin("K3")') -> str:
+    """Return a drawing of *rows*, with *wired* on the row of B1 and *second* as its part on K3."""
+    if "K3" in second and "Load" not in second:
+        wired += '.spare("K3")'
+    if "B1.out" not in rows:
+        wired += '.spare("V", "O1")'
+    named = "".join(line for tag, line in DEVICES.items() if tag in rows + wired)
+    return RETURN_CARD % (second, named, wired, rows)
+
+
+# The rows, and the rest of the row of B1.
+RETURNS = {
+    "the drawing of issue 434": (
+        "    with power(P, ret=N):\n" + HORN + "        load(B1.k)\n",
+        "",
+    ),
+    "above another load": ("    with power(P, ret=N):\n        load(B1.k)\n" + HORN, ""),
+    "alone": ("    with power(P, ret=N):\n        load(B1.k)\n", ""),
+    "fed by an output of the card": (
+        "    with power(P, ret=N):\n        with wire(B1.out): load(B1.k)\n",
+        "",
+    ),
+    "a pinned Return": ("    with power(P):\n        load(B1.k)\n", '.pin("K2", N)'),
+    "an odd return": ("    with power(P):\n        load(B1.k)\n", '.pin("K2", And(LS1, N))'),
+    "a terminal as ret=": (
+        "    with power(N): feed(TB[1])\n    with power(P, ret=TB[1]):\n"
+        + HORN
+        + "        load(B1.k)\n",
+        "",
+    ),
+}
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+@pytest.mark.parametrize("name", RETURNS)
+def test_a_return_pin_on_a_ziplink_draws_its_core_and_its_terminal_after_the_load(
+    name: str, way: str
+) -> None:
+    text = return_card(*RETURNS[name])
+    check_grid(text, WAYS[way])
+    built = ferrule.build(_record(text))
+    assert built.errors == []
+    assert list(package(built, WAYS[way]).findings) == built.findings
+    (sheet,) = ladders(built)
+    found = composed(built, sheet, WAYS[way])
+    (load,) = [g for g in found.glyphs if (g.device, g.part) == ("B1", "k") and g.kind == "end"]
+    # What the line of the coil runs through after it: the core of K2, then the module's terminal.
+    after = [
+        cell.w.pin
+        for (track, column), cell in sorted(found.cells.items())
+        if track == load.track and column > load.column and cell.w is not None
+    ]
+    assert after[:2] == [PinId("ZL1", "P1-3"), TerminalId("ZL1", "K2")]
+
+
+@pytest.mark.parametrize("between", ["", HORN], ids=["next to each other", "with a row between"])
+@pytest.mark.parametrize("wired", ["", '.pin("K2", And(LS1, N))'], ids=["ret=", "an odd return"])
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_two_coils_that_share_a_return_pin_join_before_its_one_core(
+    way: str, wired: str, between: str
+) -> None:
+    head = "    with power(P):\n" if wired and not between else "    with power(P, ret=N):\n"
+    rows = f"{head}        load(B1.k)\n{between}        load(B1.m)\n"
+    text = return_card(rows, wired, 'Load("K3", Return("K2"), symbol="coil")')
+    check_grid(text, WAYS[way])
+    built = ferrule.build(_record(text))
+    assert built.errors == []
+    assert list(package(built, WAYS[way]).findings) == built.findings
+    (sheet,) = ladders(built)
+    found = composed(built, sheet, WAYS[way])
+    ports = [cell.w.pin for cell in found.cells.values() if cell.w is not None]
+    once = [PinId("ZL1", "P1-3"), TerminalId("ZL1", "K2"), *([PinId("LS1", "13")] if wired else [])]
+    assert [ports.count(pin) for pin in once] == [1] * len(once)
+
+
+def test_a_return_pin_with_no_wire_still_draws_its_core() -> None:
+    """The build reports the pin, and the page has no fault of its own."""
+    built = ferrule.build(_record(return_card("    with power(P):\n        load(B1.k)\n")))
+    assert [f.code for f in built.errors] == ["unconnected-pin"]
+    (sheet,) = ladders(built)
+    assert check(composed(built, sheet), built, sheet) == []

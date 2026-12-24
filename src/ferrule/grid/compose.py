@@ -25,9 +25,11 @@ The composer reads a row's header as series-parallel boxes
   (`_Composer._meets`). What the page joins into one box or one capsule
   counts as one symbol, and moves as a whole.
 - Every load, sense, feed and arrow stands in one column, `Grid.end`.
-- The contacts of an odd return stand right of their load, on the line of
-  its Return pin, one column each. The right rails
-  stand right of the longest such run of the sheet.
+- What the line of a Return pin runs through stands right of the load, one
+  column each: first the core of each pre-made cable under the pin and the
+  terminal where the last one ends, then the contacts of an odd return. The
+  right rails stand right of the longest such run of the sheet. Loads that
+  share a Return pin on a cable join before its core, which stands once.
 
 Columns come in groups: lanes for upright lines, then one column for
 symbols. A split, a join or a drop takes the lanes of the next free group,
@@ -1835,7 +1837,8 @@ class _Composer:
 
         Each run lists glyphs, each on the tracks after the one before. The
         span takes the place of the run's first glyph and has each line of
-        each glyph of the run, with its pins and its part. A glyph that is
+        each glyph of the run, with its pins and its part. A part of
+        several lines stands in `Glyph.parts` once for each. A glyph that is
         a span already gives its parts.
         """
         if not runs:
@@ -1865,7 +1868,9 @@ class _Composer:
                     lines=line,
                     pins=tuple(pin for member in members for pin in member.pins),
                     parts=tuple(
-                        part for member in members for part in member.parts or (member.part or "",)
+                        part
+                        for member in members
+                        for part in member.parts or (member.part or "",) * member.lines
                     ),
                 )
             )
@@ -1914,7 +1919,8 @@ class _Composer:
         # The lines that run from a cell of the page: the index of each, its pin and the cell.
         tapped: list[tuple[int, BuiltPinAt, _Where]] = []
         after = column
-        for k, source in enumerate(block.sources):
+        sources = [each for source in block.sources for each in self._outputs(source)]
+        for k, source in enumerate(sources):
             found = box(source, self.rails)
             named = isinstance(source, BuiltRailRef | BuiltPointRef) or (
                 isinstance(source, BuiltPartRef | BuiltBankRef)
@@ -3284,18 +3290,25 @@ class _Composer:
     def _ends(self, end: int) -> tuple[int, int]:
         """Put every waiting load, sense, feed and arrow in column *end*, and draw the right rails.
 
-        The contacts of an odd return stand in the columns right of
-        *end*. Return the column right of the longest run of contacts,
-        and the number of right rails that stand side by side. A line
-        lands in that column, and the right rails stand right of it.
+        The pre-made cables of a Return pin stand in the columns right of
+        *end*, and the contacts of an odd return right of them. Return the
+        column right of the longest run of these, and the number of right
+        rails that stand side by side. A line lands in that column, and
+        the right rails stand right of it.
         """
         loads = [w for w in self.pending if isinstance(w, _Ending) and w.load]
-        runs = [len(self._contacts(line)) for w in loads for line in w.item.pins]
+        runs = [
+            len(self._pieces_out(line)) + len(self._contacts(line))
+            for w in loads
+            for line in w.item.pins
+        ]
         land = end + 1 + max(runs, default=0)
         deepest = max((ret.depth for ret, _ in self.rets), default=-1)
         # The last track that a line reaches each right rail on, and the returns that reach none.
         reached: dict[_Ret, int] = {}
         apart: list[_Return] = []
+        # The track of the first cable after each Return pin, by the pin. Loads can share a Return pin.
+        cabled: dict[NodeId, int] = {}
         for k, waiting in sorted(enumerate(self.pending), key=lambda each: each[1].track):
             first_glyph = len(self.glyphs)
             if isinstance(waiting, _Going):
@@ -3309,8 +3322,8 @@ class _Composer:
             self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
             if not waiting.load:
                 continue
-            # The track of the first contact of each odd return of the load, by its pin.
-            switches: dict[NodeId, int] = {}
+            # The track of the first cable or contact after each Return pin of the load, by the pin.
+            switches = dict(cabled)
             for i, line in enumerate(waiting.item.pins):
                 if len(line) < 2:
                     continue
@@ -3318,23 +3331,34 @@ class _Composer:
                 track = waiting.track + i
                 pin = line[-1]
                 if pin.pin in switches:
-                    # A second line of the load ends on the same Return pin. It joins the
-                    # line into the first contact, which the page draws once.
+                    # Another line ends on the same Return pin: a line of this load, or of any
+                    # load of the sheet when the pin is on a cable. This line joins the line into
+                    # the first cable or contact, which the page draws once.
                     if at is not None:
                         first = switches[pin.pin]
                         beside = self.pen.tap(first, end + 1, "W", at.point)
                         self.pen.along(track, end, beside, at.point)
                         self.pen.across(beside, first, track, at.point)
                     continue
+                pieces = self._pieces_out(line)
                 contacts = self._contacts(line)
-                if contacts and contacts[0].pins and contacts[0].pins[0]:
+                if pieces or (contacts and contacts[0].pins and contacts[0].pins[0]):
                     switches[pin.pin] = track
+                right = end + 1
+                for piece in pieces:
+                    at = self._piece(piece, pin.point, track, right, at, east=False)
+                    right += 1
+                if pieces:
+                    cabled[pin.pin] = track
+                    # The wire of the pin ends where its cable does.
+                    self.after |= {piece.pin for piece in pieces if isinstance(piece, BuiltCord)}
+                    pin = replace(pin, pin=self.chains[pin.pin].lands)
                 # The wire into the last contact, which its line draws already.
                 drawn: WireId | None = None
                 for j, contact in enumerate(contacts):
                     # Every contact gets a glyph. A contact that the build left off the
                     # line gets no line into it and none out of it.
-                    at = self._part(contact, (at,), track, end + 1 + j, "part")[0]
+                    at = self._part(contact, (at,), track, right + j, "part")[0]
                     into = contact.pins[0] if contact.pins else ()
                     if at is not None and into:
                         # The wire that leaves the contact is not the wire that enters it, so look up
@@ -3621,6 +3645,24 @@ class _Composer:
                 return max([own, *(self._widest(each) for each in item.body)])
             case BuiltEnd():
                 return box(item.item, self.rails).lines
+
+    def _outputs(self, source: BuiltItem) -> list[BuiltItem]:
+        """Return *source* of a block, with each line of a named output as a source of its own.
+
+        Each line of a drive's output "U,V,W" is a rail with its own name,
+        as L1, L2 and L3 of a supply are. An output with no name on any
+        line stays one part.
+        """
+        if not isinstance(source, BuiltPartRef) or len(source.pins) < 2:
+            return [source]
+        points = [
+            self.points.get(line[0].point)
+            for line in source.pins
+            if len(line) == 1 and line[0].point
+        ]
+        if not any(point is not None and point.origin == "rail" for point in points):
+            return [source]
+        return [replace(source, pins=(line,)) for line in source.pins]
 
     def _supply(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> BuiltPoint | None:
         """Return the point whose name starts the lines from *ref*, or None when *ref* itself starts them.
