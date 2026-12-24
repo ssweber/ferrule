@@ -148,10 +148,11 @@ starts on such a line under something else in its column. An overlap that
 is not `tight` is a bug in the placement, and the tests fail on it.
 
 The free pins of a ZIPLink cable stand close under each other, on tracks
-of kind "close". Their pitch is the least one on the grid that keeps the
-texts and the symbols of two such tracks `Style.line_clear` apart
-(`_fit_close`). `pitched()` reads the pitch from the
-whole sheet before the cut, so a cable has one pitch on all its pages
+of kind "close". The row of a ground wire stands on such a track too, under
+the symbol that its line runs up to. The pitch of a close track is the
+least one on the grid that keeps what stands at the track and over it
+`Style.line_clear` apart (`_fit_close`). `pitched()` reads the pitch from
+the whole sheet before the cut, so a cable has one pitch on all its pages
 (`Track.pitch`). The first of the pins and the last have the room of any
 row on their other side.
 
@@ -170,7 +171,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from itertools import combinations, pairwise
+from itertools import accumulate, combinations, pairwise
 from typing import Literal, TypeVar, assert_never
 
 from ferrule import fonts, symbols
@@ -244,9 +245,9 @@ class Put:
 
     `entry` is the index of the entry in `Placed.entries`. A text that
     wrapped has one `Text` for each line. `shapes` holds what the entry
-    draws beside text: a stub with its earth mark, the small contact
-    before a reference, the picture of a line of a contact list, or the
-    dashed line of a link.
+    draws beside text: a stub with its earth mark, the line from an earth
+    pin to a ground row, the small contact before a reference, the picture
+    of a line of a contact list, or the dashed line of a link.
     """
 
     entry: int
@@ -776,8 +777,12 @@ class _Laid:
     boxes: tuple[Box, ...]
 
 
-_Kind = Literal["name", "number", "mark", "shape", "other"]
-"""What a `_Thing` is: a name of one line, a wire number, the mark of a wire, a shape of a symbol, or another text."""
+_Kind = Literal["name", "number", "mark", "shape", "reference", "other"]
+"""What a `_Thing` is.
+
+It is a name of one line, a wire number, the mark of a wire, a shape of a symbol, a reference
+or another text.
+"""
 
 
 @dataclass(frozen=True)
@@ -785,12 +790,13 @@ class _Thing:
     """Something that stands at the line of a track.
 
     `start` and `end` say where it stands along the rows, from the body of
-    its column. `up` says how far it reaches over the line, and `down` how
+    its column. When `column` is None, they count from the start of the
+    first column. `up` says how far it reaches over the line, and `down` how
     far under it.
     """
 
     kind: _Kind
-    column: int
+    column: int | None
     start: float
     end: float
     up: float
@@ -991,6 +997,12 @@ class _Placer:
             else st.grid * math.floor((self.body[glyph.column] - sym.width) / 2 / st.grid + 1e-9)
             for glyph, sym in zip(glyphs, self.syms, strict=True)
         ]
+        for index, glyph in enumerate(glyphs):
+            if glyph.joins is not None:
+                # The line of a ground row turns under the earth pin that it runs to.
+                pin = self.syms[glyph.joins].pin("earth", 0)
+                assert pin is not None
+                self.off[index] = self.off[glyph.joins] + self.flow.along(pin.x, pin.y)
 
     def _raise_arrows(self, laid: dict[int, list[_Laid]]) -> None:
         """Set where each arrow that stands over its text ends.
@@ -1424,7 +1436,7 @@ class _Placer:
                 number = self._lead(index, at.line, self.entries[i].text)
                 out[i] = _Laid(i, (number,), (), (fonts.box(number, st),))
             elif isinstance(at, AtPort) and self.entries[i].layer == "stubs":
-                shapes = self._stub_shapes(index, at)
+                shapes = self._stub_shapes(index, at, self.entries[i].to is None)
                 out[i] = _Laid(i, (), tuple(shapes), (symbols.ink(shapes, st),))
         for each in self._marks(index, found, list(out.values())):
             out[each.entry] = each
@@ -1566,12 +1578,30 @@ class _Placer:
         assert pin is not None
         return self.flow.across(pin.x, pin.y)
 
-    def _stub_shapes(self, index: int, at: AtPort) -> list[Shape]:
-        """Return the stub from pin *at*: the symbol's lead to the pin, the stub, and an earth mark."""
+    def _stub_shapes(self, index: int, at: AtPort, marked: bool) -> list[Shape]:
+        """Return the stub from pin *at*: the symbol's lead to the pin, the stub, and an earth mark.
+
+        With *marked* False, the stub is the start of the line to a ground
+        row. It has no mark, and it gets its whole length once the tracks
+        have their places (`_to_the_row`).
+        """
         sym = self.syms[index]
         stub, pin = sym.stub(at.pin), sym.pin(at.pin, at.line)
         assert stub is not None and pin is not None
+        if not marked:
+            return [
+                stub.lead,
+                Line(pin.x, pin.y, *symbols.stub_end(pin, self.looks[index]), "line"),
+            ]
         return [stub.lead, *symbols.stub_mark(pin, self.looks[index])]
+
+    @staticmethod
+    def _to_the_row(put: Put, end: symbols.Pin | None) -> Put:
+        """Return *put*, the stub to a ground row, with its line drawn to *end*, where the row's line ends."""
+        assert end is not None
+        lead, line = put.shapes
+        assert isinstance(line, Line)
+        return replace(put, shapes=(lead, replace(line, x2=end.x, y2=end.y)))
 
     # ── Sizes ──────────────────────────────────────────────────────────
 
@@ -1798,20 +1828,33 @@ class _Placer:
             if need > self.below[t - 1] + self.above[t]:
                 self.above[t] = need - self.below[t - 1]
 
-    def _fit_close(self, laid: dict[int, list[_Laid]]) -> None:
+    def _fit_close(self, laid: dict[int, list[_Laid]], sized: bool = False) -> None:
         """Set each track that stands close under another at the least pitch on the grid that its texts allow.
 
         Everything that stands at two such tracks keeps `Style.line_clear`
         between the two, the tags and the symbols too. A marking under its
         terminal then stands clearly nearer to it than to the terminal of
         the next track.
+
+        With *sized*, the columns have their sizes. A wire number stands in
+        the middle of its run, which can be under the symbol of another
+        column. So the pitch then grows for what meets there too.
         """
         if not any(self.close):
             return
-        things = self._things(laid)
+        things = self._things(laid, sized=sized)
+        grounds = {glyph.track for glyph in self.grid.glyphs if glyph.joins is not None}
         for t, close in enumerate(self.close):
             if close:
-                need = self._snap(self._apart(things, t, every=True))
+                # The symbol over the track can stand further up than the track before, as over
+                # the line of a spare core.
+                over = [
+                    replace(thing, down=thing.down - self._down(s, t - 1))
+                    for s in range(self._ends(t - 1)[0], t)
+                    for thing in things.get(s, [])
+                ]
+                apart = self._apart(things | {t - 1: over}, t, every=True, ground=t in grounds)
+                need = self._snap(apart)
                 self.pitch[t] = max(self.grid.tracks[t].pitch, need)
         # The pins of one cable have one pitch, the most that any two of them need.
         for run in _runs(self.close):
@@ -1821,7 +1864,13 @@ class _Placer:
                 self.below[t - 1] = max(self.below[t - 1], half)
                 self.above[t] = max(self.above[t], half)
 
-    def _apart(self, things: dict[int, list[_Thing]], track: int, every: bool = False) -> float:
+    def _apart(
+        self,
+        things: dict[int, list[_Thing]],
+        track: int,
+        every: bool = False,
+        ground: bool = False,
+    ) -> float:
         """Return the least space between the line of *track* and the line before it that the texts allow.
 
         `Style.line_clear` stands between a text and the line of the other
@@ -1830,11 +1879,17 @@ class _Placer:
         texts that name a line count, and the shapes of the symbols that
         they meet. With *every*, all that stands at the two tracks counts,
         and `Style.line_clear` stands between any two things.
+
+        With *ground*, *track* is a ground row, a circuit of its own. The space
+        under a reference is then the size of its type and `Style.line_clear`.
+        A reference stands no further than that size from its own symbol, so
+        it is nearer to that symbol than to the one under it.
         """
         clear, near = self.st.line_clear, self.st.text_gap
+        under_reference = self.st.types["xref"].size + clear
 
         def counts(thing: _Thing) -> bool:
-            return every or thing.kind != "other"
+            return every or thing.kind not in ("reference", "other")
 
         over = [thing for thing in things.get(track - 1, []) if counts(thing)]
         under = [thing for thing in things.get(track, []) if counts(thing)]
@@ -1847,11 +1902,14 @@ class _Placer:
             for b in under:
                 shapes = (a.kind, b.kind).count("shape")
                 if (every or shapes < 2) and a.meets(b):
-                    need = max(need, a.down + b.up + (near if shapes and not every else clear))
+                    space = near if shapes and not every else clear
+                    if ground and a.kind == "reference":
+                        space = under_reference
+                    need = max(need, a.down + b.up + space)
         return need
 
     def _things(
-        self, laid: dict[int, list[_Laid]], near: list[int] | None = None
+        self, laid: dict[int, list[_Laid]], near: list[int] | None = None, sized: bool = False
     ) -> dict[int, list[_Thing]]:
         """Return what stands at the line of each track: each text, and each shape of a symbol.
 
@@ -1865,8 +1923,16 @@ class _Placer:
         track, and it still reaches over its line and under it. The mark of
         a wire counts as long as the whole run, because the marks of the lines
         of one glyph stand over each other.
+
+        With *sized*, the columns have their last sizes, and the place of
+        each thing counts from the start of the first column. So two things
+        of different columns can meet.
         """
         found: dict[int, list[_Thing]] = {}
+        bodies = [0.0] * self.grid.columns
+        if sized:
+            ends = accumulate(self._full(c) for c in range(self.grid.columns))
+            bodies = [a + b for a, b in zip((0.0, *ends), self.before, strict=False)]
         for index in range(len(self.grid.glyphs)) if near is None else near:
             glyph = self.grid.glyphs[index]
             rows = _tracks_of(glyph)
@@ -1883,23 +1949,29 @@ class _Placer:
                     # Together they are one shape over all the lines.
                     lines = [0, end]
                 boxes.append((box, min(lines, default=0), max(lines, default=end), "shape"))
+            if sized:
+                # `overlaps()` counts the box around the whole symbol.
+                boxes.append((self.syms[index].box, 0, end, "shape"))
             for each in laid.get(index, ()):
                 at = self.entries[each.entry].at
                 line = self._line_of(at)
                 kind: _Kind = "other" if line is None else "name"
                 if self._on_run(at):
                     kind = "number" if isinstance(at, AtLead) else "mark"
+                elif self.entries[each.entry].layer == "references":
+                    kind = "reference"
                 ends = (0, end) if line is None else (line, line)
                 boxes += [(box, *ends, kind) for box in each.boxes]
             for box, first, last, kind in boxes:
                 a0, a1, c0, c1 = self.flow.spans(box)
-                a0, a1 = a0 + self.off[index], a1 + self.off[index]
+                first_pin = bodies[glyph.column] + self.off[index]
+                a0, a1 = a0 + first_pin, a1 + first_pin
                 if near is not None and kind == "number":
                     a0, a1 = math.inf, -math.inf
                 elif near is not None and kind == "mark":
                     a0, a1 = -math.inf, math.inf
                 up, down = ys[first] - c0, c1 - ys[last]
-                thing = _Thing(kind, glyph.column, a0, a1, up, 0.0)
+                thing = _Thing(kind, None if sized else glyph.column, a0, a1, up, 0.0)
                 found.setdefault(rows[first], []).append(thing)
                 found.setdefault(rows[last], []).append(replace(thing, up=0.0, down=down))
         return found
@@ -2190,6 +2262,8 @@ class _Placer:
         """Wrap each text, size the stacked bands from the lines of text, and return the page."""
         _, stacked = self.flow.xy(self._size_columns, self._size_tracks)
         stacked(self._lay(wrapped=True))
+        if any(self.close):
+            self._fit_close(self._lay(wrapped=True), sized=True)
         return self._page()
 
     def _bands(self) -> tuple[tuple[Band, ...], tuple[Band, ...]]:
@@ -2271,6 +2345,9 @@ class _Placer:
                     tuple(symbols.move(s, x, y) for s in each.shapes),
                 )
         self.syms = kept
+        for index, entry in enumerate(self.entries):
+            if entry.layer == "stubs" and isinstance(entry.to, AtLead):
+                puts[index] = self._to_the_row(puts[index], placed[entry.to.glyph].pin("in", 0))
         found = replace(found, glyphs=tuple(placed), stubs=dict(self.stubs), leads=leads)
         for index, entry in enumerate(self.entries):
             if index not in puts:

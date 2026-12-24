@@ -281,6 +281,7 @@ class PowerSupply(Device):
     that the outputs supply.
     """
 
+    groundable = True
     drawn_as = "block"
     takes = {
         "amps": ("rating", "pos", "neg"),
@@ -380,6 +381,7 @@ class Transformer(Device):
     `ferrule.hardware.automationdirect` lists its taps this way.
     """
 
+    groundable = True
     takes = {
         "va": ("rating", "x1", "x2"),
         "inrush_va": ("inrush", "x1", "x2"),

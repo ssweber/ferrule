@@ -53,6 +53,7 @@ from ferrule.checks.pins import (
     unconnected_pins,
 )
 from ferrule.checks.points import (
+    both_grounded,
     bypassed,
     conflicting_pins,
     earth_bonds,
@@ -132,6 +133,7 @@ CHECKS: tuple[Check, ...] = (
     name_two_points,
     numbering,
     two_sources,
+    both_grounded,
     shared_minus,
     on_earth_rail,
     earth_on_supply,

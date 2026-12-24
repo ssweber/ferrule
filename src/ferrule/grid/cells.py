@@ -65,8 +65,8 @@ need a track under every load.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -84,6 +84,8 @@ GlyphKind = Literal[
     "point",
     "arrow",
     "return",
+    "pin",
+    "ground",
     "onward",
     "from",
 ]
@@ -94,7 +96,9 @@ Side = Literal["N", "E", "S", "W"]
 
 SIDES: tuple[Side, ...] = ("N", "E", "S", "W")
 # The kinds of glyph that draw a name and no symbol.
-NAME_KINDS: frozenset[GlyphKind] = frozenset({"rail", "point", "arrow", "return", "onward", "from"})
+NAME_KINDS: frozenset[GlyphKind] = frozenset(
+    {"rail", "point", "arrow", "return", "pin", "ground", "onward", "from"}
+)
 # The kinds of glyph that a page cut puts where it goes through a line.
 CUT_KINDS: frozenset[GlyphKind] = frozenset({"onward", "from"})
 # The symbols of the capsule over the cores of a cable, a span that may have one line.
@@ -219,6 +223,13 @@ class Glyph:
       or comes from one.
     - "return": the name where a Return pin ends on another point than
       its block's `ret=`.
+    - "pin": the earth pin of a device where a row ends, as in
+      `feed(M1.earth)`. The line runs up to the earth pin of the symbol
+      over it (`joins`), or the name of the pin stands there, such as
+      "MTR1:PE". Its cell is a "screw" with the pin. The earth pin of a
+      block device is an "end".
+    - "ground": the earth mark of the rail where a row ends, as in
+      `feed(PE)`. Its cell is a "screw" with the rail.
     - "onward": the arrow where a line goes on to another page of its
       sheet. Its cell is an "arrow".
     - "from": the name where a line comes from another page of its
@@ -289,6 +300,11 @@ class Glyph:
     because the name lists both of its ends. Such a name stands where a
     block starts from the output of a supply, as "24vdc" for
     `PWS1.pos("24vdc")`. `wire` is None on every other glyph.
+
+    `joins` is the index of the glyph whose earth pin the line of a glyph of
+    kind "pin" runs to. That glyph stands over this one in the same column.
+    `joins` is None on every other glyph. A page cut between the two makes
+    it None, and the page then prints the name of the pin.
     """
 
     kind: GlyphKind
@@ -311,6 +327,7 @@ class Glyph:
     plugs: tuple[tuple[PlugPin, int, int], ...] = ()
     cable: str | None = None
     notes: tuple[str, ...] = ()
+    joins: int | None = None
 
 
 @dataclass(frozen=True)
@@ -348,9 +365,10 @@ class Track:
     - "line": a further line of the same row, such as L2 under L1.
     - "block": the first line of a block that shares the rails of the
       block before it.
-    - "close": a free pin of a ZIPLink cable under another free pin of the
-      same cable. The two stand as close together as their texts allow
-      (`close_tracks`).
+    - "close": a track that stands as close to the track before it as
+      their texts allow (`close_tracks`). It is a free pin of a ZIPLink
+      cable under another one of the same cable, or the row of a ground
+      wire under the symbol that its line runs up to.
 
     `pitch` is the least distance in points from the track to the track
     before it. `ferrule.grid.place.pitched` sets it from the texts of the
@@ -510,6 +528,17 @@ def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
     return tuple((glyph.track + i, glyph.column) for i in range(glyph.lines))
 
 
+def renumbered(glyphs: Iterable[Glyph], moved: Mapping[int, int]) -> tuple[Glyph, ...]:
+    """Return *glyphs* with `Glyph.joins` in the numbers of *moved*, from the old index to the new.
+
+    A glyph whose partner is not in *moved* joins none.
+    """
+    return tuple(
+        glyph if glyph.joins is None else replace(glyph, joins=moved.get(glyph.joins))
+        for glyph in glyphs
+    )
+
+
 def lead_sides(glyph: Glyph, cell: Cell) -> str:
     """Return the sides of *cell*, a line of *glyph*, that its line is drawn to.
 
@@ -526,7 +555,7 @@ def close_tracks(grid: Grid) -> list[bool]:
 
     That holds for a track of kind "close". The first track of a page has
     no track before it, and neither has one that only the names of a page
-    cut stand over. So the first free pin on a page stands as any row does.
+    cut stand over. So the first such track on a page stands as any row does.
     """
     return [
         track.kind == "close" and t > 0 and grid.tracks[t - 1].kind != "names"

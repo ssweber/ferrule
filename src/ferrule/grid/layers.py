@@ -37,7 +37,8 @@ The layers:
   to. `ferrule.grid.refs` lists every reference of a page, because a
   reference names a place on a page of the whole package.
 - "stubs": the stub from an earth pin to an earth mark or from a Return
-  pin to the name of its point, with the names of the stub's pins.
+  pin to the name of its point, with the names of the stub's pins. The
+  line from an earth pin to the ground row under its symbol is one too.
 - "comments": the text of each `comment()`, on the track of the first
   symbol of its row (`Cell.comments`).
 - "links": a dashed line between two cells. `layers()` returns none.
@@ -174,7 +175,8 @@ class Entry:
     normally open ("no") or closed ("nc"), or the box of a figure. `stub`
     is the index in `Grid.stubs` of the stub that an entry of layer "stubs"
     draws at a port, or that an entry of layer "marks" stands on. `to` is
-    the second anchor of a link.
+    the second anchor of a link. On an entry of layer "stubs", it is the
+    line of the ground row that the stub runs to (`Glyph.joins`).
 
     `apart` is True for the strip of a terminal that prints on a line of
     its own over the screw, in a style that prints the two as one text.
@@ -200,6 +202,7 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
     """Return the entries of the labels, pins, numbers, stubs, marks and comments of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
+    earths = sum(rail.earth for rail in built.rails)
     tags = _run_tags(grid, screws, style)
     found: list[Entry] = []
     for index, glyph in enumerate(grid.glyphs):
@@ -212,7 +215,14 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
             alone = len(cells) == 1 and (NAME_MARKS[glyph.kind].numbered or not into[0])
             number = cells[0].number if alone else None
             text = " ".join(t for t in (glyph.text, number) if t)
-            found.append(Entry("labels", AtSlot(index, "rail"), text))
+            if glyph.joins is not None:
+                # The line runs up to the earth pin of a symbol, and the name of the pin stands there.
+                pin, _ = glyph.pins[0]
+                found.append(Entry("stubs", AtPort(glyph.joins, "earth"), to=AtLead(index)))
+                found.append(Entry("pins", AtSlot(glyph.joins, "pin", "earth"), pin or ""))
+            elif glyph.kind != "ground" or earths > 1:
+                # An earth mark needs the name of its rail only when there are several rails.
+                found.append(Entry("labels", AtSlot(index, "rail"), text))
             if glyph.page is not None:
                 # The arrow and the name of a page cut print the page of the other end.
                 found.append(Entry("references", AtSlot(index, "refs"), glyph.page))

@@ -26,7 +26,9 @@ of the cells alone:
   row brings in (`Port.wire`), as in the stamper. A name that lists both
   ends, when the sheet draws neither as a pin, draws the wire by itself,
   with no link. This module finds such names from the ports, and does
-  not read `Glyph.wire`, which the composer writes.
+  not read `Glyph.wire`, which the composer writes. A stub draws its wire
+  (`Stub.wire`) with no link too, as the tail of a `.pin(Earth, PE)` does
+  at an earth pin that a ground row also ends on.
 - The point of each link is the point of the net of its line.
 
 Check a page of a cut sheet with the grid of the whole sheet as well
@@ -51,7 +53,7 @@ from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, S
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways, stamp
-from ferrule.ids import NodeId, WireId
+from ferrule.ids import NodeId, RailId, WireId
 
 
 def legs(found: Grid) -> dict[tuple[int, int, Side], Link]:
@@ -128,13 +130,19 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     drawn = on if sheet is None else _drawn(sheet)
     cut = _cut_places(found, held)
     rails = _rails(built)
-    alone = _alone(found, built)
+    alone = _alone(found, built) | {stub.wire for stub in (sheet or found).stubs}
     listed = _listed(found, built)
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
     drawing = drawing_sheets(built)
+    # A mark of a rail stands on many pages, so it says nothing about the page of a wire.
+    pins = {p.pin for p in ports.values() if p.pin is not None and not isinstance(p.pin, RailId)}
+    whole = {w for link in legs(sheet).values() for w in link.wires} if sheet is not None else set()
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
+        # Every page can have a name of either end, and one page draws the wire between them.
+        # `count_faults` checks that the pages together draw it.
+        named = wire.id in whole and not pins.issuperset((start, end))
         # A bar of a bank runs along the line that the page draws between its two terminals.
         # Where none is drawn, the names of its point join them. A wire of
         # another sheet may end at pins that this sheet draws too, such as a full bank's TB:P,
@@ -143,7 +151,8 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         mine = number is None or number in drawing[wire.id]
         if wire.id not in legged and wire.id not in alone and wire.kind != "bar" and mine:
             if {start, end} <= on:
-                out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
+                if not named:
+                    out.append(f"{wire.id} has both ends on the sheet, and no link carries it")
             elif wire.point in listed and any(
                 port.pin in (start, end)
                 and ({start, end} - {port.pin}).isdisjoint(drawn)

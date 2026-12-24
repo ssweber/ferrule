@@ -21,6 +21,7 @@ from ferrule.built import (
     BuiltBranches,
     BuiltCable,
     BuiltEnd,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -42,11 +43,12 @@ from ferrule.built import (
 from ferrule.cords import Mounted
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or, elements
-from ferrule.ids import BankId, NodeId, PinId, SupplyId, TerminalId, WireId
+from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 from ferrule.parts import Terminal
 from ferrule.project import (
     Element,
     Endpoint,
+    Ground,
     Lines,
     Point,
     PowerBlock,
@@ -150,12 +152,17 @@ class Drawing:
         # draws to that pin. `joins` maps an `Or`'s id and the node at a branch's end to
         # the wire that joins that end. `named` maps a labeled supply output's node and
         # the id of its name to the wire between them. Each value is an index in `model.wires`.
+        # `grounds` maps the id of a `feed(PE)` to the node that its wire comes from, and to
+        # the index of the wire.
         self.lands: dict[tuple[int, int], int] = {}
+        self.grounds: dict[int, tuple[int, int]] = {}
         self.joins: dict[tuple[int, int], int] = {}
         self.named: dict[tuple[int, NodeId], int] = {}
         for c, index in model.wire_of:
             if c.kind in ("row", "ret") and c.element is not None:
                 self.lands.setdefault((id(c.element), c.b), index)
+            elif c.ground is not None:
+                self.grounds[id(c.ground)] = c.a, index
             elif c.kind == "or" and c.joins is not None:
                 self.joins.setdefault((id(c.joins), c.a), index)
             elif c.kind == "supply":
@@ -227,9 +234,7 @@ class Drawing:
                     out.append(
                         BuiltEnd(
                             kind=item.verb,
-                            item=self.part(item.element)
-                            if isinstance(item.element, Element)
-                            else self.lines(item.element),
+                            item=self.end(item.element),
                             comment=item.comment,
                             file=item.where.file,
                             line=item.where.line,
@@ -238,6 +243,22 @@ class Drawing:
                 case other:
                     assert_never(other)
         return tuple(out)
+
+    def end(self, item: Element | Lines | Ground) -> BuiltRef | BuiltLines | BuiltGround:
+        """Return the part, the places or the earth rail that a row ends on."""
+        match item:
+            case Element():
+                return self.part(item)
+            case Lines():
+                return self.lines(item)
+            case Ground():
+                if (landed := self.grounds.get(id(item))) is None:
+                    return BuiltGround(item.rail.name)
+                line, index = landed
+                pin = BuiltPinAt(RailId(item.rail.name), self.point_id(line), self.wire_ids[index])
+                return BuiltGround(item.rail.name, ((pin,),))
+            case other:
+                assert_never(other)
 
     def row(self, block: WireBlock) -> BuiltRow:
         """Return the wire *block* as plain data."""

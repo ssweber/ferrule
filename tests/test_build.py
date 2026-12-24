@@ -2244,7 +2244,9 @@ def test_a_row_from_the_earth_rail_is_an_error(tmp_path: Path) -> None:
     assert codes(built) == [("earth-bond", 6), ("earth-rail-circuit", 13)]
     finding = found(built.findings, "earth-rail-circuit", path, 13)
     assert finding.message == "R1:A1 fed from the earth rail PE"
-    assert finding.hint == "start the row from a supply rail or a supply output"
+    assert finding.hint == (
+        "take R1:A1 off PE. A ground line takes only terminals, cores, earth pins and shield pins"
+    )
 
 
 def test_a_return_pin_on_the_earth_rail_is_an_error(tmp_path: Path) -> None:
@@ -2254,7 +2256,7 @@ def test_a_return_pin_on_the_earth_rail_is_an_error(tmp_path: Path) -> None:
     finding = found(built.findings, "earth-rail-circuit", path, 8)
     assert finding.message == "HMI1:- on the earth rail PE"
     assert caret_text(finding) == "PE"
-    assert "connect HMI1:- to its supply" in finding.hint
+    assert "take HMI1:- off PE" in finding.hint
 
 
 SHIELD = """\

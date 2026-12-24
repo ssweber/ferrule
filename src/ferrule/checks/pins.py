@@ -6,7 +6,14 @@ import json
 from collections.abc import Set
 from dataclasses import dataclass
 
-from ferrule.checks._common import connection_at, joined, soft_starter_hint, what_at
+from ferrule.checks._common import (
+    bond_text,
+    connection_at,
+    joined,
+    soft_starter_hint,
+    sources_at,
+    what_at,
+)
 from ferrule.checks.connectors import open_faces
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
@@ -22,7 +29,7 @@ from ferrule.project import (
     name_order,
     part_name,
 )
-from ferrule.resolve import Meet, Model, OtherStart
+from ferrule.resolve import Meet, Model, OtherStart, groundable
 from ferrule.spares import lead_notes, lead_of
 
 
@@ -665,7 +672,27 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
         )
     hint = f"start these lines from one point, or {fix}"
     hint += soft_starter_hint(model, [c.a for m, _ in meets for c in m.rows])
-    return finding("rows-joined", *at, problem=problem, hint=hint)
+    grounding = _grounding(model, [c for m, _ in meets for c in m.rows])
+    return finding("rows-joined", *at, problem=problem, hint=grounding or hint)
+
+
+def _grounding(model: Model, rows: list[Connection]) -> Hint | None:
+    """Return the hint for a line that a panel may ground, on a terminal of a ground row, or None.
+
+    The two lines are two points, so the terminal can't join them. A row
+    that ends on the earth rail grounds the line.
+    """
+    nodes = model.collected.nodes
+    sources = frozenset().union(*(sources_at(model, c.a) for c in rows))
+    earth = sources & model.collected.earth
+    others = sources - earth
+    if not earth or not others or not all(groundable(nodes[n]) for n in others):
+        return None
+    texts = joined([bond_text(model, n) for n in sorted(others, key=lambda n: nodes[n].key)])
+    rail = nodes[min(earth, key=lambda n: nodes[n].key)].rail
+    assert rail is not None
+    its = "its row" if len(others) == 1 else "each row"
+    return Hint(f"to ground {texts}, end {its} with ", Code("feed(", rail.code, ")"))
 
 
 def _meeting_place(model: Model, meets: list[Meet]) -> str:

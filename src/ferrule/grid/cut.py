@@ -104,7 +104,10 @@ between whole circuits, and none of them balances its pages.
    the heading of a block and its first row or end alone. A boundary or
    a row there is no place to end. Only a piece that fits on no page
    and that holds no other place breaks there, and never after the
-   heading of a block alone.
+   heading of a block alone. A ground row that stands close under its
+   motor is in the range of the motor's block, and a page can end before
+   it. So the two stay on one page when they fit there. When they do not,
+   the ground row starts the next page.
 5. A run of tracks that no rule can cut, and that does not fit on a
    page, gets a page of its own and reaches past the frame of that page.
    When the page is too long across its rows, `cut()` returns a
@@ -212,6 +215,7 @@ from ferrule.grid.cells import (
     cells_of,
     goes_on,
     groups,
+    renumbered,
 )
 
 if TYPE_CHECKING:
@@ -547,7 +551,7 @@ def _without(grid: Grid, free: Set[int]) -> Grid:
         grid,
         tracks=tuple(grid.tracks[track] for track in kept),
         cells=cells,
-        glyphs=tuple(glyphs),
+        glyphs=renumbered(glyphs, moved),
         stubs=tuple(replace(s, glyph=moved[s.glyph]) for s in grid.stubs if s.glyph in moved),
         ranges=tuple(
             replace(r, track=above(r.track), stop=above(r.stop))
@@ -831,7 +835,7 @@ class _Splicer:
             tracks=tuple(kinds),
             columns=width,
             cells=page,
-            glyphs=tuple(drawn),
+            glyphs=renumbered(drawn, moved),
             end=grid.end + dc if left <= grid.end < right else width - 1,
             rail=grid.rail + dc if left <= grid.rail < right else width - 1,
             stubs=tuple(
@@ -909,6 +913,8 @@ def split(glyph: Glyph, tracks: Sequence[int]) -> tuple[Glyph, ...] | None:
             | "point"
             | "arrow"
             | "return"
+            | "pin"
+            | "ground"
             | "onward"
             | "from"
         ):
@@ -1165,8 +1171,14 @@ def _breaks(grid: Grid) -> dict[int, _Break]:
             found.setdefault(child.track, _Break(parent.depth, boundary, k == 0, heading))
     # The page before a break would end after the heading of a block and its first row or
     # end, or a part of that row, when the break is no lower than the start of the second.
+    # The ground row that stands close under a block is no part of its body, so a page can end
+    # before it.
     for parent in grid.ranges:
-        children = _children(grid, parent)
+        children = [
+            each
+            for each in _children(grid, parent)
+            if each.kind != "block" or grid.tracks[each.track].kind != "close"
+        ]
         if parent.kind == "block" and len(children) > 1 and children[0].kind != "block":
             for track, at in found.items():
                 if parent.track < track <= children[1].track:

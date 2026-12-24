@@ -44,6 +44,7 @@ from ferrule.grid.cells import (
     Token,
     Track,
     fixed_tracks,
+    renumbered,
 )
 from ferrule.grid.compose import grid as compose
 from ferrule.grid.draw import cell, draw
@@ -338,7 +339,7 @@ def test_the_shape_places_soundly_with_each_text_setting(
 def permuted(found: Grid, seed: int) -> Grid:
     """Return *found* with its glyphs, its cells and its stubs in another order.
 
-    The cells and the stubs name the same glyphs.
+    The cells, the stubs and the joined glyphs name the same glyphs.
     """
     shuffle = random.Random(seed).shuffle
     order = list(range(len(found.glyphs)))
@@ -354,7 +355,7 @@ def permuted(found: Grid, seed: int) -> Grid:
     shuffle(stubs)
     return replace(
         found,
-        glyphs=tuple(found.glyphs[old] for old in order),
+        glyphs=renumbered((found.glyphs[old] for old in order), new),
         cells=cells,
         stubs=tuple(stubs),
     )

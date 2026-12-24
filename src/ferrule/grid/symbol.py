@@ -132,9 +132,10 @@ class NameMark:
     """What a name of one kind draws, and where its references stand.
 
     `mark` is what stands at the end of each line of the name: nothing, an
-    arrow or a terminal (`symbols.Mark`). When `beside` is True and the
-    name stands beside its line, its references stand beside the name, on
-    the side away from the line, such as "CALL_HEAT 15 (8-06)". Otherwise
+    arrow, a terminal or an earth mark (`symbols.Mark`). When `beside` is
+    True and the name stands beside its line, its references stand beside
+    the name, on the side away from the line, such as
+    "CALL_HEAT 15 (8-06)". Otherwise
     they stand under the name, or over it when the name stands over its
     line (`symbols.name_mark`).
 
@@ -161,6 +162,9 @@ NAME_MARKS: Mapping[GlyphKind, NameMark] = MappingProxyType(
         # name. The arrow prints the number of its line after its words, as "CALL_HEAT 15".
         "arrow": NameMark("arrow", beside=True, numbered=True),
         "return": NameMark("return"),
+        # The name of an earth pin ends at the terminal of the pin, as a return does.
+        "pin": NameMark("return"),
+        "ground": NameMark("earth"),
         # The references of each end of a page cut stand beside its name, and both turn with
         # an upright line. Then the ends of a cut of three lines, one pole
         # pitch apart, print their references apart.
@@ -194,4 +198,6 @@ def name_mark(
     """
     found = NAME_MARKS[glyph.kind]
     under = over_text(glyph, sides, style)
-    return symbols.name_mark(sides, ends, found.mark, style, found.beside, found.turned, under)
+    # The line of a glyph that joins another one goes on to that one, so no mark ends it.
+    mark = found.mark if glyph.joins is None else "name"
+    return symbols.name_mark(sides, ends, mark, style, found.beside, found.turned, under)

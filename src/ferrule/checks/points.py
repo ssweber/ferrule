@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Set
+
 from ferrule.checks._common import (
     bond_text,
     connection_at,
     joined,
     shorted,
     source_text,
+    sources_at,
     target_at,
     target_text,
     what_at,
@@ -16,9 +19,10 @@ from ferrule.connect import Connection, Node, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
 from ferrule.hints import Hint, Words
-from ferrule.parts import Through
+from ferrule.parts import Source, Through
 from ferrule.project import DECLARE_EARTH, Element, Point, Switched, earth_rails, labeled_code
-from ferrule.resolve import Conflict, Model, ModelPoint
+from ferrule.resolve import Bond, Conflict, Model, ModelPoint
+from ferrule.volts import pole_links
 
 
 def two_sources(model: Model) -> list[Finding]:
@@ -27,16 +31,76 @@ def two_sources(model: Model) -> list[Finding]:
     for point in model.points:
         if not shorted(model, point):
             continue
-        where = _joined_at(model, point)
         texts = [source_text(model, n) for n in point.sources]
+        where, hint = _joined_at(model, point), _short_hint(model, point)
+        found.append(finding("two-sources", site(where, f"shorts {joined(texts)}"), hint=hint))
+    return found
+
+
+def _short_hint(model: Model, point: ModelPoint) -> str:
+    """Return the hint for *point*, which joins sources that may not be joined."""
+    earth = model.collected.earth
+    others = [model.collected.nodes[n] for n in point.sources if n not in earth]
+    by = _joined_by(model, point)
+    if by is None or earth.isdisjoint((by.a, by.b)):
+        return "connect it to one of them only; each source needs its own point"
+    if not others:
+        return "connect the wire to one of them only; each earth rail is a point of its own"
+    if any(node.rail is not None for node in others):
+        return (
+            "ground only the neutral or the 0 V of a supply, which Rail.supply() declares with "
+            "neutral="
+        )
+    return (
+        "remove this connection. Only an output of a type that says groundable = True may be "
+        "grounded, such as one of a transformer or a power supply"
+    )
+
+
+def both_grounded(model: Model) -> list[Finding]:
+    """Report each supply whose two outputs are both bonded to earth, which shorts the supply.
+
+    The two outputs are the parts that a voltage of the type is between
+    (`Device.takes`). Each of two separate windings may be grounded.
+    Outputs on two different earth rails count too, because the rails meet
+    at the ground of the building.
+    """
+    found = []
+    for bonds in _shorted_bonds(model):
+        rails = joined(list(dict.fromkeys(bond_text(model, b.earth_node) for b in bonds)))
+        texts = joined(list(dict.fromkeys(_bonded_text(model, b) for b in bonds)))
+        last = max((bond.connection for bond in bonds), key=lambda c: c.order)
         found.append(
             finding(
                 "two-sources",
-                site(where, f"shorts {joined(texts)}"),
-                hint="connect it to one of them only; each source needs its own point",
+                site(connection_at(last), f"shorts {texts} through {rails}"),
+                hint="ground only one of them, and remove the other connection to earth",
             )
         )
     return found
+
+
+def _bonded_text(model: Model, bond: Bond) -> str:
+    """Return the name of the source that *bond* grounds, also when it does so at a terminal."""
+    source = bond.other_node
+    if model.collected.nodes[source].kind == "terminal":
+        source = next(iter(model.points[bond.other].sources), source)
+    return bond_text(model, source)
+
+
+def _shorted_bonds(model: Model) -> list[list[Bond]]:
+    """Return the bonds of each supply that has both its outputs on earth, in the order of the outputs."""
+    found: dict[tuple[int | None, ...], list[Bond]] = {}
+    for rec in model.project.devices:
+        for kind, names in rec.takes.values():
+            outputs = [part for name in names if isinstance(part := rec.parts.get(name), Source)]
+            if kind != "volts" or len(names) != 2 or len(outputs) != 2:
+                continue
+            at = [model.point_of.get(model.collected.pin(rec, p.pin_names[0])) for p in outputs]
+            bonds = [bond for point in at for bond in model.bonds if bond.other == point]
+            if len({bond.other for bond in bonds}) == 2:
+                found[tuple(at)] = bonds
+    return list(found.values())
 
 
 def shared_minus(model: Model) -> list[Finding]:
@@ -58,7 +122,13 @@ def shared_minus(model: Model) -> list[Finding]:
 
 
 def _joined_at(model: Model, point: ModelPoint) -> Where:
-    """Return the place that joins the first two sources of *point*.
+    """Return the place that joins the first two sources of *point*."""
+    by = _joined_by(model, point)
+    return connection_at(by) if by is not None else _first_where(model, point.index)
+
+
+def _joined_by(model: Model, point: ModelPoint) -> Connection | None:
+    """Return the connection that joins the first two sources of *point*, or None.
 
     Of the connections between them, it is the last one in the drawing. A
     join between two Source pins of one source does not count, because the
@@ -69,22 +139,30 @@ def _joined_at(model: Model, point: ModelPoint) -> Where:
         for c in model.path(point.sources[0], point.sources[1])
         if not (c.kind == "join" and model.one_source(c.a, c.b))
     ]
-    if path:
-        return connection_at(max(path, key=lambda c: c.order))
-    return _first_where(model, point.index)
+    return max(path, key=lambda c: c.order, default=None)
 
 
 def earth_on_supply(model: Model) -> list[Finding]:
     """Report each earth pin that is not on the earth rail's point.
 
     Earth pins land on a rail that `Rail.earth()` declares. Without one, each
-    earth pin is reported as needing it.
+    earth pin is reported as needing it. An earth pin that the rail feeds
+    through a part, such as a fuse, gets no finding of its own, because
+    `on_earth_rail` reports the part. Neither does one that a row from the
+    rail would reach, had the build not left the row out (`rows_joined`).
     """
     nodes = model.collected.nodes
     rail = next(iter(earth_rails(model.project)), None)
+    earthed = {p.index for p in model.points if not model.collected.earth.isdisjoint(p.nodes)}
+    past = _past_parts(model, earthed) | {
+        model.point_of.get(row.b)
+        for meet in model.meets
+        for row in meet.rows
+        if sources_at(model, row.a) & model.collected.earth
+    }
     found = []
     for point in model.points:
-        if set(point.nodes) & model.collected.earth:
+        if point.index in earthed | past:
             continue
         for node in point.nodes:
             if _function(model, node) != "Earth":
@@ -111,7 +189,9 @@ def earth_on_supply(model: Model) -> list[Finding]:
                 finding(
                     "earth-on-supply",
                     site(where, label),
-                    hint=Hint("pin it to ", rail.code),
+                    hint=Hint("start the row from ", rail.code)
+                    if first.kind == "row"
+                    else Hint("pin it to ", rail.code),
                 )
             )
     return found
@@ -136,15 +216,25 @@ def on_earth_rail(model: Model) -> list[Finding]:
                 continue
             pin = nodes[node].text
             first = _first_connection(model, node)
-            if first.kind in ("row", "or") and first.a in earth:
-                label = f"{pin} fed from the earth rail {rail}"
-                hint = "start the row from a supply rail or a supply output"
-            else:
-                label = f"{pin} on the earth rail {rail}"
-                hint = f"connect {pin} to its supply; only earth and shield pins land on {rail}"
+            fed = first.kind in ("row", "or") and first.a in earth
+            label = f"{pin} {'fed from' if fed else 'on'} the earth rail {rail}"
+            hint = (
+                f"take {pin} off {rail}. A ground line takes only terminals, cores, earth pins "
+                "and shield pins"
+            )
             found.append(
                 finding("earth-rail-circuit", site(connection_at(first), label), hint=hint)
             )
+    return found
+
+
+def _past_parts(model: Model, starts: Set[int]) -> set[int]:
+    """Return the points that the points *starts* feed through poles, and no other source is on."""
+    links, found, queue = pole_links(model), set(), list(starts)
+    for at in queue:
+        new = links.get(at, set()) - found - starts
+        found |= new
+        queue += new
     return found
 
 
@@ -163,18 +253,23 @@ def _first_connection(model: Model, node: int) -> Connection:
 
 
 def earth_bonds(model: Model) -> list[Finding]:
-    """Report each source that a connection bonds to the earth rail."""
+    """Report each source that a connection bonds to the earth rail.
+
+    `both_grounded` reports the bonds of a supply that they short.
+    """
+    shorts = [bond for bonds in _shorted_bonds(model) for bond in bonds]
     return [
         finding(
             "earth-bond",
             site(
                 connection_at(bond.connection),
-                f"{bond_text(model, bond.other_node)} is bonded to {bond_text(model, bond.earth_node)}",
+                f"{_bonded_text(model, bond)} is bonded to {bond_text(model, bond.earth_node)}",
             ),
             hint="if the bond is not meant, remove this connection",
             level="info",
         )
         for bond in model.bonds
+        if bond not in shorts
     ]
 
 

@@ -66,7 +66,7 @@ from ways import directed
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.flow import LEVEL, UPRIGHT, Flow
-from ferrule.grid.cells import CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
+from ferrule.grid.cells import CAPSULES, CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
 from ferrule.grid.compose import grid
 from ferrule.grid.cut import (
     Cut,
@@ -253,6 +253,9 @@ def uncut(found: Cut, whole: Grid) -> dict[tuple[int, int], tuple[Cell, Glyph | 
                 continue
             glyph = None if cell.glyph is None else page.glyphs[cell.glyph]
             if glyph is not None:
+                if glyph.joins is not None:
+                    joined_to = page.glyphs[glyph.joins]
+                    assert joined_to.device == glyph.device and "earth" in joined_to.stubs
                 glyph = replace(
                     glyph, track=glyph.track - over + top, column=glyph.column - before + left
                 )
@@ -279,10 +282,11 @@ def _part_of(cell: Cell, glyph: Glyph | None) -> tuple[Cell, Glyph | None]:
     sheet agree once each line of a span is a part. A cut gives each
     piece of a capsule the spare cores that it draws,
     so the part keeps none. `spares_of()` and `spares_once()` check the
-    spares.
+    spares. `joins` is an index into the glyphs of one page, so the part
+    has none either. `uncut()` checks which glyph it names.
     """
-    if glyph is not None and glyph.spares:
-        glyph = replace(glyph, spares=())
+    if glyph is not None and (glyph.spares or glyph.joins is not None):
+        glyph = replace(glyph, spares=(), joins=None)
     if glyph is None or not glyph.parts:
         return cell, glyph
     line = cell.line or 0
@@ -420,7 +424,9 @@ def rule_breaks(whole: Grid) -> tuple[dict[int, int], set[int]]:
     the block or the row whose children it falls between. An orphan is
     the first child below a heading, or a track of a block after its
     heading, down to the start of its second child, when its first child
-    is a row or an end. Only a track that a page can start at counts.
+    is a row or an end. The ground row of the symbol above it, on a track of
+    kind "close", is no such second child. Only a track that a page can
+    start at counts.
     """
     feet = {s.track for s in _feet(whole)}
     bounds: dict[int, int] = {}
@@ -440,8 +446,11 @@ def rule_breaks(whole: Grid) -> tuple[dict[int, int], set[int]]:
             ):
                 bounds[child.track] = min(bounds.get(child.track, parent.depth), parent.depth)
     starts = {s.track for s in whole.ranges}
+    grounds = {
+        s for s in whole.ranges if s.kind == "block" and whole.tracks[s.track].kind == "close"
+    }
     for parent in whole.ranges:
-        found = children(whole, parent)
+        found = [child for child in children(whole, parent) if child not in grounds]
         if parent.kind == "block" and len(found) > 1 and found[0].kind != "block":
             orphans |= {t for t in starts if parent.track < t <= found[1].track}
     usable = {t: level for t, level in bounds.items() if t not in orphans and t in feet}
@@ -1433,13 +1442,17 @@ def _drawn(found: Cut) -> tuple[list[object], set[frozenset[NodeId]]]:
     """Return what the pages of *found* draw and join, with no place and no wire number.
 
     The arrows and names of the cut are left out, because their number
-    follows the place of each block on the sheet.
+    follows the place of each block on the sheet. The capsule of a cable
+    counts by its cores, because only rows that follow each other share one.
     """
     glyphs = sorted(
-        str((g.kind, g.symbol, g.lines, g.pins, g.nc))
+        str((g.kind, g.symbol, lines, pins, g.nc))
         for page in found.pages
         for g in page.glyphs
         if g.kind not in CUT_KINDS
+        for lines, pins in (
+            [(1, pin) for pin in g.pins] if g.symbol in CAPSULES else [(g.lines, g.pins)]
+        )
     )
     nets = {
         frozenset(name for p in net.ports for name in (p.pin, *p.names) if name is not None)

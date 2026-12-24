@@ -151,6 +151,16 @@ class Pin:
         if self.wires is not None and not counted(self.wires):
             _not_a_wire_count(self.function or "Pin", self.wires)
 
+    @overload
+    def __get__(self, obj: None, owner: type | None = None) -> Pin: ...
+    @overload
+    def __get__(self, obj: object, owner: type | None = None) -> Any: ...
+    def __get__(self, obj: object | None, owner: type | None = None) -> Any:
+        """Return the pin itself, or for an earth pin on a device, what a row names: `M1.earth`."""
+        if obj is None or self.function != "Earth":
+            return self
+        return obj._ground(self)  # ty: ignore[missing-attribute]
+
     @property
     def text(self) -> str:
         """The label printed on the device."""

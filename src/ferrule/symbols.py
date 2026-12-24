@@ -505,8 +505,12 @@ def place(sym: Symbol, x: float, y: float, style: Style = STYLE) -> Symbol:
 
 # ── Names ──────────────────────────────────────────────────────────────
 
-Mark = Literal["name", "arrow", "return"]
-"""What stands at a name: nothing, an arrow for a line that goes on to another sheet, or a terminal for a Return pin."""
+Mark = Literal["name", "arrow", "return", "earth"]
+"""What stands at a name.
+
+That is nothing, an arrow for a line that goes on to another sheet, a
+terminal for a pin that is drawn elsewhere, or an earth mark.
+"""
 
 _ACROSS: dict[Side, Side] = {"left": "right", "right": "left", "top": "bottom", "bottom": "top"}
 
@@ -568,7 +572,8 @@ def name_mark(
     text, when the lines stand side by side along the text's side. With
     *mark* "arrow", each line has an arrow along it that points the way
     the current runs, which is to the right or down the page. With
-    "return", each line has a terminal.
+    "return", each line has a terminal. With "earth", each line turns
+    down the page to an earth mark, `Style.earth_stub` from its end.
     """
     side = "bottom" if under else _name_side(sides)
     angle = 0.0
@@ -613,6 +618,11 @@ def name_mark(
             r = style.sizes.terminal_radius
             shapes.append(Circle(x + dx * r, y + dy * r, r))
             reach = 2 * r
+        elif mark == "earth":
+            foot = y + style.earth_stub
+            shapes += [Line(x, y, x, foot, "line"), *earth_mark(x, foot, style)]
+            # A text under the mark stands clear of it. A text beside the line needs no room.
+            reach = dy * (style.earth_stub + style.earth_extent[0])
     xs, ys = [x for x, _ in offsets], [y for _, y in offsets]
     level = side in ("top", "bottom")
     spread = (max(xs) - min(xs)) if level else (max(ys) - min(ys))

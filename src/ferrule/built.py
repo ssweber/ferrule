@@ -426,7 +426,7 @@ class BuiltPartRef:
     - `labels` are the wire numbers or supply names that the row writes on
       the part, one for each line.
     - `screw` is the pin that the row names in brackets, such as "X1" for
-      `L1["X1"]`, or None.
+      `L1["X1"]`, or the pin that `M1.earth` means. Otherwise it is None.
     - `terminal` is the terminal of a bank that the row names, such as
       `X1:1.1`, or None.
     - `pins` has one entry for each line of the part. Each entry lists the
@@ -513,6 +513,23 @@ BuiltRef: TypeAlias = BuiltPartRef | BuiltBankRef
 
 
 @dataclass(frozen=True)
+class BuiltGround:
+    """The earth rail that a row ends on, as in `feed(PE)`.
+
+    `name` is the rail's name. `pins` has one entry for the row's one line,
+    as on a terminal. Its pin is the rail, and its `wire` is the wire that
+    lands on the rail. Its `point` is the point of the line. When the row
+    grounds a supply, that is the point of the supply and not of the rail
+    (`BuiltBond`). `pins` is empty when the build landed no wire on the rail.
+    A finding reports that.
+    """
+
+    name: str
+    pins: tuple[tuple[BuiltPinAt, ...], ...] = ()
+    kind: Literal["ground"] = field(default="ground", init=False)
+
+
+@dataclass(frozen=True)
 class BuiltLines:
     """Places that a row names in parentheses, one for each line, such as `(TB1[1], TB1[2])`."""
 
@@ -567,7 +584,13 @@ class BuiltBranches:
 
 
 BuiltItem: TypeAlias = (
-    BuiltRailRef | BuiltPointRef | BuiltPartRef | BuiltBankRef | BuiltLines | BuiltBranches
+    BuiltRailRef
+    | BuiltPointRef
+    | BuiltPartRef
+    | BuiltBankRef
+    | BuiltGround
+    | BuiltLines
+    | BuiltBranches
 )
 
 
@@ -575,13 +598,13 @@ BuiltItem: TypeAlias = (
 class BuiltEnd:
     """`load(...)`, `sense(...)` or `feed(...)`: where a row ends.
 
-    `kind` is the verb. `item` is the part or the places that the row ends
-    on. `comment` is the text of the `comment()` that describes the row, or
-    None.
+    `kind` is the verb. `item` is the part, the places or the earth rail
+    that the row ends on. `comment` is the text of the `comment()` that
+    describes the row, or None.
     """
 
     kind: Literal["load", "sense", "feed"]
-    item: BuiltRef | BuiltLines
+    item: BuiltRef | BuiltLines | BuiltGround
     comment: str | None
     file: str
     line: int

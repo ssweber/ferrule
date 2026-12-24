@@ -789,10 +789,13 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
     fit = _Placer._fit_close
     for units, words in ((1, "stand too far apart"), (-1, "stand too close")):
 
-        def wrong(placer: _Placer, laid: dict[int, list[_Laid]], units: int = units) -> None:
-            fit(placer, laid)
+        def wrong(
+            placer: _Placer, laid: dict[int, list[_Laid]], sized: bool = False, units: int = units
+        ) -> None:
+            fit(placer, laid, sized)
             for t, close in enumerate(placer.close):
-                if close:
+                # The run with the sizes of the columns is the last one for a page.
+                if close and sized:
                     placer.above[t] += units * placer.st.grid
 
         with monkeypatch.context() as patch:

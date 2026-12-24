@@ -17,6 +17,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **A row names a terminal or a bank, never a whole strip.** The build picks a terminal only inside a bank.
 - **`power()` never starts at a switch in the middle of another row.** Name the point with `as`.
 - **An earth rail is declared.** The build never works it out from the pins on it, because one wrong pin could then make a supply rail look like earth.
+- **A ground line that passes a terminal or a core is a row of its own**, from the earth rail to the pin: `with power(PE), wire(X1.PE, W1.GNYE): feed(M1.earth)`. Never write it as a fourth line in the `power()` of the phases, or as an `And` in the `.pin()`. `.pin(Earth, PE)` is for a ground wire straight to the bar. A row that grounds a line of a supply ends with `feed(PE)`.
 - **A connector that fixes which core carries which pin is a device that you mount**, such as a cordset. If a row chooses the core, it is a `Cable`.
 - **A drawing never states which rows are a safety circuit.** Sam refused `safety=(1, 2)`. The class of the safety relay states its channels, such as S11 to S12, and the build compares the rows.
 - **The keyword is `connector=`.** Sam refused "plug", "qd" and "connection". A plug is a relay in a socket.
@@ -84,6 +85,7 @@ Some of these look like a missing check. They are not one.
 - **Use the conventions that readers know.** ferrule invents no mark of its own. Its readers are small shops, integrators and maintenance engineers, and they trust a complete and plain package.
 - **A page draws only what the build states.** It adds no earth to a shield.
 - **A coil's contact list has a line for each contact**, each main pole included, with the pins as the part prints them. An unused contact has a line with no reference. The page never prints "spare" there.
+- **A ground row right under the row of its motor stands beside the phases**, as the fourth line, and one oval holds the cores of the cable that the two rows share. Any other ground row is a block of its own, and it ends in the name and the place of the pin.
 - **Two rows fed by one terminal share its symbol.** The later row taps a dot on the line just after the terminal.
 - **A row from a rail into a jumpered bank starts at the rail**, whichever terminal the row uses, on US and IEC pages. The jumper bar can feed that terminal, with no wire from the rail to it. The terminal list shows where each wire from the rail lands, and the jumper bar. The same holds for each branch of an `Or` and each row of a body. Each one leaves the rail at a dot and passes its own terminal, so no terminal looks as if another one feeds it. When several rows use one terminal, the first one draws it and the others split off after it.
 - **A connected line keeps one width along its way.** So the width of a line never shows that it carries power.

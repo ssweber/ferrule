@@ -174,7 +174,7 @@ def _rank(fault: Fault) -> int:
     if fault.kind == "undrawn":
         line = fault.wire is not None or (fault.part is None and len(fault.ends) == 2)
         return 2 if line else 1
-    return {"short": 3, "false": 3, "unplaced": 3, "loose": 5}.get(fault.kind, 4)
+    return {"short": 3, "false": 3, "misjoined": 3, "unplaced": 3, "loose": 5}.get(fault.kind, 4)
 
 
 class _Words:
@@ -221,6 +221,8 @@ class _Words:
                 return f"{ends[0]} is drawn as a terminal, but no wire of this sheet ends at it"
             case "twice" if fault.wire is not None:
                 return f"{ends[0]} is drawn more than once for {_wire(self.wires[fault.wire])}"
+            case "misjoined":
+                return f"the line to {ends[0]} does not run to that pin alone"
             case "join":
                 return "four lines meet in one place"
             case "continued":

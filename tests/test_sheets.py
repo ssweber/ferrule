@@ -22,6 +22,7 @@ from ferrule.built import (
     BuiltBranches,
     BuiltDevice,
     BuiltEnd,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -50,6 +51,8 @@ def text(item: BuiltItem) -> str:
             return f"({', '.join(text(p) for p in item.places)})"
         case BuiltBranches():
             return f"{item.kind.title()}({', '.join(text(i) for i in item.items)})"
+        case BuiltGround():
+            return item.name
 
 
 def shape(block: BuiltPower | BuiltRow | BuiltEnd) -> Any:

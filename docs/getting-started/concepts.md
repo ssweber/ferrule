@@ -366,6 +366,32 @@ On a supply, as in `Rail.supply("L", neutral="N", volts="120vac", gauge="14 AWG"
 
 A factory lead and a core of a cable keep what they are. No `color=`, `gauge=` or `kind=` of a row or a supply covers them. To state the size of the cores, write `gauge = "18 AWG"` in the class of the cable. The wire list then has it, and the build checks it against the fuse or breaker too.
 
+## Ground wires
+
+```python
+with panel:
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    belt_breaker = Breaker("CB2", "Belt motor", poles=3, main=True)
+    X1 = Strip("X1", M=Terminals([1, 2, 3, "PE"]))
+with machine:
+    belt = Motor("MTR1", "Belt")
+W1 = Cable("W1", "Belt motor", cores=["BN", "BK", "GY", "GNYE"], ends=(panel, machine))
+
+with Sheet("Belt motor"):
+    with power(L1, L2, L3), wire(belt_breaker, X1["1..3"], (W1.BN, W1.BK, W1.GY)):
+        load(belt)
+    with power(PE), wire(X1.PE, W1.GNYE):
+        feed(belt.earth)
+```
+
+![The Belt motor sheet, with the ground wire in a row under the three phases, up to the motor](../images/concepts-ground.svg)
+
+A ground wire that passes a terminal or a core of a cable is a row of its own. It starts from the ground bar, and `feed(belt.earth)` ends it on the ground pin of the motor. Write it right under the row of the motor, and the page draws the two together.
+
+A ground wire that goes straight to the ground bar needs no row. Write `.pin(Earth, PE)` on the device, as `power_supply` does. The page draws a ground symbol at the device if the symbol of the device has a ground pin.
+
+To ground a neutral, a 0 V or one side of a transformer, end the row on the ground bar: `with power(DC_0V): feed(PE)`.
+
 ## The names of a device
 
 ```python
@@ -392,7 +418,7 @@ M1  Contactor
 | File | What is in it |
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
-| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-10` |
+| `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-11` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
 | `conveyor.terminals.csv` | what lands on each terminal |

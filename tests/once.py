@@ -29,6 +29,7 @@ from ferrule.built import (
     BuiltBranches,
     BuiltCords,
     BuiltEnd,
+    BuiltGround,
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
@@ -1200,7 +1201,8 @@ def _starts_and_ends(found: Grid, sheet: BuiltSheet) -> list[tuple[int, str, Bui
                     track = queue.popleft() if queue else None
                     places = item.item.places if isinstance(item.item, BuiltLines) else (item.item,)
                     for place in places:
-                        if track is not None:
+                        # A `feed(PE)` ends on a rail, which is no part.
+                        if track is not None and not isinstance(place, BuiltGround):
                             out.append((track, "end", place))
                             track += max(len(place.pins), 1)
     return out

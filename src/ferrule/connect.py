@@ -40,8 +40,8 @@ from ferrule.declare import Rail
 from ferrule.details import Detail, Details, LineValues, Value
 from ferrule.device import contact_names
 from ferrule.findings import Finding, Frame, Level, Where, count, finding, site
-from ferrule.grammar import And, Or
-from ferrule.hints import Code, Hint, Words, spread
+from ferrule.grammar import And, Or, code_of, elements
+from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.ids import (
     BankId,
     CoreId,
@@ -67,6 +67,7 @@ from ferrule.project import (
     DeviceRec,
     Element,
     Endpoint,
+    Ground,
     Lines,
     PinDecl,
     Point,
@@ -223,7 +224,8 @@ class Connection:
     terminal of the bank for the wire. The built part for that element
     lists the terminal. They are None at an end that is not a bank named
     whole. `joins` is the `Or` whose branches an `"or"` connection joins.
-    It is None on every other connection.
+    It is None on every other connection. `ground` is the `feed(PE)` that
+    lands a row on an earth rail, and `b` is then the rail.
     """
 
     kind: Kind
@@ -241,6 +243,7 @@ class Connection:
     a_by: Element | None = None
     b_by: Element | None = None
     joins: Or | None = None
+    ground: Ground | None = None
     place: Place | None = None
     a_as: Place | None = None
     b_as: Place | None = None
@@ -413,6 +416,8 @@ class Collected:
     the branch out. `apart` maps the id of an `Or` that ends a branch of
     another to the lines whose ends it does not join, because they are
     separate terminals. The `Or` around it joins them.
+    `grounds` lists the `order` of each connection of a `feed(PE)` that bonds
+    a supply to earth. It is None until the resolver has worked it out.
     """
 
     nodes: list[Node] = field(default_factory=list)
@@ -454,6 +459,7 @@ class Collected:
     leaving: dict[int, set[int]] = field(default_factory=dict)
     meets: dict[int, list[int | None]] = field(default_factory=dict)
     apart: dict[int, set[int]] = field(default_factory=dict)
+    grounds: frozenset[int] | None = None
     findings: list[Finding] = field(default_factory=list)
 
     def begun(self, block: PowerBlock) -> list[int | None]:
@@ -869,6 +875,7 @@ class _Collector:
         element: Element | None = None,
         line: bool = False,
         joins: Or | None = None,
+        ground: Ground | None = None,
     ) -> None:
         # A connection between a terminal of a bank and the bank's bar asks for no wire, because
         # the bar joins them already. A wire between two terminals of one bank stays.
@@ -894,6 +901,7 @@ class _Collector:
             a_by=_by(a),
             b_by=_by(b),
             joins=joins,
+            ground=ground,
             place=place,
             a_as=_as(a),
             b_as=_as(b),
@@ -1059,7 +1067,12 @@ class _Collector:
     def _item(self, item: _Item, lines: list[_Line]) -> None:
         self.place = Place("row", self.sheet, item.where)
         if isinstance(item, PowerBlock):
-            begins = [self._source(source) for source in item.sources]
+            beside = item.earth_beside
+            begins = [[None] if s in beside else self._source(s) for s in item.sources]
+            if beside:
+                # The finding about the rail is the one about these pins too.
+                for el in elements(item):
+                    self._unresolved([self.out.pin(el.device, name) for name in el.device.earths])
             self.out.begins[id(item)] = begins
             starts = [line for lines in begins for line in lines]
             if item.ret_at is not None and len(starts) > 1:
@@ -1839,7 +1852,25 @@ class _Collector:
         if isinstance(el, Lines):
             self._lines(el, lines, ends_row=True)
             return
+        if isinstance(el, Ground):
+            rail = self.rails[id(el.rail)]
+            if lines == [rail]:
+                self._report(
+                    "ground-itself",
+                    site(el.where, f"the row starts from {el.rail.name} and ends on it"),
+                    hint="end the row on the earth pin of a device or on a terminal. To ground a "
+                    "supply, start the row from the line to ground",
+                )
+            self._land_one(el.where, "an earth rail", lines, rail, ground=el)
+            return
         rec = el.device
+        if ep.verb == "feed" and el.earth is not None:
+            self.out.used.add(id(rec))
+            node = self.out.pin(rec, el.earth)
+            if not self._gone(rec):
+                self._path(el, [(node,)])
+                self._land_one(el.where, "an earth pin", lines, node, element=el)
+            return
         if ep.verb == "feed":
             self._label_endpoint(
                 el,
@@ -1878,6 +1909,28 @@ class _Collector:
         if isinstance(part, Load):
             self.loads.append((ep, el, part, self.sheet))
 
+    def _land_one(
+        self,
+        where: Where,
+        what: str,
+        lines: list[_Line],
+        node: int,
+        *,
+        element: Element | None = None,
+        ground: Ground | None = None,
+    ) -> None:
+        """Land the one line of a row on *node*, *what* the row ends on. Report any other number of lines."""
+        if len(lines) != 1 and not _any_dead(lines):
+            self._report(
+                "line-count",
+                site(where, f"{what} takes 1 line, and the row brings {len(lines)}"),
+                hint="give the ground line a row of its own, which starts from one line",
+            )
+        elif len(lines) == 1 and lines[0] is not None:
+            self._connect("row", lines[0], node, where, element=element, ground=ground)
+            return
+        self._unresolved([*lines, node])
+
     def _label_endpoint(self, el: Element, hint: str) -> None:
         """Report a wire number or a detail on *el*, which ends its row."""
         if el.labels:
@@ -1901,10 +1954,11 @@ class _Collector:
                 self._find_powers(item.body, above)
             else:
                 self.above[id(item)] = above
-                if item.verb == "feed":
-                    ends = item.element
+                ends = item.element
+                if item.verb == "feed" and not isinstance(ends, Ground):
                     for el in ends.places if isinstance(ends, Lines) else [ends]:
-                        self._find_fed(el)
+                        if el.earth is None:
+                            self._find_fed(el)
 
     def _ret_block(self, item: Endpoint | WireBlock) -> PowerBlock | None:
         """Return the power block whose ret= applies to *item*, or None."""
@@ -2140,8 +2194,18 @@ class _Collector:
         """
         rec = decl.device
         out = self.out
-        problem: tuple[str, Where | None, str, str] | None = None
-        if decl.jumpered:
+        problem: tuple[str, Where | None, str, Words] | None = None
+        if len(names) == 1 and names[0] in rec.earths:
+            # The And runs from the pin to the rail, and a row runs from the rail to the pin.
+            path = code_list([code_of(item) for item in reversed(target.items)])
+            row = Code("with power(", code_of(target.end), "), wire(", path, "): feed(")
+            problem = (
+                "pin-target",
+                decl.target_at or decl.where,
+                "a ground line through other places, and .pin() names one point",
+                Hint("write the ground line as a row: ", Code(row, rec.earth_code(names[0]), ")")),
+            )
+        elif decl.jumpered:
             problem = (
                 "pin-target",
                 decl.where,
