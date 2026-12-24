@@ -322,7 +322,8 @@ def kept(over: Measure) -> Measure:
     past: dict[object, Over] = {}
 
     def kept(page: Grid, quick: bool = False) -> Over:
-        # The key holds what a page draws. `title`, `piece` and `problems` are left out:
+        # The key holds what a page draws. It also holds the ranges, because the width of a
+        # comment depends on them. `title`, `piece` and `problems` are left out:
         # the title is the same on every page of a sheet, and no size depends on the
         # other two.
         key = (
@@ -332,6 +333,7 @@ def kept(over: Measure) -> Measure:
             page.end,
             page.glyphs,
             page.stubs,
+            page.ranges,
             tuple(sorted(page.cells.items())),
         )
         # A tuple does not keep its hash, and the key holds every cell of the page. So each
@@ -845,6 +847,11 @@ class _Splicer:
                 replace(p, track=p.track + dt, column=p.column + dc)
                 for p in grid.problems
                 if top <= p.track < foot and left <= p.column < right
+            ),
+            ranges=tuple(
+                replace(r, track=max(r.track, top) + dt, stop=min(r.stop, foot) + dt)
+                for r in grid.ranges
+                if r.track < foot and top < r.stop
             ),
             piece=piece,
             runs=grid.runs,

@@ -667,15 +667,22 @@ def test_every_shape_is_a_package() -> None:
             assert draw(built, page).items, name
 
 
+@pytest.mark.parametrize("pages", [1, 2])
 @pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
 def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
-    flow: Flow, monkeypatch: pytest.MonkeyPatch
+    flow: Flow, pages: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # With `_meets` turned off, LS2 starts under LS1 on the second line of CB1, where its tag has
     # no room.
     monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
     built = ferrule.build(shapes._record(SHAPES["one-line or after a three-line part"]))
-    found = [f for f in package(built, directed(STYLE, flow)).findings if f.code == "page-crowded"]
+    style = directed(STYLE, flow)
+    if pages == 2:
+        # The sheet has no room for the second motor, so a cut makes the page of LS1 and LS2.
+        style = replace(style, **{flow.xy("page_width", "page_height")[1]: 270})
+    drawn = package(built, style)
+    assert len(drawn.pages) == pages
+    found = [f for f in drawn.findings if f.code == "page-crowded"]
     assert {f.level for f in found} == {"warning"}
     assert all(f.problem.startswith("on page 2, ") for f in found)
     assert any("LS2 starts right under another line of its row" in f.problem for f in found)

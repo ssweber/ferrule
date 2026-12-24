@@ -575,9 +575,8 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
     """Return a warning for each place on *pages* where a text or a symbol has no room of its own.
 
     The warning points at the row, the block or the end whose tracks hold
-    the place, when the page is its whole sheet. A page that a cut made
-    points at its sheet, and so does a place in the figure of a block
-    device.
+    the place. For a place in the figure of a block device, or beside the
+    names and arrows that a page cut adds, it points at the sheet.
     """
     sheets = {sheet.number: sheet for sheet in built.sheets}
     found: list[Finding] = []

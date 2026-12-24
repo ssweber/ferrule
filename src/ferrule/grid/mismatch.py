@@ -163,7 +163,7 @@ def _where(
 ) -> Where:
     """Return the line of the row of *fault*, or the line of *sheet* when the row is not known.
 
-    A page that a cut made has no `Range`, so only a wire gives its row.
+    The row comes from the wire of the fault, and else from the `Range` of its track.
     """
     wire = wires.get(fault.wire) if fault.wire is not None else None
     if wire is not None and wire.sheet == sheet.number:

@@ -18,6 +18,7 @@ from typing import TypeAlias
 import pytest
 from bank_shapes import BANKS
 from crossed import cross
+from pinned_shapes import PINNED
 from test_build import TUMBLER
 from test_contact_list import LISTS, lines_of
 from test_contact_list import room_faults as list_faults
@@ -43,6 +44,7 @@ from ferrule.built import (
 from ferrule.flow import LEVEL
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, fixed_tracks
+from ferrule.grid.comments import narrowest
 from ferrule.grid.compose import grid
 from ferrule.grid.layers import AtComment
 from ferrule.grid.nets import check_pages
@@ -68,6 +70,7 @@ TEXTS: dict[str, Callable[[int], str]] = {
     "short": lambda n: f"row {n}",
     "three lines": lambda n: f"{n} {THREE_LINES}",
     "one long word": lambda n: f"{n}{ONE_WORD}",
+    "every second row": lambda n: f"{n} {THREE_LINES}" if n % 2 else "",
 }
 """What `commented()` writes on row *n*. Each text of a drawing differs from the others."""
 
@@ -192,6 +195,46 @@ def plain(text: str) -> str:
     return "".join(text.split())
 
 
+def own_tracks(grid: Grid, said: Printed) -> range:
+    """Return the tracks of the smallest block, row or end of *grid* that has the comment *said*."""
+    held = [
+        range(r.track, r.stop)
+        for r in grid.ranges
+        if r.comment == said.text and r.track <= said.track < r.stop
+    ]
+    return min(held, key=len)
+
+
+def paths(page: Page) -> dict[int, float]:
+    """Return the place of each line of *page* that is no name over a rail and no mark of a page cut."""
+    grid = page.placed.grid
+    lined = {t for (t, _), cell in grid.cells.items() if set("EW") & {*cell.sides}}
+    inked = lined | {t for (t, _), cell in grid.cells.items() if cell.glyph is not None}
+    return {
+        t: page.placed.tracks[t].at
+        for t in sorted(inked)
+        if t in lined or grid.tracks[t].kind not in ("head", "names", "arrows")
+    }
+
+
+def past_halfway(page: Page, said: Printed, top: int, end: int) -> bool:
+    """Say whether *said* reaches past halfway from the tracks *top* to *end* to the next path on a side.
+
+    One long word may do that. The comment of a block can stand by the name over its rail.
+    """
+    style, lines = page.placed.style, paths(page)
+    here = page.placed.tracks[said.track].at
+    own = sorted({here, *(at for t, at in lines.items() if top <= t <= end)})
+    _, _, first, last = style.direction.spans(said.box())
+    if last - first <= narrowest([said.text], style) + 0.01:
+        return False
+    before = [at for t, at in lines.items() if t < top]
+    after = [at for t, at in lines.items() if t > end]
+    return (bool(before) and first < (before[-1] + own[0]) / 2) or (
+        bool(after) and last > (own[-1] + after[0]) / 2
+    )
+
+
 def faults(built: BuiltProject, pages: Package, style: Style) -> list[str]:
     """Return each comment that is missing, repeated, by another row, on other ink or out of the room."""
     found: list[str] = []
@@ -257,10 +300,14 @@ def faults(built: BuiltProject, pages: Package, style: Style) -> list[str]:
             while bottom + 1 < len(fixed) and fixed[bottom + 1]:
                 bottom += 1
             _, _, first, last = flow.spans(box)
+            # Under an upright path, it may pass the lines of the branches of its own row.
+            end = bottom if flow == LEVEL else max(bottom, *own_tracks(put.grid, each))
             if any(first < put.tracks[t].at for t in inked if t < top):
                 found.append(f"{name} reaches the row before")
-            if any(last > put.tracks[t].at for t in inked if t > bottom):
+            if any(last > put.tracks[t].at for t in inked if t > end):
                 found.append(f"{name} reaches the row after")
+            if flow != LEVEL and past_halfway(page, each, top, end):
+                found.append(f"{name} reaches past halfway to the next path")
             # The first comment of a row stands at its line. The others stand under that one.
             if top not in firsts:
                 firsts[top] = flow.spans(box)[0]
@@ -434,6 +481,158 @@ def rows(n: int, comment: Callable[[int], str | None]) -> BuiltProject:
     lamps = "\n".join(f'    L{k} = PilotLight("L{k}")' for k in range(1, n + 1))
     text = f'{HEAD}with Location("Main"):\n{lamps}\nwith Sheet("One"):\n    with power(P, ret=N):\n'
     return build(text + "\n".join(lines) + "\n")
+
+
+BELT = "The belt runs while the guard is closed and nobody holds the stop button in"
+UPRIGHT_WAYS = ["iec", "us-upright"]
+
+
+def widest(said: Printed) -> float:
+    """Return the width of *said*, across the lines of its page."""
+    _, _, first, last = said.page.placed.style.direction.spans(said.box())
+    return last - first
+
+
+@pytest.mark.parametrize("side", ["end", "start"])
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_a_comment_ends_halfway_to_a_path_that_has_no_comment(way: str, side: str) -> None:
+    """The comments of paths 2 and 4 break into the lines that they have when each path has one."""
+    style = replace(WAYS[way], comments=side)
+    found = []
+    for built in (rows(5, lambda k: BELT if k % 2 == 0 else None), rows(5, lambda k: BELT)):
+        (page,) = package(built, style).pages
+        at = paths(page)
+        said = {each.track: each for each in printed(page)}
+        second, fourth = sorted(at)[1], sorted(at)[3]
+        for track in (second, fourth):
+            assert not past_halfway(page, said[track], track, track)
+        found.append([[line.text for line in said[t].lines] for t in (second, fourth)])
+    assert found[0] == found[1]
+
+
+@pytest.mark.parametrize("side", ["end", "start"])
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_the_comment_of_the_last_path_gets_no_more_than_the_path_before_it_leaves(
+    way: str, side: str
+) -> None:
+    style = replace(WAYS[way], comments=side)
+    (page,) = package(rows(3, lambda k: BELT if k == 3 else None), style).pages
+    ((said,), at) = (printed(page), [*paths(page).values()])
+    assert len(said.lines) > 1 and widest(said) <= at[2] - at[1]
+
+
+SEALED = """\
+with Location("Main"):
+    PB1, R1 = Pushbutton("PB1", contacts="NO"), ControlRelay("R1")
+    L1, L2, L3 = PilotLight("L1"), PilotLight("L2"), PilotLight("L3")
+with Sheet("One"):
+    with power(P, ret=N):
+        comment({0!r})
+        {1}
+        load(L2)
+        load(L3)
+"""
+
+
+@pytest.mark.parametrize("side", ["end", "start"])
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_the_branches_of_a_row_are_one_path_with_it(way: str, side: str) -> None:
+    """A comment ends halfway past the seal-in contact, and passes under the line of that contact."""
+    style = replace(WAYS[way], comments=side)
+    found = []
+    for row in ("with wire(PB1): load(R1)", "with wire(Or(PB1, R1)): load(R1)"):
+        built = build(HEAD + SEALED.format(BELT, row))
+        pages = package(built, style)
+        assert faults(built, pages, style) == []
+        ((said,), at) = (printed(pages.pages[0]), [*paths(pages.pages[0]).values()])
+        found.append((widest(said), at[1] - at[0]))
+    (alone, pitch), (sealed, branch) = found
+    assert alone <= pitch
+    assert branch < sealed
+
+
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_a_page_cut_inside_a_row_leaves_the_comment_its_width(way: str) -> None:
+    """The comment of a row with 40 loads has the lines that it has over 3 loads."""
+    found = []
+    for n in (3, 40):
+        lamps = "\n".join(f'    L{k} = PilotLight("L{k}")' for k in range(1, n + 1))
+        loads = "; ".join(f"load(L{k})" for k in range(1, n + 1))
+        built = build(
+            f'{HEAD}with Location("Main"):\n    LS1 = LimitSwitch("LS1")\n{lamps}\n'
+            f'with Sheet("One"):\n    with power(P, ret=N):\n'
+            f"        comment({BELT!r})\n        with wire(LS1): {loads}\n"
+        )
+        pages = package(built, WAYS[way])
+        assert faults(built, pages, WAYS[way]) == []
+        found.append(pages.pages)
+    short, cut = found
+    assert len(short) == 1 and len(cut) > 1
+    ((one,), (other,)) = (printed(short[0]), printed(cut[0]))
+    assert [line.text for line in one.lines] == [line.text for line in other.lines]
+    first, second = [*paths(cut[0]).values()][:2]
+    assert widest(other) > second - first
+
+
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_two_comments_at_one_track_have_the_width_of_the_shorter_path(way: str) -> None:
+    """The outer comment is on a row of two loads, and the inner one on the first load."""
+    text = f"""\
+with Location("Main"):
+    LS1 = LimitSwitch("LS1")
+    L1, L2, L3 = PilotLight("L1"), PilotLight("L2"), PilotLight("L3")
+with Sheet("One"):
+    with power(P, ret=N):
+        load(L3)
+        comment("outer {BELT}")
+        with wire(LS1):
+            comment("inner {BELT}")
+            load(L1)
+            load(L2)
+"""
+    (page,) = package(build(HEAD + text), WAYS[way]).pages
+    outer, inner = printed(page)
+    assert outer.track == inner.track
+    assert not any(past_halfway(page, each, each.track, each.track) for each in (outer, inner))
+
+
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_a_long_word_stays_clear_of_the_spare_core_beside_its_row(way: str) -> None:
+    """The cores of a cable stand a fixed space apart, and the spare one is in no row."""
+    word = "Overtemperaturealarmcontact"
+    built = build(f"""\
+{HEAD}PANEL, FIELD = Location("Panel"), Location("Field")
+CBL1 = Cable("CBL1", cores=6, ends=(PANEL, FIELD))
+with FIELD:
+    LS1, LS2, L1 = LimitSwitch("LS1"), LimitSwitch("LS2"), PilotLight("L1")
+with Sheet("One"):
+    with power(P, ret=N):
+        comment("{word}")
+        with wire(LS1, Or(CBL1[1], CBL1[2]), LS2): load(L1)
+""")
+    assert faults(built, package(built, WAYS[way]), WAYS[way]) == []
+
+
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_a_row_on_the_track_of_the_names_of_a_block_is_a_path(way: str) -> None:
+    """The motor starts on rails of its own. Their names share a track with the row beside it."""
+    built = build(
+        PINNED["an Or of one-line branches beside a motor on rails of its own, issue 235"]
+    )
+    rows = len(items(commented(built, str)))
+    for k in range(1, rows + 1):
+        only = commented(built, lambda n, k=k: THREE_LINES if n == k else "")
+        assert faults(only, package(only, WAYS[way]), WAYS[way]) == []
+
+
+@pytest.mark.parametrize("way", UPRIGHT_WAYS)
+def test_a_long_word_has_room_past_halfway(way: str) -> None:
+    """The word stays whole, and the comment beside it gets out of its way."""
+    word = "Overtemperaturealarmcontact"
+    built = rows(3, lambda k: {1: BELT, 2: word}.get(k))
+    pages = package(built, WAYS[way])
+    assert faults(built, pages, WAYS[way]) == []
+    assert [line.text for line in printed(pages.pages[0])[1].lines] == [word]
 
 
 @pytest.mark.parametrize("way", WAYS)

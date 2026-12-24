@@ -428,8 +428,8 @@ class Grid:
     and no line need run in it. `title` and `label` are the page's
     title and its number as the title band prints them. `stubs` holds the
     earth and return stubs of the page. `ranges` holds the tracks of each
-    block, row and end of the sheet, for the page cut. A page that a cut
-    made has none.
+    block, row and end. On a page that a cut made, each range covers only
+    its tracks on that page.
 
     `piece` says which piece of its sheet a page is. A sheet that is cut
     between tracks and between columns is a table of pieces, and `piece`
