@@ -270,6 +270,15 @@ def test_a_mark_on_each_wire_of_a_composed_drawing_stands_on_nothing(
 
 def test_a_mark_that_no_page_prints_is_an_info(tmp_path: Path) -> None:
     text = drawn().replace('R9.pin("A1", DC_24V)', 'R9.pin("A1", DC_24V, color="ORG")')
+    # No row draws R9, so its box prints the mark.
+    _, pages = pages_of(tmp_path, text, "us")
+    assert "ORG" in {
+        each.mark for page in pages.pages for f in page.figures for each in f.terminals
+    }
+    assert "mark-not-drawn" not in {f.code for f in pages.findings}
+    # A row draws the contact of R9, and no page draws the wire to the coil.
+    text = text.replace("        load(C1)\n", "        with wire(R9.contact): load(C1)\n")
+    text = text.replace('.pin("A2", DC_0V).spare("13", "14")', '.pin("A2", DC_0V)')
     _, pages = pages_of(tmp_path, text, "us")
     (info,) = [f for f in pages.findings if f.code == "mark-not-drawn"]
     assert info.level == "info"

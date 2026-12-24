@@ -1,9 +1,11 @@
-"""Place the figure of each device drawn as a block.
+"""Place the figure of each device drawn as a block, and of each device that no row draws.
 
 A figure is a small drawing of the device: its body, and every terminal on
 the face that the type's side lists give it. A type with no side lists has
 every terminal on its west face, in the order of the module. Each terminal
 with a point has a stub that ends at the point's name, or at an earth mark.
+The stub of a device that no row draws ends at the pin that it goes to,
+such as "LS1-14 / 1" (`ferrule.grid.boxed`).
 The rows of the ladder stay as they are. A figure only refers to them, and
 they refer to it.
 
@@ -19,7 +21,8 @@ each piece:
 - A piece that neither rule places goes on the first page, in the order
   of the package, that draws another piece of the device.
 - When no page has a figure of a device, the first page that names one of its
-  outputs by number, such as "PS1 / 1", draws one.
+  outputs by number, such as "PS1 / 1", draws one. So does the first page
+  with an arrow to one of its pins, such as "R3-A1".
 - Any other device with no placed piece has no figure.
 
 The rows draw the mark of a wire (`BuiltWire.mark`). A wire that only a
@@ -42,7 +45,7 @@ zone afterwards.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import TYPE_CHECKING
@@ -345,10 +348,11 @@ def _with_numbers(
     drawn: Mapping[str, Sequence[NodeId]],
     numbered: Mapping[str, Sequence[NodeId]],
 ) -> dict[str, dict[str, list[str]]]:
-    """Return the figures of `assign()`, with one for each device that has none and that a page names by number.
+    """Return the figures of `assign()`, with one for each device that has none and that a page names.
 
     Only a figure says which output has the number of a name such as
-    "PS1 / 1". So the first page with such a name gets the figure of PS1.
+    "PS1 / 1". So the first page with such a name gets the figure of PS1. The
+    first page with an arrow such as "R3-A1" gets the figure of R3.
     """
     assigned = assign(built, pages, drawn)
     devices = blocks(built)
@@ -367,6 +371,8 @@ def place(
     pages: Sequence[tuple[str, int]],
     drawn: Mapping[str, Sequence[NodeId]],
     numbered: Mapping[str, Sequence[NodeId]],
+    goes: Mapping[NodeId, str],
+    arrows: Collection[NodeId],
     wide: float,
     origin: tuple[float, float],
     style: Style = STYLE,
@@ -375,6 +381,8 @@ def place(
 
     *drawn* holds the ids of the pins that the rows of each page draw, and
     *numbered* those of the outputs that its names give by a number.
+    *arrows* holds each pin that an arrow names. The stub of each pin that a
+    row or an arrow draws has a reference to that place.
     *wide* is the width of the widest reference to a page. Every zone gets
     that room, so no place depends on a reference's text. *origin* is a
     place on the grid of the page: the x of the left rail and the y of the
@@ -385,7 +393,7 @@ def place(
     """
     st = style
     devices = blocks(built)
-    named = {pin for pins in drawn.values() for pin in pins}
+    named = {*arrows, *(pin for pins in drawn.values() for pin in pins)}
     inner = st.margin + st.zone_band
     top = inner + st.figure_top
     bottom = st.page_height - inner - st.title_height - st.row_clear
@@ -406,7 +414,7 @@ def place(
         left = right
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, here, named, count, marks, wide, st)
+            figure = _figure(built, devices[tag], pins, here, named, goes, count, marks, wide, st)
             ink = figure.ink
             dy = origin[1] + _grid(y - ink.y - origin[1], st)
             if placed and y > top and dy + ink.y + ink.h > bottom:
@@ -468,6 +476,7 @@ def _figure(
     pins: Sequence[str],
     here: set[NodeId],
     named: set[NodeId],
+    goes: Mapping[NodeId, str],
     count: Mapping[PinId, int],
     marks: Mapping[PinId, str],
     wide: float,
@@ -501,7 +510,7 @@ def _figure(
         point = device.points[pin]
         if point is None or is_earth(pin):
             return None
-        return points[point].name or str(point)
+        return goes.get(PinId(device.tag, pin)) or points[point].name or str(point)
 
     def is_earth(pin: str) -> bool:
         point = device.points[pin]

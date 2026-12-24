@@ -236,23 +236,17 @@ with Sheet("S"):
     with power(L1, L2, L3): load(M1)
     with power(PE): feed(X1.PE)
 """
-DRIVE = """with MAIN: VFD1 = Drive("VFD1").pin(Earth, PE)
-with FIELD: M1 = Motor("M1").pin(Earth, VFD1.earth)
-with Sheet("S"):
-    with power(L1, L2, L3): load(VFD1)
-    with power(VFD1.output): load(M1)
-"""
-LAMP = """from ferrule import *
+COIL = """from ferrule import *
 from ferrule.hardware.generic import *
 P, N = Rail.supply("P", "N")
 with Location("Main"):
     LS1 = LimitSwitch("LS1")
     R1, R2 = (ControlRelay(tag).spare("contact") for tag in ("R1", "R2"))
     TB = Strip("TB", T=Terminals(2, wires=4))
-    LT1 = PilotLight("LT1")%s
+    R3 = ControlRelay("R3").pin("A1", P).pin("A2", N)
 with Sheet("S"):
     with power(P, ret=N):
-        with wire(LS1, TB[2]) as X1: load(R1)
+        with wire(LS1, R3.contact, TB[2]) as X1: load(R1)
 with Sheet("T"):
     with power(X1, ret=N): load(R2)
 """
@@ -277,30 +271,8 @@ ON_NO_PAGE = {
         9,
         'sheet 2 "S" does not draw the wire from B1:1 to M1:PE',
     ),
-    "the earth pin of a drive": (
-        GROUNDS + DRIVE,
-        9,
-        "no sheet draws the wire from VFD1:PE to M1:PE",
-    ),
-    "a lamp on two rails that the page names": (
-        LAMP % '.pin("X1", P).pin("X2", N)',
-        8,
-        "no sheet draws the wire from P to LT1:X1 and the wire from N to LT1:X2",
-    ),
-    "a lamp on a terminal behind an arrow": (
-        LAMP % '.pin("X1", TB[2]).pin("X2", N)',
-        8,
-        "no sheet draws the wire from TB:2 to LT1:X1 and the wire from N to LT1:X2",
-    ),
-    "a lamp on the pins of a coil": (
-        LAMP % '.pin("X1", R1["A1"]).pin("X2", R1["A2"])',
-        8,
-        'sheet 2 "S" does not draw the wire from R1:A1 to LT1:X1 and the wire from R1:A2 to LT1:X2',
-    ),
     "a coil on two rails that the page names": (
-        (LAMP % "")
-        .replace("LS1, TB", "LS1, R3.contact, TB")
-        .replace('LT1 = PilotLight("LT1")', 'R3 = ControlRelay("R3").pin("A1", P).pin("A2", N)'),
+        COIL,
         8,
         "no sheet draws the wire from P to R3:A1 and the wire from N to R3:A2",
     ),
@@ -337,32 +309,29 @@ SUPPLY_PINS = (
     'PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc")'
     '.pin("L", L1).pin("N", L2).pin(Earth, PE)'
 )
-# Each case is the device, a load, the outputs that a block starts from, the line that names
-# them, and the wires that only a `.pin()` of the device asks for.
+# Each case is the device, a load, the outputs that a block starts from, and the line that names
+# them.
 NO_ROW = {
     "a drive": (
         DRIVE_PINS,
         'Motor("%s").pin(Earth, PE)',
         ("U/T1", "V/T2", "W/T3"),
         'OUT = VFD1.output("T1,T2,T3")',
-        "the wire from L1 to VFD1:R/L1, the wire from L2 to VFD1:S/L2,"
-        " the wire from L3 to VFD1:T/L3 and the wire from PE to VFD1:PE",
     ),
     "a supply": (
         SUPPLY_PINS,
         'Heater("%s")',
         ("+", "-"),
         'OUT, OUT0 = PS1.pos("24vdc"), PS1.neg("0vdc")',
-        "the wire from L1 to PS1:L, the wire from L2 to PS1:N and the wire from PE to PS1:PE",
     ),
 }
-Fed = tuple[str, str, tuple[str, ...], str, str]
+Fed = tuple[str, str, tuple[str, ...], str]
 SHEETS = {"one sheet": 1, "two sheets": 2}
 
 
 def _by_pins(tmp_path: Path, case: Fed, sheets: int, named: bool) -> BuiltProject:
     """Return the build of a device that no row feeds, with a block from its outputs on each sheet."""
-    device, load, outputs, names, _ = case
+    device, load, outputs, names = case
     tag = device.split(" = ")[0]
     loads = "; ".join(f"H{i} = {load % f'H{i}'}" for i in range(sheets))
     text = FED_BY_PINS % (device, loads)
@@ -426,21 +395,28 @@ def test_the_number_of_a_return_adds_no_second_figure(tmp_path: Path, style: Sty
 
 
 @pytest.mark.parametrize(("case", "sheets", "style"), cross(NO_ROW, SHEETS, WAYS))
-def test_the_wires_of_a_device_with_no_figure_are_named_by_an_info(
+def test_a_device_that_no_row_feeds_has_a_figure_on_the_first_sheet(
     tmp_path: Path, case: Fed, sheets: int, style: Style
 ) -> None:
-    """The check took each block device for one with a figure, and no row draws a pin of this one."""
+    """The rows start at the names of its outputs, and rails feed it. No page had its figure."""
     built = _by_pins(tmp_path, case, sheets, named=True)
-    assert not [f for each in package(built, style).pages for f in each.figures]
-    (found,) = _mismatches(built, style)
-    assert (found.code, found.message) == ("wire-not-drawn", f"no sheet draws {case[4]}")
+    found = package(built, style)
+    assert [f.concise() for f in found.findings if f.code != "page-crowded"] == []
+    assert [len(each.figures) for each in found.pages] == [1] + [0] * (sheets - 1)
+    (figure,) = found.pages[0].figures
+    (device,) = [each for each in built.devices if each.drawn_as == "block"]
+    assert {terminal.pin for terminal in figure.terminals} == set(device.points)
+    assert page_checks.package_faults(built, found, style) == []
 
 
 def test_an_info_names_a_few_wires_and_counts_the_others(tmp_path: Path) -> None:
-    lamps = "\n    ".join(f'PilotLight("T{i}").pin("X1", P).pin("X2", N)' for i in range(4))
-    text = (LAMP % "").replace('LT1 = PilotLight("LT1")', lamps)
+    coils = "\n    ".join(
+        f'T{i} = ControlRelay("T{i}").pin("A1", P).pin("A2", N)' for i in range(4)
+    )
+    text = COIL.replace('R3 = ControlRelay("R3").pin("A1", P).pin("A2", N)', coils)
+    text = text.replace("R3.contact", ", ".join(f"T{i}.contact" for i in range(4)))
     (found,) = _mismatches(build_text(tmp_path, text, "panel.py")[1])
-    assert found.message.endswith("the wire from P to T1:X1 and 5 others")
+    assert found.message.endswith("the wire from P to T1:A1 and 5 others")
     assert found.hint is not None
     assert "write it as a row in place of the .pin()" in found.hint
 
@@ -630,7 +606,7 @@ def test_a_return_wire_that_the_page_leaves_out_is_a_warning(
     assert [f.level for f in _mismatches(built)] == ["warning"]
     # Also when no port of the page lists the wire.
     lost = {wires["N>R2:A2"].id: {PinId("R2", "A2")}}
-    monkeypatch.setattr(page, "undrawn_ends", lambda built, pages, figured: lost)
+    monkeypatch.setattr(page, "undrawn_ends", lambda *_: lost)
     assert [f.level for f in _mismatches(built)] == ["warning"]
 
 

@@ -389,10 +389,12 @@ from ferrule.built import (
     chained_cords,
     drawing_sheets,
     drawn_cords,
+    earth_ends,
     odd_returns,
     starts_nothing,
     windows_of,
 )
+from ferrule.grid.boxed import PinArrow
 from ferrule.grid.cells import (
     BACK,
     CUT_KINDS,
@@ -793,6 +795,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         cell.w.point
         for k, _, cell in every
         if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
+        if not cell.w.names
     }
     found += [
         Fault("undrawn", f"the arrow of {point}", ends=(point,))
@@ -1317,6 +1320,9 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 headed.update(p for name in _uses(replace(item, body=())) for p in name.points)
                 inside = Counter(name for each in item.body for name in _starts(each))
                 for name in item.points:
+                    if isinstance(name, PinArrow):
+                        # `undrawn_ends()` asks for this arrow, by its wire.
+                        continue
                     # A row with a body needs no line to the name when only blocks in it use the name.
                     needed = not item.body or uses[name] > inside[name]
                     for point in name.points:
@@ -1595,8 +1601,8 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[PinId]:
 
     A device counts when it is not drawn as a block, and a glyph of one of
     the pages draws one of its parts with a symbol that has a pin for the
-    stub (`Glyph.stubs`). Its earth pins are the pins that a `.pin()` puts
-    on an earth rail. Its Return pins are those that no part holds and
+    stub (`Glyph.stubs`). Its earth pins are the pins of the entries of
+    `earth_ends()`. Its Return pins are those that no part holds and
     that the build has on a point. One page draws each of
     them, and the other pages need not.
     """
@@ -1616,19 +1622,14 @@ def _unstubbed(pages: Sequence[Grid], built: BuiltProject) -> list[PinId]:
         if p is not None
     }
     drawn |= {p.pin for grid in pages for stub in grid.stubs for p in stub.pins}
-    earth = {rail.name for rail in built.rails if rail.earth}
+    ends = earth_ends(built)
     found: list[PinId] = []
     for device in built.devices:
         if device.drawn_as == "block":
             continue
         pins: list[str] = []
         if (device.tag, "earth") in on_page:
-            pins += [
-                pin
-                for entry in device.pinned
-                if isinstance(entry.target, BuiltRailRef) and entry.target.name in earth
-                for pin in entry.pins
-            ]
+            pins += [pin for entry, _ in ends.get(device.tag, ()) for pin in entry.pins]
         if (device.tag, "return") in on_page:
             pins += [pin for pin in device.returns if device.points.get(pin) is not None]
         # A pin in a socket of the device's tag has the id of the socket's pin, as a port has.

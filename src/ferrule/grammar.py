@@ -218,9 +218,9 @@ class Sheet(_Block):
     """`with Sheet("PLC"):` groups power blocks onto one drawing sheet.
 
     A sheet is layout only and never changes a connection. `show=` places
-    generated drawings of strips and cables, and places a device drawn as a
-    block on this sheet. `number=` overrides the number the
-    build gives the sheet.
+    generated drawings of strips and cables on this sheet. It also places
+    the figure of a block, and the box of a device that no row draws.
+    `number=` overrides the number the build gives the sheet.
     """
 
     kind = "Sheet"
@@ -265,6 +265,7 @@ class Sheet(_Block):
             # The call writes no list of the items, such as in show=module.relays.
             items = (self._show_arg,) * len(self.show)
         named: list[DeviceRec] = []
+        marks: dict[str, Frame] = {}
         for item, arg in zip(self.show, items, strict=True):
             if spoiled(item):
                 # A finding reports the item, and the sheet places nothing for it.
@@ -272,9 +273,11 @@ class Sheet(_Block):
                 continue
             if isinstance(item, Strip | Cable):
                 show.append(item)
-            elif isinstance(item, Device) and item._rec.drawn_as == "block":
+            elif isinstance(item, Device):
                 if _show_block(project, show, item._rec, None, self.where, arg):
                     show.append(item._rec)
+                    label = f"this sheet has no figure of {item._rec.tag}"
+                    marks[item._rec.tag] = site(arg.at or self.where, label, arg.text or "")
             elif isinstance(item, GroupRef) and item.device._rec.drawn_as == "block":
                 rec = item.device._rec
                 if _show_block(project, show, rec, item.name, self.where, arg):
@@ -294,11 +297,10 @@ class Sheet(_Block):
                     "show-item",
                     site(
                         arg.at or self.where,
-                        "not a strip, a cable or a block",
+                        "not a strip, a cable or a device",
                         arg.text or _text(item),
                     ),
-                    hint="list only strips, cables, devices drawn as blocks and their groups "
-                    "in show=",
+                    hint="list only strips, cables, devices and the groups of a block in show=",
                 )
                 if isinstance(item, Ref) and item.device._rec.drawn_as == "block":
                     # The sheet would show the block if show= listed it whole.
@@ -317,6 +319,7 @@ class Sheet(_Block):
             show,
             self.where,
             project.next_seq(),
+            marks,
         )
         project.sheets.append(self._block)
         project._stack.append(self._block)
@@ -346,10 +349,10 @@ def _show_block(
 ) -> bool:
     """Say whether this sheet's `show=` places *rec*, or its group *group*, reporting it when not.
 
-    A block is drawn on one sheet, the first whose `show=` lists it. A group
+    A device is drawn on one sheet, the first whose `show=` lists it. A group
     of a block, such as `PLC1.outputs`, is drawn on the first sheet whose
     `show=` lists the group. A later listing of the same
-    block or the same group, on this sheet or another, is a finding and
+    device or the same group, on this sheet or another, is a finding and
     places nothing. A block and one of its groups may both be listed. *arg*
     is how the drawing writes the item, and *sheet* is the line of the sheet.
     """

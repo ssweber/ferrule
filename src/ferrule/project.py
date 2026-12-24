@@ -1399,7 +1399,7 @@ class SheetBlock:
     is None without `number=`. It is None too when the value is not a whole
     number from 2 up, because sheet 1 is the cover. A `sheet-number`
     finding reports that. The build numbers the other sheets in the order
-    they ran.
+    they ran. `marks` holds the place of each device in `show`, by its tag.
     """
 
     title: str | None
@@ -1407,6 +1407,7 @@ class SheetBlock:
     show: list[Strip | Cable | DeviceRec | ShownGroup]
     where: Where
     seq: int
+    marks: dict[str, Frame]
     body: list[PowerBlock] = field(default_factory=list)
 
 

@@ -217,10 +217,9 @@ def test_build_writes_the_bom_and_check_reports_nothing_about_parts(
     (tmp_path / "ferrule.toml").write_text('style = "us"\n', encoding="utf-8")
     assert main(["check", "--concise", str(path)]) == 0
     *notes, last = capsys.readouterr().out.splitlines()
-    # No page draws the wire that a `.pin()` alone asks for.
-    asked = ("info[rating-missing]: PS1 states no rating", "info[wire-not-drawn]: ")
-    assert [text in note for text, note in zip(asked, notes, strict=True)] == [True, True], notes
-    assert last == "0 errors, 0 warnings, 2 info."
+    (note,) = notes
+    assert "info[rating-missing]: PS1 states no rating" in note
+    assert last == "0 errors, 0 warnings, 1 info."
     assert main(["build", str(path)]) == 0
     text = (tmp_path / "relays.bom.csv").read_text(encoding="utf-8")
     assert text.splitlines()[2] == 'X-1,ControlRelay,Maker A,"Relay, 24 VDC coil",2,"R1, R2"'

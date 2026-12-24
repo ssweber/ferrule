@@ -5,7 +5,8 @@ rows, the figures of its block devices, its cross-references and the line
 numbers that its border prints. `draw(built, page)` returns the scene of
 one page. A sheet with no rows is a page with its border and its figures.
 
-The steps:
+`package()` first gives a figure to each wired device that no row draws
+(`ferrule.grid.boxed`). The steps then read that build:
 
 1. Compose the grid of each sheet (`ferrule.grid.sheet.composed`).
 2. Cut each grid into the pages that fit (`ferrule.grid.cut`). The measure
@@ -65,7 +66,8 @@ and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
-each ground wire on a pin of a supply that no row draws, a
+each ground wire on a pin of a supply that no row draws, a `show-item`
+warning for each device in a `show=` that has no figure on the sheet, a
 `comment-not-drawn` warning for each comment on a row that no page draws, a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `border-*` warning for each
@@ -98,13 +100,24 @@ from ferrule.coils import Moved
 from ferrule.figures import FigurePlace
 from ferrule.findings import Finding, Where, finding
 from ferrule.frame import Frame, border, page_title, title_cells, title_overflow
+from ferrule.grid.boxed import boxed
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.layers import AtList, AtSlot, Entry, marked
 from ferrule.grid.mismatch import mismatches, off_sheets, row_hint, undrawn_ends
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
-from ferrule.grid.refs import PART_KINDS, Cite, Room, contacts_of, end, entries, figure_ref, room
+from ferrule.grid.refs import (
+    PART_KINDS,
+    Cite,
+    Room,
+    arrow_to,
+    contacts_of,
+    end,
+    entries,
+    figure_ref,
+    room,
+)
 from ferrule.grid.sheet import composed, measure
 from ferrule.grid.symbol import stubs
 from ferrule.ids import NodeId, PinId
@@ -181,6 +194,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     its references made room for. When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
+    built, goes, ways = boxed(built)
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
@@ -200,7 +214,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
             else Cut((spaced[sheet.number],))
             for sheet in built.sheets
         }
-        drawn = _figures(built, cuts, held, style)
+        drawn = _figures(built, cuts, held, goes, style)
         wider = {
             label: wide
             for label, found in drawn.items()
@@ -239,6 +253,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         built,
         [page.placed.grid for page in pages],
         {figure.device for page in pages for figure in page.figures},
+        ways,
     )
     for sheet in built.sheets:
         if sheet.blocks:
@@ -248,6 +263,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     earths = _earths(built, list(grids.values()), style)
     findings += [warning for _, warning in earths]
     findings += off_sheets(built, undrawn, {(tag, warning.where) for tag, warning in earths})
+    findings += _shown_left(built, pages)
     findings += _notes_left(built, pages)
     findings += _comments_left(built, grids)
     findings += _marks_left(built, pages)
@@ -352,7 +368,11 @@ def _pins(grid: Grid) -> list[NodeId]:
 
 
 def _numbered(built: BuiltProject, grid: Grid) -> list[NodeId]:
-    """Return each output that a name of *grid* gives by the number of its point, such as "PS1 / 1"."""
+    """Return each pin that only a figure shows and that a name of *grid* gives.
+
+    That is an output by the number of its point, such as "PS1 / 1", and the
+    pin of a device that no row draws at an arrow.
+    """
     outputs = source_pins(built)
     numbers = {point.id for point in built.points if point.origin != "rail"}
     return [
@@ -361,7 +381,7 @@ def _numbered(built: BuiltProject, grid: Grid) -> list[NodeId]:
         for port in grid.cells[at].ports
         if port.point in numbers
         for pin in port.names
-        if pin in outputs
+        if pin in outputs or grid.cells[at].token == "arrow"
     ]
 
 
@@ -375,7 +395,11 @@ def _in_order(grid: Grid) -> Iterator[tuple[int, Glyph]]:
 
 
 def _figures(
-    built: BuiltProject, cuts: Mapping[int, Cut], held: Room, style: Style
+    built: BuiltProject,
+    cuts: Mapping[int, Cut],
+    held: Room,
+    goes: Mapping[NodeId, str],
+    style: Style,
 ) -> dict[str, tuple[FigurePlace, ...]]:
     """Return the figures of each page of *cuts*, by the number of the page as it prints."""
     pages = [(grid.label, number) for number, found in cuts.items() for grid in found.pages]
@@ -383,7 +407,9 @@ def _figures(
     named = {grid.label: _numbered(built, grid) for found in cuts.values() for grid in found.pages}
     rows = Frame(style).rows
     wide = fonts.text_width(held.widest, "xref", style)
-    drawn = figures.place(built, pages, pins, named, wide, (rows.x, rows.y), style)
+    grids = [grid for found in cuts.values() for grid in found.pages]
+    arrows = {to for grid in grids for glyph in grid.glyphs if (to := arrow_to(grid, glyph))}
+    drawn = figures.place(built, pages, pins, named, goes, arrows, wide, (rows.x, rows.y), style)
     for found in drawn.values():
         # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
         figures.board(found, style)
@@ -457,7 +483,10 @@ def _refer(
                             rows.setdefault(key, []).append(spot)
             # A reference to an arrow names the place where its first line ends.
             first_pin = put.glyphs[index].pins[0]
-            found = end(grid, index, xref.Spot(label, first_pin.x, first_pin.y))
+            spot = xref.Spot(label, first_pin.x, first_pin.y)
+            if (to := arrow_to(grid, glyph)) is not None:
+                rows.setdefault((to.tag, to.pin), []).append(spot)
+            found = end(grid, index, spot)
             if found is not None:
                 ends.append(found)
         for figure in drawn.get(label, ()):
@@ -635,6 +664,18 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
                 )
             )
     return found
+
+
+def _shown_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
+    """Return a warning for each device in the `show=` of a sheet that has no figure on its pages."""
+    drawn = {(page.number, figure.device) for page in pages for figure in page.figures}
+    hint = "leave it out of show=. A row draws it already, or no wire ends at it"
+    return [
+        finding("show-item", mark, hint=hint, level="warning")
+        for sheet in built.sheets
+        for tag, mark in sheet.marks
+        if (sheet.number, tag) not in drawn
+    ]
 
 
 def _notes_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:

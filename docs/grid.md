@@ -26,6 +26,7 @@ print(dump(page.placed.grid))
 
 | Step | Function | Returns |
 | --- | --- | --- |
+| box | `grid.boxed.boxed(built)` | the build with a figure for each wired device that no row draws, and a block for each arrow to it. The next steps read this build |
 | compose | `grid.compose.grid(built, sheet)` | a `Grid` of the whole sheet: cells on tracks and columns |
 | check | `grid.nets.check(grid, built, sheet)`, `check_pages(pages, built, sheet)` | faults, such as a short, a wire that is not drawn, a loose side or a false line |
 | pitch | `grid.place.pitched(grid, entries, style)` | the same `Grid`, with the gap before each track that stands close under another, measured once on the whole sheet |
