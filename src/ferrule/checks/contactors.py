@@ -8,7 +8,7 @@ from itertools import combinations
 from ferrule.checks._common import connection_at, joined, soft_starter_hint
 from ferrule.feeders import Feeders, Side
 from ferrule.findings import Finding, Where, finding
-from ferrule.parts import Part, Source, Transform
+from ferrule.parts import Contact, Part, Source, Transform
 from ferrule.project import DeviceRec
 from ferrule.resolve import Model
 from ferrule.rules import coils
@@ -108,7 +108,8 @@ def _relays_beside(model: Model, feeders: Feeders) -> list[tuple[Starter, Starte
     """Return each starter with each relay that feeds the same point from another line.
 
     The relay has a contact between that line and the point, with no other
-    contact in series.
+    contact in series. A solid-state relay is left out, because it has no NC
+    contact for the interlock. `short-when-closed` covers it.
     """
     at = model.point_of
     contacts: list[tuple[int, int, DeviceRec]] = []
@@ -116,7 +117,9 @@ def _relays_beside(model: Model, feeders: Feeders) -> list[tuple[Starter, Starte
         side = feeders.sides[frozenset((a, b))]
         host = side.rec.named_on or side.rec
         coil = any(part.role == "Load" and part.default for part in host.parts.values())
-        if coil and side.of_relay and side.kind == "contact" and {a, b} <= at.keys():
+        part = side.part
+        moved = side.of_relay and isinstance(part, Contact) and not part.solid_state
+        if coil and moved and {a, b} <= at.keys():
             contacts += [(a, b, host), (b, a, host)]
     pairs: dict[tuple[int, int], tuple[Starter, Starter]] = {}
     for rec, pins in feeders.starters:

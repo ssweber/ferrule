@@ -45,6 +45,7 @@ PLC = 'PLC1 = C0_10DD2E_D("PLC1").pin({("C1", "C2", "C0", "0V"): N1, ("V1", "V2"
 SSR = "".join(f'S{n} = SolidStateRelay("S{n}").pin({{"3": P, "4": N1}})\n' for n in (1, 2))
 LAMP = 'H1 = PilotLight("H1").pin(Return, N1)\n'
 FUSES = 'D1, D2 = Fuse("D1"), Fuse("D2")\n'
+LOOPS = 'LT1, LT2 = LoopTransmitter("LT1"), LoopTransmitter("LT2")\n'
 DIODES = 'D1, D2 = Diode("D1"), Diode("D2")\n'
 RELAY_OUT = 'DO1 = RelayOut("DO1")\n'
 RELAY = 'K1 = ControlRelay("K1", contacts="NO NC").spare("coil")\n'
@@ -74,10 +75,13 @@ def drawing(devices: str, sheet: str, cable: str = "") -> str:
 # ── each pair at each place ─────────────────────────────────────────────
 
 # The parts of the two rows, the devices, and the answer at a load and at a terminal. An answer
-# is a code of `ANSWERS`, or nothing.
+# is a code of `ANSWERS`, or nothing. Only `paths-meet` depends on the place. It can show a wrong
+# terminal number, and a load has none.
 ANSWERS = ("rows-joined", "outputs-both-on", "paths-meet")
+LEVELS = {"rows-joined": "error", "outputs-both-on": "warning", "paths-meet": "warning"}
 FIXED = ("rows-joined", "rows-joined")
 CLOSING = ("outputs-both-on", "outputs-both-on")
+MAY = ("", "paths-meet")
 NONE = ("", "")
 PAIRS = {
     "two sensors": ("PX1", "PX2", PX, FIXED),
@@ -105,33 +109,43 @@ PAIRS = {
         PX + RELAY,
         NONE,
     ),
-    "two switches": ("LS1", "LS2", LS, ("", "paths-meet")),
-    "a sensor and a switch": ("PX1", "LS1", PX + LS, ("", "paths-meet")),
-    "an Or of sensors and a switch": ("Or(PX1, PX2)", "LS1", PX + LS, ("", "paths-meet")),
-    # At a terminal, the rows must also lead back to one wire through contacts and outputs. These
-    # do not, so they are an error only there.
-    "relay outputs of a PLC": ("DO1.a", "DO1.b", RELAY_OUT, ("", "rows-joined")),
-    "an output of a PLC and a switch": ("PLC1.y[1]", "LS1", LS, ("", "rows-joined")),
-    "diodes after the sensors": ("PX1, D1", "PX2, D2", PX + DIODES, ("", "rows-joined")),
+    "a fuse and a switch after one sensor": ("PX1, LS1, D1", "PX2", PX + LS + FUSES, CLOSING),
+    "two switches": ("LS1", "LS2", LS, MAY),
+    "a sensor and a switch": ("PX1", "LS1", PX + LS, MAY),
+    "an Or of sensors and a switch": ("Or(PX1, PX2)", "LS1", PX + LS, MAY),
+    "relay outputs of a PLC": ("DO1.a", "DO1.b", RELAY_OUT, MAY),
+    "a relay output of a PLC and a sensor": ("DO1.a", "PX1", RELAY_OUT + PX, MAY),
+    "an output of a PLC and a switch": ("PLC1.y[1]", "LS1", LS, MAY),
+    "diodes after the sensors": ("PX1, D1", "PX2, D2", PX + DIODES, MAY),
+    "fuses": ("D1", "D2", FUSES, MAY),
+    "a fuse before one of two switches": ("D1, LS1", "LS2", FUSES + LS, MAY),
     # A `.pin()` alone says that V1 of the PLC is on P.
     "a switch after a sensor, and an output of a PLC": (
         "PX1, LS1",
         "PLC1.y[1]",
         PX + LS,
-        ("outputs-both-on", "rows-joined"),
+        CLOSING,
     ),
     "a selector switch before a sensor and after a PLC": (
         "S1.hand, PX1",
         "PLC1.y[1], S1.auto",
         PX + SELECTOR,
-        ("", "rows-joined"),
+        NONE,
     ),
+    # The output of a solid-state relay counts as a contact.
+    "solid-state relays": ("S1", "S2", SSR, MAY),
+    "solid-state relays and switches": ("S1, LS1", "S2, LS2", SSR + LS, MAY),
+    "a solid-state relay and a switch": ("S1", "LS1", SSR + LS, MAY),
+    "a solid-state relay and a sensor": ("S1", "PX1", SSR + PX, MAY),
+    "a solid-state relay and an output of a PLC": ("S1", "PLC1.y[1]", SSR, MAY),
+    "a solid-state relay after a sensor": ("PX1, S1", "PX2", SSR + PX, CLOSING),
 }
 STRIP = 'TB = Strip("TB", A=Bank(4), J=Comb(), B=Bank(4), T=Terminals(4, wires=6))\n'
 CABLE = 'FIELD = Location("Field")\nCBL1 = Cable("CBL1", cores=2, ends=(MAIN, FIELD))\n'
 # How each row ends, what follows the rows, and the name of the place in a message.
 PLACES = {
     "a coil": ("load(R1)", "load(R1)", "", "R1:A1"),
+    "a lamp": ("load(H1)", "load(H1)", "", "H1:X1"),
     "an input": ("sense(PLC1.x[1])", "sense(PLC1.x[1])", "", "PLC1:X1"),
     "a terminal": ("feed(TB[9])", "feed(TB[9])", "with power(TB[9]): load(R1)\n", "TB:9"),
     "terminals that a row joins": (
@@ -143,7 +157,9 @@ PLACES = {
     "one bank": ("feed(TB.A)", "feed(TB.A)", "with power(TB.A): load(R1)\n", "TB.A"),
     "banks that a comb joins": ("feed(TB.A)", "feed(TB.B)", "with power(TB.B): load(R1)\n", "TB.A"),
     "a core": ("feed(CBL1[1])", "feed(CBL1[1])", "with power(CBL1[1]): load(R1)\n", "CBL1:1"),
+    "a branch of an Or": ("", "feed(TB[9])", "", "TB:9"),
 }
+LOADS = {"a coil": "R1:A1", "a lamp": "H1:X1", "an input": "PLC1:X1"}
 
 
 def at(pair: str, place: str, swapped: bool = False) -> str:
@@ -152,7 +168,14 @@ def at(pair: str, place: str, swapped: bool = False) -> str:
     first, second, after, _ = PLACES[place]
     if swapped:
         one, two = two, one
-    return drawing(R1 + PLC + STRIP + devices, rows(one, two, first, second) + after, CABLE)
+    sheet = rows(one, two, first, second) + after
+    if place == "a branch of an Or":
+        # The first row is a branch that ends on the terminal, and LT1 is the other branch.
+        devices += 'LT1 = LimitSwitch("LT1")\n'
+        sheet = rows(f"Or(And({one}, TB[9]), LT1)", two, "load(R1)", second)
+    if place == "a lamp":
+        devices += LAMP
+    return drawing(R1 + PLC + STRIP + devices, sheet, CABLE)
 
 
 def answer(built: BuiltProject) -> str:
@@ -163,13 +186,17 @@ def answer(built: BuiltProject) -> str:
 @pytest.mark.parametrize("place", PLACES)
 @pytest.mark.parametrize("pair", PAIRS)
 def test_a_pair_has_one_answer_at_every_place(tmp_path: Path, pair: str, place: str) -> None:
-    terminal = place not in ("a coil", "an input")
-    expected = PAIRS[pair][3][terminal]
+    expected = PAIRS[pair][3][place not in LOADS]
+    if place == "a branch of an Or" and not expected:
+        # LT1 is one more path, with no output on it.
+        expected = "paths-meet"
+    levels = [LEVELS[expected]] if expected else []
     _, built = build_text(tmp_path, at(pair, place), "panel.py")
     _, swapped = build_text(tmp_path, at(pair, place, swapped=True), "panel.py")
     assert (answer(built), answer(swapped)) == (expected, expected)
-    end = {"a coil": "R1:A1", "an input": "PLC1:X1"}.get(place)
-    if end:
+    for each in (built, swapped):
+        assert [f.level for f in each.findings if f.code in ANSWERS] == levels
+    if end := LOADS.get(place):
         lands = [w for w in built.wires if end in (str(w.start), str(w.end))]
         # An error leaves the rows out, and a warning leaves every wire.
         assert bool(lands) == (expected != "rows-joined")
@@ -181,7 +208,6 @@ SHARED = "with power(P), wire(LS3) as X: load(R2)\n"
 FOUR = "".join(f'PX{n} = Sensor("PX{n}").pin(Return, N1)\n' for n in range(1, 5))
 TWIN = 'W1 = Twin("W1").pin(Return, N1)\n'
 TWO_LINES = 'W1 = TwoLines("W1").pin(Return, N1)\n'
-MEET_AT_TB = "These lines come from different points, and TB:1 would connect them."
 OR_AND_PX3 = " ".join(
     f"TB:1 joins the solid-state outputs PX{n}.contact[1] and PX3.contact[1] in parallel while LS1 "
     "is closed."
@@ -275,7 +301,7 @@ ONE_BY_ONE = {
         rows("PLC1.y[1], PX1", "PLC1.y[2], PX2"),
         [for_good(NAMES, "R1:A1")],
     ),
-    # The rule at a load is for the outputs of sensors and PLCs.
+    # The output of a solid-state relay counts as a contact.
     "solid-state relays": (SSR + LAMP, rows("S1", "S2", "load(H1)"), []),
     "a sensor and a solid-state relay": (PX + SSR + LAMP, rows("PX1", "S1", "load(H1)"), []),
     "a solid-state relay with a switch in series, and another one": (
@@ -286,17 +312,43 @@ ONE_BY_ONE = {
     "solid-state relays, at a terminal": (
         SSR + LAMP + TB,
         rows("S1", "S2", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
-        [MEET_AT_TB],
+        [],
     ),
     "solid-state relays with switches in series, at a terminal": (
         SSR + LAMP + TB + LS,
         rows("S1, LS1", "S2, LS2", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
-        [MEET_AT_TB],
+        [],
     ),
     "a sensor and a solid-state relay with switches in series, at a terminal": (
         PX + SSR + LAMP + TB + LS,
         rows("PX1, LS1", "S1, LS2", "feed(TB[1])") + "with power(TB[1]): load(H1)\n",
-        [MEET_AT_TB],
+        [],
+    ),
+    "a solid-state relay in series with a sensor": (
+        PX + SSR + LAMP,
+        rows("PX1, S1", "PX2", "load(H1)"),
+        [
+            "H1:X1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while "
+            "S1.out is closed."
+        ],
+    ),
+    "a switch in an Or that ends on a terminal": (
+        R1 + PX + LS + TB,
+        "with power(P), wire(Or(And(PX2, LS2, TB[1]), LS1)): load(R1)\n"
+        "with power(P), wire(PX1): feed(TB[1])\n",
+        [
+            "TB:1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS2 is "
+            "closed."
+        ],
+    ),
+    "a switch beside two outputs of a PLC, at a terminal": (
+        R1 + PLC + LS + TB,
+        rows("PLC1.y[1], LS1", "PLC1.y[2], LS2", "feed(TB[1])")
+        + "with power(P), wire(LS3): feed(TB[1])\nwith power(TB[1]): load(R1)\n",
+        [
+            "TB:1 joins the solid-state outputs PLC1.y[1] and PLC1.y[2] in parallel while LS1 and LS2 are "
+            "closed. Make sure that these contacts are never closed at the same time."
+        ],
     ),
     # A jumper ties the two line pins of W1, so one row brings both outputs to one point.
     "one row that brings both outputs": (
@@ -437,11 +489,6 @@ REFUSED = {
         PX + LS,
         [("P", "PX1, LS1"), ("P", "PX2, LS2"), ("P", "")],
     ),
-    "a fuse after one sensor": (PX + LS + FUSES, [("P", "PX1, LS1, D1"), ("P", "PX2, LS2")]),
-    "a switch beside two outputs of a PLC": (
-        PLC + LS,
-        [("P", "PLC1.y[1], LS1"), ("P", "PLC1.y[2], LS2"), ("P", "LS3")],
-    ),
 }
 
 
@@ -468,6 +515,42 @@ def test_rows_that_do_not_come_from_one_wire_stay_an_error(
     message = "These lines come from different points, and TB:1 would connect them."
     assert [f.message for f in built.findings if f.code in ANSWERS] == [message]
     assert not [w for w in built.wires if str(w.end) == "TB:1"]
+
+
+@pytest.mark.parametrize("two", ["LT2", "LS1"])
+def test_a_loop_transmitter_shares_no_terminal(tmp_path: Path, two: str) -> None:
+    """The currents of two 4-20 mA loops add up, and a switch beside one shorts it."""
+    sheet = rows("LT1", two, "feed(TB[1])") + "with power(TB[1]): load(R1)\n"
+    for text in (sheet, rows(f"Or(And(LT1, TB[1]), And({two}, TB[1]))", "LS2").split("\n")[0]):
+        built = build_text(tmp_path, drawing(R1 + TB + LOOPS + LS, text), "panel.py")[1]
+        assert answer(built) == "rows-joined"
+
+
+# Two rows from two supplies, or from two lines of one supply, each with a contact, and the
+# warning at a coil.
+TWO_LINES_MEET = {
+    "switches on two supplies": (LS, "P:LS1", "P2:LS2", []),
+    "switches on two lines": (LS, "L1:LS1", "L2:LS2", ["short-when-closed"]),
+    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", []),
+}
+
+
+@pytest.mark.parametrize("step", [1, -1])
+@pytest.mark.parametrize("name", TWO_LINES_MEET)
+def test_rows_from_two_lines_are_an_error_only_at_a_terminal(
+    tmp_path: Path, name: str, step: int
+) -> None:
+    devices, *ways, warned = TWO_LINES_MEET[name]
+    pairs = [way.split(":") for way in ways[::step]]
+    answers = []
+    for end, after in (("load(R1)", ""), ("feed(TB[1])", "with power(TB[1]): load(R1)\n")):
+        sheet = "".join(f"with power({rail}), wire({part}): {end}\n" for rail, part in pairs)
+        text = three_lines(drawing(R1 + TB + devices, sheet + after))
+        built = build_text(tmp_path, text, "panel.py")[1]
+        answers.append(
+            [f.code for f in built.findings if f.code in (*ANSWERS, "short-when-closed")]
+        )
+    assert answers == [warned, ["rows-joined"]]
 
 
 # PX2 reaches TB:1 on a wire of the `Or`, and not on a row that lands there.

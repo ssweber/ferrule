@@ -647,11 +647,11 @@ class Contact(Through):
     error `rows-joined`, as rows from two PLC outputs are. When a contact
     stands in series with one of the outputs, they are the warning
     `outputs-both-on`. Contacts that can never be closed together, such as
-    the NO and the NC contact of one relay, get no finding. Rows from one
-    such output and from switch contacts that meet at a terminal stay the
-    warning `paths-meet`. An output that the type's `moves` lists is that of
-    a solid-state relay. Two rows from such outputs may meet at a load. At a
-    terminal they are the error, also with a contact in series.
+    the NO and the NC contact of one relay, get no finding. An output that
+    the type's `moves` lists is that of a solid-state relay, and it counts as
+    a contact where rows meet. Rows from contacts, or from contacts and one
+    transistor output, may meet. At a terminal they must lead back to one
+    wire, and they get the warning `paths-meet`.
 
     `until_mounted=True` marks a contact that the device has only while no
     block is mounted whose parts join the contact's family. An e-stop's

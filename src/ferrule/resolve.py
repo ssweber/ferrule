@@ -21,7 +21,7 @@ the wires back on their screws. The steps:
    own. Terminals that a comb or a row joins are judged as one place, and the
    one circuit that reaches the place goes on from it. Rows from different
    contactors may meet at such a place too. Rows that reach a place from one
-   wire, by different paths of switch contacts, also stand. The model lists
+   wire, by different paths through parts, also stand. The model lists
    them in `paths_meet`, unless every row that reaches the place is a branch
    of one `Or`. A jumper row between two terminals does not reach the place.
    When rows that stand join two such outputs while some contacts are
@@ -130,7 +130,7 @@ if TYPE_CHECKING:
 Origin = Literal["rail", "inline", "lock", "derived"]
 # The connections that a device makes between its own pins, or between its pins and a host's.
 _TIES = ("mount", "jumper", "join")
-# A finding lists this many paths at most for each contact that feeds the place.
+# A finding lists this many paths at most for each part that feeds the place.
 _PATHS = 4
 
 
@@ -232,7 +232,7 @@ class PathsMeet:
     """Rows that reach one place of terminals from one wire, by different paths.
 
     `name` names the wire, and `start` is a node on it. Each path lists its
-    switch contacts. `more` is True when some paths are left out. `outputs`
+    parts. `more` is True when some paths are left out. `outputs`
     is True when every path goes through a solid-state output, and a contact
     keeps two of the outputs apart.
     """
@@ -249,18 +249,16 @@ class PathsMeet:
 class _Way:
     """How current can come to the node `to`.
 
-    It comes through a switch contact or along a row, from the node `start`.
-    `start` is None when it comes any other way, such as from a rail or
-    through a fuse. `name` is the name of the contact, or empty. `solid` is
-    True for a transistor output, such as a sensor's, and `plc` for one of a
-    PLC.
+    It comes through a part, or along a row or a `.pin()`, from the node
+    `start`. `start` is None when it comes any other way, such as from a rail
+    or through a contactor. `name` is the name of the part, or empty. `solid`
+    is True for a transistor output, such as a sensor's.
     """
 
     to: int
     start: int | None = None
     name: str = ""
     solid: bool = False
-    plc: bool = False
 
 
 @dataclass(eq=False)
@@ -973,8 +971,7 @@ class _Resolver:
         def paths(circuit: _UnionFind, at: int, left: Set[int]) -> PathsMeet | None:
             joined = circuit.copy()
             join(joined, {at}, left - {at})
-            by_or = any(at in (place.find(c.a), place.find(c.b)) for c in ors)
-            return self._paths(landed[at], first, joined, ways, parallel[at], by_or)
+            return self._paths(landed[at], first, joined, ways, parallel[at])
 
         def one_or(at: int) -> bool:
             """Say whether every row that reaches the place comes from one `Or`.
@@ -1038,13 +1035,15 @@ class _Resolver:
     def _ways(self, rows: list[Connection]) -> list[_Way]:
         """Return every way that current can come to a node, apart from the rows on terminals.
 
-        *rows* land on the line side of a part. The trace does not follow a
-        connection that the drawing does not make, such as a `.pin()`. So
-        current can come to both of its ends, except from a pin of a load
-        that nothing else is wired to.
+        *rows* land on the line side of a part. A `.pin()` brings current to
+        its pin from the point that it names. Current may also come to that
+        point from the pin, unless the pin is one of a load that nothing else
+        is wired to. The trace doesn't follow that way, so it has no start.
 
-        A way has a name when it comes through a switch contact or through a
-        solid-state output. A relay output of a PLC gets none.
+        A way has a name when it comes through a part. The poles of a
+        contactor and of a soft starter have neither a name nor a start,
+        because `Feeders.starters_meet` says where these may meet. A loop
+        transmitter has none either, because no other row may meet its signal.
         """
         col = self.col
         loads: set[int] = set()
@@ -1056,15 +1055,16 @@ class _Resolver:
         ways = [_Way(n.index) for n in self.nodes if n.source or n.kind == "supply"]
         for a, b in col.poles:
             side = self.feeders.sides[frozenset((a, b))]
-            contact, solid = isinstance(side.part, Contact), side.kind == "solid-state"
-            named = contact or solid
-            ways.append(_Way(b, a, side.text, solid, not contact) if named else _Way(b))
+            named = side.starter is None and not side.signals
+            ways.append(_Way(b, a, side.text, side.kind == "solid-state") if named else _Way(b))
         ends = Counter(n for c in col.connections for n in (c.a, c.b))
         for c in col.connections:
             if JOINING[c.kind] == "judged":
-                for node, far in ((c.a, c.b), (c.b, c.a)):
-                    if far not in loads - others or ends[far] > 1:
-                        ways.append(_Way(node))
+                ways.append(_Way(c.b, c.a))
+                if c.kind == "link":
+                    ways.append(_Way(c.a, c.b))
+                elif c.b not in loads - others or ends[c.b] > 1:
+                    ways.append(_Way(c.a))
         ways += [_Way(c.b, c.a) for c in rows]
         return sorted(ways, key=lambda w: (w.name, w.to, -1 if w.start is None else w.start))
 
@@ -1075,9 +1075,8 @@ class _Resolver:
         joined: _UnionFind,
         ways: list[_Way],
         parallel: Parallel,
-        by_or: bool,
     ) -> PathsMeet | None:
-        """Return how *rows* lead back to one wire through switch contacts, or None.
+        """Return how *rows* lead back to one wire through parts, or None.
 
         *joined* are the points with the rows joined at their place. The trace
         starts at the place and follows every way back, to the nearest wire
@@ -1085,15 +1084,11 @@ class _Resolver:
         what the rows join there is no evidence. A way that leads back to the
         place is a contact that the rows would short.
 
-        *parallel* says whether the rows would join two solid-state outputs
-        for good, or that of a solid-state relay with another one. Such rows
-        fail. So does a path through an output of a PLC, unless every path
-        goes through an output and a contact keeps two of them apart.
-
-        *by_or* is True when a wire of an `Or` reaches the place too.
-        *parallel* reads only the rows that land there, so it misses an output
-        that comes in on that wire. Then two outputs fail in any case.
+        Rows that would join two solid-state outputs for good, as *parallel*
+        says, fail.
         """
+        if parallel.fixed:
+            return None
         at = joined.find(rows[0].b)
         # Two rows that land on one pin from one point are one way.
         into: dict[int, dict[tuple[int | None, _Way | None], None]] = {}
@@ -1118,8 +1113,7 @@ class _Resolver:
             # Behind the wire, a way from the place would make a ring.
             behind = [wire]
             for node in behind:
-                starts = {n for n, way in into.get(node, {}) if not (way and way.plc)}
-                behind += {n for n in starts if n is not None} - {*behind}
+                behind += {n for n, _ in into.get(node, {}) if n is not None} - {*behind}
             return seen if wire in seen and at not in behind else set()
 
         def back(node: int, path: tuple[_Way, ...], seen: Set[int]) -> Iterator[tuple[_Way, ...]]:
@@ -1137,7 +1131,6 @@ class _Resolver:
         wire = min(near, key=lambda n: len(near[n]))
         paths: set[tuple[_Way, ...]] = set()
         more = False
-        solid: list[set[_Way]] = []
         for start, way in ends:
             assert start is not None and way is not None
             some = list(islice(back(start, (way,), frozenset((at, start))), _PATHS + 1))
@@ -1145,17 +1138,8 @@ class _Resolver:
                 return None
             more |= len(some) > _PATHS
             paths.update(some[:_PATHS])
-            solid.append({w for path in some for w in path if w.solid})
-        # An output that every path shares is before the place where they meet.
-        shared = set.intersection(*solid)
-        if by_or and sum(bool(each - shared) for each in solid) > 1:
-            return None
-        between_ways = [w for n in near[wire] - {wire} if n is not None for _, w in into[n]]
-        plc = any(way and way.plc for way in between_ways)
         each = not more and all(any(way.solid for way in path) for path in paths)
         outputs = parallel.apart and each
-        if parallel.fixed or parallel.relay or (plc and not outputs):
-            return None
         pins = [way.to for way in ways if joined.find(way.to) == wire]
         name = self._point_name(joined, [wire], pins)
         nodes = [self.nodes[n] for n in pins or [wire]]
@@ -1167,12 +1151,18 @@ class _Resolver:
         return c.kind == "or" and not self.col.terminals.isdisjoint((c.a, c.b))
 
     def _from_starters(self, meet: Meet) -> bool:
-        """Say whether *meet* is one `feed()` row from each of several starters, and nothing else.
+        """Say whether the rows of *meet* are `feed()` rows from several starters, and nothing else.
 
         A starter is a contactor or a soft starter. Every row lands on the
-        same pin and starts at a main pole of a starter, a different starter
-        for each row. Nothing but that row is on the load pins of its starter,
-        except the mounting of the part that the row feeds.
+        same pin, and no two start at one point. The rows pass when they
+        would pass at terminals (`Feeders.starters_meet`) on every pole of
+        the part.
+
+        That rule also looks past an overload that the rows feed, and refuses
+        a contact there that could lead back to a line, such as the one of a
+        push-to-test lamp. So rows pass as well when each starts at a main
+        pole of another starter, and nothing else is on the load pins of that
+        starter. The mounting of the part that the row feeds doesn't count.
         """
         col, rows = self.col, meet.rows
         feeds = {id(el) for el in col.feeds}
@@ -1180,6 +1170,9 @@ class _Resolver:
             return False
         if any(other.circuit not in meet.circuits for other in meet.others):
             return False
+        lines = {c.b for c in col.connections if c.line and c.element is rows[0].element}
+        if len({*meet.circuits}) == len(rows) and all(map(self.feeders.starters_meet, lines)):
+            return True
         fed = self.nodes[rows[0].b].device
         every = [*col.connections, *(ret.connection for ret in col.rets)]
         used: set[int] = set()
