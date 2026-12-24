@@ -60,7 +60,8 @@ then from left to right. A click on a reference opens the page that it names.
 `package()` also returns the findings of the pages: those of the cut, a
 `page-mismatch` warning for each sheet that does not match the wires of the
 build and a `wire-not-drawn` info for each sheet that leaves out a wire
-that ferrule does not draw yet (`ferrule.grid.mismatch`), a
+that ferrule does not draw yet, and for the wires that no sheet asks for
+and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
@@ -101,7 +102,7 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.layers import AtList, AtSlot, Entry, marked
-from ferrule.grid.mismatch import mismatches, row_hint
+from ferrule.grid.mismatch import mismatches, off_sheets, row_hint, undrawn_ends
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, contacts_of, end, entries, figure_ref, room
 from ferrule.grid.sheet import composed, measure
@@ -234,12 +235,19 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     ]
     pages = _refer(built, placed, drawn, held, style)
     findings = [f for found in cuts.values() for f in found.findings]
+    undrawn = undrawn_ends(
+        built,
+        [page.placed.grid for page in pages],
+        {figure.device for page in pages for figure in page.figures},
+    )
     for sheet in built.sheets:
         if sheet.blocks:
             final = [page.placed.grid for page in pages if page.number == sheet.number]
-            findings += mismatches(built, sheet, final)
+            findings += mismatches(built, sheet, final, undrawn)
     findings += _crowded(built, pages)
-    findings += _earths(built, list(grids.values()), style)
+    earths = _earths(built, list(grids.values()), style)
+    findings += [warning for _, warning in earths]
+    findings += off_sheets(built, undrawn, {(tag, warning.where) for tag, warning in earths})
     findings += _notes_left(built, pages)
     findings += _comments_left(built, grids)
     findings += _marks_left(built, pages)
@@ -343,6 +351,20 @@ def _pins(grid: Grid) -> list[NodeId]:
     return found
 
 
+def _numbered(built: BuiltProject, grid: Grid) -> list[NodeId]:
+    """Return each output that a name of *grid* gives by the number of its point, such as "PS1 / 1"."""
+    outputs = source_pins(built)
+    numbers = {point.id for point in built.points if point.origin != "rail"}
+    return [
+        pin
+        for at in sorted(grid.cells)
+        for port in grid.cells[at].ports
+        if port.point in numbers
+        for pin in port.names
+        if pin in outputs
+    ]
+
+
 def _in_order(grid: Grid) -> Iterator[tuple[int, Glyph]]:
     """Yield each glyph of *grid* with its index, from the top track down and then from left to right."""
     order = sorted(
@@ -358,9 +380,10 @@ def _figures(
     """Return the figures of each page of *cuts*, by the number of the page as it prints."""
     pages = [(grid.label, number) for number, found in cuts.items() for grid in found.pages]
     pins = {grid.label: _pins(grid) for found in cuts.values() for grid in found.pages}
+    named = {grid.label: _numbered(built, grid) for found in cuts.values() for grid in found.pages}
     rows = Frame(style).rows
     wide = fonts.text_width(held.widest, "xref", style)
-    drawn = figures.place(built, pages, pins, wide, (rows.x, rows.y), style)
+    drawn = figures.place(built, pages, pins, named, wide, (rows.x, rows.y), style)
     for found in drawn.values():
         # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
         figures.board(found, style)
@@ -740,8 +763,8 @@ def _marks_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
     ]
 
 
-def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Finding]:
-    """Return a warning for each earth `.pin()` of a device whose symbols have no earth pin.
+def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[str, Finding]]:
+    """Return the tag and a warning for each earth `.pin()` of a device with no earth pin drawn.
 
     The sheets draw an earth connection as a stub under a symbol of its
     device. A device counts when a sheet draws one of its parts, none of
@@ -762,7 +785,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
         drawn |= {
             port.pin for cell in grid.cells.values() for port in cell.ports if port.pin is not None
         }
-    found: list[Finding] = []
+    found: list[tuple[str, Finding]] = []
     for device in built.devices:
         if device.drawn_as == "block" or device.tag not in shown or device.tag in stubbed:
             continue
@@ -773,23 +796,22 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
                 continue
             pins = ", ".join(entry.pins)
             supply = next((p for p in entry.pins if PinId(device.tag, p) in sources), None)
-            found.append(
-                finding(
-                    "earth-not-drawn",
-                    Where(entry.file, entry.line),
-                    problem=(
-                        f"no symbol of {device.tag} has an earth pin, so no sheet draws the"
-                        f" wire from {pins} to {entry.target.name}"
-                    ),
-                    hint=row_hint(PinId(device.tag, supply), entry.target.name)
-                    if supply is not None
-                    else (
-                        f"give a part of the type of {device.tag} a symbol that has an earth"
-                        f" pin: {', '.join(_earthed(style))}. The wire list has the wire either way"
-                    ),
-                    level="warning",
-                )
+            warning = finding(
+                "earth-not-drawn",
+                Where(entry.file, entry.line),
+                problem=(
+                    f"no symbol of {device.tag} has an earth pin, so no sheet draws the"
+                    f" wire from {pins} to {entry.target.name}"
+                ),
+                hint=row_hint(PinId(device.tag, supply), entry.target.name)
+                if supply is not None
+                else (
+                    f"give a part of the type of {device.tag} a symbol that has an earth"
+                    f" pin: {', '.join(_earthed(style))}. The wire list has the wire either way"
+                ),
+                level="warning",
             )
+            found.append((device.tag, warning))
     return found
 
 

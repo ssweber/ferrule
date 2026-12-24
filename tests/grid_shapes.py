@@ -100,6 +100,71 @@ with Sheet("S"):
 }
 
 FOUND = {
+    # Issue 198. The build rejects each of the next three, because a name is alone in a header, and
+    # it empties that header. No link listed the wire that runs back to P through the row's name.
+    "an Or from a name alone in a header": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail.supply("P", "N1")
+with Location("Main"):
+    LS3, LS6 = LimitSwitch("LS3"), LimitSwitch("LS6")
+    R3 = ControlRelay("R3").spare("contact")
+    R4 = ControlRelay("R4").spare("contact")
+    TB = Strip("TB", T=Terminals(4, wires=4))
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS3) as X2: load(R3)
+    with power(P, ret=N1):
+        with wire(X2) as Z1:
+            with wire(TB[2], Or(Z1, LS6)): load(R4)
+""",
+    "an Or from a name alone in a header, after two terminals": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail.supply("P", "N1")
+with Location("Main"):
+    LS18, LS19, LS20 = LimitSwitch("LS18"), LimitSwitch("LS19"), LimitSwitch("LS20")
+    R13, R14 = ControlRelay("R13"), ControlRelay("R14")
+    TB = Strip("TB", T=Terminals(6, wires=4))
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS18) as X5: load(R13)
+    with power(P, ret=N1):
+        with wire(X5) as Z3:
+            with wire(Z3, TB[3], TB[4]):
+                with wire(Or(Z3, LS19), LS20): load(R14)
+""",
+    "an Or from a name alone in a header, over three blocks": """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail.supply("P", "N1")
+with Location("Main"):
+    R1 = ControlRelay("R1")
+    LS1 = LimitSwitch("LS1")
+    R2 = ControlRelay("R2")
+    R3 = ControlRelay("R3")
+    LS2 = LimitSwitch("LS2")
+    R4 = ControlRelay("R4")
+    R5 = ControlRelay("R5").spare("contact")
+    R6 = ControlRelay("R6").spare("contact")
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS1) as X1: load(R2)
+    with power(P, ret=N1):
+        with wire(LS2) as X2: load(R4)
+    with power(P, ret=N1):
+        load(R1)
+        with wire(X1) as Z1:
+            with wire(R1.contact) as Z2: ...
+            with wire(Or(R2.contact, X2, R3.contact), Or(And(Z1, Or(Z1, R4.contact)), Z1)) as Z3: ...
+    with power(P, ret=N1):
+        load(R6)
+    with power(Z2, ret=N1): load(R3)
+    with power(Z3, ret=N1): load(R5)
+""",
     # The check missed the rail name when the test took it away.
     "a name after a terminal that a supply output feeds": """\
 from ferrule import *

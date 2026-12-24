@@ -12,17 +12,25 @@ The warning names the sheet and lists its pages. One missing line can leave
 faults on several pages, and the faults do not say which page misses the
 line. So the warning never says that one page is wrong. For the same reason
 it leaves out no fault because of another one, except the pins of a part
-that it names as not drawn.
+that it names as not drawn, and the faults that follow from a wire of the
+next paragraph.
 
 Some wires are known to be on no page yet: the jumpers that a device type
-fits, and some of the wires that only a `.pin()` asks for.
+fits, and some of the wires that only a `.pin()` asks for. No page draws such
+a wire at one of its device pins (`undrawn_ends()`).
 They go in a `wire-not-drawn` info. It is no warning, because `--strict`
-would then fail a drawing that the user can't change (issue #229).
+would then fail a drawing that the user can't change (issue #229). To find
+the faults that follow from these wires, `mismatches()` runs the check again
+on the build without them. The faults that are then gone are not reported.
 
 The page draws no ground wire that a `.pin()` puts on a pin of a supply,
 as `.pin("X2", PE)` on a transformer does. The user can write the wire as a
 row, which the page draws. So the wire gets an `earth-not-drawn` warning
 that gives the row.
+
+The build lists no sheet for a wire when only a `.pin()` asks for it and no
+row names a device pin at its ends. `off_sheets()` names these wires in one
+info for the package.
 
 Some kinds of fault are left out (`_told`). Only the tests read them until
 issue #304 is done.
@@ -33,22 +41,21 @@ error is fixed, so a finding could not say that it is right.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence, Set
+from dataclasses import replace
 
 from ferrule.built import (
-    BuiltPartRef,
     BuiltProject,
     BuiltSheet,
     BuiltWire,
-    odd_returns,
-    row_refs,
+    drawing_sheets,
     source_pins,
     windows_of,
 )
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import Grid
 from ferrule.grid.nets import Fault, check_pages
-from ferrule.ids import NodeId, PinId, RailId, WireId
+from ferrule.ids import NodeId, PinId, RailId, WireId, tag_of
 
 # How many faults a warning lists before it counts the others. One missing name can leave every
 # wire of its rail undrawn.
@@ -57,25 +64,60 @@ _LISTED = 4
 _NAMED = 3
 
 
-def mismatches(built: BuiltProject, sheet: BuiltSheet, pages: Sequence[Grid]) -> list[Finding]:
+def undrawn_ends(
+    built: BuiltProject, pages: Sequence[Grid], figured: Collection[str]
+) -> dict[WireId, set[NodeId]]:
+    """Return the device pins where *pages*, all pages of the package, do not draw a wire, by the wire.
+
+    A page draws a wire at a device pin in one of three ways. The symbol of
+    the pin has the wire, a stub at the pin has it, or a name on the line
+    gives the device, such as "T1 / 24vac". The name of a rail lists the wire
+    too, and it does not show that the page draws the pin. *figured* holds
+    the tag of each device that has a figure on a page. The figure draws the
+    wires at all its pins. A jumper bar is left out, because the terminal
+    list shows it.
+    """
+    ports = [p for page in pages for cell in page.cells.values() for p in cell.ports]
+    ports += [p for page in pages for stub in page.stubs for p in (*stub.pins, stub.to)]
+    drawn = {(end, wire) for p in ports for end in (p.pin, *p.names) for wire in (*p.wires, p.wire)}
+    # A name that lists both ends of a wire draws it by itself.
+    alone = {glyph.wire for page in pages for glyph in page.glyphs}
+    found: dict[WireId, set[NodeId]] = {}
+    for wire in built.wires:
+        if wire.kind == "bar" or wire.id in alone:
+            continue
+        for end in wire.drawn or (wire.start, wire.end):
+            if isinstance(end, PinId) and end.tag not in figured and (end, wire.id) not in drawn:
+                found.setdefault(wire.id, set()).add(end)
+    return found
+
+
+def mismatches(
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    pages: Sequence[Grid],
+    undrawn: Mapping[WireId, Set[NodeId]] | None = None,
+) -> list[Finding]:
     """Return the findings of *sheet* when its *pages* do not match the wires of *built*.
 
     The list has at most one `page-mismatch` warning, one `earth-not-drawn`
     warning for each ground wire of a supply that the pages leave out
-    (`_ground_wires`), and one info for the wires that ferrule does not draw
-    yet (`_not_drawn_yet`). *pages* holds the final pages of the sheet, in
-    order. The list is empty when *built* has an error.
+    (`_ground_wires`), and one info for the wires that no page draws.
+    *pages* holds the final pages of the sheet, in order. *undrawn* is
+    `undrawn_ends()` of the package, or None when the pages draw every wire.
+    The list is empty when *built* has an error.
     """
     if any(f.level == "error" for f in built.findings):
         return []
     faults = [fault for fault in check_pages(pages, built, sheet) if _told(fault)]
-    if not faults:
-        return []
-    known = _not_drawn_yet(built, pages)
+    left = _left_out(built, sheet, faults, undrawn or {})
+    if faults and left:
+        without = replace(built, wires=tuple(w for w in built.wires if w.id not in left))
+        still = {_key(fault) for fault in check_pages(pages, without, sheet)}
+        faults = [fault for fault in faults if _key(fault) in still]
     grounds = _ground_wires(built)
-    left = {fault.wire for fault in faults if fault.wire in known}
-    grounded = {fault.wire for fault in faults if fault.wire in grounds}
-    wrong = [fault for fault in faults if fault.wire not in left | grounded]
+    grounded = grounds.keys() & (left | {fault.wire for fault in faults})
+    wrong = [fault for fault in faults if fault.wire not in grounded]
     found = [_warning(wrong, built, sheet, pages)] if wrong else []
     found += [
         finding(
@@ -88,9 +130,62 @@ def mismatches(built: BuiltProject, sheet: BuiltSheet, pages: Sequence[Grid]) ->
         for wire in built.wires
         if wire.id in grounded
     ]
-    if left:
-        found.append(_info([wire for wire in built.wires if wire.id in left], pages))
+    if left := left - grounded:
+        wires = [wire for wire in built.wires if wire.id in left]
+        found.append(_info(wires, f"{_sheet(pages)} does not draw"))
     return found
+
+
+def _left_out(
+    built: BuiltProject,
+    sheet: BuiltSheet,
+    faults: Sequence[Fault],
+    undrawn: Mapping[WireId, Set[NodeId]],
+) -> set[WireId]:
+    """Return the wires that *sheet* has to draw and that ferrule is known not to draw yet.
+
+    Each one is in *undrawn*. It is a jumper that a device type fits, or only
+    a `.pin()` asks for it. A wire is not one of them when the *faults* of the
+    sheet say that the page misses the pin itself, such as the Return pin of
+    a load.
+    """
+    missed = {end for f in faults if f.kind == "undrawn" and f.wire is None for end in f.ends}
+    drawing = drawing_sheets(built)
+    return {
+        wire.id
+        for wire in built.wires
+        if wire.id in undrawn and sheet.number in drawing[wire.id]
+        if wire.kind == "jumper" or (wire.sheet is None and missed.isdisjoint(undrawn[wire.id]))
+    }
+
+
+def _key(fault: Fault) -> tuple[object, ...]:
+    """Return what tells *fault* from the others. Its text can name another wire of the same pin."""
+    return (fault.kind, fault.where, fault.page, fault.wire, fault.ends, fault.part)
+
+
+def off_sheets(
+    built: BuiltProject, undrawn: Mapping[WireId, Set[NodeId]], told: Set[tuple[str, Where]]
+) -> list[Finding]:
+    """Return an info with the wires of *undrawn* that *built* lists no sheet for.
+
+    *told* holds the tag of the device and the place of the `.pin()` for
+    each earth `.pin()` that has an `earth-not-drawn` warning. The info
+    leaves out the wires of these to an earth rail. The place alone is not
+    enough, because one line of the file can declare several devices.
+    """
+    if any(f.level == "error" for f in built.findings):
+        return []
+    earths = {RailId(rail.name) for rail in built.rails if rail.earth}
+    drawing = drawing_sheets(built)
+    left = [
+        wire
+        for wire in built.wires
+        if wire.id in undrawn and not drawing[wire.id]
+        if earths.isdisjoint((wire.start, wire.end))
+        or told.isdisjoint((tag_of(end), Where(wire.file, wire.line)) for end in undrawn[wire.id])
+    ]
+    return [_info(left, "no sheet draws")] if left else []
 
 
 def _told(fault: Fault) -> bool:
@@ -146,15 +241,16 @@ def _warning(
     )
 
 
-def _info(wires: Sequence[BuiltWire], pages: Sequence[Grid]) -> Finding:
-    """Return the info for the sheet of *pages*, which leave out *wires*."""
+def _info(wires: Sequence[BuiltWire], says: str) -> Finding:
+    """Return the info that names the first of *wires* after *says*, such as "no sheet draws"."""
     return finding(
         "wire-not-drawn",
         Where(wires[0].file, wires[0].line),
-        problem=f"{_sheet(pages)} does not draw {'; '.join(_wire(wire) for wire in wires)}",
+        problem=f"{says} {_some(map(_wire, wires))}",
         hint=(
             "the wire list has every wire. ferrule does not yet draw the jumpers that a device"
-            " type fits, or some of the wires that only a .pin() asks for"
+            " type fits, or some of the wires that only a .pin() asks for. To draw a wire of a"
+            " .pin(), write it as a row in place of the .pin()"
         ),
         level="info",
     )
@@ -338,55 +434,4 @@ def _ground_wires(built: BuiltProject) -> dict[WireId, tuple[PinId, str]]:
         for pin, rail in ((wire.start, wire.end), (wire.end, wire.start))
         if isinstance(pin, PinId) and pin in sources
         if isinstance(rail, RailId) and rail.name in earths
-    }
-
-
-def _not_drawn_yet(built: BuiltProject, pages: Sequence[Grid]) -> set[WireId]:
-    """Return the wires of *built* that ferrule is known not to draw yet.
-
-    The wire's own record says that it is one:
-
-    - It is a jumper that a device type fits (`BuiltWire.kind`).
-    - Only a `.pin()` asks for it, and no end of it is a pin whose `.pin()`
-      wires a page draws. Those are the pins of a block, a Return pin, a
-      contact of an odd return, a pin on an earth rail, and a free pin of a
-      ZIPLink cable.
-
-    A wire that a pin or a name of *pages* carries is not one of them. The
-    page began to draw it, so a fault of the wire is a fault of the page.
-    """
-    ports = [p for page in pages for cell in page.cells.values() for p in cell.ports]
-    ports += [p for page in pages for stub in page.stubs for p in (*stub.pins, stub.to)]
-    carried = {p.wire for p in ports} | {wire for p in ports for wire in p.wires}
-    blocks = {device.tag for device in built.devices if device.drawn_as == "block"}
-    earths = {RailId(rail.name) for rail in built.rails if rail.earth}
-    loads = {(d.tag, part.name) for d in built.devices for part in d.parts if part.role == "Load"}
-    drawn: set[NodeId] = {
-        PinId(d.tag, d.seated.get(pin, pin)) for d in built.devices for pin in d.returns
-    }
-    free = {wire for cable in built.free_pins for pin in cable.pins for wire in pin.alone}
-    switched = odd_returns(built)
-    contacts = [ref for each in switched.values() for ref in each.contacts]
-    drawn |= {at.pin for ref in contacts for line in ref.pins for at in line}
-    for sheet in built.sheets:
-        for ref, _ in row_refs(sheet, switched):
-            if isinstance(ref, BuiltPartRef) and (ref.device, ref.part) in loads:
-                drawn |= {line[-1].pin for line in ref.pins if len(line) > 1}
-
-    def pinned(wire: BuiltWire) -> bool:
-        # The id of a wire to a card's pin holds that pin, and the wire ends at the cable's terminal.
-        ends = {wire.start, wire.end, wire.id.start, wire.id.end}
-        return (
-            wire.sheet is None
-            and wire.id not in free
-            and any(place.kind == "pin" for places in wire.places for place in places)
-            and not any(isinstance(end, PinId) and end.tag in blocks for end in ends)
-            and (drawn | earths).isdisjoint(ends)
-        )
-
-    return {
-        wire.id
-        for wire in built.wires
-        if wire.id not in carried
-        and (wire.kind == "jumper" or (wire.kind == "wire" and pinned(wire)))
     }

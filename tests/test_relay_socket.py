@@ -93,10 +93,12 @@ def generic(devices: str, rows: str) -> str:
     return HEAD + devices + 'with Sheet("S"):\n' + rows
 
 
-def test_an_ice_cube_drawing_builds_with_no_finding(tmp_path: Path) -> None:
+def test_an_ice_cube_drawing_builds_clean(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, ICE_CUBE)
     assert without_ratings(built.findings) == []
-    assert package(built).findings == ()
+    # Only a `.pin()` grounds the power supply, so no page draws that wire.
+    (found,) = package(built).findings
+    assert found.message == "no sheet draws the wire from PE to PWS1:PE"
 
 
 def test_the_wire_list_prints_the_pins_of_the_relay(tmp_path: Path) -> None:

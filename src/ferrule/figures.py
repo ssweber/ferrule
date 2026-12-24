@@ -18,7 +18,9 @@ each piece:
   sheet's first page draws it.
 - A piece that neither rule places goes on the first page, in the order
   of the package, that draws another piece of the device.
-- A device with no placed piece has no figure.
+- When no page has a figure of a device, the first page that names one of its
+  outputs by number, such as "PS1 / 1", draws one.
+- Any other device with no placed piece has no figure.
 
 The rows draw the mark of a wire (`BuiltWire.mark`). A wire that only a
 `.pin()` asks for is on no row, so its mark stands on the stub of its
@@ -337,17 +339,42 @@ def assign(
     return out
 
 
+def _with_numbers(
+    built: BuiltProject,
+    pages: Sequence[tuple[str, int]],
+    drawn: Mapping[str, Sequence[NodeId]],
+    numbered: Mapping[str, Sequence[NodeId]],
+) -> dict[str, dict[str, list[str]]]:
+    """Return the figures of `assign()`, with one for each device that has none and that a page names by number.
+
+    Only a figure says which output has the number of a name such as
+    "PS1 / 1". So the first page with such a name gets the figure of PS1.
+    """
+    assigned = assign(built, pages, drawn)
+    devices = blocks(built)
+    have = {tag for figures in assigned.values() for tag in figures}
+    asked = {label: list(pins) for label, pins in drawn.items()}
+    for label, _ in pages:
+        found = {pin: block_pin(devices, pin) for pin in numbered[label]}
+        new = {pin: at[0] for pin, at in found.items() if at is not None and at[0] not in have}
+        asked[label] += new
+        have |= set(new.values())
+    return assign(built, pages, asked) if asked != drawn else assigned
+
+
 def place(
     built: BuiltProject,
     pages: Sequence[tuple[str, int]],
     drawn: Mapping[str, Sequence[NodeId]],
+    numbered: Mapping[str, Sequence[NodeId]],
     wide: float,
     origin: tuple[float, float],
     style: Style = STYLE,
 ) -> dict[str, tuple[FigurePlace, ...]]:
     """Return the figures of each page of *pages*, by the page's label.
 
-    *drawn* holds the ids of the pins that the rows of each page draw.
+    *drawn* holds the ids of the pins that the rows of each page draw, and
+    *numbered* those of the outputs that its names give by a number.
     *wide* is the width of the widest reference to a page. Every zone gets
     that room, so no place depends on a reference's text. *origin* is a
     place on the grid of the page: the x of the left rail and the y of the
@@ -363,7 +390,7 @@ def place(
     top = inner + st.figure_top
     bottom = st.page_height - inner - st.title_height - st.row_clear
     edge = st.page_width - inner - st.figure_edge
-    assigned = assign(built, pages, drawn)
+    assigned = _with_numbers(built, pages, drawn, numbered)
     # How many figures draw each pin, by its id, such as PLC1:X1.
     count: dict[PinId, int] = {}
     for figures in assigned.values():
