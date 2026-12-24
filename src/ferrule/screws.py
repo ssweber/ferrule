@@ -10,6 +10,7 @@ says where each wire really starts.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field, replace
 
 from ferrule.connect import JOINING, Collected, Connection, Ret, groups
@@ -29,12 +30,15 @@ class UnfedScrew:
     `node` as its line pin, when a rail or a supply feeds its load pin. A
     breaker with its supply on pin 2 has such a pole. A changeover contact
     has none, because its common is the line pin of two poles.
+    `through_switch` is True when that supply comes only from the load side
+    of another switch.
     """
 
     element: Element
     node: int
     ring: bool = False
     backward: tuple[Pin, Pin] | None = None
+    through_switch: bool = False
 
 
 @dataclass
@@ -280,7 +284,9 @@ class _Tracer:
         if named and not have & {node for _, node in named}:
             nodes = self.col.nodes
             el, node = min(named, key=lambda s: (_spot(s[0]), nodes[s[1]].key))
-            self.unfed.append(UnfedScrew(el, node, ring, self._reversed(el.device, node)))
+            pole = self._reversed(el.device, node)
+            certain = pole is None or self._fed(self.col.pin(el.device, pole[1].name), certain=True)
+            self.unfed.append(UnfedScrew(el, node, ring, pole, not certain))
 
     def _reversed(self, rec: DeviceRec, node: int) -> tuple[Pin, Pin] | None:
         """Return the pole of *rec* that starts at *node*, when its load side is the one that is fed."""
@@ -296,12 +302,25 @@ class _Tracer:
             return poles[0]
         return None
 
-    def _fed(self, node: int) -> bool:
-        """Say whether a circuit comes to *node* from a rail that is no earth rail, or from a supply."""
+    def _fed(self, node: int, *, certain: bool = False) -> bool:
+        """Say whether a circuit comes to *node* from a rail that is no earth rail, or from a supply.
+
+        The circuit may come through other switches, and through each one from
+        either side. So the second of two breakers has its supply on the load
+        side when the first one is the wrong way round too. The common of a
+        changeover contact starts two poles, and a circuit that comes to one
+        of them never goes on through the other. With *certain*, leave out a
+        circuit that comes from the load side of a switch.
+        """
         col = self.col
         after: dict[int, set[int]] = {}
         starts = [(pin, n) for by in (self.rows, self.pins) for pin in by for n, _ in by[pin]]
-        for b, a in [*starts, *((end, a) for _, a, end in col.passes)]:
+        lines = Counter(line for line, _ in col.poles)
+        through = [(line, load) for line, load in col.poles if lines[line] == 1]
+        if not certain:
+            through += [(load, line) for line, load in col.poles]
+            through += [(end, a) for _, a, end in col.passes]
+        for b, a in [*starts, *through]:
             after.setdefault(self.whole(b), set()).add(self.whole(a))
         sources = {
             self.whole(n.index)

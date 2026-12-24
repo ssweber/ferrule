@@ -1081,7 +1081,7 @@ class Strip(Places):
                 made = Attach(*pins, kind=face.kind, numbers=[str(p) for p in sorted(at)])
                 made.wrong, made.at = face.resolved([]).wrong, face.at
             made.attr, made.plug = name, False
-            report_faces(project, [made], "attach-numbers")
+            report_faces(project, [made])
             self._rec.attach[name] = made
         if not self._own_groups:
             return

@@ -991,11 +991,6 @@ BACKWARD = {
     "a rail": (CB1, "", 'CB1.pin("2", P)'),
     "a terminal": (f"{CB1}\n{TB}", "with power(P): feed(TB[1])", 'CB1.pin("2", TB[1])'),
     "a bank": (f"{CB1}\n{BANK}", "with power(P): feed(TB.P)", 'CB1.pin("2", TB.P)'),
-    "a contact": (
-        f'{CB1}\n{R3}\nR3.spare("coil")',
-        "with power(P): feed(R3.contact)",
-        'CB1.pin("2", R3["14"])',
-    ),
     "a supply": (
         f'{CB1}\nPS1 = PowerSupply("PS1", volts_out="24vdc")',
         "",
@@ -1033,6 +1028,146 @@ def test_a_switch_that_is_fed_at_its_load_side_says_so(
             "move the supply to pin 1, and start the wire to the load at pin 2",
         )
     }
+
+
+LINES = 'L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac"); PE = Rail.earth("PE")\n'
+MOTOR = f'{LINES}M1 = Motor("M1").pin(Earth, PE)\n'
+FED_AT_2 = 'CB3.pin({"2": L1, "4": L2, "6": L3})'
+ALL_POLES = (
+    "the supply of {} is on pins 2, 4 and 6, its load side",
+    "move the supply to pins 1, 3 and 5, and start the wires to the load at pins 2, 4 and 6",
+)
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["feed first", "wire first"])
+@pytest.mark.parametrize(
+    ("wires", "places"),
+    [
+        ("", ['"1"', '"3"', '"5"']),
+        (
+            'M1.pin({"T1": CB3["1"], "T2": CB3["3"], "T3": CB3["5"]})',
+            ['CB3["1"]', 'CB3["3"]', 'CB3["5"]'],
+        ),
+        (
+            'M1.pin("T1", CB3["1"])\nM1.pin("T2", CB3["3"])\nM1.pin("T3", CB3["5"])',
+            ['CB3["1"]', 'CB3["3"]', 'CB3["5"]'],
+        ),
+        (
+            'M1.pin("T3", CB3["5"])\nM1.pin("T2", CB3["3"])\nM1.pin("T1", CB3["1"])',
+            ['CB3["5"]', 'CB3["3"]', 'CB3["1"]'],
+        ),
+    ],
+    ids=["a row", "one .pin()", "a .pin() for each pole", "the last pole first"],
+)
+def test_a_breaker_that_is_fed_at_its_load_side_is_one_finding(
+    tmp_path: Path, wires: str, places: list[str], wire_first: bool
+) -> None:
+    lines = "\n".join([FED_AT_2, wires][:: -1 if wire_first else 1])
+    rows = LOAD_R1 if wires else f'{LOAD_R1}\nwith power(CB3["1", "3", "5"]): load(M1)'
+    devices = f'{MOTOR}CB3 = Breaker("CB3", poles=3)\n{R1}\n{lines}'
+    _, built = build_any(tmp_path, panel(devices, rows))
+    (finding,) = without_ratings(built.findings)
+    assert (finding.message, finding.hint) == tuple(text.format("CB3") for text in ALL_POLES)
+    # Each pole has a caret, in the order of the file.
+    assert [caret_text(finding, n) for n in range(len(finding.frames))] == places
+
+
+def test_a_pole_with_no_feed_keeps_its_finding_beside_the_turned_poles(tmp_path: Path) -> None:
+    devices = f'{MOTOR}CB3 = Breaker("CB3", poles=3)\n{R1}\n' + FED_AT_2.replace(', "6": L3', "")
+    rows = f'{LOAD_R1}\nwith power(CB3["1", "3", "5"]): load(M1)'
+    _, built = build_any(tmp_path, panel(devices, rows))
+    assert sorted(f.message for f in built.findings if f.code == "not-fed") == [
+        'nothing else connects CB3["5"]',
+        "the supply of CB3 is on pins 2 and 4, its load side",
+    ]
+
+
+CB2 = CB1.replace("CB1", "CB2")
+TURNED = (
+    "the supply of {} is on pin 2, its load side",
+    "move the supply to pin 1, and start the wire to the load at pin 2",
+)
+# Each case: the devices, the rows, the .pin()s from the supply to R2, and the devices whose
+# supply is on the load side.
+IN_A_CHAIN = {
+    "two breakers": (
+        f"{CB1}\n{CB2}",
+        "",
+        ['CB1.pin("2", P)', 'CB2.pin("2", CB1["1"])', 'R2.pin("A1", CB2["1"])'],
+        ["CB1", "CB2"],
+    ),
+    "a terminal between them": (
+        f"{CB1}\n{CB2}\n{TB}",
+        'with power(CB1["1"]): feed(TB[1])',
+        ['CB1.pin("2", P)', 'CB2.pin("2", TB[1])', 'R2.pin("A1", CB2["1"])'],
+        ["CB1", "CB2"],
+    ),
+    "a row through the second one": (
+        f"{CB1}\n{CB2}\n{R4}",
+        'with power(CB1["1"]):\n    with wire(CB2): load(R4)',
+        ['CB1.pin("2", P)', 'R2.pin("A1", P)', 'R4.pin("A2", N1)'],
+        ["CB1"],
+    ),
+}
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["feed first", "wire first"])
+@pytest.mark.parametrize(
+    ("devices", "rows", "pins", "turned"), IN_A_CHAIN.values(), ids=list(IN_A_CHAIN)
+)
+def test_each_switch_of_a_chain_that_is_fed_at_its_load_side_says_so(
+    tmp_path: Path, devices: str, rows: str, pins: list[str], turned: list[str], wire_first: bool
+) -> None:
+    lines = "\n".join([*pins, 'R2.pin("A2", N1)'][:: -1 if wire_first else 1])
+    _, built = build_any(tmp_path, panel(f"{devices}\n{R1}\n{R2}\n{lines}", f"{LOAD_R1}\n{rows}"))
+    assert not_fed(built) == {f'{tag}["1"]': (TURNED[0].format(tag), TURNED[1]) for tag in turned}
+
+
+# Each case: the devices, the rows, and the .pin()s that bring a supply to pin 2 of CB2 through
+# another switch that is the right way round. CB2 is then turned, or its feed is missing.
+THROUGH_A_SWITCH = {
+    "a breaker": (f"{CB1}\n{CB2}", "with power(P): feed(CB1)", ['CB2.pin("2", CB1["2"])']),
+    "a breaker and a terminal": (
+        f"{CB1}\n{CB2}\n{TB}",
+        "with power(P):\n    with wire(CB1): feed(TB[1])",
+        ['CB2.pin("2", TB[1])'],
+    ),
+    "a contact in a row": (
+        f'{CB2}\n{R3}\nR3.spare("coil")',
+        "with power(P): feed(R3.contact)",
+        ['CB2.pin("2", R3["14"])'],
+    ),
+}
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["feed first", "wire first"])
+@pytest.mark.parametrize(
+    ("devices", "rows", "pins"), THROUGH_A_SWITCH.values(), ids=list(THROUGH_A_SWITCH)
+)
+def test_a_supply_from_the_load_side_of_another_switch_gives_both_ways_out(
+    tmp_path: Path, devices: str, rows: str, pins: list[str], wire_first: bool
+) -> None:
+    lines = [*pins, 'R2.pin("A1", CB2["1"]).pin("A2", N1)'][:: -1 if wire_first else 1]
+    text = panel("\n".join([devices, R1, R2, *lines]), f"{LOAD_R1}\n{rows}")
+    assert not_fed(build_any(tmp_path, text)[1]) == {
+        'CB2["1"]': (
+            "a supply comes to pin 2 of CB2, its load side, and none to pin 1",
+            "feed pin 1. Or, if CB2 is the wrong way round, move the supply to pin 1, and start "
+            "the wire to the load at pin 2",
+        )
+    }
+
+
+@pytest.mark.parametrize("wire_first", [False, True], ids=["feed first", "wire first"])
+def test_a_supply_on_one_throw_of_a_selector_never_comes_out_at_the_other(
+    tmp_path: Path, wire_first: bool
+) -> None:
+    # S1's common is 11. A supply on 14 can't come to 12, so CB1 has no supply on its load side.
+    pins = ['S1.pin("14", P)', 'CB1.pin("2", S1["12"])', FROM_CB1]
+    devices = [CB1, 'S1 = ControlRelay("S1", contacts="SPDT")', R1, R2]
+    lines = [*devices, *pins[:: -1 if wire_first else 1]]
+    said = not_fed(build_any(tmp_path, panel("\n".join(lines), LOAD_R1))[1])
+    assert said['CB1["1"]'][0] == 'nothing else connects CB1["1"]'
 
 
 def test_a_core_of_a_cable_feeds_a_load_side(tmp_path: Path) -> None:

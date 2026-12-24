@@ -929,7 +929,7 @@ class _Collector:
             plug = found.plug
             out.fits.add(id(plug))
             joined = found.pins()
-            if joined or not plug.pins:
+            if (joined or not plug.pins) and id(plug) not in mounting.beside:
                 # A device with no pins leaves nothing to check.
                 out.used.add(id(plug))
             if joined:

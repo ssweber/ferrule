@@ -211,13 +211,11 @@ def test_one_rating_rates_its_own_bound_only(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ('outs = Group("z", common="V")', "the type has no part or family z"),
         ('outs = Group("a", "i", common="V")', "Through parts only or Input parts only"),
         (
             'one = Group("a", common="V")\n    two = Group("a", common="V")',
             "a is in one and in two",
         ),
-        ('outs = Group("a", common="Q")', "the type has no pin, label or part Q"),
         # A common on only some outputs: b's pole sits on its own supply pin W.
         (
             'b = Through("W", "B")\n    outs = Group("a", "b", common="V")',

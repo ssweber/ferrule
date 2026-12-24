@@ -204,6 +204,14 @@ def _not_a_wire_count(kind: str, wires: object) -> None:
     )
 
 
+def _here() -> Where:
+    """Return the place in the user's file that makes the declaration, for a finding about its pins."""
+    # `ferrule.context` needs this module, so the import waits for a call.
+    from ferrule.context import where
+
+    return where()
+
+
 def _as_tuple(given: object) -> object:
     """Return the numbers in *given* as a tuple of texts, or *given* itself when it is no list."""
     # A text is one number, and the items of a set or a dict have no order to pair pins by.
@@ -991,10 +999,7 @@ class Attach:
         self._stated: object = _as_tuple(numbers)
         self.numbers = self._stated if isinstance(self._stated, tuple) else None
         self.wrong: Wrong | None = None
-        # `ferrule.context` needs this module, so the import waits for a call.
-        from ferrule.context import where
-
-        self.at: Where | None = where()
+        self.at: Where | None = _here()
 
     def __set_name__(self, owner: type, name: str) -> None:
         self.attr = name
@@ -1112,6 +1117,7 @@ class Jumper:
     def __init__(self, a: str, b: str, *, when: str | None = None) -> None:
         self.ends: tuple[str, str] = (str(a), str(b))
         self.when = when
+        self.at = _here()
         self.attr: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -1137,6 +1143,7 @@ class Joins:
         if not pins:
             raise TypeError("Joins needs two pins or more.")
         self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
+        self.at = _here()
         self.attr: str | None = None
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -1201,6 +1208,9 @@ class Group:
         self.parts: tuple[str, ...] = tuple(str(p) for p in parts)
         self.common: tuple[str, ...] = tuple(names)
         self.output = False
+        # `at` is the line of the ratings, also in a file of ferrule. A finding about a name of
+        # the group points at the user's own line.
+        self.named_at = _here()
         given = per_point is not None or per_common is not None
         self.at: Where | None = written_at() if given else None
         self.per_point = self._rating("per_point", per_point)

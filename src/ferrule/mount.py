@@ -225,6 +225,9 @@ class Mounting:
     pair because of a mistake inside its own call, such as a device that
     fits no face. The mistake can be why such a device has no use and no
     tag, so the build reports no `device-unused` and no `untagged` for it.
+    `beside` holds the ids of the loads on such a device that have no pin of
+    their own to wire, such as a suppressor on a socket. They are in
+    `misfits` too, and they give the device no use.
     """
 
     pairs: list[Pair] = field(default_factory=list)
@@ -234,6 +237,7 @@ class Mounting:
     cycles: set[int] = field(default_factory=set)
     lost: list[Request] = field(default_factory=list)
     misfits: set[int] = field(default_factory=set)
+    beside: set[int] = field(default_factory=set)
 
     def drop(self, rec: DeviceRec) -> None:
         """Add *rec* to `dropped`, once."""
@@ -265,6 +269,8 @@ def pair(requests: Sequence[Request]) -> Mounting:
     found = [p for p in found if not out.is_dropped(p.plug)]
     fit = {id(p.request) for p in found}
     out.misfits = {id(rec) for r in wrong if id(r) not in fit for rec in (r.device, r.on)}
+    out.beside = {id(p.plug) for p in found if id(p.socket) in out.misfits and _load_only(p)}
+    out.misfits |= out.beside
     called = list(found)
     found = _one_host(found, out)
     found = _across(found, out)
@@ -283,6 +289,15 @@ def pair(requests: Sequence[Request]) -> Mounting:
     out.pairs = sorted(found, key=_socket_order)
     out.findings += [found for p in out.pairs if (found := _labels(p)) is not None]
     return out
+
+
+def _load_only(p: Pair) -> bool:
+    """Say whether the plug of *p* has only loads, with each of their pins on the plug's face."""
+    parts = p.plug.parts.values()
+    on_face = p.plug.attach[p.plug_face].pins
+    return (
+        bool(parts) and set(p.plug.pins) <= {*on_face} and all(isinstance(x, Load) for x in parts)
+    )
 
 
 def _labels(p: Pair) -> Finding | None:
@@ -502,6 +517,8 @@ def _call(
 
     A request that fails adds its finding to *out* and drops a device: the
     one with the plug, or the device that it mounts when that is unclear.
+    A request can fail only because an earlier device of the call was not
+    mounted. The finding about the earlier device then covers it.
     """
     # Each face that the call has paired, with the device on its other side.
     taken: dict[tuple[int, str], DeviceRec] = {}
@@ -513,6 +530,7 @@ def _call(
         if r.face is not None and r.face in r.on.attach
     }
     placed: list[DeviceRec] = [requests[0].receiver]
+    failed: list[DeviceRec] = []
     pairs: list[Pair] = []
     for r in requests:
         x = r.device
@@ -532,10 +550,18 @@ def _call(
         mistake = _mistake(r, fits, homes, held, filled=filled)
         if mistake is not None:
             # When the only face left for the device is one that a finding dropped, that finding
-            # covers the device.
-            if not (r.face is None and not fits and _lost_home(x, homes)):
+            # covers the device. So does the finding about the device that it would go onto.
+            any_way = fits or _fits(r, homes, {})
+            on_failed = [] if r.alone or any_way else _fits(r, failed, taken)
+            if on_failed:
+                # The two would take these faces, so the call covers no other device there.
+                late = on_failed[0]
+                taken[(id(late.home), late.home_face)] = x
+                taken[(id(x), late.face)] = late.home
+            elif not (r.face is None and not fits and _lost_home(x, homes)):
                 out.findings.append(mistake)
-            out.drop(_plug_side(r, fits or _fits(r, homes, {})))
+            out.drop(_plug_side(r, any_way))
+            failed.append(x)
             continue
         fit = fits[0]
         home, other = fit.points(x)
