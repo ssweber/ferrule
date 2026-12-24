@@ -21,6 +21,8 @@ with panel:
 
 A `Location` is where things are mounted. Everything declared under `with panel:` is in the panel, and you can open the block again later. A wire from one location to another is field wiring, and the build lists those wires apart.
 
+The panel is the location that has both a supply and devices. The drawing shows the devices of every other location in a dash-dot box with the name of the location. When no location has both, the drawing has no such boxes.
+
 A `Rail` is a point that power comes in on, or the ground bar. `Rail.supply` declares the lines and the neutral of one supply, with the voltage. `Rail.earth` declares the ground bar. Earth pins land on it.
 
 ## Devices
@@ -182,7 +184,7 @@ The three `outside` lines are for wires that stay live when the main switch of t
 
 A supply that doesn't go through the main switch in the drawing counts as live. A 24 V rail can come from a power supply that you don't draw. If that power supply is behind the switch, write the usual color on the rail.
 
-ferrule never picks the main switch for you. When no switch has `main=True`, only a supply from another panel is orange, with everything that it feeds. Declare each supply under the panel that it comes from, as `F1` is under `mcc2`. When the locations of two supplies don't say which one is from another panel, ferrule leaves the colors empty and asks. You can also answer with `color="ORG,WHT/ORG"` on the supply that stays live.
+ferrule never picks the main switch for you. When no switch has `main=True`, only a supply from another panel is orange, with everything that it feeds. Declare each supply under the panel that it comes from, as `F1` is under `mcc2`. `mcc2` has a supply and no devices, so ferrule knows that it is not your panel. When the locations of two supplies don't say which one is from another panel, ferrule leaves the colors empty and asks. You can also answer with `color="ORG,WHT/ORG"` on the supply that stays live.
 
 ### A color for a kind of circuit
 

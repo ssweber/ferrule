@@ -164,7 +164,12 @@ def _weight(style: Style) -> list[Broken]:
                 4, f"a symbol's pen is {pens.symbol.width:g} pt and a wire's {pens.line.width:g}"
             )
         )
-    for what, mark in (("a cable mark", pens.detail), ("a dashed link", pens.link)):
+    marks = (
+        ("a cable mark", pens.detail),
+        ("a dashed link", pens.link),
+        ("the box of a location", pens.location),
+    )
+    for what, mark in marks:
         if mark.width > pens.line.width + 1e-9:
             found.append(
                 Broken(

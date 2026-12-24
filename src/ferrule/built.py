@@ -1415,6 +1415,11 @@ class BuiltProject:
     such as "job", to its text, in the order of the fields of
     `ferrule.project.TitleBlock`.
 
+    `panels` holds the name of each location that is this panel: a location with
+    both a supply and a device (`ferrule.another_panel.panels`). A page draws a box
+    around the devices of every other location. When `panels` is empty, the drawing
+    doesn't say which location is the panel, and no page has such a box.
+
     `lock_text` is the text of the lock that the build read, or "" when
     there was no lock. `write_lock()` compares the file with it. It is no
     result of the build, so `as_dict()` leaves it out.
@@ -1447,6 +1452,7 @@ class BuiltProject:
     free_pins: list[BuiltFreePins] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     channel_names: dict[str, dict[str, str]] = field(default_factory=dict)
+    panels: tuple[str, ...] = ()
     lock_text: str = field(default="", repr=False, compare=False)
 
     @property

@@ -96,6 +96,24 @@ def from_another_panel(model: Model, shop: ShopColors) -> dict[Supply, bool | No
     return answers
 
 
+def panels(model: Model, shop: ShopColors) -> tuple[str, ...]:
+    """Return the name of each location that is this panel, sorted.
+
+    These are the locations that have both a supply and a device, except where the
+    supply is from another panel. A location with a supply and no device is where the
+    power comes from. When the drawing doesn't say which of two supplies is from another
+    panel, the result holds the locations of both. It is empty when no location has both,
+    because the drawing then doesn't say which location is the panel.
+    """
+    holding = {id(rec.location) for rec in model.project.devices}
+    homes = {
+        at.name
+        for supply, live in from_another_panel(model, shop).items()
+        if not live and (at := came_from(model, supply)) is not None and id(at) in holding
+    }
+    return tuple(sorted(homes))
+
+
 def _said(lines: list[Rail], shop: ShopColors) -> bool | None:
     """Say whether the colors of *lines*, the ungrounded lines of one supply, say that it stays live.
 

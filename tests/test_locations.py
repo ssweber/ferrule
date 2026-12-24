@@ -1,0 +1,472 @@
+"""A box stands around each run of devices in one location outside the panel.
+
+`page_checks.location_faults()` holds the rule: each device outside the
+panel stands in the box of its own location, and nothing else does. It reads
+the drawn boxes and the locations of the build, and not the areas that
+`ferrule.grid.locations` finds. The first tests run it over the composed
+drawings, with their devices spread over the panel and other locations by
+`scattered()`, in each pattern of `SPREADS`. The others draw one small panel
+for each case.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from itertools import accumulate, cycle
+from pathlib import Path
+from typing import Any
+
+import page_checks
+import pytest
+from crossed import cross
+from test_label_room import COMPOSED, build
+from ways import STYLES, WAYS
+
+import ferrule
+import ferrule.grid.layers
+from ferrule.built import BuiltProject
+from ferrule.grid.layers import AtBox
+from ferrule.grid.locations import areas
+from ferrule.grid.page import Package, Page, draw, package
+from ferrule.grid.place import Put, _Placer, overlaps
+from ferrule.scene import Polyline, Scene, Text
+from ferrule.strokes import dashes
+from ferrule.style import PRESETS, STYLE, Pen
+from ferrule.svg import svg
+
+# Runs of one location, of two locations in one row, and a stack of rows. The name of
+# the field location is wider than most symbols.
+SHOP = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    TB1 = Strip("TB1", T=Terminals(1))
+    R1 = ControlRelay("R1", "Run")
+    R2 = ControlRelay("R2", "Fault")
+    R3 = ControlRelay("R3", "Ready")
+with Location("Door"):
+    PB1 = Pushbutton("PB1", "Stop", contacts="NC")
+    PB2 = Pushbutton("PB2", "Start", contacts="NO")
+    PL1 = PilotLight("PL1", "Ready", color="green")
+    PL2 = PilotLight("PL2", "Fault", color="red")
+with Location("Conveyor drive end"):
+    LS1 = LimitSwitch("LS1", "Guard closed")
+    LS2 = LimitSwitch("LS2", "Belt tight")
+    LS3 = LimitSwitch("LS3", "Door closed")
+    PX1 = Sensor("PX1", "Part in place").pin("BU", N)
+with Sheet("Control"):
+    with power(P, ret=N):
+        with wire(~PB1, Or(PB2, R1), TB1.T, LS1, LS2): load(R1)
+        with wire(PX1): load(R2)
+        with wire(LS3): load(R3)
+        with wire(R3): load(PL1)
+        with wire(R2): load(PL2)
+"""
+
+# Three devices side by side, each in a place of its own, and the same in the row under them.
+# The name of the place of PL1 is much wider than the lamp, which stands beside the right rail.
+DEEP = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1 = ControlRelay("R1")
+    R2 = ControlRelay("R2").spare("contact")
+with Location("The panel door of the packing line"):
+    PL1 = PilotLight("PL1", color="green")
+with Location("The first conveyor"):
+    LS1 = LimitSwitch("LS1")
+    LS5 = LimitSwitch("LS5")
+with Location("The second conveyor"):
+    LS2 = LimitSwitch("LS2")
+    LS4 = LimitSwitch("LS4")
+with Location("The third conveyor"):
+    LS3 = LimitSwitch("LS3")
+    LS6 = LimitSwitch("LS6")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1, LS2("20", color="VIO"), LS3): load(R1)
+        with wire(LS4, LS5, LS6): load(R2)
+        with wire(R1): load(PL1)
+"""
+
+# Two switches in a row between two rows with one switch each. The box around the outer two
+# would cut the box of the middle row in part.
+SHORT_LONG_SHORT = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1, R2, R3 = [ControlRelay(f"R{i}").spare("contact") for i in (1, 2, 3)]
+with Location("Field"):
+    LS1, LS2, LS3, LS4 = [LimitSwitch(f"LS{i}") for i in (1, 2, 3, 4)]
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1): load(R1)
+        with wire(LS2, LS3): load(R2)
+        with wire(LS4): load(R3)
+"""
+
+# The spare core of the cable puts a track between the motor and its ground row.
+SPARE_CORE_ABOVE_THE_GROUND_ROW = """
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN, FIELD = Location("Panel"), Location("Field")
+with MAIN:
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
+    Q1 = Breaker("Q1", poles=3)
+with FIELD:
+    X1 = Strip("X1", G=Terminals([1, 2, 3, "PE"]))
+    M1 = Motor("MTR1")
+W1 = Cable("W1", cores=["BN", "BK", "GY", "GNYE"], ends=(FIELD, FIELD))
+with Sheet("S"):
+    with power(L1, L2, L3), wire(Q1, X1[1, 2, 3], (W1.BN, W1.BK, W1.GY)): load(M1)
+    with power(PE), wire(X1.PE): feed(M1.earth)
+"""
+
+# The location of each device in turn, "Main" for the panel. With the first pattern, most
+# neighbors are in two places. The next one has only the field, so runs of each length stand
+# over each other. The last two have long runs with a break at places that shift from row to row.
+# The wide name is wider than most symbols.
+WIDE = "Conveyor drive end"
+SPREADS = {
+    "mixed": (WIDE, "Main", WIDE, "Door", WIDE, "Main"),
+    "all outside": ("Field",),
+    "one inside": (WIDE, WIDE, WIDE, WIDE, "Main"),
+    "two runs": ("Field", "Field", WIDE, WIDE, WIDE, "Field", "Main"),
+}
+
+# The description of each device in turn.
+DESCRIPTIONS = (
+    "Guard door closed",
+    "Belt",
+    "Infeed belt runs in the reverse direction",
+    "Pump number one starter main breaker",
+)
+
+# One device in a box whose name is wider than the symbol. The description is wider still when
+# it stands on one line.
+WIDE_NAMES = {
+    "three lines": """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    M1 = Motor("MTR1")
+with Location("Conveyor drive end"):
+    Q1 = Breaker("Q1", "Guard door closed", poles=3)
+with Sheet("One"):
+    with power(L1, L2, L3), wire(Q1): load(M1)
+""",
+    "one line": """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1 = ControlRelay("R1").spare("contact")
+with Location("Operator station"):
+    LS1 = LimitSwitch("LS1", "Pump number one starter main breaker")
+with Sheet("One"):
+    with power(P, ret=N), wire(LS1): load(R1)
+""",
+    "a color": """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")
+    PL4 = PilotLight("PL4", color="green")
+with Location("Field"):
+    LS3 = LimitSwitch("LS3", "Infeed belt runs in the reverse direction for the outfeed")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1("1", color="VIO"), Or(LS2("2", color="VIO"), LS3)): load(PL4)
+""",
+}
+
+RAILS = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+"""
+
+
+def boxes(page: Page) -> list[tuple[str, list[str]]]:
+    """Return the location of each box of *page*, with the tags in it."""
+    glyphs = page.placed.grid.glyphs
+    return [
+        (each.text, [glyphs[index].text for index in each.at.glyphs])
+        for each in page.placed.entries
+        if isinstance(each.at, AtBox)
+    ]
+
+
+def every_box(found: Package) -> list[tuple[str, list[str]]]:
+    return [each for page in found.pages for each in boxes(page)]
+
+
+def scattered(built: BuiltProject, spread: str = "mixed") -> BuiltProject:
+    """Return *built* with its devices and its strips spread over locations as `SPREADS` says.
+
+    Each device gets the next of `DESCRIPTIONS`. A long one wraps in the room that it has.
+    """
+    turn, texts = cycle(SPREADS[spread]), cycle(DESCRIPTIONS)
+    return replace(
+        built,
+        devices=tuple(
+            replace(each, location=next(turn), description=next(texts)) for each in built.devices
+        ),
+        strips=tuple(replace(each, location=next(turn)) for each in built.strips),
+        panels=("Main",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "way", "spread"), cross(COMPOSED, {n: n for n in WAYS}, {n: n for n in SPREADS})
+)
+def test_each_device_outside_the_panel_stands_in_the_box_of_its_own_location(
+    text: str, way: str, spread: str
+) -> None:
+    built = scattered(build(text), spread)
+    found = package(built, WAYS[way])
+    assert page_checks.location_faults(built, found, WAYS[way]) == []
+    for page in found.pages:
+        assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("text", WIDE_NAMES.values(), ids=WIDE_NAMES)
+def test_no_wire_number_stands_on_the_side_of_a_box_with_a_wide_text(text: str, way: str) -> None:
+    built = build(text)
+    found = package(built, WAYS[way])
+    assert every_box(found)
+    assert page_checks.package_faults(built, found, WAYS[way]) == []
+    assert [each for page in found.pages for each in overlaps(page.placed) if not each.tight] == []
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_examples_and_the_shop_drawing_hold_the_rule(way: str) -> None:
+    folder = Path(__file__).parent.parent / "examples"
+    for built in (
+        build(SHOP),
+        build(DEEP),
+        build(SHORT_LONG_SHORT),
+        build(SPARE_CORE_ABOVE_THE_GROUND_ROW),
+        *(ferrule.build(ferrule.record(folder / n / f"{n}.py")) for n in ("pump", "tumbler")),
+    ):
+        found = package(built, WAYS[way])
+        assert every_box(found)
+        assert page_checks.package_faults(built, found, WAYS[way]) == []
+
+
+def test_the_check_finds_a_page_with_no_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ferrule.grid.layers, "areas", lambda *_: ())
+    built = build(SHOP)
+    faults = page_checks.location_faults(built, package(built))
+    assert "page 2: PB1 in Door stands in 0 boxes" in faults
+
+
+def test_the_check_finds_a_box_with_no_name_or_with_the_text_of_another_symbol() -> None:
+    built = build(SHOP)
+    found = package(built)
+    (page,) = found.pages
+    placed = page.placed
+
+    def patched(entry: int, texts: Callable[[Put], tuple[Text, ...]]) -> list[str]:
+        puts = tuple(
+            replace(put, texts=texts(put)) if put.entry == entry else put for put in placed.puts
+        )
+        pages = replace(found, pages=(replace(page, placed=replace(placed, puts=puts)),))
+        return page_checks.location_faults(built, pages)
+
+    (box, frame), *_ = [
+        (index, put)
+        for put in placed.puts
+        for index in [put.entry]
+        if isinstance(placed.entries[index].at, AtBox)
+    ]
+    assert any("PB1, which is in Door" in fault for fault in patched(box, lambda put: ()))
+    # The tag of R3, which is in the panel, moves onto the name of the box.
+    tag = next(put.entry for put in placed.puts if [t.text for t in put.texts] == ["R3"])
+    (name,) = frame.texts
+    moved = patched(tag, lambda put: (replace(put.texts[0], x=name.x + 9, y=name.y),))
+    assert any("'R3' stands in a box of Door" in fault for fault in moved)
+
+
+@pytest.mark.parametrize(
+    ("way", "step"),
+    [
+        # A name is wide along the lines of a level page, and across those of an upright one.
+        ("us", "_fit_boxes_along"),
+        ("iec-level", "_fit_boxes_along"),
+        *((way, "_fit_boxes_across") for way in STYLES),
+    ],
+)
+def test_the_check_finds_a_side_with_no_room(
+    way: str, step: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def still(self: _Placer, laid: Any) -> None:
+        sizes = [list(each) for each in (self.before, self.after, self.above, self.below)]
+        real(self, laid)
+        self.before, self.after, self.above, self.below = sizes
+
+    real = getattr(_Placer, step)
+    monkeypatch.setattr(_Placer, step, still)
+    # In these drawings, symbols of two locations stand one over the other.
+    ids = ("a terminal group, an or, later, 1 lines", "two prox on one return core")
+    stacked = [scattered(build(c.values[0])) for c in COMPOSED if c.id in ids]
+    assert len(stacked) == len(ids)
+    found = []
+    for built in (build(SHOP), build(DEEP), *stacked):
+        pages = package(built, STYLES[way])
+        found += page_checks.location_faults(built, pages, STYLES[way])
+    assert found
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_a_run_of_one_location_shares_a_box(way: str) -> None:
+    found = package(build(SHOP), STYLES[way])
+    drive = [tags for name, tags in every_box(found) if name == "Conveyor drive end"]
+    door = [tags for name, tags in every_box(found) if name == "Door"]
+    assert ["LS1", "LS2"] in drive
+    assert ["PL1", "PL2"] in door
+    # A contact of R1, which is in the panel, stands beside PB2.
+    assert all("R1" not in tags for tags in (*drive, *door))
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_no_box_cuts_another_box_of_its_location_in_part(way: str) -> None:
+    found = every_box(package(build(SHORT_LONG_SHORT), STYLES[way]))
+    assert found == [("Field", ["LS1"]), ("Field", ["LS2", "LS3"]), ("Field", ["LS4"])]
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_a_motor_and_the_earth_pin_of_its_ground_row_share_a_box(way: str) -> None:
+    found = every_box(package(build(SPARE_CORE_ABOVE_THE_GROUND_ROW), STYLES[way]))
+    assert [tags for _, tags in found if "MTR1" in tags] == [["MTR1", "MTR1:PE"]]
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_a_terminal_of_the_panel_parts_two_runs(way: str) -> None:
+    rows = """
+    TB1 = Strip("TB1", T=Terminals(1))
+    R1 = ControlRelay("R1").spare("contact")
+with Location("Field"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1, TB1.T, LS2): load(R1)
+"""
+    found = package(build(RAILS + rows), STYLES[way])
+    assert every_box(found) == [("Field", ["LS1"]), ("Field", ["LS2"])]
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_a_box_that_a_page_cut_parts_is_closed_on_each_page(way: str) -> None:
+    n = range(1, 61)
+    text = RAILS + "".join(f'    R{i} = ControlRelay("R{i}").spare("contact")\n' for i in n)
+    text += 'with Location("Field"):\n'
+    text += "".join(f'    LS{i} = LimitSwitch("LS{i}")\n' for i in n)
+    text += 'with Sheet("One"):\n    with power(P, ret=N):\n'
+    text += "".join(f"        with wire(LS{i}): load(R{i})\n" for i in n)
+    built = build(text)
+    found = package(built, STYLES[way])
+    assert len(found.pages) > 1
+    assert [len(boxes(page)) for page in found.pages] == [1] * len(found.pages)
+    assert page_checks.location_faults(built, found, STYLES[way]) == []
+
+
+def test_the_panel_is_the_location_of_the_supply() -> None:
+    assert build(SHOP).panels == ("Panel",)
+
+
+def test_no_box_stands_where_the_drawing_does_not_say_which_location_is_the_panel() -> None:
+    text = SHOP.replace(
+        'with Location("Panel"):\n    P, N = Rail.supply("24vdc", "0vdc")\n',
+        'P, N = Rail.supply("24vdc", "0vdc")\nwith Location("Panel"):\n',
+    )
+    built = build(text)
+    assert built.panels == ()
+    assert every_box(package(built, PRESETS["us"])) == []
+
+
+def test_a_location_with_a_supply_and_no_device_is_not_the_panel() -> None:
+    """The power comes from a location that has only the supply. So nothing says which one is the panel."""
+    text = SHOP.replace(
+        'with Location("Panel"):\n    P, N = Rail.supply("24vdc", "0vdc")\n',
+        'with Location("MCC1"):\n    P, N = Rail.supply("24vdc", "0vdc")\nwith Location("Panel"):\n',
+    )
+    built = build(text)
+    assert built.panels == ()
+    assert every_box(package(built, PRESETS["us"])) == []
+
+
+def test_no_box_stands_around_either_of_two_panels() -> None:
+    """Each of the two locations has a supply and devices, so the build calls neither the other panel."""
+    text = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("One"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1 = ControlRelay("R1")
+with Location("Two"):
+    P2, N2 = Rail.supply("48vdc", "0v2")
+    R2 = ControlRelay("R2")
+with Location("Field"):
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+with Sheet("A"):
+    with power(P, ret=N):
+        with wire(LS1, R2): load(R1)
+    with power(P2, ret=N2):
+        with wire(LS2, R1): load(R2)
+"""
+    built = build(text)
+    assert built.panels == ("One", "Two")
+    assert {name for name, _ in every_box(package(built, PRESETS["us"]))} == {"Field"}
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_the_side_of_a_box_is_one_dash_dot_line_around_its_devices(way: str) -> None:
+    built, style = build(SHOP), STYLES[way]
+    page = package(built, style).pages[0]
+    count = len(areas(page.placed.grid, built))
+    drawn = [
+        shape
+        for put in page.placed.puts
+        for shape in put.shapes
+        if isinstance(shape, Polyline) and shape.role == "location"
+    ]
+    assert len(drawn) == count > 1
+    assert all(len(set(shape.points)) == 4 for shape in drawn)
+    assert all(shape.points[0] == shape.points[-1] for shape in drawn)
+    assert len(style.pens.location.between) == 3
+    assert svg(draw(built, page), style).count('class="location"') >= count
+
+
+@pytest.mark.parametrize("side", [100, 31.5, 9])
+def test_a_dash_dot_line_starts_and_ends_on_a_dash_and_dashes_around_each_corner(
+    side: float,
+) -> None:
+    points = ((0, 0), (60, 0), (60, side), (0, side), (0, 0))
+    pen = Pen(0.5, 8, (2, 1, 2))
+    rule = dashes(points, pen)
+    # A dash, and then a gap, a dot, a gap and a dash each time.
+    assert len(rule) % 4 == 1
+    assert all(rule[i : i + 3] == [2, 1, 2] for i in range(1, len(rule), 4))
+    ends = [0.0, *accumulate(rule)]
+    assert ends[-1] >= 120 + 2 * side
+    for corner in (60, 60 + side, 120 + side):
+        (at,) = [i for i in range(len(rule)) if ends[i] < corner < ends[i + 1]]
+        assert at % 4 == 0
+
+
+def test_a_scene_that_asks_for_no_fit_repeats_the_pen_of_the_dash_dot_line() -> None:
+    scene = Scene(20, 20, (Polyline(((0, 0), (9, 0)), "location"),))
+    style = replace(STYLE, pens=replace(STYLE.pens, location=Pen(0.5, 8, (2, 1, 2))))
+    assert ".location{stroke-width:0.5;stroke-dasharray:8 2 1 2}" in svg(scene, style)

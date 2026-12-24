@@ -216,7 +216,8 @@ def test_a_field_that_the_look_works_out_is_no_key_and_the_hint_names_the_key_to
     [
         "look.line_gap = 1\nsymbols.breaker_radius = 2",
         "look.line_gap = 1\nsymbols.post = 0.4",
-        "look.fine = 0\nline.detail.weight = 1\nline.link.weight = 1\nline.grid.weight = 1",
+        "look.fine = 0\nline.detail.weight = 1\nline.link.weight = 1\nline.location.weight = 1"
+        "\nline.grid.weight = 1",
         "look.frame = 0\nline.outline.weight = 2",
     ],
 )

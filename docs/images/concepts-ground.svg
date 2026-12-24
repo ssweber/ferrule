@@ -7,6 +7,7 @@ text{fill:black;stroke:none}
 .symbol{stroke-width:0.72}
 .detail{stroke-width:0.48}
 .link{stroke-width:0.48;stroke-dasharray:2.7}
+.location{stroke-width:0.48;stroke-dasharray:8.1 1.8 1.08 1.8}
 .outline{stroke-width:1.08}
 .grid{stroke-width:0.48}
 text.tag{font-size:8px;font-weight:bold}
@@ -359,7 +360,7 @@ text.xref{font-size:7px}
     <line class="line" x1="273.6" y1="93.6" x2="554.4" y2="93.6" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="MTR1">
-    <text class="number" x="403.2" y="90.6" text-anchor="middle">121</text>
+    <text class="number" x="397.7" y="90.6" text-anchor="middle">121</text>
    </g>
   </g>
  </g>
@@ -394,7 +395,7 @@ text.xref{font-size:7px}
     <line class="line" x1="273.6" y1="108" x2="554.4" y2="108" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="MTR1">
-    <text class="number" x="403.2" y="105" text-anchor="middle">122</text>
+    <text class="number" x="397.7" y="105" text-anchor="middle">122</text>
    </g>
   </g>
  </g>
@@ -429,7 +430,7 @@ text.xref{font-size:7px}
     <line class="line" x1="273.6" y1="122.4" x2="554.4" y2="122.4" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="MTR1">
-    <text class="number" x="403.2" y="119.4" text-anchor="middle">123</text>
+    <text class="number" x="397.7" y="119.4" text-anchor="middle">123</text>
    </g>
   </g>
  </g>
@@ -480,7 +481,7 @@ text.xref{font-size:7px}
     <line class="line" x1="576" y1="129.6" x2="576" y2="158.4" />
    </g>
    <g class="layer numbers" data-glyph="11" data-device="MTR1">
-    <text class="number" x="414" y="155.4" text-anchor="middle">PE</text>
+    <text class="number" x="397.7" y="155.4" text-anchor="middle">PE</text>
    </g>
   </g>
   <g class="layer labels" data-glyph="8">
@@ -631,5 +632,9 @@ text.xref{font-size:7px}
   <g class="layer pins" data-glyph="9" data-device="X1">
    <text class="pin" x="190.8" y="155.6" text-anchor="middle">X1-PE</text>
   </g>
+ </g>
+ <g class="layer locations" data-location="Machine">
+  <polyline class="location" points="543.4,72.58 610.26,72.58 610.26,165.6 543.4,165.6 543.4,72.58" style="stroke-dasharray:7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 14.79 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 14.79 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 7.25 1.8 1.08 1.8 14.79 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54 1.8 1.08 1.8 7.54" />
+  <text class="description" x="546.4" y="79.61">Machine</text>
  </g>
 </svg>

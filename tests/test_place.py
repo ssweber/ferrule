@@ -840,11 +840,13 @@ def lines_of(found: Placed, glyph: int, name: str) -> list[str]:
 def test_a_description_stays_on_one_line_when_the_room_beside_its_glyph_is_free(tumbler) -> None:
     """With the sizes of the style with no look, sheet 8 has room for each description on one line.
 
+    The test draws no box around a location, because the side of a box takes
+    some of that room.
     The presets print a description at 7 pt, where this style prints it at
     6.5 pt, and R3's description then wraps onto two lines.
     """
     style = Style()
-    found = sheet_of(tumbler, 8, style=style)
+    found = sheet_of(replace(tumbler, panels=()), 8, style=style)
     for index, glyph in enumerate(found.grid.glyphs):
         if glyph.description and glyph.kind != "source":
             assert lines_of(found, index, "description") == [glyph.description]
@@ -1171,7 +1173,7 @@ def test_the_group_of_a_layer_entry_names_its_glyph_and_its_device(tumbler) -> N
     found = sheet_of(tumbler, 8)
     groups = [g for g in nested(draw(found, tumbler).items) if g.classes[0] == "layer"]
     held = [dict(g.data) for g in groups]
-    assert all("glyph" in data for data in held)
+    assert all(("glyph" in data) != ("location" in data) for data in held)
     assert {"LS3", "R4", "SV1", "TB4"} <= {data.get("device") for data in held}
 
 

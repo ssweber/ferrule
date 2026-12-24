@@ -33,7 +33,7 @@ from urllib.parse import quote
 
 from ferrule.scene import Arc, Circle, Group, Item, Line, Polygon, Polyline, Rect, Scene, Text
 from ferrule.strokes import cap, dashes, join, num
-from ferrule.style import STYLE, Style
+from ferrule.style import STYLE, Pen, Style
 
 # The page is placed with Helvetica's widths (fonts.py). Nimbus Sans and TeX Gyre
 # Heros are copies of Helvetica. Arial, Liberation Sans and Arimo have Helvetica's widths
@@ -87,7 +87,8 @@ def _css(style: Style) -> str:
     """Return the rules of the `<style>` block: one for each stroke role and each text role."""
     rules = ["text{fill:black;stroke:none}", ".fill{fill:black}"]
     for role, pen in style.pens.items():
-        dash = "" if pen.dash is None else f";stroke-dasharray:{num(pen.dash)}"
+        rule = [] if pen.dash is None else [pen.dash, *pen.between]
+        dash = f";stroke-dasharray:{' '.join(map(num, rule))}" if rule else ""
         if (own := cap(style, role)) != cap(style):
             dash = f";stroke-linecap:{own}"
         rules.append(f".{role}{{stroke-width:{num(pen.width)}{dash}}}")
@@ -142,12 +143,12 @@ def _add(parent: ET.Element, item: Item, fit: Style | None, files: Mapping[str, 
                 "x2": num(item.x2),
                 "y2": num(item.y2),
             }
-            dash = None if fit is None else fit.pens[item.role].dash
-            _fit(attrs, ((item.x1, item.y1), (item.x2, item.y2)), dash)
+            pen = None if fit is None else fit.pens[item.role]
+            _fit(attrs, ((item.x1, item.y1), (item.x2, item.y2)), pen)
             ET.SubElement(parent, "line", attrs)
         case Polyline():
             attrs = {"class": item.role, "points": _points(item.points)}
-            _fit(attrs, item.points, None if fit is None else fit.pens[item.role].dash)
+            _fit(attrs, item.points, None if fit is None else fit.pens[item.role])
             ET.SubElement(parent, "polyline", attrs)
         case Polygon():
             role = f"{item.role} fill" if item.fill else item.role
@@ -180,11 +181,9 @@ def _add(parent: ET.Element, item: Item, fit: Style | None, files: Mapping[str, 
             ET.SubElement(parent, "text", attrs).text = item.text
 
 
-def _fit(
-    attrs: dict[str, str], points: tuple[tuple[float, float], ...], dash: float | None
-) -> None:
-    """Add to *attrs* the dashes that fit the path through *points*, unless *dash* is None."""
-    rule = [] if dash is None else dashes(points, dash)
+def _fit(attrs: dict[str, str], points: tuple[tuple[float, float], ...], pen: Pen | None) -> None:
+    """Add to *attrs* the dashes of *pen* that fit the path through *points*, unless *pen* is None."""
+    rule = [] if pen is None else dashes(points, pen)
     if rule:
         attrs["style"] = f"stroke-dasharray:{' '.join(num(v) for v in rule)}"
 

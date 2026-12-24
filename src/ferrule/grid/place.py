@@ -156,6 +156,17 @@ the whole sheet before the cut, so a cable has one pitch on all its pages
 (`Track.pitch`). The first of the pins and the last have the room of any
 row on their other side.
 
+The box around the devices of a location (`ferrule.grid.locations`) stands
+`Style.line_clear` past everything that its symbols print, with the name of the
+location in its top left corner. The name takes room only over what stands
+under it (`_Placer._first_sides`). The sides stand in the first and the last
+column of the box, and in its first and last track. `_Placer._fit_boxes_along`
+and `_Placer._fit_boxes_across` place the sides, and grow those columns and
+tracks for them. A text of the box wraps before it reaches a side. The number
+of a wire that crosses a side stands outside the box. The number of a wire
+between two symbols of the box stands inside it. `overlaps()` counts the sides
+as lines.
+
 No layer states a place. An entry names an anchor (`ferrule.grid.layers`),
 and the anchor is a slot or a pin of a symbol (`ferrule.symbols`), or a
 lead, a cell, the room after a track, the contact list of a coil or the
@@ -193,6 +204,7 @@ from ferrule.grid.cells import (
 from ferrule.grid.comments import lay_comments, narrowest
 from ferrule.grid.layers import (
     Anchor,
+    AtBox,
     AtCell,
     AtComment,
     AtLead,
@@ -247,7 +259,8 @@ class Put:
     wrapped has one `Text` for each line. `shapes` holds what the entry
     draws beside text: a stub with its earth mark, the line from an earth
     pin to a ground row, the small contact before a reference, the picture
-    of a line of a contact list, or the dashed line of a link.
+    of a line of a contact list, the dashed line of a link, or the sides of
+    the box around a location.
     """
 
     entry: int
@@ -334,7 +347,8 @@ class Placed:
         starts and the track ends, or the last of the fixed tracks after
         it. The list of a coil starts from where the line of the coil's
         track meets the end of the last column. The place of a comment is
-        that of its first line of text.
+        that of its first line of text, and the place of a box is that of the
+        name in it.
         """
         match anchor:
             case AtSlot():
@@ -373,6 +387,11 @@ class Placed:
                     if self.entries[put.entry].at == anchor:
                         return put.texts[0].x, put.texts[0].y
                 raise LookupError(f"{anchor}: the track has no comment")
+            case AtBox():
+                for put in self.puts:
+                    if self.entries[put.entry].at == anchor:
+                        return put.texts[0].x, put.texts[0].y
+                raise LookupError(f"{anchor}: the page has no such box")
             case _:
                 assert_never(anchor)
 
@@ -521,8 +540,9 @@ def overlaps(placed: Placed) -> list[Overlap]:
     stub and the box of each picture of its contact list. A text can stand
     inside the box of its own symbol, such as the name of a pin of a PLC.
     So only the strokes of that glyph (`ferrule.fonts.struck`) and the
-    letters in it count for the text. The lines are those of `wires()`. A
-    text may stand on none of them, not even on a line of its own glyph.
+    letters in it count for the text. The lines are those of `wires()` and the
+    sides of the boxes around locations. A text may stand on none of them, not
+    even on a line of its own glyph.
     """
     st = placed.style
     grid = placed.grid
@@ -575,6 +595,11 @@ def overlaps(placed: Placed) -> list[Overlap]:
             apart = tight(one, two) and (glyph != same or (single and alone))
             found.append(Overlap(a, b, None, apart, first, second))
     drawn = wires(placed)
+    for put in placed.puts:
+        if isinstance(at := placed.entries[put.entry].at, AtBox):
+            first = grid.glyphs[at.glyphs[0]]
+            for side in _sides(symbols.ink(list(put.shapes), st)):
+                drawn.append((side, None, (first.track, first.column)))
     for text, box, index in texts:
         glyph, one, _ = lines(index)
         struck: set[int] = set()
@@ -636,6 +661,17 @@ def wires(placed: Placed) -> list[tuple[Box, int | None, tuple[int, int]]]:
                 box = Box(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1]))
                 found.append((box, cell.glyph, at))
     return found
+
+
+def _sides(box: Box) -> list[Box]:
+    """Return the four sides of *box*, each as a box with no width or no height."""
+    right, bottom = box.x + box.w, box.y + box.h
+    return [
+        Box(box.x, box.y, box.w, 0.0),
+        Box(box.x, bottom, box.w, 0.0),
+        Box(box.x, box.y, 0.0, box.h),
+        Box(right, box.y, 0.0, box.h),
+    ]
 
 
 def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
@@ -807,6 +843,24 @@ class _Thing:
         return self.column == other.column and self.start < other.end and other.start < self.end
 
 
+@dataclass(frozen=True)
+class _Boxed:
+    """The box around the symbols of one location, and the room that its name takes.
+
+    `entry` is the index of its entry, and `glyphs` holds its glyphs. The box
+    goes around the cells in `columns` and `tracks`. `wide` is the least width
+    of the box that holds the name, and `high` is the room for the name over
+    what stands under it. Each is a size on the page.
+    """
+
+    entry: int
+    glyphs: frozenset[int]
+    columns: range
+    tracks: range
+    wide: float
+    high: float
+
+
 def _runs(close: list[bool]) -> list[range]:
     """Return each stretch of tracks that stand close under the track before (`close_tracks`)."""
     found: list[range] = []
@@ -851,6 +905,19 @@ class _Placer:
         self.of: dict[int, list[int]] = {}
         # The width that a text which wrapped may take, by the index of its entry.
         self.wide: dict[int, float] = {}
+        # The box around each glyph that has one. `along` and `across` hold where the two
+        # sides of each box stand, by the index of its entry. The sides along the lines count
+        # from the start of the body of the first column and of the last one. The sides across
+        # them count from the first track of the box and from the last one.
+        self.box_of = {
+            index: box
+            for box in map(self._boxed, range(len(entries)))
+            if box
+            for index in box.glyphs
+        }
+        self.boxes = sorted(set(self.box_of.values()), key=lambda box: box.entry)
+        self.along: dict[int, tuple[float, float]] = {}
+        self.across: dict[int, tuple[float, float]] = {}
         for index, entry in enumerate(entries):
             self._known(entry.at)
             if entry.to is not None:
@@ -862,6 +929,9 @@ class _Placer:
         # apart, and how long each stub and each box is, by the index of its glyph. They start
         # at the sizes of the style, and `_fit_symbols()` grows them.
         self.fixed = fixed_tracks(grid)
+        # A free pin that stands close under another gets its room from their texts
+        # (`_fit_close`).
+        self.close = close_tracks(grid)
         self.gap = [st.line_gap] * tracks
         self.looks = [style] * len(grid.glyphs)
         self.syms = [self._symbol(index) for index in range(len(grid.glyphs))]
@@ -915,9 +985,6 @@ class _Placer:
         for t, fixed in enumerate(self.fixed):
             if fixed:
                 self.below[t - 1] = self.above[t] = self.gap[t] / 2
-        # A free pin that stands close under another gets its room from their texts
-        # (`_fit_close`).
-        self.close = close_tracks(grid)
         self.pitch = [0.0] * tracks
         for t, close in enumerate(self.close):
             if close:
@@ -1116,7 +1183,8 @@ class _Placer:
             laid = {i: self._lay_glyph(i, self.of[i], wrapped=False) for i in near if i in self.of}
             things = self._things(laid, near)
             for t in asked:
-                gap[t] = max(gap[t], self._snap(self._apart(things, t)))
+                need = max(self._apart(things, t), self._side_between(things, t))
+                gap[t] = max(gap[t], self._snap(need))
         even = [
             range(glyph.track + 1, glyph.track + glyph.lines)
             for glyph in self.grid.glyphs
@@ -1149,6 +1217,9 @@ class _Placer:
             case AtRoom() | AtComment():
                 if not 0 <= at.track < len(grid.tracks):
                     raise LookupError(f"{at}: the grid has no track {at.track}")
+            case AtBox():
+                if not at.glyphs or not 0 <= min(at.glyphs) <= max(at.glyphs) < len(grid.glyphs):
+                    raise LookupError(f"{at}: the grid has no such glyphs")
             case _:
                 assert_never(at)
 
@@ -1483,7 +1554,8 @@ class _Placer:
             assert pin is not None
             along = self.flow.along(pin.x, pin.y) + over + st.label_gap - lo
         else:
-            run = min(self._shared(index, line) for line in lines)
+            into, out = self._boxes_on_run(index, lines[0])
+            run = min(self._shared(index, line) for line in lines) - out + into
             # The middle between the end of the number and what stands before the pin.
             along = -((run - number) / 2 + over) / 2 - (lo + hi) / 2
         return self._slashed(marks, along, acrosses)
@@ -1528,6 +1600,8 @@ class _Placer:
         for a0, a1, c0, c1 in map(self.flow.spans, beside):
             if any(c0 < d1 and d0 < c1 for _, _, d0, d1 in spans):
                 over = max(over, a1 - end if at.pin == "out" else -a0)
+        if at.pin == "in":
+            over = max(over, self._boxes_on_run(index, at.line)[0])
         return min(s[0] for s in spans), max(s[1] for s in spans), over, number
 
     def _text(self, index: int, x: float, y: float, text: str, slot: symbols.Slot) -> _Laid:
@@ -1544,11 +1618,16 @@ class _Placer:
         """Return the width that a text at *slot* of glyph *index* may take in the bands of its glyph.
 
         The text keeps half of `Style.label_gap` from each end of the
-        room of its glyph, so that two texts stay one gap apart.
+        room of its glyph, so that two texts stay one gap apart. It keeps
+        `Style.line_clear` from the sides of the box around its glyph.
         """
         (before, after), _ = self.flow.xy(self._reach(index), self._span(index))
-        pad = self.st.label_gap / 2
-        left, right = slot.x + before - pad, after - slot.x - pad
+        before, after = before - self.st.label_gap / 2, after - self.st.label_gap / 2
+        if index in self.box_of:
+            first, last = self._sides_beside(index)
+            before = min(before, first - self.st.line_clear)
+            after = min(after, last - self.st.line_clear)
+        left, right = slot.x + before, after - slot.x
         return {"start": right, "end": left, "middle": 2 * min(left, right)}[slot.anchor]
 
     def _lead(self, index: int, line: int, text: str = "") -> Text:
@@ -1560,7 +1639,9 @@ class _Placer:
         """
         st = self.st
         glyph = self.grid.glyphs[index]
-        middle = -self._shared(index, line) / 2
+        # The number stands at the middle of what the boxes at the two ends leave of the run.
+        into, out = self._boxes_on_run(index, line)
+        middle = -(self._shared(index, line) - out + into) / 2
         if glyph.across:
             middle += sum(self._full(c) for c in range(glyph.column, glyph.column + line))
         return self.labels.number(middle, self._across(index, line), text, st)
@@ -1674,6 +1755,219 @@ class _Placer:
             self.before[first] = max(self.before[first], self._snap(-lo - self.off[index] + pad))
             inner = self._reach(index)[1] - self.after[last]
             self.after[last] = max(self.after[last], self._snap(hi - inner + pad))
+        self._fit_boxes_along(laid)
+
+    # ── The boxes around locations ─────────────────────────────────────
+
+    def _boxed(self, index: int) -> _Boxed | None:
+        """Return the box of entry *index* with the room of its name, or None for another entry."""
+        at, st = self.entries[index].at, self.st
+        if not isinstance(at, AtBox):
+            return None
+        cells = [cell for glyph in at.glyphs for cell in cells_of(self.grid.glyphs[glyph])]
+        tracks, columns = [track for track, _ in cells], [column for _, column in cells]
+        name = fonts.text_box(0, 0, self.entries[index].text, "description", "start", st)
+        return _Boxed(
+            index,
+            frozenset(at.glyphs),
+            range(min(columns), max(columns) + 1),
+            range(min(tracks), max(tracks) + 1),
+            name.w + 2 * st.line_clear,
+            name.h + 2 * st.text_gap - st.line_clear,
+        )
+
+    def _first_sides(
+        self, box: _Boxed, laid: dict[int, list[_Laid]], numbers: bool
+    ) -> tuple[float, float]:
+        """Return where the first side of *box* along the rows stands, and the first one across them.
+
+        The places count from the body of the first column of the box and from
+        its first track. The name stands in the top left corner. It takes room
+        only over a thing that stands under it, and beside a line that crosses
+        the top of the box. With *numbers*, the wire numbers inside the box count
+        too.
+        """
+        flow, clear = self.flow, self.st.line_clear
+        first, top = box.tracks[0], self._ends(box.tracks[0])[0]
+        held = []
+        for index in box.glyphs:
+            glyph = self.grid.glyphs[index]
+            along = self._between(box.columns[0], glyph.column) + self.off[index]
+            # A thing on a track that is no fixed space from the first one stands past
+            # everything that sets the first side.
+            near = self._ends(glyph.track)[0] == top
+            across = self._down(first, glyph.track) if near else math.inf
+            for a0, _, c0, _ in self._spans(index, laid, numbers and self._numbered(index, box)):
+                held.append((along + a0, across + c0))
+        along = min(a0 for a0, _ in held) - clear
+        # No side runs close beside a line.
+        across = min(c0 for _, c0 in held) - clear
+        across = min(across, -self.st.row_clear, -flow.across(box.wide, 0.0) - clear)
+        end = flow.xy(along, across)[0] + box.wide
+        for a0, c0 in held:
+            if flow.xy(a0, c0)[0] < end:
+                along = min(along, a0 - clear - flow.along(0.0, box.high))
+                across = min(across, c0 - clear - flow.across(0.0, box.high))
+        return along, across
+
+    def _fit_boxes_along(self, laid: dict[int, list[_Laid]]) -> None:
+        """Place the two sides of each box along the lines, and grow its first and its last column for them.
+
+        There is `Style.line_clear` before the first side and nothing past
+        the last one. So two boxes side by side stand that far apart. The
+        sides stay where this method puts them. On a level page the texts wrap
+        later, and `_room` keeps them inside.
+        """
+        clear = self.st.line_clear
+        for box in self.boxes:
+            first, last = box.columns[0], box.columns[-1]
+            start, _ = self._first_sides(box, laid, numbers=False)
+            # The last side leaves room for the name.
+            end = start + self.flow.along(box.wide, 0.0) - self._between(first, last)
+            for index in box.glyphs:
+                if self.grid.glyphs[index].column == last:
+                    spans = self._spans(index, laid, numbers=False)
+                    end = max(end, self.off[index] + max(a1 for _, a1, _, _ in spans) + clear)
+            self.along[box.entry] = start, end
+            self.before[first] = max(self.before[first], self._snap(clear - start))
+            self.after[last] = max(self.after[last], self._snap(end - self.body[last]))
+
+    def _fit_boxes_across(self, laid: dict[int, list[_Laid]]) -> None:
+        """Place the two sides of each box across the lines, and grow its first and its last track for them.
+
+        The box keeps the same gap as in `_fit_boxes_along`. On an upright
+        page the texts wrap later, and `_room` keeps them inside. Tracks a
+        fixed space apart count as one, as in `_fit_tracks`.
+        """
+        st, clear = self.st, self.st.line_clear
+        for box in self.boxes:
+            first, last = box.tracks[0], box.tracks[-1]
+            top, bottom = self._ends(first)[0], self._ends(last)[1]
+            _, start = self._first_sides(box, laid, numbers=True)
+            end = st.row_clear
+            for index in box.glyphs:
+                rows = _tracks_of(self.grid.glyphs[index])
+                if self._ends(rows[-1])[1] == bottom:
+                    spans = self._spans(index, laid, numbers=self._numbered(index, box))
+                    down = max(c1 for _, _, _, c1 in spans)
+                    end = max(end, down - self._down(rows[0], last) + clear)
+            self.across[box.entry] = start, end
+            if not self.close[top]:
+                need = clear - start - self._down(top, first)
+                self.above[top] = max(self.above[top], self._snap(need))
+            if bottom + 1 == len(self.close) or not self.close[bottom + 1]:
+                need = end - self._down(last, bottom)
+                self.below[bottom] = max(self.below[bottom], self._snap(need))
+
+    def _sides_beside(self, index: int) -> tuple[float, float]:
+        """Return how far the sides of its box stand before the first pin of glyph *index* and after it.
+
+        These are the two sides that a line of text runs between. They have
+        their places before any text wraps, and the other two can still lack theirs.
+        """
+        glyph, box, off = self.grid.glyphs[index], self.box_of[index], self.off[index]
+        a0, a1 = self.along.get(box.entry, (0.0, 0.0))
+        c0, c1 = self.across.get(box.entry, (0.0, 0.0))
+        along = (
+            self._between(box.columns[0], glyph.column) + off - a0,
+            self._between(glyph.column, box.columns[-1]) - off + a1,
+        )
+        across = (
+            self._between_tracks(box.tracks[0], glyph.track) - c0,
+            self._between_tracks(glyph.track, box.tracks[-1]) + c1,
+        )
+        return self.flow.xy(along, across)[0]
+
+    def _side_between(self, things: dict[int, list[_Thing]], track: int) -> float:
+        """Return the least space between *track* and the line before it that the side of a box there needs.
+
+        It is 0 when no box starts or ends between the two lines. Two such
+        lines stand a fixed space apart, so `_fit_boxes_across` can't grow
+        their bands. A side needs no space when nothing stands past it in the
+        columns of the box, on any line of the same group of fixed lines.
+        *things* holds what stands at each track.
+        """
+        st, clear, cells = self.st, self.st.line_clear, self.grid.cells
+        starts = [box for box in self.boxes if box.tracks[0] == track]
+        ends = [box for box in self.boxes if box.tracks[-1] == track - 1]
+        if not starts and not ends:
+            return 0.0
+        first, stop = track - 1, track + 1
+        while self.fixed[first] or self.close[first]:
+            first -= 1
+        while stop < len(self.fixed) and (self.fixed[stop] or self.close[stop]):
+            stop += 1
+        starts, ends = (
+            [box for box in boxes if any((t, c) in cells for t in past for c in box.columns)]
+            for boxes, past in ((starts, range(first, track)), (ends, range(track, stop)))
+        )
+        if not starts and not ends:
+            return 0.0
+        up = max((thing.up for thing in things.get(track, [])), default=0.0)
+        down = max((thing.down for thing in things.get(track - 1, [])), default=0.0)
+        if starts:
+            name = max(self.flow.across(box.wide, box.high) for box in starts)
+            up = max(up + clear, st.row_clear) + name
+        if ends:
+            down = max(down + clear, st.row_clear)
+        return down + clear + up
+
+    def _numbered(self, index: int, box: _Boxed) -> bool:
+        """Say whether the numbers and the marks of the lines into glyph *index* stand inside its box.
+
+        They stand outside it when the lines come in through the first side.
+        """
+        return self.grid.glyphs[index].column != box.columns[0]
+
+    def _boxes_on_run(self, index: int, line: int) -> tuple[float, float]:
+        """Return how much of the run into line *line* of glyph *index* the boxes at its two ends can take.
+
+        The first number is the part inside the box of the glyph, before its
+        pin. The second is the part inside the box of the glyph where the run
+        starts, past the pin of that glyph. Each is 0 when the run crosses no
+        side there. The numbers of all lines of one glyph stand on one run
+        (`_shared`), so the second is the most that any of the lines needs.
+        """
+        glyph = self.grid.glyphs[index]
+        if not self.along or glyph.across:
+            return 0.0, 0.0
+        into = out = 0.0
+        box = self.box_of.get(index)
+        if box is not None and not self._numbered(index, box):
+            into = self.off[index] - self.along[box.entry][0]
+        for each in (line,) if glyph.parts else range(glyph.lines):
+            cell = self.grid.cells.get((glyph.track + each, self._run_start(index, each)))
+            if cell is None or cell.glyph is None or "E" not in cell.sides:
+                continue
+            before = self.box_of.get(cell.glyph)
+            if before is not None and index not in before.glyphs:
+                end = self.along[before.entry][1]
+                out = max(out, end - self.off[cell.glyph] - self.syms[cell.glyph].width)
+        return into, out
+
+    def _between(self, first: int, last: int) -> float:
+        """Return how far along the rows the body of column *last* starts past that of column *first*."""
+        between = sum(self._full(column) for column in range(first, last))
+        return between - self.before[first] + self.before[last]
+
+    def _between_tracks(self, first: int, last: int) -> float:
+        """Return how far across the rows track *last* stands past track *first*, for the sizes that they have."""
+        between = sum(self.above[track] + self.below[track] for track in range(first, last))
+        return between - self.above[first] + self.above[last]
+
+    def _frame(self, found: Placed, box: _Boxed) -> Put:
+        """Return the sides of *box* on *found*, where the sizes put them, and its name."""
+        st = self.st
+        (a0, a1), (c0, c1) = self.along[box.entry], self.across[box.entry]
+        first, last = (found.columns[c].at for c in (box.columns[0], box.columns[-1]))
+        top, bottom = (found.tracks[t].at for t in (box.tracks[0], box.tracks[-1]))
+        x0, y0 = found.xy(first + a0, top + c0)
+        x1, y1 = found.xy(last + a1, bottom + c1)
+        text = self.entries[box.entry].text
+        over = -fonts.text_box(0, 0, text, "description", "start", st).y
+        name = Text(x0 + st.line_clear, y0 + st.text_gap + over, text, "description")
+        sides = Polyline(((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)), "location")
+        return Put(box.entry, (name,), (sides,))
 
     def _behind(
         self,
@@ -1738,10 +2032,11 @@ class _Placer:
                 number = max(number, a1 - a0)
                 column = glyph.column + (at.line if glyph.across else 0)
                 need = (a1 - a0) + 2 * st.label_gap + 2 * over
+                need += sum(self._boxes_on_run(index, at.line))
                 lacks.setdefault(column, []).append((index, at.line, need))
             for line, _, _ in marks:
                 room = max(wide for _, wide, _ in marks) + max(over for _, _, over in marks)
-                need = number + 2 * (room + 2 * st.label_gap)
+                need = number + 2 * (room + 2 * st.label_gap) + sum(self._boxes_on_run(index, line))
                 lacks.setdefault(glyph.column, []).append((index, line, need))
         for column in sorted(lacks):
             short = max(need - self._shared(index, line) for index, line, need in lacks[column])
@@ -1772,6 +2067,7 @@ class _Placer:
             if bottom + 1 == len(self.close) or not self.close[bottom + 1]:
                 need = self._snap(hi - self._down(first, bottom) + pad)
                 self.below[bottom] = max(self.below[bottom], need)
+        self._fit_boxes_across(laid)
         if self.raised and not self.beside:
             self._fit_arrows(laid)
         self._fit_inner(laid)
@@ -1854,7 +2150,7 @@ class _Placer:
                     for thing in things.get(s, [])
                 ]
                 apart = self._apart(things | {t - 1: over}, t, every=True, ground=t in grounds)
-                need = self._snap(apart)
+                need = self._snap(max(apart, self._side_between(things | {t - 1: over}, t)))
                 self.pitch[t] = max(self.grid.tracks[t].pitch, need)
         # The pins of one cable have one pitch, the most that any two of them need.
         for run in _runs(self.close):
@@ -2349,6 +2645,8 @@ class _Placer:
             if entry.layer == "stubs" and isinstance(entry.to, AtLead):
                 puts[index] = self._to_the_row(puts[index], placed[entry.to.glyph].pin("in", 0))
         found = replace(found, glyphs=tuple(placed), stubs=dict(self.stubs), leads=leads)
+        for box in self.boxes:
+            puts[box.entry] = self._frame(found, box)
         for index, entry in enumerate(self.entries):
             if index not in puts:
                 puts[index] = self._put(found, index, entry)
@@ -2393,7 +2691,7 @@ class _Placer:
             case AtList():
                 row = self.rows[index].moved(x, y)
                 return Put(index, row.texts, row.shapes)
-            case AtSlot() | AtPort() | AtLead() | AtWire():
+            case AtSlot() | AtPort() | AtLead() | AtWire() | AtBox():
                 raise LookupError(f"{at}: no entry of layer {entry.layer!r} can hang there")
             case _:
                 assert_never(at)
@@ -2409,9 +2707,10 @@ class _Placer:
         of the gap between the bands of the two glyphs. The text under an
         arrow may reach past the last band into the free paper. It stays
         clear of the name of the next arrow too, which stands one line
-        higher. Under that name, it would read as the text of that arrow. The
-        result holds only the texts that get more room than their own bands
-        give.
+        higher. Under that name, it would read as the text of that arrow. A
+        text in the box of a location gets no more room, because the side of the
+        box would then run into what stands beside the box. The result holds only
+        the texts that get more room than their own bands give.
         """
         st, grid = self.st, self.grid
         wrapped = [
@@ -2420,6 +2719,7 @@ class _Placer:
             if self.entries[put.entry].wrap
             and len(put.texts) >= 2
             and isinstance(at := self.entries[put.entry].at, AtSlot)
+            and at.glyph not in self.box_of
         ]
         if not wrapped:
             return {}

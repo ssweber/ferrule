@@ -47,10 +47,15 @@ Join = Literal["miter", "round", "bevel"]
 
 @dataclass(frozen=True)
 class Pen:
-    """How a stroke role is drawn: its width, and the length of each dash and gap, or None for a solid line."""
+    """How a stroke role is drawn: its width, and the length of each dash, or None for a solid line.
+
+    `between` holds what stands between two dashes: a gap, or a gap, a dot and
+    a gap. When it is empty, the gap is as long as the dash.
+    """
 
     width: float
     dash: float | None = None
+    between: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,7 @@ class Pens(_ByRole[Stroke, Pen]):
     symbol: Pen = Pen(0.8)
     detail: Pen = Pen(0.5)
     link: Pen = Pen(0.5, 2.5)
+    location: Pen = Pen(0.5, 8, (2, 1, 2))
     outline: Pen = Pen(1.2)
     grid: Pen = Pen(0.5)
 
@@ -484,11 +490,19 @@ Size = Literal["small", "middle", "large", "title"]
 class LineLevel:
     """The weight of a kind of line, and whether it is dashed. A dash is half a module long.
 
-    The weight is a name, or the width of the pen in points.
+    The weight is a name, or the width of the pen in points. A line that is
+    `dotted` has long dashes, with a dot between each two of them.
     """
 
     weight: Weight | float
     dashed: bool = False
+    dotted: bool = False
+
+    def pen(self, width: float, m: float) -> Pen:
+        """Return the pen of this kind of line, *width* wide, in a look whose module is *m*."""
+        if self.dotted:
+            return Pen(width, 3 / 2 * m, (m / 3, m / 5, m / 3))
+        return Pen(width, m / 2 if self.dashed else None)
 
 
 @dataclass(frozen=True)
@@ -512,6 +526,7 @@ class LineLevels(_ByRole[Stroke, LineLevel]):
     symbol: LineLevel = LineLevel("wire")
     detail: LineLevel = LineLevel("fine")
     link: LineLevel = LineLevel("fine", dashed=True)
+    location: LineLevel = LineLevel("fine", dotted=True)
     outline: LineLevel = LineLevel("frame")
     grid: LineLevel = LineLevel("fine")
 
@@ -1018,7 +1033,7 @@ def looked(style: Style, look: Look = Look()) -> Style:
         symbols=replace(style.symbols, **counts),
         pens=Pens(
             **{
-                role: Pen(_points(line.weight, weights), m / 2 if line.dashed else None)
+                role: line.pen(_points(line.weight, weights), m)
                 for role, line in style.line.items()
             }
         ),

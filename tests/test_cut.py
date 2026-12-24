@@ -871,7 +871,9 @@ def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, 
     # breaks them between rows. Each page draws its outputs as one box, or as a part when one
     # is left. One wire runs into V1, so the first box draws V1 and the box on the next page
     # draws no V1. The level page is a little taller than LOW, so that two rows of outputs fit
-    # with the ends of their box.
+    # with the ends of their box. The page has no box around a location, because that box takes
+    # some of the room.
+    tumbler = replace(tumbler, panels=())
     low = replace(LOW, page_height=264)
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else low, flow))
@@ -2008,7 +2010,9 @@ def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
     # Rule 3: the inputs of PLC1 on Tumbler sheet 4 fit on no small page, and the block
     # holds the boundary before the outputs. So the warning speaks of the rows between the
     # boundaries, not of the block, and it lists each page that the rows go on to between
-    # two rows, in one warning.
+    # two rows, in one warning. A box around a location takes some of the room, so the page
+    # has none.
+    tumbler = replace(tumbler, panels=())
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     whole = composed(tumbler, sheet, SMALL)
     found = cut_clean(tumbler, sheet, SMALL_UPRIGHT)
