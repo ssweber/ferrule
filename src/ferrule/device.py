@@ -34,7 +34,7 @@ import typing
 from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import KW_ONLY, MISSING, Field, dataclass, fields, replace
+from dataclasses import KW_ONLY, MISSING, Field, dataclass, field, fields, replace
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -1478,7 +1478,7 @@ class Device:
         defs = _with_delay(self, defs, at)
         defs |= self._own_faces(defs)
         _check_contact_numbers(self, defs, at)
-        parts, pins, attach, lost, jumpers, joins, groups, buses = _assemble(
+        parts, pins, attach, jumpers, joins, groups, buses, unknown = _assemble(
             cls, defs, tuple(self.terminals)
         )
         sides = _sides(cls, self.sides(), pins)
@@ -1499,8 +1499,9 @@ class Device:
             for name, group in groups.items()
         }
         _check_moved_parts(cls, parts)
-        report_faces(project, attach.values(), "attach-numbers")
-        report_faces(project, lost.values(), "unknown-pin")
+        report_faces(project, attach.values())
+        for code, declared, wrong in unknown.found:
+            _report_once(project, code, declared, wrong)
         channels = _channels(cls, parts)
         self._parts = parts
         self._pins = pins
@@ -1538,10 +1539,11 @@ class Device:
             sides=sides,
             where=at,
             attach=attach,
-            lost={name: face.kind for name, face in lost.items()},
+            lost=unknown.faces,
             jumpers=jumpers,
             joins=joins,
             groups=groups,
+            missing=tuple(unknown.groups),
             check=cls.check,
             parts_on_host=cls.parts_on_host,
             positioned=cls.positioned,
@@ -1555,7 +1557,7 @@ class Device:
             premade=cls.premade,
             gauge=cls._gauge,
             pigtail=cls.pigtail
-            and not any(face.kind == "connector" for face in (*attach.values(), *lost.values())),
+            and "connector" not in {*unknown.faces.values(), *(a.kind for a in attach.values())},
             moves=_moved_parts(cls.moves, parts),
             channels=channels,
             shipped=cls.__module__.startswith("ferrule.hardware"),
@@ -4713,8 +4715,8 @@ def _relabel(
         return out
 
     def jumper(old: Jumper) -> Jumper:
-        out = Jumper(end(old.ends[0]), end(old.ends[1]), when=old.when)
-        out.attr = old.attr
+        out = copy.copy(old)
+        out.ends = (end(old.ends[0]), end(old.ends[1]))
         return out
 
     def names_of(old: Iterable[str]) -> tuple[str, ...]:
@@ -4735,26 +4737,76 @@ def _relabel(
     )
 
 
+@dataclass
+class _Unknown:
+    """The names in the declarations of the type *cls* that no pin or part of it has.
+
+    `found` lists each mistake: the code of its finding, its place and its
+    text. `faces` maps each `Attach` with such a name to its kind, and
+    `groups` lists each such `Group`. The device gets none of them.
+    """
+
+    cls: type[Device]
+    found: list[tuple[str, Where, Wrong]] = field(default_factory=list)
+    faces: dict[str, str] = field(default_factory=dict)
+    groups: list[str] = field(default_factory=list)
+
+    def add(
+        self,
+        what: str,
+        name: str,
+        at: Where | None,
+        unknown: Sequence[str],
+        known: Iterable[str],
+        code: Literal["unknown-pin", "unknown-part"] = "unknown-pin",
+    ) -> None:
+        """Add the mistake of the declaration *name*, whose entries *unknown* name nothing.
+
+        *what* names the declaration in the message, such as "x face".
+        *known* are the names that it could write.
+        """
+        cls, noun = self.cls, code.removeprefix("unknown-")
+        owner = next((c for c in cls.__mro__ if name in vars(c)), cls)
+        shipped = owner is not cls and owner.__module__.startswith("ferrule.hardware")
+        # A class with the same pins and parts as the user's own class above it has that class's
+        # mistake. A class that changes them can have a mistake that the class above doesn't.
+        same = not shipped and all(
+            getattr(cls, attr) == getattr(owner, attr)
+            for attr in ("_class_defs", "terminals", "define")
+        )
+        kind, texts = (owner if same else cls).__name__, ", ".join(dict.fromkeys(known))
+        label = f"the {what} of {kind} names {_and(unknown)}, which {kind} doesn't have"
+        hint = f"use a {noun} of {kind}: {texts}" if texts else f"declare the {noun} in {kind}"
+        if shipped:
+            # The class inherits the declaration, and the user can't correct a class of ferrule.
+            at = cls._class_at
+            hint = f"declare {name} again in {kind}, with {noun}s of {kind}: {texts}"
+        if at is not None:
+            self.found.append((code, at, Wrong(label, hint, f'"{unknown[0]}"')))
+
+
 def _assemble(
     cls: type[Device], defs: dict[str, Decl], terminals: tuple[PinLike, ...]
 ) -> tuple[
     dict[str, Part],
     dict[str, Pin],
     dict[str, Attach],
-    dict[str, Attach],
     dict[str, Jumper],
     tuple[tuple[str, ...], ...],
     dict[str, Group],
     dict[str, Bus],
+    _Unknown,
 ]:
     """Return what the type *cls* has, from *defs*, its declarations.
 
-    They are the parts, the pins in drawing order, the faces, the faces
-    that name a pin that the type doesn't have, the jumpers, the joins, the
-    groups and the power that the device takes through a host's bus.
+    They are the parts, the pins in drawing order, the faces, the jumpers,
+    the joins, the groups, the power that the device takes through a host's
+    bus, and the names in all of these that the type doesn't have. A face, a
+    jumper or a group with such a name is left out. A `Joins` with one still
+    joins the pins that its other entries name.
 
     Raise TypeError when the type contradicts itself in any other way, such
-    as a jumper on a pin that the type does not have.
+    as a jumper end that names two pins.
     """
     pins: dict[str, Pin] = {}
     parts: dict[str, Part] = {}
@@ -4833,33 +4885,29 @@ def _assemble(
                     f"{cls.__name__}: {', '.join(marked)} are all marked default for {verb}(). "
                     "Mark at most one."
                 )
+    unknown = _Unknown(cls)
+    texts = [pin.text for pin in pins.values()]
     faces: dict[str, Attach] = {}
-    lost: dict[str, Attach] = {}
     for name, point in attach.items():
-        named_pins = [pins_named(parts, pins, pin) for pin in point.pins]
-        if all(named_pins):
-            faces[name] = point.resolved(named_pins)
+        named, lacking = _named(point.pins, parts, pins)
+        if lacking:
+            unknown.faces[name] = point.kind
+            unknown.add(f"{name} face", name, point.at, lacking, texts)
         else:
-            unknown = [p for p, found in zip(point.pins, named_pins, strict=True) if not found]
-            kind, texts = cls.__name__, ", ".join(dict.fromkeys(pin.text for pin in pins.values()))
-            label = f"the {name} face of {kind} names {_and(unknown)}, which {kind} doesn't have"
-            hint = f"use a pin of {kind}: {texts}" if texts else f"declare the pin in {kind}"
-            lost[name] = face = copy.copy(point)
-            owner = next((c for c in cls.__mro__ if name in vars(c)), cls)
-            if owner is not cls and owner.__module__.startswith("ferrule.hardware"):
-                # The class inherits the face, and the user can't correct a class of ferrule.
-                face.at = cls._class_at
-                hint = f"declare {name} again in {kind}, with pins of {kind}: {texts}"
-            face.wrong = Wrong(label, hint, f'"{unknown[0]}"')
+            faces[name] = point.resolved(named)
     groups: list[tuple[str, ...]] = []
     for name, group in joins.items():
-        named = _named(cls, name, group.pins, parts, pins)
-        if len(named) < 2:
+        named, lacking = _named(group.pins, parts, pins)
+        joined = tuple(dict.fromkeys(pin for one in named for pin in one))
+        if lacking:
+            unknown.add(f"Joins {name}", name, group.at, lacking, texts)
+        elif len(joined) < 2:
             raise TypeError(
                 f"{cls.__name__}.{name}: Joins needs two pins or more, and "
-                f"{', '.join(group.pins)} names {len(named)}."
+                f"{', '.join(group.pins)} names {len(joined)}."
             )
-        groups.append(named)
+        if len(joined) > 1:
+            groups.append(joined)
     for name, part in parts.items():
         guards = part.guards
         if guards is not None and split_face(guards, attach)[0] is None:
@@ -4882,16 +4930,14 @@ def _assemble(
                     "and a setting describes a Through part, such as an overload's poles."
                 )
     _check_faces(cls, {**pins, **parts, **jumpers}, attach)
+    linked: dict[str, Jumper] = {}
     for name, jumper in jumpers.items():
-        for end in jumper.ends:
-            if split_face(end, attach)[0] is not None:
-                continue
-            named = pins_named(parts, pins, end)
-            if not named:
-                raise TypeError(f"{cls.__name__}.{name}: the type has no pin, label or part {end}.")
-            if len(named) > 1:
+        ends = [end for end in jumper.ends if split_face(end, attach)[0] is None]
+        named, lacking = _named(ends, parts, pins)
+        for end, found in zip(ends, named, strict=True):
+            if len(found) > 1:
                 raise TypeError(
-                    f"{cls.__name__}.{name}: {end} names {len(named)} pins. A jumper end is one pin."
+                    f"{cls.__name__}.{name}: {end} names {len(found)} pins. A jumper end is one pin."
                 )
         if jumper.when in own:
             raise TypeError(
@@ -4899,8 +4945,12 @@ def _assemble(
                 f"{cls.__name__}. A jumper's when= must name an option of the device that "
                 f"{cls.__name__} is mounted on."
             )
-    named_groups = _groups(cls, shared, parts, pins)
-    return parts, pins, faces, lost, jumpers, tuple(groups), named_groups, buses
+        if lacking:
+            unknown.add(f"Jumper {name}", name, jumper.at, lacking, texts)
+        else:
+            linked[name] = jumper
+    named_groups = _groups(cls, shared, parts, pins, unknown)
+    return parts, pins, faces, linked, tuple(groups), named_groups, buses, unknown
 
 
 def _check_faces(cls: type, defs: Mapping[str, object], faces: Mapping[str, Attach]) -> None:
@@ -4953,25 +5003,41 @@ def _own_names(defs: Mapping[str, object]) -> set[str]:
 
 
 def _groups(
-    cls: type, groups: Mapping[str, Group], parts: Mapping[str, Part], pins: Mapping[str, Pin]
+    cls: type,
+    groups: Mapping[str, Group],
+    parts: Mapping[str, Part],
+    pins: Mapping[str, Pin],
+    unknown: _Unknown,
 ) -> dict[str, Group]:
     """Return each group with the parts and the common pins that its entries name.
 
-    Raise TypeError when an entry names no part or family of the type, when
-    the parts are not all Through or all Input parts, when a part is in
-    two groups, or when a pole of an output does not have exactly one pin
-    among the common pins.
+    Leave out a group with an entry that names no part, family or pin of
+    the type, and add the mistake to *unknown*. Raise TypeError when the
+    parts are not all Through or all Input parts, when a part is in two
+    groups, or when a pole of an output does not have exactly one pin among
+    the common pins.
     """
     found: dict[str, Group] = {}
     owner: dict[str, str] = {}
     for name, group in groups.items():
         members: list[str] = []
+        strays: list[str] = []
         for entry in group.parts:
             named = [entry] if entry in parts else [k for k in parts if k.startswith(entry + "[")]
-            if not named:
-                raise TypeError(f"{cls.__name__}.{name}: the type has no part or family {entry}.")
             members += named
+            strays += [] if named else [entry]
         members = list(dict.fromkeys(members))
+        commons, lacking = _named(group.common, parts, pins)
+        if strays or lacking:
+            unknown.groups.append(name)
+            what = f"Group {name}"
+            if strays:
+                families = [_family(key) for key in parts]
+                unknown.add(what, name, group.named_at, strays, families, "unknown-part")
+            if lacking:
+                texts = [pin.text for pin in pins.values()]
+                unknown.add(what, name, group.named_at, lacking, texts)
+            continue
         roles = {"Through" if isinstance(parts[m], Through) else parts[m].role for m in members}
         if roles not in ({"Through"}, {"Input"}):
             raise TypeError(
@@ -4984,7 +5050,7 @@ def _groups(
                     "Put each part in one Group."
                 )
             owner[member] = name
-        common = _named(cls, name, group.common, parts, pins)
+        common = tuple(dict.fromkeys(pin for one in commons for pin in one))
         output = roles == {"Through"}
         for member in members:
             part = parts[member]
@@ -5008,37 +5074,25 @@ def _groups(
     return found
 
 
-def report_faces(
-    project: RecordedProject,
-    faces: Iterable[Attach],
-    code: Literal["attach-numbers", "unknown-pin"],
-) -> None:
-    """Report the mistake in each of *faces* as *code*, once, however many devices have the face."""
+def report_faces(project: RecordedProject, faces: Iterable[Attach]) -> None:
+    """Report the mistake in the `numbers=` of each of *faces*, once for all devices with the face."""
     for face in faces:
-        if face.wrong is None or face.at is None:
-            continue
-        wrong = face.wrong
-        place = site(face.at, wrong.message, wrong.token)
-        if not any(
-            (f.code, f.where, f.message) == (code, face.at, wrong.message) for f in project.findings
-        ):
-            project.report(code, place, hint=wrong.hint)
+        if face.wrong is not None and face.at is not None:
+            _report_once(project, "attach-numbers", face.at, face.wrong)
+
+
+def _report_once(project: RecordedProject, code: str, at: Where, wrong: Wrong) -> None:
+    """Report *wrong* as *code* at *at*, once, however many devices of the type have the mistake."""
+    if not any((f.code, f.where, f.message) == (code, at, wrong.message) for f in project.findings):
+        project.report(code, site(at, wrong.message, wrong.token), hint=wrong.hint)
 
 
 def _named(
-    cls: type, what: str, names: Sequence[str], parts: Mapping[str, Part], pins: Mapping[str, Pin]
-) -> tuple[str, ...]:
-    """Return the pins that *names* name, read the way `.pin()` reads a name, in order.
-
-    Raise TypeError when one of *names* is no pin, label or part of the type.
-    """
-    found: list[str] = []
-    for name in names:
-        named = pins_named(parts, pins, name)
-        if not named:
-            raise TypeError(f"{cls.__name__}.{what}: the type has no pin, label or part {name}.")
-        found += named
-    return tuple(dict.fromkeys(found))
+    names: Sequence[str], parts: Mapping[str, Part], pins: Mapping[str, Pin]
+) -> tuple[list[list[str]], list[str]]:
+    """Return the pins of each of *names*, read the way `.pin()` reads it, and the names of none."""
+    named = [pins_named(parts, pins, name) for name in names]
+    return named, [name for name, found in zip(names, named, strict=True) if not found]
 
 
 def default_part(rec: DeviceRec, verb: Verb, nc: bool = False) -> str | Doubt | None:

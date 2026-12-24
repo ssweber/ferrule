@@ -12,9 +12,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text
+from test_build import build_all, build_text, caret_text, found
+from test_fitting import line_of
 from test_ret import TS1, lands, messages, panel, point_of
-from texts import printed
+from texts import printed, without_ratings
 
 from ferrule.built import BuiltProject
 
@@ -85,7 +86,7 @@ class Both(Device):
     neg = Source("0V")
     other = Load("B1", Return("B2"))
     tie = Joins("0V", "B2")
-class Bus(Device):
+class Busway(Device):
     c1 = Pin("c1")
     c2 = Pin("c2")
     c3 = Pin("c3")
@@ -519,7 +520,7 @@ TWO_SCREWS = 'with power(P, ret=B["c1"]): load(C1)\nwith power(P, ret=B["c2"]): 
 # A .pin() puts c1 on N2. B's jumper ties c2 to c3, so without the Joins, c2 and c3 are on a
 # point of their own.
 SCREWS_PINNED = typed(
-    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)\nB = Bus("B").pin("c1", N2)',
+    'LED = Led("LED")\nC1 = Carrier("C1").mount(LED)\nB = Busway("B").pin("c1", N2)',
     TWO_SCREWS,
 )
 # B has no jumper, and nothing else connects it.
@@ -647,6 +648,183 @@ def test_following_the_hint_past_a_tap_leaves_only_the_hosts_joined_pin(
     followed = TAPS[name].replace('Tap("T")', 'Tap("T").spare("T")')
     _, after = build_text(tmp_path, followed, "followed.py")
     assert messages(after) == [("unconnected-pin", "K:M is unconnected")]
+
+
+# ── a name that no pin of the type has ──────────────────────────────────
+
+# `{decl}` is a declaration with a wrong name, and `{devices}` the devices of the class.
+CARD = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Group, Input, Joins, Jumper, Load, Pin
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+class Card(Device):
+    logic = Load("A1", Return("A2"), default=True)
+    c1, c2, c3 = Pin("C1"), Pin("C2"), Pin("C3")
+    x = Input("X1")
+    {decl}
+class Mine(Card): pass
+with Location("Main"):
+{devices}
+with Sheet("S"):
+    with power(P, ret=N): {rows}
+"""
+SMALL_OVERLOAD = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Contact, Through
+class Small(Overload):
+    terminals = ("1", "2", "3", "4", "95", "96")
+    poles = Through(("1", "2"), ("3", "4"), symbol="overload", default=True)
+    trip = Contact(nc=("95", "96"), symbol="overload_contact", guards="top:coil")
+    top = Attach("1", "3", kind="small", plug=True)
+"""
+WIRED = 'D1 = Card("D1").pin({"C1": N, "C2": N, "C3": N, "X1": P})'
+WIRES = {
+    'Joins("C1", "C9")': ("Joins", "unknown-pin", "C9"),
+    'Joins("C9", "C1", "C2")': ("Joins", "unknown-pin", "C9"),
+    'Joins("C1", "C8", "C9")': ("Joins", "unknown-pin", "C8 and C9"),
+    'Jumper("C1", "C9")': ("Jumper", "unknown-pin", "C9"),
+    'Jumper("C9", "C1", when="fast")': ("Jumper", "unknown-pin", "C9"),
+    'Group("x", common="C9")': ("Group", "unknown-pin", "C9"),
+    'Group("y", common="C1")': ("Group", "unknown-part", "y"),
+}
+
+
+def card(decl: str, *devices: str, rows: str = "load(D1)") -> str:
+    lines = "\n".join(f"    {line}" for line in devices)
+    text = CARD.replace("{decl}", f"tie = {decl}").replace("{devices}", lines)
+    return text.replace("{rows}", rows)
+
+
+@pytest.mark.parametrize("kind", ["Card", "Mine"], ids=["its own class", "the user's base class"])
+@pytest.mark.parametrize("decl", list(WIRES))
+def test_a_declaration_with_an_unknown_name_is_one_finding(
+    tmp_path: Path, decl: str, kind: str
+) -> None:
+    what, code, unknown = WIRES[decl]
+    # A second device of the class adds no finding.
+    devices = [WIRED, WIRED.replace("D1", "D2")]
+    text = card(
+        decl, *(line.replace("Card(", f"{kind}(") for line in devices), rows="load(D1); load(D2)"
+    )
+    path, built = build_all(tmp_path, text)
+    (finding,) = without_ratings(built.findings)
+    assert finding is found(built.findings, code, path, line_of(text, f"tie = {decl}"))
+    # Mine inherits the declaration, so the finding names Card.
+    assert finding.message == f"the {what} tie of Card names {unknown}, which Card doesn't have"
+    assert caret_text(finding) == f'"{unknown.split()[0]}"'
+    listed = (
+        "part of Card: logic, x"
+        if code == "unknown-part"
+        else "pin of Card: A1, A2, C1, C2, C3, X1"
+    )
+    assert finding.hint == f"use a {listed}"
+
+
+def test_a_jumper_of_a_class_of_ferrule_with_an_unknown_end_is_a_finding_at_the_users_class(
+    tmp_path: Path,
+) -> None:
+    # Overload declares single_phase = Jumper("4T2", "top:5L3"), and Small has no pin 4T2.
+    text = f"""\
+{SMALL_OVERLOAD}
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    OL1 = Small("OL1").spare("poles", "trip")
+"""
+    path, built = build_all(tmp_path, text)
+    finding = found(built.findings, "unknown-pin", path, line_of(text, "class Small"))
+    assert messages(built) == [
+        ("unknown-pin", "the Jumper single_phase of Small names 4T2, which Small doesn't have")
+    ]
+    assert finding.hint == (
+        "declare single_phase again in Small, with pins of Small: 1, 2, 3, 4, 95, 96"
+    )
+
+
+def test_a_wrong_name_is_one_finding_for_a_class_and_the_class_that_inherits_it(
+    tmp_path: Path,
+) -> None:
+    devices = [WIRED, WIRED.replace("D1", "D2").replace("Card(", "Mine(")]
+    text = card('Joins("C1", "C9")', *devices, rows="load(D1); load(D2)")
+    said = [("unknown-pin", "the Joins tie of Card names C9, which Card doesn't have")]
+    assert messages(build_all(tmp_path, text)[1]) == said
+    # Card has the pin C9 here. Mine takes it away, so the mistake is Mine's.
+    text = text.replace('Pin("C3")', 'Pin("C9")').replace('"C3": N', '"C9": N', 1)
+    text = text.replace("class Mine(Card): pass", 'class Mine(Card): c3 = Pin("C3")')
+    said = [("unknown-pin", "the Joins tie of Mine names C9, which Mine doesn't have")]
+    assert messages(build_all(tmp_path, text)[1]) == said
+
+
+# Each case: the declaration, the wires of D1 and of the lamps H1 and H2, and every other finding
+# than the one about the wrong name.
+STILL_OPEN = {
+    "an open pin": ('Joins("C1", "C9")', ['D1.pin({"C1": N, "C2": N, "X1": P})'], ["D1:C3"]),
+    "joined pins": ('Joins("C1", "C2", "C9")', ['D1.pin({"C3": N, "X1": P})'], ["D1:C1", "D1:C2"]),
+    "a jumper": ('Jumper("C1", "C9")', ['D1.pin({"C1": N, "C2": N, "X1": P})'], ["D1:C3"]),
+    "a group": ('Group("x", common="C9")', ['D1.pin({"C1": N, "C2": N, "X1": P})'], ["D1:C3"]),
+    "an unfed screw and an open pin": (
+        'Joins("C1", "C9")',
+        ['D1.pin({"C1": N, "X1": P})', 'H1.pin("X1", D1["C2"])'],
+        ["D1:C3", 'D1["C2"]'],
+    ),
+    "two wrong names": (
+        'Joins("C1", "C9"); tie2 = Joins("C2", "C8")',
+        ['D1.pin({"C3": N})'],
+        ["D1:C1", "D1:C2", "D1:X1"],
+    ),
+}
+
+
+@pytest.mark.parametrize("backward", [False, True], ids=["in order", "in reverse"])
+@pytest.mark.parametrize(("decl", "wires", "still"), STILL_OPEN.values(), ids=list(STILL_OPEN))
+def test_a_wrong_name_hides_no_open_pin(
+    tmp_path: Path, decl: str, wires: list[str], still: list[str], backward: bool
+) -> None:
+    lamp = "" if any("H1" in wire for wire in wires) else '.spare("X1")'
+    devices = ['D1 = Card("D1")', f'H1 = PilotLight("H1").pin("X2", N){lamp}']
+    lines = [*devices, *wires[:: -1 if backward else 1]]
+    _, built = build_all(tmp_path, card(decl, *lines))
+    said = [message for code, message in messages(built) if code != "unknown-pin"]
+    assert sorted(said) == sorted(
+        f"nothing else connects {pin}" if "[" in pin else f"{pin} is unconnected" for pin in still
+    )
+
+
+def test_the_order_of_the_file_decides_no_finding_beside_a_wrong_name(tmp_path: Path) -> None:
+    lamps = [
+        'H1 = PilotLight("H1").pin("X2", N).pin("X1", D1["C2"])',
+        'H2 = PilotLight("H2").pin("X2", N).pin("X1", D1["A2"])',
+    ]
+    card_wires = 'D1 = Card("D1").pin({"A1": P, "C1": N, "C3": N, "X1": P})'
+    decl = 'Joins("A1", "C9"); ok = Joins("A2", "C2")'
+    counts = []
+    for order in (lamps, lamps[::-1]):
+        text = card(decl, card_wires, *order, 'H3 = PilotLight("H3")', rows="load(H3)")
+        _, built = build_all(tmp_path, text)
+        counts.append(sorted(f.code for f in without_ratings(built.findings)))
+    assert counts[0] == counts[1]
+    assert counts[0].count("not-fed") == 1
+
+
+def test_a_wrong_name_hides_no_turned_switch(tmp_path: Path) -> None:
+    text = card(
+        'Joins("C1", "C9"); p = Through("1", "2", symbol="breaker")',
+        'D1 = Card("D1").pin({"2": P, "C1": N, "C2": N, "C3": N, "X1": P})',
+        'H1 = PilotLight("H1").pin("X1", D1["1"]).pin("X2", N)',
+    ).replace("Load, Pin", "Load, Pin, Through")
+    _, built = build_all(tmp_path, text)
+    assert messages(built) == [
+        ("not-fed", "the supply of D1 is on pin 2, its load side"),
+        ("unknown-pin", "the Joins tie of Card names C9, which Card doesn't have"),
+    ]
+
+
+def test_a_group_with_an_unknown_name_adds_no_finding_where_show_names_it(tmp_path: Path) -> None:
+    text = card('Group("x", common="C9")', WIRED).replace('Sheet("S")', 'Sheet("S", show=[D1.tie])')
+    _, built = build_all(tmp_path, text)
+    assert [code for code, _ in messages(built)] == ["unknown-pin"]
 
 
 ORDER_CASES = {

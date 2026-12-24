@@ -730,6 +730,116 @@ def test_a_misfit_in_a_call_does_not_depend_on_its_place_there(tmp_path: Path, o
     assert codes_of(tmp_path, decls, LOAD_R1) == ["mount-misfit"]
 
 
+ICE_CUBE = 'ADC_782_2C_24D("R1").spare("contact[1..2]")'
+# Each case: the relay R1, and the statement that puts a suppressor and a socket with it.
+WITH_A_SUPPRESSOR = {
+    "the socket calls": (ICE_CUBE, "s = RelaySocket()\ns.mount(R1, Suppressor())"),
+    "the suppressor first": (ICE_CUBE, "s = RelaySocket()\ns.mount(Suppressor(), R1)"),
+    "two calls": (ICE_CUBE, "s = RelaySocket()\ns.mount(R1)\ns.mount(Suppressor())"),
+    "two calls, the suppressor first": (
+        ICE_CUBE,
+        "s = RelaySocket()\ns.mount(Suppressor())\ns.mount(R1)",
+    ),
+    "a socket with a tag": (ICE_CUBE, 's = RelaySocket("S1")\ns.mount(R1, Suppressor())'),
+    "a suppressor with a tag": (ICE_CUBE, 's = RelaySocket()\ns.mount(R1, Suppressor("V1"))'),
+    "the relay calls": (ICE_CUBE, "R1.mount(RelaySocket(), Suppressor())"),
+    "the suppressor is the misfit": (
+        RELAY_R1,
+        "class Plain(RelaySocket):\n"
+        '    module = Attach("A1", "A2", kind="other")\ns = Plain()\ns.mount(R1, Suppressor())',
+    ),
+}
+
+
+@pytest.mark.parametrize("r1_first", [False, True], ids=["R1 last", "R1 first"])
+@pytest.mark.parametrize(
+    ("relay", "mounts"), WITH_A_SUPPRESSOR.values(), ids=list(WITH_A_SUPPRESSOR)
+)
+def test_a_suppressor_beside_a_misfit_adds_no_finding(
+    tmp_path: Path, relay: str, mounts: str, r1_first: bool
+) -> None:
+    first, *rest = mounts.splitlines()
+    lines = [f"R1 = {relay}", *mounts.splitlines()]
+    if not r1_first and first.startswith("s = "):
+        lines = [first, f"R1 = {relay}", *rest]
+    assert codes_of(tmp_path, "\n".join(lines), LOAD_R1) == ["mount-misfit"]
+
+
+@pytest.mark.parametrize("r1_first", [False, True], ids=["R1 last", "R1 first"])
+@pytest.mark.parametrize(
+    ("socket", "more", "said"),
+    [
+        # The file uses the socket, so its other pins keep their findings.
+        ('RelaySocket("S1")', 's.pin("A1", P)', ["unconnected-pin"] * 3),
+        # A relay names its contacts, so it needs a tag whatever else is on the socket.
+        ("RelaySocket()", "s.mount(ControlRelay())", ["unconnected-pin"] * 4 + ["untagged"]),
+        ("RelaySocket()", 'H1 = PilotLight("H1").pin("X1", P)', ["unconnected-pin"]),
+        ("RelaySocket()", 'CR2 = ControlRelay("CR2")', ["device-unused"]),
+    ],
+    ids=["a wire on the socket", "a relay with no tag", "an open lamp", "an unused relay"],
+)
+def test_a_misfit_beside_a_suppressor_hides_no_other_mistake(
+    tmp_path: Path, socket: str, more: str, said: list[str], r1_first: bool
+) -> None:
+    lines = [f"R1 = {ICE_CUBE}", f"s = {socket}"][:: 1 if r1_first else -1]
+    lines += ["s.mount(R1, Suppressor())", more]
+    assert sorted(codes_of(tmp_path, "\n".join(lines), LOAD_R1)) == sorted(["mount-misfit", *said])
+
+
+@pytest.mark.parametrize("k1_first", [False, True], ids=["K1 last", "K1 first"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        "K1.mount(OL1)\nOL1.mount(other)",
+        "OL1.mount(K1, other)",
+        "K1.mount(OL1, other)",
+    ],
+    ids=["two calls", "the overload calls", "the contactor calls"],
+)
+def test_a_misfit_on_a_mounted_overload_hides_none_of_its_pins(
+    tmp_path: Path, call: str, k1_first: bool
+) -> None:
+    decls = ['K1 = Contactor("K1").spare("poles")', 'OL1 = Overload("OL1")']
+    lines = [*decls[:: 1 if k1_first else -1], 'other = RelaySocket("B9")', *call.splitlines()]
+    rows = LOAD_R1.replace("R1", "K1")
+    said = codes_of(tmp_path, "\n".join(lines), rows)
+    without = codes_of(tmp_path, "\n".join([*lines[:2], "K1.mount(OL1)"]), rows)
+    assert "unconnected-pin" in without
+    assert sorted(said) == sorted(["mount-misfit", *without])
+
+
+@pytest.mark.parametrize(
+    "parts",
+    ['a, z = Pin("a"), Pin("z")', 'lamp = Load("a", Return("z"))'],
+    ids=["a lone pin", "a load"],
+)
+def test_a_misfit_hides_no_free_pin_of_a_plug(tmp_path: Path, parts: str) -> None:
+    kinds = 'class TapSocket(RelaySocket):\n    tap = Attach("A1", kind="tap")\n'
+    kinds += f'class Plug(Device):\n    {parts}\n    plug = Attach("a", kind="tap", plug=True)\n'
+    text = SMALL.replace("P, N =", kinds + "P, N =")
+    text += f'    R1 = {ICE_CUBE}\n    s = TapSocket("S1")\n    s.mount(R1, Plug("Q1"))\n'
+    _, built = build_all(tmp_path, text + LOAD_R1)
+    said = [f.message for f in without_ratings(built.findings)]
+    assert [message for message in said if message.startswith("Q1:z")]
+
+
+def test_a_second_suppressor_for_a_device_that_fits_nowhere_is_a_misfit_too(tmp_path: Path) -> None:
+    # K1 has one face for a suppressor, so the second one fits nowhere once K1 is mounted.
+    decls = f'R1 = {RELAY_R1}\nK1 = Contactor("K1").spare("poles")\nR1.mount(K1, Suppressor()'
+    assert codes_of(tmp_path, f"{decls})", LOAD_R1) == ["mount-misfit"]
+    assert codes_of(tmp_path, f"{decls}, Suppressor())", LOAD_R1) == ["mount-misfit"] * 2
+
+
+def test_an_interlock_beside_a_misfit_covers_one_more_contactor(tmp_path: Path) -> None:
+    """K1 doesn't fit R1. The interlock then joins K1 and K2, and has no plug left for K3."""
+    spare = '.spare("coil", "poles")'
+    others = "".join(f', Contactor("K{n}"){spare}' for n in (2, 3))
+    call = f'R1.mount(Contactor("K1"){spare}, MechInterlock("I1"){others})'
+    _, built = build_all(tmp_path, f"{SMALL}    R1 = {RELAY_R1}\n    {call}\n{LOAD_R1}")
+    misfits = [f.message for f in built.findings if f.code == "mount-misfit"]
+    assert misfits == ["fits no face of R1"] * 2
+
+
 @pytest.mark.parametrize("block", ['AuxBlock(aux="NO")', 'TimerBlock(on_delay="3 s")'])
 def test_a_block_on_two_contactors_stops_no_page(tmp_path: Path, block: str) -> None:
     decls = f"b = {block}\n" + "".join(
@@ -802,8 +912,8 @@ def test_a_face_of_the_users_base_class_is_a_finding_at_the_face(tmp_path: Path)
     path, built = build_all(tmp_path, text)
     assert [f.code for f in without_ratings(built.findings)] == ["unknown-pin"]
     finding = found(built.findings, "unknown-pin", path, line_of(text, "relay = Attach("))
-    assert finding.message == "the relay face of Mine names 99, which Mine doesn't have"
-    assert finding.hint == "use a pin of Mine: A1, A2, 13, 14"
+    assert finding.message == "the relay face of Socket names 99, which Socket doesn't have"
+    assert finding.hint == "use a pin of Socket: A1, A2, 13, 14"
 
 
 # ── a part class that mounts its own accessories ───────────────────────

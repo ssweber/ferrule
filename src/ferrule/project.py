@@ -559,9 +559,9 @@ class DeviceRec:
     the position of the part in its family. Two contacts can have one
     position, such as the fifth contact of a contactor and the first of its
     front aux block. `missing` holds the families of parts of each block or
-    relay that a mistake keeps off the device. A row that names a missing
-    part of such a family gets no finding, because the finding about the
-    mistake explains it.
+    relay that a mistake keeps off the device, and the name of each `Group`
+    of the type with a mistake. A statement that names one of them gets no
+    finding, because the finding about the mistake explains it.
 
     `positioned` is True for a block whose host prints the position of each
     contact in front of its function digit of EN 50005. Once such a block

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ferrule.bars import bars
-from ferrule.checks._common import connection_at
+from ferrule.checks._common import connection_at, joined
 from ferrule.connect import groups, side_code
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.hints import Code, Hint, Words
@@ -86,31 +88,55 @@ def terminal_not_fed(model: Model) -> list[Finding]:
 def screw_not_fed(model: Model) -> list[Finding]:
     """Report each device screw that something starts from and that nothing else connects.
 
-    Screws that are wired only to each other in a ring have one finding.
+    Screws that are wired only to each other in a ring have one finding. A
+    device with its supply on the load side has one finding for all of its
+    poles.
     """
     found = []
+    backward: dict[int, list[UnfedScrew]] = {}
     for screw in model.unfed:
-        text = screw.element.text
-        hint: Words = "connect this screw to its point with a row, a .pin() or ret="
-        part = _part_to_feed(model, screw)
-        if part is not None:
-            hint = Hint("end a row on the part with ", Code("feed(", part, ")"))
-        label = f"nothing else connects {text}"
-        if screw.ring:
-            label = f"the wires from {text} lead back to it, and nothing else connects it"
-        elif screw.backward is not None:
-            rec = screw.element.device
-            line, load = (rec.number(pin) for pin in screw.backward)
-            label = f"the supply of {rec.called} is on pin {load}, its load side"
-            hint = f"move the supply to pin {line}, and start the wire to the load at pin {load}"
-        found.append(
-            finding(
-                "not-fed",
-                site(screw.element.where, label),
-                hint=hint,
-            )
-        )
-    return found
+        if screw.backward is None or screw.ring:
+            found.append(_not_fed(model, screw))
+        else:
+            backward.setdefault(id(screw.element.device), []).append(screw)
+    return found + [_backward(screws) for screws in backward.values()]
+
+
+def _backward(screws: Sequence[UnfedScrew]) -> Finding:
+    """Return the finding for a device whose supply is on the load side of the poles of *screws*.
+
+    When the supply comes through another switch the right way, that switch
+    can be meant to feed the same load, such as the second contactor of a
+    pair. The mistake is then a missing feed or a turned device, and the hint
+    gives both ways out.
+    """
+    rec = screws[0].element.device
+    order = list(rec.pins)
+    pairs = [screw.backward for screw in screws if screw.backward is not None]
+    pairs.sort(key=lambda pole: order.index(pole[0].name))
+    line, load = (joined([rec.number(pin) for pin in side]) for side in zip(*pairs, strict=True))
+    pin, the_wire = ("pin", "the wire") if len(pairs) == 1 else ("pins", "the wires")
+    at = sorted(dict.fromkeys(screw.element.where for screw in screws), key=_spot)
+    label = f"the supply of {rec.called} is on {pin} {load}, its load side"
+    hint = f"move the supply to {pin} {line}, and start {the_wire} to the load at {pin} {load}"
+    if any(screw.through_switch for screw in screws):
+        label = f"a supply comes to {pin} {load} of {rec.called}, its load side, "
+        label += f"and none to {pin} {line}"
+        hint = f"feed {pin} {line}. Or, if {rec.called} is the wrong way round, {hint}"
+    return finding("not-fed", site(at[0], label), *at[1:], hint=hint)
+
+
+def _not_fed(model: Model, screw: UnfedScrew) -> Finding:
+    """Return the finding for *screw*, which nothing connects."""
+    text = screw.element.text
+    hint: Words = "connect this screw to its point with a row, a .pin() or ret="
+    part = _part_to_feed(model, screw)
+    if part is not None:
+        hint = Hint("end a row on the part with ", Code("feed(", part, ")"))
+    label = f"nothing else connects {text}"
+    if screw.ring:
+        label = f"the wires from {text} lead back to it, and nothing else connects it"
+    return finding("not-fed", site(screw.element.where, label), hint=hint)
 
 
 def _part_to_feed(model: Model, screw: UnfedScrew) -> Code | None:

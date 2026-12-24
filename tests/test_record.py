@@ -567,8 +567,11 @@ def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedPro
         coil = Load("A1", "A2")
         commons = Joins("A2", "B2")
 
-    with pytest.raises(TypeError, match=r"Bad.commons: the type has no pin, label or part B2\."):
-        Bad("B1")
+    # A wrong name can mean a second pin, so it is the only mistake.
+    assert Bad("B1")._rec.joins == ()
+    finding = refused(declaring)
+    assert finding.code == "unknown-pin"
+    assert finding.message == "the Joins commons of Bad names B2, which Bad doesn't have"
 
 
 def test_joins_and_attach_read_a_pin_label_or_part(declaring: ferrule.RecordedProject) -> None:
