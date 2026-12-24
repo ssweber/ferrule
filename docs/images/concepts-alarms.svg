@@ -165,8 +165,8 @@ text.xref{font-size:7px}
   <line class="grid" x1="46" y1="259.2" x2="44" y2="259.2" />
   <line class="grid" x1="46" y1="266.4" x2="44" y2="266.4" />
   <line class="grid" x1="46" y1="273.6" x2="44" y2="273.6" />
+  <text class="zone" x="39" y="275.6" text-anchor="middle">34</text>
   <line class="grid" x1="46" y1="280.8" x2="44" y2="280.8" />
-  <text class="zone" x="39" y="282.8" text-anchor="middle">35</text>
   <line class="grid" x1="46" y1="288" x2="44" y2="288" />
   <line class="grid" x1="46" y1="295.2" x2="44" y2="295.2" />
   <line class="grid" x1="46" y1="302.4" x2="44" y2="302.4" />
@@ -338,7 +338,7 @@ text.xref{font-size:7px}
    <g class="cell wire" data-cell="4,0">
     <line class="line" x1="79.2" y1="201.6" x2="79.2" y2="230.4" />
     <line class="line" x1="100.8" y1="230.4" x2="79.2" y2="230.4" />
-    <line class="line" x1="79.2" y1="259.2" x2="79.2" y2="230.4" />
+    <line class="line" x1="79.2" y1="252" x2="79.2" y2="230.4" />
     <circle class="line fill" cx="79.2" cy="230.4" r="1.44" />
    </g>
    <g class="cell part" data-cell="4,1" data-device="R5-8">
@@ -350,14 +350,14 @@ text.xref{font-size:7px}
   </g>
   <g class="wire" data-wire="L&gt;R5-8:14">
    <g class="cell wire" data-cell="5,0">
-    <line class="line" x1="79.2" y1="259.2" x2="79.2" y2="280.8" />
-    <line class="line" x1="100.8" y1="280.8" x2="79.2" y2="280.8" />
+    <line class="line" x1="79.2" y1="252" x2="79.2" y2="273.6" />
+    <line class="line" x1="100.8" y1="273.6" x2="79.2" y2="273.6" />
    </g>
    <g class="cell part" data-cell="5,1" data-device="R5-8">
-    <line class="line" x1="100.8" y1="280.8" x2="129.6" y2="280.8" />
+    <line class="line" x1="100.8" y1="273.6" x2="129.6" y2="273.6" />
    </g>
    <g class="layer numbers" data-glyph="4" data-device="R5-8">
-    <text class="number" x="104.4" y="277.8" text-anchor="middle">L</text>
+    <text class="number" x="104.4" y="270.6" text-anchor="middle">L</text>
    </g>
   </g>
   <g class="layer labels" data-glyph="2">
@@ -374,18 +374,18 @@ text.xref{font-size:7px}
    </g>
    <g class="cell wire" data-cell="4,5">
     <line class="line" x1="633.6" y1="201.6" x2="633.6" y2="230.4" />
-    <line class="line" x1="633.6" y1="259.2" x2="633.6" y2="230.4" />
+    <line class="line" x1="633.6" y1="252" x2="633.6" y2="230.4" />
     <line class="line" x1="612" y1="230.4" x2="633.6" y2="230.4" />
     <circle class="line fill" cx="633.6" cy="230.4" r="1.44" />
    </g>
   </g>
   <g class="wire" data-wire="N&gt;PL6:X2">
    <g class="cell part" data-cell="5,3" data-device="PL6">
-    <line class="line" x1="612" y1="280.8" x2="597.6" y2="280.8" />
+    <line class="line" x1="612" y1="273.6" x2="597.6" y2="273.6" />
    </g>
    <g class="cell wire" data-cell="5,5">
-    <line class="line" x1="633.6" y1="259.2" x2="633.6" y2="280.8" />
-    <line class="line" x1="612" y1="280.8" x2="633.6" y2="280.8" />
+    <line class="line" x1="633.6" y1="252" x2="633.6" y2="273.6" />
+    <line class="line" x1="612" y1="273.6" x2="633.6" y2="273.6" />
    </g>
   </g>
   <g class="layer labels" data-glyph="10">
@@ -408,13 +408,13 @@ text.xref{font-size:7px}
  <g class="point" data-point="PL6:X1">
   <g class="wire" data-wire="R5-8:10&gt;PL6:X1">
    <g class="cell part" data-cell="5,1" data-device="R5-8">
-    <line class="line" x1="194.4" y1="280.8" x2="158.4" y2="280.8" />
+    <line class="line" x1="194.4" y1="273.6" x2="158.4" y2="273.6" />
    </g>
    <g class="cell part" data-cell="5,3" data-device="PL6">
-    <line class="line" x1="194.4" y1="280.8" x2="568.8" y2="280.8" />
+    <line class="line" x1="194.4" y1="273.6" x2="568.8" y2="273.6" />
    </g>
    <g class="layer numbers" data-glyph="8" data-device="PL6">
-    <text class="number" x="357.93" y="277.8" text-anchor="middle">118</text>
+    <text class="number" x="357.93" y="270.6" text-anchor="middle">118</text>
    </g>
   </g>
  </g>
@@ -446,8 +446,8 @@ text.xref{font-size:7px}
    <text class="description" x="147.6" y="139.13" text-anchor="middle">Y003</text>
   </g>
   <g class="layer references" data-glyph="1" data-device="PLC1">
-   <rect class="symbol" x="123.96" y="153.45" width="6" height="4" />
-   <text class="xref" x="131.96" y="157.78">(5-05) (9-05)</text>
+   <rect class="symbol" x="123.96" y="151.47" width="6" height="4" />
+   <text class="xref" x="131.96" y="155.81">(5-05) (9-05)</text>
   </g>
  </g>
  <g class="part" data-device="R5-8" data-part="R5-8.coil[1]">
@@ -497,7 +497,7 @@ text.xref{font-size:7px}
    <line class="symbol" x1="677.13" y1="133.56" x2="677.13" y2="140.04" />
    <text class="pin" x="664.87" y="138.8" text-anchor="end">14</text>
    <text class="pin" x="686.15" y="138.8">10</text>
-   <text class="xref" x="695.82" y="139.13">(9-35)</text>
+   <text class="xref" x="695.82" y="139.13">(9-34)</text>
   </g>
  </g>
  <g class="part" data-device="R5-8" data-part="R5-8.ch[1]">
@@ -517,7 +517,7 @@ text.xref{font-size:7px}
    <text class="pin" x="159.4" y="237.4">9</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="R5-8">
-   <text class="xref" x="144" y="247.4" text-anchor="middle">(9-10)</text>
+   <text class="xref" x="144" y="245.67" text-anchor="middle">(9-10)</text>
   </g>
  </g>
  <g class="part" data-device="AS1" data-part="AS1.horn">
@@ -537,55 +537,55 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="237.4">A2</text>
   </g>
   <g class="layer labels" data-glyph="7" data-device="AS1">
-   <text class="description" x="583.2" y="247.4" text-anchor="middle">Box jam</text>
+   <text class="description" x="583.2" y="245.67" text-anchor="middle">Box jam</text>
   </g>
  </g>
  <g class="part" data-device="R5-8" data-part="R5-8.ch[2]">
   <g class="cell part" data-cell="5,1" data-device="R5-8">
-   <line class="symbol" x1="129.6" y1="280.8" x2="141.3" y2="280.8" />
-   <line class="symbol" x1="146.7" y1="280.8" x2="158.4" y2="280.8" />
-   <line class="symbol" x1="141.3" y1="275.4" x2="141.3" y2="286.2" />
-   <line class="symbol" x1="146.7" y1="275.4" x2="146.7" y2="286.2" />
+   <line class="symbol" x1="129.6" y1="273.6" x2="141.3" y2="273.6" />
+   <line class="symbol" x1="146.7" y1="273.6" x2="158.4" y2="273.6" />
+   <line class="symbol" x1="141.3" y1="268.2" x2="141.3" y2="279" />
+   <line class="symbol" x1="146.7" y1="268.2" x2="146.7" y2="279" />
   </g>
   <g class="layer labels" data-glyph="4" data-device="R5-8">
-   <text class="tag" x="144" y="272.4" text-anchor="middle">R6</text>
+   <text class="tag" x="144" y="265.2" text-anchor="middle">R6</text>
   </g>
   <g class="layer pins" data-glyph="4" data-device="R5-8">
-   <text class="pin" x="128.6" y="287.8" text-anchor="end">14</text>
+   <text class="pin" x="128.6" y="280.6" text-anchor="end">14</text>
   </g>
   <g class="layer pins" data-glyph="4" data-device="R5-8">
-   <text class="pin" x="159.4" y="287.8">10</text>
+   <text class="pin" x="159.4" y="280.6">10</text>
   </g>
   <g class="layer references" data-glyph="4" data-device="R5-8">
-   <text class="xref" x="144" y="297.8" text-anchor="middle">(9-15)</text>
+   <text class="xref" x="144" y="288.87" text-anchor="middle">(9-15)</text>
   </g>
  </g>
  <g class="part" data-device="PL6" data-part="PL6.lamp">
   <g class="cell part" data-cell="5,3" data-device="PL6">
-   <line class="symbol" x1="568.8" y1="280.8" x2="576.9" y2="280.8" />
-   <line class="symbol" x1="589.5" y1="280.8" x2="597.6" y2="280.8" />
-   <circle class="symbol" cx="583.2" cy="280.8" r="6.3" />
-   <line class="symbol" x1="577.94" y1="275.54" x2="575.24" y2="272.84" />
-   <line class="symbol" x1="577.94" y1="286.06" x2="575.24" y2="288.76" />
-   <line class="symbol" x1="588.46" y1="275.54" x2="591.16" y2="272.84" />
-   <line class="symbol" x1="588.46" y1="286.06" x2="591.16" y2="288.76" />
-   <text class="mark" x="583.2" y="283.47" text-anchor="middle">R</text>
+   <line class="symbol" x1="568.8" y1="273.6" x2="576.9" y2="273.6" />
+   <line class="symbol" x1="589.5" y1="273.6" x2="597.6" y2="273.6" />
+   <circle class="symbol" cx="583.2" cy="273.6" r="6.3" />
+   <line class="symbol" x1="577.94" y1="268.34" x2="575.24" y2="265.64" />
+   <line class="symbol" x1="577.94" y1="278.86" x2="575.24" y2="281.56" />
+   <line class="symbol" x1="588.46" y1="268.34" x2="591.16" y2="265.64" />
+   <line class="symbol" x1="588.46" y1="278.86" x2="591.16" y2="281.56" />
+   <text class="mark" x="583.2" y="276.27" text-anchor="middle">R</text>
   </g>
   <g class="layer labels" data-glyph="8" data-device="PL6">
-   <text class="tag" x="583.2" y="269.84" text-anchor="middle">PL6</text>
+   <text class="tag" x="583.2" y="262.64" text-anchor="middle">PL6</text>
   </g>
   <g class="layer pins" data-glyph="8" data-device="PL6">
-   <text class="pin" x="567.8" y="287.8" text-anchor="end">X1</text>
+   <text class="pin" x="567.8" y="280.6" text-anchor="end">X1</text>
   </g>
   <g class="layer pins" data-glyph="8" data-device="PL6">
-   <text class="pin" x="598.6" y="287.8">X2</text>
+   <text class="pin" x="598.6" y="280.6">X2</text>
   </g>
   <g class="layer labels" data-glyph="8" data-device="PL6">
-   <text class="description" x="583.2" y="298.76" text-anchor="middle">Box jam</text>
+   <text class="description" x="583.2" y="289.59" text-anchor="middle">Box jam</text>
   </g>
  </g>
  <g class="layer locations" data-location="Machine">
-  <polyline class="location" points="557.46,204.88 608.94,204.88 608.94,303.21 557.46,303.21 557.46,204.88" style="stroke-dasharray:9.36 1.8 1.08 1.8 9.36 1.8 1.08 1.8 9.36 1.8 1.08 1.8 17.56 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 17.56 1.8 1.08 1.8 9.36 1.8 1.08 1.8 9.36 1.8 1.08 1.8 17.56 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2 1.8 1.08 1.8 8.2" />
+  <polyline class="location" points="557.46,204.88 608.94,204.88 608.94,294.04 557.46,294.04 557.46,204.88" style="stroke-dasharray:9.36 1.8 1.08 1.8 9.36 1.8 1.08 1.8 9.36 1.8 1.08 1.8 18.09 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 18.09 1.8 1.08 1.8 9.36 1.8 1.08 1.8 9.36 1.8 1.08 1.8 18.09 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73 1.8 1.08 1.8 8.73" />
   <text class="description" x="560.46" y="211.91">Machine</text>
  </g>
  <g class="figure" data-figure="PLC1">
@@ -740,13 +740,13 @@ text.xref{font-size:7px}
    <circle class="symbol" cx="1087.2" cy="252" r="1.8" />
    <line class="symbol" x1="1092.4" y1="244.8" x2="1092.4" y2="259.2" />
    <line class="line" x1="1089" y1="252" x2="1108.44" y2="252" />
-   <text class="xref" x="1141.7" y="254.33">(9-35)</text>
+   <text class="xref" x="1141.7" y="254.33">(9-34)</text>
   </g>
   <g class="pin" data-pin="R5-8:14" data-point="L">
    <circle class="symbol" cx="1087.2" cy="266.4" r="1.8" />
    <line class="symbol" x1="1092.4" y1="259.2" x2="1092.4" y2="273.6" />
    <line class="line" x1="1089" y1="266.4" x2="1108.44" y2="266.4" />
-   <text class="xref" x="1141.7" y="268.73">(9-35)</text>
+   <text class="xref" x="1141.7" y="268.73">(9-34)</text>
   </g>
   <g class="pin" data-pin="R5-8:11" data-point="R5-8:11">
    <circle class="symbol" cx="1087.2" cy="280.8" r="1.8" />

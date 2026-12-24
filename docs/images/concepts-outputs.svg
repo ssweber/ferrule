@@ -384,8 +384,8 @@ text.xref{font-size:7px}
    <text class="description" x="190.8" y="103.13" text-anchor="middle">Y001</text>
   </g>
   <g class="layer references" data-glyph="1" data-device="PLC1">
-   <rect class="symbol" x="167.16" y="117.45" width="6" height="4" />
-   <text class="xref" x="175.16" y="121.78">(5-05) (9-05)</text>
+   <rect class="symbol" x="167.16" y="115.48" width="6" height="4" />
+   <text class="xref" x="175.16" y="119.81">(5-05) (9-05)</text>
   </g>
  </g>
  <g class="part" data-device="CR1" data-part="CR1.coil">
@@ -404,7 +404,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="107.8">A2</text>
   </g>
   <g class="layer labels" data-glyph="4" data-device="CR1">
-   <text class="description" x="583.2" y="118.9" text-anchor="middle">Box stop</text>
+   <text class="description" x="583.2" y="116.93" text-anchor="middle">Box stop</text>
   </g>
   <g class="layer references" data-glyph="4" data-device="CR1">
    <line class="symbol" x1="666.87" y1="100.8" x2="673.89" y2="100.8" />
@@ -433,10 +433,10 @@ text.xref{font-size:7px}
    <text class="pin" x="202.6" y="201.4">14</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="CR1">
-   <text class="description" x="187.2" y="211.4" text-anchor="middle">Box stop</text>
+   <text class="description" x="187.2" y="209.67" text-anchor="middle">Box stop</text>
   </g>
   <g class="layer references" data-glyph="3" data-device="CR1">
-   <text class="xref" x="187.2" y="220.4" text-anchor="middle">(5-10)</text>
+   <text class="xref" x="187.2" y="218.67" text-anchor="middle">(5-10)</text>
   </g>
  </g>
  <g class="part" data-device="SV1" data-part="SV1.coil">
@@ -456,11 +456,11 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="201.4">2</text>
   </g>
   <g class="layer labels" data-glyph="5" data-device="SV1">
-   <text class="description" x="583.2" y="211.4" text-anchor="middle">Box stop</text>
+   <text class="description" x="583.2" y="209.67" text-anchor="middle">Box stop</text>
   </g>
  </g>
  <g class="layer locations" data-location="Machine">
-  <polyline class="location" points="561.46,169.78 604.94,169.78 604.94,215.85 561.46,215.85 561.46,169.78" style="stroke-dasharray:7.36 1.8 1.08 1.8 7.36 1.8 1.08 1.8 7.36 1.8 1.08 1.8 15.37 1.8 1.08 1.8 8.01 1.8 1.08 1.8 8.01 1.8 1.08 1.8 15.37 1.8 1.08 1.8 7.36 1.8 1.08 1.8 7.36 1.8 1.08 1.8 15.37 1.8 1.08 1.8 8.01 1.8 1.08 1.8 8.01 1.8 1.08 1.8 8.01" />
+  <polyline class="location" points="561.46,169.78 604.94,169.78 604.94,214.12 561.46,214.12 561.46,169.78" style="stroke-dasharray:7.36 1.8 1.08 1.8 7.36 1.8 1.08 1.8 7.36 1.8 1.08 1.8 14.94 1.8 1.08 1.8 7.58 1.8 1.08 1.8 7.58 1.8 1.08 1.8 14.94 1.8 1.08 1.8 7.36 1.8 1.08 1.8 7.36 1.8 1.08 1.8 14.94 1.8 1.08 1.8 7.58 1.8 1.08 1.8 7.58 1.8 1.08 1.8 7.58" />
   <text class="description" x="564.46" y="176.81">Machine</text>
  </g>
  <g class="figure" data-figure="PLC1">

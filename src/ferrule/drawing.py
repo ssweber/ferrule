@@ -165,11 +165,12 @@ class Slot:
     prints nothing itself.
 
     `clear` names the slots whose texts stand between this slot and the
-    symbol. It is empty when no text does. Only a slot that is anchored at
-    its end has a `clear`. A symbol does not hold the texts, so `x` is where the slot
-    stands when none of them prints. `Symbol.cleared()` takes the boxes
-    of the texts and moves the slot left, until it ends
-    `Style.label_gap` left of the leftmost box.
+    symbol. It is empty when no text does. A symbol does not hold the
+    texts, so `x` and `y` are where the slot stands when none of them prints.
+    `Symbol.cleared()` takes the boxes of the texts. It moves a slot that is
+    anchored at its end left, until the slot ends `Style.label_gap` left of
+    the leftmost box. It moves the slots that are anchored at their middle
+    down together, until they stand under each box.
     """
 
     name: SlotName

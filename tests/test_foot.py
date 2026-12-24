@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
+import page_checks
 import pytest
 import test_shapes as shapes
 from crossed import cross
@@ -294,30 +295,57 @@ def part(page: Placed, kind: str, text: str) -> int:
     return index
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the build ends the row at the primary, so no line and no name is on the secondary",
-)
-def test_the_secondary_of_a_transformer_names_each_of_its_leads(tumbler: Package) -> None:
-    page = tumbler.page("2").placed
-    at = part(page, "end", "T1")
+def names_of_leads(page: Placed, tag: str) -> dict[int, str]:
+    """Return the name at each lead of the secondary of transformer *tag*, by its line."""
+    at = part(page, "end", tag)
     leads = {pin.line for pin in page.glyphs[at].pins if pin.name == "out"}
     named = {
-        e.at.line
+        e.at.line: e.text
         for e in page.entries
         if isinstance(e.at, AtSlot) and (e.at.glyph, e.at.name, e.at.pin) == (at, "pin", "out")
     }
-    assert leads and named == leads
+    assert leads and named.keys() == leads
+    return named
+
+
+def test_the_secondary_of_a_transformer_names_each_of_its_leads(tumbler: Package) -> None:
+    names_of_leads(tumbler.page("2").placed, "T1")
 
 
 @pytest.mark.xfail(
     strict=True,
-    reason="a block that starts at a pin stands in the column of the parts, past the top rail",
+    reason=(
+        "issue #201: a block that starts at a pin stands in the column of the parts, past the top"
+        " rail. R3 is in the box of a location too, and that box would then reach over the rail"
+    ),
 )
 def test_the_box_that_a_block_starts_from_stands_at_the_top_rail(tumbler: Package) -> None:
     page = tumbler.page("8").placed
     top = page.middle(0, page.grid.glyphs[part(page, "arrow", "CALL_HEAT")].column)[1]
     assert page.glyphs[part(page, "source", "R3")].box.y == pytest.approx(top)
+
+
+SECONDARY = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2 = Rail.supply("L1", "L2", volts="480vac")
+with Location("Panel"):
+    T1 = Transformer("T1", primary="480vac", secondary="120vac")
+    PL1 = PilotLight("PL1")
+A, B = T1.x1("120v-A"), T1.x2("120v-B")
+with Sheet("S"):
+    with power(L1, L2): load(T1)
+    with power(A, ret=B): load(PL1)
+"""
+
+
+@pytest.mark.parametrize("name", FEET)
+def test_the_names_of_a_secondary_are_the_outputs_of_the_type(name: str) -> None:
+    built = build(SECONDARY)
+    found = package(built, FEET[name])
+    (page,) = found.pages
+    assert names_of_leads(page.placed, "T1") == {0: "X1", 1: "X2"}
+    assert page_checks.package_faults(built, found, FEET[name]) == []
 
 
 SENSED = "LS10, LS11, LS12, LS13, LS14, LS15, LS16, TB[1], TB[2], TB[3], TB[4], TB[5]"

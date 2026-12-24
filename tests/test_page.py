@@ -8,6 +8,7 @@ terminal or the arrow that stands at the place that the text names.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
@@ -709,6 +710,21 @@ def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
     assert any('"LS2" stands on ' in f.problem for f in found)
     # The line of the drawing that holds "with wire(CB1, Or(LS1, LS2))".
     assert {f.where.line for f in found} == {16}
+
+
+def test_a_crowded_reference_is_quoted_as_the_page_prints_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The finding is made from the final text, and not from the stand-in that kept its room."""
+    # With `_meets` turned off, the terminal X1 1 stands close under the reference of a breaker.
+    monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
+    crowded = "a one-line branch and a name beside a breaker of three poles, issue 235"
+    drawn = package(ferrule.build(shapes._record(SHAPES[crowded])), PRESETS["us"])
+    (said,) = [f.problem for f in drawn.findings if f.code == "page-crowded" and "(" in f.problem]
+    (quoted,) = re.findall(r'"(\([^"]*\))"', said)
+    printed = {t.text for page in drawn.pages for put in page.placed.puts for t in put.texts}
+    assert quoted in printed
+    assert quoted != xref.NOT_DRAWN
 
 
 @pytest.mark.parametrize("preset", sorted(PRESETS))

@@ -407,11 +407,11 @@ def test_the_page_names_a_text_of_a_row_that_stands_on_a_text_of_a_figure(
     long = drawn_with_rows()["long texts"]
     drawn = package(long, large)
     said = [f.problem for f in drawn.findings if f.code == "page-crowded"]
-    assert said == ['on page 2.15, in the figure of M1, "(2.11-17)" stands on "(2.15-11)"']
+    assert said == ['on page 2.15, in the figure of M1, "(2.11-16)" stands on "(2.15-11)"']
     assert page_checks.room_faults(long, drawn) == []
     monkeypatch.setattr(figures, "crowded", lambda *found: [])
     assert page_checks.room_faults(long, package(long, large)) == [
-        "'(2.11-17)' stands on '(2.15-11)' on page 2.15, and no finding names them"
+        "'(2.11-16)' stands on '(2.15-11)' on page 2.15, and no finding names them"
     ]
 
 
@@ -685,55 +685,96 @@ def test_principle_7_the_tag_and_each_pin_name_of_a_symbol_stand_at_most_half_th
             assert own <= size / 2 + 1e-9, (symbol, slot)
 
 
+def around(boxes: Sequence[Box]) -> Box:
+    """Return the box around *boxes*."""
+    x, y = min(b.x for b in boxes), min(b.y for b in boxes)
+    return Box(x, y, max(b.x + b.w for b in boxes) - x, max(b.y + b.h for b in boxes) - y)
+
+
 def strays(name: str, slots: frozenset[str]) -> list[str]:
     """Return each text in a slot of *slots* that principle 7 finds out of place on a page.
 
     The pages are the grid pages of Tumbler and the pump, in the style
     *name* of `STYLES` and in its direction. A text is out of place when
     it stands more than half its size from its own symbol and from the
-    other texts of that symbol. The name of a return and the names of the
+    other texts of that symbol. A description and a reference stand under
+    the names of the pins (Sam, 2026-12-24), so for them the symbol and the
+    names of its pins are one box. The name of a return and the names of the
     pins that a stub draws belong to the stub, so they can stand by it.
     It is out of place too when another symbol, or a text of another symbol,
     stands less than twice that distance from it. A wire number is left out.
     It belongs to its wire, and principle 8 tests it.
     """
+    return [
+        each
+        for example in ("tumbler", "pump")
+        for each in strays_of(example, pages(example, name), name, slots)
+    ]
+
+
+def strays_of(example: str, drawn: Package, name: str, slots: frozenset[str]) -> list[str]:
+    """Return each text out of place on the pages of *drawn*, as `strays()` does."""
     style = STYLES[name]
     found = []
-    for example in ("tumbler", "pump"):
-        for page in pages(example, name).pages:
-            put = page.placed
-            # A wire number hangs on its symbol's lead, as an `AtLead`, and is not in here.
-            owned = [
-                (fonts.box(t, style), at, t)
-                for p in put.puts
-                if isinstance(at := put.entries[p.entry].at, AtSlot | AtPort)
-                for t in p.texts
-            ]
-            ink = [(i, sym.box) for i, sym in enumerate(put.glyphs)]
-            ink += [
-                (at.glyph, symbols.ink(list(p.shapes), style))
-                for p in put.puts
-                if p.shapes and isinstance(at := put.entries[p.entry].at, AtPort)
-            ]
-            for box, at, text in owned:
-                if not isinstance(at, AtSlot) or at.name not in slots:
-                    continue
-                glyph = at.glyph
-                mine = [gap(box, put.glyphs[glyph].box)]
-                if at.name == "rail" or at.pin in ("earth", "return"):
-                    mine += [gap(box, b) for i, b in ink if i == glyph]
-                mine += [gap(box, b) for b, a, t in owned if a.glyph == glyph and t is not text]
-                own = min(mine)
-                others = [gap(box, b) for i, b in ink if i != glyph]
-                others += [gap(box, b) for b, a, _ in owned if a.glyph != glyph]
-                where = f"{example} page {page.label}: {text.role} {text.text!r}"
-                if own > style.types[text.role].size / 2 + 1e-9:
-                    found.append(f"{where} stands {own:.1f} pt from its symbol")
-                elif min(others, default=math.inf) < 2 * own - 1e-9:
-                    found.append(f"{where} stands nearer another symbol than twice {own:.1f} pt")
+    for page in drawn.pages:
+        put = page.placed
+        # A wire number hangs on its symbol's lead, as an `AtLead`, and is not in here.
+        owned = [
+            (fonts.box(t, style), at, t)
+            for p in put.puts
+            if isinstance(at := put.entries[p.entry].at, AtSlot | AtPort)
+            for t in p.texts
+        ]
+        ink = [(i, sym.box) for i, sym in enumerate(put.glyphs)]
+        ink += [
+            (at.glyph, symbols.ink(list(p.shapes), style))
+            for p in put.puts
+            if p.shapes and isinstance(at := put.entries[p.entry].at, AtPort)
+        ]
+        for box, at, text in owned:
+            if not isinstance(at, AtSlot) or at.name not in slots:
+                continue
+            glyph = at.glyph
+            mine = [gap(box, put.glyphs[glyph].box)]
+            if at.name == "rail" or at.pin in ("earth", "return"):
+                mine += [gap(box, b) for i, b in ink if i == glyph]
+            mine += [gap(box, b) for b, a, t in owned if a.glyph == glyph and t is not text]
+            if at.name in ("description", "refs"):
+                pins = [
+                    b
+                    for b, a, _ in owned
+                    if isinstance(a, AtSlot) and a.glyph == glyph and a.name == "pin"
+                ]
+                mine.append(gap(box, around([put.glyphs[glyph].box, *pins])))
+            own = min(mine)
+            others = [gap(box, b) for i, b in ink if i != glyph]
+            others += [gap(box, b) for b, a, _ in owned if a.glyph != glyph]
+            where = f"{example} page {page.label}: {text.role} {text.text!r}"
+            if own > style.types[text.role].size / 2 + 1e-9:
+                found.append(f"{where} stands {own:.1f} pt from its symbol")
+            elif min(others, default=math.inf) < 2 * own - 1e-9:
+                found.append(f"{where} stands nearer another symbol than twice {own:.1f} pt")
     return found
 
 
+def between_pins(drawn: Package, style: Style) -> list[str]:
+    """Return each description of a level page that doesn't stand under all pin names of its symbol."""
+    found = []
+    for page in drawn.pages:
+        boxes: dict[tuple[int, str], list[Box]] = {}
+        for put in page.placed.puts:
+            at = page.placed.entries[put.entry].at
+            if isinstance(at, AtSlot):
+                for text in put.texts:
+                    boxes.setdefault((at.glyph, at.name), []).append(fonts.box(text, style))
+        for (glyph, name), own in boxes.items():
+            pins = boxes.get((glyph, "pin"), [])
+            if name == "description" and any(p.y + p.h > b.y + 1e-9 for p in pins for b in own):
+                found.append(f"page {page.label}: {page.placed.grid.glyphs[glyph].text}")
+    return found
+
+
+BESIDE = frozenset({"refs", "description", "pin"})
 STANDS_BY = frozenset({"tag", "port", "rail", "strip", "screw"})
 
 
@@ -759,24 +800,47 @@ def test_principle_7_on_a_page_each_reference_stands_by_the_glyph_that_prints_it
     assert found == []
 
 
-FAR = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "on the level pages of Tumbler and the pump, some references, descriptions and pin"
-        " names stand more than half their size from their symbol; the test checks the"
-        " second sentence only for a text that meets the first"
-    ),
-)
-
-
-@pytest.mark.parametrize(
-    "name", ["iec", pytest.param("us", marks=FAR), pytest.param("iec-level", marks=FAR)]
-)
+@pytest.mark.parametrize("name", STYLES)
 def test_principle_7_on_a_page_each_reference_description_and_pin_name_stands_by_its_symbol(
     name: str,
 ) -> None:
-    assert strays(name, frozenset({"refs", "description", "pin"})) == []
+    assert strays(name, BESIDE) == []
+
+
+SHORT_AND_LONG = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+P, N = Rail.supply("P", neutral="N", volts="120vac")
+with Location("Main"):
+    CB1 = Breaker("CB1", "Fan", poles=3)
+    CB2 = Breaker("CB2", "Fan and heater supply", poles=3)
+    M1 = Contactor("M1", "Fan starter", aux="NO")
+    M2 = Contactor("M2", "Heat")
+    MTR1, MTR2 = Motor("MTR1"), Motor("MTR2")
+    LS1 = LimitSwitch("LS1", "Door")
+    LS2 = LimitSwitch("LS2", "Door is closed and latched")
+with Sheet("One"):
+    with power(L1, L2, L3):
+        with wire(CB1, M1): load(MTR1)
+        with wire(CB2, M2): load(MTR2)
+with Sheet("Two"):
+    with power(P, ret=N):
+        with wire(LS1): load(M1)
+        with wire(M1, LS2): load(M2)
+"""
+"""Parts of one line and of three, each with a short description and a long one."""
+
+
+@pytest.mark.parametrize("name", STYLES)
+def test_principle_7_a_short_or_a_long_description_stands_by_its_symbol_and_on_no_pin_name(
+    name: str,
+) -> None:
+    drawn = package(ferrule.build(shapes._record(SHORT_AND_LONG)), STYLES[name])
+    assert strays_of("drawing", drawn, name, BESIDE) == []
+    if name in ("us", "iec-level"):
+        assert between_pins(drawn, STYLES[name]) == []
+    assert [overlaps(page.placed) for page in drawn.pages] == [[] for _ in drawn.pages]
 
 
 # ── Principle 8: a line breaks only at a device ───────────────────────

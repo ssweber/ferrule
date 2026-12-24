@@ -500,9 +500,10 @@ def _over_and_under(
 
     Both are centered on the width of the symbol. The group over the ink
     grows up, away from the ink. It stands `label_gap` over the ink, and
-    `text_gap` over the highest of *names* too. The group under the ink
-    starts under the lowest of *names*. The words about the spring return of
-    a selector switch stand beside its tag.
+    `text_gap` over the highest of *names* too. The top of the group under
+    the ink stands `label_gap` under it. `Symbol.cleared()` moves that group
+    down under the names of the pins that print (`Slot.clear`). The words
+    about the spring return of a selector switch stand beside its tag.
     """
     above, below = STACK[drawing.names]
     middle, box = drawing.width / 2, drawing.box
@@ -516,8 +517,12 @@ def _over_and_under(
         over.append(Slot(name, middle, head, "middle", grow="up", after=after))
     if drawing.stops:
         over.append(Slot("spring", middle, head, "start", grow="up", after="tag", beside=True))
-    foot = max(box.y + box.h, *(slot.y for slot in names))
-    return (*over, *_column(below, middle, foot + style.label_gap, "middle", style))
+    clear: tuple[SlotName, ...] = ("pin",) if drawing.names in ("outside", "cable") else ()
+    others = [slot.y for slot in names if slot.name not in clear]
+    foot = max(box.y + box.h, *(pin.y for pin in drawing.pins), *others) + style.label_gap
+    under = _column(below, middle, foot, "middle", style, clear)
+    # The top of a letter is lower than the size of its font says, so each text moves up to it.
+    return (*over, *(replace(slot, y=slot.y + foot - _top(slot, style)) for slot in under))
 
 
 def _past_the_stub(

@@ -72,7 +72,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from ferrule.ids import NodeId, WireId
+    from ferrule.ids import NodeId, PinId, WireId
 
 Token = Literal["wire", "crossing", "part", "screw", "name", "arrow"]
 GlyphKind = Literal[
@@ -312,6 +312,10 @@ class Glyph:
     kind "pin" runs to. That glyph stands over this one in the same column.
     `joins` is None on every other glyph. A page cut between the two makes
     it None, and the page then prints the name of the pin.
+
+    `output` is the pin of the supply output that the name of a rail stands
+    for, such as `PS1:-` for "PS1 / 0V". The names of its cell list that pin
+    only when a wire lands on it. `output` is None on every other glyph.
     """
 
     kind: GlyphKind
@@ -336,6 +340,7 @@ class Glyph:
     notes: tuple[str, ...] = ()
     joins: int | None = None
     loop: int | None = None
+    output: PinId | None = None
 
 
 @dataclass(frozen=True)

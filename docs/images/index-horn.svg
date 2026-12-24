@@ -345,7 +345,7 @@ text.xref{font-size:7px}
    <text class="pin" x="173.8" y="100.6">14</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="PB1">
-   <text class="description" x="158.4" y="110.6" text-anchor="middle">Call</text>
+   <text class="description" x="158.4" y="108.87" text-anchor="middle">Call</text>
   </g>
  </g>
  <g class="part" data-device="AH1" data-part="AH1.horn">
@@ -365,7 +365,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="100.6">A2</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="AH1">
-   <text class="description" x="583.2" y="110.6" text-anchor="middle">Dock horn</text>
+   <text class="description" x="583.2" y="108.87" text-anchor="middle">Dock horn</text>
   </g>
  </g>
 </svg>

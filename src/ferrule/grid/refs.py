@@ -250,6 +250,7 @@ def output(grid: Grid, glyph: Glyph, room: Room) -> PinId | None:
     if glyph.kind != "rail":
         return None
     names = [name for at in cells_of(glyph) for port in grid.cells[at].ports for name in port.names]
+    names += [glyph.output] if glyph.output is not None else []
     return next((name for name in names if isinstance(name, PinId) and name in room.outputs), None)
 
 
@@ -282,8 +283,10 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
                 # A list names the places of the contacts, so nothing under the coil does.
                 lines, used = 0, not all(contact.free for contact in listed)
             mark = "no" if room.moves.marked(key) else None
+            # Each part that a sheet draws is on a page, so its reference names a place.
+            text = one if room.moves.undrawn(key, room.named) else wide
             for line in range(lines):
-                found.append((Entry("references", at, one, mark=mark), Cite(index, "part", line)))
+                found.append((Entry("references", at, text, mark=mark), Cite(index, "part", line)))
             if not used and glyph.device in room.blocks:
                 pins = [port.pin for cell in cells_of(glyph) for port in grid.cells[cell].ports]
                 count = room.on_figures(pin for pin in pins if pin is not None)

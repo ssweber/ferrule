@@ -546,6 +546,8 @@ class _Ret:
     `bar` holds the place of each of its terminals (`Screws.one`): the
     terminal, or the jumper bar that joins it to others. Only a wire that
     ends at one of those places ends at the rail.
+
+    `output` is the pin of the supply output that `ret=` names, or None.
     """
 
     point: NodeId | None
@@ -553,6 +555,7 @@ class _Ret:
     depth: int
     names: frozenset[NodeId] = frozenset()
     bar: frozenset[NodeId] | None = None
+    output: PinId | None = None
 
 
 @dataclass(frozen=True)
@@ -2114,7 +2117,8 @@ class _Composer:
         if block.ret is not None:
             text, given = self._ret_name(block.ret, block.body)
             bar = self._bar(block.ret)
-            ret = _Ret(self._point_of(block.ret), head, depth, given, bar)
+            output = self._output(block.ret)
+            ret = _Ret(self._point_of(block.ret), head, depth, given, bar, output)
             self.rets.append((ret, text))
         return head, self._under(block.body, ats, top, tall, column, ret, depth, None)
 
@@ -3352,8 +3356,19 @@ class _Composer:
             number = self._number(point) if kind != "rail" else None
             self.pen.put(*at, Cell(token, "", index, i, Port(None, point, names), number=number))
         wire = self._whole(names, points[0]) if len(points) == 1 else None
+        output = None if isinstance(source, _Pin) else self._output(source)
         self.glyphs.append(
-            Glyph(kind, None, track, column, len(points), text, across=across, wire=wire)
+            Glyph(
+                kind,
+                None,
+                track,
+                column,
+                len(points),
+                text,
+                across=across,
+                wire=wire,
+                output=output,
+            )
         )
         return frozenset(names)
 
@@ -3365,12 +3380,13 @@ class _Composer:
         text: str,
         point: NodeId | None,
         names: tuple[NodeId, ...] = (),
+        output: PinId | None = None,
     ) -> None:
-        """Put a name of one line that stands for *point*, and for each of *names*."""
+        """Put a name of one line. It stands for *point*, for each of *names*, and for *output*, the pin of a supply."""
         cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
         wire = self._whole(names, point)
-        self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire))
+        self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire, output=output))
 
     def _whole(self, names: tuple[NodeId, ...], point: NodeId | None) -> WireId | None:
         """Return the id of the wire that a name draws by itself, or None.
@@ -3532,7 +3548,8 @@ class _Composer:
         for ret, text in self.rets:
             if ret in self.onto:
                 column = land + 1 + ret.depth
-                self._put_name(ret.head, column, "rail", text, ret.point, tuple(sorted(ret.names)))
+                names = tuple(sorted(ret.names))
+                self._put_name(ret.head, column, "rail", text, ret.point, names, ret.output)
 
     def _share(self, apart: list[_Return], reached: dict[_Ret, int], land: int) -> None:
         """Draw the returns of *apart*, with one rail for those of one block that share a place.
@@ -4119,6 +4136,13 @@ class _Composer:
                 return ref.points[0] if ref.points else None
             case BuiltPartRef() | BuiltBankRef():
                 return ref.pins[0][0].point if ref.pins and ref.pins[0] else None
+
+    def _output(self, ref: _Ref) -> PinId | None:
+        """Return the first pin of a supply output that *ref* names, or None."""
+        if not isinstance(ref, BuiltPartRef):
+            return None
+        pins = (at.pin for line in ref.pins for at in line)
+        return next((pin for pin in pins if isinstance(pin, PinId) and pin in self.outputs), None)
 
     def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
         """Return the jumper bars (`Screws.one`) of `ret=` *ref*, or None when it is on no strip."""

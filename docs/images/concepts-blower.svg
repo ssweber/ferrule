@@ -461,10 +461,10 @@ text.xref{font-size:7px}
    <text class="pin" x="212.28" y="99.88">A</text>
   </g>
   <g class="layer labels" data-glyph="1" data-device="SS1">
-   <text class="description" x="208.8" y="125" text-anchor="middle">HAND</text>
+   <text class="description" x="208.8" y="123.27" text-anchor="middle">HAND</text>
   </g>
   <g class="layer labels" data-glyph="1" data-device="SS1">
-   <text class="description" x="208.8" y="134" text-anchor="middle">Blower</text>
+   <text class="description" x="208.8" y="132.27" text-anchor="middle">Blower</text>
   </g>
   <g class="layer labels" data-glyph="4" data-device="SS1">
    <text class="tag" x="129.6" y="228.44" text-anchor="middle">SS1</text>
@@ -485,10 +485,10 @@ text.xref{font-size:7px}
    <text class="pin" x="133.07" y="243.88">A</text>
   </g>
   <g class="layer labels" data-glyph="4" data-device="SS1">
-   <text class="description" x="129.6" y="269" text-anchor="middle">OFF AUTO</text>
+   <text class="description" x="129.6" y="267.27" text-anchor="middle">OFF AUTO</text>
   </g>
   <g class="layer labels" data-glyph="4" data-device="SS1">
-   <text class="description" x="129.6" y="278" text-anchor="middle">Blower</text>
+   <text class="description" x="129.6" y="276.27" text-anchor="middle">Blower</text>
   </g>
  </g>
  <g class="part" data-device="M3" data-part="M3.coil">
@@ -507,7 +507,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="115">A2</text>
   </g>
   <g class="layer labels" data-glyph="5" data-device="M3">
-   <text class="description" x="583.2" y="126.1" text-anchor="middle">Blower</text>
+   <text class="description" x="583.2" y="124.13" text-anchor="middle">Blower</text>
   </g>
   <g class="layer references" data-glyph="5" data-device="M3">
    <line class="symbol" x1="670.21" y1="108" x2="677.23" y2="108" />
@@ -564,10 +564,10 @@ text.xref{font-size:7px}
    <text class="pin" x="212.28" y="171.88">A</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="SS1">
-   <text class="description" x="208.8" y="197" text-anchor="middle">AUTO</text>
+   <text class="description" x="208.8" y="195.27" text-anchor="middle">AUTO</text>
   </g>
   <g class="layer labels" data-glyph="2" data-device="SS1">
-   <text class="description" x="208.8" y="206" text-anchor="middle">Blower</text>
+   <text class="description" x="208.8" y="204.27" text-anchor="middle">Blower</text>
   </g>
  </g>
  <g class="part" data-device="LS2" data-part="LS2.contact">
@@ -589,7 +589,7 @@ text.xref{font-size:7px}
    <text class="pin" x="281.8" y="187">14</text>
   </g>
   <g class="layer labels" data-glyph="3" data-device="LS2">
-   <text class="description" x="266.4" y="197" text-anchor="middle">Door closed</text>
+   <text class="description" x="266.4" y="195.27" text-anchor="middle">Door closed</text>
   </g>
  </g>
  <g class="part" data-device="PL5" data-part="PL5.lamp">
@@ -613,7 +613,7 @@ text.xref{font-size:7px}
    <text class="pin" x="598.6" y="259">X2</text>
   </g>
   <g class="layer labels" data-glyph="6" data-device="PL5">
-   <text class="description" x="583.2" y="269.96" text-anchor="middle">Blower not in hand</text>
+   <text class="description" x="583.2" y="267.99" text-anchor="middle">Blower not in hand</text>
   </g>
  </g>
 </svg>

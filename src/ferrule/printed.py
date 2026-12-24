@@ -11,7 +11,8 @@ part, the pins that the device prints, what the part is, and the code that
 names it in the drawing file. The code of a load, an input, a source or a set
 of poles includes the verb of the row. The code of a contact is its name alone.
 A changeover contact has a line for each side. The pins that no part has come last, each with its
-name in brackets, such as `PWS1["PE"]`.
+name in brackets, such as `PWS1["NC1"]`. The only earth pin of a device has its name in a row,
+`M1.earth`.
 
 The first line has the tag because the drawing prints it. The code has the name
 that is bound to the device where the file prints it, such as `pump` for
@@ -248,6 +249,7 @@ def _pin_lines(names: Mapping[str, object], device: Device) -> list[Line]:
     shown = {
         owner.screw(pin) for _, owner, key in _parts(rec) for pin in owner.parts[key].pin_names
     }
+    earths = [name for name, pin in device._pins.items() if pin.function == "Earth"]
     out: list[Line] = []
     for name, pin in device._pins.items():
         owner, own = device._owner(name)
@@ -257,8 +259,10 @@ def _pin_lines(names: Mapping[str, object], device: Device) -> list[Line]:
         what = pin.function or ("spare" if pin.spare else "")
         # A block with no tag of its own names its pin as its host prints it.
         written = rec.written(name) if owner is rec else name
-        code = _named(names, rec, ScrewRef(device, written, owner, own).code)
-        out.append(("", owner.number(owner.pins[own]), what, code))
+        code = ScrewRef(device, written, owner, own).code
+        if earths == [name] and rec.row_rec is rec:
+            code = Code(rec.row_code, ".earth")
+        out.append(("", owner.number(owner.pins[own]), what, _named(names, rec, code)))
     return out
 
 

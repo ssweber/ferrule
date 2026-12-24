@@ -623,6 +623,32 @@ def overlaps(placed: Placed) -> list[Overlap]:
     return found
 
 
+def _crowded(placed: Placed) -> list[Problem]:
+    """Return a problem for each overlap of *placed*, which quotes the texts that the page prints."""
+    found: list[Problem] = []
+    for each in overlaps(placed):
+        parts = [f'"{each.over.text}"'] if each.over is not None else []
+        if each.glyph is not None:
+            parts.append(f"the symbol of {placed.grid.glyphs[each.glyph].text}")
+        text = f'"{each.text.text}" stands on {" in ".join(parts) or "a line"}'
+        if each.tight:
+            text += ": their lines are a fixed space apart"
+        found.append(Problem("crowded", *_cell(placed, each.entry), text))
+    return found
+
+
+def _cell(placed: Placed, index: int) -> tuple[int, int]:
+    """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0).
+
+    A comment hangs on no glyph, and it returns its track.
+    """
+    at = placed.entries[index].at
+    if isinstance(at, OnGlyph | AtList):
+        glyph = placed.grid.glyphs[at.glyph]
+        return glyph.track, glyph.column
+    return (at.track, 0) if isinstance(at, AtComment) else (0, 0)
+
+
 def inks(placed: Placed) -> list[Box]:
     """Return the box of each wire, each symbol and each stub of *placed*."""
     stubs = [symbols.ink(list(put.shapes), placed.style) for put in placed.puts if put.shapes]
@@ -688,6 +714,11 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
     stand-in that may wrap breaks into lines no wider than the widest line of
     the stand-in. Raise `ValueError` for any other stand-in that printed
     more than one line, and for a mark on a turned text.
+
+    The problems of the page quote the new texts. A new text is no wider
+    than its stand-in, so a page with no problem gets none. A stand-in can
+    stand on something that the narrower new text doesn't reach. That
+    problem goes away.
     """
     st = placed.style
     held = list(placed.entries)
@@ -734,7 +765,12 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
                 raise ValueError(f"{old.at}: a turned text takes no mark")
             texts = tuple(replace(each, angle=text.angle) for each in texts)
         puts[k] = Put(put.entry, texts, shapes)
-    return replace(placed, entries=tuple(held), puts=tuple(puts))
+    done = replace(placed, entries=tuple(held), puts=tuple(puts))
+    if not placed.problems:
+        return done
+    before = _crowded(placed)
+    others = [problem for problem in placed.problems if problem not in before]
+    return replace(done, problems=(*others, *_crowded(done)))
 
 
 def _mark_width(mark: str, style: Style) -> float:
@@ -2526,16 +2562,7 @@ class _Placer:
 
     def run(self) -> Placed:
         found = self.sized()
-        problems = list(self.problems)
-        for each in overlaps(found):
-            parts = [f'"{each.over.text}"'] if each.over is not None else []
-            if each.glyph is not None:
-                parts.append(f"the symbol of {self.grid.glyphs[each.glyph].text}")
-            text = f'"{each.text.text}" stands on {" in ".join(parts) or "a line"}'
-            if each.tight:
-                text += ": their lines are a fixed space apart"
-            problems.append(Problem("crowded", *self._cell(each.entry), text))
-        return replace(found, problems=tuple(problems))
+        return replace(found, problems=(*self.problems, *_crowded(found)))
 
     def size(self, quick: bool = False) -> tuple[float, float]:
         """Return the width and the height of the page, as the function `size()` does."""
@@ -2590,17 +2617,6 @@ class _Placer:
         else:
             found = first
         return found
-
-    def _cell(self, index: int) -> tuple[int, int]:
-        """Return the track and the column of the glyph that entry *index* hangs on, or (0, 0).
-
-        A comment hangs on no glyph, and it returns its track.
-        """
-        at = self.entries[index].at
-        if isinstance(at, OnGlyph | AtList):
-            glyph = self.grid.glyphs[at.glyph]
-            return glyph.track, glyph.column
-        return (at.track, 0) if isinstance(at, AtComment) else (0, 0)
 
     def _rest(self) -> Placed:
         """Wrap each text, size the stacked bands from the lines of text, and return the page."""
@@ -2750,10 +2766,11 @@ class _Placer:
         """Return the width that each text which wrapped on *found* may take, by the index of its entry.
 
         The text may reach as far as the nearest symbol, line or text on
-        each side that stands beside its lines, less `Style.label_gap`.
-        Toward a glyph whose text wraps too, it may reach to the middle
-        of the gap between the bands of the two glyphs. The text under an
-        arrow may reach past the last band into the free paper. It stays
+        each side that stands beside its lines, less `Style.label_gap`. A
+        text of another symbol counts when it stands that close over or under
+        them too. Toward a glyph whose text wraps too, it may reach to the
+        middle of the gap between the bands of the two glyphs. The text under
+        an arrow may reach past the last band into the free paper. It stays
         clear of the name of the next arrow too, which stands one line
         higher. Under that name, it would read as the text of that arrow. A
         text in the box of a location gets no more room, because the side of the
@@ -2804,7 +2821,11 @@ class _Placer:
             for box, index in things:
                 other = None if index is None else self.entries[index]
                 arrows = {at.glyph, getattr(other and other.at, "glyph", None)} <= self.raised
-                if not (arrows or (box.y < block.y + block.h and block.y < box.y + box.h)):
+                # The texts of two symbols can stand at different heights, and they need a gap then too.
+                gap = st.label_gap if other is not None else 0.0
+                if not (
+                    arrows or (box.y < block.y + block.h + gap and block.y < box.y + box.h + gap)
+                ):
                     continue
                 if other is not None and getattr(other.at, "glyph", None) == at.glyph:
                     continue

@@ -195,17 +195,31 @@ class Symbol:
         """Return the symbol with each slot clear of the texts that its `clear` names.
 
         *texts* holds the box of each text that the sheet prints at the
-        slots of each name, in the symbol's coordinates. Such a slot is
-        anchored at its end. It moves left, until it ends
-        `Style.label_gap` left of the leftmost of those boxes. It ends twice
-        as far from the word of a position, because a word of the stack on
-        the same line would read as one text with it. The slots of a stub
-        move too.
+        slots of each name, in the symbol's coordinates. A slot anchored at
+        its end moves left, until it ends `Style.label_gap` left of the
+        leftmost of those boxes. It ends twice as far from the word of a
+        position, because a word of the stack on the same line would read as
+        one text with it. The slots of a stub move too.
+
+        The slots anchored at their middle are the stack under a level
+        symbol, and they move down as one. The stack starts `Style.text_gap`
+        under the lowest of the boxes, however short its texts are, so none
+        reads as one text with the names of the pins. A stack that stands
+        lower already, under the ink of a tall symbol, stays there.
         """
+        stack = [slot for slot in self.slots if slot.clear and slot.anchor == "middle"]
+        down = 0.0
+        for slot in stack:
+            top = fonts.text_box(0, slot.y, "", slot.font, style=style).y
+            if texts.get(slot.name):
+                boxes = [box for name in slot.clear for box in texts.get(name, ())]
+                down = max([down, *(box.y + box.h + style.text_gap - top for box in boxes)])
 
         def moved(slot: Slot) -> Slot:
             if not slot.clear:
                 return slot
+            if slot.anchor == "middle":
+                return slot.moved(0, down)
             assert slot.anchor == "end", slot
             ends = [
                 box.x - style.label_gap * (2 if name == "position" else 1)
