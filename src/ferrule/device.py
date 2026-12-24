@@ -2192,6 +2192,9 @@ class Device:
     def spare(self, *what: Any, note: object = None) -> Self:
         """Declare pins left unconnected on purpose: labels, part names, ranges, or nothing for all.
 
+        A row passes its lines through the poles that stay in use. So
+        `Disconnect("DS2").spare("3..6")` takes a row with one line.
+
         An earth pin can't be a spare. With no arguments, earth pins stay
         to be connected. *note* says what to do with a flying lead of a
         cordset or of a pigtail, such as `note="cut"`. The pages print it,

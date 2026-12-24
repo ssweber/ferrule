@@ -719,25 +719,32 @@ class _Collector:
                         known = node in self.pole_out
                         self.pole_out[node] = None if known else out.pin(rec, b.name)
                         self.pole_links.append((node, out.pin(rec, b.name)))
-        self.declared = {
+        # A `.pin()` on a socket pin declares the plug pin in it too. So the side of a
+        # relay's contact that a base's `.pin()` feeds is the fed side.
+        self.declared = self._with_plugs(
             (id(decl.device), name)
             for decl in project.pin_decls
             if decl.target is not None
             for name in out.effective[id(decl)]
-        }
-        # A `.pin()` on a socket pin declares the plug pin in it too. So the side of a
-        # relay's contact that a base's `.pin()` feeds is the fed side.
-        self.declared |= {
-            (id(rec), name)
-            for rec in self.devices
-            for name, (socket, pin) in rec.seats.items()
-            if (id(socket), pin) in self.declared
-        }
+        )
+        self.spared = self._with_plugs(
+            (id(decl.device), name) for decl in project.spare_decls for name in decl.pins
+        )
         for rec in self.devices:
             for part in rec.parts.values():
                 if isinstance(part, Through):
                     poles = [*self._poles(rec, part, False), *self._poles(rec, part, True)]
                     out.poles += [(out.pin(rec, a.name), out.pin(rec, b.name)) for a, b in poles]
+
+    def _with_plugs(self, pins: Iterable[tuple[int, str]]) -> set[tuple[int, str]]:
+        """Return *pins* and each plug pin that sits in one of them, as device id and pin name."""
+        named = set(pins)
+        return named | {
+            (id(rec), name)
+            for rec in self.devices
+            for name, (socket, pin) in rec.seats.items()
+            if (id(socket), pin) in named
+        }
 
     def run(self) -> Collected:
         project = self.project
@@ -1242,8 +1249,19 @@ class _Collector:
         self._path(el, paths)
 
     def _sides(self, el: Element, part: Through) -> list[tuple[Pin, Pin]]:
-        """Return the poles of the side that *el* names, each with its line side first."""
-        return self._poles(el.device, part, el.nc)
+        """Return the poles that a row through *el* uses, each with its line side first.
+
+        A row uses each pole of the side except the ones with both pins in
+        `.spare()`. When every pole is spare, the row and the `.spare()`
+        contradict each other. The row then uses them all, and
+        `spare-connected` reports their pins.
+        """
+        rec = el.device
+        every = self._poles(rec, part, el.nc)
+        used = [
+            pole for pole in every if any((id(rec), pin.name) not in self.spared for pin in pole)
+        ]
+        return used or every
 
     def _poles(self, rec: DeviceRec, part: Through, nc: bool) -> list[tuple[Pin, Pin]]:
         """Return the poles of one side of *part*, each with its line side first."""
@@ -1746,9 +1764,13 @@ class _Collector:
             out.feeds.append(el)
         routes, via = self._routes(rec, poles, self.jumpered)
         takes = len(routes)
+        # A row that needs the spare poles too keeps its lines after this part, so the next part
+        # has no finding of its own.
+        spare = len(self._poles(rec, part, el.nc)) - len(poles)
+        after = max(takes, min(len(lines), takes + spare))
         if len(lines) != takes and not _any_dead(lines):
             self._line_count(el, part, takes, len(lines), via, poles)
-            return self._fail(el, part, lines, takes)
+            return self._fail(el, part, lines, after)
         for line, (i, _) in zip(lines, routes, strict=False):
             into = poles[i][0].name
             node = out.pin(rec, into)
@@ -1762,7 +1784,7 @@ class _Collector:
         ends: list[_Line] = [end for _, end in routes]
         if _any_dead(lines):
             self._unresolved(ends)
-            return [None for _ in ends]
+            return [None for _ in range(after)]
         if not ends_row:
             self._label_ends(el, ends)
             if self.header is not None and not any(p.function == "Return" for p in part.pins):
@@ -2150,6 +2172,16 @@ class _Collector:
                 Code(f'{rec.type}("{rec.tag}", ..., {option}=True)'),
                 contacts,
             )
+        elif isinstance(part, Through):
+            every = self._poles(rec, part, el.nc)
+            if len(poles) < len(every):
+                rest = f"the row brings {_count(given, 'line')}"
+                label = f"takes {what}, because .spare() names the others, and {rest}"
+            if given <= len(every) > 1 and not contacts:
+                hint = (
+                    f"start the row from {lines}, or make .spare() name both pins "
+                    "of each pole that the row does not use, and no other pole"
+                )
         self._report("line-count", site(el.where, label), hint=hint)
 
     def _option_for(
