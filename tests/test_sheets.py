@@ -33,6 +33,7 @@ from ferrule.built import (
     BuiltRailRef,
     BuiltRef,
     BuiltRow,
+    BuiltWindow,
     _plain,
 )
 from ferrule.ids import NodeId, PinId, RailId, WireId
@@ -53,6 +54,8 @@ def text(item: BuiltItem) -> str:
             return f"{item.kind.title()}({', '.join(text(i) for i in item.items)})"
         case BuiltGround():
             return item.name
+        case BuiltWindow():
+            return f"{item.device}.{item.part}"
 
 
 def shape(block: BuiltPower | BuiltRow | BuiltEnd) -> Any:

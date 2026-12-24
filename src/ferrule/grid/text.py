@@ -64,7 +64,7 @@ def _cell(grid: Grid, track: int, column: int) -> str:
 def _token(grid: Grid, cell: Cell) -> str:
     if cell.token == "crossing":
         return "┼"
-    if cell.token == "wire":
+    if cell.glyph is None:
         return _WIRES.get(cell.sides, "?")
     assert cell.glyph is not None
     glyph = grid.glyphs[cell.glyph]

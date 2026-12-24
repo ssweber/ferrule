@@ -394,6 +394,42 @@ A ground wire that goes straight to the ground bar needs no row. Write `.pin(Ear
 
 To ground a neutral, a 0 V or one side of a transformer, end the row on the ground bar: `with power(DC_0V): feed(PE)`.
 
+## Current sensors
+
+```python
+from ferrule.hardware.generic import CurrentTransformer, GroundFaultTransformer
+
+class Meter(Device):
+    current = Input("I1", "I2")
+
+with panel:
+    pump_breaker  = Breaker("CB3", "Pump", poles=3, main=True)
+    pump_current  = CurrentTransformer("CT1", "Pump current")
+    pump_meter    = Meter("AM1", "Pump current")
+    ground_sensor = GroundFaultTransformer("GF1", "Pump ground fault")
+    ground_meter  = Meter("AM2", "Pump ground fault")
+with machine:
+    pump = Motor("MTR2", "Pump").pin(Earth, PE)
+
+with Sheet("Pump"):
+    with power(L1, L2, L3), wire(pump_breaker, (pump_current, ..., ...), ground_sensor):
+        load(pump)
+    with power(pump_current):                     sense(pump_meter.current)
+    with power(ground_sensor):                    sense(ground_meter.current)
+```
+
+![The Pump sheet, with the loop of one transformer around the first phase, the loop of the other around all three, and a row from each transformer to its meter](../images/concepts-pump.svg)
+
+A wire passes through the opening of a sensor and is not cut there. Name the sensor in `wire()` where the wire passes it. The wire keeps its number, and the wire list has it once. The secondary of a transformer starts a row of its own.
+
+`ground_sensor` is around every line of the row. To put a sensor around one line, write a group with an entry for each line. `...` means that the line goes straight on, so `(pump_current, ..., ...)` measures the first phase. `(CT1, CT2, CT3)` is a sensor on each phase. A neutral is a line too: `with power(L, N), wire((..., sensor))` measures the neutral.
+
+An `as` name never follows a sensor. Put the sensor before the last part: `wire(ground_sensor, pump_breaker) as (A, B, C)`. There it measures all the current in the wire to the breaker.
+
+A `GroundFaultTransformer` goes around all lines of a circuit. The other sensors go around one line, because the currents of all lines of a motor add up to about zero.
+
+A `CurrentSwitch` also has a contact that goes in `wire()`, so a row names its opening as `heat_on.line` and its contact as `heat_on.contact`. In a type of your own, the opening is `line = Window()`, from `ferrule.parts`.
+
 ## The names of a device
 
 ```python

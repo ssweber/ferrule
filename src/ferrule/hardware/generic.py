@@ -51,6 +51,10 @@ earth is PE. `PowerSupply` takes its input on L and N, or on L1, L2 and
 L3 with `phases=3`. `Transformer` has its primary on H1-H2 and its
 secondary on X1-X2.
 
+A wire passes uncut through the opening (`ferrule.parts.Window`) of
+`CurrentTransformer`, `GroundFaultTransformer`, `CurrentSwitch` and
+`CurrentTransducer`.
+
 `Drive`, `SoftStarter`, `MonitoringRelay`, `SafetyRelay` and
 `SolidStateRelay` each have the labels of one maker's model, which the
 docstring of the type names. The labels of `SafetyRelay` and
@@ -105,6 +109,7 @@ from ferrule.parts import (
     Source,
     Through,
     Transform,
+    Window,
 )
 from ferrule.positions import WordsText, contacts_of
 from ferrule.relays import RelayOption
@@ -123,6 +128,9 @@ __all__ = [
     "Contactor",
     "ControlRelay",
     "Cordset",
+    "CurrentSwitch",
+    "CurrentTransducer",
+    "CurrentTransformer",
     "Disconnect",
     "EStop",
     "Extension",
@@ -132,6 +140,7 @@ __all__ = [
     "Fuse",
     "FusedDisconnect",
     "GasValve",
+    "GroundFaultTransformer",
     "Horn",
     "IgnitionControl",
     "LimitSwitch",
@@ -1416,6 +1425,80 @@ class Rtd(Device):
     """
 
     element = Source("A", "B", "B'", confirmed=False)
+
+
+@dataclass(kw_only=True)
+class CurrentTransformer(Device):
+    """A current transformer that a wire passes through, with its secondary on X1-X2 (CT1).
+
+    It goes around one line, such as the first phase of a motor:
+    `wire(CB3, (CT1, ..., ...))`. The currents of all lines of a motor add up
+    to about zero. A row starts at the secondary: `with power(CT1):
+    sense(PM1.ch[1])`. To ground the secondary, a row runs from one screw to
+    earth: `with power(CT1["X2"]): feed(PE)`.
+
+    The labels X1 and X2 are those of a frequently asked question at
+    Schneider Electric, FA212245. A part with other labels maps them, such
+    as `labels = {"X1": "1", "X2": "2"}`.
+    https://www.se.com/us/en/faqs/FA212245/
+    """
+
+    groundable = True
+
+    line = Window()
+    secondary = Source("X1", "X2", default=True)
+
+
+@dataclass(kw_only=True)
+class GroundFaultTransformer(CurrentTransformer):
+    """A current transformer around every line of a circuit, for a ground-fault relay (GF1).
+
+    The currents of the lines add up to zero until some of the current
+    returns through ground. So all lines of the circuit pass through it, with
+    the neutral when the circuit has one, and without the ground wire:
+    `wire(CB3, GF1)`. The build does not check which lines do.
+    """
+
+
+@dataclass(kw_only=True)
+class CurrentSwitch(Device):
+    """A switch that closes when the current of the one wire through it is high enough (CS1).
+
+    A row names the part that it means: `wire(CB3, CS1.line)` passes a wire
+    through the opening, and `wire(CS1.contact)` runs through the contact.
+    The NO contact is on 13-14, the standard marking of EN 50005. A part
+    with other labels maps them.
+    """
+
+    line = Window()
+    contact = Contact(no=("13", "14"))
+
+
+# AutomationDirect, "DCT Series Installation Instructions", rev. 2, PDF page 2, "Power and Output
+# Wiring", read 2026-12-23: terminals 1 (+) and 2 (-) are the power supply, and 3 (-) and 4 (+)
+# the output. "DCT Series Transducers combine a Hall Effect sensor and signal conditioner".
+# https://cdn.automationdirect.com/static/manuals/acuampinserts/dct_installation.pdf
+@dataclass(kw_only=True)
+class CurrentTransducer(Device):
+    """A Hall-effect sensor that puts out an analog signal for the current of the one wire through it (CT2).
+
+    It has the terminals of an AutomationDirect DCT series transducer: the
+    supply on 1 (+) and 2 (-), and the output on 4 (+) and 3 (-). A row
+    passes the wire through it with `wire(F1, CT2)`, and another starts at the
+    output: `with power(CT2.out): sense(AI1.ch[2])`. `signal=` is the range
+    that it puts out, such as "4..20ma".
+    """
+
+    takes = {
+        "ma": ("draw", "power"),
+        "volts": ("volts", "power"),
+        "signal": ("signal", "out"),
+    }
+    signal: str | None = None
+
+    line = Window()
+    power = Load(Supply("1"), Return("2"), symbol="box", default=True)
+    out = Source("4", "3")
 
 
 @dataclass(kw_only=True)

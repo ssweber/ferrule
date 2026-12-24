@@ -46,6 +46,7 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
         glyph.plugs,
         through,
         _terminals(glyph),
+        glyph.loop,
     )
 
 

@@ -57,6 +57,10 @@ The words used here:
 - A *group* is the far end of a free wire, with every device screw that
   other wires join to it, screw to screw. If a row runs a wire from R1:A1 to
   R2:A1, the two screws are in one group.
+- Free wires are in one *set* when they pass through the windows of the same
+  sensors, such as current transformers, or when they all pass through none.
+  A group has free wires of one set. When two sets reach the same screws,
+  each set has a group of its own there.
 - Devices *meet* at a hub when two or more groups of one other location
   feed it. Each of these groups feeds the hub from a contact that something
   in a panel moves, or from any pole when the hub is on a motor. Every
@@ -91,7 +95,14 @@ The rules:
 - The chain starts at the hub. If that doesn't fit and the hub is full, a
   chain that passes every group starts at the far end of a named wire from
   the hub, the last one in the wire list first. A named wire whose far end
-  is joined to a group is no start.
+  is joined to a group is no start, and neither is one through a window.
+- The chain passes each set by itself, because a link between two sets would
+  change the current that a sensor measures. The first wire of every set
+  starts where the chain starts. Each other wire starts where the chain left
+  the group before it in its set. If the hub has more than one set, the wires
+  to a group that is alone in its set stay.
+- The walk stops at a wire through a window. A link from beyond it would
+  send the current of the next group through the sensor.
 - So the build has a short, fixed list of chains to try: the one of the
   meeting, and then one for each start. For each, it counts the wires on
   every screw that the chain touches. It keeps the first chain that leaves
@@ -142,7 +153,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 from ferrule.connect import groups
 from ferrule.movers import moved_in_panel
@@ -157,17 +168,22 @@ if TYPE_CHECKING:
 MOVABLE = frozenset({"row", "or", "pin", "ret"})
 """The kinds of connection whose wire the chain may move."""
 
+Windows: TypeAlias = frozenset[tuple[int, str | None]]
+"""The windows that a wire passes through, each as the `id()` of its device and the name of the part."""
+
 
 @dataclass
 class _Group:
     """The screws of one group, and its free wires with their far ends.
 
     `ends` is in the order of the far ends' names. `walks` holds, for each
-    end, the screws that the wires run on to from it (`_walk`).
+    end, the screws that the wires run on to from it (`_walk`). `windows`
+    holds the windows that each of the free wires passes through.
     """
 
     nodes: set[int]
     ends: list[tuple[ModelWire, int]]
+    windows: Windows
     walks: list[list[int]] = field(default_factory=list)
 
 
@@ -175,18 +191,24 @@ class _Group:
 class Chain:
     """A chain that the build made from the screw `hub`.
 
-    `path` lists the screws that the chain runs through after `hub`, in
-    order. `first` is the first wire that the chain moved. The `chained`
-    finding points at its row. `locked` is True when the chain follows an
-    entry of the lock. `feeder` is set when the chain passes only a meeting.
-    It is the screw of a device that feeds `hub`: the last one in name order.
+    `runs` lists the screws that the chain runs through after `hub`, in
+    order, with a tuple for each set of wires. `first` is the first wire
+    that the chain moved. The `chained` finding points at its row. `locked`
+    is True when the chain follows an entry of the lock. `feeder` is set when
+    the chain passes only a meeting. It is the screw of a device that feeds
+    `hub`: the last one in name order.
     """
 
     hub: int
-    path: tuple[int, ...]
+    runs: tuple[tuple[int, ...], ...]
     first: ModelWire
     locked: bool = False
     feeder: int | None = None
+
+    @property
+    def path(self) -> tuple[int, ...]:
+        """The screws of every run, one run after another."""
+        return sum(self.runs, ())
 
 
 @dataclass
@@ -196,8 +218,8 @@ class _Plan:
     `route` is the route that it takes. `start` is the screw that the first
     link starts at. `links` lists the wires of the chain in their order.
     Each wire comes with the screws that the chain passes in its group, from
-    the wire's far end to the screw that the next link starts at. `seen`
-    holds every screw that the chain may pass.
+    the wire's far end to the screw that the next link of its set starts at.
+    `seen` holds every screw that the chain may pass.
     """
 
     hub: int
@@ -205,6 +227,10 @@ class _Plan:
     start: int
     links: list[tuple[ModelWire, list[int]]]
     seen: set[int]
+
+    def windows(self, wire: ModelWire) -> Windows:
+        """Return the windows that *wire*, the wire of a link, passes through."""
+        return next(g.windows for g in self.route.groups if any(w is wire for w, _ in g.ends))
 
 
 @dataclass
@@ -326,14 +352,16 @@ def chain(model: Model) -> None:
         plan = made[hub]
         wires = _moves(plan)
         moved |= wires
-        path = [] if plan.start == plan.hub else [plan.start]
-        for _, run in plan.links:
-            path += run
+        runs: dict[Windows, tuple[int, ...]] = {}
+        before = () if plan.start == plan.hub else (plan.start,)
+        for wire, run in plan.links:
+            passed = plan.windows(wire)
+            runs[passed] = (*runs.get(passed, () if runs else before), *run)
         first = next(w for w, _ in plan.links if w.connection is not wires[id(w)].connection)
         model.chains.append(
             Chain(
                 plan.hub,
-                tuple(path),
+                tuple(runs.values()),
                 wires[id(first)],
                 locked=plan is entries.get(plan.hub),
                 feeder=plan.route.feeder,
@@ -385,19 +413,26 @@ class _Known:
     `named` holds the `id()` of each named wire. `moved` holds the screws of
     the contacts that something in a panel moves. `poles` holds the screws
     of the other poles, and `motors` the screws of the motors. The pins of a
-    relay in a socket are on the socket's screws.
+    relay in a socket are on the socket's screws. `windows` maps the `id()` of
+    each wire that passes through a window to all of its windows.
     """
 
     named: set[int]
     moved: set[int] = field(default_factory=set)
     poles: set[int] = field(default_factory=set)
     motors: set[int] = field(default_factory=set)
+    windows: dict[int, Windows] = field(default_factory=dict)
 
 
 def _known(model: Model) -> _Known:
     """Return what the rules read about the wires and the screws of *model*."""
     # Several rows can ask for one wire. It is a named wire when one of them names a screw.
     known = _Known({id(model.wires[index]) for c, index in model.wire_of if c.screw})
+    for c, index in model.wire_of:
+        if c.windows:
+            wire = id(model.wires[index])
+            passed = frozenset((id(el.device), el.part) for el in c.windows)
+            known.windows[wire] = known.windows.get(wire, frozenset()) | passed
     nodes = model.collected.nodes
     at = {(id(n.device), n.pin): n.index for n in nodes if n.device is not None}
     for rec in {id(n.device): n.device for n in nodes if n.device is not None}.values():
@@ -438,26 +473,33 @@ def _options(
         if far not in screws or far == hub:
             continue
         if id(wire) in known.named:
-            named.append(far)
+            if id(wire) not in known.windows:
+                named.append(far)
         elif c.kind in MOVABLE:
             free.append((wire, far))
     if not free:
         return None
     moving = {id(wire) for wire, _ in free}
+    # The walk skips the free wires and the wires that pass a window.
+    barred = moving | known.windows.keys()
     groups: list[_Group] = []
     for wire, far in free:
-        group = next((g for g in groups if far in g.nodes), None)
+        passed = known.windows.get(id(wire), frozenset())
+        group = next((g for g in groups if far in g.nodes and g.windows == passed), None)
         if group is None:
-            group = _Group(_joined(far, hub, on, screws, moving), [])
+            group = _Group(_joined(far, hub, on, screws, moving), [], passed)
             groups.append(group)
         group.ends.append((wire, far))
+    groups = _paired(groups)
     for group in groups:
         group.ends.sort(key=lambda end: name_order(nodes[end[1]].text))
-        group.walks = [_walk(far, group.nodes, on, moving) for _, far in group.ends]
-    meeting = _meeting(
-        hub, groups, nodes, known.moved | known.poles if hub in known.motors else known.moved
+        group.walks = [_walk(far, group.nodes, on, barred) for _, far in group.ends]
+    meeting = _paired(
+        _meeting(
+            hub, groups, nodes, known.moved | known.poles if hub in known.motors else known.moved
+        )
     )
-    near = [_within(group, nodes, on, moving) for group in meeting]
+    near = [_within(group, nodes, on, barred) for group in meeting]
     feeders = [far for group in meeting for wire, far in group.ends if _feeds(wire, hub)]
     routes = [_Route(near, [hub], feeders[-1])] if meeting else []
     if len(on[hub]) <= screws[hub]:
@@ -480,6 +522,12 @@ def _options(
     met = {id(group) for group in meeting}
     routes.append(_Route([g for g in groups if id(g) not in met] + meeting, starts))
     return _Options(hub, routes, reached)
+
+
+def _paired(groups: list[_Group]) -> list[_Group]:
+    """Return *groups* without each one that is alone in its set, unless they are all of one set."""
+    sets = [group.windows for group in groups]
+    return [g for g in groups if sets.count(g.windows) > 1 or len(set(sets)) == 1]
 
 
 def _meeting(hub: int, groups: list[_Group], nodes: list[Node], moved: set[int]) -> list[_Group]:
@@ -511,13 +559,13 @@ def _feeds(wire: ModelWire, hub: int) -> bool:
 
 
 def _within(
-    group: _Group, nodes: list[Node], on: dict[int, list[ModelWire]], moving: set[int]
+    group: _Group, nodes: list[Node], on: dict[int, list[ModelWire]], barred: set[int]
 ) -> _Group:
     """Return *group* with only its screws in the location of its ends, and without leads."""
     place = _location(nodes[group.ends[0][1]])
     inside = {n for n in group.nodes if _location(nodes[n]) == place and not _is_lead(nodes[n])}
-    walks = [_walk(far, inside, on, moving) for _, far in group.ends]
-    return _Group(inside, group.ends, walks)
+    walks = [_walk(far, inside, on, barred) for _, far in group.ends]
+    return _Group(inside, group.ends, group.windows, walks)
 
 
 def _location(node: Node) -> str | None:
@@ -663,18 +711,18 @@ def _joined(
 
 
 def _walk(
-    start: int, nodes: set[int], on: dict[int, list[ModelWire]], moving: set[int]
+    start: int, nodes: set[int], on: dict[int, list[ModelWire]], barred: set[int]
 ) -> list[int]:
     """Return the screws of *nodes* that wires pass from *start*, while there is one way on.
 
-    It follows each wire that the chain does not move, from screw to screw.
+    It follows each wire that is not in *barred*, from screw to screw.
     """
     run = [start]
     while True:
         ways = {
             far
             for wire in on.get(run[-1], [])
-            if id(wire) not in moving
+            if id(wire) not in barred
             for far in (wire.connection.a, wire.connection.b)
             if far in nodes and far not in run
         }
@@ -686,13 +734,14 @@ def _walk(
 def _moves(plan: _Plan) -> dict[int, ModelWire]:
     """Return the wires of *plan* with their new ends, by the id of the wire that each replaces."""
     moved: dict[int, ModelWire] = {}
-    at = plan.start
+    left: dict[Windows, int] = {}
     for wire, run in plan.links:
-        c = wire.connection
+        c, passed = wire.connection, plan.windows(wire)
+        at = left.get(passed, plan.start)
         if at != plan.hub:
             c = replace(c, a=at) if c.a == plan.hub else replace(c, b=at)
         moved[id(wire)] = replace(
             wire, connection=c, chain=plan.hub, drawn=wire.drawn or wire.connection
         )
-        at = run[-1]
+        left[passed] = run[-1]
     return moved

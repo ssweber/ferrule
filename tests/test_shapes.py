@@ -3,8 +3,8 @@
 The generator combines a block's source, an item of a row, the item's
 place in the row's body and the number of lines. The named shapes below it
 are drawings that reviews found wrong. After them come the drawings of
-`pinned_shapes.py` and those of `ground_rows.py`. `check_grid()` draws each one as a package
-(`ferrule.grid.page`) and checks its pages. A drawing with an error
+`pinned_shapes.py`, those of `ground_rows.py` and those of `windows.py`. `check_grid()` draws
+each one as a package (`ferrule.grid.page`) and checks its pages. A drawing with an error
 finding must still draw, so that the user sees the findings on the sheet.
 
 The usual run checks the generated drawings of `GENERATED_USUAL` and every
@@ -51,6 +51,7 @@ from random_shapes import drawings
 from stamps import count_faults, leg_faults
 from terminal_faults import assert_pages
 from test_banks import loads
+from windows import WINDOWS
 
 import ferrule
 from ferrule.grid.page import draw, package
@@ -1202,7 +1203,7 @@ SHEETS = {
 def _cases() -> list[object]:
     cases: list[object] = []
     rows = {k: drawing(v) for k, v in (SHAPES | SHEETS).items()}
-    texts = {**generated(), **rows, **PINNED, **GROUND_ROWS}
+    texts = {**generated(), **rows, **PINNED, **GROUND_ROWS, **WINDOWS}
     for name, text in texts.items():
         marks = [] if usual(name) else [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))

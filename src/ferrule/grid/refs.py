@@ -14,6 +14,9 @@ a glyph:
   one entry for each place where a row names a part that it moves. Under a
   part that another part moves, such as a contact, one entry for each
   place where a row names the part that moves it.
+- Under the window of a sensor, one entry for each place where a row names
+  an output of the sensor, and under an output one for each place where a
+  row passes through the window.
 - Under a part of a device drawn as a block that moves no part in use and
   that no part moves, one entry with the mark of a figure. It names each
   figure of the device that draws a pin of the part, at the place of the
@@ -71,7 +74,7 @@ from ferrule.ids import NodeId, PinId
 from ferrule.style import STYLE, Style
 
 # The kinds of glyph that draw a part of a device.
-PART_KINDS = frozenset({"part", "end", "source"})
+PART_KINDS = frozenset({"part", "end", "source", "window"})
 
 
 @dataclass(frozen=True)
@@ -278,7 +281,7 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
             if listed:
                 # A list names the places of the contacts, so nothing under the coil does.
                 lines, used = 0, not all(contact.free for contact in listed)
-            mark = "no" if key in room.moves.moved else None
+            mark = "no" if room.moves.marked(key) else None
             for line in range(lines):
                 found.append((Entry("references", at, one, mark=mark), Cite(index, "part", line)))
             if not used and glyph.device in room.blocks:

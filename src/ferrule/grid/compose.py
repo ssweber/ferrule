@@ -197,7 +197,9 @@ from ferrule.built import (
     BuiltRef,
     BuiltRow,
     BuiltSheet,
+    BuiltWindow,
     chained_cords,
+    cutting,
     drawn_cords,
     first_sheets,
     odd_returns,
@@ -2288,16 +2290,26 @@ class _Composer:
             case BuiltPower():
                 return self._power(item, feeds, top, column, ret, depth + 1)
             case BuiltRow():
-                if not item.items:
+                found = header(item.items, self.rails)
+                if not found.boxes and found.after:
+                    # The lines pass through sensors and land on nothing. The wire of an end can
+                    # start at a terminal, which stands before the loop.
+                    self.kinds.setdefault(top, "row")
+                    ats = list(feeds)
+                    if len(item.body) == 1 and isinstance(end := item.body[0], BuiltEnd):
+                        ats, column = self._enter(box(end.item, self.rails), feeds, top, column)
+                    outs, column = self._windows(found.after, ats, top, column)
+                    return top, self._under(
+                        item.body, outs, top, len(feeds), column, ret, depth, item
+                    )
+                if not found.boxes:
                     # The build left nothing in the header, so each line goes on to the body. The
                     # body stands where a body of the header outside would, below its tracks.
                     below = self._under(
                         item.body, list(feeds), top, taken, column, ret, depth, item
                     )
                     return top, below
-                found = branched(
-                    header(item.items, self.rails), self.screws, self._begun, self.claims
-                )
+                found = branched(found, self.screws, self._begun, self.claims)
                 top = self._lower(item, top)
                 ats, column = self._enter(found, feeds, top, column)
                 column = self._beside(item, found, column)
@@ -2783,10 +2795,62 @@ class _Composer:
                     fed = tuple(outs[i] if i < len(outs) else None for i in range(each.lines))
                     if k:
                         fed, column = self._enter(each, fed, top, column, mid=True)
+                    if each.before:
+                        fed, column = self._windows(each.before, fed, top, column)
                     outs, column = self._box(each, tuple(fed), top, column, kind)
+                if found.after:
+                    outs, column = self._windows(found.after, outs, top, column)
                 return outs, column
             case "parallel":
                 return self._parallel(found, ats, top, column, kind)
+
+    def _windows(
+        self,
+        windows: Sequence[BuiltWindow],
+        ats: Sequence[_At | None],
+        top: int,
+        column: int,
+    ) -> tuple[list[_At | None], int]:
+        """Draw the loop of each sensor of *windows* around its lines of *ats*, from track *top* down.
+
+        Return where each line is after the last of them, and the first
+        free column. A loop is drawn once something further on joins one of
+        the lines, and not where one of them is not on the page.
+        """
+        outs: list[_At | None] = [self._drop(at, top + i) for i, at in enumerate(ats)]
+        for window in windows:
+            column = self._symbol_column(column)
+            lines = [at for at in outs if at is not None and at.point is not None]
+            if len(lines) == len(outs):
+                ink = _Ink(partial(self._loop, window, lines, top, column))
+                outs = [
+                    _At(at.point, top + i, column, pins=at.pins, names=at.names, ink=(ink,))
+                    for i, at in enumerate(lines)
+                ]
+            column += 1
+        return outs, column
+
+    def _loop(self, window: BuiltWindow, ats: Sequence[_At], top: int, column: int) -> None:
+        """Put the loop of *window* on the lines *ats*, on tracks from *top* down, and draw each line up to it."""
+        for i in range(len(ats)):
+            self.pen.put(top + i, column, Cell("wire", "", len(self.glyphs), i))
+        self.glyphs.append(
+            Glyph(
+                "window",
+                self.symbols.get((window.device, window.part), BOX),
+                top,
+                column,
+                len(ats),
+                window.device,
+                pins=((None, None),) * len(ats),
+                description=self.described.get(window.device),
+                device=window.device,
+                part=window.part,
+                loop=window.line,
+            )
+        )
+        for i, at in enumerate(ats):
+            self._join(at, top + i, column)
 
     def _ends_at(self, name: BuiltPointRef, at: _At) -> bool:
         """Say whether the line at *at* is the line that the row of *name* ends at."""
@@ -4453,7 +4517,7 @@ def _entries(item: BuiltItem, line: int | None = None) -> list[BuiltPinAt]:
     """
     match item:
         case BuiltBranches(kind="and"):
-            return _entries(item.items[0], line) if item.items else []
+            return next((_entries(each, line) for each in cutting(item.items)), [])
         case BuiltBranches():
             return [pin for each in item.items for pin in _entries(each, line)]
         case _:
@@ -4474,8 +4538,8 @@ def _firsts(body: Sequence[_Body], sources: tuple[BuiltItem, ...], line: int) ->
         match item:
             case BuiltEnd():
                 found += _entries(item.item, line)
-            case BuiltRow() if item.items:
-                found += _entries(item.items[0], line)
+            case BuiltRow() if inside := cutting(item.items):
+                found += _entries(inside[0], line)
             case BuiltRow():
                 found += _firsts(item.body, sources, line)
             case BuiltPower() if item.sources == sources:

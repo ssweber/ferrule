@@ -646,6 +646,7 @@ SHAPES = {
     **{name: shapes.drawing(rows) for name, rows in shapes.SHAPES.items()},
     **shapes.PINNED,
     **shapes.GROUND_ROWS,
+    **shapes.WINDOWS,
     **SHORTS,
     **FOUND,
 }
@@ -1330,11 +1331,18 @@ def test_a_block_above_the_row_that_draws_its_pin_runs_from_the_cell_of_that_pin
 
 
 # The shapes with two blocks or more and no `as` name. A block that starts from a name must
-# stand after the row that names it, so those shapes have one order only.
+# stand after the row that names it, so those shapes have one order only. Four drawings are left
+# out: a bank feeds two of their blocks, and it gives out its terminals in the order of the file.
+_BANKED = {
+    "rows from a bank",
+    "rows from a bank through a window alone",
+    "branches from a bank",
+    "two loads from a bank",
+}
 TURNED = {
     name: other
     for name, text in SHAPES.items()
-    if " as " not in text and (other := turned(text)) is not None
+    if name not in _BANKED and " as " not in text and (other := turned(text)) is not None
 }
 
 
@@ -1366,10 +1374,11 @@ def test_a_line_from_a_pin_of_a_header_to_its_right_starts_at_a_name(
 
 
 # The usual run takes each glyph away on the drawings of `REMOVALS`: the drawings that
-# Hypothesis found, the ground rows, and one of the other shapes in 12. Tumbler, the pump, the
-# probes and the ground rows have each kind of glyph, and their tests take each glyph away too.
+# Hypothesis found, the ground rows, the rows through a sensor, and one of the other shapes
+# in 12. Tumbler, the pump, the probes and those rows have each kind of glyph, and their tests
+# take each glyph away too.
 # `make test-hypothesis` does it on every shape.
-_ALWAYS = {*SHORTS, *FOUND, *shapes.GROUND_ROWS}
+_ALWAYS = {*SHORTS, *FOUND, *shapes.GROUND_ROWS, *shapes.WINDOWS}
 REMOVALS = {*_ALWAYS, *sorted(set(SHAPES) - _ALWAYS)[::12]}
 
 
@@ -1419,7 +1428,8 @@ def test_the_check_reports_each_lost_line_of_tumbler_and_the_pump(tumbler) -> No
 def test_the_usual_run_takes_a_glyph_of_each_kind_away(tumbler, tmp_path: Path) -> None:
     builds = [tumbler, ferrule.build(ferrule.record(PUMP))]
     builds += [build_text(tmp_path, probes.SOURCES[name], "panel.py")[1] for name in PROBES]
-    builds += [ferrule.build(shapes._record(text)) for text in shapes.GROUND_ROWS.values()]
+    rows = shapes.GROUND_ROWS | shapes.WINDOWS
+    builds += [ferrule.build(shapes._record(text)) for text in rows.values()]
     kinds = {g.kind for b in builds for sheet in ladders(b) for g in grid(b, sheet).glyphs}
     # A cut adds the other two kinds, and `tests/test_cut.py` takes those away.
     assert kinds == set(get_args(GlyphKind)) - CUT_KINDS

@@ -55,6 +55,7 @@ _VERBS: dict[str, Verb] = {
     "Transform": "load",
     "Input": "sense",
     "Through": "wire",
+    "Window": "wire",
     "Source": "power",
 }
 

@@ -1426,7 +1426,7 @@ class _Placer:
         column = glyph.column - 1
         while column >= 0:
             cell = self.grid.cells.get((glyph.track + line, column))
-            if cell is None or cell.token != "wire" or set(cell.sides) != {"E", "W"}:
+            if cell is None or cell.glyph is not None or set(cell.sides) != {"E", "W"}:
                 break
             column -= 1
         return column

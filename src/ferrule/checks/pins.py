@@ -287,7 +287,7 @@ def chained(model: Model) -> list[Finding]:
                 "that wire at the device's screw, such as with ",
                 screw,
             )
-        path = ", ".join(model.text(node) for node in chain.path)
+        path = " and to ".join(", ".join(map(model.text, run)) for run in chain.runs)
         found.append(
             finding(
                 "chained",

@@ -75,6 +75,7 @@ from ferrule.project import (
     RecordedProject,
     SheetBlock,
     Switched,
+    Windows,
     WireBlock,
     colon_finding,
     is_supply,
@@ -225,7 +226,8 @@ class Connection:
     lists the terminal. They are None at an end that is not a bank named
     whole. `joins` is the `Or` whose branches an `"or"` connection joins.
     It is None on every other connection. `ground` is the `feed(PE)` that
-    lands a row on an earth rail, and `b` is then the rail.
+    lands a row on an earth rail, and `b` is then the rail. `windows`
+    lists the elements that name the windows that the wire passes through.
     """
 
     kind: Kind
@@ -247,6 +249,7 @@ class Connection:
     place: Place | None = None
     a_as: Place | None = None
     b_as: Place | None = None
+    windows: tuple[Element, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -382,6 +385,8 @@ class Collected:
     `lands` lists the terminals that a `feed()` or a `wire()` header names.
     `taps` lists those that a `power()`, a `ret=` or a `.pin()` starts from.
     `screws` lists the device screws that one of these starts from.
+    `windows` lists each element that names the window of a sensor in a
+    `wire()` header.
     `limits` maps the node of each separate terminal to the number of wires
     that it accepts. A core has no limit, which is
     written as infinity.
@@ -451,6 +456,7 @@ class Collected:
     lands: list[tuple[Element, int, Literal["feed", "wire"]]] = field(default_factory=list)
     taps: list[tuple[Element, int]] = field(default_factory=list)
     screws: list[tuple[Element, int]] = field(default_factory=list)
+    windows: list[Element] = field(default_factory=list)
     limits: dict[int, float] = field(default_factory=dict)
     bars: dict[int, int] = field(default_factory=dict)
     paths: dict[int, list[tuple[int, ...]]] = field(default_factory=dict)
@@ -514,14 +520,13 @@ class _Mark(int):
     """A node with a mark that a line keeps until it lands.
 
     `named` is the place of the `as` name that the line comes from, or
-    None. `_connect` sets `Connection.a_as` and `b_as` from it.
+    None. `_connect` sets `Connection.a_as` and `b_as` from it. `windows`
+    lists the windows that the line has passed through since it left a pin
+    or a terminal. They go to `Connection.windows`.
     """
 
     named: Place | None = None
-
-
-class _Named(_Mark):
-    """A node that the line of an `as` name is on, with no other mark."""
+    windows: tuple[Element, ...] = ()
 
 
 class _Screw(_Mark):
@@ -549,19 +554,31 @@ class _Bank(_Mark):
         return made
 
 
-def _named(line: _Line, place: Place) -> _Line:
-    """Return *line* with the mark of the `as` name at *place*, and its other marks."""
+def _marked(line: int) -> _Mark:
+    """Return a copy of *line* that keeps its marks and can take more of them."""
     match line:
-        case None:
-            return None
         case _Bank():
             made: _Mark = _Bank(line, line.element)
         case _Screw():
             made = _Screw(line)
         case _:
-            made = _Named(line)
+            made = _Mark(line)
+    made.named, made.windows = _as(line), _passed(line)
+    return made
+
+
+def _named(line: _Line, place: Place) -> _Line:
+    """Return *line* with the mark of the `as` name at *place*, and its other marks."""
+    if line is None:
+        return None
+    made = _marked(line)
     made.named = place
     return made
+
+
+def _passed(line: _Line) -> tuple[Element, ...]:
+    """Return the windows that *line* has passed through since it left a pin or a terminal."""
+    return line.windows if isinstance(line, _Mark) else ()
 
 
 def _as(line: _Line) -> Place | None:
@@ -905,6 +922,7 @@ class _Collector:
             place=place,
             a_as=_as(a),
             b_as=_as(b),
+            windows=(*_passed(a), *_passed(b)),
         )
         self.out.connections.append(made)
 
@@ -1356,7 +1374,9 @@ class _Collector:
     def _series(self, items: Sequence[Any], lines: list[_Line]) -> list[_Line]:
         self._note_runs(items)
         for item in items:
-            if isinstance(item, Element):
+            if isinstance(item, Windows):
+                lines = self._windows(item, lines)
+            elif isinstance(item, Element):
                 lines = self._through(item, lines)
             elif isinstance(item, Lines):
                 lines = self._lines(item, lines)
@@ -1367,6 +1387,31 @@ class _Collector:
             elif isinstance(item, Rail | Point):
                 lines = self._source(item)
         return lines
+
+    def _windows(self, group: Windows, lines: list[_Line]) -> list[_Line]:
+        """Pass each of *lines* through its window in *group*, and return the lines with those marks.
+
+        The wires land on nothing here, so the pass makes no node and no connection.
+        """
+        fits = group.bare or len(group.entries) == len(lines)
+        if lines and not fits and not _any_dead(lines):
+            takes, brings = _count(len(group.entries), "line"), _count(len(lines), "line")
+            label = f"has an entry for {takes}, and the row brings {brings}"
+            self._report(
+                "line-count",
+                site(group.where, label),
+                hint="write a sensor for each line, or ... for a line that goes straight on",
+            )
+        self.out.used |= {id(el.device) for el in group.sensors}
+        self.out.windows += group.sensors
+        passed: list[_Line] = []
+        for k, line in enumerate(lines):
+            el = group.at(k) if fits else None
+            if el is not None and line is not None and self._part(el) is not None:
+                line = _marked(line)
+                line.windows += (el,)
+            passed.append(line)
+        return passed
 
     def _note_runs(self, items: Sequence[Any]) -> None:
         """Note each run of single places in *items*, such as `TB1[1], TB1[2]`."""

@@ -232,6 +232,14 @@ class SymbolSizes:
     # and to each side. The chevrons of one pin stand `chevron_pitch` apart.
     chevron_half: float = _units(2.7)
     chevron_pitch: float = _units(5.4)
+    # The window of a sensor. The US winding has two loops of radius `window_loop` over the
+    # first line, and leads that end `window_lead` under the last. The IEC loop has the
+    # radius `window_radius`, and its lead is `window_lead` long. Each stroke across that lead
+    # reaches `window_stroke` to each side.
+    window_loop: float = _units(3.6)
+    window_radius: float = _units(5.4)
+    window_lead: float = _units(6.3)
+    window_stroke: float = _units(1.8)
 
     # A round symbol: a coil, an IEC lamp or a motor. It grows to reach every line.
     coil_radius: float = _units(10.5)
@@ -611,6 +619,10 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "spare_tail": (2, "M"),
     "chevron_half": (1 / 2, "M"),
     "chevron_pitch": (1, "M"),
+    "window_loop": (2 / 3, "M"),
+    "window_radius": (1, "M"),
+    "window_lead": (7 / 6, "M"),
+    "window_stroke": (1 / 3, "M"),
     "coil_radius": (3 / 2, "M"),
     "motor_radius": (3, "M"),
     "round_margin": (1 / 2, "M"),

@@ -5,7 +5,8 @@ the final pages of one sheet. It returns one `page-mismatch` warning when
 the check finds a fault, and the warning lists the faults. ferrule drew the
 sheet wrong, and no change to the drawing file is known to fix it. So the
 warning says that the wire list is right. It asks the user to check the
-sheet by hand and to report the drawing.
+sheet by hand and to report the drawing. When a wire is on the wrong side
+of a loop, the warning says where else to name the sensor.
 
 The warning names the sheet and lists its pages. One missing line can leave
 faults on several pages, and the faults do not say which page misses the
@@ -42,6 +43,7 @@ from ferrule.built import (
     odd_returns,
     row_refs,
     source_pins,
+    windows_of,
 )
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import Grid
@@ -124,15 +126,22 @@ def _warning(
     said = list(dict.fromkeys(words.say(fault) for fault in told))
     if len(said) > _LISTED:
         said[_LISTED:] = [f"{len(said) - _LISTED} more"]
+    hint = (
+        "ferrule drew the sheet wrong. The wire list and the Jumper column of the terminal"
+        " list are right. Check the sheet against them by hand. Please report the fault with"
+        " the drawing file at https://github.com/ssweber/ferrule/issues"
+    )
+    windows = {(window.device, window.part) for _, window in windows_of(sheet)}
+    if all(fault.kind == "misplaced" or fault.part in windows for fault in told):
+        hint = (
+            "the wire list is right. Name the sensor in each row, and in each branch of an Or, whose"
+            " wire passes through it, and not once before them"
+        )
     return finding(
         "page-mismatch",
         _where(told[0], sheet, pages, words.wires),
         problem=f"{_sheet(pages)} does not match the wiring: {'; '.join(said)}",
-        hint=(
-            "ferrule drew the sheet wrong. The wire list and the Jumper column of the terminal"
-            " list are right. Check the sheet against them by hand. Please report the fault with"
-            " the drawing file at https://github.com/ssweber/ferrule/issues"
-        ),
+        hint=hint,
         level="warning",
     )
 
@@ -163,8 +172,14 @@ def _where(
 ) -> Where:
     """Return the line of the row of *fault*, or the line of *sheet* when the row is not known.
 
-    The row comes from the wire of the fault, and else from the `Range` of its track.
+    The row comes from the wire of the fault, and else from the `Range` of its
+    track. A wire outside the loop of a sensor gives the row that names the
+    sensor.
     """
+    if fault.kind == "misplaced":
+        for row, window in windows_of(sheet):
+            if fault.wire in window.wires:
+                return Where(row.file, row.line)
     wire = wires.get(fault.wire) if fault.wire is not None else None
     if wire is not None and wire.sheet == sheet.number:
         return Where(wire.file, wire.line)
@@ -187,14 +202,16 @@ def _rank(fault: Fault) -> int:
 
     1. A symbol, a pin or a name that is not drawn.
     2. A wire or another line that is not drawn.
-    3. A line that joins what the build does not, or a terminal that no wire of the sheet ends at.
+    3. A line that joins what the build does not, a terminal that no wire of the sheet ends at,
+       or a wire on the wrong side of the loop of a sensor.
     4. The other faults, except the next ones.
     5. A line that ends in the air. It mostly stands beside a missing line.
     """
     if fault.kind == "undrawn":
         line = fault.wire is not None or (fault.part is None and len(fault.ends) == 2)
         return 2 if line else 1
-    return {"short": 3, "false": 3, "misjoined": 3, "unplaced": 3, "loose": 5}.get(fault.kind, 4)
+    third = ("short", "false", "misjoined", "misplaced", "unplaced")
+    return 3 if fault.kind in third else 5 if fault.kind == "loose" else 4
 
 
 class _Words:
@@ -243,6 +260,8 @@ class _Words:
                 return f"{ends[0]} is drawn more than once for {_wire(self.wires[fault.wire])}"
             case "misjoined":
                 return f"the line to {ends[0]} does not run to that pin alone"
+            case "misplaced" if fault.wire is not None:
+                return f"{_wire(self.wires[fault.wire])} is drawn {fault.text}"
             case "join":
                 return "four lines meet in one place"
             case "continued":

@@ -50,7 +50,7 @@ from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
-from ferrule.parts import Core, Part, Pin, Through
+from ferrule.parts import Core, Part, Pin, Through, Window
 from ferrule.project import (
     EARTH,
     DeviceRec,
@@ -67,11 +67,13 @@ from ferrule.project import (
     ShownGroup,
     Switched,
     Verb,
+    Windows,
     WireBlock,
     _Comment,
     earth_rails,
     lines_code,
     lines_text,
+    misplaced_detail,
     py_name,
     quoted_index,
 )
@@ -127,7 +129,7 @@ class And(_Group):
         self.where = where()
         project = current()
         args = _args(project, "And", len(items))
-        self.items: list[_Item | Or | And] = []
+        self.items: list[_Item | Windows | Or | And] = []
         self.unread: list[object] = []
         self.end: object = None
         self.end_arg = Written()
@@ -171,6 +173,7 @@ class Or(_Group):
         args = _args(project, "Or", len(branches))
         self.branches: list[_Item | Or | And] = []
         self.unread: list[object] = []
+        last: list[Windows] = []
         for branch, arg in zip(branches, args, strict=True):
             if spoiled(branch):
                 # A finding reports the branch, and a row that names the Or records nothing.
@@ -180,8 +183,20 @@ class Or(_Group):
             converted = _header_item(
                 project, branch, "Or", allow_point=True, at=self.where, arg=arg
             )
-            if converted is not None:
-                self.branches.append(converted)
+            left: list[Any] = [] if converted is None else [converted]
+            last += _last_windows(project, left)
+            self.branches += left
+        if last:
+            project.report(
+                "window-branch",
+                *(site(w.where, "a window at the end of a branch of an Or") for w in last),
+                hint=Hint(
+                    "the branches meet on one screw, so no wire of this branch alone passes there. "
+                    "Write the window before a part of the branch, such as ",
+                    Code("And(", last[0].code, ", ", New("K1"), ")"),
+                    ", or after the Or to measure the current of every branch",
+                ),
+            )
 
     def __repr__(self) -> str:
         return f"Or({', '.join(_text(b) for b in self.branches)})"
@@ -467,8 +482,10 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
                 hint="give it a rail, a supply output or a named point, such as power(DC_24V)",
             )
         sources: list[_Item] = []
+        # A `...` stands for a line that the call does not name, so the block records nothing.
+        stray = dots(project, self._sources, self.where, Written(items=tuple(self._args)))
         for item, arg in zip(self._sources, self._args, strict=True):
-            if spoiled(item):
+            if stray or spoiled(item):
                 # The live items that it holds, such as the other lines of a tuple, are hidden.
                 leave_out(project, [item])
                 continue
@@ -486,7 +503,7 @@ class power(_Block):  # noqa: N801 (a word of the drawing language)
         elif self._ret is not None:
             block.ret_at = self._ret_arg.at or self.where
             block.ret = _ret(project, self._ret, self.where, self._ret_arg)
-        spoils = spoiled([*self._sources, self._ret]) or parent in project._spoiled
+        spoils = stray or spoiled([*self._sources, self._ret]) or parent in project._spoiled
         for item, arg in zip(self._sources, self._args, strict=True):
             if isinstance(item, Rail) and item in block.earth_beside:
                 project.report_named(
@@ -558,7 +575,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
                 site(self.where, "names no device"),
                 hint="list the devices that the current passes through, such as wire(LS1)",
             )
-        header: list[Element | Lines | Or | And] = []
+        header: list[Element | Lines | Windows | Or | And] = []
         for item, arg in zip(self._items, self._args, strict=True):
             if spoiled(item):
                 # The live branches of a dead Or, or the live contacts of a dead And, are hidden.
@@ -567,7 +584,7 @@ class wire(_Block):  # noqa: N801 (a word of the drawing language)
             converted = _header_item(
                 project, item, "wire", allow_point=False, at=self.where, arg=arg
             )
-            if isinstance(converted, Element | Lines | Or | And):
+            if isinstance(converted, Element | Lines | Windows | Or | And):
                 header.append(converted)
         block = WireBlock(
             header, self.where, project.next_seq(), comment=_take_comment(project, parent)
@@ -790,10 +807,12 @@ def finish(project: RecordedProject) -> None:
     _name_again(project)
     used = _used_points(project)
     for wire_block in _wires(project):
-        if wire_block.body or not any(p.name for p in wire_block.points):
+        named = [p.name for p in wire_block.points if p.name]
+        if named and (last := _last_windows(project, wire_block.header)):
+            _report_named_windows(project, wire_block, last, lines_text(named))
+        if wire_block.body or not named:
             continue
         if not any(p in used for p in wire_block.points):
-            named = [p.name for p in wire_block.points if p.name]
             names = ", ".join(named)
             project.report(
                 "unused-point",
@@ -993,6 +1012,8 @@ def _lines(
             label = "names a strip, and each line needs a place of its own"
             _report_strip(project, item, site(place, label))
         elif isinstance(item, Ref | Device):
+            if is_window(made.places[-1]):
+                project.named.append(made.places[-1].device)
             line, code = New("A"), written_code(item, one)
             row = (
                 Code("with power(", line, "): feed(", code, ")")
@@ -1061,7 +1082,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
     if isinstance(parent, PowerBlock | WireBlock):
         # Whatever goes wrong below, the row tried to feed this block.
         project._tried.add(parent)
-    if spoiled(items):
+    if spoiled(items) or dots(project, items, at, Written(items=tuple(args))):
         # A finding reports the item, and the row ends on nothing that the build can tell.
         leave_out(project, items, verb)
         _left_out(project, parent)
@@ -1182,6 +1203,8 @@ def _ret(
     place = arg.at or at
     if isinstance(item, Rail | Point):
         return item
+    if dots(project, item, at, arg):
+        return None
     if not isinstance(item, Ref | Device):
         if isinstance(item, Strip):
             _report_strip(project, item, site(place, "names a strip, and ret= names one point"))
@@ -1201,6 +1224,9 @@ def _ret(
         return None
     element = to_element(item, "power", at=place, written=arg.text)
     role = element.device.parts[element.part].role if element.part is not None else None
+    if is_window(element):
+        window_point(project, element, "ret=")
+        return None
     if role not in (None, "Source", "Terminal"):
         project.report(
             "not-source",
@@ -1215,6 +1241,21 @@ def _ret(
     return element
 
 
+def is_window(element: Element) -> bool:
+    """Say whether *element* names a Window part."""
+    return isinstance(element.device.parts.get(element.part or ""), Window)
+
+
+def window_point(project: RecordedProject, element: Element, call: str) -> None:
+    """Report *element*, a window that *call*, such as `ret=`, names as the end of a wire."""
+    project.named.append(element.device)
+    project.report(
+        "window-point",
+        site(element.where, f"a window, and {call} names the point where a wire ends"),
+        hint=_role_fix("Window", element.words),
+    )
+
+
 def _header_item(
     project: RecordedProject,
     item: Any,
@@ -1223,9 +1264,14 @@ def _header_item(
     allow_point: bool,
     at: Where,
     arg: Written,
-) -> _Item | Or | And | None:
+) -> _Item | Windows | Or | And | None:
     if isinstance(item, Ref | Device | Strip):
-        return _element(project, item, "wire", at, arg)
+        return _header_place(project, item, at, arg)
+    if isinstance(item, tuple) and any(_sensor(leaf) for leaf, _ in _leaves(item, arg)):
+        return _header_group(project, item, at, arg)
+    if dots(project, item, at, arg):
+        leave_out(project, [item])
+        return None
     if isinstance(item, tuple):
         return _lines(project, "wire", item, at, arg)
     if isinstance(item, Or | And) and where_in == "wire":
@@ -1239,7 +1285,8 @@ def _header_item(
         assert isinstance(made, And)
         if item.end is not None and not isinstance(item.end, Rail | Point):
             # A terminal or a supply output after the contacts is the header's last place.
-            made.items.append(_element(project, item.end, "wire", at, item.end_arg))
+            made.items.append(_header_place(project, item.end, at, item.end_arg))
+            made.end = None
         return made
     if isinstance(item, Rail | Point) and allow_point:
         return item
@@ -1248,6 +1295,113 @@ def _header_item(
         return None
     _bad_item(project, where_in, item, arg.at or at)
     return None
+
+
+def _header_place(
+    project: RecordedProject, item: Any, at: Where, arg: Written
+) -> Element | Windows:
+    """Return the part that one item of a header names, or the sensor that every line passes through."""
+    element = _element(project, item, "wire", at, arg)
+    return Windows([element], element.where, bare=True) if is_window(element) else element
+
+
+def _header_group(
+    project: RecordedProject, group: tuple[Any, ...], at: Where, arg: Written
+) -> Windows | None:
+    """Return the sensors that a header writes in parentheses, with a sensor or `...` for each line."""
+    entries: list[Element | None] = []
+    for item, one in [] if _report_nested(project, group, at, arg) else _leaves(group, arg):
+        if item is not ... and _sensor(item) != code_of(item):
+            codes = [_sensor(leaf) or "..." for leaf in group]
+            project.report(
+                "bad-item",
+                site(one.at or at, "not the window of a sensor, and this group has one"),
+                hint=Hint(
+                    "a group with a sensor has a sensor or ... for each line. Write ",
+                    Code("(", code_list(codes), ")"),
+                    ", and name everything else before or after that group",
+                ),
+            )
+            break
+        entries.append(None if item is ... else _element(project, item, "wire", at, one))
+    if len(entries) == len(group) and all(el is None or is_window(el) for el in entries):
+        return Windows(entries, arg.at or at)
+    leave_out(project, [group])
+    return None
+
+
+def _sensor(item: object) -> Code | None:
+    """Return how a row names the window of the device of *item*, or None when it has no window."""
+    if not isinstance(item, Ref | Device):
+        return None
+    rec = item._rec if isinstance(item, Device) else item.device._rec
+    windows = [name for name, part in rec.parts.items() if isinstance(part, Window)]
+    part = item.part if isinstance(item, Ref) else None
+    if windows and (isinstance(item, ScrewRef) or part not in (None, *windows)):
+        return rec.part_code(windows[0])
+    return code_of(item) if windows else None
+
+
+def dots(project: RecordedProject, item: object, at: Where, arg: Written) -> bool:
+    """Say whether *item* is or has a `...` where none can stand, and report it once for each line of the file."""
+    leaves = _leaves((item,), Written(items=(arg,)))
+    place = next((one.at or at for leaf, one in leaves if leaf is ...), None)
+    if place is None:
+        return False
+    seen = {(f.where.file, f.where.line) for f in project.findings if f.code == "stray-dots"}
+    if (place.file, place.line) not in seen:
+        project.report(
+            "stray-dots",
+            site(place, "not in parentheses beside a sensor, in a wire() header", "..."),
+            hint="... is for a line that goes straight past a sensor around another line of the "
+            "row: with power(L1, L2, L3), wire((CT1, ..., ...)): load(M1)",
+        )
+    return True
+
+
+def _last_windows(project: RecordedProject, items: list[Any]) -> list[Windows]:
+    """Take the sensors at the end of *items*, a header or a branch, out of it, and return them."""
+    found: list[Windows] = []
+    while items and isinstance(last := items[-1], Windows | And):
+        found = (
+            [last] if isinstance(last, Windows) else _last_windows(project, last.items)
+        ) + found
+        if isinstance(last, And) and last.items:
+            break
+        items.pop()
+    project.named += [el.device for group in found for el in group.sensors]
+    return found
+
+
+def _report_named_windows(
+    project: RecordedProject, block: WireBlock, last: list[Windows], names: str
+) -> None:
+    """Report *last*, the sensors at the end of *block*, because its `as` names follow them.
+
+    A name stands for the end of a wire, and no wire ends at a sensor.
+    """
+    codes = [*map(code_of, block.header)]
+    fix = "name the sensor before the last part of this header"
+    if not codes or _has_point(block.header[-1]):
+        # A branch that starts from a point would not pass a sensor before the Or.
+        codes.append(Code(New("CB1")))
+        fix = (
+            f"remove {names}. Start each row that used it where this row starts, and name the "
+            "sensor in its header. Or name the sensor before a part"
+        )
+    fix += ". There it measures all the current in the wire to that part: "
+    codes[-1:-1] = [group.code for group in last]
+    project.report(
+        "window-name",
+        site(last[0].where, f"no part between this sensor and {names}"),
+        hint=Hint(fix, Code("with wire(", code_list(codes), f") as {names}: ...")),
+    )
+
+
+def _has_point(item: Any) -> bool:
+    """Say whether a branch in *item* starts from a rail or a named point."""
+    inside = [*getattr(item, "branches", ()), *getattr(item, "items", ())]
+    return isinstance(item, Rail | Point) or any(map(_has_point, inside))
 
 
 def _header_points(project: RecordedProject, group: Or | And, where_in: str, at: Where) -> None:
@@ -1360,6 +1514,9 @@ def switched(project: RecordedProject, group: And, at: Where) -> Switched | None
     """
     from ferrule.device import _pin_target
 
+    if windows := [el for el in _named(group) if is_window(el)]:
+        window_point(project, windows[0], ".pin()")
+        return None
     problem = _pin_problem(group, True)
     if problem is None and group.end is None:
         problem = (
@@ -1375,7 +1532,7 @@ def switched(project: RecordedProject, group: And, at: Where) -> Switched | None
         return None
     fresh = _fresh(group)
     assert isinstance(fresh, And)
-    items = [i for i in fresh.items if not isinstance(i, Rail | Point)]
+    items = [i for i in fresh.items if not isinstance(i, Rail | Point | Windows)]
     end = _pin_target(project, group.end, group.end_arg.at or at, group.end_arg)
     return None if end is None else Switched(items, end, group.where)
 
@@ -1383,11 +1540,13 @@ def switched(project: RecordedProject, group: And, at: Where) -> Switched | None
 def _fresh(item: Or | And) -> Or | And:
     """Return a copy of *item* that shares no Element with it, at any depth."""
 
-    def each(inner: _Item | Or | And) -> _Item | Or | And:
+    def each(inner: Any) -> Any:
         if isinstance(inner, Element):
             return replace(inner)
         if isinstance(inner, Lines):
             return replace(inner, places=[replace(el) for el in inner.places])
+        if isinstance(inner, Windows):
+            return replace(inner, entries=[el and replace(el) for el in inner.entries])
         return _fresh(inner) if isinstance(inner, And | Or) else inner
 
     made = copy.copy(item)
@@ -1566,6 +1725,10 @@ def _role_fix(role: str, item: Code) -> Hint:
             return Hint("end the row on it with ", Code("feed(", item, ")"))
         case "Source":
             return Hint("start from it with ", Code("power(", item, ")"))
+        case "Window":
+            return Hint(
+                "pass the line through it in a wire() header, ", Code("with wire(", item, "): ...")
+            )
         case "Through":
             return Hint(
                 "put it in a wire() header, ",
@@ -1639,6 +1802,9 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
     part = rec.parts[element.part]
     if part.role not in ROLES[verb]:
         kind = "core" if isinstance(part, Core) else f"{part.role} part"
+        if isinstance(part, Window):
+            kind = "window"
+            project.named.append(rec)
         project.report_named(
             _ROLE_CODE[verb],
             site(element.where, f"a {kind}, and {_VERB_TAKES[verb]}"),
@@ -1675,12 +1841,24 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
                 hint=lambda: Hint("write ", Code("~", _plain(element))),
             )
     elif element.nc:
+        # In a group, wire(CT1) would go around the other lines too.
+        lead, end = ("", "") if isinstance(part, Window) else (f"{verb}(", ")")
         project.report_named(
             "no-nc",
             site(element.where, "~ on a part that is not a contact"),
-            hint=lambda: Hint("remove the ~ and write ", Code(f"{verb}(", _plain(element), ")")),
+            hint=lambda: Hint("remove the ~ and write ", Code(lead, _plain(element), end)),
         )
-    if any(label == "" for label in element.labels):
+    if isinstance(part, Window):
+        if element.labels:
+            project.report(
+                "label-window",
+                site(element.where, "wire number on a window, and the wire only passes through it"),
+                hint='write the number on the part that the wire leaves, such as CB3("T1")',
+            )
+        else:
+            stated = element.details.stated
+            project.findings += [misplaced_detail(k, "a window", v.where) for k, v in stated]
+    elif any(label == "" for label in element.labels):
         project.report(
             "label-empty",
             site(element.where, "empty wire number"),
@@ -1928,13 +2106,17 @@ def elements(item: PowerBlock | WireBlock | Endpoint) -> Iterator[Element]:
             assert_never(other)
 
 
-def _named(item: Rail | Point | Element | Lines | Ground | Or | And) -> Iterator[Element]:
+def _named(
+    item: Rail | Point | Element | Lines | Windows | Ground | Or | And,
+) -> Iterator[Element]:
     """Yield the parts that one item of a header, a `power()` or an end names."""
     match item:
         case Element():
             yield item
         case Lines():
             yield from item.places
+        case Windows():
+            yield from item.sensors
         case Or():
             for branch in item.branches:
                 yield from _named(branch)
@@ -2039,7 +2221,7 @@ def _wires(project: RecordedProject) -> list[WireBlock]:
 
 def code_of(item: Any) -> Code:
     """Return *item*, which a row or a `.pin()` names, in the code of a hint."""
-    if isinstance(item, Ref | GroupRef | Rail | Point | Element):
+    if isinstance(item, Ref | GroupRef | Rail | Point | Element | Windows):
         return item.code
     if isinstance(item, Device | Strip | Cable):
         return item._rec.code
