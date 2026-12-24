@@ -16,7 +16,7 @@ that it names as not drawn, and the faults that follow from a wire of the
 next paragraph.
 
 Some wires are known to be on no page yet: the jumpers that a device type
-fits, and some of the wires that only a `.pin()` asks for (`Way`). No page draws such
+fits, and some of the wires that only a `.pin()` asks for (`ferrule.grid.boxed`). No page draws such
 a wire at one of its device pins (`undrawn_ends()`).
 They go in a `wire-not-drawn` info. It is no warning, because `--strict`
 would then fail a drawing that the user can't change (issue #229). To find
@@ -53,7 +53,6 @@ from ferrule.built import (
     windows_of,
 )
 from ferrule.findings import Finding, Where, finding
-from ferrule.grid.boxed import Way
 from ferrule.grid.cells import Grid
 from ferrule.grid.nets import Fault, check_pages
 from ferrule.ids import NodeId, PinId, RailId, WireId, tag_of
@@ -69,7 +68,7 @@ def undrawn_ends(
     built: BuiltProject,
     pages: Sequence[Grid],
     figured: Collection[str],
-    ways: Mapping[WireId, Way] | None = None,
+    printed: Mapping[WireId, bool] | None = None,
 ) -> dict[WireId, set[NodeId]]:
     """Return the device pins where *pages*, all pages of the package, do not draw a wire, by the wire.
 
@@ -78,9 +77,10 @@ def undrawn_ends(
     gives the device, such as "T1 / 24vac". The name of a rail lists the wire
     too, and it does not show that the page draws the pin. *figured* holds
     the tag of each device that has a figure on a page. The figure draws the
-    wires at all its pins, except each one that *ways* does not call "figure".
-    That wire needs an arrow that names the pin too (`ferrule.grid.boxed`). A
-    jumper bar is left out, because the terminal list shows it.
+    wires at all its pins. *printed* holds the wires of the devices that no row
+    draws (`ferrule.grid.boxed`). The figures draw one that is True there, and
+    any other needs an arrow that names the pin. A jumper bar is left out,
+    because the terminal list shows it.
     """
     ports = [p for page in pages for cell in page.cells.values() for p in cell.ports]
     ports += [p for page in pages for stub in page.stubs for p in (*stub.pins, stub.to)]
@@ -89,12 +89,13 @@ def undrawn_ends(
     alone = {glyph.wire for page in pages for glyph in page.glyphs}
     found: dict[WireId, set[NodeId]] = {}
     for wire in built.wires:
-        if wire.kind == "bar" or wire.id in alone:
+        by_figure = (printed or {}).get(wire.id)
+        if wire.kind == "bar" or wire.id in alone or by_figure:
             continue
         for end in wire.drawn or (wire.start, wire.end):
             if not isinstance(end, PinId) or (end, wire.id) in drawn:
                 continue
-            if end.tag not in figured or (ways or {}).get(wire.id, "figure") != "figure":
+            if end.tag not in figured or by_figure is False:
                 found.setdefault(wire.id, set()).add(end)
     return found
 

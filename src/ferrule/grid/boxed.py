@@ -12,15 +12,15 @@ arrow that names the pin, such as "R3-A1". The build gets a block for each
 arrow. It starts at the far end of the wire and holds only the name of the
 arrow, and the composer draws it as any other block that starts at a pin. The
 block goes with the first row that names the far end. It stands last in that
-row when the row ends at the pin and feeds loads, and else after the row. Some
-rows are on the point of the wire and don't name its far end. The wire then
-leaves a ZIPLink module, or another terminal of the bank than the row does. The
-block stands after the first of these rows.
+row when the row ends at the pin and feeds loads, and else after the row.
+Sometimes no row names the far end, because the wire leaves a ZIPLink module or
+another terminal of the bank. The block then stands after the first row on the
+same point.
 
-`boxed()` decides once what draws each wire of these devices (`Way`). It puts
-the wire on the sheet of its arrow, or on no sheet when it has none. The check
-of a sheet (`ferrule.grid.nets`) then asks only for the wires of its arrows.
-`undrawn_ends()` asks for each arrow, and for the figures of the other wires.
+`boxed()` decides once whether the figures print a wire of these devices or an
+arrow has to draw it. It puts the wire on the sheet of its arrow, or on no
+sheet when it has none. The check of a sheet (`ferrule.grid.nets`) then asks
+only for the wires of its arrows, and `undrawn_ends()` asks for each arrow.
 
 The figure stands on the sheet whose `show=` lists the device, or else on the
 first page with an arrow to it or with the number of its output
@@ -34,7 +34,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import permutations
-from typing import Any, Literal, TypeAlias
+from typing import Any
 
 from ferrule.built import (
     BuiltEnd,
@@ -51,14 +51,6 @@ from ferrule.built import (
 from ferrule.grid.screws import dashed, pins
 from ferrule.ids import NodeId, PinId, WireId, tag_of
 
-Way: TypeAlias = int | Literal["figure", "info"]
-"""What draws a wire of a device that no row draws.
-
-A number is the sheet of the row that has an arrow for the wire. "figure" is a
-wire that the figures print: the name of a rail, or the pin of another figure.
-"info" is a wire that ferrule can't draw, which keeps its `wire-not-drawn` info.
-"""
-
 _Body = BuiltPower | BuiltRow | BuiltEnd
 _Row = tuple[BuiltPower | BuiltRow, set[NodeId | None], set[NodeId]]
 """A block or a row, the points that it names, and the pins that it and the rows in it name."""
@@ -71,12 +63,16 @@ class PinArrow(BuiltPointRef):
     pin: PinId = field(kw_only=True)
 
 
-def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[WireId, Way]]:
+def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[WireId, bool]]:
     """Return *built* with a figure for each wired device that no row draws, and what draws its wires.
 
     The second value holds the text at the stub of each pin of a figure that a
-    `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1". The third value holds
-    the `Way` of each wire of such a device that no row draws.
+    `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1", or to a rail
+    that is not its own point, such as "PE / 120-N" at a grounded output. The
+    third value holds each wire of such a device that no row draws. It is True
+    when the figures print the wire: the name of a rail, or the pin of another
+    figure. Otherwise an arrow has to draw it. A wire with no arrow keeps its
+    `wire-not-drawn` info.
     """
     free = _undrawn(built)
     # Each pin of a device that no row draws where a wire ends, with the other end.
@@ -87,16 +83,17 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         if isinstance(pin, PinId) and pin.tag in free and wire.point is not None
     ]
     alone = {pin.tag for pin, _, wire, _ in ends if wire.sheet is None}
-    goes: dict[NodeId, str] = {}
-    ways: dict[WireId, Way] = {}
+    # The point of each pin, and what the pin goes to.
+    goes: dict[NodeId, tuple[NodeId, list[str]]] = {}
+    printed: dict[WireId, bool] = {}
     if not alone or not built.sheets:
-        return built, goes, ways
+        return built, {}, printed
     names = {point.id: point.name or str(point.id) for point in built.points}
     rails = {point.id for point in built.points if point.rails}
     rows = [(sheet.number, *row) for sheet in built.sheets for row in _rows(sheet.blocks)]
     figured = alone | {d.tag for d in built.devices if d.drawn_as and d.sheet is not None}
-    order = [PinId(device.tag, pin) for device in built.devices for pin in device.points]
-    rank = {pin: i for i, pin in enumerate(order)}
+    owns = {PinId(d.tag, pin): point for d in built.devices for pin, point in d.points.items()}
+    rank = {pin: i for i, pin in enumerate(owns)}
     ends = [end for end in ends if end[0].tag in alone]
     ends.sort(key=lambda end: (rank.get(end[0], len(rank)), end[0]))
     wires = {wire.id: wire for wire in built.wires}
@@ -107,7 +104,9 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     homes: dict[str, int] = {}
     boxes: dict[str, dict[str, NodeId | None]] = {}
     for pin, far, wire, point in ends:
-        boxes.setdefault(pin.tag, {})[pin.pin] = point
+        # The wire that grounds an output is on the point of the earth, and not on the output's.
+        own = owns.get(pin) or point
+        boxes.setdefault(pin.tag, {})[pin.pin] = own
         if wire.sheet is not None:
             homes.setdefault(pin.tag, wire.sheet)
             continue
@@ -115,24 +114,21 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         on = (row for row in rows if point in row[2])
         near = max(on, key=lambda row: far in row[3], default=None)
         tag = tag_of(far)
-        way: Way = near[0] if near else "info"
-        if tag is None or point in rails or tag in (alone if near else figured):
-            way = "figure"
-        ways[wire.id] = way
-        sheet = way if isinstance(way, int) else None
+        by_figure = tag is None or point in rails or tag in (alone if near else figured)
+        printed[wire.id] = by_figure
+        sheet = None if near is None or by_figure else near[0]
         places = (tuple(replace(place, sheet=sheet) for place in end) for end in wire.places)
         wires[wire.id] = replace(wire, places=tuple(places))
-        if tag is None:
+        if tag is None and own == point:
             continue
         # The figure of a drive in a row names the pin too, because no row has the point.
-        names_far = [(far, pin)] if near is None and tag not in alone else []
-        for end, to in ((pin, far), *names_far):
-            before = f"{goes[end].rpartition(' / ')[0]}, " if end in goes else ""
-            goes[end] = f"{before}{dashed(to)} / {names[point]}"
-        if near is None or way == "figure":
+        names_far = [(far, pin, point)] if near is None and tag and tag not in alone else []
+        for end, to, at in ((pin, far, own), *names_far):
+            goes.setdefault(end, (at, []))[1].append(dashed(to) if tag else names[point])
+        if tag is None or near is None or by_figure:
             continue
         placed.add(pin.tag)
-        name = PinArrow(dashed(pin), (point,), -len(ways), pin=pin)
+        name = PinArrow(dashed(pin), (point,), -len(printed), pin=pin)
         arrow = BuiltRow((), (), (name,), (), None, wire.file, wire.line)
         start = ((BuiltPinAt(far, point),),)
         ref = BuiltPartRef(tag, None, str(far), None, False, (), pins=start)
@@ -176,7 +172,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
             for sheet in built.sheets
         ],
     )
-    return new, goes, ways
+    return new, {end: f"{', '.join(to)} / {names[at]}" for end, (at, to) in goes.items()}, printed
 
 
 def _undrawn(built: BuiltProject) -> set[str]:

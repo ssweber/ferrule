@@ -281,6 +281,61 @@ PS1.pin("L", F1)
         [["PS1-L"], []],
         [["L FU1-2 / 2 N N + 24vdc - 0vdc PE PS1"], []],
     ),
+    # The ground of X2 is on the earth rail, and X2 keeps its own name.
+    "a grounded transformer on a row": (
+        """from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2 = Rail.supply("L1", "L2", volts="480vac")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=2, amps=5)
+    R1 = ControlRelay("R1").spare("contact")
+    T1 = Transformer("T1", primary="480vac", secondary="120vac").pin("X2", PE)
+HOT, NEU = T1.x1("120-H"), T1.x2("120-N")
+with Sheet("S"):
+    with power(L1, L2), wire(CB1) as (A, B): ...
+    with power(HOT, ret=NEU): load(R1)
+T1.pin("H1", A).pin("H2", B)
+""",
+        [["T1-H1", "T1-H2"]],
+        [["H1 CB1-2 / 1 H2 CB1-4 / 2 X1 120-H X2 PE / 120-N T1"]],
+    ),
+    "a lamp on a grounded transformer": (
+        f'{THREE}    {LT1}\n    R3 = ControlRelay("R3").spare("contact")\n'
+        '    T1 = Transformer("T1", primary="480vac", secondary="120vac")'
+        f'.pin("H1", L1).pin("H2", L2).pin("X2", PE)\n{ROWS}'
+        '    with power(T1["X1"], ret=T1["X2"]): load(R3)\n'
+        'LT1.pin("X1", T1["X1"]).pin("X2", T1["X2"])\n',
+        [[]],
+        [
+            [
+                "H1 L1 H2 L2 X1 LT1-X1 / 2 X2 PE, LT1-X2 / 3 T1",
+                "X1 T1-X1 / 2 X2 T1-X2 / 3 LT1 Power on",
+            ]
+        ],
+    ),
+    "a motor on a drive, with its earth on the drive": (
+        f'{THREE}    {DRIVE}\nwith Location("Field"): M1 = Motor("M1").pin(Earth, VFD1.earth)\n'
+        f"{ROWS}    with power(L1, L2, L3): load(VFD1)\n"
+        'M1.pin("T1", VFD1["U/T1"]).pin("T2", VFD1["V/T2"]).pin("T3", VFD1["W/T3"])\n',
+        [[]],
+        [
+            [
+                "R/L1 L1 S/L2 L2 T/L3 L3 PE M1-PE / PE "
+                "U/T1 M1-T1 / 2 V/T2 M1-T2 / 3 W/T3 M1-T3 / 4 VFD1",
+                "T1 VFD1-U/T1 / 2 T2 VFD1-V/T2 / 3 T3 VFD1-W/T3 / 4 PE VFD1-PE / PE M1",
+            ]
+        ],
+    ),
+    # The rail is on both sides of the terminal, and no page draws R2 as a figure.
+    "a lamp on a coil behind a terminal on a rail": (
+        f'{HEAD}    {LT1}\n    R2 = ControlRelay("R2").spare("contact")\n'
+        '    TB = Strip("TB", T=Terminals(2, wires=4))\n'
+        f"{ROWS}        with wire(TB[1]): load(R2)\n"
+        'LT1.pin("X1", R2["A1"]).pin("X2", N)\n',
+        [[]],
+        [["X1 R2-A1 / P X2 N LT1 Power on"]],
+    ),
     "a motor whose earth goes to a drive": (
         """from ferrule import *
 from ferrule.hardware.generic import *
@@ -294,7 +349,7 @@ with Sheet("S"):
     with power(OUT): load(M1)
 """,
         [[]],
-        [["R/L1 L1 S/L2 L2 T/L3 L3 PE U/T1 T1 V/T2 T2 W/T3 T3 VFD1"]],
+        [["R/L1 L1 S/L2 L2 T/L3 L3 PE M1-PE / PE U/T1 T1 V/T2 T2 W/T3 T3 VFD1"]],
     ),
 }
 
@@ -431,18 +486,28 @@ def test_each_wire_of_a_box_is_drawn_or_has_its_info(
         for page in found.pages
         for each in page.figures
     }
+    # An earth mark has no text.
+    marks = {
+        PinId(each.device, terminal.pin)
+        for page in found.pages
+        for each in page.figures
+        for terminal in each.terminals
+        if terminal.earth
+    }
     points = {point.id: point for point in built.points}
     assert figures
     for wire in built.wires:
         point = points[wire.point] if wire.point is not None else None
-        # A row draws a wire of its own, and an earth mark has no text.
-        if wire.sheet is not None or point is None or point.name == "PE":
+        # A row draws a wire of its own.
+        if wire.sheet is not None or point is None:
             continue
         for pin, far in permutations(wire.drawn or (wire.start, wire.end)):
             if not isinstance(pin, PinId) or pin.tag not in figures:
                 continue
             by_figure = bool(point.rails) or tag_of(far) in figures
             text = str(point.name) if tag_of(far) is None else dashed(far)
+            if text == "PE" and pin in marks:
+                continue
             drawn = text in figures[pin.tag] and (by_figure or dashed(pin) in arrows)
             assert drawn != (f"from {wire.start} to {wire.end}" in infos), wire.id
 

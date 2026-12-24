@@ -194,7 +194,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     its references made room for. When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
-    built, goes, ways = boxed(built)
+    built, goes, printed = boxed(built)
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
     taken: dict[str, float] = {}
@@ -253,7 +253,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         built,
         [page.placed.grid for page in pages],
         {figure.device for page in pages for figure in page.figures},
-        ways,
+        printed,
     )
     for sheet in built.sheets:
         if sheet.blocks:

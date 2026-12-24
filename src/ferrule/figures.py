@@ -514,7 +514,9 @@ def _figure(
 
     def is_earth(pin: str) -> bool:
         point = device.points[pin]
-        return point is not None and any(rail.name in earths for rail in points[point].rails)
+        if point is None or PinId(device.tag, pin) in goes:
+            return False
+        return any(rail.name in earths for rail in points[point].rails)
 
     def is_named(pin: str) -> bool:
         return PinId(device.tag, pin) in named

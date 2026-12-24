@@ -332,7 +332,6 @@ GRID = {
     "grid.mismatch": {
         "ferrule.built",
         "ferrule.findings",
-        "ferrule.grid.boxed",
         "ferrule.grid.cells",
         "ferrule.grid.nets",
         "ferrule.ids",
