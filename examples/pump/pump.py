@@ -11,7 +11,7 @@ from ferrule import *
 from ferrule.hardware.automationdirect import C0_10DD2E_D
 from ferrule.hardware.generic import Breaker, Contactor, ControlRelay, LimitSwitch, Motor, Overload, PowerSupply
 
-Project("Pump", numbering="sequential")
+Project("Pump")
 
 panel = Location("Panel")
 field = Location("Field")

@@ -41,7 +41,7 @@ class TumblerContactor(Contactor):          # C1 and C2, sheets 2 and 6
     coil = Load("A1", Return("A2"), symbol="coil", default=True, tolerance=tolerance_of("contactor-coil"),
                 draw=VA(sealed=7.5, inrush=75))
 
-Project("Tumbler", numbering="sequential", job="1")   # the PDF prints "Prj nb: 1"
+Project("Tumbler", job="1")   # the PDF prints "Prj nb: 1"
 
 # ── Locations ──────────────────────────────────────────────────────────
 MAIN = Location("MainPanel")

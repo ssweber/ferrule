@@ -127,14 +127,14 @@ def test_tumbler_has_one_info_and_the_notes_on_its_ratings(tmp_path: Path) -> No
         ("info", "C2 states no horsepower rating. It switches MTR2, which states no hp=."),
     ]
     assert ferrule.new_numbers(built) == {"TS2:2": "27"}
-    assert (built.project, built.numbering) == ("Tumbler", "sequential")
+    assert built.project == "Tumbler"
     assert built.file == str(path)
 
 
 def test_built_project_is_plain_data(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, tumbler())
     data = built.as_dict()
-    assert data["numbering"] == "sequential"
+    assert data["project"] == "Tumbler"
     assert {"name": "27", "origin": "derived", "anchor": "TS2:2"}.items() <= next(
         p for p in data["points"] if p["name"] == "27"
     ).items()
@@ -535,7 +535,6 @@ def test_build_writes_the_lock_and_a_second_build_changes_nothing(tmp_path: Path
     files = [lock, *(tmp_path / f"tumbler.{name}.csv" for name in LISTS)]
     first = [file.read_bytes() for file in files]
     assert b'"TS2:2" = "27"' in first[0]
-    assert b"numbering" not in first[0]
     assert all(b"\r\n" not in text for text in first)
     # A clean list starts with its header and holds no note.
     assert first[1].startswith(
@@ -909,6 +908,47 @@ def test_a_removed_row_leaves_its_number_unused(tmp_path: Path) -> None:
     assert numbers(third) == {"LS1:14": "1", "LS2:14": "2", "LS3:14": "3"}
 
 
+@pytest.mark.parametrize("order", [(1, 2, 3), (3, 2, 1)])
+@pytest.mark.parametrize("left", ["LS2", 'LS2("7")', None])
+def test_a_number_that_a_row_dropped_is_never_used_again(
+    tmp_path: Path, left: str | None, order: tuple[int, ...]
+) -> None:
+    path = tmp_path / "panel.py"
+
+    def built_with(ls2: str | None, *new: int) -> dict[str, str | None]:
+        which = [n for n in order if n in (1, *new) or (n == 2 and ls2)]
+        text = rows(*which).replace("wire(LS1)", 'wire(LS1("1"))')
+        return numbers(build_and_write(path, text.replace("wire(LS2)", f"wire({ls2})")))
+
+    assert built_with('LS2("50")') == {"LS1:14": "1", "LS2:14": "50"}
+    # The row then writes no number, writes 7, or is gone. The new row LS3 comes a build later.
+    built_with(left)
+    found = built_with(left, 3)
+    assert found.pop("LS1:14") == "1"
+    if left == 'LS2("7")':
+        assert found.pop("LS2:14") == "7"
+    assert sorted(found.values(), key=str) == [str(51 + n) for n in range(len(found))]
+    assert found["LS3:14"]
+
+
+def test_a_number_that_a_person_edited_in_the_lock_is_never_used_again(tmp_path: Path) -> None:
+    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    build_and_write(path, rows(1))
+    text = lock.read_text(encoding="utf-8")
+    lock.write_text(text.replace('"LS1:14" = "1"', '"LS1:14" = "1A"'), encoding="utf-8")
+    assert numbers(build_and_write(path, rows(1, 2))) == {"LS1:14": "1A", "LS2:14": "2"}
+
+
+def test_a_person_frees_a_number_by_two_lines_of_the_lock(tmp_path: Path) -> None:
+    path, lock = tmp_path / "panel.py", tmp_path / "ferrule.lock"
+    build_and_write(path, rows(1, 2))
+    text = lock.read_text(encoding="utf-8").replace('"LS2:14" = "2"\n', "")
+    lock.write_text(text, encoding="utf-8")
+    assert numbers(build_and_write(path, rows(1, 2)))["LS2:14"] == "3"
+    lock.write_text(text.replace('highest_used = "2"\n', ""), encoding="utf-8")
+    assert numbers(build_and_write(path, rows(1, 2)))["LS2:14"] == "2"
+
+
 def test_a_derived_number_follows_the_highest_written_one(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     built = build_and_write(path, rows(1, 2).replace("wire(LS1)", 'wire(LS1("40"))'))
@@ -1073,57 +1113,34 @@ def test_a_project_declaration_names_the_project(tmp_path: Path) -> None:
     built = build_and_write(
         tmp_path / "panel.py", declared(rows(1, 2, 3), 'Project("Line 3 Panel")')
     )
-    assert (built.project, built.numbering) == ("Line 3 Panel", "sequential")
+    assert built.project == "Line 3 Panel"
     assert built.findings == []
 
 
 def test_without_a_project_declaration_the_name_is_the_file_stem(tmp_path: Path) -> None:
     built = build_and_write(tmp_path / "panel.py", rows(1))
-    assert (built.project, built.numbering) == ("panel", "sequential")
-
-
-def test_sheet_line_numbering_is_a_setting_not_built_yet(tmp_path: Path) -> None:
-    path = tmp_path / "panel.py"
-    built = build_and_write(path, declared(rows(1), 'Project("Panel", numbering="sheet-line")'))
-    assert built.numbering == "sheet-line"
-    finding = found(built.findings, "numbering", path, 2)
-    assert 'numbering="sequential"' in finding.hint
-    assert numbers(built) == {"LS1:14": None}
-
-
-def test_an_unknown_numbering_is_an_error_that_lists_the_formats(tmp_path: Path) -> None:
-    path = tmp_path / "panel.py"
-    text = declared(rows(1), 'Project("Panel", numbering="by-color")')
-    project = ferrule.record(path, source=text)
-    finding = found(project.findings, "project-value", path, 2)
-    assert finding.level == "error"
-    assert finding.hint == 'write one of "sequential", "sheet-line"'
-    assert caret_text(finding) == 'numbering="by-color"'
-    assert project.numbering == "sequential"
+    assert built.project == "panel"
 
 
 def test_a_second_project_declaration_is_an_error(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
-    text = declared(rows(1), 'Project("Panel")\nProject("Other", numbering="sheet-line")')
+    text = declared(rows(1), 'Project("Panel")\nProject("Other")')
     project = ferrule.record(path, source=text)
     finding = found(project.findings, "project-twice", path, 3)
     assert finding.message == "The project is declared twice."
     assert [f.where.line for f in finding.frames] == [3, 2]
-    assert (project.name, project.numbering) == ("Panel", "sequential")
+    assert project.name == "Panel"
 
 
 def test_an_unknown_lock_key_is_a_warning_and_the_numbers_still_read(tmp_path: Path) -> None:
     path = tmp_path / "panel.py"
     lock = tmp_path / "ferrule.lock"
-    lock.write_text(
-        '# kept\nnumbering = "sheet-line"\n\n[numbers]\n"LS1:14" = "7"\n', encoding="utf-8"
-    )
+    lock.write_text('# kept\nlater = "x"\n\n[numbers]\n"LS1:14" = "7"\n', encoding="utf-8")
     built = build_and_write(path, rows(1, 2, 3))
     assert [(f.code, f.level) for f in built.findings] == [("lock-unknown", "warning")]
     finding = found(built.findings, "lock-unknown", lock, 2)
-    assert "'numbering'" in finding.message
-    assert 'Project("Name", numbering="sheet-line")' in finding.hint
-    assert built.numbering == "sequential"
+    assert "'later'" in finding.message
+    assert finding.hint == "remove it, or update ferrule"
     assert numbers(built) == {"LS1:14": "7", "LS2:14": "8", "LS3:14": "9"}
 
 
@@ -1147,7 +1164,8 @@ def test_new_entries_go_at_the_end_of_the_numbers_table(tmp_path: Path) -> None:
     )
     build_and_write(path, rows(1, 2))
     assert lock.read_text(encoding="utf-8") == (
-        '# kept\n# set by hand\n\n[numbers]\n"LS1:14" = "1"  # kept too\n"LS2:14" = "2"\n\n[later]\n'
+        '# kept\n# set by hand\n\nhighest_used = "2"\n\n'
+        '[numbers]\n"LS1:14" = "1"  # kept too\n"LS2:14" = "2"\n\n[later]\n'
     )
 
 
@@ -2013,7 +2031,7 @@ def test_two_rails_on_one_point(tmp_path: Path) -> None:
 TWO_SUPPLIES = """\
 from ferrule import *
 from ferrule.hardware.generic import Breaker, ControlRelay, PowerSupply
-Project("P", numbering="sequential")
+Project("P")
 MAIN = Location("Panel")
 L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
 PE = Rail.earth("PE"); L0, N0 = Rail.supply("L0", neutral="N0", volts="120vac")

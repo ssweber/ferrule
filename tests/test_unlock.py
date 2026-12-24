@@ -99,9 +99,8 @@ def test_a_name_that_the_drawing_prints_frees_its_entry(
     # The command writes no other file.
     assert {n for n in before | after if before.get(n) != after.get(n)} == {"ferrule.lock"}
     expected = {"numbers": dict(NUMBERS), "terminals": dict(TERMINALS)}
-    freed = expected[table].pop(key)
-    top = {"highest_freed": freed} if table == "numbers" else {}
-    assert read(lock) == expected | top
+    del expected[table][key]
+    assert read(lock) == expected | {"highest_used": "3"}
 
 
 def test_a_terminal_that_one_wire_uses_is_freed_by_its_name(lock: Path) -> None:
@@ -121,12 +120,12 @@ def test_a_freed_number_is_never_used_again(lock: Path) -> None:
     assert unlock(lock, "4") == 0
     # A lower number leaves the mark at 4.
     assert unlock(lock, "1") == 0
-    assert read(lock)["highest_freed"] == "4"
+    assert read(lock)["highest_used"] == "4"
     # The build after this one reads the lock that this one wrote.
     for _ in range(2):
         numbers = save(lock, PANEL)
         assert (numbers["LS1:14"], numbers["LS2:14"], numbers["LS3:14"]) == ("5", "2", "6")
-    assert lock.read_text(encoding="utf-8").count("highest_freed =") == 1
+    assert lock.read_text(encoding="utf-8").count("highest_used =") == 1
 
 
 def test_a_freed_number_stays_unused_when_every_number_is_freed(lock: Path) -> None:
@@ -195,14 +194,14 @@ def test_every_other_byte_of_the_lock_stays(lock: Path, mark: str, end: str) -> 
     lock.write_bytes((mark + text).replace("\n", end).encode())
     assert unlock(lock, "1") == 0
     expected = text.replace('  "LS1:14"="1" # first\n', "").replace(
-        "# long chains", 'highest_freed = "1"\n\n# long chains'
+        "# long chains", 'highest_used = "1"\n\n# long chains'
     )
     assert lock.read_bytes() == (mark + expected).replace("\n", end).encode()
     # A second number changes only the mark's value and its own line.
-    expected = expected.replace('freed = "1"', "freed  =  1 # kept")
+    expected = expected.replace('used = "1"', "used  =  1 # kept")
     lock.write_bytes((mark + expected).replace("\n", end).encode())
     assert unlock(lock, "2") == 0
-    expected = expected.replace('"LS2:14" = 2\n', "").replace("freed  =  1 #", 'freed  = "2" #')
+    expected = expected.replace('"LS2:14" = 2\n', "").replace("used  =  1 #", 'used  = "2" #')
     assert lock.read_bytes() == (mark + expected).replace("\n", end).encode()
 
 
@@ -216,14 +215,12 @@ def test_each_entry_of_tumblers_lock_leaves_alone(tmp_path: Path) -> None:
     data = tomllib.loads(text)
     lines = text.splitlines()
     assert len(data["numbers"]) > 20
+    assert data.pop("highest_used") == max(data["numbers"].values(), key=int)
     for table, entries in data.items():
         for key in entries:
             after = without_entry(text, table, key)
             assert after is not None, key
             kept = after.splitlines()
-            if table == "numbers":
-                at = next(i for i, line in enumerate(kept) if line.startswith("highest_freed"))
-                del kept[at : at + 2]
             (gone,) = [i for i in range(len(lines)) if lines[:i] + lines[i + 1 :] == kept]
             assert lines[gone].startswith(f'"{key}" = ')
 
@@ -314,7 +311,7 @@ def test_an_entry_that_the_drawing_lost_is_freed(
     assert "The drawing has no such wire." in capsys.readouterr().out
     assert unlock(lock, "X1:1") == 0
     assert "The drawing has no wire at X1:1." in capsys.readouterr().out
-    assert read(lock) == {"highest_freed": "8", "numbers": NUMBERS, "terminals": TERMINALS}
+    assert read(lock) == {"highest_used": "8", "numbers": NUMBERS, "terminals": TERMINALS}
 
 
 def test_the_command_works_while_the_drawing_has_errors(lock: Path) -> None:
@@ -345,7 +342,7 @@ def test_the_command_works_on_the_lock_alone_when_the_drawing_does_not_run(
     assert 'Freed the terminal 1 of "TB:A R3:A1".' in capsys.readouterr().out
     assert unlock(lock, "LS2:14", "--table", "numbers") == 0
     assert read(lock) == {
-        "highest_freed": "2",
+        "highest_used": "3",
         "numbers": {"LS3:14": "3"},
         "terminals": {"TB:A LS3:14": "1"},
     }
@@ -387,7 +384,7 @@ def test_a_lock_that_changed_while_the_command_ran_stays(
 
 @pytest.mark.parametrize("value", ["true", '"27A"', "[1]", '"0"', '""'])
 def test_a_mark_that_is_no_number_is_a_finding(lock: Path, value: str) -> None:
-    lock.write_text(f"highest_freed = {value}\n\n[numbers]\n", encoding="utf-8")
+    lock.write_text(f"highest_used = {value}\n\n[numbers]\n", encoding="utf-8")
     built = ferrule.build(ferrule.record(lock.with_name("panel.py")))
     (error,) = built.errors
     assert (error.code, error.where.line) == ("lock-value", 1)
@@ -396,7 +393,7 @@ def test_a_mark_that_is_no_number_is_a_finding(lock: Path, value: str) -> None:
 
 @pytest.mark.parametrize("value", ['"40"', "40"])
 def test_the_build_numbers_on_from_the_mark(lock: Path, value: str) -> None:
-    lock.write_text(f"highest_freed = {value}\n", encoding="utf-8")
+    lock.write_text(f"highest_used = {value}\n", encoding="utf-8")
     assert save(lock, PANEL)["LS1:14"] == "41"
 
 
@@ -473,6 +470,6 @@ def test_the_command_in_a_hint_clears_its_finding(
         again = ferrule.build(ferrule.record(path))
         assert code not in {f.code for f in again.findings}
         # The number is not used again, though the drawing has no higher one.
-        freed = int(tomllib.loads(lock.read_text(encoding="utf-8"))["highest_freed"])
+        freed = int(tomllib.loads(lock.read_text(encoding="utf-8"))["highest_used"])
         new = [int(number) for number in ferrule.new_numbers(again).values()]
         assert new and min(new) > freed

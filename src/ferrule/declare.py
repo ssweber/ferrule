@@ -57,10 +57,8 @@ from ferrule.markings import (
 from ferrule.parts import Core, Pin
 from ferrule.project import (
     DECLARE_EARTH,
-    NUMBERINGS,
     DeviceRec,
     Element,
-    Numbering,
     RecordedProject,
     TitleBlock,
     earth_rails,
@@ -81,15 +79,13 @@ _TITLE_EXAMPLES = {
 
 
 class Project:
-    """Name the drawing package and set its options: `Project("Tumbler", numbering="sequential")`.
+    """Name the drawing package and state its title block: `Project("Tumbler", job="1")`.
 
-    The call sets the name and settings of the project being recorded, and
-    the build reads them from there. Without one, the name is the drawing
-    file's stem and numbering is sequential. `numbering` says how the build
-    numbers a point that has no number: `"sequential"` counts up from the
-    highest number in use, and `"sheet-line"` is not built yet.
+    The call sets the name and the title block of the project being
+    recorded, and the build reads them from there. Without one, the name is
+    the drawing file's stem.
 
-    The other keywords are the title-block data:
+    The keywords are the title-block data:
     the customer, the job number, the drawing number, who drew the
     drawing, its date, and who checked or approved it. Each is text, and
     the title band of every page prints it as written. A keyword that you
@@ -102,7 +98,6 @@ class Project:
         name: str,
         /,
         *,
-        numbering: Numbering = "sequential",
         customer: str | None = None,
         job: str | None = None,
         drawing: str | None = None,
@@ -110,7 +105,6 @@ class Project:
         date: str | None = None,
         checked_by: str | None = None,
     ) -> None:
-        self.numbering = numbering
         self.title_block = TitleBlock()
         self.where = where()
         project = current()
@@ -126,15 +120,6 @@ class Project:
             return
         project.declared_at = self.where
         project.name = self.name
-        if numbering in NUMBERINGS:
-            project.numbering = numbering
-        else:
-            shown = ", ".join(f'"{n}"' for n in NUMBERINGS)
-            project.report(
-                "project-value",
-                site(self.where, "not a numbering format", "numbering="),
-                hint=f"write one of {shown}",
-            )
         given = {
             "customer": customer,
             "job": job,
@@ -153,7 +138,7 @@ class Project:
 
     def __repr__(self) -> str:
         stated = "".join(f", {key}={text!r}" for key, text in self.title_block.stated().items())
-        return f"Project({self.name!r}, numbering={self.numbering!r}{stated})"
+        return f"Project({self.name!r}{stated})"
 
 
 class Location:

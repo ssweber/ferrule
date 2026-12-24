@@ -64,10 +64,8 @@ if TYPE_CHECKING:
     from ferrule.strips import Strip
 
 Verb = Literal["wire", "load", "sense", "feed", "power"]
-Numbering = Literal["sequential", "sheet-line"]
 Side = Literal["north", "south", "east", "west"]
 """A face of a device that is drawn as a block, as its figure shows it."""
-NUMBERINGS: tuple[Numbering, ...] = ("sequential", "sheet-line")
 
 
 @dataclass(frozen=True)
@@ -521,7 +519,8 @@ class DeviceRec:
     `estop` when it is an emergency stop. `groundable` is True when a panel
     may connect an output of the type to earth. `main` is True when the
     declaration says `main=True`, and None when the type has no such option.
-    `premade` is True when the type is a pre-made cable, such as a cordset. `pigtail`
+    `premade` is True when the type is a pre-made cable, such as a cordset, and
+    `boxed` when that cable is molded onto a box, such as a `FieldBox`. `pigtail`
     is True when the pins are the leads of a cable that comes out of the
     device, such as a sensor with no connector. `moves` is the type's
     `moves`, with only the moved parts that the device has. Once a block
@@ -674,6 +673,7 @@ class DeviceRec:
     estop: bool = False
     main: bool | None = None
     premade: bool = False
+    boxed: bool = False
     pigtail: bool = False
     moves: dict[str, tuple[str, ...]] = field(default_factory=dict)
     channels: tuple[dict[str, str], ...] = ()
@@ -718,33 +718,34 @@ class DeviceRec:
         return f"DeviceRec({self.tag!r})"
 
     @property
-    def flying(self) -> bool:
-        """Whether the pins are flying leads: a cordset's, or a sensor's with a pigtail.
-
-        A cordset has one face. The far end of a cable with two faces, such as an
-        extension or a ZIPLink cable, plugs into a device.
-        """
-        return self.pigtail or (self.premade and len(self.attach) == 1)
-
-    @property
     def loose(self) -> list[str]:
-        """The pins that are conductors of a maker with a loose end: each flying lead, or each core of a field box.
+        """The pins that are factory leads with a loose end: each flying lead, or each core of a field box.
 
-        The home run of a box with several ports and no plug, such as a
-        `FieldBox`, is loose at its far end. Its cores are the pins whose name
-        is a color, and the pins that a port lists. An `Earth` or a `Shield`
-        pin whose name is no color is a screw of the box, also when a port
-        lists it.
+        Each pin of a pigtail is one, and so is each pin of a cordset or of a
+        home run. A cable with a second face and a plug, such as an extension
+        or a ZIPLink cable, has no loose end.
+
+        A box has screws beside the cores of its cable. Its cores are the pins
+        that a port lists, the pins whose name is a color, and the pins that
+        `leads=` names. An `Earth` or a `Shield` pin that a port lists is a
+        screw, unless its name is a color or `leads=` names it. Any other pin
+        is a screw too, and it acts as the pin of any device.
         """
-        if self.flying:
-            return list(self.pins)
         faces = self.attach.values()
-        if not self.premade or not faces or any(face.plug for face in faces):
+        both_ends = len(faces) > 1 and any(face.plug for face in faces)
+        if not self.pigtail and (not self.premade or not faces or both_ends):
             return []
+        if not self.boxed:
+            return list(self.pins)
         listed = {pin for face in faces for pin in face.pins}
         grounds = {name for name, pin in self.pins.items() if pin.function in ("Earth", "Shield")}
-        cores = listed - grounds
-        return [pin for pin in self.pins if pin in cores or color_of_marking(pin) is not None]
+        leads = (listed - grounds) | set(self.leads)
+        return [pin for pin in self.pins if pin in leads or color_of_marking(pin) is not None]
+
+    @property
+    def cores(self) -> list[str]:
+        """The cores of a pre-made cable. When both ends plug in, each pin is one."""
+        return (self.loose or list(self.pins)) if self.premade else []
 
     @property
     def moving(self) -> dict[str, str]:
@@ -1528,9 +1529,9 @@ class RecordedProject:
     """Everything that recording a drawing file produced, in source order.
 
     `file` is the path of the drawing file that `record()` ran, or None.
-    `name` and `numbering` come from the drawing file's `Project(...)`
-    declaration. Without one, `name` is the file's stem and `numbering` is
-    `"sequential"`. `declared_at` is the line of that declaration, or None.
+    `name` comes from the drawing file's `Project(...)` declaration. Without
+    one, it is the file's stem. `declared_at` is the line of that
+    declaration, or None.
     `title_block` holds the title-block data that the declaration states.
     `findings` lists the mistakes found while recording. `covered` lists the
     pins, as (device, pin name), of a part that a row named in a way that a
@@ -1550,7 +1551,6 @@ class RecordedProject:
     def __init__(self, name: str, file: str | None = None) -> None:
         self.name = name
         self.file = file
-        self.numbering: Numbering = "sequential"
         self.declared_at: Where | None = None
         self.title_block = TitleBlock()
         self.locations: list[Location] = []
