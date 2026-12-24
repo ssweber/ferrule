@@ -291,6 +291,9 @@ a sheet:
   terminals of its point too, because the page draws an arrow for the name.
   When a `ret=` or a block with a line starts from X1 too, the sheet asks
   for the terminal where the row of X1 ends. The line starts at its symbol.
+  A wire can also join two terminals of one bar, and a row of another sheet
+  that runs along the bar counts on it too. A sheet that does not name both
+  ends then leaves an end to the sheet that names it.
 - At most one symbol that a line leaves for each terminal and each core,
   across all the pages. A line can also end at the terminal, as at a
   feed. The sheet accepts one such symbol for each wire that lands there.
@@ -396,6 +399,7 @@ from ferrule.built import (
     drawn_cords,
     earth_ends,
     odd_returns,
+    row_refs,
     starts_nothing,
     windows_of,
 )
@@ -2185,6 +2189,13 @@ def _terminals(
     # The wires of each terminal that the sheet asks a symbol or a name for.
     asking: dict[NodeId, set[WireId]] = {}
     drawing = drawing_sheets(built)
+    # The wires that join two terminals of one bar, and the pins that each sheet names. A row that
+    # runs along the bar can ask for such a wire and name neither of its ends.
+    tied = Screws(built).tied
+    names = {
+        each.number: {at.pin for ref, _ in row_refs(each, {}) for line in ref.pins for at in line}
+        for each in (built.sheets if tied else ())
+    }
     for wire in built.wires:
         ends = wire.drawn or (wire.start, wire.end)
         # A row of the sheet can draw a wire from a terminal that another sheet puts there, such
@@ -2200,7 +2211,12 @@ def _terminals(
                 placed.add(end)
                 # A bar is drawn by the line between its terminals, or by a name of the terminal
                 # before it (`Screws.rail`). So the end of a bar asks for no symbol.
-                if wire.kind != "bar" and end not in by_name:
+                along = (
+                    frozenset(ends) in tied
+                    and not names[sheet.number].issuperset(ends)
+                    and any(end in names[n] for n in wire.sheets if n != sheet.number)
+                )
+                if wire.kind != "bar" and end not in by_name and not along:
                     asking.setdefault(end, set()).add(wire.id)
     # The sheet that draws a free pin draws the module's terminal that the pin is tied to. Only
     # a `.pin()` puts a wire on that terminal, and a `.pin()` is on no sheet.
