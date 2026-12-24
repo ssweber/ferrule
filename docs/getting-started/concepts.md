@@ -404,7 +404,7 @@ class Meter(Device):
 
 with panel:
     pump_breaker  = Breaker("CB3", "Pump", poles=3, main=True)
-    pump_current  = CurrentTransformer("CT1", "Pump current")
+    pump_current  = CurrentTransformer("CT1", "Pump current", ratio="100:5")
     pump_meter    = Meter("AM1", "Pump current")
     ground_sensor = GroundFaultTransformer("GF1", "Pump ground fault")
     ground_meter  = Meter("AM2", "Pump ground fault")
@@ -427,6 +427,8 @@ A wire passes through the opening of a sensor and is not cut there. Name the sen
 An `as` name never follows a sensor. Put the sensor before the last part: `wire(ground_sensor, pump_breaker) as (A, B, C)`. There it measures all the current in the wire to the breaker.
 
 A `GroundFaultTransformer` goes around all lines of a circuit. The other sensors go around one line, because the currents of all lines of a motor add up to about zero.
+
+`ratio="100:5"` states the ratio of a transformer. For a `CurrentSwitch` or a `CurrentTransducer`, `amps=(0, 50)` states the range that it measures. The page prints both by the symbol.
 
 A `CurrentSwitch` also has a contact that goes in `wire()`, so a row names its opening as `heat_on.line` and its contact as `heat_on.contact`. In a type of your own, the opening is `line = Window()`, from `ferrule.parts`.
 

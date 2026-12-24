@@ -1434,7 +1434,8 @@ class CurrentTransformer(Device):
 
     It goes around one line, such as the first phase of a motor:
     `wire(CB3, (CT1, ..., ...))`. The currents of all lines of a motor add up
-    to about zero. A row starts at the secondary: `with power(CT1):
+    to about zero. `ratio=` is its primary and its secondary current, such as
+    "100:5". A row starts at the secondary: `with power(CT1):
     sense(PM1.ch[1])`. To ground the secondary, a row runs from one screw to
     earth: `with power(CT1["X2"]): feed(PE)`.
 
@@ -1445,6 +1446,8 @@ class CurrentTransformer(Device):
     """
 
     groundable = True
+    takes = {"ratio": ("ratio", "line")}
+    ratio: str | None = None
 
     line = Window()
     secondary = Source("X1", "X2", default=True)
@@ -1460,6 +1463,8 @@ class GroundFaultTransformer(CurrentTransformer):
     `wire(CB3, GF1)`. The build does not check which lines do.
     """
 
+    line = Window(all_lines=True)
+
 
 @dataclass(kw_only=True)
 class CurrentSwitch(Device):
@@ -1468,8 +1473,11 @@ class CurrentSwitch(Device):
     A row names the part that it means: `wire(CB3, CS1.line)` passes a wire
     through the opening, and `wire(CS1.contact)` runs through the contact.
     The NO contact is on 13-14, the standard marking of EN 50005. A part
-    with other labels maps them.
+    with other labels maps them. `amps=` is the range that it measures, such
+    as `amps=(0, 50)`.
     """
+
+    takes = {"amps": ("range", "line")}
 
     line = Window()
     contact = Contact(no=("13", "14"))
@@ -1486,13 +1494,15 @@ class CurrentTransducer(Device):
     It has the terminals of an AutomationDirect DCT series transducer: the
     supply on 1 (+) and 2 (-), and the output on 4 (+) and 3 (-). A row
     passes the wire through it with `wire(F1, CT2)`, and another starts at the
-    output: `with power(CT2.out): sense(AI1.ch[2])`. `signal=` is the range
-    that it puts out, such as "4..20ma".
+    output: `with power(CT2.out): sense(AI1.ch[2])`. `amps=` is the range that
+    it measures, such as `amps=(0, 50)`, and `signal=` the range that it puts
+    out, such as "4..20ma".
     """
 
     takes = {
         "ma": ("draw", "power"),
         "volts": ("volts", "power"),
+        "amps": ("range", "line"),
         "signal": ("signal", "out"),
     }
     signal: str | None = None

@@ -1037,12 +1037,18 @@ class Window(Part):
     In a `wire()` header, the bare name of a device means its Window. A
     device that also has a contact, such as a current switch, has no default
     part there, so the row names the one that it means.
+
+    `all_lines=True` marks a sensor that goes around every line of a circuit,
+    such as one for a ground-fault relay. Any other sensor gets a warning
+    when it goes around every line of a motor, because their currents add up
+    to about zero.
     """
 
     role = "Window"
 
-    def __init__(self, *, symbol: str = "current_transformer") -> None:
+    def __init__(self, *, symbol: str = "current_transformer", all_lines: bool = False) -> None:
         super().__init__((), symbol=symbol, default=False)
+        self.all_lines = all_lines
 
 
 class Terminal(Part):

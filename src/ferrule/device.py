@@ -1273,7 +1273,9 @@ class Device:
     a "size", and no total counts it. The build treats each part that
     `hp=` describes as a motor. `amps=` may also be a "setting" of one
     part: the currents that an overload relay can be set to, as one
-    number or a tuple of two, such as `amps=(2.5, 4)`. `inrush_va=` is the
+    number or a tuple of two, such as `amps=(2.5, 4)`. On a sensor with a
+    `Window`, it may be the "range" that the sensor measures there, such as
+    `amps=(0, 50)`. `inrush_va=` is the
     "inrush" of a supply's two outputs: the volt-amps that they can give for
     a moment, while a coil closes. Any other keyword is a
     `rating-keyword` finding. `takes` may also map an option that the type
@@ -1287,7 +1289,8 @@ class Device:
     `"right": ("volts", "x0", "x2")`. A text option may also give the
     analog signal of its parts, such as `"signal": ("signal", "out")` on a
     transmitter. The recorder reads it as a `Signal`, from text such as
-    "4..20ma" or "0..10vdc".
+    "4..20ma" or "0..10vdc". A text option of a current transformer may give
+    the "ratio" of its `Window`, such as "100:5".
 
     `tolerance=` describes the parts that `volts=` describes. It replaces
     the tolerance that the type gives those parts. On a type that takes no
@@ -4735,11 +4738,13 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
             )
         kinds = ("draw", "rating", "size") if name in NUMBERS else ("volts",)
         if name not in KEYWORDS:
-            # A text option may give the analog signal of the parts, such as a transmitter's.
-            kinds += ("signal",)
+            # A text option may give the analog signal of the parts, such as a transmitter's, or
+            # the ratio of a current transformer.
+            kinds += ("signal", "ratio")
         if name == "amps":
-            # An overload relay's amps= is the range of currents that it can be set to.
-            kinds += ("setting",)
+            # An overload relay's amps= is the range of currents that it can be set to, and a
+            # current switch's is the range that it measures.
+            kinds += ("setting", "range")
         if name == "inrush_va":
             kinds = ("inrush",)
         shaped = isinstance(entry, tuple) and len(entry) > 1 and entry[0] in kinds
@@ -4751,7 +4756,7 @@ def _check_takes(cls: type, takes: Mapping[str, object]) -> None:
                 f'write {name!r} as ({_or([repr(k) for k in kinds])}, "part", ...)',
                 token=f'"{name}"',
             )
-        if entry[0] in ("draw", "size", "setting") and len(entry) != 2:
+        if entry[0] in ("draw", "size", "setting", "range", "ratio") and len(entry) != 2:
             # A draw summed over several parts can't be split among them.
             raise _in_body(
                 cls,
@@ -5543,6 +5548,14 @@ def _assemble(
                     "takes",
                     f"{keyword!r} is a setting of {name!r}, and a setting describes a Through part",
                     "name a Through part, such as an overload's poles",
+                    token=f'"{name}"',
+                )
+            if kind in ("range", "ratio") and not isinstance(parts[name], Window):
+                raise _in_body(
+                    cls,
+                    "takes",
+                    f"{keyword!r} is a {kind} of {name!r}, and a {kind} describes a Window",
+                    "name the Window of a sensor",
                     token=f'"{name}"',
                 )
     linked: dict[str, Jumper] = {}

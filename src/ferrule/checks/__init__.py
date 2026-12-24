@@ -86,7 +86,7 @@ from ferrule.checks.strips import (
 from ferrule.checks.supplies import same_supply
 from ferrule.checks.unrated import rating_missing
 from ferrule.checks.volts import lines_not_ac, tolerance_unlisted, volts_mismatch, volts_missing
-from ferrule.checks.windows import unconnected_windows, window_jumper
+from ferrule.checks.windows import sensor_current, unconnected_windows, window_jumper
 from ferrule.findings import Finding
 from ferrule.resolve import Model
 
@@ -169,6 +169,7 @@ CHECKS: tuple[Check, ...] = (
     unconnected_pins,
     unconnected_windows,
     window_jumper,
+    sensor_current,
     link_left_out,
     lock_layout,
 )
