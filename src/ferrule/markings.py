@@ -142,6 +142,8 @@ class Places:
     where: Where
     _rec: DeviceRec
     _keys: dict[int | str, str]
+    # What a finding about a marking calls the strip, when that is not its tag.
+    _named: str = ""
     _ref: ClassVar[type[TerminalRef]] = TerminalRef
 
     # Without this, Python would iterate a strip through `__getitem__`, which has no end.
@@ -245,20 +247,25 @@ class Places:
             return None
         return self._add(marking, self._key(marking), wrong, twice)
 
-    def _colon_mark(self, project: RecordedProject, mark: str) -> None:
-        """Add a `name-colon` warning when the marking *mark* of a terminal or a core has a colon."""
+    def _colon_mark(self, project: RecordedProject, mark: str, at: Where | None) -> None:
+        """Add a `name-colon` warning when the marking *mark* of a terminal or a core has a colon.
+
+        *at* is where a class writes the marking, or None when the declaration
+        does. Two strips of the class give one warning, so it names no tag.
+        """
         fixed = mark.replace(":", "")
         first, _, last = mark.rpartition(":")
-        printed = f"{self.tag}:{mark}"
+        tag = self.tag if at is None else "<tag>"
+        printed = f"{tag}:{mark}"
         kind = self._ref.kind
         project.report_colon(
             mark,
-            self.where,
+            at or self.where,
             json.dumps(mark, ensure_ascii=False),
             json.dumps(fixed, ensure_ascii=False),
             label=f"the lock and the wire list print this {kind} as {printed}",
             hint=f'mark the {kind} without a colon, such as "{fixed}". {printed} reads like '
-            f"the pin {last} of {self.tag}:{first}",
+            f"the pin {last} of {tag}:{first}",
         )
 
     def _key(self, marking: int | str) -> str:
@@ -274,8 +281,8 @@ class Places:
         if str(marking) in map(str, self._keys):
             wrong(f"two {self._ref.kind}s are marked {marking}", twice)
         elif key in taken:
-            both = f"{taken[key]} and {marking}"
-            wrong(f"{both} would both be {part_name(self.tag, key)}", "change one marking")
+            both = part_name(self._named or self.tag, key)
+            wrong(f"{taken[key]} and {marking} would both be {both}", "change one marking")
         else:
             self._keys[marking] = key
             return key
