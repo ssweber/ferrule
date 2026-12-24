@@ -392,7 +392,7 @@ def test_a_box_names_its_connector_on_its_class_line(tmp_path: Path) -> None:
     assert {f.code for f in built.findings if f.level == "error"} == {"connector-mismatch"}
 
 
-def test_a_connector_with_a_wrong_table_is_one_finding_and_the_box_goes_without_it(
+def test_a_connector_with_a_wrong_table_is_one_finding_and_the_box_is_left_out(
     tmp_path: Path,
 ) -> None:
     wrong = 'M9 = Connector("M9", {1: "BN", 3: "BN"})\nclass Box4(Strip, connector=M9):'
@@ -400,11 +400,21 @@ def test_a_connector_with_a_wrong_table_is_one_finding_and_the_box_goes_without_
     text = text.replace("import Attach, Pin", "import Attach, Connector, Pin")
     built = ferrule.build(ferrule.record(tmp_path / "panel.py", source=text))
     assert "two pins have one color: 1 and 3 are BN" in class_mistake(built)
-    assert "BOX1" in [strip.tag for strip in built.strips]
+    # The build leaves the box out, as it leaves out a sensor with such a connector.
+    assert "BOX1" not in [strip.tag for strip in built.strips]
+    assert [f.code for f in built.findings] == ["part-class"]
 
 
-def test_a_connector_in_quotes_stops_the_class_statement() -> None:
-    # A wrong value on the class line of a part stops the class, as a wrong rating does.
+def test_a_left_out_home_run_adds_no_finding_about_a_cordset_or_a_full_terminal(
+    tmp_path: Path,
+) -> None:
+    text = FIELD_BOX.replace('    part = "HOMERUN"', "    part = 5")
+    _, built = build_all(tmp_path, text)
+    assert [f.code for f in built.findings] == ["part-class"]
+    assert "5 is not text" in class_mistake(built)
+
+
+def test_a_connector_in_quotes_raises_outside_a_recording() -> None:
     with pytest.raises(TypeError, match="Box4\\(connector=...\\): 'M12_4' is not a connector"):
 
         class Box4(Strip, connector="M12_4"):  # ty: ignore[invalid-argument-type]

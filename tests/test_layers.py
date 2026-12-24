@@ -102,7 +102,7 @@ RECORDER = {
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "colors": set(),
-    "details": {"colors", "data", "findings"},
+    "details": {"colors", "data", "findings", "quantities"},
     "tables": {"built"},
     "ends": {"built", "project"},
     "wirelist": {"built", "tables"},

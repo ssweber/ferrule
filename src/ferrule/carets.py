@@ -116,6 +116,14 @@ def class_keyword(cls: type, name: str) -> Where | None:
     return next((_placed(file, lines)(k) for k in stmt.keywords if k.arg == name), None)
 
 
+def is_dataclass_statement(cls: type) -> bool:
+    """Say whether a `@dataclass` stands above the class statement of *cls* in the source."""
+    found = _statement(cls)
+    return found is not None and any(
+        "dataclass" in ast.unparse(line) for line in found[2].decorator_list
+    )
+
+
 def _placed(file: str, lines: list[str]) -> _At:
     """Return the function that gives the Where of a node in *file*, whose lines are *lines*."""
 

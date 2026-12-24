@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 import ast
-import inspect
 import json
 import math
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import MISSING, dataclass, field, fields, replace
 from difflib import get_close_matches
+from functools import cached_property
 from types import MethodType
 from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
-    Literal,
     Never,
     NoReturn,
     Self,
@@ -26,14 +25,24 @@ from typing import (
 )
 
 from ferrule.carets import assigned_value, line_of, repeated
+from ferrule.class_facts import TERMINAL_FACTS, TerminalKind, fact_example, is_marking_list
 from ferrule.context import current, user_frame, where
 from ferrule.device import (
     Ref,
     _arg_places,
+    _check_calls,
     _class_statement,
+    _in_body,
+    _on_line,
+    check_class_line,
     check_fact_texts,
+    check_facts,
+    check_plain,
     class_key,
+    mixin_keywords,
     mount_on,
+    read_statement,
+    report_class,
     report_faces,
     spoiled,
 )
@@ -46,7 +55,6 @@ from ferrule.markings import (
     Places,
     TerminalRef,
     _bracket,
-    _is_list,
     _is_marking,
     _note_part,
     _runs,
@@ -66,12 +74,6 @@ from ferrule.quantities import Wrong, number, one_line, shown
 
 WIRES = 2
 """How many wires a terminal accepts when neither the drawing nor its part says."""
-
-TerminalKind = Literal["plain", "fuse", "disconnect", "ground"]
-"""What a terminal part is: a plain feed-through, a fuse, a disconnect or a ground terminal."""
-
-# The ratings that a part class of `Terminals` may state in its body.
-_TERMINAL_RATINGS = ("wires", "levels", "kind", "jumpers", "amps", "colors")
 
 PLAIN_COLOR = "gray"
 """The color of a terminal block when the drawing writes none."""
@@ -153,8 +155,9 @@ class _Group:
                 values[word] = value
             else:
                 stray.append((word, value))
-        for name, value in values.items():
-            object.__setattr__(self, name, value)
+        # A class can define a rating as a property by mistake. Assigning to a property raises
+        # AttributeError.
+        vars(self).update(values)
         object.__setattr__(self, "_stray", tuple(stray))
 
 
@@ -207,8 +210,9 @@ class Terminals(_Group):
 
     `T=Terminals(KN_T12(10))` is ten separate terminals of that part, and
     `P=Bank(KN_T12(10))` is a bank of them. `KN_T12(10, "red")` is ten red
-    ones. With no color written, a block is gray. The class statement raises
-    TypeError for a rating that does not parse.
+    ones. With no color written, a block is gray. A rating that does not
+    parse is a `part-class` finding at its line, and the build leaves out
+    each strip that has a block of the class.
     """
 
     size: int | Sequence[int | str] | Terminals
@@ -231,64 +235,82 @@ class Terminals(_Group):
     colors: ClassVar[Mapping[str, str] | None] = None
     # What the part class states, parsed at the class statement. None for a class with no part.
     _rated: ClassVar[TerminalPart | None] = None
+    # The line of the class statement, and its mistake (`ferrule.device.read_statement`).
+    _class_at: ClassVar[Where | None] = None
+    _mistake: ClassVar[PartError | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
+        taken = mixin_keywords(cls, Terminals, kwargs)
+        super().__init_subclass__(**{k: v for k, v in kwargs.items() if k in taken})
+        unread = [name for name in kwargs if name not in taken]
+        read_statement(cls, _class_statement(), lambda: cls._read_class(unread))
+
+    @classmethod
+    def _read_class(cls, options: Iterable[str]) -> None:
+        """Read what the class states about its part. Raise PartError for a mistake.
+
+        The class line accepts no keyword, so each of *options* is a mistake.
+        """
+        check_class_line(cls, options)
         check_fact_texts(cls)
-        for name in ("color", "level", "stop_after"):
+        for name in ("size", "color", "level", "stop_after"):
             if name in vars(cls):
-                raise TypeError(
-                    f"{cls.__name__}.{name}: a part class does not state it. Write it where a "
-                    "strip uses the part."
+                raise _in_body(
+                    cls,
+                    name,
+                    f"a part class does not state its {name}",
+                    f"remove {name}, and write it where a strip uses the part",
                 )
+        for name in TERMINAL_FACTS:
+            check_plain(cls, name, fact_example(name))
         cls._rated = _terminal_part(cls)
 
 
 def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
-    """Return what *cls* states about its part, or raise TypeError for a rating that is wrong.
+    """Return what *cls* states about its part, or raise PartError for a rating that is wrong.
 
     A class that sets its own `part` is another part, and it inherits none of
     the ratings of the class above it. A class that keeps the part
     number of the class above it states no rating of its own.
     """
     own = vars(cls)
-    stated = [name for name in _TERMINAL_RATINGS if name in own]
-    annotated = inspect.get_annotations(cls)
-    for name in _TERMINAL_RATINGS:
-        if name in annotated:
-            raise TypeError(
-                f"{cls.__name__}.{name}: write it as a plain class attribute, such as "
-                f"{name} = ..., with no annotation."
-            )
+    stated = [name for name in TERMINAL_FACTS if name in own]
     if "part" not in own:
         if stated and cls.part is None:
-            raise TypeError(
-                f"{cls.__name__}.{stated[0]}: the class states no part number. A rating "
-                'describes one part, so write part = "..." in the class too.'
+            raise _in_body(
+                cls,
+                stated[0],
+                "the class states no part number, and a rating describes one part",
+                'write part = "..." in the class too',
             )
         if stated:
-            raise TypeError(
-                f"{cls.__name__}.{stated[0]}: the class keeps the part number {cls.part}, so "
-                "it keeps that part's ratings too. Write the rating in the class that states "
-                "the part number, or give this class a part number of its own."
+            raise _in_body(
+                cls,
+                stated[0],
+                f"the class keeps the part number {cls.part}, so it keeps that part's ratings too",
+                "write the rating in the class that states the part number, or give this class a "
+                "part number of its own",
             )
         return cls._rated
+    check_facts(cls, stated)
     part = own["part"]
     if part is None:
         return None
     generic = next(c for c in cls.__mro__ if getattr(c, "part", None) is None)
+    amps = None if own.get("amps") is None else number("amps", own["amps"])
+    assert not isinstance(amps, Wrong)
     rated = TerminalPart(
         part=part,
         maker=cls.maker,
         catalog=own.get("catalog"),
         generic=generic.__name__,
         part_class=class_key(cls),
-        wires=_count_rating(cls, "wires", own.get("wires")),
-        levels=_count_rating(cls, "levels", own.get("levels")),
-        kind=_kind_rating(cls, own.get("kind")),
-        amps=_amps_rating(cls, own.get("amps")),
-        jumpers=_jumpers_rating(cls, own.get("jumpers")),
-        colors=_colors_rating(cls, own.get("colors")),
+        wires=own.get("wires"),
+        levels=own.get("levels"),
+        kind=next((k for k in get_args(TerminalKind) if k == own.get("kind")), None),
+        amps=amps,
+        jumpers=tuple(sorted((own.get("jumpers") or {}).items())),
+        colors=tuple((own.get("colors") or {}).items()),
         part_at=line_of(cls, "part"),
         wires_at=line_of(cls, "wires") if "wires" in own else None,
     )
@@ -298,87 +320,14 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
     return rated
 
 
-def _count_rating(cls: type, name: str, value: object) -> int | None:
-    """Return *value* as a count above 0, or raise TypeError that names `cls.name`."""
-    if value is None:
-        return None
-    if type(value) is not int or value < 1:
-        raise TypeError(f"{cls.__name__}.{name}: {shown(value)} is not a whole number above 0.")
-    return value
+def _wrong_blocks(value: object) -> list[type[Terminals]]:
+    """Return each part class with a mistake that *value* names.
 
-
-def _kind_rating(cls: type, value: object) -> TerminalKind | None:
-    """Return *value* as a kind of terminal, or raise TypeError that lists the kinds."""
-    if value is None:
-        return None
-    kinds = get_args(TerminalKind)
-    for kind in kinds:
-        if value == kind:
-            return kind
-    raise TypeError(
-        f"{cls.__name__}.kind: {shown(value)} is not a kind of terminal. Write one of "
-        + ", ".join(f'"{k}"' for k in kinds)
-        + "."
-    )
-
-
-def _amps_rating(cls: type, value: object) -> float | None:
-    """Return *value* as amps above 0, or raise TypeError that says why it isn't."""
-    if value is None:
-        return None
-    read = number("amps", value)
-    if isinstance(read, Wrong):
-        raise TypeError(f"{cls.__name__}.amps: {shown(value)} is not a number of amps above 0.")
-    return read
-
-
-def _jumpers_rating(cls: type, value: object) -> tuple[tuple[int, str], ...]:
-    """Return each jumper bar of *value* as its poles and its part number, from the shortest.
-
-    Raise TypeError when *value* is not a dict from a number of poles, 2 or
-    more, to a part number.
+    *value* is a group of a strip, such as `Bank(KN_T12(6))`, or its `part`.
     """
-    if value is None:
-        return ()
-    example = 'such as jumpers = {2: "KN-2J12", 10: "KN-10J12"}'
-    if not isinstance(value, Mapping) or not value:
-        raise TypeError(
-            f"{cls.__name__}.jumpers: write a dict from the number of poles of each bar to its "
-            f"part number, {example}."
-        )
-    bars: list[tuple[int, str]] = []
-    for poles, part in value.items():
-        if type(poles) is not int or poles < 2:
-            raise TypeError(
-                f"{cls.__name__}.jumpers: {shown(poles)} is not a number of poles. A bar joins "
-                f"2 terminals or more, {example}."
-            )
-        if not isinstance(part, str) or not part.strip():
-            raise TypeError(
-                f"{cls.__name__}.jumpers: the {poles}-pole bar needs its part number as text, "
-                f"{example}."
-            )
-        bars.append((poles, part))
-    return tuple(sorted(bars))
-
-
-def _colors_rating(cls: type, value: object) -> tuple[tuple[str, str], ...]:
-    """Return each color of *value* with its order number, or raise TypeError that says why not."""
-    if value is None:
-        return ()
-    example = 'such as colors = {"red": "KN-T12RED-100"}'
-    if not isinstance(value, Mapping) or not value:
-        raise TypeError(
-            f"{cls.__name__}.colors: write a dict from each color to its order number, {example}."
-        )
-    for color, number_ in value.items():
-        if not isinstance(color, str) or not color.strip():
-            raise TypeError(f"{cls.__name__}.colors: {shown(color)} is not a color, {example}.")
-        if not isinstance(number_, str) or not number_.strip():
-            raise TypeError(
-                f"{cls.__name__}.colors: {color} needs its order number as text, {example}."
-            )
-    return tuple(value.items())
+    cls = value if isinstance(value, type) else type(value)
+    wrong = [cls] if issubclass(cls, Terminals) and cls._mistake is not None else []
+    return wrong + (_wrong_blocks(value.size) if isinstance(value, Bank | Terminals) else [])
 
 
 @dataclass(frozen=True)
@@ -575,7 +524,8 @@ def _is_stated(name: str, value: object) -> bool:
         return True
     if name in _STRIP_WORDS:
         return False
-    if name.startswith("_") or isinstance(value, Attach | property | classmethod | staticmethod):
+    methods = property | cached_property | classmethod | staticmethod
+    if name.startswith("_") or isinstance(value, Attach | methods):
         return False
     return not callable(value) or (isinstance(value, type) and issubclass(value, Terminals))
 
@@ -739,27 +689,46 @@ class Strip(Places):
     _regrouped: ClassVar[bool] = False
     # The connector of the part's ports, from `connector=` on the class line.
     _connector: ClassVar[Connector | None] = None
-    # The mistakes in the table of that connector. The strip then has none.
-    _misread: ClassVar[tuple[PartError, ...]] = ()
+    # The mistake of the class statement (`ferrule.device.read_statement`).
+    _mistake: ClassVar[PartError | None] = None
 
     def __init_subclass__(cls, connector: Connector | None = None, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        if connector is not None and not isinstance(connector, Connector):
-            raise TypeError(
-                f"{cls.__name__}(connector=...): {shown(connector)} is not a connector. Give "
-                "connector= a connector, such as M12_4, with no quotes."
-            )
-        if connector is not None:
-            cls._connector = None if connector.mistakes else connector
-            cls._misread = connector.mistakes
-        cls._report_connector()
+        taken = mixin_keywords(cls, Strip, kwargs)
+        super().__init_subclass__(**{k: v for k, v in kwargs.items() if k in taken})
         stated: dict[str, tuple[Any, type[Strip]]] = {
             n: (v, cls) for n, v in vars(cls).items() if _is_stated(n, v)
         }
         for name in stated:
             # `__getattr__` answers for a group, so the class keeps no attribute of its name.
-            # A group called `spare` then hides no method.
+            # A group called `spare` then hides no method. A class with a mistake needs this
+            # too, so that a row that names a group of a left-out strip adds no finding.
             delattr(cls, name)
+        unread = [name for name in kwargs if name not in taken]
+        read_statement(cls, _class_statement(), lambda: cls._read_class(stated, connector, unread))
+
+    @classmethod
+    def _read_class(
+        cls,
+        stated: dict[str, tuple[Any, type[Strip]]],
+        connector: object,
+        options: Iterable[str],
+    ) -> None:
+        """Check the class statement and keep what it states. Raise PartError for a mistake.
+
+        *stated* holds what the body writes as groups. *options* are the
+        keywords of the class line that nothing reads.
+        """
+        check_class_line(cls, options, "connector")
+        if connector is not None:
+            if not isinstance(connector, Connector):
+                raise _on_line(
+                    cls,
+                    "connector",
+                    f"{shown(connector)} is not a connector",
+                    "give connector= a connector, such as M12_4, with no quotes",
+                )
+            _check_calls(cls, [connector])
+            cls._connector = connector
         # `part` may be the part class of the terminals. Then it is no fact of the strip itself.
         whole = cls.part is None or isinstance(cls.part, str)
         check_fact_texts(cls, ("part", "maker", "catalog") if whole else ("maker", "catalog"))
@@ -767,7 +736,6 @@ class Strip(Places):
             _note_part(cls)
         else:
             cls._part_line = None
-        cls._class_at = _class_statement()
         above = _strip_parents(cls)
         bought = _is_bought(cls)
         groups = any(isinstance(value, _Group) for value, _ in stated.values())
@@ -782,12 +750,6 @@ class Strip(Places):
         elif groups:
             cls._regrouped = True
 
-    @classmethod
-    def _report_connector(cls) -> None:
-        """Report each mistake in the table of the connector, in each recording that uses the class."""
-        for err in cls._misread:
-            current().report_part(err)
-
     def __init__(
         self,
         tag: str,
@@ -800,6 +762,10 @@ class Strip(Places):
         self.where = where()
         project = current()
         cls = type(self)
+        if cls._mistake is not None:
+            report_class(cls)
+            self._dead = True
+            return
         values = [*unnamed, *(value for value, _ in cls._stated.values()), *groups.values()]
         if spoiled([tag, part, color, values]) or any(map(_holds_stand_in, values)):
             # A finding reports the value, and the strip is left out with no finding of its own.
@@ -841,7 +807,6 @@ class Strip(Places):
         self._own_groups = bool(groups) or cls._regrouped
         # Whether the strip took a card's labels (`_take_card_labels`).
         self._labeled = False
-        cls._report_connector()
         readable = _check_class(project, cls, self.where)
         read = self._read_groups(project, unnamed, part, color, groups)
         if read is None or not readable:
@@ -1155,6 +1120,16 @@ class Strip(Places):
         # The classes with no part number that a finding names already.
         self._partless: set[type] = set()
         cls = type(self)
+        stated: dict[str, tuple[object, type[Strip] | None]] = {}
+        if not (self._is_part and groups):
+            stated |= cls._stated
+        # `|=` keeps the place of a group that the call replaces.
+        stated |= {name: (value, None) for name, value in groups.items()}
+        used = [cls.part if part is None else part, *unnamed, *(v for v, _ in stated.values())]
+        if wrong := [block for value in used for block in _wrong_blocks(value)]:
+            for block in wrong:
+                report_class(block)
+            return None
         written, extra = _call_places(project, cls.__name__)
 
         def place_of(name: str, owner: type[Strip] | None) -> GroupPlace:
@@ -1184,11 +1159,6 @@ class Strip(Places):
                 )
                 return None
         default, shade = self._default_part(project, part, color, part_at, color_at)
-        stated: dict[str, tuple[object, type[Strip] | None]] = {}
-        if not (self._is_part and groups):
-            stated |= cls._stated
-        # `|=` keeps the place of a group that the call replaces.
-        stated |= {name: (value, None) for name, value in groups.items()}
         read, failed = [], bool(unnamed)
         for name, (value, owner) in stated.items():
             place = place_of(name, owner)
@@ -1366,7 +1336,7 @@ class Strip(Places):
                 label = f"{text} says neither how many terminals, nor whether they are joined"
                 one, two = (place.write(name, f"{k}({text}(10))") for k in ("Bank", "Terminals"))
                 hint = f"write {one} {kinds.format(two)}"
-            elif type(value) is int or _is_list(value):
+            elif type(value) is int or is_marking_list(value):
                 hint = f"write {one} {kinds.format(two)}"
             elif value is None and inherited:
                 label = f"{name} is a group of the class, and None does not remove it"
@@ -1454,7 +1424,7 @@ class Strip(Places):
             )
         # A group with a wrong size has no terminals, but the rows can still name a bank.
         marks: int | Sequence[int | str] = 0
-        if _is_list(size) or type(size) is int and size > 0:
+        if is_marking_list(size) or type(size) is int and size > 0:
             marks = size
         elif wrong.used:
             # The finding is about the size, or the size waits until that mistake is fixed.
@@ -1482,14 +1452,14 @@ class Strip(Places):
         else:
             listing = "Bank([3, 3, 3])" if kind is Bank else 'Terminals([12, "GND"])'
             wrong(
-                f"{size!r} is not a number of terminals or a list of them",
+                f"{shown(size)} is not a number of terminals or a list of them",
                 f"write how many terminals the group has, such as {example}, "
                 f"or list their markings: {place.write(name, listing)}",
             )
         wires = self._wires_of(project, value.wires, default, place)
         if wires is None:
             wrong(
-                f"{value.wires!r} is not a number of wires",
+                f"{shown(value.wires)} is not a number of wires",
                 "write how many wires each terminal accepts, such as wires=4",
                 place.words.get("wires"),
             )
@@ -1939,7 +1909,7 @@ class Strip(Places):
                 f"{listed} would {every} be {py_name(self.tag)}.{name}",
                 Hint("write ", spread([self._part_code(key) for key in keys], " or ")),
             )
-        if _faces(type(self)) and not self._own_groups and not self._labeled:
+        if _faces(type(self)) and self._places and not self._own_groups and not self._labeled:
             # The card's labels come with the mount that joins the strip to the card.
             first, last = sorted(self._places)[0], sorted(self._places)[-1]
             self._unknown(
@@ -2477,7 +2447,7 @@ def _count(groups: Sequence[object]) -> int:
     # A group of a part holds the call whose size counts: Bank(KN_T12(4)).
     sizes = [size.size if isinstance(size, Terminals) else size for size in sizes]
     return sum(
-        len(size) if _is_list(size) else size if type(size) is int and size > 0 else 0
+        len(size) if is_marking_list(size) else size if type(size) is int and size > 0 else 0
         for size in sizes
     )
 

@@ -37,6 +37,7 @@ from collections import ChainMap, Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import KW_ONLY, MISSING, Field, dataclass, fields, replace
+from difflib import get_close_matches
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -49,8 +50,26 @@ from typing import (
     overload,
 )
 
-from ferrule.carets import assigned_value, class_keyword, keys_of, line_of, lines_of
-from ferrule.class_facts import CHANNELS, LABELS, named_dict, wrong_fact, wrong_value
+from ferrule.carets import (
+    assigned_value,
+    class_keyword,
+    is_dataclass_statement,
+    keys_of,
+    line_of,
+    lines_of,
+)
+from ferrule.class_facts import (
+    CABLE_FACTS,
+    CHANNELS,
+    DEVICE_FACTS,
+    LABELS,
+    TERMINAL_FACTS,
+    fact_example,
+    field_names,
+    named_dict,
+    wrong_fact,
+    wrong_value,
+)
 from ferrule.colors import color_of_marking, near_marking
 from ferrule.contacts import ContactList, Contacts, ContactsText, ends_of, parts_of, read
 from ferrule.context import current, receiver, recording, user_frame, where
@@ -349,6 +368,17 @@ def spoiled(item: object) -> bool:
     if isinstance(item, dict):
         return any(spoiled(one) for one in [*item.keys(), *item.values()])
     return bool(getattr(item, "__dict__", {}).get("_dead"))
+
+
+def has_property(item: object, name: str) -> bool:
+    """Say whether *name* is a property of the class of *item*.
+
+    Python calls `__getattr__` when a property raises an AttributeError, and
+    drops the error. `__getattr__` then reads the property again, so that the
+    error stops the run with its own text and line.
+    """
+    made = inspect.getattr_static(type(item), name, None)
+    return isinstance(made, property | functools.cached_property)
 
 
 def _labels(value: object) -> tuple[str, ...]:
@@ -1004,7 +1034,7 @@ class GroupRef:
         return f"<{self.text}>"
 
 
-class Each:
+class Each(Declared):
     """Declares a family of indexed parts that `define()` builds as `"x[1]"`, `"x[2]"`, ...
 
     Write it as a class attribute, `x = Each()`, so that an editor knows
@@ -1023,7 +1053,7 @@ class Each:
     """
 
     def __init__(self, symbol: str | None = None, *, indexed: bool = True) -> None:
-        self.symbol = symbol
+        self.symbol = None if symbol is None else self._symbol(symbol)
         self.indexed = indexed
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -1372,32 +1402,17 @@ class Device:
         # A keyword that a mixin after Device in the MRO names in its own __init_subclass__
         # goes on to it. `_narrow` reports any other keyword that is no option.
         cls._lined = options
-        taken = _mixin_keywords(cls)
+        # An option of the device type is never one of them, so that the device type reads it.
+        taken = mixin_keywords(cls, Device) - set(_narrowable(cls))
         super().__init_subclass__(**{k: v for k, v in options.items() if k in taken})
         options = {k: v for k, v in options.items() if k not in taken}
-        if "_class_at" not in vars(cls):
-            # `@dataclass(slots=True)` makes a copy of the class, and the copy keeps the line.
-            cls._class_at = _class_statement()
         assemble = vars(cls).get("__post_init__")
         if isinstance(assemble, types.FunctionType):
             # A `.mount()` that the class's own __post_init__ makes mounts what ships with the
             # part. A class with a mistake needs this too, so that the build leaves out what
             # the __post_init__ makes.
             cls.__post_init__ = _assembling(assemble)  # ty: ignore[invalid-assignment]
-        if cls._mistake is not None:
-            _report_class(cls)
-            return
-        try:
-            cls._read_class(options)
-        except PartError as err:
-            # The build leaves out each device of the class (`__post_init__`).
-            cls._mistake = err
-            _report_mistake(cls, err)
-            for name in inspect.get_annotations(cls):
-                # `@dataclass` runs after this, and it stops the run at a default that is a list
-                # or a dict.
-                if type(vars(cls).get(name)).__hash__ is None:
-                    setattr(cls, name, None)
+        read_statement(cls, _class_statement(), lambda: cls._read_class(options))
 
     @classmethod
     def _read_class(cls, options: Mapping[str, object]) -> None:
@@ -1422,8 +1437,9 @@ class Device:
                 defs[name] = value
         cls._class_defs = defs
         part_options = [v for v in vars(cls).values() if isinstance(v, PartOption)]
-        _check_calls(cls, [*defs.values(), *part_options, *_pins_in(_class_terminals(cls))])
-        _check_facts(cls)
+        _check_calls(cls, [*_class_calls(cls), *part_options])
+        _check_annotations(cls)
+        check_facts(cls, DEVICE_FACTS, _FLAGS)
         # Check the inherited entries too: a subclass may change an option's annotation.
         _check_takes(cls, cls.takes)
         for listing in _lists(cls):
@@ -1436,7 +1452,7 @@ class Device:
                 )
         _check_moves(cls)
         _check_part_facts(cls)
-        cls._gauge = class_gauge(cls) if cls.premade else None
+        cls._gauge = read_class_gauge(cls) if cls.premade else None
         if "__repr__" not in vars(cls):
             # @dataclass writes a `__repr__` for a class that has none of its own. That one
             # reads each field, and reading `lamp` on a button with no lamp is a finding.
@@ -1461,7 +1477,7 @@ class Device:
             # The finding about a value that the declaration gives by its place says why.
             return
         if self._mistake is not None:
-            _report_class(type(self))
+            report_class(type(self))
             self._dead = True
             return
         if any(spoiled(device) for device in _ASSEMBLING.get()):
@@ -1873,6 +1889,8 @@ class Device:
     # ── rows ────────────────────────────────────────────────────────────
 
     def __getattr__(self, name: str) -> Any:
+        if has_property(self, name):
+            return object.__getattribute__(self, name)
         if name.startswith("_") or ("_parts" not in self.__dict__ and not spoiled(self)):
             raise AttributeError(name)
         return self._lookup(name)
@@ -2918,7 +2936,79 @@ def _placed(cls: type, err: PartError) -> PartError:
     return err
 
 
-def _report_mistake(cls: type[Device], err: PartError) -> None:
+# The mistake of a class with a fact that a finding reports already, such as `cores = R1.nope`.
+_COVERED = PartError("", "a finding reports the value of a fact", "correct that value")
+
+
+def read_statement(cls: type[Any], at: Where, read: Callable[[], object]) -> None:
+    """Read the class statement of *cls* at *at* with *read*, and report the PartError that it raises.
+
+    *cls* is a class of a `Device`, a `Strip`, a `Cable` or `Terminals`. The
+    error stays in its `_mistake`, and the classes below it inherit it. The
+    build leaves out each device, strip and cable that uses such a class. It
+    leaves them out with no finding when a finding reports a fact of the body
+    already.
+    """
+    if "_class_at" not in vars(cls):
+        # `@dataclass(slots=True)` makes a copy of the class, and the copy keeps the line.
+        cls._class_at = at
+    if cls._mistake is None and any(spoiled(vars(cls).get(name)) for name in _BODY_FACTS):
+        cls._mistake = _COVERED
+    if cls._mistake is None:
+        try:
+            read()
+        except PartError as err:
+            cls._mistake = err
+    if cls._mistake is None:
+        return
+    report_class(cls)
+    for name in inspect.get_annotations(cls):
+        # `@dataclass` runs after this, and it stops the run at a default that is a list or a dict.
+        if type(vars(cls).get(name)).__hash__ is None:
+            setattr(cls, name, None)
+
+
+def mixin_keywords(cls: type, base: type, options: Iterable[str] = ()) -> set[str]:
+    """Return the class keywords that the classes after *base* in the MRO of *cls* read.
+
+    Such a class is a mixin, and its `__init_subclass__` reads the keywords
+    that its parameters name. When it has a `**` parameter, it gets every one
+    of *options*, the keywords of the class line, because only its code knows
+    which ones it reads.
+    `Device` passes none, so that a misspelled option stays a finding.
+    """
+    mro = cls.__mro__
+    names: set[str] = set()
+    for k in mro[mro.index(base) + 1 :]:
+        hook = vars(k).get("__init_subclass__")
+        # The hook of Generic has a ** parameter in some versions of Python, and reads no keyword.
+        if hook is None or k.__module__ == "typing":
+            continue
+        hook = getattr(hook, "__func__", hook)
+        try:
+            params = list(inspect.signature(hook).parameters.values())[1:]
+        except (ValueError, TypeError):
+            # A hook written in C can have no signature to read.
+            continue
+        names.update(p.name for p in params if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY))
+        if any(p.kind is p.VAR_KEYWORD for p in params):
+            names.update(options)
+    return names
+
+
+def check_class_line(cls: type, options: Iterable[str], taken: str = "") -> None:
+    """Raise PartError for the first of *options*, keywords of the class line that nothing reads.
+
+    *taken* is the keyword that the class line of such a class can have, or "".
+    """
+    for name in options:
+        hint = f"write {name} = ... in the body of the class, or remove {name}="
+        if get_close_matches(name, [taken], 1):
+            hint = f"write it as {taken}="
+        raise _on_line(cls, name, f"{name} is no keyword of the class line", hint)
+
+
+def _report_mistake(cls: type, err: PartError) -> None:
     """Report *err*, a mistake of the type *cls*, once. Raise it outside a recording."""
     project = recording()
     if project is None:
@@ -2926,19 +3016,29 @@ def _report_mistake(cls: type[Device], err: PartError) -> None:
     project.report_part(err if err.where is not None else _placed(cls, err))
 
 
-def _report_class(cls: type[Device]) -> None:
+def report_class(cls: type[Any]) -> None:
     """Report the mistakes of the class statement of *cls*, or of a class above it.
 
-    Python runs a file of parts once, so in a later recording only the
-    classes and the devices below that class bring the findings.
+    Python runs a file of parts only once. A later recording reports the
+    mistake when the drawing declares something of the class or writes a
+    subclass of it.
     """
+    if cls._mistake is _COVERED:
+        return
+    if issubclass(cls, Device):
+        with contextlib.suppress(PartError):
+            _check_calls(cls, _class_calls(cls))
     assert cls._mistake is not None
-    with contextlib.suppress(PartError):
-        _check_calls(cls, [*cls._class_defs.values(), *_pins_in(_class_terminals(cls))])
     _report_mistake(cls, cls._mistake)
 
 
-def _check_calls(cls: type[Device], made: Iterable[Declared | PartOption[Any]]) -> None:
+def _class_calls(cls: type[Device]) -> list[Declared]:
+    """Return what the bodies of *cls* and of the classes above it declare with a call."""
+    families = _each_families(cls).values()
+    return [*cls._class_defs.values(), *_pins_in(_class_terminals(cls)), *families]
+
+
+def _check_calls(cls: type, made: Iterable[Declared | PartOption[Any]]) -> None:
     """Report each mistake in the calls that made *made*. Raise the first one that is fatal."""
     found = [err for item in made for err in item.mistakes]
     for err in found:
@@ -2994,9 +3094,11 @@ def _declarer(cls: type, name: str) -> tuple[type, bool]:
     # A body can also hold a bare annotation, such as `poles: int`.
     owners = (c for c in cls.__mro__ if name in vars(c) or name in inspect.get_annotations(c))
     owner = next(owners, None) or next((c for c in cls.__mro__ if "define" in vars(c)), cls)
-    if owner is Device:
+    shipped = owner is not cls and owner.__module__.startswith("ferrule.hardware")
+    if owner.__module__.startswith("ferrule.") and not shipped:
+        # `Device`, `Cable`, `Strip` and `Terminals` declare each name for the classes below them.
         return cls, False
-    return owner, owner is not cls and owner.__module__.startswith("ferrule.hardware")
+    return owner, shipped
 
 
 def _check_part_name(cls: type[Device], name: str) -> None:
@@ -3091,32 +3193,6 @@ def _listed(values: Sequence[object]) -> str:
 # A connector, such as M8_3, is a value too, so that `connector=M8_3` fixes a sensor's.
 # So is a list of contacts or of words, which `_class_contacts` parses.
 _PLAIN = (str, int, float, bool, type(None), Connector, Contacts, WordList)
-
-
-def _mixin_keywords(cls: type[Device]) -> set[str]:
-    """Return the class keywords that the classes after Device in the MRO of *cls* name.
-
-    Such a class is a mixin, and its `__init_subclass__` takes the keywords
-    that its parameters name. An option of the device type is never one of
-    them, so that the device type reads it.
-    """
-    mro = cls.__mro__
-    names: set[str] = set()
-    for k in mro[mro.index(Device) + 1 :]:
-        hook = vars(k).get("__init_subclass__")
-        if hook is None:
-            continue
-        try:
-            params = inspect.signature(hook.__func__ if isinstance(hook, classmethod) else hook)
-        except (ValueError, TypeError):
-            # A hook written in C, such as Generic's, has no signature to read.
-            continue
-        names.update(
-            p.name
-            for p in list(params.parameters.values())[1:]
-            if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
-        )
-    return names - set(_narrowable(cls))
 
 
 def _restated(cls: type[Device], name: str) -> tuple[str, str]:
@@ -3985,14 +4061,12 @@ def _check_part_facts(cls: type[Device]) -> None:
 def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
     """Raise PartError when *cls* annotates `part`, `maker` or `catalog`, or sets one to blank or non-text.
 
-    A device's part class and a cable's part class both state these facts.
-    *facts* names the ones to check. A strip class
-    leaves out `part` when it states a part class there.
+    The part class of a device, a cable, a strip and a terminal state these
+    facts. *facts* names the ones to check. A strip class leaves out `part`
+    when it states a part class of terminals there.
     """
-    annotated = inspect.get_annotations(cls)
     for name in facts:
-        if name in annotated:
-            raise _annotated(cls, name, f'{name} = "..."')
+        check_plain(cls, name, f'{name} = "..."')
         value = getattr(cls, name)
         if value is not None and not isinstance(value, str):
             hint = f'write it in quotes, such as {name} = "{shown(value)}"'
@@ -4000,6 +4074,16 @@ def check_fact_texts(cls: type, facts: Sequence[str] = _PART_FACTS) -> None:
         if value is not None and not value.strip():
             hint = f"write the {name}, or leave {name} out of the class"
             raise _in_body(cls, name, "the text is blank", hint)
+
+
+def check_plain(cls: type, name: str, example: str) -> None:
+    """Raise PartError when *cls* annotates *name*, a fact that a class states as a plain attribute.
+
+    An annotation with `ClassVar` is right, because `@dataclass` makes no
+    keyword of it.
+    """
+    if name in field_names(cls):
+        raise _annotated(cls, name, example)
 
 
 def _annotated(cls: type, name: str, example: str) -> PartError:
@@ -4012,19 +4096,35 @@ def _annotated(cls: type, name: str, example: str) -> PartError:
     )
 
 
+def read_class_gauge(cls: type) -> Gauge | None:
+    """Return the size that the cable class *cls* states, or raise PartError for a mistake in it."""
+    check_plain(cls, "gauge", 'gauge = "18 AWG"')
+    return class_gauge(cls)
+
+
 # The facts of a class body that are True or False, such as `contactor`.
 _FLAGS = [n for n, kind in inspect.get_annotations(Device).items() if kind == "ClassVar[bool]"]
+# Every fact that a class of any kind can state in its body.
+_BODY_FACTS = (*_PART_FACTS, "gauge", *DEVICE_FACTS, *_FLAGS, *TERMINAL_FACTS, *CABLE_FACTS)
 
 
-def _check_facts(cls: type[Device]) -> None:
-    """Raise PartError for the first fact of *cls* whose value has a wrong type.
+def _check_annotations(cls: type[Device]) -> None:
+    """Raise PartError when *cls* annotates `labels`, or another fact that `@dataclass` would refuse.
 
-    Under `@dataclass`, an annotation would make `labels` a keyword of the
-    declaration, as it would make `part` one.
+    `@dataclass` stops the run at an annotated fact whose value is a dict or
+    a list, such as `takes: dict = {...}`. Without `@dataclass` it is right.
     """
-    if "labels" in inspect.get_annotations(cls):
-        raise _annotated(cls, "labels", LABELS)
-    if found := wrong_fact(cls, _FLAGS):
+    check_plain(cls, "labels", LABELS)
+    own = vars(cls)
+    refused = [name for name in DEVICE_FACTS if type(own.get(name)).__hash__ is None]
+    if refused and is_dataclass_statement(cls):
+        for name in refused:
+            check_plain(cls, name, fact_example(name))
+
+
+def check_facts(cls: type, names: Iterable[str], flags: Iterable[str] = ()) -> None:
+    """Raise PartError for the first of the facts *names* and *flags* of *cls* with a wrong type."""
+    if found := wrong_fact(cls, names, flags):
         name, wrong = found
         raise _in_body(cls, name, wrong.message, wrong.hint, wrong.token)
 
@@ -4032,16 +4132,85 @@ def _check_facts(cls: type[Device]) -> None:
 def _check_own(device: Device, name: str) -> None:
     """Raise PartError when *device* has a wrong value for the fact *name*, such as one from a property."""
     if wrong := wrong_value(name, getattr(device, name)):
-        raise _in_body(type(device), name, wrong.message, wrong.hint, wrong.token)
+        cls = type(device)
+        # A cached property leaves its value on the device too.
+        assigned = name in vars(device) and not has_property(device, name)
+        if assigned and any("define" in vars(k) for k in _user_classes(cls)):
+            # The `define()` of the class gives the device this value.
+            name = "define"
+        raise _in_body(cls, name, wrong.message, wrong.hint, wrong.token)
+
+
+def _user_classes(cls: type) -> list[type]:
+    """Return *cls* and the classes above it that ferrule doesn't ship."""
+    own = [k for k in cls.__mro__ if not k.__module__.startswith("ferrule.")]
+    return [k for k in own if k is not object]
+
+
+def _runs_code(cls: type) -> bool:
+    """Say whether the body of *cls* has code that can read what the class declares.
+
+    That is a method, a property or another descriptor. The methods that
+    `@dataclass` writes don't count, and neither do those of `Generic` or
+    those such as `__repr__` that the build never reads a part through.
+    """
+    if cls.__module__ == "typing":
+        return False
+    hooks = ("__init__", "__new__", "__post_init__", "__init_subclass__", "__getattribute__")
+    for name, value in vars(cls).items():
+        declared = isinstance(value, Declared | PartOption)
+        if declared or name.startswith("__") and name not in hooks:
+            continue
+        code = getattr(value, "__code__", None)
+        if hasattr(type(value), "__get__") and getattr(code, "co_filename", "") != "<string>":
+            return True
+    return False
+
+
+def _check_mixins(cls: type[Device], made: Mapping[str, Decl]) -> None:
+    """Raise PartError for a part in a mixin that is no Device, because no device gets the part.
+
+    *made* is what `define()` returned. This checks a part such as a `Load`, and
+    a `Jumper` and the like. It never checks a lone `Pin`, which a class body
+    can use like any constant.
+    It reports nothing in doubt: when a class of the user has a method or a
+    property that can read the part, and when the device has one of the
+    part's pins.
+    """
+    owners = [k for k in _user_classes(cls) if not issubclass(k, Device)]
+    found = [
+        (owner, name, item)
+        for owner in owners
+        for name, item in vars(owner).items()
+        # A class before the mixin can declare the name again, and that part counts.
+        if isinstance(item, Decl)
+        and not isinstance(item, Pin)
+        and inspect.getattr_static(cls, name) is item
+    ]
+    if not found or any(map(_runs_code, _user_classes(cls))):
+        return
+    parts = [item for item in made.values() if isinstance(item, Part)]
+    pins = {pin.name for item in parts for pin in item.pins}
+    pins |= {item.name for item in made.values() if isinstance(item, Pin)}
+    for owner, name, item in found:
+        used = isinstance(item, Part) and pins & {pin.name for pin in item.pins}
+        if used or any(item is one for one in made.values()):
+            continue
+        raise _in_body(
+            cls,
+            name,
+            f"{owner.__name__} is no subclass of Device, so {{kind}} has no part {name}",
+            f"write {name} in the body of {{kind}}",
+        )
 
 
 def _defined(device: Device) -> dict[str, Decl]:
     """Return what `define()` of *device* declares, or raise PartError when it is no dict of parts.
 
-    `define()` can set `terminals` on the device too, so this checks them as well.
+    `define()` can set `terminals` and `sides` on the device too, so this
+    checks both after the call.
     """
     _check_own(device, "define")
-    _check_own(device, "sides")
     cls, made = type(device), device.define()
     if not named_dict(made):
         raise _in_body(
@@ -4059,8 +4228,10 @@ def _defined(device: Device) -> dict[str, Decl]:
                 f"define() returns {shown(item)} for {name}, which declares nothing",
                 "return a Part, a Pin, an Attach, a Jumper, a Joins, a Group or a Bus",
             )
+    _check_own(device, "sides")
     _check_own(device, "terminals")
-    _check_calls(cls, [*made.values(), *_pins_in(device.terminals)])
+    _check_calls(cls, [*made.values(), *_pins_in(device.terminals), *cls._families.values()])
+    _check_mixins(cls, made)
     return dict(made)
 
 

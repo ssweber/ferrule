@@ -374,12 +374,15 @@ def _unsure(model: Model) -> set[int]:
 
     The pins of a device with a face that a finding left out are such
     places, and so are the pins of a device that a mistake left unmounted.
+    A device with a plug face is such a device too when a finding reports its
+    `.mount()` call (`DeviceRec.mount_lost`), because its cable is missing.
     So is each place where the flying leads of two cables plug in (`Model.crowded`).
     """
     col = model.collected
     unsure = {place for place, _ in model.crowded}
     for rec in model.project.devices:
-        if rec.lost or id(rec) in col.unmounted:
+        unplugged = rec.mount_lost and any(face.plug for face in rec.attach.values())
+        if rec.lost or unplugged or id(rec) in col.unmounted:
             unsure |= {col.bar(col.pin(rec, name)) for name in rec.pins}
     return unsure
 
