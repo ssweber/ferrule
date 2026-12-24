@@ -49,7 +49,7 @@ from ferrule.grid.nets import check_pages, stretches
 from ferrule.grid.page import package
 from ferrule.grid.screws import Screws
 from ferrule.grid.text import dump
-from ferrule.ids import BankId, NodeId, PinId, TerminalId, WireId
+from ferrule.ids import BankId, NodeId, PinId, RailId, TerminalId, WireId
 from ferrule.style import PRESETS
 
 # Drawings in which a row enters a bank past its feed in a way of its own.
@@ -79,6 +79,26 @@ TWO_WIRES = _drawing(
     "A=Bank(6)",
     _sheets("P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)"),
 )
+# The bank of TC feeds the bank of TB. The wire from TC lands on TB:2, and LS3 uses TB:1.
+TWO_STRIPS = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    TC, TD = Strip("TC", A=Bank(4)), Strip("TD", A=Bank(4))
+    TB = Strip("TB", A=Bank(6))
+    LS1, LS3 = LimitSwitch("LS1"), LimitSwitch("LS3")
+    R1, R2, R3 = [ControlRelay(f"R{n}").spare("contact") for n in (1, 2, 3)]
+with Sheet("A"):
+    with power(P, ret=N):
+        feed(TC.A)
+        feed(TD.A)
+    with power(TC.A, ret=N):
+        with wire(TB[2], LS1): load(R1)
+with Sheet("B"):
+    with power(TB[2], ret=N): load(R2)
+    with power(TC.A, ret=N):
+        with wire(TB.A, LS3): load(R3)
+"""
 # Three rows go through a bank of one terminal, so two of them find it full.
 FULL = _drawing(
     "A=Bank(1)",
@@ -122,6 +142,34 @@ def test_the_pages_of_a_bank_match_the_wiring(name: str, style: str) -> None:
     """The pages have only the faults of `BANK_FAULTS`, which names their issues."""
     issue, known = BANK_FAULTS.get(name, ("", []))
     assert faults(_built(DRAWINGS[name]), STYLES[style]) == known, issue
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_bank_that_a_bank_of_another_strip_feeds_matches_the_wiring(
+    turned: bool, style: str
+) -> None:
+    project = shapes._record(TWO_STRIPS)
+    built = ferrule.build(reverse(project) if turned else project)
+    assert built.errors == []
+    assert faults(built, STYLES[style]) == []
+
+
+@pytest.mark.parametrize("style", ["us", "iec"])
+@pytest.mark.parametrize("wrong", [BankId("TD", "A"), RailId("P")])
+def test_a_line_into_a_bank_from_a_place_that_does_not_feed_it_is_false(
+    wrong: NodeId, style: str
+) -> None:
+    """P feeds TC and TD. Only TC feeds TB."""
+    built = _built(TWO_STRIPS)
+    bank = BankId("TC", "A")
+    *_, (sheet, page) = _pages(built, style)
+    ((at, cell),) = [(a, c) for a, c in page.cells.items() if c.w and bank in c.w.names]
+    assert cell.w is not None
+    names = tuple(wrong if name == bank else name for name in cell.w.names)
+    cells = {**page.cells, at: replace(cell, w=replace(cell.w, names=names))}
+    (told,) = mismatches(built, sheet, [replace(page, cells=cells)])
+    assert "TB:1 runs to no other pin" in told.message
 
 
 def test_each_drawing_with_a_known_fault_is_a_drawing() -> None:

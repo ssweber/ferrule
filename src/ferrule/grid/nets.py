@@ -189,7 +189,9 @@ place (`Screws.bar_of`). So a line to one terminal of a
 bar stands for a line to any other terminal of that bar. A line at a bar
 is "false" when no wire joins the bar to anything else on the line, and
 every other port of the line gives a pin. The terminal list says which
-terminal each wire lands on. The rules for terminal symbols still ask
+terminal each wire lands on. A name can give a bank and no terminal, such
+as "TC / P". It stands for the bar of that bank, so a line from it to a
+terminal of another bar needs a wire that joins the two bars. The rules for terminal symbols still ask
 for a symbol or a name of each terminal where the sheet puts the end of
 a wire.
 
