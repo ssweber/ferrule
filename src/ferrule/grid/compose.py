@@ -3662,7 +3662,10 @@ class _Composer:
                 self.pen.across(lane, ret.head, track, point)
                 self.onto.add(ret)
                 return None
-        screws = self.screws.lands((pin.pin,), pin.wire, skip=drawn)
+        # A jumper bar feeds the line only where the terminal has no other wire that does.
+        ways = [w for w in self.built.wires if pin.pin in self.screws.ends_of(w.id)]
+        bars = all(w.kind == "bar" or w.id == drawn for w in ways)
+        screws = self.screws.lands((pin.pin,), pin.wire, skip=drawn, bars=bars)
         name = self._number(point) or (str(point) if point is not None else "?")
         text = ", ".join(self.screws.text(s) or str(s) for s in screws)
         said = f"{text} / {name}" if text else name

@@ -160,6 +160,9 @@ A sheet asks its pages for each of these:
   - A pin with a wire into the bar, at the other end of the line.
   - A name of the terminal's point on the line, when the line leaves the
     name.
+  - The name that the line of a Return pin ends at, such as "0V". A wire
+    has to come into the bar from what the name gives. When the name gives
+    no pin, the wire has to come from a rail.
   - Another terminal on the line, when something feeds that one. It can
     be a terminal of no bar. A row from TB:5 to TB:1 can stand for the
     wire TB:1>TB:5.
@@ -221,8 +224,8 @@ Two rules tell the terminals apart (`Screws.exact`):
   sheet. A reader takes it for one jumper from TB:1 to TB:4. How such a
   line should look is an open question of issue #304.
 
-A name or an arrow where a line ends feeds nothing, because the line goes on
-from there to another place.
+Any other name or arrow where a line ends feeds nothing, because the line
+goes on from there to another place.
 
 The plug pins whose wires land on one flying lead stay one place in both
 rules, because a field box has one wire for the lead.
@@ -410,7 +413,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.screws import Screws
-from ferrule.ids import BankId, CoreId, PinId, RailId, TerminalId, tag_of
+from ferrule.ids import BankId, CoreId, PinId, RailId, SupplyId, TerminalId, tag_of
 
 if TYPE_CHECKING:
     from ferrule.ids import NodeId, WireId
@@ -1962,8 +1965,18 @@ def _unfed(
     def feeds(bar: NodeId, point: NodeId | None, place: Place, port: Port) -> bool:
         """Say whether *port*, at *place*, stands for something that feeds *bar*."""
         if port.pin is None:
-            # A line that runs into a name goes on from there to another place.
-            return port.point == point and place[2] != "W"
+            if port.point != point or place[2] != "W":
+                return port.point == point
+            # A line that runs into a name goes on from there to another place. Only the name at
+            # the end of a return says where the line comes from.
+            k, at, _ = place
+            glyph = pages[k].cells[at].glyph
+            if glyph is None or pages[k].glyphs[glyph].kind != "return":
+                return False
+            return any(
+                start in port.names if port.names else isinstance(start, RailId | SupplyId)
+                for start in into.get(bar, ())
+            )
         if place[:2] in fed:
             return True
         # A terminal of no bar only carries the feed on, so its own feed has to be there.
@@ -2195,7 +2208,8 @@ def _terminals(
             placed |= {each.terminal for each in cable.pins if each.terminal is not None}
     # The sheet draws the cores under each pin that it names, and the terminal where the last one ends.
     cords = drawn_cords(built)
-    placed |= {cords[pin].lands for pin in named if pin in cords}
+    chained = chained_cords(built)
+    placed |= {chained[pin].lands for pin in named if pin in chained}
     drawn: dict[NodeId, list[tuple[int, tuple[int, int]]]] = {}
     # A name can give a terminal, as "TB-1 / P" over a block whose first row leaves TB:1.
     given = {name for page in pages for stub in page.stubs for name in stub.to.names}
@@ -2315,7 +2329,10 @@ class _Reasons:
         for i, here in enumerate(given):
             others = [each for k, each in enumerate(given) if k != i]
             for bar in here.intersection(self.screws.bar_of.values()):
-                if not any(not o or o & ({bar} | self.ends.get(bar, set())) for o in others):
+                # A mounting is tied to one terminal of the bar, and not to the others.
+                on = [p.pin for p in ports if p.pin is not None and self.screws.one(p.pin) == bar]
+                joined = {bar}.union(self.ends.get(bar, ()), *map(self.tied, on))
+                if not any(not o or o & joined for o in others):
                     return False
         # A name stands for both ends of each wire of its point.
         if {p.point for p in ports if p.pin is None} & self.points:
@@ -2332,7 +2349,8 @@ class _Reasons:
             return True
         # Nor does a line through a pre-made cable that the page draws no core of, such as
         # the extension from PX1:BN to the field box's pin BX:24V.
-        return any(not drawn.isdisjoint(self.tied(pin)) for pin in drawn)
+        near = drawn.union(*map(_labels, ports))
+        return any(not near.isdisjoint(self.tied(pin)) for pin in near)
 
     def tied(self, pin: NodeId) -> set[NodeId]:
         """Return the ends that mounting ties to *pin* through the pins of pre-made cables.

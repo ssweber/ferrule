@@ -394,6 +394,7 @@ class Screws:
         wire: WireId | None,
         named: Collection[NodeId] = (),
         skip: WireId | None = None,
+        bars: bool = True,
     ) -> list[NodeId]:
         """Return the screws that the wires from *pins* land on, sorted.
 
@@ -401,11 +402,12 @@ class Screws:
         one of *pins* that only a declaration asks for. No row draws such a
         wire, so the sheet names its far end where the pin's line ends. The
         far end of any other wire counts when it is one of *named*. The
-        wire with the id *skip* does not count.
+        wire with the id *skip* does not count. With *bars* False, no
+        jumper bar counts.
         """
         found: set[NodeId] = set()
         for each in self.built.wires:
-            if each.id == skip:
+            if each.id == skip or (each.kind == "bar" and not bars):
                 continue
             asked = each.id == wire or each.sheet is None
             for pin in pins:
