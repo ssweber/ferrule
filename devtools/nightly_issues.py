@@ -126,7 +126,9 @@ def body(function: str, cases: Sequence[Failure], others: int) -> str:
         ]
     else:
         lines += [
-            "Hypothesis printed no `@reproduce_failure` line. The output below shows the failure.",
+            "Hypothesis printed no `@reproduce_failure` line. The output below shows the failure."
+            " If it only says that a worker crashed, look for `Failing example of` in the log of"
+            " the run.",
             "",
             f"To run {which}:",
             "",
