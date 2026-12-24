@@ -743,7 +743,7 @@ def test_each_sheet_of_tumbler_is_one_page_in_each_preset(
 def test_pages_that_do_not_settle_draw_with_an_error(
     tumbler: BuiltProject, tumbler_pages: Package, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The first pass learns how wide the figures of Tumbler are, so one pass cannot settle it.
+    # The first pass finds that a figure of R5-8 stands on two pages, so one pass cannot settle it.
     assert "pages-not-settled" not in {f.code for f in tumbler_pages.findings}
     monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
     found = package(tumbler)
@@ -755,8 +755,8 @@ def test_pages_that_do_not_settle_draw_with_an_error(
     assert [page.label for page in found.pages] == [page.label for page in tumbler_pages.pages]
 
 
-# The first sheet has no figure, so one pass settles its pages. The figure of PLC1 on the
-# second sheet changes them.
+# The first sheet is one page, so one pass settles it. The rows of the second sheet need two
+# pages, and the number of the second page is wider than the first pass counted.
 SETTLES_SECOND = """from ferrule import *
 from ferrule.hardware.generic import *
 from ferrule.hardware.automationdirect import *
@@ -766,12 +766,13 @@ with Location("Main"):
     PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()
     R1 = ControlRelay("R1").spare("contact")
     R2 = ControlRelay("R2").spare("contact")
+    L = {n: PilotLight(f"L{n}") for n in range(1, 31)}
 with Sheet("Relays"):
     with power(P, ret=N1): load(R1)
 with Sheet("PLC"):
     with power(P, ret=N1):
         with wire(PLC1.y[1]): load(R2)
-"""
+""" + "".join(f"        load(L[{n}])\n" for n in range(1, 31))
 
 
 def test_pages_that_do_not_settle_point_at_the_first_sheet_that_still_changed(
