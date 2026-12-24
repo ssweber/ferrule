@@ -21,7 +21,7 @@ from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stu
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow
 from ferrule.labels import LABELS, STACK, name_slots
 from ferrule.scene import Box, Line, Rect, Side, Text
-from ferrule.style import STYLE, LabelStyle, Style, Type
+from ferrule.style import STYLE, LabelStyle, Look, Style, Type, looked
 from ferrule.symbols import Symbol
 
 FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright"])
@@ -329,7 +329,8 @@ def test_the_names_at_a_stub_stand_before_it_and_past_its_end(flow: Flow) -> Non
     assert stub is not None and stub.name is not None and stub.pin is not None
     _, end, first, _ = spans(flow, stub.pin)
     # Beside a stub that runs down, and over one that runs to the right.
-    gap = {LEVEL: STYLE.line_clear, UPRIGHT: STYLE.pin_gap}[flow]
+    low = fonts.text_box(0, 0, "", "pin", style=STYLE)
+    gap = {LEVEL: STYLE.line_clear, UPRIGHT: STYLE.pin_gap + low.y + low.h}[flow]
     assert 30 - end == pytest.approx(gap) and first == pytest.approx(28 + STYLE.pin_gap)
     start, end, first, _ = spans(flow, stub.name, "0V")
     assert start < 30 < end
@@ -374,6 +375,22 @@ def test_a_stub_moves_the_texts_under_a_level_symbol_and_none_beside_an_upright_
 
 
 @FLOWS
+@pytest.mark.parametrize("texts", [(6, 7, 8), (11, 12, 13)])
+def test_the_name_of_a_pin_stands_clear_of_its_stub(
+    flow: Flow, texts: tuple[float, float, float]
+) -> None:
+    style = directed(looked(STYLE, Look(texts=texts)), flow)
+    drawing = turned(DRAWN, style)
+    for name, lead in drawing.leads.items():
+        stub = LABELS[flow].stub(drawing, name, slots(flow, style=style), style)
+        assert stub is not None and stub.pin is not None
+        pin, slot = stub_pin(name, lead, style), stub.pin
+        box = fonts.text_box(slot.x, slot.y, "PE", slot.font, slot.anchor, style)
+        end, line = {LEVEL: (box.x + box.w, pin.x), UPRIGHT: (box.y + box.h, pin.y)}[flow]
+        assert end < line - style.pens["line"].width / 2
+
+
+@FLOWS
 def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> None:
     drawing = turned(DRAWN, directed(STYLE, flow))
     stubs = [stub_pin(name, lead, directed(STYLE, flow)) for name, lead in drawing.leads.items()]
@@ -386,9 +403,10 @@ def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> Non
     assert moved["in"] == pytest.approx({LEVEL: (-7, 0), UPRIGHT: (0, -7 - rise)}[flow])
     assert moved["out"] == flow.xy(7, 0)
     # Beside a stub that runs down, the names move down with the plugs. Over a stub that runs
-    # to the right, they rise clear of the chevrons.
+    # to the right, they rise clear of the chevrons. The gap without a plug has the room for a
+    # descender already.
     assert moved["return"] == moved["earth"]
-    assert moved["return"] == pytest.approx({LEVEL: (0, 7), UPRIGHT: (0, -2 - rise)}[flow])
+    assert moved["return"] == pytest.approx({LEVEL: (0, 7), UPRIGHT: (0, -2)}[flow])
 
 
 @FLOWS
