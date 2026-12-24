@@ -290,7 +290,7 @@ def _closed_by(need: Sides, side: Side) -> bool:
     return any(x == mover and left <= spots for x, left in need)
 
 
-def _narrow(need: Sides, side: Side) -> Sides | None:
+def narrow(need: Sides, side: Side) -> Sides | None:
     """Return *need* with the poles of *side* closed too, or None when no position closes both."""
     mover, spots = side
     for each in need:
@@ -300,7 +300,7 @@ def _narrow(need: Sides, side: Side) -> Sides | None:
     return need | {side}
 
 
-def _either(a: Sides, b: Sides) -> Sides:
+def either(a: Sides, b: Sides) -> Sides:
     """Return what surely holds when *a* or *b* does."""
     if a == b:
         return a
@@ -367,6 +367,10 @@ class Places:
     def short_with(self, a: Source, b: Source) -> bool:
         """Say whether *a* and *b* on one place are a short."""
         return _known(a, b) or a != b and bool(self._apart.get(a, frozenset()) & self._apart[b])
+
+    def one_supply(self, a: Source, b: Source) -> bool:
+        """Say whether *a* and *b* are a short, and two sides of one supply or of one device."""
+        return _known(a, b) or a != b and bool(self._apart[a] & self._apart[b] - {"AC"})
 
 
 class Block:
@@ -682,7 +686,7 @@ class Net:
                 link = self._last.get(inner)
                 if link is None or inner != at and len(starts) > 1:
                     break
-                closed = state if link.closed else _narrow(state, link.side)
+                closed = state if link.closed else narrow(state, link.side)
                 if link is cut or closed is None:
                     return None
                 state = closed
@@ -816,7 +820,7 @@ class Net:
             if places.short or places.bars(at, source):
                 continue
             if at in found:
-                need = _either(found[at], need)
+                need = either(found[at], need)
                 if need == found[at]:
                     continue
             if not wide and not self.can(need, [*ties, (begin, at, cut)], before):
@@ -834,9 +838,9 @@ class Net:
                 if goals is not None and self.out.get(other) == at and other not in goals:
                     continue
                 near = link.closed or _closed_by(need, link.side)
-                after = need if near else _narrow(need, link.side)
+                after = need if near else narrow(need, link.side)
                 if after is not None:
-                    way = None if path is None else _narrow(path, link.side)
+                    way = None if path is None else narrow(path, link.side)
                     (queue.appendleft if near else queue.append)((other, at, way, after))
 
 
@@ -1346,7 +1350,7 @@ def _find_feeds(net: Net, link: Link) -> tuple[list[_Feed], list[_Feed]]:
         for source in net.by_rank({x for at in reached for x in net.sources.get(at, ())}):
             front = _needs(net.walk([near], own, source, link, ends, goals=frozenset()))
             if each := [need for x, need in front.items() if source in net.sources.get(x, ())]:
-                feeds.append(_Feed(net, source, [far], reduce(_either, each), link, near))
+                feeds.append(_Feed(net, source, [far], reduce(either, each), link, near))
         sides.append(_Feed(net, nothing, [far], own, link, near))
     return feeds, sides
 

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from ferrule.checks._common import joined
 from ferrule.declare import Rail
 from ferrule.findings import Finding, finding, site
 from ferrule.hints import Hint, Words
-from ferrule.parts import Load
-from ferrule.project import DeviceRec, part_name
+from ferrule.parts import Load, Reference
+from ferrule.project import DeviceRec, name_order, part_name
 from ferrule.quantities import Voltage
 from ferrule.resolve import Model
 from ferrule.volts import Feed, LoadVolts, Pair, voltages
@@ -31,11 +32,40 @@ class _Wrong:
     fix_minus: Words
 
 
+class _Polar(NamedTuple):
+    """The + pin and the - pin of a polarized part of *rec*. `load` is None for a Reference."""
+
+    rec: DeviceRec
+    plus: str
+    minus: str
+    load: LoadVolts | None = None
+
+    @property
+    def text(self) -> str:
+        """The name of the load. No row names a Reference, so it has the tag of its device."""
+        return self.rec.tag if self.load is None else self.load.text
+
+
+def _polar(model: Model) -> Iterator[_Polar]:
+    """Yield each polarized Load with one + pin and one Return pin, and each Reference with a + pin."""
+    for load in voltages(model).loads:
+        part = load.rec.parts.get(load.part)
+        if isinstance(part, Load) and part.polarized:
+            if len(part.ins) == len(part.returns) == 1:
+                yield _Polar(load.rec, part.ins[0], part.returns[0], load)
+    for rec in model.project.devices:
+        for part in rec.parts.values():
+            if isinstance(part, Reference) and part.polar is not None:
+                yield _Polar(rec, *part.polar)
+
+
 def polarity(model: Model) -> list[Finding]:
     """Report each polarized part whose + pin is on the - side of a DC voltage.
 
     A polarized `Load` takes + on its pins without a function and - on its
-    Return pins (`Load(polarized=True)`). Two things give a point a side:
+    Return pins (`Load(polarized=True)`). A `Reference` says with `plus=`
+    which of its pins takes +, as on a sourcing output card. Two things give
+    a point a side:
 
     - The outputs of a supply that states a DC voltage between them, such
       as `PWS1.pos()` and `PWS1.neg()`. The check reports a part when the -
@@ -66,39 +96,35 @@ def polarity(model: Model) -> list[Finding]:
     volts = voltages(model)
     col = model.collected
     levels = _rail_levels(model.project.rails)
-    found_by: dict[tuple[int, int, object], list[LoadVolts]] = {}
+    found_by: dict[tuple[int, int, object], list[_Polar]] = {}
     wrong_by: dict[object, _Wrong] = {}
-    for load in volts.loads:
-        part = load.rec.parts.get(load.part)
-        if not isinstance(part, Load) or not part.polarized:
-            continue
-        if len(part.ins) != 1 or len(part.returns) != 1:
-            continue
-        plus = model.point_of.get(col.pin(load.rec, part.ins[0]))
-        minus = model.point_of.get(col.pin(load.rec, part.returns[0]))
+    for each in _polar(model):
+        plus = model.point_of.get(col.pin(each.rec, each.plus))
+        minus = model.point_of.get(col.pin(each.rec, each.minus))
         if plus is None or minus is None:
             continue
         on_plus, on_minus = volts.feeds.get(plus, ()), volts.feeds.get(minus, ())
         for key, wrong in _reversed(on_plus, on_minus, volts.pairs, levels):
-            found_by.setdefault((plus, minus, key), []).append(load)
+            found_by.setdefault((plus, minus, key), []).append(each)
             wrong_by[key] = wrong
     found = []
-    for (plus_at, minus_at, key), found_loads in found_by.items():
+    for (plus_at, minus_at, key), reversed_parts in found_by.items():
         # Sorted by name, so that the order of the declarations changes no message.
-        loads = sorted(found_loads, key=lambda load: load.text)
+        parts = sorted(reversed_parts, key=lambda x: (x.text, name_order(x.plus)))
         wrong = wrong_by[key]
-        pins = [_pins(load) for load in loads]
-        plus = joined(list(dict.fromkeys(p for p, _ in pins)))
-        minus = joined(list(dict.fromkeys(m for _, m in pins)))
-        texts = [load.text for load in loads]
+        plus = joined(list(dict.fromkeys(x.rec.pin_text(x.plus) for x in parts)))
+        minus = joined(list(dict.fromkeys(x.rec.pin_text(x.minus) for x in parts)))
+        texts = list(dict.fromkeys(x.text for x in parts))
         verb = "takes" if len(texts) == 1 else "take"
         # Any other load across the same two points, such as the coil that a row names, tells
-        # the reader which row the finding is about.
+        # the reader which row the finding is about. A card can have every load of its supply there.
         beside = sorted(
             {
                 load.text
                 for load in volts.loads
-                if load.text not in texts and _points(model, load) == {plus_at, minus_at}
+                if all(x.load for x in parts)
+                and load.text not in texts
+                and _points(model, load) == {plus_at, minus_at}
             }
         )
         across = f", across {joined(beside)}," if beside else ""
@@ -106,7 +132,7 @@ def polarity(model: Model) -> list[Finding]:
             f"{joined(texts)}{across} {verb} + on {plus} and - on {minus}, but the rows wire "
             f"{plus} to {wrong.low} and {minus} to {wrong.high}"
         )
-        recs = list({id(rec): rec for rec in map(_declared, (load.rec for load in loads))}.values())
+        recs = list({id(rec): rec for rec in map(_declared, (x.rec for x in parts))}.values())
         frames = [site(rec.where, label if i == 0 else "", rec.type) for i, rec in enumerate(recs)]
         hint = Hint(f"wire {plus} to ", wrong.fix_plus, f", and {minus} to ", wrong.fix_minus)
         found.append(finding("polarity", *frames, hint=hint))
@@ -126,13 +152,6 @@ def _points(model: Model, load: LoadVolts) -> set[int | None]:
     if not isinstance(part, Load) or len(part.pin_names) != 2:
         return set()
     return {model.point_of.get(model.collected.pin(load.rec, pin)) for pin in part.pin_names}
-
-
-def _pins(load: LoadVolts) -> tuple[str, str]:
-    """Return how a message names the + pin and the - pin of *load*, such as "CR1:A1"."""
-    part = load.rec.parts[load.part]
-    assert isinstance(part, Load)
-    return load.rec.pin_text(part.ins[0]), load.rec.pin_text(part.returns[0])
 
 
 def _reversed(

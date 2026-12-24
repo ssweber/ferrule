@@ -618,6 +618,8 @@ ALLOWED = {
     "a terminal among the screws": ("interlock-not-in-series",),
     "the load sides of a three-pole contactor": ("interlock-not-in-series",),
     "0 V bonded to the earth screw of its supply": ("earth-bond",),
+    # The contact of R1 is on P, which its coil shares, and on N1.
+    ".pin() between two screws of one device": ("short-when-closed",),
 }
 
 

@@ -823,7 +823,8 @@ def on_rail() -> str:
     """Return a panel whose row writes the number 5 on a point of the rail DC_0V.
 
     The last row joins R1:A1, and so LS1:14, to DC_0V. R1 returns to DC_24V, so
-    its coil is between two supplies. The row bypasses no switch.
+    its coil is between two supplies. The row bypasses no switch. LS1 shorts
+    the supply when it closes, which is a second warning.
     """
     text = rows(1, 2, 3).replace("wire(LS1)", 'wire(LS1("5"))')
     text = text.replace("pin(Return, DC_0V)", "pin(Return, DC_24V)", 1)
@@ -844,12 +845,15 @@ def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str
     path.write_text(on_rail(), encoding="utf-8")
     styled(tmp_path)
     assert main(["check", str(path)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 1 warning."
+    assert capsys.readouterr().out.splitlines()[-1] == "0 errors, 2 warnings."
     assert main(["check", "--strict", str(path)]) == 1
     capsys.readouterr()
     assert main(["check", "--json", str(path)]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert [(f["code"], f["level"]) for f in data] == [("number-on-rail", "warning")]
+    assert [(f["code"], f["level"]) for f in data] == [
+        ("number-on-rail", "warning"),
+        ("short-when-closed", "warning"),
+    ]
     assert data[0]["hint"] == "remove the number 5; every wire on the point carries DC_0V"
     assert data[0]["problem"] == ""
     [frame] = data[0]["frames"]
@@ -864,7 +868,7 @@ def test_check_strict_and_json(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert main(["check", "--concise", str(path)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].endswith(":14:23: warning[number-on-rail]: 5 on a point of the rail DC_0V")
-    assert out[-1] == "0 errors, 1 warning."
+    assert out[-1] == "0 errors, 2 warnings."
 
 
 def test_check_reports_a_name_that_the_recorder_cant_read(

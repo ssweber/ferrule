@@ -151,9 +151,10 @@ class C0_10DD2E_D(PlcModule):
         # The wiring diagram puts V1 and V2 on the + of their supplies, and C0 on
         # the 0 V bus that the loads and the minus of both supplies share. No load
         # current flows through C0. If C0 is not on the other side of the supply
-        # that V1 or V2 is on, the reference-supply check reports it.
-        parts["outputs_v1"] = Reference("V1", "C0")
-        parts["outputs_v2"] = Reference("V2", "C0")
+        # that V1 or V2 is on, the reference-supply check reports it. If V1 or V2
+        # is on the - of that supply, the polarity check reports it.
+        parts["outputs_v1"] = Reference("V1", "C0", plus="V1")
+        parts["outputs_v2"] = Reference("V2", "C0", plus="V2")
         # The CPU takes its own power from 24vdc and 0V, as the wiring diagram shows. It
         # draws 120 mA from the 24 VDC supply: the power budget table of the same PDF, page
         # tCLP-19, read on 2026-12-04.
@@ -361,7 +362,7 @@ class C0_16TD2(PlcModule):
                 per_point=Amps(0.1),
                 per_common=Amps(0.8),
             )
-            parts[f"outputs_v{c}"] = Reference(v, f"C{c}")
+            parts[f"outputs_v{c}"] = Reference(v, f"C{c}", plus=v)
         # The connector takes a ZIPLink cable. Page tCLP-149 names ZL-C0-CBL20 and ZL-RTB20,
         # and the label sheet of that cable prints these marks for the C0-16TD2. The comment
         # above _CBL20_TERMINALS names the sheet.
