@@ -116,12 +116,12 @@ def shown(value: object) -> str:
 
 
 def one_line(value: object) -> str:
-    """Return the text of *value*, and the repr of a value that is neither text nor a number.
+    """Return the text of *value*, and `shown()` of a value that is neither text nor a number.
 
     The text of a device or a strip has a line for each part, so a name that
     a drawing builds from one by mistake would run over several lines.
     """
-    return str(value) if isinstance(value, str | int | float) else repr(value)
+    return str(value) if isinstance(value, str | int | float) else shown(value)
 
 
 def number(name: str, given: object, scale: float = 1.0) -> float | Wrong:

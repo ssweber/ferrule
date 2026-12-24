@@ -724,6 +724,15 @@ def test_a_declaration_with_an_unknown_name_is_one_finding(
     assert finding.hint == f"use a {listed}"
 
 
+@pytest.mark.parametrize("decl", ['Joins("C1", object())', 'Jumper("C1", object())'])
+def test_a_declaration_with_an_object_shows_no_memory_address(tmp_path: Path, decl: str) -> None:
+    _, built = build_all(tmp_path, card(decl, WIRED))
+    (finding,) = without_ratings(built.findings)
+    what = decl.partition("(")[0]
+    said = f"the {what} tie of Card names <object object>, which Card doesn't have"
+    assert finding.message == said
+
+
 def test_a_jumper_of_a_class_of_ferrule_with_an_unknown_end_is_a_finding_at_the_users_class(
     tmp_path: Path,
 ) -> None:

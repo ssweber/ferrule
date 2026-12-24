@@ -32,6 +32,7 @@ from ferrule.device import (
     _arg_places,
     _check_calls,
     _class_statement,
+    _declarer,
     _in_body,
     _on_line,
     check_class_line,
@@ -46,7 +47,7 @@ from ferrule.device import (
     report_faces,
     spoiled,
 )
-from ferrule.findings import PartError, UnknownName, Where, count, site
+from ferrule.findings import Frame, PartError, UnknownName, Where, count, site
 from ferrule.hints import Code, Hint, Named, Words, code_list, py_name, spread
 from ferrule.markings import (
     NOTE_HINT,
@@ -243,7 +244,9 @@ class Terminals(_Group):
         taken = mixin_keywords(cls, Terminals, kwargs)
         super().__init_subclass__(**{k: v for k, v in kwargs.items() if k in taken})
         unread = [name for name in kwargs if name not in taken]
-        read_statement(cls, _class_statement(), lambda: cls._read_class(unread))
+        if "_class_at" not in vars(cls):
+            # The copy that `@dataclass(slots=True)` makes is read already. Its slots are no facts.
+            read_statement(cls, _class_statement(), lambda: cls._read_class(unread))
 
     @classmethod
     def _read_class(cls, options: Iterable[str]) -> None:
@@ -271,10 +274,22 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
 
     A class that sets its own `part` is another part, and it inherits none of
     the ratings of the class above it. A class that keeps the part
-    number of the class above it states no rating of its own.
+    number of the class above it states no rating of its own. What a plain
+    mixin before that class states counts as stated in the body. Python hides
+    a rating of a mixin after `Terminals`, so that is a mistake.
     """
-    own = vars(cls)
+    mro = cls.__mro__
+    above = next(k for k in mro[1:] if issubclass(k, Terminals))
+    own: dict[str, Any] = {}
+    for k in reversed(mro[: mro.index(above)]):
+        own |= vars(k)
     stated = [name for name in TERMINAL_FACTS if name in own]
+    unset = [name for name in TERMINAL_FACTS if name not in own and getattr(cls, name) is None]
+    for k in mro[mro.index(Terminals) + 1 :]:
+        if lost := [name for name in unset if vars(k).get(name) is not None]:
+            label = f"{{kind}} doesn't get the {lost[0]} of {k.__name__}, which stands after "
+            hint = f"write {k.__name__} first: class {{kind}}({k.__name__}, {above.__name__})"
+            raise _in_body(cls, lost[0], label + above.__name__, hint)
     if "part" not in own:
         if stated and cls.part is None:
             raise _in_body(
@@ -296,7 +311,7 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
     part = own["part"]
     if part is None:
         return None
-    generic = next(c for c in cls.__mro__ if getattr(c, "part", None) is None)
+    generic = next(c for c in mro if issubclass(c, Terminals) and c.part is None)
     amps = None if own.get("amps") is None else number("amps", own["amps"])
     assert not isinstance(amps, Wrong)
     rated = TerminalPart(
@@ -311,8 +326,8 @@ def _terminal_part(cls: type[Terminals]) -> TerminalPart | None:
         amps=amps,
         jumpers=tuple(sorted((own.get("jumpers") or {}).items())),
         colors=tuple((own.get("colors") or {}).items()),
-        part_at=line_of(cls, "part"),
-        wires_at=line_of(cls, "wires") if "wires" in own else None,
+        part_at=line_of(_declarer(cls, "part")[0], "part"),
+        wires_at=line_of(_declarer(cls, "wires")[0], "wires") if "wires" in own else None,
     )
     # A variant with its own part number states its own catalog text, or has none.
     if "catalog" not in own:
@@ -400,7 +415,9 @@ def _holds_stand_in(value: object) -> bool:
     A finding reports the stand-in already, so the strip reports nothing more.
     """
     if isinstance(value, Bank | Terminals):
-        return spoiled(list(vars(value).values())) or _holds_stand_in(value.size)
+        # A class with slots keeps no value in `vars()`.
+        given = [getattr(value, f.name) for f in fields(value)]
+        return spoiled([*given, value._stray]) or _holds_stand_in(value.size)
     return isinstance(value, Comb) and spoiled([value.level])
 
 
@@ -504,7 +521,7 @@ def _call_places(
     return places, [at(arg) for arg in call.args[1:]]
 
 
-def _class_place(owner: type[Strip], name: str) -> GroupPlace | None:
+def _class_place(owner: type, name: str) -> GroupPlace | None:
     """Return where the body of *owner* assigns *name*, or None when it can't be found."""
     found, target = assigned_value(owner, name), line_of(owner, name)
     if found is None or target is None:
@@ -541,13 +558,19 @@ class _Reporter:
         self.project = project
         self.place = place
         self.used = False
+        self._said: set[tuple[str, Where]] = set()
 
     def __call__(
         self, label: str, hint: str, at: Where | None = None, /, *, code: str = "strip-item"
     ) -> None:
         """Report *label* at *at*, or at the whole group, with *hint* as the fix."""
         self.used = True
-        frame = site(at or self.place.item, f"{self.place.lead}{label}")
+        at = at or self.place.item
+        if (label, at) in self._said:
+            # Two checks can find one mistake, such as a marking twice in a list and in a bank.
+            return
+        self._said.add((label, at))
+        frame = site(at, f"{self.place.lead}{label}")
         self.project.report(code, frame, hint=hint)
 
 
@@ -799,12 +822,19 @@ class Strip(Places):
                     hint="give each strip in a location its own tag",
                 )
                 break
+        # When the call gives no groups, no part and no color, every mistake is in the class. The
+        # findings then name the class that writes the groups, and its strips share them.
+        self._by_class = not groups and (*unnamed, part, color) == (None, None)
+        writers = [owner for _, owner in cls._stated.values()] if self._by_class else []
+        self._called = next((c for c in cls.__mro__ if c in writers), cls).__name__
+        self._named = self._called if self._by_class else tag
         self._clear()
         # The terminals that `.spare()` marks, by their part.
         self._spares: dict[str, Spare] = {}
         # Whether the call or a subclass groups the terminals of a part bought whole. A card's
         # labels never replace those groups.
-        self._own_groups = bool(groups) or cls._regrouped
+        self._call_groups = bool(groups)
+        self._own_groups = self._call_groups or cls._regrouped
         # Whether the strip took a card's labels (`_take_card_labels`).
         self._labeled = False
         readable = _check_class(project, cls, self.where)
@@ -833,7 +863,7 @@ class Strip(Places):
             maker=cls.maker,
             catalog=cls.catalog,
         )
-        self._fill_faces(project, any(g.wrong.used for g in read))
+        self._fill_faces(project, read)
         project.strips.append(self)
 
     def _check_count(
@@ -983,7 +1013,7 @@ class Strip(Places):
                         labels[place_of[key]] = card
         return labels
 
-    def _fill_faces(self, project: RecordedProject, mistaken: bool) -> None:
+    def _fill_faces(self, project: RecordedProject, read: Sequence[_Read]) -> None:
         """Give the strip each face that its class declares, with a pin at each place.
 
         A face that lists no terminals numbers every terminal of the strip
@@ -994,11 +1024,11 @@ class Strip(Places):
         bar. The maker builds a bank that the part class states into the
         part, so a pin of a face may meet one of its terminals.
 
-        A listed marking that no terminal has is `strip-item`, at the face,
-        and the strip gets no such face. When a group of the strip has a
-        mistake, that mistake's finding is the only one. A face that lists
-        one terminal twice is `strip-item` too, and the strip gets no such
-        face.
+        A listed marking that no terminal has is `strip-item`, at the face or
+        at the call that writes the groups, and the strip gets no such face.
+        When a group of the strip has a mistake, that mistake's finding is the
+        only one. A face that lists one terminal twice is `strip-item` too, and
+        the strip gets no such face.
 
         A bank that the call or a subclass writes on a part bought whole is
         `strip-item`, and its fix is a jumper wire between separate
@@ -1009,15 +1039,18 @@ class Strip(Places):
         socket: wires land on the socket side of a connection, which is the
         strip.
 
-        *mistaken* says whether a group of the strip has a mistake.
+        *read* holds the groups of the strip.
         """
         faces = _faces(type(self))
         if not faces:
             return
+        places = {g.name: g.wrong.place for g in read} if self._by_class else {}
         if self._blocks:
             project.report(
                 "strip-item",
-                site(self.where, f"{type(self).__name__} takes a plug, and its blocks have levels"),
+                self._leveled_face(
+                    max(read, key=lambda g: (g.level, (g.part and g.part.levels) or 1))
+                ),
                 hint="a plug meets terminals on one level, so leave out level= and use a part with "
                 "one level",
             )
@@ -1031,7 +1064,7 @@ class Strip(Places):
             pins = [found.get(pin, "") for pin in face.pins] or [at[p] for p in sorted(at)]
             if lacking := [str(pin) for pin in face.pins if pin not in found]:
                 self._rec.lost[name] = face.kind
-                if not mistaken:
+                if not any(g.wrong.used for g in read):
                     self._lacks(project, name, lacking)
                 continue
             if twice := [
@@ -1044,9 +1077,10 @@ class Strip(Places):
             if face.plug:
                 project.report(
                     "strip-item",
-                    site(
-                        self.where,
-                        f"{type(self).__name__}.{name} has plug=True, and a face of a strip is a socket",
+                    *self._face_sites(
+                        name,
+                        f"{self._face_owner(name).__name__}.{name} has plug=True, and a face of a "
+                        "strip is a socket",
                     ),
                     hint=f"leave out plug=True on {name}. The face of the cable that goes into it "
                     "has plug=True",
@@ -1066,8 +1100,8 @@ class Strip(Places):
             project.report(
                 "strip-item",
                 site(
-                    self.where,
-                    f"{type(self).__name__} takes a plug on each terminal, and the groups put "
+                    places[bank].item if bank in places else self.where,
+                    f"{self._called} takes a plug on each terminal, and the groups put "
                     f"terminals {numbers} in bank {bank}",
                 ),
                 hint="write the part's terminals as Terminals(...), and join them with wires "
@@ -1076,33 +1110,63 @@ class Strip(Places):
 
     def _lacks(self, project: RecordedProject, name: str, lacking: list[str]) -> None:
         """Report that the face *name* lists the markings *lacking*, which no terminal has."""
-        cls = type(self)
-        owner = next(c for c in cls.__mro__ if name in vars(c))
-        marks = " and ".join(lacking)
+        marks = " and ".join(mark if mark.strip() else _token(mark) for mark in lacking)
         terminals = "terminal" if len(lacking) == 1 else "terminals"
         project.report(
             "strip-item",
-            site(
-                line_of(owner, name) or cls._class_at or self.where,
-                f"the face {name} of {owner.__name__} names {marks}, and {self.tag} has no "
-                f"{terminals} marked {marks}",
+            *self._face_sites(
+                name,
+                f"the face {name} of {self._face_owner(name).__name__} names {marks}, and "
+                f"{self._named} has no {terminals} marked {marks}",
             ),
             hint="name each terminal in Attach(...) by its marking",
         )
 
     def _repeats(self, project: RecordedProject, name: str, twice: list[str]) -> None:
         """Report that the face *name* lists the terminals of the markings *twice* more than once."""
-        cls = type(self)
-        owner = next(c for c in cls.__mro__ if name in vars(c))
-        marks = " and ".join(twice)
+        owner = self._face_owner(name).__name__
+        label = f"the face {name} of {owner} lists {' and '.join(twice)} twice"
         project.report(
             "strip-item",
-            site(
-                line_of(owner, name) or cls._class_at or self.where,
-                f"the face {name} of {owner.__name__} lists {marks} twice",
-            ),
+            *self._face_sites(name, label),
             hint="list each terminal once in Attach(...), one for each pin of the plug",
         )
+
+    def _face_owner(self, name: str) -> type:
+        """Return the class that declares the face *name*."""
+        return next(c for c in type(self).__mro__ if name in vars(c))
+
+    def _face_sites(self, name: str, label: str) -> list[Frame]:
+        """Return the places of a mistake *label* about the face *name*.
+
+        It is at the face. When the call writes groups, they may be wrong and
+        the class right, so it is at the declaration first. The second frame
+        has no label, because one with no caret would become the message.
+        """
+        at = line_of(self._face_owner(name), name) or type(self)._class_at or self.where
+        if not self._call_groups:
+            return [site(at, label)]
+        return [site(self.where, label), site(at)]
+
+    def _leveled_face(self, group: _Read) -> Frame:
+        """Return the place and the label of a face on a strip whose *group* is on blocks with levels.
+
+        The mistake is in the highest class that has a face, the group and
+        the part whose levels count. It is at the one of them that this class
+        writes.
+        """
+        cls, label = type(self), "{} takes a plug, and its blocks have levels"
+        if not self._by_class:
+            return site(self.where, label.format(cls.__name__))
+        stated = cls._stated[group.name]
+        having = [c for c in cls.__mro__ if issubclass(c, Strip) and _faces(c)]
+        having = [c for c in having if c._stated.get(group.name) is stated]
+        owner = [c for c in having if group.level > 1 or c.part is cls.part][-1]
+        place, face = group.wrong.place, list(_faces(owner))[-1]
+        at = line_of(owner, face) or line_of(owner, "part") or owner._class_at or self.where
+        if stated[1] is owner:
+            at = place.words.get("level", place.item)
+        return site(at, label.format(owner.__name__))
 
     def _read_groups(
         self,
@@ -1132,21 +1196,26 @@ class Strip(Places):
             return None
         written, extra = _call_places(project, cls.__name__)
 
-        def place_of(name: str, owner: type[Strip] | None) -> GroupPlace:
+        def place_of(name: str, owner: type | None) -> GroupPlace:
             found = written.get(name) if owner is None else _class_place(owner, name)
-            return found or GroupPlace(self.where, self.where, lead=f"{name}: ")
+            # A plain mixin has no `_class_at`.
+            at = self.where if owner is None else getattr(owner, "_class_at", cls._class_at)
+            at = at or self.where
+            return found or GroupPlace(at, at, lead=f"{name}: ", in_class=owner is not None)
 
         def place_of_default(name: str, given: object) -> GroupPlace:
             """Return where the call states *name*, or the nearest class that does."""
-            owner = next((c for c in cls.__mro__ if issubclass(c, Strip) and name in vars(c)), None)
+            owner = next(c for c in cls.__mro__ if name in vars(c))
             return place_of(name, owner if given is None else None)
 
         if unnamed:
             self._unnamed(project, unnamed, extra[0] if extra else self.where)
         part_at, color_at = place_of_default("part", part), place_of_default("color", color)
         for name, given, at in (
-            ("part", cls.part if part is None else part, part_at),
-            ("color", cls.color if color is None else color, color_at),
+            ("part", part, part_at),
+            ("color", color, color_at),
+            ("part", cls.part, place_of_default("part", None)),
+            ("color", cls.color, place_of_default("color", None)),
         ):
             # A part class with a count, such as part=KN_T12(6), means the part.
             if isinstance(given, Bank | Comb) or (
@@ -1225,7 +1294,10 @@ class Strip(Places):
             word, at = ("part", part_at) if part is not None else ("color", color_at)
             project.report(
                 "strip-item",
-                site(at.item, f"{at.lead}{cls.__name__} is one part that you buy whole"),
+                site(
+                    at.item,
+                    f"{at.lead}{_declarer(cls, 'part')[0].__name__} is one part that you buy whole",
+                ),
                 hint=f"remove {word}, because it is about the terminal blocks of a strip that you "
                 "build from blocks",
             )
@@ -1292,8 +1364,7 @@ class Strip(Places):
         elif _bank_name(name):
             if not hasattr(type(self), name) and name not in vars(self):
                 return
-            # Two strips of one class give one finding, so it names the class and no strip.
-            strip = type(self).__name__ if place.in_class else self.tag
+            strip = self._called if place.in_class else self.tag
             hint = f"give the group another name, because .{name} means something else on {strip}"
         project.report(
             "strip-item",
@@ -1398,7 +1469,7 @@ class Strip(Places):
                 self._check_inner(wrong, name, outer, inner, place)
             else:
                 wrong(
-                    f"{type(self).__name__} is one part that you buy whole",
+                    f"{_declarer(type(self), 'part')[0].__name__} is one part that you buy whole",
                     "write how many terminals the group has, with no part: "
                     + place.write(name, f"{outer}({_shown(inner.size)})"),
                     place.inner,
@@ -1586,8 +1657,6 @@ class Strip(Places):
         # A part with levels marks its terminals by level, even when only its level 1 is used.
         leveled = any(g.level > 1 or (g.part and (g.part.levels or 1) > 1) for g in read)
         parts: dict[str, Terminal] = {}
-        # A marking that repeats has one warning for its colon.
-        colons: set[str] = set()
         placed = _placed(read)
         stops = {0, *(spots.stop - 1 for g, spots in placed if g.stop_after)}
         # The group whose list writes each marking. A clash with a counted terminal is its mistake.
@@ -1603,10 +1672,10 @@ class Strip(Places):
                 marks = g.marks
             elif leveled:
                 marks = [f"{spot}.{g.level}" for spot in spots]
-            for mark in marks:
-                if isinstance(mark, str) and mark not in colons:
-                    colons.add(mark)
-                    self._colon_mark(project, mark)
+            # A marking that repeats has one warning for its colon.
+            for mark in dict.fromkeys(m for m in marks if isinstance(m, str)):
+                place = wrong.place
+                self._colon_mark(project, mark, place.item if place.in_class else None)
             if leveled:
                 for spot, mark in zip(spots, marks, strict=True):
                     self._blocks.setdefault(spot, {})[g.level] = mark
@@ -1667,7 +1736,7 @@ class Strip(Places):
             # A marking with a mistake has its own finding, and fixing it may free the name.
             if others and name != key and not any(wrongs[group].used for group in (name, *others)):
                 wrongs[name](
-                    f"the group {name} and another terminal would both be {py_name(self.tag)}.{name}",
+                    f"the group {name} and another terminal would both be {py_name(self._named)}.{name}",
                     f"give the group {name} another name, or mark the terminal with something else",
                     wrongs[name].place.name,
                 )
@@ -1828,8 +1897,8 @@ class Strip(Places):
                     blamed = lists[text].wrong if text in lists else wrong
                     blamed(f"two terminals are marked {text}", clash)
                 elif key in parts:
-                    both = f"{parts[key]} and {text}"
-                    wrong(f"{both} would both be {part_name(self.tag, key)}", "change one marking")
+                    both = part_name(self._named, key)
+                    wrong(f"{parts[key]} and {text} would both be {both}", "change one marking")
                 else:
                     if dots[key] > 1 or key in named:
                         # The name after a dot is the bank's, or two markings would share it.
@@ -2276,7 +2345,9 @@ def _check_class(project: RecordedProject, cls: type[Strip], at: Where) -> bool:
             readable = False
     for owner in cls.__mro__:
         # The class statement takes out each group in a strip class. One that is left came later.
-        for name in [n for n, value in vars(owner).items() if isinstance(value, _Group)]:
+        # `_read_groups` reports a group called `part` or `color`.
+        left = [n for n, value in vars(owner).items() if isinstance(value, _Group)]
+        for name in [n for n in left if n not in ("part", "color")]:
             label = f"{owner.__name__} is no subclass of Strip, and it writes the group {name}"
             taker = next(c for c in reversed(classes) if issubclass(c, owner))
             hint = f"write {name} in the body of {taker.__name__}, which is a subclass of Strip"

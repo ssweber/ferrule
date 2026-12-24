@@ -380,7 +380,7 @@ def test_a_sensor_mounted_by_place_into_a_lost_face_adds_no_finding(tmp_path: Pa
         ".mount(HomeRun(), port1=PX1, port2=PX2,", ".mount(HomeRun(), PX2, port1=PX1,"
     )
     _, built = build_all(tmp_path, text)
-    message = "the face port2 of Box4 names 2.9, and BOX1 has no terminal marked 2.9"
+    message = "the face port2 of Box4 names 2.9, and Box4 has no terminal marked 2.9"
     assert findings(built) == [("strip-item", message)]
 
 

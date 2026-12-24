@@ -28,6 +28,7 @@ from ferrule.quantities import (
     UnreadSignal,
     Watts,
     Wrong,
+    one_line,
     quantity,
     shown,
     signal,
@@ -1057,7 +1058,7 @@ class Attach(Declared):
         plug: bool = False,
         numbers: Sequence[str] | None = None,
     ) -> None:
-        self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
+        self.pins: tuple[str, ...] = tuple(one_line(p) for p in pins)
         self.kind = kind
         self.plug = plug
         self.attr: str | None = None
@@ -1213,7 +1214,7 @@ class Jumper(Declared):
     """
 
     def __init__(self, a: str, b: str, *, when: str | None = None) -> None:
-        self.ends: tuple[str, str] = (str(a), str(b))
+        self.ends: tuple[str, str] = (one_line(a), one_line(b))
         if when is not None and not isinstance(when, str):
             problem = f"when={shown(when)} is not the name of an option"
             self._keep(Wrong(problem, 'write it in quotes, such as when="bridged"', "when="))
@@ -1245,7 +1246,7 @@ class Joins(Declared):
         if not pins:
             hint = 'name two pins or more, such as Joins("C1", "C2")'
             self._keep(Wrong("this Joins names no pin", hint))
-        self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
+        self.pins: tuple[str, ...] = tuple(one_line(p) for p in pins)
         self.at = _here()
         self.attr: str | None = None
 

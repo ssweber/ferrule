@@ -814,8 +814,11 @@ class Cable(Places):
             key = self._mark(core, wrong, "give each core its own marking")
             if key is not None:
                 pins[key] = Pin(key, label=str(core))
+        cls = type(self)
+        # The place of a mistake in `cores` is the value that the class writes.
+        at = None if cls.cores is None else _in_body(cls, "cores", "", "", "cores").where
         for core in dict.fromkeys(c for c in cores if isinstance(c, str)):
-            self._colon_mark(project, core)
+            self._colon_mark(project, core, at)
         return {} if self._is_link() else pins
 
     def _is_link(self) -> bool:

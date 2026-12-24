@@ -1034,7 +1034,7 @@ def test_a_face_that_names_a_terminal_the_strip_lacks_is_one_finding_at_the_face
 ) -> None:
     text = FIELD_BOX.replace('Attach("2.1", "2.3"', 'Attach("2.1", "2.9"')
     _, built = build_all(tmp_path, text)
-    message = "the face port2 of Box2 names 2.9, and BOX1 has no terminal marked 2.9"
+    message = "the face port2 of Box2 names 2.9, and Box2 has no terminal marked 2.9"
     assert [(f.code, f.message) for f in built.findings] == [("strip-item", message)]
     assert caret_text(built.findings[0]) == "port2"
 
