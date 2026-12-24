@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from ferrule.checks._common import (
     bond_text,
     connection_at,
+    contact_use,
+    contacts_like,
     joined,
     soft_starter_hint,
     sources_at,
@@ -18,10 +20,10 @@ from ferrule.checks.connectors import open_faces
 from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.hints import Code, Hint, code_list, spread
+from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.markings import NOTE_HINT
 from ferrule.mount import pair
-from ferrule.parts import Through
+from ferrule.parts import Contact, Through
 from ferrule.project import (
     DeviceRec,
     Element,
@@ -202,6 +204,11 @@ def _unconnected(project: RecordedProject, rec: DeviceRec, name: str) -> Finding
             spare,
             " if it stays unwired",
         )
+        if rec.boxed:
+            # A box tells its cores from its screws by their names (`DeviceRec.loose`).
+            lead = Code("leads = {", json.dumps(name, ensure_ascii=False), ': "GRY"}')
+            words = f". If it is a core of the cable, state its color in the class {rec.type}: "
+            hint = Hint(hint, words, lead)
     return finding(
         "unconnected-pin",
         site(rec.where, f"{rec.pin_text(name)}{what} is unconnected"),
@@ -373,17 +380,20 @@ def contact_twice(model: Model) -> list[Finding]:
         if earlier is el or {id(el), id(earlier)} <= model.shared:
             continue
         text, side = side_text(el), side_code(el.device, el.part or "", el.nc)
+        another = _another_contact(model, el)
         if _side(el) not in fed:
             hint = Hint(
-                "use another part, or end the first wire header at ",
+                another,
+                ", or end the first wire header at ",
                 side,
                 ", name that point with `as NAME`, and start this row from power(NAME)",
             )
         elif _side(el) not in passed:
-            hint = Hint("feed ", side, " from one row only, or use another part")
+            hint = Hint("feed ", side, " from one row only, or ", another)
         else:
             hint = Hint(
-                "use another part, or keep one feed() and start the other rows from ",
+                another,
+                ", or keep one feed() and start the other rows from ",
                 Code("power(", side, ")"),
             )
         found.append(
@@ -396,6 +406,25 @@ def contact_twice(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def _another_contact(model: Model, el: Element) -> Words:
+    """Return the words that name a contact to use in place of *el*, or a way to add one."""
+    host, name = el.device.named_part(el.part or "")
+    if el.part is None or not isinstance(el.device.parts[el.part], Contact):
+        return "use another part"
+    for side in contacts_like(host, {(el.device, el.part, el.nc)}):
+        match contact_use(model, side):
+            case "free":
+                return Hint("use ", side.code, " here")
+            case "spare":
+                return Hint("take ", side.code, " out of .spare() and use it here")
+    # A contact block goes on a face with no pins, such as the front of a contactor.
+    takes = any(not (face.pins or face.plug) for face in host.attach.values())
+    listed = name.split("[")[0] in host.contacts
+    if listed and takes and not any(p.plug.parts_on_host for p in host.faces.values()):
+        return Hint("mount a contact block on ", host.code, " for one more contact")
+    return "use another part"
 
 
 def not_started(model: Model) -> list[Finding]:

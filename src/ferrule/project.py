@@ -744,8 +744,16 @@ class DeviceRec:
 
     @property
     def cores(self) -> list[str]:
-        """The cores of a pre-made cable. When both ends plug in, each pin is one."""
-        return (self.loose or list(self.pins)) if self.premade else []
+        """The cores of a pre-made cable.
+
+        When both ends plug in, a core is a pin that a face lists, a pin
+        whose name is a color, and a pin that `leads=` names. Any other pin,
+        such as an `Earth("FE")` beside the cores of an extension, is a screw.
+        """
+        if not self.premade or self.loose or not self.attach:
+            return (self.loose or list(self.pins)) if self.premade else []
+        cores = {pin for face in self.attach.values() for pin in face.pins} | set(self.leads)
+        return [pin for pin in self.pins if pin in cores or color_of_marking(pin) is not None]
 
     @property
     def moving(self) -> dict[str, str]:

@@ -1344,8 +1344,9 @@ class FieldBox(PremadeCable):
     or a `Shield` pin whose name is no color is a screw of the box, such as
     `Earth("FE")`. So is any other pin whose name is no color and that no
     port lists. A screw needs a wire or a `.spare()`, as the pin of any
-    device does. If a core has such a name, the declaration states its
-    marking in `leads=`.
+    device does. If a core has such a name, the class states its color or
+    its marking: `leads = {"4": "GRY"}`. A declaration can state it too, with
+    `leads=`.
     A box whose home run plugs into it, or whose cable lands on
     screw terminals, is a `Strip` with a face for each port instead.
     """

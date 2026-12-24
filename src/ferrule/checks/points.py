@@ -18,7 +18,7 @@ from ferrule.checks._common import (
 from ferrule.connect import Connection, Node, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
-from ferrule.hints import Hint, Words
+from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Source, Through
 from ferrule.project import (
     DECLARE_EARTH,
@@ -29,7 +29,7 @@ from ferrule.project import (
     labeled_code,
     name_order,
 )
-from ferrule.resolve import Bond, Conflict, Model, ModelPoint
+from ferrule.resolve import Bond, Conflict, Model, ModelPoint, groundable
 from ferrule.volts import pole_links
 
 
@@ -40,9 +40,38 @@ def two_sources(model: Model) -> list[Finding]:
         if not shorted(model, point):
             continue
         texts = [source_text(model, n) for n in point.sources]
-        where, hint = _joined_at(model, point), _short_hint(model, point)
+        pin = _grounding_pin(model, point)
+        if pin is None:
+            where, hint = _joined_at(model, point), _short_hint(model, point)
+        else:
+            where, hint = connection_at(pin), _row_to_ground(model, pin)
         found.append(finding("two-sources", site(where, f"shorts {joined(texts)}"), hint=hint))
     return found
+
+
+def _grounding_pin(model: Model, point: ModelPoint) -> Connection | None:
+    """Return the `.pin()` that connects a groundable output to a terminal of a ground row.
+
+    The output and the earth rail are two points, so the terminal can't join them.
+    """
+    col = model.collected
+    others = [n for n in point.sources if n not in col.earth]
+    if len(others) != 1 or not groundable(col.nodes[others[0]]):
+        return None
+    path = model.path(point.sources[0], point.sources[1])
+    pins = (c for c in path if c.kind == "pin" and c.b == others[0] and c.a in col.terminals)
+    return next(pins, None)
+
+
+def _row_to_ground(model: Model, pin: Connection) -> Hint:
+    """Return the hint that writes the row to the earth rail for the output that *pin* connects."""
+    nodes = model.collected.nodes
+    source = nodes[pin.b]
+    rail = next(nodes[n].rail for n in model.points[model.point_of[pin.b]].sources if nodes[n].rail)
+    assert source.device is not None and source.pin is not None and rail is not None
+    row = Code("with power(", source.device.screw_code(source.pin), "): feed(", rail.code, ")")
+    rest = " in place of its .pin(). Remove the row to this terminal if nothing else uses it"
+    return Hint(f"to ground {bond_text(model, pin.b)}, write the row ", row, rest)
 
 
 def _short_hint(model: Model, point: ModelPoint) -> str:

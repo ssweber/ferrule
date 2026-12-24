@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Sequence
-from typing import assert_never
+from collections.abc import Collection, Sequence, Set
+from typing import Literal, assert_never
 
 from ferrule.capacity import Current, LeftOut
 from ferrule.connect import Connection
@@ -12,8 +12,18 @@ from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, Words, spread
-from ferrule.movers import trips
-from ferrule.project import Element, PinDecl, Point, Switched, name_order, py_name
+from ferrule.movers import throw_of, trips
+from ferrule.parts import Contact
+from ferrule.project import (
+    ContactSide,
+    DeviceRec,
+    Element,
+    PinDecl,
+    Point,
+    Switched,
+    name_order,
+    py_name,
+)
 from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
 from ferrule.volts import LoadVolts, Pair, voltages
@@ -79,6 +89,40 @@ def source_text(model: Model, node: int) -> str:
         return item.text
     label = next((n.text for n in nodes if n.supply_of == node), None)
     return f"{label} ({item.text})" if label else item.text
+
+
+def contacts_like(host: DeviceRec, sides: Set[tuple[DeviceRec, str, bool]]) -> list[ContactSide]:
+    """Return each contact of *host* that is closed together with one of *sides*, those included.
+
+    Each of *sides* is a device, a part of it, and whether it is the NC side.
+    Only the contacts that a type's `contact_list` lists count, and those of
+    a selector switch, which state the positions that close them. Contacts that
+    a type declares one by one, such as those of a drive, can mean different things.
+    """
+
+    def known(rec: DeviceRec, name: str) -> bool:
+        part, family = rec.parts[name], rec.named_part(name)[1].split("[")[0]
+        return isinstance(part, Contact) and (family in host.contacts or part.turn is not None)
+
+    throws = {throw_of(*side) for side in sides if known(*side[:2])}
+    return [
+        side
+        for side in host.contacts_in(None)
+        if known(side.owner, side.part) and throw_of(side.owner, side.part, side.nc) in throws
+    ]
+
+
+def contact_use(model: Model, side: ContactSide) -> Literal["used", "spare", "free"]:
+    """Say whether a wire reaches *side*, `.spare()` names it, or neither.
+
+    The wires of a relay in a socket are on the screws of the socket.
+    """
+    pin, names = model.collected.pin, [each.name for pole in side.poles for each in pole]
+    screws = {pin(*side.owner.screw(name)) for name in names}
+    if screws & model.wired:
+        return "used"
+    pins = screws | {pin(side.owner, name) for name in names}
+    return "spare" if pins & model.spared.keys() else "free"
 
 
 def bond_text(model: Model, node: int) -> str:

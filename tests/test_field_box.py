@@ -818,3 +818,123 @@ def test_a_valve_on_an_extension_draws_the_0_v_terminal_of_its_port(way: str) ->
         if glyph.kind == "end"
     }
     assert drawn == {"SV1": ["BOX1:1.3"], "SV2": ["BOX1:2.3"]}
+
+
+@pytest.mark.parametrize("mounts", ["port1=PX2, port2=PX3", "port2=PX3, port1=PX2"])
+@pytest.mark.parametrize(("core", "sensor"), [("WH", "PX2"), ("GN", "PX3")])
+def test_a_row_from_a_core_of_a_field_box_starts_at_the_sensor_on_that_core(
+    tmp_path: Path, core: str, sensor: str, mounts: str
+) -> None:
+    """On another sheet, the page is the one of a row from the pin of that sensor."""
+    text = SCREWS.replace("SCREW", "pass").replace("ROWS\n", "".join(SCREW_ROWS))
+    text = text.replace("port1=PX2, port2=PX3", mounts)
+    text = text.replace("    R3 = ", '    R4 = ControlRelay("R4").spare("contact")\n    R3 = ')
+    row = '\nwith Sheet("T"):\n    with power({}["{}"], ret=N): load(R4)\n'
+    drawn = []
+    for start in (("BOX2", core), (sensor, "BK")):
+        _, built = build_all(tmp_path, text + row.format(*start))
+        assert findings(built) == []
+        drawn.append([texts(built, PRESETS[name]) for name in ("us", "iec")])
+    assert drawn[0] == drawn[1]
+    assert [text for text, _, _ in drawn[0][0][-1] if text.startswith("PX")] == [f"{sensor}-BK"]
+
+
+# A box whose fourth core has a name that is no color.
+NUMBERED = SCREWS.replace("SCREW", 'FOUR = Pin("4")').replace("ROWS\n", "".join(SCREW_ROWS))
+
+
+def test_leads_in_the_class_of_a_field_box_makes_a_core_of_a_pin(tmp_path: Path) -> None:
+    _, built = build_all(tmp_path, NUMBERED)
+    found = [f for f in built.findings if f.level != "info"]
+    assert [f.message for f in found] == ["BOX1:4 is unconnected", "BOX2:4 is unconnected"]
+    code = 'leads = {"4": "GRY"}'
+    for each, name in zip(found, ("One", "Two"), strict=True):
+        assert each.hint.endswith(
+            f". If it is a core of the cable, state its color in the class {name}: {code}"
+        )
+    text = NUMBERED.replace('    FOUR = Pin("4")\n', f'    FOUR = Pin("4")\n    {code}\n')
+    text += 'BOX1.pin("4", P)\n'
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == []
+    assert "BOX2:4" in {str(pin) for pin in built.spares}
+    (row,) = [row for row in wire_list(built) if "BOX1:4" in (row.start, row.end)]
+    assert row.color == "GRY"
+
+
+def test_a_declaration_gives_a_lead_of_its_class_another_color(tmp_path: Path) -> None:
+    text = NUMBERED.replace('Pin("4")\n', 'Pin("4")\n    leads = {"4": "GRY", "YE": "PNK"}\n')
+    text = text.replace('One("BOX1")', 'One("BOX1", leads={"4": "BLK"})')
+    _, built = build_all(tmp_path, text)
+    assert findings(built) == []
+    leads = {d.tag: d.leads for d in built.devices if d.tag.startswith("BOX")}
+    assert leads == {"BOX1": {"4": "BLK", "YE": "PNK"}, "BOX2": {"4": "GRY", "YE": "PNK"}}
+
+
+@pytest.mark.parametrize(
+    ("leads", "code", "message", "caret"),
+    [
+        ('= {"9": "GRY"}', "part-class", "'9' is not one of BOX1's pins", '"9"'),
+        ('= {"4": "ORNGE"}', "color-unknown", "'ORNGE' is not a color", '"ORNGE"'),
+        ('= "GRY"', "part-class", "'GRY' is not a dict from each pin", "leads"),
+        (': dict = {"4": "GRY"}', "part-class", "the annotation makes leads a keyword", "leads"),
+    ],
+)
+def test_a_wrong_leads_in_a_class_is_one_finding_at_the_class(
+    tmp_path: Path, leads: str, code: str, message: str, caret: str
+) -> None:
+    before, after = NUMBERED.split('    FOUR = Pin("4")\n', 1)
+    # The second box of the class adds no finding.
+    text = f'{before}    FOUR = Pin("4")\n    leads{leads}\n{after}'.replace(
+        'BOX1 = One("BOX1").mount(port1=PX1)',
+        'BOX1 = One("BOX1").mount(port1=PX1); BOX3 = One("BOX3")',
+    )
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == code]
+    assert found.message.startswith(message)
+    assert (caret_text(found), found.where.line) == (caret, line_of(text, "    leads"))
+
+
+# Sensor PX1 plugs into a box or a cordset by an extension with a screw FE.
+SCREW_EXTENSION = (
+    SCREWS.replace("SCREW", "pass")
+    .replace("ROWS\n", "".join(SCREW_ROWS))
+    .replace(
+        "class Prox(",
+        'class Ext(Extension, connector=M12_4):\n    part = "E-1"\n    gauge = "22 AWG"\n'
+        '    FE = Earth("FE")\n\nclass Cord(Cordset, connector=M12_4):\n    part = "C-1"\n\n'
+        "class Prox(",
+    )
+)
+UNDER_THE_EXTENSION = {
+    "a FieldBox": 'Y1 = Ext("Y1"); BOX1 = One("BOX1").mount(port1=[Y1, PX1])',
+    "a cordset": 'Y1 = Ext("Y1"); PX1.mount([Y1, Cord("CB1")])',
+}
+
+
+@pytest.mark.parametrize("under", UNDER_THE_EXTENSION)
+def test_a_screw_of_an_extension_is_no_core(tmp_path: Path, under: str) -> None:
+    text = SCREW_EXTENSION.replace(
+        'BOX1 = One("BOX1").mount(port1=PX1)', UNDER_THE_EXTENSION[under]
+    )
+    _, built = build_all(tmp_path, text)
+    (open_screw,) = [f for f in built.findings if f.level != "info"]
+    assert open_screw.message == "Y1:FE (Earth) is unconnected"
+    # The code of the hint connects the screw, and nothing asks for a lead on it.
+    _, built = build_all(tmp_path, text + "Y1.pin(Earth, PE)\n")
+    assert findings(built) == []
+    check_clean(built)
+    (row,) = [row for row in wire_list(built) if "Y1:FE" in (row.start, row.end)]
+    assert (row.color, row.gauge) == ("GRN", "")
+    (cable,) = [row[3] for row in field_list(built) if row[1] == "Y1:FE"]
+    assert cable == ""
+    (extension,) = [d for d in built.devices if d.tag == "Y1"]
+    assert extension.cores == ("1", "2", "3", "4")
+
+
+def test_an_extension_with_a_drain_that_both_plugs_carry_keeps_it_as_a_core(tmp_path: Path) -> None:
+    text = SCREW_EXTENSION.replace('FE = Earth("FE")', 'pin_4 = Shield("4")').replace(
+        'BOX1 = One("BOX1").mount(port1=PX1)', UNDER_THE_EXTENSION["a FieldBox"]
+    )
+    _, built = build_all(tmp_path, text)
+    (extension,) = [d for d in built.devices if d.tag == "Y1"]
+    assert extension.cores == ("1", "2", "3", "4")

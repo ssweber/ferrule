@@ -222,6 +222,9 @@ def _no_lead(model: Model, chain: list[DeviceRec]) -> list[Finding]:
             if rec is None or pin is None or id(rec) not in inside or node in seen:
                 continue
             seen.add(node)
+            if rec.premade and pin not in rec.cores:
+                # A screw of the piece takes a wire of its own, and no lead carries it.
+                continue
             number = _number(rec, pin)
             if number is None:
                 label = f"{model.text(node)} has no pin on the {_connector(head)} connector"

@@ -42,7 +42,7 @@ from ferrule.built import (
     cutting,
     place_order,
 )
-from ferrule.cords import Mounted
+from ferrule.cords import Mounted, land
 from ferrule.declare import Location, Rail
 from ferrule.grammar import And, Or, elements
 from ferrule.ids import BankId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
@@ -383,7 +383,8 @@ class Drawing:
         # screw of a field box is no lead, so it stays at the box.
         leads: dict[NodeId, PinId] = {}
         if id(rec) in self.mounted.flying and el.screw in rec.cores:
-            rec, leads = self.mounted.users[id(rec)], self.mounted.leads
+            core, first = land(self.model, rec, el.screw), self.mounted.users[id(rec)]
+            rec, leads = self.mounted.sensors.get(core, first), self.mounted.leads
             text = text.replace(el.device.tag, rec.tag, 1)
         return BuiltPartRef(
             device=rec.tag,

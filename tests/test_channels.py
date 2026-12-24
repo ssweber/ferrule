@@ -891,6 +891,37 @@ with power(SR1.s21): sense(SR1.s22)
 """
 
 
+GATE = """\
+class Gate(Device):
+    ch1, ch2 = Contact(no=("11", "12")), Contact(no=("21", "22"))
+"""
+
+
+@pytest.mark.parametrize(
+    ("rows", "hint"),
+    [
+        (
+            "with power(SR1.s11), wire(G1.ch1): sense(SR1.s12)\nwith power(SR1.s21): sense(SR1.s22)\n",
+            "use a free contact of G1 that opens with it, or use a device with a second NO contact, "
+            "and put that contact in series with SR1.s22",
+        ),
+        (
+            "with power(SR1.s11), wire(G1.ch1, G1.ch2): sense(SR1.s12)\n"
+            "with power(SR1.s21): sense(SR1.s22)\n",
+            "move G1.ch2, so that it is in series with SR1.s22",
+        ),
+    ],
+)
+def test_the_hint_for_contacts_that_a_type_declares_one_by_one(
+    tmp_path: Path, rows: str, hint: str
+) -> None:
+    text = own(TWO_OUTPUTS, '    G1 = Gate("G1")\n', rows).replace(
+        "class Relay", f"{GATE}class Relay", 1
+    )
+    _, built = build_all(tmp_path, text)
+    assert [f.hint for f in built.findings if f.code == "one-channel"] == [hint]
+
+
 def test_the_channels_of_an_own_type_are_enough_for_the_rule(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, own(TWO_OUTPUTS, ES1_ONE, ONE_JUMPERED))
     (found,) = [f for f in built.findings if f.level != "info"]

@@ -8,6 +8,7 @@ from ferrule.bars import bars
 from ferrule.checks._common import connection_at, joined
 from ferrule.connect import groups, side_code
 from ferrule.findings import Finding, Where, count, finding, site
+from ferrule.grammar import ground_hint
 from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, Element, name_order, part_name
@@ -165,6 +166,7 @@ def _not_fed(model: Model, screw: UnfedScrew) -> Finding:
     part = _part_to_feed(model, screw)
     if part is not None:
         hint = Hint("end a row on the part with ", Code("feed(", part, ")"))
+    hint = ground_hint(model.project, screw.element.device, screw.element.screw or "") or hint
     label = f"nothing else connects {text}"
     mate = open_mates(model).get(screw.node)
     if mate is not None:
