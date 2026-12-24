@@ -6,7 +6,7 @@ import json
 from collections.abc import Set
 from dataclasses import dataclass
 
-from ferrule.checks._common import connection_at, joined, what_at
+from ferrule.checks._common import connection_at, joined, soft_starter_hint, what_at
 from ferrule.checks.connectors import open_faces
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
@@ -664,6 +664,7 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             "connect them."
         )
     hint = f"start these lines from one point, or {fix}"
+    hint += soft_starter_hint(model, [c.a for m, _ in meets for c in m.rows])
     return finding("rows-joined", *at, problem=problem, hint=hint)
 
 

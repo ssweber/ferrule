@@ -144,6 +144,18 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
     "contactors with a trip contact": ("", (LINES, "TC1"), (TURNED, "TC2"), "warning"),
     "a breaker beside a contactor": ("", (LINES, "CB"), (LINES, "B"), "error"),
     "the lines beside a contactor": ("", (LINES, ""), (LINES, "B"), "error"),
+    "a soft starter with an isolating contactor": ("", (LINES, "SS K"), (LINES, "B"), ""),
+    "the same, with the bypass turned round": ("", (LINES, "SS K"), (TURNED, "B"), "warning"),
+    "two soft starters": ("", (LINES, "SS"), (LINES, "FS"), "warning"),
+    "two contactors in series beside one": ("", (LINES, "K F"), (LINES, "B"), "warning"),
+    "a soft starter ahead of two contactors": (ahead("SS"), (X, "K"), (X, "B"), "warning"),
+    "a drive with no output contactor": (FEED_V1, (OUTPUT, ""), (LINES, "B"), "error"),
+    "a drive with no output contactor beside a soft starter": (
+        FEED_V1,
+        (OUTPUT, ""),
+        (LINES, "SS"),
+        "error",
+    ),
 }
 # Ways that nothing opens, or that a part opens that is no contactor. A contactor may not meet
 # them at a terminal or at an overload.
@@ -151,9 +163,19 @@ NO_STARTER: dict[str, tuple[str, Way, Way, str]] = {
     "a power meter": ("", (LINES, "PM"), (LINES, "B"), "error"),
     "a disconnect": ("", (LINES, "DS"), (LINES, "B"), "error"),
     "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), "error"),
-    "a drive": (FEED_V1, (OUTPUT, ""), (LINES, "B"), "error"),
-    "a drive beside a soft starter": (FEED_V1, (OUTPUT, ""), (LINES, "SS"), "error"),
     "a fused disconnect behind the same contactor": (ahead("K"), (X, "FD"), (X, "B"), "error"),
+    "a line contactor ahead of a breaker beside a contactor": (
+        ahead("K"),
+        (X, "CB"),
+        (X, "B"),
+        "error",
+    ),
+    "a line contactor and a breaker that bypasses it too": (
+        ahead("K"),
+        (LINES, "CB"),
+        (X, "B"),
+        "error",
+    ),
 }
 
 
@@ -415,6 +437,204 @@ def test_the_same_fuse_in_a_row_is_an_error_once(tmp_path: Path, line: str) -> N
     assert (found.level, found.code) == ("error", "rows-joined")
 
 
+# ── a drive, a relay and a reversing pair ───────────────────────────────
+
+
+def test_the_error_names_the_way_to_the_output_of_the_drive(tmp_path: Path) -> None:
+    text = drawing(
+        CIRCUITS["a drive with no output contactor"], PLACES["the motor"], WRITTEN["rows"]
+    )
+    path, built = build_text(tmp_path, text, "panel.py")
+    (found,) = answers(built)
+    assert (found.level, found.code) == ("error", "rows-joined")
+    assert found.message == (
+        "L1 reaches V1:U/T1 through B. L2 reaches V1:V/T2 through B. L3 reaches V1:W/T3 through "
+        "B. So the lines feed the output of V1 when B closes."
+    )
+    assert found.hint == ("put a contactor between the output of V1 and the point that B feeds")
+    for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)):
+        assert [f.message for f in answers(ferrule.build(other))] == [found.message]
+
+
+RELAY = """\
+    F = {}
+    DS = Disconnect("DS")
+    CR1 = {}
+with Sheet("S"):
+    with power(L1, L2, L3), wire(DS.poles) as (X1, X2, X3), wire(F.poles): feed(TB[1, 2, 3])
+    with power(TB[1, 2, 3]): load(M1)
+"""
+
+
+RELAY_AND_F = ('Contactor("F")', 'ControlRelay("CR1")')
+
+
+@pytest.mark.parametrize("ends", [("13", "14"), ("14", "13")])
+@pytest.mark.parametrize("point", ["TB[1]", 'M1["T1"]'])
+@pytest.mark.parametrize(("line", "level"), [("L1", ""), ("L3", "warning"), ("X3", "warning")])
+def test_a_relay_from_another_line_gets_the_warning(
+    tmp_path: Path, line: str, level: str, point: str, ends: tuple[str, str]
+) -> None:
+    head = HEAD + RELAY.format(*(f'{kind}.spare("coil")' for kind in RELAY_AND_F))
+    text = f'{head}CR1.pin("{ends[0]}", {line}).pin("{ends[1]}", {point})\n'
+    path, built = build_text(tmp_path, text, "panel.py")
+    assert answer(built) == level
+    if level:
+        (found,) = answers(built)
+        assert found.message == (
+            "CR1 and F feed the same point. Make sure that they cannot be on at the same time."
+        )
+        assert found.hint == (
+            "put an NC contact of F in series with the coil of CR1 and an NC contact of CR1 in "
+            "series with the coil of F"
+        )
+    for other in (reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)):
+        again = {f.message for f in answers(ferrule.build(other))}
+        assert again == {f.message for f in answers(built)}
+
+
+def test_a_relay_and_a_contactor_that_lock_each_other_out_are_clean(tmp_path: Path) -> None:
+    devices = ('Contactor("F", aux="NC")', 'ControlRelay("CR1", contacts="NO NC")')
+    supply = 'P, N = Rail.supply("P", neutral="N", volts="24vdc")\n'
+    text = HEAD.replace("PE = Rail", f"{supply}PE = Rail") + RELAY.format(*devices)
+    text += "    with power(P, ret=N), wire(~F.aux): load(CR1)\n"
+    text += "    with power(P, ret=N), wire(~CR1.contact[2]): load(F)\n"
+    text += 'CR1.pin("13", L3).pin("14", TB[1])\n'
+    assert answers(build_text(tmp_path, text, "panel.py")[1]) == []
+
+
+# The two ways to the place ahead of F and R, and the pairs that get a warning.
+AHEAD_OF_PAIR = {
+    "two contactors": ("K1", "K2", ["F and R", "K1 and K2"]),
+    "a soft starter and its bypass": ("SS", "K1", ["F and R"]),
+}
+# The place where the two ways meet, and the row from there to TB[1, 2, 3], where F and R start.
+MEET_AT = {
+    "terminals": ("TB[1, 2, 3]", "", ""),
+    "an overload": ("OL1.poles", DEVICES["OL1"], "with power(OL1.poles): feed(TB[1, 2, 3])"),
+    "an isolator between": (
+        "TB[4, 5, 6]",
+        DEVICES["DS"],
+        "with power(TB[4, 5, 6]), wire(DS.poles): feed(TB[1, 2, 3])",
+    ),
+}
+
+
+def answers_of_pair(built: BuiltProject) -> list[Finding]:
+    """Return the findings of `answers`, with the warning about F and R."""
+    return [f for f in built.findings if f.code in (*ERRORS, "contactors-both-on")]
+
+
+def ahead_of_pair(ways: tuple[str, str], meet: tuple[str, str, str], more: str = "") -> str:
+    """Return a drawing where the two *ways* meet at *meet*, with F and R from there to the motor."""
+    place, device, row = meet
+    tags = [tag for tag in (*ways, "F", "R") if tag != "SS"]
+    devices = [f'{tag} = Contactor("{tag}").spare("coil")' for tag in tags]
+    devices += [DEVICES["SS"]] if "SS" in ways else []
+    rows = [f"with power(L1, L2, L3), wire({tag}.poles): feed({place})" for tag in ways]
+    rows += [row or "...", "with power(TB[1, 2, 3]), wire(F.poles): load(M1)"]
+    rows += ["with power(TB[3, 2, 1]), wire(R.poles): load(M1)"]
+    lines = [*devices, device or "...", more or "..."]
+    body = [*(f"    {x}" for x in lines), 'with Sheet("S"):', *(f"    {x}" for x in rows)]
+    return HEAD + "\n".join(body) + "\n"
+
+
+@pytest.mark.parametrize("meet", MEET_AT.values(), ids=MEET_AT)
+@pytest.mark.parametrize("case", AHEAD_OF_PAIR.values(), ids=AHEAD_OF_PAIR)
+def test_two_starters_may_meet_ahead_of_a_reversing_pair(
+    tmp_path: Path, case: tuple[str, str, list[str]], meet: tuple[str, str, str]
+) -> None:
+    one, two, pairs = case
+    path, built = build_text(tmp_path, ahead_of_pair((one, two), meet), "panel.py")
+    for each in (built, ferrule.build(reverse(ferrule.record(path)))):
+        assert sorted(f.message.split(" feed")[0] for f in answers_of_pair(each)) == pairs
+        assert {f.code for f in answers_of_pair(each)} == {"contactors-both-on"}
+
+
+@pytest.mark.parametrize("case", AHEAD_OF_PAIR.values(), ids=AHEAD_OF_PAIR)
+@pytest.mark.parametrize("place", ["TB[7, 8, 9]", "OL1.poles"])
+def test_an_isolator_may_stand_behind_the_reversing_pair(
+    tmp_path: Path, place: str, case: tuple[str, str, list[str]]
+) -> None:
+    one, two, pairs = case
+    more = "; ".join(DEVICES[tag] for tag in ("DS", "OL1") if f"{tag}." in f"DS.{place}")
+    text = ahead_of_pair((one, two), MEET_AT["terminals"], more)
+    text = text.replace("load(M1)", f"feed({place})")
+    text += f"    with power({place}), wire(DS.poles): load(M1)\n"
+    path, built = build_text(tmp_path, text, "panel.py")
+    for each in (built, ferrule.build(reverse(ferrule.record(path)))):
+        assert sorted(f.message.split(" feed")[0] for f in answers_of_pair(each)) == pairs
+        assert {f.code for f in answers_of_pair(each)} == {"contactors-both-on"}
+
+
+def test_a_contactor_behind_the_isolator_of_a_pair_is_still_an_error(tmp_path: Path) -> None:
+    # Nothing warns that B and F feed one motor, because an isolator stands between them.
+    text = ahead_of_pair(("K1", "K2"), MEET_AT["terminals"], f"{DEVICES['DS']}; {DEVICES['B']}")
+    text = text.replace("load(M1)", "feed(TB[7, 8, 9])")
+    text += "    with power(TB[7, 8, 9]), wire(DS.poles): load(M1)\n"
+    text += "    with power(L1, L2, L3), wire(B.poles): load(M1)\n"
+    assert answer(build_text(tmp_path, text, "panel.py")[1]) == "error"
+
+
+def test_a_soft_starter_for_two_motors_keeps_the_warnings(tmp_path: Path) -> None:
+    devices, rows, _ = RIGHT["a soft starter for two motors"]
+    lines = [*(f"    {x}" for x in devices), 'with Sheet("S"):', *(f"    {x}" for x in rows)]
+    text = RIGHT_HEAD + MOTOR_1 + "\n".join(lines) + "\n"
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert sorted(f.message.split(" feed")[0] for f in answers(built)) == ["B1 and K1", "B2 and K2"]
+
+
+@pytest.mark.parametrize("last", ["DS", "R"])
+def test_a_fuse_ahead_of_an_isolator_keeps_the_load_side_live(tmp_path: Path, last: str) -> None:
+    devices = [DEVICES["F"], DEVICES[last], 'FU1 = Fuse("FU1")']
+    text = HEAD + "".join(f"    {x}\n" for x in devices) + 'with Sheet("S"):\n'
+    text += "    with power(L1, L2, L3), wire(F.poles): feed(TB[1, 2, 3])\n"
+    text += f"    with power(TB[1, 2, 3]), wire({last}.poles): load(M1)\n"
+    text += 'FU1.pin("1", L3).pin("2", TB[1])\n'
+    (found,) = [f for f in answers(build_text(tmp_path, text, "panel.py")[1]) if f.level == "error"]
+    assert found.message.startswith("L3 reaches F:2T1 through FU1. ")
+
+
+def test_a_fuse_behind_a_reversing_pair_is_still_an_error(tmp_path: Path) -> None:
+    fuse = 'FU1 = Fuse("FU1").pin("1", L3).pin("2", M1["T1"])'
+    text = ahead_of_pair(("K1", "K2"), MEET_AT["terminals"], fuse)
+    assert answer(build_text(tmp_path, text, "panel.py")[1]) == "error"
+
+
+# ── a class of a soft starter that doesn't say so ───────────────────────
+
+PLAIN = """\
+class Soft(Device):
+    moves = {"poles": ("fault",)}
+    supply = Load("A1", Return("A2"), symbol="box")
+    poles = Through(*POLES, default=True)
+    fault = Contact(no=("95", "96"))
+
+L1, L2, L3 = """
+SAYS = ". If OS is a soft starter, write `soft_starter = True` in the class Soft"
+
+
+@pytest.mark.parametrize("place", ["the motor", "terminals"])
+def test_the_hint_says_how_a_class_becomes_a_soft_starter(tmp_path: Path, place: str) -> None:
+    text = drawing(CIRCUITS["a soft starter and its bypass"], PLACES[place], WRITTEN["rows"])
+    text = text.replace(DEVICES["SS"], 'OS = Soft("OS").spare("A1", "A2", "95", "96")')
+    text = text.replace("SS.poles", "OS.poles").replace("L1, L2, L3 = ", PLAIN, 1)
+    _, built = build_text(tmp_path, text, "panel.py")
+    hints = [str(f.hint) for f in answers(built)]
+    assert hints and all(hint.endswith(SAYS) for hint in hints)
+    fixed = text.replace("class Soft(Device):", "class Soft(Device):\n    soft_starter = True")
+    assert answers(build_text(tmp_path, fixed, "panel.py")[1]) == []
+
+
+def test_the_hint_for_an_overload_has_no_soft_starter(tmp_path: Path) -> None:
+    text = HEAD + f"    {DEVICES['B']}\n    {DEVICES['OL1']}\n" + 'with Sheet("S"):\n'
+    text += "".join(
+        f"    with power(L1, L2, L3), wire({tag}.poles): load(M1)\n" for tag in ("B", "OL1")
+    )
+    (found,) = answers(build_text(tmp_path, text, "panel.py")[1])
+    assert "soft" not in str(found.hint)
+
+
 # ── right drawings ──────────────────────────────────────────────────────
 
 MOTOR_1 = '    M1 = Motor("M1").pin(Earth, PE)\n'
@@ -472,6 +692,10 @@ LEADS = 'M3.pin({"U1": u1, "V1": v1, "W1": w1, "U2": L2, "V2": L3, "W2": L1})'
 ON_TERMINALS = 'H1.pin("X1", TB[1]).pin("X2", TB[2])'
 TWO_POLES = [f'{tag} = Contactor("{tag}").spare("coil", "5L3", "6T3")' for tag in ("K", "B")]
 BY_LINES = "with power(L1, L2, L3), wire({}): {}"
+FROM_TB = "with power(TB[1, 2, 3]), wire({}): {}"
+CB_3 = 'CB = Breaker("CB", poles=3)'
+MONITOR = 'PM1 = MonitoringRelay("PM1").spare("11", "12", "14")'
+TO_TB = [("1L1", "TB[1]"), ("3L2", "TB[2]"), ("5L3", "TB[3]")]
 
 
 def contactors(*tags: str) -> list[str]:
@@ -702,6 +926,106 @@ RIGHT: dict[str, tuple[list[str], list[str], list[str]]] = {
             "with power(X1, X2, X3): load(PM1)",
         ],
         [],
+    ),
+    "a contactor with its line on the load pins beside another one": (
+        [CB_3, *contactors("K", "B")],
+        [BY_LINES.format("B.poles", "load(M1)")],
+        [
+            pin("CB", ("1", "L1"), ("3", "L2"), ("5", "L3")),
+            pin("K", *across("CB", "2 4 6"), *across("M1", "T1 T2 T3", "1L1 3L2 5L3")),
+        ],
+    ),
+    "the same two, ahead of a reversing pair": (
+        [CB_3, *contactors("K", "B", "F", "R")],
+        [
+            BY_LINES.format("B.poles", "feed(TB[1, 2, 3])"),
+            "with power(TB[1, 2, 3]), wire(F.poles): load(M1)",
+            "with power(TB[3, 2, 1]), wire(R.poles): load(M1)",
+        ],
+        [
+            pin("CB", ("1", "L1"), ("3", "L2"), ("5", "L3")),
+            pin("K", *across("CB", "2 4 6"), *TO_TB),
+        ],
+    ),
+    "contactors that turn a load on two lines, with a fuse behind them": (
+        [LAMP, 'FU2 = Fuse("FU2")', *TWO_POLES],
+        ["with power(L2), wire(FU2): feed(TB[4])"],
+        [
+            ON_TERMINALS,
+            pin("B", ("1L1", "L1"), ("2T1", "TB[1]"), ("3L2", "TB[2]"), ("4T2", "TB[4]")),
+            pin("K", ("1L1", "L1"), ("2T1", "TB[2]"), ("3L2", "TB[1]"), ("4T2", "TB[4]")),
+        ],
+    ),
+    "a star-delta starter behind a line contactor": (
+        [SIX_LEAD, *contactors("K", "KM", "KD", "KS")],
+        [
+            "with power(L1, L2, L3), wire(K.poles) as (X1, X2, X3): ...",
+            "with power(X1, X2, X3), wire(KM.poles) as (u1, v1, w1): ...",
+            "with power(X2, X3, X1), wire(KD.poles) as (u2, v2, w2): ...",
+            "with power(u2, v2, w2): feed(KS.poles)",
+        ],
+        [
+            'KS.pin("2T1", KS["4T2"]).pin("4T2", KS["6T3"])',
+            'M3.pin({"U1": u1, "V1": v1, "W1": w1, "U2": u2, "V2": v2, "W2": w2})',
+        ],
+    ),
+    "an autotransformer starter behind a line contactor": (
+        ['AT = AutoTransformer("AT")', *contactors("K", "S2", "RUN")],
+        [
+            "with power(L1, L2, L3), wire(K.poles) as (X1, X2, X3): ...",
+            "with power(X1, X2, X3), wire(S2.poles): load(AT)",
+            'with power(AT["X1"], AT["X2"], AT["X3"]): load(M1)',
+            "with power(X1, X2, X3), wire(RUN.poles): load(M1)",
+        ],
+        [],
+    ),
+    "an autotransformer starter with one line contactor": (
+        ['AT = AutoTransformer("AT")', *contactors("K", "RUN")],
+        [
+            "with power(L1, L2, L3), wire(K.poles) as (X1, X2, X3): load(AT)",
+            'with power(AT["X1"], AT["X2"], AT["X3"]): load(M1)',
+            "with power(X1, X2, X3), wire(RUN.poles): load(M1)",
+        ],
+        [],
+    ),
+    "a bypass with its line on the load pins, and a monitor at the breaker": (
+        [CB_3, MONITOR, DEVICES["SS"], *contactors("K", "KI")],
+        [
+            "with power(L1, L2, L3), wire(CB.poles) as (X1, X2, X3): load(PM1)",
+            "with power(X1, X2, X3), wire(SS.poles): feed(TB[1, 2, 3])",
+            FROM_TB.format("KI.poles", "load(M1)"),
+        ],
+        [pin("K", *across("CB", "2 4 6"), *TO_TB)],
+    ),
+    "the same, with a breaker for each way": (
+        [CB_3, 'CB1 = Breaker("CB1", poles=3)', MONITOR, DEVICES["SS"], *contactors("K", "KI")],
+        [
+            BY_LINES.format("CB1.poles, SS.poles", "feed(TB[1, 2, 3])"),
+            BY_LINES.format("CB.poles", "load(PM1)"),
+            FROM_TB.format("KI.poles", "load(M1)"),
+        ],
+        [pin("K", *across("CB", "2 4 6"), *TO_TB)],
+    ),
+    "a reversing pair behind one breaker, one of them with its line on the load pins": (
+        [CB_3, *contactors("F", "R")],
+        [BY_LINES.format("CB.poles, F.poles", "load(M1)")],
+        [pin("R", *across("CB", "6 4 2"), *across("M1", "T1 T2 T3", "1L1 3L2 5L3"))],
+    ),
+    "a soft starter inside the delta, and a bypass with its line on the load pins": (
+        [CB_3, SIX_LEAD, DEVICES["SS"], *contactors("B")],
+        [
+            "with power(L1, L2, L3), wire(CB.poles) as (X1, X2, X3): ...",
+            "with power(X1, X2, X3), wire(SS.poles) as (u1, v1, w1): ...",
+        ],
+        [
+            'M3.pin({"U1": u1, "V1": v1, "W1": w1, "U2": X2, "V2": X3, "W2": X1})',
+            pin("B", *across("CB", "2 4 6"), ("1L1", "u1"), ("3L2", "v1"), ("5L3", "w1")),
+        ],
+    ),
+    "a contactor pole beside a pushbutton": (
+        ['PB1 = Pushbutton("PB1", contacts="NO")', LAMP, 'KP = OnePole("KP").spare("A1", "A2")'],
+        ["with power(L1, ret=L2), wire(PB1): load(H1)"],
+        [pin("KP", ("1", "L1"), ("2", 'H1["X1"]'))],
     ),
     "two contactors in a row with a lamp between": (
         [LAMP, *contactors("F", "B")],

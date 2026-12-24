@@ -94,6 +94,8 @@ class SixLeadMotor(Motor):
 
 A motor for a star-delta starter needs a type of your own too. This one accepts `hp=`, `fla=` and `volts=`, as `Motor` does. Write each winding as a pair, its start first. The build then checks a contactor that feeds one winding against the current of that winding. `tolerance_of("motor")` allows a 460 V motor on a 480 V supply.
 
+The class also says what kind of part it is, when the pins can't show it. Write the line `contactor = True` in the class of a contactor, and `soft_starter = True` in the class of a soft starter. The build then knows that the main poles start and stop the motor, and that they are not those of an overload or a disconnect. A subclass of `Contactor` or `SoftStarter` has the line already.
+
 `from ferrule import *` doesn't give you `Device` or `Load`, because a drawing that uses only ferrule's types never writes them. Import them by name.
 
 ## Rows
