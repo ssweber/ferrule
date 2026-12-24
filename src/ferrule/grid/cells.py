@@ -120,7 +120,8 @@ class Port:
     is on, or None when the build left it on no point. `names` lists what a
     name cell stands for: the name of its rail, and each pin that the name
     gives, such as the output of a supply that the rail starts at or the
-    terminal in "TB-8 / N1".
+    terminal in "TB-8 / N1". The name of a block that starts from a bank
+    can give no terminal, as in "TC / P". It then lists the bank.
 
     `wire` is the id of the wire of the build that the row brings into the
     pin (`BuiltPinAt.wire`). The composer sets it on the W port of a part,
