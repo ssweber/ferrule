@@ -163,8 +163,95 @@ LEFT_OUT = {
         "M8_3 has no pin 2",
         "use the pins of M8_3: 1, 3, 4",
     ),
+    "takes that @dataclass refuses": (
+        "@dataclass(kw_only=True)\n"
+        + CARD.replace("{body}", 'takes: dict = {"va": ("draw", "coil")}'),
+        "takes: dict",
+        "takes",
+        "the annotation makes takes a keyword of the declaration",
+        'write it as a plain class attribute, such as takes = {"va": ("draw", "coil")}, '
+        "with no annotation",
+    ),
+    "terminals that @dataclass refuses": (
+        "@dataclass(kw_only=True)\n"
+        + CARD.replace("{body}", 'terminals: list[str] = ["A1", "A2"]'),
+        "terminals: list",
+        "terminals",
+        "the annotation makes terminals a keyword of the declaration",
+        'write it as a plain class attribute, such as terminals = ("A1", "A2"), with no annotation',
+    ),
+    "a part in a mixin": (
+        'class M:\n    p = Load("1", "2")\nclass Card(M, Contactor): pass',
+        "    p = Load",
+        "p",
+        "M is no subclass of Device, so Card has no part p",
+        "write p in the body of Card",
+    ),
+    "a jumper in a mixin": (
+        'class M:\n    j = Jumper("A1", "A2")\nclass Card(M, Contactor): pass',
+        "    j = Jumper",
+        "j",
+        "M is no subclass of Device, so Card has no part j",
+        "write j in the body of Card",
+    ),
+    "a part in a mixin of a generic class": (
+        'from typing import Generic, TypeVar\nT = TypeVar("T")\n'
+        'class M:\n    p = Load("1", "2")\nclass Card(M, Contactor, Generic[T]): pass',
+        "    p = Load",
+        "p",
+        "M is no subclass of Device, so Card has no part p",
+        "write p in the body of Card",
+    ),
+    "a part in a mixin of a dataclass": (
+        'class M:\n    p = Load("1", "2")\n@dataclass(kw_only=True)\nclass Card(M, Contactor):\n'
+        "    shelf: str | None = None",
+        "    p = Load",
+        "p",
+        "M is no subclass of Device, so Card has no part p",
+        "write p in the body of Card",
+    ),
+    "a part in a mixin that hides one of a base class": (
+        'class M:\n    coil = Load("1", "2")\n'
+        + CARD.replace("Card", "Base").replace("{body}", "")
+        # Python reads coil from M, and the build would read it from Base.
+        + "\nclass Card(M, Base): pass",
+        '    coil = Load("1"',
+        "coil",
+        "M is no subclass of Device, so Card has no part coil",
+        "write coil in the body of Card",
+    ),
+    "sides that define() sets": (
+        CARD.replace("{body}", "def define(self): self.sides = 5; return super().define()"),
+        "def define",
+        "define",
+        "5 is not a method that returns a Faces",
+        'write a method that returns a Faces, such as def sides(self): return Faces(west="1 2 3")',
+    ),
+}
+BLANK = ("the name of a pin is blank", "write the name that the device prints at the pin")
+LEFT_OUT |= {
+    f"a blank name in {call}": (
+        CARD.replace("{body}", f"aux = {call}"),
+        "aux = ",
+        caret,
+        *BLANK,
+    )
+    for call, caret in {
+        'Earth("")': 'Earth("")',
+        'Pin("  ")': 'Pin("  ")',
+        'Load("")': 'Load("")',
+        'Load("1", Return(""))': 'Return("")',
+        'Contact(no=("1", ""))': 'Contact(no=("1", ""))',
+    }.items()
 }
 KEPT = {
+    "a symbol of a family that is no text": (
+        "from ferrule.device import Each\n" + CARD.replace("{body}", "n = Each(symbol=5)"),
+        "n = Each",
+        "symbol=5",
+        "symbol=5 is not text, and a symbol is named in quotes",
+        'write the name of the symbol, such as symbol="coil"',
+    ),
     "a symbol that is no text": (
         CARD.replace("{body}", 'aux = Load("1", symbol=5)'),
         "aux = Load",
@@ -294,6 +381,7 @@ WRONG_VALUES = {
     "sides = 5": "5 is not a method",
     "define = property(lambda self: {})": "{} is not a method",
     "sides = property(lambda self: 5)": "5 is not a method",
+    "sides = cached_property(lambda self: 5)": "5 is not a method",
     "check = 5": "5 is not a static method",
     "def check(self, view): return []": "check is not a static method",
     'contactor = "no"': "'no' is not True or False",
@@ -320,7 +408,8 @@ NO_PINS = [
 
 @pytest.mark.parametrize("body", [*WRONG_VALUES, *NO_PINS])
 def test_a_value_of_a_wrong_type_is_one_finding(tmp_path: Path, body: str) -> None:
-    classes = "from ferrule.contacts import ContactList\n" + CARD.replace("{body}", body)
+    imports = "from functools import cached_property\nfrom ferrule.contacts import ContactList\n"
+    classes = imports + CARD.replace("{body}", body)
     text = HEAD.replace("{classes}", classes)
     path, built = build_all(tmp_path, text)
     ((code, message),) = messages(built)
@@ -377,13 +466,61 @@ RIGHT = {
         "{body}",
         'def _made(self, name): return {name: type(self).coil}\n    define = partialmethod(_made, "coil")',
     ),
+    "takes with an annotation and no @dataclass": CARD.replace(
+        "{body}", 'takes: dict = {"va": ("draw", "coil")}'
+    ),
+    "facts with ClassVar": "@dataclass(kw_only=True)\n"
+    + CARD.replace(
+        "{body}",
+        'takes: ClassVar[dict] = {"va": ("draw", "coil")}\n'
+        '    labels: ClassVar[dict] = {"A1": "1"}\n    part: ClassVar[str] = "X-1"',
+    ),
+    "a mixin whose part define() returns": 'class M:\n    lamp = Load("X1", Return("X2"))\n'
+    "class Card(M, Contactor):\n"
+    '    def define(self): return {**super().define(), "lamp": type(self).lamp}',
+    "a mixin whose part define() builds on": 'class M:\n    spec = Load("X1", Return("X2"))\n'
+    "class Card(M, Contactor):\n"
+    '    def define(self): return {**super().define(), "x": Load(*type(self).spec.pins)}',
+    "a mixin whose part the body uses": 'class M:\n    spec = Load("X1", Return("X2"))\n'
+    "class Card(M, Device):\n    lamp = M.spec",
+    "a mixin whose part the body replaces": 'class M:\n    coil = Load("X1", Return("X2"))\n'
+    "class Card(M, Contactor):\n"
+    '    coil = Load("A1", Return("A2"), symbol="coil")',
+    "a part that uses a pin of a mixin": 'class M:\n    DC = Pin("24V")\n    CM = Pin("0V")\n'
+    "class Card(M, Device):\n    a = Load(M.DC)\n    b = Load(M.CM)",
+    "a part that uses a pin of another class": 'class Names:\n    DC = Pin("24V")\n'
+    "class Card(Names, Contactor):\n    b = Load(Names.DC)",
+    "a mixin with a pin and a terminals property": 'class M:\n    EX = Pin("9")\n    @property\n'
+    '    def terminals(self): return ("1", self.EX)\n'
+    'class Card(M, Device):\n    a = Load("1")',
+    "a mixin with a pin that a property of the class reads": 'class M:\n    EX = Pin("9")\n'
+    'class Card(M, Device):\n    a = Load("1")\n    @property\n'
+    '    def terminals(self): return ("1", self.EX)',
+    "a mixin with a part and a property": 'class M:\n    spec = Load("X1")\n    @property\n'
+    '    def terminals(self): return ("1", type(self).spec.pins[0])\n'
+    'class Card(M, Device):\n    a = Load("1")\n    b = Load("X1")',
+    "a part made from the pins of a part of a mixin": 'class M:\n    spec = Load("X1", "X2")\n'
+    "class Card(M, Device):\n    a = Load(*M.spec.pins)",
+    "a part of a mixin that __post_init__ reads": 'class M:\n    spec = Load("X1")\n'
+    "@dataclass(kw_only=True)\nclass Card(M, Contactor):\n"
+    "    def __post_init__(self):\n        super().__post_init__()\n"
+    "        self._extra = type(self).spec",
+    "a sides property that reads what define() sets": CARD.replace(
+        "{body}",
+        'drawn_as = "block"\n    def define(self): self._west = "A1"; return super().define()\n'
+        "    @property\n    def sides(self):\n        west = self._west\n"
+        '        return lambda: Faces(west=west, east="A2")',
+    ),
 }
+# A property that raises an AttributeError. Each name is one that a device reads.
+RAISING = ["define", "sides", "terminals"]
 TURNED = [
     '@property\n    def terminals(self): return ("A2", "A1")',
     'def define(self): self.terminals = ("A2", "A1"); return super().define()',
 ]
 IMPORTS = """\
 from functools import partialmethod
+from typing import ClassVar
 from ferrule.contacts import ContactList, ContactsText
 from ferrule.device import Each
 from ferrule.positions import WordsText
@@ -395,6 +532,43 @@ def test_a_right_part_class_is_no_finding(tmp_path: Path, classes: str) -> None:
     _, built = build_all(tmp_path, HEAD.replace("{classes}", IMPORTS + classes))
     assert "part-class" not in [f.code for f in built.findings]
     assert [device.tag for device in built.devices] == ["H1", "X1", "X2"]
+
+
+def test_a_wrong_value_that_the_declaration_gives_to_a_fact_stands_at_the_fact(
+    tmp_path: Path,
+) -> None:
+    body = "terminals: tuple = ()"
+    classes = "@dataclass(kw_only=True)\n" + CARD.replace("{body}", body)
+    text = HEAD.replace("{classes}", classes)
+    text += '\nwith Location("Other"): X9 = Card("X9", terminals=5)\n'
+    _, built = build_all(tmp_path, text)
+    (finding,) = [f for f in built.findings if f.code == "part-class"]
+    assert finding.message.startswith("5 is not a tuple of pin names")
+    assert caret_text(finding) == "terminals"
+
+
+@pytest.mark.parametrize("name", RAISING)
+@pytest.mark.parametrize("kind", ["property", "cached_property"])
+def test_an_attribute_error_in_a_property_stops_the_run_with_its_own_text(
+    tmp_path: Path, name: str, kind: str
+) -> None:
+    body = f"@{kind}\n    def {name}(self): return self.nothing_here"
+    classes = "from functools import cached_property\n" + CARD.replace("{body}", body)
+    text = HEAD.replace("{classes}", classes)
+    with pytest.raises(AttributeError, match="nothing_here") as raised:
+        build_all(tmp_path, text)
+    lines = [at.lineno + 1 for at in raised.traceback if Path(at.path).name == "panel.py"]
+    assert lines[-1] == line_of(text, f"    def {name}")
+
+
+def test_an_attribute_error_in_a_property_of_a_strip_has_its_own_text(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\nclass Box(Strip):\n    A = Bank(2)\n    @property\n"
+        "    def size(self): return None.nothing_here\n"
+        'with Location("Main"): B1 = Box("B1")\nB1.size\n'
+    )
+    with pytest.raises(AttributeError, match="nothing_here"):
+        build_all(tmp_path, text)
 
 
 @pytest.mark.parametrize("body", TURNED)
@@ -509,6 +683,9 @@ SHARED = {
     'tie = Group("coil", common=5)': True,
     'tie = Group("coil", common=())': True,
     'aux = Load("1", symbol=5)': True,
+    "import ferrule.device; n = ferrule.device.Each(symbol=5)": True,
+    'aux = Load("")': False,
+    'aux = Earth("")': False,
     'aux = Load("1", polarized=5)': True,
     'aux = Input("1", address=5)': True,
     'aux = Through("1", "2", protects="x")': True,

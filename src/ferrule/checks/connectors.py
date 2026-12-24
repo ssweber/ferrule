@@ -166,6 +166,9 @@ def connectors(model: Model) -> list[Finding]:
                 end = there
                 break
             here, face = there, onward[0][0]
+        if end is None and any(r.mount_lost for r in chain):
+            # The finding about the lost mount says why the chain is short.
+            continue
         if end is None:
             found.append(_missing(rec, chain))
         elif not mismatch and not any(f.misnumbered for r in chain for f in r.attach.values()):

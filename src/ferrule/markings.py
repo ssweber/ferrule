@@ -25,6 +25,7 @@ from ferrule.context import where
 from ferrule.device import (
     Ref,
     class_key,
+    has_property,
     run_of,
     spoiled,
     stands_in,
@@ -39,6 +40,7 @@ from ferrule.project import (
     misused_point,
     part_name,
 )
+from ferrule.quantities import shown
 
 if TYPE_CHECKING:
     from ferrule.declare import Cable
@@ -146,6 +148,8 @@ class Places:
     __iter__ = None
 
     def __getattr__(self, name: str) -> Ref:
+        if has_property(self, name):
+            return object.__getattribute__(self, name)
         if name.startswith("_") or ("_rec" not in self.__dict__ and not spoiled(self)):
             raise AttributeError(name)
         return self._dotted(name)
@@ -301,10 +305,10 @@ class Places:
             label = f"names several {kind}s in one item"
             raise UnknownName("unknown-part", where(), label, hint)
         missing = [i for i in listed if str(i) not in found]
-        shown = ", ".join(repr(i) for i in (missing[:1] or listed))
+        text = ", ".join(repr(i) for i in (missing[:1] or listed))
         if run is not None:
-            shown = _token(item)
-        self._unknown(f"[{shown}]", where(), hint)
+            text = _token(item)
+        self._unknown(f"[{text}]", where(), hint)
 
     def _unknown(self, text: str, at: Where, hint: Words | None = None) -> NoReturn:
         label = f"{self.tag} has no {py_name(self.tag)}{text}"
@@ -317,11 +321,15 @@ class Places:
     def __call__(
         self, *labels: object, color: object = None, gauge: object = None, kind: object = None
     ) -> Self:
+        if spoiled(self):
+            return self
         details = {"color": color, "gauge": gauge, "kind": kind}
         misused_point(py_name(self.tag), self._ref.kind, labels, self._write_one(), **details)
         return self
 
     def __invert__(self) -> Self:
+        if spoiled(self):
+            return self
         misused_point(py_name(self.tag), self._ref.kind, None, self._write_one())
         return self
 
@@ -333,11 +341,6 @@ class Places:
         return Hint(f"name one {self._ref.kind} of {py_name(self.tag)}")
 
 
-def _is_list(value: object) -> TypeGuard[Sequence[int | str]]:
-    """Say whether *value* is a list of markings."""
-    return isinstance(value, Sequence) and not isinstance(value, str) and bool(value)
-
-
 def _is_marking(marking: object, wrong: Callable[[str, str], None]) -> TypeGuard[int | str]:
     """Say whether *marking* is a number or a string that is not blank, and report it if not."""
     if type(marking) is int or isinstance(marking, str) and marking.strip():
@@ -345,7 +348,7 @@ def _is_marking(marking: object, wrong: Callable[[str, str], None]) -> TypeGuard
     hint = "write each marking as a number or a string"
     if isinstance(marking, float):
         hint = 'write a marking that has a dot in quotes, such as "1.10"'
-    wrong(f"{marking!r} is not a marking", hint)
+    wrong(f"{shown(marking)} is not a marking", hint)
     return False
 
 

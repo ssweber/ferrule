@@ -444,13 +444,13 @@ def test_a_subclass_that_keeps_the_part_keeps_its_ratings() -> None:
         ('part = "X"\n    kind = "relay"', "'relay' is not a kind of terminal"),
         ('part = "X"\n    amps = -1', "-1 is not a number of amps above 0"),
         ('part = "X"\n    jumpers = [2, 3]', "write a dict from the number of poles"),
-        ('part = "X"\n    jumpers = {1: "J1"}', "1 is not a number of poles"),
-        ('part = "X"\n    jumpers = {2: ""}', "the 2-pole bar needs its part number"),
+        ('part = "X"\n    jumpers = {1: "J1"}', "{1: 'J1'} is not a dict from the number of poles"),
+        ('part = "X"\n    jumpers = {2: ""}', "{2: ''} is not a dict from the number of poles"),
         ('part = "X"\n    wires: int = 2', "with no annotation"),
         ('part = ""', "the text is blank"),
     ],
 )
-def test_a_wrong_rating_stops_the_class_statement(body: str, message: str) -> None:
+def test_a_wrong_rating_raises_outside_a_recording(body: str, message: str) -> None:
     namespace = {"Terminals": Terminals}
     with pytest.raises(TypeError, match=message):
         exec(f"class X(Terminals):\n    {body}\n", namespace)

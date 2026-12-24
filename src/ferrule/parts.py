@@ -133,6 +133,15 @@ class Declared:
             raise err
         self._add(err)
 
+    def _symbol(self, given: object) -> str | None:
+        """Return *given*, the `symbol=` of the call, or None after keeping the mistake in it."""
+        if isinstance(given, str):
+            return given
+        problem = f"symbol={shown(given)} is not text, and a symbol is named in quotes"
+        hint = 'write the name of the symbol, such as symbol="coil"'
+        self._keep(Wrong(problem, hint, "symbol="))
+        return None
+
     def _add(self, *mistakes: PartError) -> None:
         # A Pin is frozen, so a plain assignment would raise.
         object.__setattr__(self, "mistakes", (*self.mistakes, *mistakes))
@@ -199,6 +208,9 @@ class Pin(Declared):
         if not isinstance(self.name, str):
             _not_a_pin(self, kind, "Pin", (self.name,), 0)
             object.__setattr__(self, "name", "?")
+        elif not self.name.strip():
+            hint = "write the name that the device prints at the pin"
+            self._keep(Wrong("the name of a pin is blank", hint), what=kind, fatal=True)
         if self.wires is not None and not counted(self.wires):
             problem = f"{shown(self.wires)} is not a number of wires"
             hint = "write how many wires the screw accepts, such as wires=4"
@@ -423,11 +435,10 @@ class Part(Declared):
     def __init__(
         self, pins: Sequence[Pin], *, symbol: str, default: bool, guards: str | None = None
     ) -> None:
-        if not isinstance(symbol, str):
-            problem = f"symbol={shown(symbol)} is not text, and a symbol is named in quotes"
-            hint = 'write the name of the symbol, such as symbol="coil"'
-            self._keep(Wrong(problem, hint, "symbol="))
-            symbol = "path"
+        named = self._symbol(symbol)
+        symbol = "path" if named is None else named
+        # A pin that a part writes as text is made only here, so its mistakes come here too.
+        self._add(*(err for pin in pins for err in pin.mistakes if err not in self.mistakes))
         if guards is not None and not isinstance(guards, str):
             problem = f"guards={shown(guards)} is not the name of a pin or a part"
             hint = 'write one name in quotes, such as guards="A1"'

@@ -428,6 +428,16 @@ def test_a_keyword_that_no_class_takes_is_no_option_beside_a_mixin(bases: str) -
         exec(source, {})
 
 
+def test_a_misspelled_option_beside_a_mixin_that_reads_any_keyword_is_no_option() -> None:
+    source = (
+        "from ferrule.hardware.generic import Sensor\n"
+        "class Tagged:\n    def __init_subclass__(cls, **words): pass\n"
+        'class Bad(Sensor, Tagged, switchin="NPN"): ...\n'
+    )
+    with pytest.raises(TypeError, match="switchin is not an option of Bad"):
+        exec(source, {})
+
+
 # A breaker's poles are a required PartOption, and a part class fixes them.
 ONE_POLE = """\
 class QO120(Breaker, poles=1):

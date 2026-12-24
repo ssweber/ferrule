@@ -1032,12 +1032,12 @@ def test_the_parts_state_their_sheets() -> None:
     ("body", "message"),
     [
         ("colors = ['red']", "write a dict from each color to its order number"),
-        ("colors = {1: 'X'}", "1 is not a color"),
-        ("colors = {'red': ''}", "red needs its order number as text"),
-        ("color = 'red'", "Write it where a strip uses the part"),
+        ("colors = {1: 'X'}", "{1: 'X'} is not a dict from each color to its order number"),
+        ("colors = {'red': ''}", "{'red': ''} is not a dict from each color to its order number"),
+        ("color = 'red'", "write it where a strip uses the part"),
     ],
 )
-def test_a_wrong_color_table_stops_the_class_statement(body: str, message: str) -> None:
+def test_a_wrong_color_table_raises_outside_a_recording(body: str, message: str) -> None:
     with pytest.raises(TypeError, match=message):
         exec(f"class X(Terminals):\n    part = 'X-1'\n    {body}\n", {"Terminals": Terminals})
 

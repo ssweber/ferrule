@@ -7,7 +7,7 @@ project records. Strips have a module of their own, `ferrule.strips`.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import (
     Any,
@@ -15,6 +15,7 @@ from typing import (
     Self,
 )
 
+from ferrule.class_facts import CABLE_FACTS, is_marking_list
 from ferrule.colors import color_of_marking
 from ferrule.context import current, where
 from ferrule.details import (
@@ -25,23 +26,30 @@ from ferrule.details import (
     Gauge,
     LineValues,
     Value,
-    class_gauge,
 )
 from ferrule.device import (
     Device,
     Ref,
     _arg_places,
+    _class_statement,
+    _in_body,
+    _report_mistake,
+    check_class_line,
     check_fact_texts,
+    check_facts,
+    mixin_keywords,
+    read_class_gauge,
+    read_statement,
+    report_class,
     spoiled,
     to_element,
 )
-from ferrule.findings import Level, Where, count, site
+from ferrule.findings import Level, PartError, Where, count, site
 from ferrule.hints import Code, Hint, Named, New, Words, spread
 from ferrule.markings import (
     PartLine,
     Places,
     TerminalRef,
-    _is_list,
     _note_part,
     _runs,
     _token,
@@ -540,7 +548,8 @@ class Cable(Places):
     and keeps the class's cores. The BOM prints the part facts on the
     cable's line. It may state `gauge`, the size of each core, such as
     `gauge = "18 AWG"`. The wire list prints it, and the check of a fuse or
-    a breaker reads it. A wrong size raises TypeError.
+    a breaker reads it. A mistake in the class is a `part-class` finding at
+    its line, and the build leaves out each cable of the class.
 
     A rule decides between a `Cable` and a Device that you mount. If a
     connector fixes which core carries which pin, the piece is a Device
@@ -557,18 +566,27 @@ class Cable(Places):
     # The size that `gauge` states, read at the class statement.
     _gauge: ClassVar[Gauge | None] = None
     _part_line: ClassVar[PartLine | None] = None
+    # The line of the class statement, and its mistake (`ferrule.device.read_statement`).
+    _class_at: ClassVar[Where | None] = None
+    _mistake: ClassVar[PartError | None] = None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
+        taken = mixin_keywords(cls, Cable, kwargs)
+        super().__init_subclass__(**{k: v for k, v in kwargs.items() if k in taken})
+        unread = [name for name in kwargs if name not in taken]
+        read_statement(cls, _class_statement(), lambda: cls._read_class(unread))
+
+    @classmethod
+    def _read_class(cls, options: Iterable[str]) -> None:
+        """Check the class statement and keep what it states. Raise PartError for a mistake.
+
+        The class line accepts no keyword, so each of *options* is a mistake.
+        """
+        check_class_line(cls, options)
         check_fact_texts(cls)
         _note_part(cls)
-        cls._gauge = class_gauge(cls)
-        stated = vars(cls).get("cores")
-        if stated is not None and not (type(stated) is int and stated > 0 or _is_list(stated)):
-            raise TypeError(
-                f"{cls.__name__}.cores: {stated!r} is not a number of cores or a list of them. "
-                'Write how many cores the cable has, or list their markings: cores = ("BN", "BU").'
-            )
+        cls._gauge = read_class_gauge(cls)
+        check_facts(cls, CABLE_FACTS)
 
     def __init__(
         self,
@@ -582,6 +600,10 @@ class Cable(Places):
     ) -> None:
         self.where = where()
         project = current()
+        if self._mistake is not None:
+            report_class(type(self))
+            self._dead = True
+            return
         stated = type(self).cores
         self._cores = cores if stated is None else stated
         if stated is not None and cores is not None:
@@ -606,6 +628,16 @@ class Cable(Places):
             )
         self.ends: tuple[Location, Location] | tuple[Element, Element] | None = _ends(self, ends)
         self.shield = self._shield(project, shield)
+        # The cores that `.spare()` marks, by how a row names them.
+        self._spares: dict[str, CoreSpare] = {}
+        self._keys: dict[int | str, str] = {}
+        try:
+            pins = self._read(project)
+        except PartError as err:
+            # The class states the cores, and one of its markings is wrong.
+            _report_mistake(type(self), err)
+            self._dead = True
+            return
         for other in project.cables:
             if other.tag == tag:
                 project.report(
@@ -617,10 +649,6 @@ class Cable(Places):
                 )
                 break
         project.cables.append(self)
-        # The cores that `.spare()` marks, by how a row names them.
-        self._spares: dict[str, CoreSpare] = {}
-        self._keys: dict[int | str, str] = {}
-        pins = self._read(project)
         self._rec = DeviceRec(
             places=self,
             tag=tag,
@@ -760,9 +788,14 @@ class Cable(Places):
         return None
 
     def _read(self, project: RecordedProject) -> dict[str, Pin]:
-        """Return a pin for each core, by how a row names it: "[18]", "BN" or '["24V"]'."""
+        """Return a pin for each core, by how a row names it: "[18]", "BN" or '["24V"]'.
+
+        Raise PartError for a wrong marking in the `cores` that the class states.
+        """
 
         def wrong(label: str, hint: str) -> None:
+            if type(self).cores is not None:
+                raise _in_body(type(self), "cores", label, hint, code="cable-cores")
             project.report("cable-cores", site(self.where, label, "cores="), hint=hint)
 
         cores = self._cores
@@ -770,19 +803,19 @@ class Cable(Places):
             return {}
         if type(cores) is int and cores > 0:
             cores = range(1, cores + 1)
-        elif not _is_list(cores):
+        elif not is_marking_list(cores):
             wrong(
-                f"{cores!r} is not a number of cores or a list of them",
+                f"{shown(cores)} is not a number of cores or a list of them",
                 'write how many cores the cable has, or list their markings: cores=["BN", "BU"]',
             )
             return {}
         pins: dict[str, Pin] = {}
-        for core in dict.fromkeys(c for c in cores if isinstance(c, str)):
-            self._colon_mark(project, core)
         for core in cores:
             key = self._mark(core, wrong, "give each core its own marking")
             if key is not None:
                 pins[key] = Pin(key, label=str(core))
+        for core in dict.fromkeys(c for c in cores if isinstance(c, str)):
+            self._colon_mark(project, core)
         return {} if self._is_link() else pins
 
     def _is_link(self) -> bool:
@@ -811,7 +844,9 @@ class Cable(Places):
         return self._use()
 
     def __repr__(self) -> str:
-        return f"Cable({json.dumps(self.tag, ensure_ascii=False)})"
+        # A cable that a finding left out has no tag.
+        tag = vars(self).get("tag")
+        return f"Cable({'' if tag is None else json.dumps(tag, ensure_ascii=False)})"
 
 
 def _ends(cable: Cable, ends: object) -> tuple[Location, Location] | tuple[Element, Element] | None:
