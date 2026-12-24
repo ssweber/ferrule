@@ -246,18 +246,51 @@ def test_two_contactors_with_poles_in_series_may_meet_at_a_terminal(
     assert warned(built) == [PAIR]
 
 
+# Something other than the fed part is wired behind a contactor. The devices, the two rows, the
+# part that they feed, and what follows its row.
+LINE_SIDE = {
+    "an overload each": (
+        OLS + 'DS1 = Disconnect("DS1")\n',
+        [
+            FORWARD.replace("(C1): feed(OL1.poles)", "(C1, OL1.poles): feed(DS1.poles)"),
+            REVERSE.replace("(C2): feed(OL1.poles)", "(C2, OL2.poles): feed(DS1.poles)"),
+        ],
+        "DS1",
+        "",
+    ),
+    "a breaker behind one contactor": (
+        OL + 'CB1 = Breaker("CB1", poles=3)\n',
+        [FORWARD, REVERSE.replace("wire(C2)", "wire(C2, CB1)")],
+        "OL1",
+        "",
+    ),
+    "a lamp behind one contactor": (
+        OL + 'PL1 = PilotLight("PL1")\n',
+        [FORWARD.replace("wire(C1)", "wire(C1) as (A, B, C)"), REVERSE],
+        "OL1",
+        "with power(A, ret=B): load(PL1)\n",
+    ),
+    "a motor behind one contactor": (
+        OL + MTR.replace("MTR1", "MTR2"),
+        [FORWARD.replace("wire(C1)", "wire(C1) as (A, B, C)"), REVERSE],
+        "OL1",
+        "with power(A, B, C): load(MTR2)\n",
+    ),
+}
+
+
 @pytest.mark.parametrize("step", [1, -1])
-def test_two_contactors_with_an_overload_each_cannot_feed_one_part(
-    tmp_path: Path, step: int
+@pytest.mark.parametrize("name", LINE_SIDE)
+def test_two_contactors_may_feed_the_line_side_of_a_part(
+    tmp_path: Path, name: str, step: int
 ) -> None:
-    legs = [
-        FORWARD.replace("(C1): feed(OL1.poles)", "(C1, OL1.poles): feed(DS1.poles)"),
-        REVERSE.replace("(C2): feed(OL1.poles)", "(C2, OL2.poles): feed(DS1.poles)"),
-    ]
-    rows = "".join(legs[::step]) + "with power(DS1.poles): load(MTR1)\n"
-    built = build(tmp_path, drawing(rows, ol=OLS + 'DS1 = Disconnect("DS1")\n'))
-    assert codes(built).count("contact-twice") == 1
-    assert not [w for w in built.wires if str(w.end).startswith("DS1:")]
+    devices, legs, part, after = LINE_SIDE[name]
+    rows = "".join(legs[::step]) + f"with power({part}.poles): load(MTR1)\n{after}"
+    built = build(tmp_path, drawing(rows + COILS, ol=devices))
+    assert built.errors == []
+    assert warned(built) == [PAIR]
+    # Each contactor has its three wires to the part.
+    assert len([w for w in built.wires if str(w.end).startswith(f"{part}:")]) == 6
 
 
 # Rows on TB[1, 2, 3] where something other than two contactors feeds a terminal.
@@ -400,10 +433,6 @@ CASES = {
         FORWARD + "with power(L3, L2, L1): feed(OL1.poles)\n" + RUN,
         "C2.spare()\nCB1.spare()",
     ),
-    "a part between a contactor and the overload": (
-        (POWER + RUN).replace("wire(C2)", "wire(C2, CB1)"),
-        "",
-    ),
     "one contactor twice": (
         (POWER + RUN).replace(
             "with wire(C1): feed(OL1.poles)\n",
@@ -411,11 +440,10 @@ CASES = {
         ),
         "CB1.spare()",
     ),
-    "a load on the load side of a contactor": (
-        (POWER + RUN).replace(
-            "with wire(C1): feed(OL1.poles)\n",
-            "with wire(C1):\n        feed(OL1.poles)\n        load(MTR2)\n",
-        ),
+    # LS3 feeds the lamp behind C1, so it also feeds the load side of C1.
+    "a contact behind a contactor": (
+        (POWER + RUN).replace("wire(C1)", "wire(C1) as (A, B, C)")
+        + "with power(A, ret=L2): load(PL1)\nwith power(L1, ret=L2), wire(LS3): load(PL1)\n",
         "CB1.spare()",
     ),
     "a contactor that another one feeds": (
@@ -433,10 +461,8 @@ CASES = {
 
 @pytest.mark.parametrize(("rows", "spare"), list(CASES.values()), ids=list(CASES))
 def test_other_shapes_stay_an_error(tmp_path: Path, rows: str, spare: str) -> None:
-    mtr2 = MTR.replace("MTR1", "MTR2")
-    if "MTR2" not in rows:
-        mtr2 = ""
-    text = drawing(rows + COILS, more=FU + mtr2) + f"FU1.spare()\n{spare}\n"
+    lamp = 'PL1 = PilotLight("PL1")\n' if "PL1" in rows else ""
+    text = drawing(rows + COILS, more=FU + lamp) + f"FU1.spare()\n{spare}\n"
     built = build(tmp_path, text)
     assert {"contact-twice", "rows-joined"} & {f.code for f in built.errors}
     # None of the rows lands, so the contactors and the overload are not joined.

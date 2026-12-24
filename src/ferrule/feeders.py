@@ -1,29 +1,29 @@
 """Say which rows may meet at one point, by the devices that feed each row.
 
-At a terminal, the resolver asks that the rows of a place bring one circuit,
-or that they lead back to one wire through contacts
-(`resolve._Resolver._terminals`). A bank, and a core of a cable, are such
-places too. This module lifts two of the reasons to refuse a place. Every
-other condition stays, so a place that fails one of them is still an error.
+Two outputs of sensors or PLCs are never wired in parallel, wherever their
+rows meet: at a load, an input, a terminal, a bank or a core of a cable.
+
+- When no contact keeps the two outputs apart, the rows are an error.
+- When a contact stands in series with one of them, before the output or
+  after it, the rows stand. The check `outputs-both-on` names the contacts
+  that would join the outputs, unless these can never be closed together.
+
+An `Or` of two outputs is one row, so the rule leaves it alone. When a branch
+of an `Or` ends on a terminal, each branch counts as a row there. The output
+of a solid-state relay counts as a contact.
+
+At a terminal, the resolver also asks that the rows bring one circuit, or
+that they lead back to one wire (`resolve._Resolver._terminals`). At a load
+it doesn't ask that, so rows from two supplies are an error only at a
+terminal. This module lifts one reason to refuse the rows there:
 
 - Rows from two or more starters may meet at a terminal, when nothing else
   that is wired there could feed it. A starter is a contactor or a soft
   starter (`Side.starter`). The check `contactors-both-on` warns that the
   starters must not be on at the same time, unless one of them only bypasses
-  a soft starter. An overload, a breaker or a fuse may stand
-  between a starter and the terminal. The line side of a part has a rule of
-  its own (`resolve._Resolver._from_starters`).
-- Two outputs of sensors or PLCs may meet at a terminal, when a contact
-  stands in series with one of them, before the output or after it. The check
-  `outputs-both-on` names the contacts that would join the outputs, unless
-  these can never be closed together.
-
-It also adds one reason to refuse rows. Two outputs of sensors or PLCs that
-no contact keeps apart may not meet at the pin of a load or an input. An `Or`
-of two outputs is one row, so the rule leaves it alone.
-
-Neither rule is for the output of a solid-state relay. It may meet another
-output at a load, and never at a terminal.
+  a soft starter. An overload, a breaker or a fuse may stand between a
+  starter and the terminal. The same holds at the line side of a part
+  (`resolve._Resolver._from_starters`).
 
 `Feeders` reads what the file asks for and not the points, because the
 resolver asks it before it joins the rows of a place.
@@ -106,6 +106,14 @@ class Side:
         return self.starter is None and _protects(self.rec, self.name)
 
     @cached_property
+    def signals(self) -> bool:
+        """True for a part that states an analog signal, such as a loop transmitter.
+
+        The currents of two of them add up.
+        """
+        return any(v.kind == "signal" and self.name in v.parts for v in self.rec.values)
+
+    @cached_property
     def by_hand(self) -> bool:
         """True for the poles of a disconnect, with or without fuses.
 
@@ -121,10 +129,11 @@ class Side:
         """What kind of switch the side is, or None for a part that is neither kind.
 
         A relay output of a PLC says `symmetric=True`, as `PlcModule` asks.
-        Any other output of a PLC is solid-state.
+        Any other output of a PLC is solid-state. The output of a solid-state
+        relay is a contact, because its control input moves it.
         """
         if isinstance(self.part, Contact):
-            return "solid-state" if self.part.solid_state else "contact"
+            return "solid-state" if self.part.solid_state and not self.of_relay else "contact"
         if self.of_plc:
             return "contact" if self.part.symmetric else "solid-state"
         contactor = (self.rec.named_on or self.rec).contactor
@@ -152,14 +161,12 @@ class Parallel:
     `fixed` lists the outputs of sensors and PLCs that the rows join for
     good. `apart` is True when a contact stands in series with one output of
     some other pair. `joints` lists the pairs whose contacts can be closed
-    together. `relay` is True when the rows bring the output of a
-    solid-state relay and another output.
+    together.
     """
 
     fixed: tuple[Side, ...]
     apart: bool
     joints: tuple[Joint, ...]
-    relay: bool
 
 
 @dataclass(frozen=True)
@@ -268,11 +275,20 @@ class Feeders:
         self._throws = [throw_of(side.rec, side.name, side.nc)[:2] for side in self._contacts]
         bits = {(a, b): 1 << i for i, (a, b, _) in enumerate(contacts)}
         self._into: dict[int, list[_Feed]] = {}
+        # The last way of each branch of an `Or`, by the node where the branches meet.
+        self._branches: dict[int, list[_Feed]] = {}
+        ends = {n for c in col.connections if c.kind == "or" for n in (c.a, c.b)}
+        for start, end in rows:
+            if end in ends:
+                self._branches.setdefault(self._node(end), []).append(_Feed(self._node(start)))
         for start, end in [*rows, *pinned, *((b, a) for a, b in pinned)]:
             self._add(end, _Feed(self._node(start)))
         for a, b, side in poles:
             bit = bits.get((a, b), 0)
-            self._add(b, _Feed(self._node(a), side, bit=bit))
+            feed = _Feed(self._node(a), side, bit=bit)
+            self._add(b, feed)
+            if b in ends:
+                self._branches.setdefault(self._node(b), []).append(feed)
             self._add(a, _Feed(self._node(b), side, forward=False, bit=bit))
 
     def _add(self, end: int, feed: _Feed) -> None:
@@ -393,22 +409,20 @@ class Feeders:
     def parallel(self, rows: Sequence[Connection]) -> Parallel:
         """Return the solid-state outputs that *rows* bring together at the place they land on.
 
-        Two rows bring two outputs when each brings one that does not also
-        feed the other row. The rows join the two for good when neither
+        When an `Or` joins its branches at the place, each branch counts as a
+        row. Two rows bring two outputs when each brings one that does not
+        also feed the other row. The rows join the two for good when neither
         output has a contact in series that the other lacks.
         """
         place = self._node(rows[0].b)
-        starts = dict.fromkeys(self._node(c.a) for c in rows)
-        each = [self._outputs(start, place) for start in starts] if len(starts) > 1 else []
-        relay = False
+        into = [*(_Feed(self._node(c.a)) for c in rows), *self._branches.get(place, [])]
+        feeds = dict.fromkeys(into)
+        each = [self._outputs(feed, place) for feed in feeds] if len(feeds) > 1 else []
         fixed: set[frozenset[Side]] = set()
         closing: dict[frozenset[Side], set[int]] = {}
         for (one, behind), (two, others) in combinations(each, 2):
             for a, b in product(one, two):
                 if a in others or b in behind:
-                    continue
-                if a.of_relay or b.of_relay:
-                    relay = True
                     continue
                 pair = frozenset((a, b))
                 if not one[a].isdisjoint(two[b]):
@@ -422,7 +436,7 @@ class Feeders:
         ]
         joints.sort(key=lambda joint: [name_order(side.text) for side in joint.outputs])
         outputs = _names({side for pair in fixed for side in pair})
-        return Parallel(outputs, bool(closing.keys() - fixed), tuple(joints), relay)
+        return Parallel(outputs, bool(closing.keys() - fixed), tuple(joints))
 
     def _joint(self, outputs: tuple[Side, ...], ways: set[int]) -> Joint:
         """Return the joint of *outputs*, with the contacts of the shortest of *ways*."""
@@ -447,17 +461,17 @@ class Feeders:
                 return False
         return True
 
-    def _outputs(self, start: int, place: int) -> tuple[dict[Side, set[int]], set[Side]]:
-        """Return the ways to *start* from each solid-state output, and every output that feeds it.
+    def _outputs(self, into: _Feed, place: int) -> tuple[dict[Side, set[int]], set[Side]]:
+        """Return the ways through *into* from each solid-state output, and every output behind it.
 
-        The first part lists the outputs that come first on the way back. A
-        way has a bit for each contact between the supply and *start*, both
-        before the output and after it. The search for an output avoids
-        *place*. It goes through contacts, fuses, breakers, contactors and
-        overloads. It stops at any other part, because the build doesn't know
-        what the part does. A diode after each output, for example, lets two
-        outputs feed one coil. From an output, the search goes on to the
-        supply through every part.
+        *into* leads to *place*. The first part lists the outputs that come
+        first on the way back. A way has a bit for each contact between the
+        supply and *place*, both before the output and after it. The search
+        for an output avoids *place*. It goes through contacts, fuses,
+        breakers, contactors and overloads. It stops at any other part,
+        because the build doesn't know what the part does. A diode after each
+        output, for example, lets two outputs feed one coil. From an output,
+        the search goes on to the supply through every part.
 
         The search takes the ways with the fewest contacts first. So a way
         that it follows to a node is never replaced by a shorter one.
@@ -468,7 +482,7 @@ class Feeders:
         kept: dict[tuple[int, Side | None], list[int]] = {}
         # The count keeps the heap from comparing the nodes and the sides of equal ways.
         turn = count()
-        todo: list[tuple[int, int, int, int, Side | None]] = [(0, 0, next(turn), start, None)]
+        todo: list[tuple[int, int, int, int, Side | None]] = [(0, 0, next(turn), -1, None)]
         while todo:
             _, way, _, node, output = heappop(todo)
             ways = kept.setdefault((node, output), [])
@@ -479,7 +493,7 @@ class Feeders:
                 if output is not None:
                     fed.setdefault(output, set()).add(way)
                 continue
-            for feed in self._into.get(node, []):
+            for feed in [into] if node < 0 else self._into.get(node, []):
                 side, first = feed.side, output
                 if output is None and feed.start == place:
                     continue

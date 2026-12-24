@@ -870,6 +870,8 @@ MEET_PAST_TERMINALS = {
     "paths, a terminal before the coil": [["LS1:14", "LS2:14", "LS3:14"]],
     "paths, two places at one coil": [["LS1:14", "LS2:14", "LS3:14", "LS4:14"]],
     "paths, a form C common": [["CR1:14", "LS2:14"]],
+    "paths, two fuses": [["FU1:2", "FU2:2"]],
+    "paths, a fuse on one path": [["LS1:14", "LS2:14"]],
     **{
         f"paths, {name}": [["LS1:14", "LS2:14"]]
         for name in (
@@ -903,6 +905,7 @@ MEET_PAST_TERMINALS = {
     "one Or, a nested Or": [["LS1:14", "M1:14", "START:14"]],
     "one Or, an Or inside a branch": [["LS2:14", "M1:14", "START:14"]],
     "one Or, a core": [["LS1:14", "LS2:14"]],
+    "one Or, a fuse in a branch": [["FU1:2", "LS1:14"]],
     "one Or, branches that start at points": [["LS1:14", "LS2:14"]],
 }
 

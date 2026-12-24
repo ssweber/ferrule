@@ -231,6 +231,22 @@ MEET |= {
         ).replace("MAIN = ", TYPES, 1),
         ["2 paths from P lead to TB1:4: S2, LS1 / S2, LS2"],
     ),
+    # A load accepts these rows with no finding, so at a terminal they are only this warning.
+    "two fuses": (
+        plain(
+            "with power(P):\n    with wire(FU1): feed(TB1[4])\n    with wire(FU2): feed(TB1[4])",
+            'FU1 = Fuse("FU1")\nFU2 = Fuse("FU2")',
+        ),
+        ["2 paths from P lead to TB1:4: FU1 / FU2"],
+    ),
+    "a fuse on one path": (
+        plain(
+            "with power(P):\n    with wire(FU1, LS1): feed(TB1[4])\n"
+            "    with wire(LS2): feed(TB1[4])",
+            f'FU1 = Fuse("FU1")\n{LS1}\n{LS2}',
+        ),
+        ["2 paths from P lead to TB1:4: FU1, LS1 / LS2"],
+    ),
     # These connections bring no current to TB1[4].
     "a ret= on the place": (
         two(load=R1.replace(".pin(Return, N1)", ""), more="with power(N2, ret=TB1[4]): load(R1)"),
@@ -343,16 +359,12 @@ TOGETHER = text(
 )
 
 
-# Rows that do not lead back to one wire through switch contacts.
+# Rows that do not lead back to one wire, or that would join two sensors for good.
 JOINED = {
     "two rails": plain(
         "with power(P):\n    with wire(LS1): feed(TB1[4])\n"
         "with power(N2):\n    with wire(LS2): feed(TB1[4])",
         f"{LS1}\n{LS2}",
-    ),
-    "two fuses": plain(
-        "with power(P):\n    with wire(FU1): feed(TB1[4])\n    with wire(FU2): feed(TB1[4])",
-        'FU1, FU2 = Fuse("FU1"), Fuse("FU2")',
     ),
     # A sensor's output is a transistor, as a PLC's is, so two of them may not meet.
     "two sensors": plain(
@@ -362,10 +374,6 @@ JOINED = {
     "two 2-wire sensors": plain(
         "with power(P):\n    with wire(PX1): feed(TB1[4])\n    with wire(PX2): feed(TB1[4])",
         "\n".join(f'PX{n} = Sensor2W("PX{n}")' for n in (1, 2)),
-    ),
-    "a fuse on one path": plain(
-        "with power(P):\n    with wire(FU1, LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])",
-        f'FU1 = Fuse("FU1")\n{LS1}\n{LS2}',
     ),
     "two starters on two rails": starters("N2"),
     "two starters on one bank and two rails": starters("N2", "TB1.A"),
@@ -404,20 +412,11 @@ JOINED = {
         "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
         f'M1 = Contactor("M1", aux="NO")\n{LS1}',
     ),
-    "an overload heater and a switch": plain(
-        "with power(P, N1, N2):\n    with wire(OL1) as (A, B, C): ...\n"
-        "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
-        f'OL1 = Overload("OL1")\n{LS1}',
-    ),
     # A row from TB1[4] through a switch to TB1[5] is not a jumper, because LS1 is between them.
     "an Or and a switch between the terminals of the place": or_starter(
         START_4, HOLD_5, rows="with power(TB1[4]):\n    with wire(LS1): feed(TB1[5])\n", more=LS1
     ),
     # The branches of one Or. They get the same errors as separate rows.
-    "a fuse in a branch of an Or": panel(
-        f'{TB1}\n{R1}\nFU1 = Fuse("FU1")\n{LS1}',
-        "with power(P):\n    with wire(Or(And(FU1, TB1[4]), And(LS1, TB1[4]))): load(R1)",
-    ),
     "branches of an Or from two rails": panel(
         f"{TB1}\n{R1}\n{LS1}\n{LS2}",
         "with power(P):\n    with wire(LS1) as X: ...\nwith power(N2):\n    with wire(LS2) as Y: ...\n"
@@ -455,6 +454,18 @@ def test_a_pin_that_brings_current_is_an_error(tmp_path: Path, name: str) -> Non
     _, built = build_text(tmp_path, PINNED[name], "panel.py")
     assert [f.code for f in built.errors] == ["rows-joined"]
     assert "paths-meet" not in {f.code for f in built.findings}
+
+
+def test_an_overload_and_a_switch_may_meet(tmp_path: Path) -> None:
+    drawing = plain(
+        "with power(P, N1, N2):\n    with wire(OL1) as (A, B, C): ...\n"
+        "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
+        f'OL1 = Overload("OL1")\n{LS1}',
+    )
+    _, built = build_text(tmp_path, drawing, "panel.py")
+    assert "rows-joined" not in {f.code for f in built.findings}
+    (meet,) = [f for f in built.findings if f.code == "paths-meet"]
+    assert meet.problem == "2 paths from P lead to TB1:4: LS1 / OL1.poles"
 
 
 def test_the_message_names_the_terminal_of_each_path(tmp_path: Path) -> None:
@@ -556,6 +567,10 @@ ONE_OR = {
         f"{LS1}\n{LS2}\n{R1}",
         "with power(P):\n    with wire(Or(And(LS1, CBL1[1]), And(LS2, CBL1[1]))): load(R1)",
     ),
+    "a fuse in a branch": panel(
+        f'{TB1}\n{R1}\nFU1 = Fuse("FU1")\n{LS1}',
+        "with power(P):\n    with wire(Or(And(FU1, TB1[4]), And(LS1, TB1[4]))): load(R1)",
+    ),
     "branches that start at points": panel(
         f"{TB1}\n{R1}\n{LS1}\n{LS2}",
         "with power(P):\n    with wire(LS1) as X: ...\n    with wire(LS2) as Y: ...\n"
@@ -587,7 +602,7 @@ CHAINED = {"a nested Or": ["STOP:12 is chained to START:13, LS1:13."]}
 @pytest.mark.parametrize("name", ONE_OR)
 def test_the_branches_of_one_or_get_no_warning(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, ONE_OR[name], "panel.py")
-    assert [f.problem for f in built.findings] == CHAINED.get(name, [])
+    assert [f.problem for f in without_ratings(built.findings)] == CHAINED.get(name, [])
 
 
 @pytest.mark.parametrize("name", ONE_OR_BRANCHES)
