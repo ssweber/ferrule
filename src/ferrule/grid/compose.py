@@ -3351,12 +3351,18 @@ class _Composer:
                 names = (*rails, *sorted(given))
         if not shown:
             return frozenset(names)
+        listed = names
+        if isinstance(source, BuiltBankRef) and not given:
+            # A text such as "TC / P" gives no terminal, so the name lists the bank. A full bank
+            # has a symbol of its own where a wire ends at it.
+            bank = BankId(source.device, source.part)
+            listed = names if self.screws.landed(bank) else (*names, bank)
         index = len(self.glyphs)
         for i, point in enumerate(points):
             at = (track, column + i) if across else (track + i, column)
             token = "arrow" if kind == "arrow" else "name"
             number = self._number(point) if kind != "rail" else None
-            self.pen.put(*at, Cell(token, "", index, i, Port(None, point, names), number=number))
+            self.pen.put(*at, Cell(token, "", index, i, Port(None, point, listed), number=number))
         wire = self._whole(names, points[0]) if len(points) == 1 else None
         output = None if isinstance(source, _Pin) else self._output(source)
         self.glyphs.append(
