@@ -109,7 +109,7 @@ TUMBLER_EDITS = [
         "after the Location blocks",
     ),
     ("cable-ends", 113, 113, "ends=(MAIN, HMIP)", "ends=(MAIN,)", "ends=(MAIN, MACH)"),
-    ("show-item", 131, 131, "show=[TB1, TB2, TB3]", "show=[TB1, OL1]", "drawn as blocks"),
+    ("show-item", 131, 131, "show=[TB1, TB2, TB3]", "show=[TB1, OL1.trip]", "groups of a block"),
     ("mount-item", 65, 65, ".mount(OL1,", '.mount("OL1",', "mount declared devices only"),
     ("bus-host", 73, 73, ", cpu=PLC1", "", "write cpu="),
     ("bus-host", 73, 73, "cpu=PLC1", 'cpu="PLC1"', "name the device that AI2 plugs into in cpu="),

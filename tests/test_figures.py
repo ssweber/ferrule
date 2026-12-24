@@ -561,11 +561,9 @@ def test_show_rejects_a_group_of_a_device_that_is_not_a_block(tmp_path: Path) ->
     assert (finding.code, finding.where.line, finding.frames[0].label) == (
         "show-item",
         16,
-        "not a strip, a cable or a block",
+        "not a strip, a cable or a device",
     )
-    assert finding.hint == (
-        "list only strips, cables, devices drawn as blocks and their groups in show="
-    )
+    assert finding.hint == "list only strips, cables, devices and the groups of a block in show="
 
 
 # The names that the drawing binds are not the tags.
@@ -589,7 +587,6 @@ with Sheet("Two", show={two}): ...
 @pytest.mark.parametrize(
     ("one", "two", "marked", "label", "hint"),
     [
-        ("module, pump", "[]", (11, "pump"), "not a strip, a cable or a block", None),
         ("module, module", "[]", (11, "module"), "K1-4 is listed twice", "list module once"),
         ("", "both", (13, "both"), "K1-4 is listed twice", "list module once"),
         (
@@ -600,10 +597,10 @@ with Sheet("Two", show={two}): ...
             "list module in the show= of one sheet",
         ),
     ],
-    ids=["not a block", "twice in one", "twice in a name", "on two sheets"],
+    ids=["twice in one", "twice in a name", "on two sheets"],
 )
 def test_a_show_finding_marks_the_item_as_the_drawing_writes_it(
-    tmp_path: Path, one: str, two: str, marked: tuple[int, str], label: str, hint: str | None
+    tmp_path: Path, one: str, two: str, marked: tuple[int, str], label: str, hint: str
 ) -> None:
     path = tmp_path / "panel.py"
     path.write_text(SHOWS.format(one=one, two=two), encoding="utf-8")
@@ -614,7 +611,7 @@ def test_a_show_finding_marks_the_item_as_the_drawing_writes_it(
     assert (finding.code, frame.label) == ("show-item", label)
     # The last place on the line that has the text is the item with the mistake.
     assert (frame.where.line, frame.where.col) == (line, source.rindex(text) + 1)
-    assert hint in (None, finding.hint)
+    assert finding.hint == hint
 
 
 FOUR = """\

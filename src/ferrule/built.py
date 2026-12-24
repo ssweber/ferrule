@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
-from ferrule.findings import Finding, count
+from ferrule.findings import Finding, Frame, count
 from ferrule.ids import BankId, CoreId, NodeId, PinId, RailId, SupplyId, TerminalId, WireId
 
 if TYPE_CHECKING:
@@ -680,8 +680,8 @@ class BuiltSheet:
     If the first sheet has no `number=`, it is sheet 2, because sheet 1 is
     the drawing index.
     `title` is None when the title is not text. A finding reports that.
-    `show` lists the tags of the strips, cables and blocks that `show=` places on
-    the sheet.
+    `show` lists the tags of the strips, cables and devices that `show=` places on
+    the sheet. `marks` holds the tag and the place of each device in it.
     """
 
     number: int
@@ -691,6 +691,7 @@ class BuiltSheet:
     blocks: tuple[BuiltPower, ...]
     file: str
     line: int
+    marks: tuple[tuple[str, Frame], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1708,6 +1709,31 @@ def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
             contacts = tuple(ref for item in items for ref in part_refs(item))
             for pin in entry.pins:
                 found[PinId(device.tag, pin)] = OddReturn(tuple(items), contacts, after)
+    return found
+
+
+def earth_ends(built: BuiltProject) -> dict[str, list[tuple[BuiltPin, BuiltPinAt]]]:
+    """Return each `.pin()` entry that the stub of an earth pin draws and where the stub ends, by the tag.
+
+    The stub ends at the earth rail that the entry names. It ends at a pin when
+    the entry names a pin on an earth rail that the figure of a block draws.
+    """
+    earths = {rail.name for rail in built.rails if rail.earth}
+    points = {rail.name: p.id for p in reversed(built.points) for rail in p.rails}
+    grounded = {points[name] for name in earths if name in points}
+    blocks = {device.tag for device in built.devices if device.drawn_as == "block"}
+    found: dict[str, list[tuple[BuiltPin, BuiltPinAt]]] = {}
+    for device in built.devices:
+        for entry in device.pinned:
+            match entry.target:
+                case BuiltRailRef(name) if name in earths:
+                    end = BuiltPinAt(RailId(name), points.get(name))
+                case BuiltPartRef(device=tag, pins=((at,),)) if tag in blocks:
+                    end = at
+                case _:
+                    continue
+            if isinstance(end.pin, RailId) or end.point in grounded:
+                found.setdefault(device.tag, []).append((entry, end))
     return found
 
 

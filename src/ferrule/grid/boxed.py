@@ -1,0 +1,215 @@
+"""Give a figure to each wired device that no row draws, and an arrow to each row that it is wired to.
+
+`boxed(built)` returns the build that `ferrule.grid.page` draws. A device is
+one of these when a `.pin()` alone asks for one of its wires and no row draws
+it (`_undrawn`). It is a block there, so it gets a figure (`ferrule.figures`).
+A device that its type draws as a block, such as a power supply with a row at
+its output, keeps all its pins. Any other device has only the pins where a
+wire ends, on one face of a small box.
+
+A wire that only a `.pin()` asks for, from such a device to a row, ends at an
+arrow that names the pin, such as "R3-A1". The build gets a block for each
+arrow. It starts at the far end of the wire and holds only the name of the
+arrow, and the composer draws it as any other block that starts at a pin. The
+block goes with the first row that names the far end. It stands last in that
+row when the row ends at the pin and feeds loads, and else after the row.
+Sometimes no row names the far end, because the wire leaves a ZIPLink module or
+another terminal of the bank. The block then stands after the first row on the
+same point.
+
+`boxed()` decides once whether the figures print a wire of these devices or an
+arrow has to draw it. It puts the wire on the sheet of its arrow, or on no
+sheet when it has none. The check of a sheet (`ferrule.grid.nets`) then asks
+only for the wires of its arrows, and `undrawn_ends()` asks for each arrow.
+
+The figure stands on the sheet whose `show=` lists the device, or else on the
+first page with an arrow to it or with the number of its output
+(`ferrule.figures`). A supply whose outputs only have names of rails goes on
+the first sheet with a row at one of them. Any other device goes on the last
+sheet that has rows.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field, replace
+from itertools import permutations
+from typing import Any
+
+from ferrule.built import (
+    BuiltEnd,
+    BuiltPartRef,
+    BuiltPinAt,
+    BuiltPointRef,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+    odd_returns,
+    row_refs,
+    windows_of,
+)
+from ferrule.grid.screws import dashed, pins
+from ferrule.ids import NodeId, PinId, WireId, tag_of
+
+_Body = BuiltPower | BuiltRow | BuiltEnd
+_Row = tuple[BuiltPower | BuiltRow, set[NodeId | None], set[NodeId]]
+"""A block or a row, the points that it names, and the pins that it and the rows in it name."""
+
+
+@dataclass(frozen=True)
+class PinArrow(BuiltPointRef):
+    """The name of a row whose line goes on to *pin*, a pin of a device that no row draws."""
+
+    pin: PinId = field(kw_only=True)
+
+
+def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[WireId, bool]]:
+    """Return *built* with a figure for each wired device that no row draws, and what draws its wires.
+
+    The second value holds the text at the stub of each pin of a figure that a
+    `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1", or to a rail
+    that is not its own point, such as "PE / 120-N" at a grounded output. The
+    third value holds each wire of such a device that no row draws. It is True
+    when the figures print the wire: the name of a rail, or the pin of another
+    figure. Otherwise an arrow has to draw it. A wire with no arrow keeps its
+    `wire-not-drawn` info.
+    """
+    free = _undrawn(built)
+    # Each pin of a device that no row draws where a wire ends, with the other end.
+    ends = [
+        (pin, far, wire, wire.point)
+        for wire in built.wires
+        for pin, far in permutations(wire.drawn or (wire.start, wire.end))
+        if isinstance(pin, PinId) and pin.tag in free and wire.point is not None
+    ]
+    alone = {pin.tag for pin, _, wire, _ in ends if wire.sheet is None}
+    # The point of each pin, and what the pin goes to.
+    goes: dict[NodeId, tuple[NodeId, list[str]]] = {}
+    printed: dict[WireId, bool] = {}
+    if not alone or not built.sheets:
+        return built, {}, printed
+    names = {point.id: point.name or str(point.id) for point in built.points}
+    rails = {point.id for point in built.points if point.rails}
+    earths = {rail.name for rail in built.rails if rail.earth}
+    grounds = {p.id for p in built.points if any(rail.name in earths for rail in p.rails)}
+    rows = [(sheet.number, *row) for sheet in built.sheets for row in _rows(sheet.blocks)]
+    figured = alone | {d.tag for d in built.devices if d.drawn_as and d.sheet is not None}
+    owns = {PinId(d.tag, pin): point for d in built.devices for pin, point in d.points.items()}
+    rank = {pin: i for i, pin in enumerate(owns)}
+    ends = [end for end in ends if end[0].tag in alone]
+    ends.sort(key=lambda end: (rank.get(end[0], len(rank)), end[0]))
+    wires = {wire.id: wire for wire in built.wires}
+    # The blocks of the arrows, by the `id()` of the row or the block, and True for those in it.
+    arrows: dict[tuple[int, bool], list[BuiltPower]] = {}
+    placed = {tag for sheet in built.sheets for tag in sheet.show}
+    # The first sheet with a row that starts at a pin of each device.
+    homes: dict[str, int] = {}
+    boxes: dict[str, dict[str, NodeId | None]] = {}
+    for pin, far, wire, point in ends:
+        # The wire that grounds an output is on the point of the earth, and not on the output's.
+        own = owns.get(pin) or point
+        boxes.setdefault(pin.tag, {})[pin.pin] = own
+        if wire.sheet is not None:
+            homes.setdefault(pin.tag, wire.sheet)
+            continue
+        # The row on the point that names the far end, also in a row inside it, comes first.
+        on = (row for row in rows if point in row[2])
+        near = max(on, key=lambda row: far in row[3], default=None)
+        tag = tag_of(far)
+        by_figure = tag is None or point in rails or tag in (alone if near else figured)
+        printed[wire.id] = by_figure
+        sheet = None if near is None or by_figure else near[0]
+        places = (tuple(replace(place, sheet=sheet) for place in end) for end in wire.places)
+        wires[wire.id] = replace(wire, places=tuple(places))
+        if tag is None and own == point:
+            continue
+        # The figure of a drive in a row names the pin too, because no row has the point. It
+        # keeps its earth mark.
+        both = near is None and tag and tag not in alone and point not in grounds
+        names_far = [(far, pin, point)] if both else []
+        for end, to, at in ((pin, far, own), *names_far):
+            goes.setdefault(end, (at, []))[1].append(dashed(to) if tag else names[point])
+        if tag is None or near is None or by_figure:
+            continue
+        placed.add(pin.tag)
+        name = PinArrow(dashed(pin), (point,), -len(printed), pin=pin)
+        arrow = BuiltRow((), (), (name,), (), None, wire.file, wire.line)
+        start = ((BuiltPinAt(far, point),),)
+        ref = BuiltPartRef(tag, None, str(far), None, False, (), pins=start)
+        block = BuiltPower((ref,), None, (arrow,), None, wire.file, wire.line)
+        # In the row that ends at the pin, the arrow hangs on the line that feeds its loads.
+        row = near[1]
+        last = row.items[-1:] if isinstance(row, BuiltRow) and row.body else ()
+        inside = [at.pin for each in last for at in pins(each)][-1:] == [far]
+        arrows.setdefault((id(row), inside), []).append(block)
+
+    def added(items: Sequence[_Body]) -> tuple[Any, ...]:
+        """Return *items* with the blocks of the arrows."""
+        found: list[_Body] = []
+        for item in items:
+            inside, after = (arrows.get((id(item), body), ()) for body in (True, False))
+            if not isinstance(item, BuiltEnd):
+                item = replace(item, body=(*added(item.body), *inside))
+            found += [item, *after]
+        return tuple(found)
+
+    last = [sheet for sheet in built.sheets if sheet.blocks or sheet is built.sheets[0]][-1]
+    left = [device.tag for device in built.devices if device.tag in alone - placed]
+    new = replace(
+        built,
+        wires=list(wires.values()),
+        devices=[
+            replace(device, drawn_as="block", sides={}, points=boxes[device.tag])
+            if device.tag in alone and device.drawn_as is None
+            else device
+            for device in built.devices
+        ],
+        sheets=[
+            replace(
+                sheet,
+                blocks=added(sheet.blocks),
+                show=(
+                    *sheet.show,
+                    *(tag for tag in left if homes.get(tag, last.number) == sheet.number),
+                ),
+            )
+            for sheet in built.sheets
+        ],
+    )
+    return new, {end: f"{', '.join(to)} / {names[at]}" for end, (at, to) in goes.items()}, printed
+
+
+def _undrawn(built: BuiltProject) -> set[str]:
+    """Return the tag of each device that no row draws.
+
+    A block that starts at one pin, such as an output of a power supply,
+    names the pin and doesn't draw the device. A row through the window of a
+    current transformer draws it. A pre-made cable is no such
+    device. Nor is what the cables of a drawn device plug into, because the
+    line of the device draws both. A block with no sheet has a `block-sheet`
+    warning, which asks the user to pick one.
+    """
+    drawn = {d.tag for d in built.devices if d.premade or (d.drawn_as and d.sheet is None)}
+    switched = odd_returns(built)
+    for sheet in built.sheets:
+        drawn |= {window.device for _, window in windows_of(sheet)}
+        for ref, starts in row_refs(sheet, switched):
+            if not starts or any(len(line) > 1 for line in ref.pins):
+                drawn.add(ref.device)
+    for device in built.devices:
+        if device.tag in drawn:
+            drawn |= {str(tag_of(cords.lands)) for cords in device.cords.values()}
+    return {device.tag for device in built.devices} - drawn
+
+
+def _rows(items: Sequence[_Body]) -> Iterator[_Row]:
+    """Yield each block and each row in *items*, at any depth, the outer one first."""
+    for item in items:
+        if not isinstance(item, BuiltEnd):
+            heads = item.items if isinstance(item, BuiltRow) else item.sources
+            ends = [each.item for each in item.body if isinstance(each, BuiltEnd)]
+            own = [at for each in (*heads, *ends) for at in pins(each)]
+            inside = list(_rows(item.body))
+            named = {at.pin for at in own}.union(*(row[2] for row in inside))
+            yield item, {at.point for at in own}, named
+            yield from inside

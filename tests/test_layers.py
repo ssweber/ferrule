@@ -139,6 +139,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.pen": {"grid"},
     "grid.screws": {"built"},
     "grid.branches": {"boxes", "built", "grid"},
+    "grid.boxed": {"built", "grid"},
     "grid.stamp": {"built", "grid"},
     "grid.claims": {"boxes", "built", "grid"},
     "grid.grounds": {"built"},
@@ -287,6 +288,8 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # composer does, so the two have one rule for it. The cells import nothing.
 # The check and the composer both ask `grid.grounds` on which line the wire of a bond is drawn,
 # because the build puts that wire on the point of the earth rail.
+# `grid.boxed` changes the build before a sheet is composed. When a page has no arrow for a wire
+# that needs one, `undrawn_ends()` finds the wire.
 # The claims read only the build. The check does not import them, because a mistake in the claims
 # would then hide the fault that it makes on a page.
 # The cut reads the cells and the nets, and nothing of the composer either.
@@ -303,9 +306,11 @@ GRID = {
     },
     "grid.grounds": {"ferrule.built"},
     "grid.branches": {"ferrule.boxes", "ferrule.built"},
+    "grid.boxed": {"ferrule.built", "ferrule.grid.screws", "ferrule.ids"},
     "grid.compose": {
         "ferrule.boxes",
         "ferrule.built",
+        "ferrule.grid.boxed",
         "ferrule.grid.branches",
         "ferrule.grid.cells",
         "ferrule.grid.claims",
@@ -318,6 +323,7 @@ GRID = {
     "grid.stamp": {"ferrule.built", "ferrule.grid.cells", "ferrule.ids"},
     "grid.nets": {
         "ferrule.built",
+        "ferrule.grid.boxed",
         "ferrule.grid.cells",
         "ferrule.grid.grounds",
         "ferrule.grid.screws",
@@ -418,6 +424,7 @@ GRID = {
         "ferrule.findings",
         "ferrule.fonts",
         "ferrule.frame",
+        "ferrule.grid.boxed",
         "ferrule.grid.cells",
         "ferrule.grid.cut",
         "ferrule.grid.draw",

@@ -65,11 +65,12 @@ from ferrule.built import (
     starts_nothing,
 )
 from ferrule.frame import Frame
+from ferrule.grid.boxed import boxed
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Glyph, Grid, cells_of
 from ferrule.grid.layers import AtBox, AtLead, AtList, AtPort, AtSlot, Entry, OnGlyph
 from ferrule.grid.page import Package, Page, draw
 from ferrule.grid.place import overlaps, wires
-from ferrule.grid.refs import PART_KINDS, end
+from ferrule.grid.refs import PART_KINDS, arrow_to, end
 from ferrule.grid.sheet import composed
 from ferrule.ids import NodeId, PinId, TerminalId
 from ferrule.scene import (
@@ -305,6 +306,7 @@ def _first_rows(
 ) -> dict[tuple[str, str], dict[str, str]]:
     """Return the reference to the first place on each page where a row draws each pin of a block.
 
+    An arrow that names a pin, such as "R3-A1", is a place of the pin too.
     Each pin maps the label of each page whose rows draw it to the first
     place there, with the pages in the order of the package. On a page,
     the places run from the top track down and then from left to right.
@@ -317,6 +319,10 @@ def _first_rows(
             enumerate(put.grid.glyphs), key=lambda found: (found[1].track, found[1].column)
         )
         for index, glyph in glyphs:
+            if (to := arrow_to(put.grid, glyph)) is not None:
+                pin = put.glyphs[index].pins[0]
+                on = first.setdefault((to.tag, to.pin), {})
+                on.setdefault(page.label, xref.cite(xref.Spot(page.label, pin.x, pin.y), style))
             if glyph.kind in NAME_KINDS:
                 continue
             box = put.glyphs[index].box
@@ -393,7 +399,9 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
     - The name of a rail that stands for a supply output of a block, such
       as "PWS1 / 24vdc" or "PS1 - / 2", prints the reference to that
       output's terminal on each figure that draws it, once each and in
-      the order of the pages. No other rail prints a reference.
+      the order of the pages. No other rail prints a reference. An arrow
+      that names a pin of a device that no row draws, such as "R3-A1",
+      prints the reference to that pin in the same way.
     - The body, each terminal, each stub and each jumper of a figure stand
       a whole number of grid units right of and below the corner of the
       room of the rows.
@@ -496,8 +504,12 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                             f"{glyph.text} on page {page.label} reads {entry.text}, "
                             f"and the figures on pages {', '.join(pages_of)} draw its pins"
                         )
-            elif glyph.kind == "rail":
-                pins = [pin for pin in _outputs(built, grid, glyph) if pin in on]
+            elif glyph.kind == "rail" or arrow_to(grid, glyph) is not None:
+                to = arrow_to(grid, glyph)
+                pins = [to] if to is not None else _outputs(built, grid, glyph)
+                if to is not None and to not in on:
+                    found.append(f"no figure draws {to}, which an arrow on page {page.label} names")
+                pins = [pin for pin in pins if pin in on]
                 outputs = {cited for pin in pins for cited in on[pin].values()}
                 # The reference lists the output's terminal on each figure that draws it, once
                 # each, in the order of the pages.
@@ -724,8 +736,16 @@ def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
     """Return each earth mark whose name is wrong.
 
     A mark has the name of its rail beside it only when the project has
-    several earth rails, and then it names the rail of its stub.
+    several earth rails, and then it names the rail of its stub. When the
+    wire of its pin goes to the pin of a block, it always names that pin.
     """
+    blocks = figures.blocks(built)
+    pins = {
+        end: far
+        for wire in built.wires
+        for end, far in ((wire.start, wire.end), (wire.end, wire.start))
+        if isinstance(far, PinId) and far.tag in blocks
+    }
     earths = {rail.name for rail in built.rails if rail.earth}
     points = {point.id: point.name for point in built.points}
     found: list[str] = []
@@ -748,6 +768,9 @@ def earth_faults(built: BuiltProject, pages: Package) -> list[str]:
             point = stub.to.point
             rail = (points.get(point) if point is not None else None) or ""
             want = rail if len(earths) > 1 else ""
+            for port in stub.pins:
+                if port.pin is not None and (far := pins.get(port.pin)) is not None:
+                    want = f"{far.tag}-{far.pin}"
             if text != want:
                 found.append(
                     f"the earth mark of {grid.glyphs[stub.glyph].text} on page {page.label} "
@@ -785,7 +808,12 @@ def silent_faults(pages: Package) -> list[str]:
 
 
 def package_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> list[str]:
-    """Return what every check of this module finds wrong with *pages*."""
+    """Return what every check of this module finds wrong with *pages*.
+
+    *built* is the build as `ferrule.build` returns it. The checks read it
+    with the figure of each device that no row draws, as `package()` does.
+    """
+    built = boxed(built)[0]
     return [
         *unnamed_references(built, pages, style),
         *figure_faults(built, pages, style),

@@ -70,9 +70,9 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.locations import areas
-from ferrule.grid.screws import Screws
+from ferrule.grid.screws import Screws, dashed
 from ferrule.grid.symbol import NAME_MARKS, symbol
-from ferrule.ids import BankId, PinId, WireId
+from ferrule.ids import BankId, PinId, RailId, WireId
 from ferrule.style import Style
 from ferrule.under import Under
 
@@ -561,7 +561,8 @@ def _stubs(grid: Grid, built: BuiltProject, style: Style) -> list[Entry]:
     A return stub ends at the name of its point, with each screw that its
     wires land on before it, such as "TB-2 / 0V". An earth stub ends at an
     earth mark. The mark has the name of its rail beside it only when the
-    project has several earth rails. A pin on a connector prints as
+    project has several earth rails. When the stub ends at a pin, such as
+    VFD1:PE, the mark always has the name of the pin. A pin on a connector prints as
     `Style.labels.leads` says.
     """
     devices = {d.tag: d for d in built.devices}
@@ -578,7 +579,8 @@ def _stubs(grid: Grid, built: BuiltProject, style: Style) -> list[Entry]:
         )
         found.append(Entry("pins", AtSlot(stub.glyph, "pin", stub.name), pins))
         if stub.name == "earth":
-            text = ", ".join(str(name) for name in stub.to.names) if len(earths) > 1 else ""
+            rail = all(isinstance(name, RailId) for name in stub.to.names)
+            text = "" if rail and len(earths) < 2 else ", ".join(map(dashed, stub.to.names))
         else:
             lands = ", ".join(screws.text(s) or str(s) for s in stub.to.names)
             point = stub.to.point

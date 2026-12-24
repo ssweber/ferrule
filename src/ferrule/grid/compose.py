@@ -201,12 +201,14 @@ from ferrule.built import (
     chained_cords,
     cutting,
     drawn_cords,
+    earth_ends,
     first_sheets,
     odd_returns,
     row_lines,
     source_pins,
     starts_nothing,
 )
+from ferrule.grid.boxed import PinArrow
 from ferrule.grid.branches import branched, opened, starts
 from ferrule.grid.cells import (
     CAPSULES,
@@ -3667,14 +3669,18 @@ class _Composer:
         name = waiting.name
         points = name.points or (None,)
         index = len(self.glyphs)
-        # The name is an arrow when a block of another sheet starts from it.
+        # The name is an arrow when a block of another sheet starts from it, or when the line goes
+        # on to a pin of a device that no row draws.
+        to = (name.pin,) if isinstance(name, PinArrow) else ()
         away = name.name is not None and self.starts.get(name, 0) > self.here.get(name, 0)
+        away = away or bool(to)
         kind: GlyphKind = "arrow" if away else "point"
         for i, point in enumerate(points):
             at = waiting.ats[i] if i < len(waiting.ats) else None
             joined = at is not None and _same(at.point, point)
             number = self._number(point) if joined else None
-            cell = Cell("arrow" if away else "name", "", index, i, Port(None, point), number=number)
+            port = Port(None, point, to)
+            cell = Cell("arrow" if away else "name", "", index, i, port, number=number)
             self.pen.put(waiting.track + i, end, cell)
         self.glyphs.append(Glyph(kind, None, waiting.track, end, len(points), name.name or ""))
         for i, point in enumerate(points):
@@ -3800,14 +3806,14 @@ class _Composer:
         """Return a stub for each earth entry and for the Return pins of each device on the page.
 
         A device counts when a glyph of the page draws one of its parts
-        and it is not drawn as a block. Each `.pin()` entry on an earth
-        rail is one stub, for the pins that no cell draws. The Return pins
+        and it is not drawn as a block. Each `.pin()` entry of
+        `earth_ends()` is one stub, for the pins that no cell draws. The Return pins
         that no part holds are one stub for each point that the build has
         them on. A stub hangs under the topmost glyph of
         its device whose symbol has a pin for it (`Glyph.stubs`). A device
         with no such glyph on the page has no stub here.
         """
-        earth = {rail.name for rail in self.built.rails if rail.earth}
+        ends = earth_ends(self.built)
         drawn = {
             port.pin
             for cell in self.pen.glyphs.values()
@@ -3870,14 +3876,12 @@ class _Composer:
             if device.drawn_as == "block":
                 continue
             earthed, returned = first.get((device.tag, "earth")), first.get((device.tag, "return"))
-            for entry in device.pinned:
+            for entry, end in ends.get(device.tag, ()):
                 if earthed is None:
                     break
-                if not isinstance(entry.target, BuiltRailRef) or entry.target.name not in earth:
-                    continue
                 ports = self._ports(device, entry.pins, drawn - tailed)
                 if ports:
-                    to = Port(None, self.rails.get(entry.target.name), (RailId(entry.target.name),))
+                    to = Port(None, end.point, (end.pin,))
                     found.append(stub(earthed, "earth", ports, to))
             if returned is None:
                 continue

@@ -46,6 +46,12 @@ StripEnd: TypeAlias = TerminalId | BankId | CoreId
 """An end of a wire on a strip or a cable: a terminal, a whole bank or a core."""
 
 
+def dashed(end: NodeId) -> str:
+    """Return *end* as an arrow and a figure write it, such as "R3-A1"."""
+    tag = tag_of(end)
+    return str(end) if tag is None else f"{tag}-{str(end)[len(tag) + 1 :]}"
+
+
 def pins(item: BuiltItem) -> list[BuiltPinAt]:
     """Return every pin of the parts in *item*, at any depth."""
     match item:

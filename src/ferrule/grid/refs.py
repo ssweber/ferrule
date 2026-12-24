@@ -28,6 +28,8 @@ a glyph:
 - At the name of a rail that stands for a supply output of a device drawn
   as a block, one entry that names the output's terminal on each figure
   that draws it.
+- At an arrow to a device that no row draws, one entry that names the
+  pin on the figure of the device.
 - At the name of an earth pin where a ground row ends, such as "MTR1:PE",
   one entry that names the symbol of the device.
 
@@ -125,8 +127,8 @@ class Cite:
       glyph, at the place of the glyph's first pin on it.
     - "arrow": each arrow at the other end of the point of the glyph,
       which is an arrow of a point or of a page cut.
-    - "output": the terminal of supply output `pin` on each figure of its
-      device that draws it.
+    - "output": the terminal of `pin` on each figure of its device that draws
+      it. The pin is a supply output, or the pin that an arrow names.
     - "contact": each place where a row draws `contact`.
     - "pin": the first symbol of the glyph's device that has an earth pin,
       or else its first symbol.
@@ -230,6 +232,8 @@ def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | Non
     glyph = grid.glyphs[index]
     if glyph.kind != "arrow" and glyph.kind not in CUT_KINDS:
         return None
+    if arrow_to(grid, glyph) is not None:
+        return None
     cells = [grid.cells[at] for at in cells_of(glyph)]
     points = frozenset(p.point for cell in cells for p in cell.ports if p.point is not None)
     if glyph.kind in CUT_KINDS:
@@ -245,8 +249,22 @@ def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | Non
     return xref.End("to" if sides <= {"W", "N"} else "from", points, spot)
 
 
+def arrow_to(grid: Grid, glyph: Glyph) -> PinId | None:
+    """Return the pin of a device that no row draws, when *glyph* is an arrow to it, or None."""
+    if glyph.kind != "arrow":
+        return None
+    names = (name for port in grid.cells[cells_of(glyph)[0]].ports for name in port.names)
+    return next((name for name in names if isinstance(name, PinId)), None)
+
+
 def output(grid: Grid, glyph: Glyph, room: Room) -> PinId | None:
-    """Return the supply output of a block device that the rail name *glyph* stands for, or None."""
+    """Return the pin on a figure that the name *glyph* stands for, or None.
+
+    That is the supply output of a block device at the name of a rail, and
+    the pin of a device that no row draws at an arrow (`arrow_to`).
+    """
+    if glyph.kind == "arrow":
+        return arrow_to(grid, glyph)
     if glyph.kind != "rail":
         return None
     names = [name for at in cells_of(glyph) for port in grid.cells[at].ports for name in port.names]
