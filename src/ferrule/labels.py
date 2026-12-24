@@ -269,16 +269,16 @@ class Labels:
 
         The name of a pin on a line moves out along the line, past the
         chevrons of the plugs. The names beside a stub move to the
-        `stub_gap` for those plugs. A name that moves up the page stands
-        over the chevrons, so it rises by the depth of a descender too.
+        `stub_gap` for those plugs. On a line, a name that moves up the page
+        stands over the chevrons. It rises by the depth of a descender too.
+        The `stub_gap` has that depth already.
         """
         if pin.name in ("earth", "return"):
             back, out = self.stub_gap(0, 0, style)
             far_back, far_out = self.stub_gap(half, reach, style)
-            x, y = self.flow.xy(back - far_back, far_out - out)
-        else:
-            dx, dy = pin.step
-            x, y = dx * reach, dy * reach
+            return self.flow.xy(back - far_back, far_out - out)
+        dx, dy = pin.step
+        x, y = dx * reach, dy * reach
         return (x, y - _descent("pin", style)) if y < 0 else (x, y)
 
     def _names(self, drawing: Drawing, style: Style) -> list[Slot]:
@@ -674,7 +674,11 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             lever=lambda style: (-1, style.pin_gap + _descent("position", style)),
             # The stub runs to the right, and the names stand over it. The name of a return
             # stands at the end of the stub, so they rise over the plugs and do not move past them.
-            stub_gap=lambda half, reach, style: (style.pin_gap + half, style.pin_gap),
+            # The gap leaves room for a descender, so that no name touches the stub.
+            stub_gap=lambda half, reach, style: (
+                style.pin_gap + half + _descent("pin", style),
+                style.pin_gap,
+            ),
             # The name at the foot of a box stands over the end of its line. So the gap leaves
             # room for the part of the text under its baseline.
             box_gap=lambda style: max(style.text_gap, _descent("pin", style)),
