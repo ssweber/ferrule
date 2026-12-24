@@ -158,11 +158,11 @@ def test_a_wrong_class_keyword_value_raises_at_the_class_statement(body: str, me
         ('    volts = "12vdc"', "Bad keeps the part number RB105-DE of RB105_DE"),
         (
             '    takes = {**RB105_DE.takes, "volts": ("volts", "ch")}',
-            r"Bad.takes maps volts= to other parts",
+            r"Bad.takes: takes maps volts= to other parts",
         ),
         (
             '    takes = {k: v for k, v in RB105_DE.takes.items() if k != "volts"}',
-            r"Bad.takes leaves out volts=",
+            r"Bad.takes: takes leaves out volts=",
         ),
     ],
     ids=["own-value", "remapped", "left-out"],

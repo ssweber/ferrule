@@ -20,7 +20,15 @@ from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
 from ferrule.hints import Hint, Words
 from ferrule.parts import Source, Through
-from ferrule.project import DECLARE_EARTH, Element, Point, Switched, earth_rails, labeled_code
+from ferrule.project import (
+    DECLARE_EARTH,
+    Element,
+    Point,
+    Switched,
+    earth_rails,
+    labeled_code,
+    name_order,
+)
 from ferrule.resolve import Bond, Conflict, Model, ModelPoint
 from ferrule.volts import pole_links
 
@@ -625,7 +633,7 @@ def joined_apart(model: Model) -> list[Finding]:
             finding(
                 "linked-apart",
                 *sites,
-                problem=f"{problem}, and they are on {joined(names)}.",
+                problem=f"{problem}, and they are on {joined(sorted(names, key=name_order))}.",
                 hint=f"connect {pins} to one point",
             )
         )

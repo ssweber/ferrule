@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_resolve import reverse
 from test_totals import X1_VALVE
 
@@ -211,25 +212,27 @@ def test_one_rating_rates_its_own_bound_only(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("body", "message"),
     [
-        ('outs = Group("a", "i", common="V")', "Through parts only or Input parts only"),
+        ('outs = Group("a", "i", common="V")', "list only Through parts, or only Input parts"),
         (
             'one = Group("a", common="V")\n    two = Group("a", common="V")',
-            "a is in one and in two",
+            "a is in two Groups of Bad, one and two",
         ),
         # A common on only some outputs: b's pole sits on its own supply pin W.
         (
             'b = Through("W", "B")\n    outs = Group("a", "b", common="V")',
-            "b's pole W-B has no pin in common=",
+            "the pole W-B of b has no pin in common=",
         ),
         # A common that no output's pole has.
         (
             'c0 = Pin("C0")\n    outs = Group("a", common="C0")',
-            "a's pole V-A has no pin in common=",
+            "the pole V-A of a has no pin in common=",
         ),
-        ('outs = Group("a", common=("V", "A"))', "a's pole V-A has both pins in common="),
+        ('outs = Group("a", common=("V", "A"))', "the pole V-A of a has both pins in common="),
     ],
 )
-def test_a_group_that_contradicts_its_type_raises(tmp_path: Path, body: str, message: str) -> None:
+def test_a_group_that_contradicts_its_type_is_a_finding(
+    tmp_path: Path, body: str, message: str
+) -> None:
     devices = (
         "class Bad(Device):\n"
         '    a = Through("V", "A")\n'
@@ -237,8 +240,7 @@ def test_a_group_that_contradicts_its_type_raises(tmp_path: Path, body: str, mes
         f"    {body}\n"
         'BAD = Bad("BAD")'
     )
-    with pytest.raises(TypeError, match=message):
-        build(tmp_path, devices, "pass")
+    assert message in class_mistake(build(tmp_path, devices, "pass"))
 
 
 # ── The current through an output ───────────────────────────────────────

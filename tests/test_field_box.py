@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from refused import class_mistake
 from test_build import build_all, caret_text
 from test_grid import ladders
 from test_shapes import _record, check_grid
@@ -389,6 +390,17 @@ def test_a_box_names_its_connector_on_its_class_line(tmp_path: Path) -> None:
     )
     _, built = build_all(tmp_path, text)
     assert {f.code for f in built.findings if f.level == "error"} == {"connector-mismatch"}
+
+
+def test_a_connector_with_a_wrong_table_is_one_finding_and_the_box_goes_without_it(
+    tmp_path: Path,
+) -> None:
+    wrong = 'M9 = Connector("M9", {1: "BN", 3: "BN"})\nclass Box4(Strip, connector=M9):'
+    text = FIELD_BOX.replace("class Box4(Strip, connector=M12_4):", wrong)
+    text = text.replace("import Attach, Pin", "import Attach, Connector, Pin")
+    built = ferrule.build(ferrule.record(tmp_path / "panel.py", source=text))
+    assert "two pins have one color: 1 and 3 are BN" in class_mistake(built)
+    assert "BOX1" in [strip.tag for strip in built.strips]
 
 
 def test_a_connector_in_quotes_stops_the_class_statement() -> None:

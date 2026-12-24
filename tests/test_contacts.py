@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 from crossed import HYPOTHESIS, covering, cross
-from refused import refused
+from refused import class_mistake, refused
 from test_build import build_all, caret_text
 from test_strips import wires
 
@@ -133,12 +133,11 @@ def test_a_class_line_gives_the_makers_numbers(tmp_path: Path) -> None:
     assert through(built) == ("25", "26")
 
 
-def test_a_class_line_that_lists_no_contact_stops_the_class(tmp_path: Path) -> None:
+def test_a_class_line_that_lists_no_contact_is_a_finding(tmp_path: Path) -> None:
     text = drawing("", classes='class Odd(Contactor, aux="NO CO"):\n    part = "X-1"\n')
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(TypeError, match="write SPDT for a changeover contact"):
-        ferrule.record(path)
+    assert "write SPDT for a changeover contact" in class_mistake(ferrule.record(path))
 
 
 WORDS = (
@@ -1389,35 +1388,33 @@ def test_a_class_that_states_its_own_contacts_takes_no_list(tmp_path: Path) -> N
 
 
 OWN_CONTACT = "    contact = Contact(no=('7', '8'))\n"
-CLASS_STOPS = {
+STATED_TWICE = {
     "a contact under the name of the list": (
         "class K(Contactor):\n    aux = Contact(no=('25', '26'), nc=('25', '28'))\n",
-        "K.aux: aux= lists the contacts of K. Write them on the class line, "
+        "aux= lists the contacts of K, so the class line writes them. Hint: write "
         'class K(Contactor, aux={"25..26": "NO", "25..28": "NC"}), and remove aux = ... from the '
         "body.",
     ),
     "a list and a contact of its own": (
         f"class K(ControlRelay, contacts='DPDT'):\n{OWN_CONTACT}",
-        "K(contacts=...): K states its own contacts, so it takes no contacts=. Leave contacts= "
+        "K states its own contacts, so it takes no contacts=. Hint: leave contacts= "
         "out, or remove the contact parts from the body.",
     ),
     "a list on a class whose base states a contact": (
         f"class J(ControlRelay):\n{OWN_CONTACT}class K(J, contacts='DPDT'):\n    pass\n",
-        "K(contacts=...): K states its own contacts, so it takes no contacts=. Leave contacts= "
+        "K states its own contacts, so it takes no contacts=. Hint: leave contacts= "
         "out, or remove the contact parts from the body.",
     ),
 }
 
 
-@pytest.mark.parametrize("name", CLASS_STOPS)
-def test_a_class_that_states_its_contacts_twice_stops(tmp_path: Path, name: str) -> None:
-    body, message = CLASS_STOPS[name]
+@pytest.mark.parametrize("name", STATED_TWICE)
+def test_a_class_that_states_its_contacts_twice_is_a_finding(tmp_path: Path, name: str) -> None:
+    body, message = STATED_TWICE[name]
     path = tmp_path / "panel.py"
     classes = f"from ferrule.parts import Contact\n{body}"
     path.write_text(drawing("", classes=classes), encoding="utf-8")
-    with pytest.raises(TypeError) as caught:
-        ferrule.record(path)
-    assert str(caught.value) == message
+    assert class_mistake(ferrule.record(path)) == message
 
 
 @pytest.mark.parametrize("note", ["", ": object"])
@@ -1432,9 +1429,7 @@ def test_a_contact_under_the_name_of_the_list_goes_on_the_class_line(
     body = f"class K({base}):\n    {option}{note} = Contact(no=('83', '84'))\n"
     path.write_text(drawing("", classes=head + body), encoding="utf-8")
     line = f'class K({base}, {option}={{"83..84": "NO"}})'
-    with pytest.raises(TypeError) as caught:
-        ferrule.record(path)
-    assert line in str(caught.value)
+    assert line in class_mistake(ferrule.record(path))
     # The advice works.
     declaration = 'C1 = K("C1")' + ('.spare("coil", "poles")' if base == "Contactor" else "")
     _, built = build_all(tmp_path, drawing(declaration, row, f"{line}:\n    pass\n"))

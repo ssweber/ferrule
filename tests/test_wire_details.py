@@ -653,7 +653,7 @@ def test_a_class_inherits_the_size_of_a_series_and_not_of_another_part(
 @pytest.mark.parametrize("wrong", ["18", 18, "17 AWG", "", "18 AWG,16 AWG"])
 def test_a_wrong_size_in_a_class_raises(base: type, wrong: object) -> None:
     with pytest.raises(
-        TypeError, match=r"^Bad\.gauge: .* is not a wire size\. Write one size in AWG"
+        TypeError, match=r"^Bad\.gauge: .* is not a wire size\. Hint: write one size in AWG"
     ):
         type("Bad", (base,), {"gauge": wrong})
 

@@ -1257,44 +1257,22 @@ class Cordset(PremadeCable):
     connector: Connector = REQUIRED
     colors: ClassVar[Mapping[int | str, str] | None] = None
 
-    def __init_subclass__(cls, **options: object) -> None:
-        super().__init_subclass__(**options)
+    @classmethod
+    def _read_class(cls, options: Mapping[str, object]) -> None:
+        super()._read_class(options)
         fixed = cls._narrowed.get("connector", ())
         if len(fixed) == 1 and isinstance(fixed[0], Connector):
-            _colors(cls, fixed[0])
+            fixed[0].leads(cls)
 
     def define(self) -> dict[str, Decl]:
         connector: Connector = self.option("connector")
-        colors = _colors(type(self), connector)
+        colors = connector.leads(type(self))
         # The leads come first, so a subclass that restates one keeps the order of the pins.
         # A flying lead lands once, so a second wire on it is `screw-full`.
         parts: dict[str, Decl] = {f"lead_{n}": Pin(color, wires=1) for n, color in colors.items()}
         parts.update(super().define())
         parts["sensor"] = Attach(*colors.values(), kind="connector", numbers=tuple(colors))
         return parts
-
-
-def _colors(cls: type[Cordset], connector: Connector) -> dict[str, str]:
-    """Return the color of each lead of a cordset of class *cls*, by pin number.
-
-    Raise TypeError when `colors` names a pin that *connector* lacks, or
-    gives two leads one color.
-    """
-    given = cls.colors
-    if given is None:
-        return dict(connector.pins)
-    try:
-        # Connector checks the numbers and the colors, and the pins must be the connector's.
-        read = Connector(connector.name, given).pins
-    except TypeError as error:
-        raise TypeError(f"{cls.__name__}.colors: {error}") from None
-    extra = [n for n in read if n not in connector.pins]
-    if extra:
-        raise TypeError(
-            f"{cls.__name__}.colors: {connector.name} has no pin {extra[0]}. Its pins are "
-            f"{', '.join(connector.pins)}."
-        )
-    return {n: read[n] for n in connector.pins if n in read}
 
 
 @dataclass(kw_only=True)

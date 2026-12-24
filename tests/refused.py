@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from ferrule.findings import Finding
+from ferrule.project import RecordedProject
 
 # The codes that the recorder gives when it leaves a statement out.
 CODES = frozenset(
@@ -22,6 +23,7 @@ CODES = frozenset(
         "outside-location",
         "wire-outside-power",
         "strip-item",
+        "part-class",
     }
 )
 
@@ -31,6 +33,9 @@ def findings_of(result: Any) -> list[Finding]:
     if isinstance(result, tuple):
         (found,) = [item for item in result if hasattr(item, "findings")]
         return list(found.findings)
+    if isinstance(result, RecordedProject):
+        # A test can read a project before its file ends, and `finish()` reports these.
+        result.report_parts()
     return list(result.findings)
 
 
@@ -39,3 +44,10 @@ def refused(result: Any) -> Finding:
     hits = [f for f in findings_of(result) if f.code in CODES]
     assert len(hits) == 1, [str(f) for f in hits]
     return hits[0]
+
+
+def class_mistake(result: Any) -> str:
+    """Return the text of the one `part-class` finding in *result*, with its hint."""
+    finding = refused(result)
+    assert finding.code == "part-class", str(finding)
+    return f"{finding.message}. Hint: {finding.hint}."

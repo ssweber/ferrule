@@ -28,7 +28,6 @@ from ferrule.quantities import (
     UnreadSignal,
     Watts,
     Wrong,
-    accepted,
     quantity,
     shown,
     signal,
@@ -38,7 +37,7 @@ from ferrule.quantities import tolerance as read_tolerance
 
 if TYPE_CHECKING:
     from ferrule.device import Ref
-    from ferrule.findings import Where
+    from ferrule.findings import Level, PartError, Where
     from ferrule.positions import Turn
 
 # What a file that writes its own device type imports from this module. The pin functions,
@@ -89,6 +88,56 @@ def counted(wires: object) -> bool:
     return type(wires) is int and wires > 0
 
 
+class Declared:
+    """Base of everything that a device type declares.
+
+    `mistakes` holds each mistake in the call that made the object. The class
+    whose body or `define()` has the object reports them, for each recording
+    that uses the class (`ferrule.device`). The call itself can't, because
+    Python runs a file of parts once, and a later recording doesn't run the
+    call again.
+    """
+
+    mistakes: ClassVar[tuple[PartError, ...]] = ()
+
+    def _keep(
+        self,
+        wrong: Wrong,
+        *,
+        what: str = "",
+        at: Where | None = None,
+        code: str = "part-class",
+        level: Level = "error",
+        fatal: bool = False,
+    ) -> None:
+        """Add *wrong*, a mistake in the call that is running. Raise it outside a recording.
+
+        *what* names the call in the text of the error, such as "Contact". The
+        rest is as on `PartError`.
+        """
+        # These modules import this one, so the import waits until a mistake needs it.
+        from ferrule.context import recording
+        from ferrule.findings import PartError
+
+        err = PartError(
+            what or type(self).__name__,
+            wrong.message,
+            wrong.hint,
+            token=wrong.token,
+            where=at or _here(),
+            code=code,
+            level=level,
+            fatal=fatal,
+        )
+        if recording() is None:
+            raise err
+        self._add(err)
+
+    def _add(self, *mistakes: PartError) -> None:
+        # A Pin is frozen, so a plain assignment would raise.
+        object.__setattr__(self, "mistakes", (*self.mistakes, *mistakes))
+
+
 class PinFunction:
     """A role that pins of many device types share: Return, Supply, Earth or Shield.
 
@@ -125,7 +174,7 @@ Shield = PinFunction("Shield")
 
 
 @dataclass(frozen=True)
-class Pin:
+class Pin(Declared):
     """One screw or lead of a device.
 
     `label` is the text printed on the device when two pins share it (a card
@@ -146,10 +195,14 @@ class Pin:
     wires: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        kind = self.function or "Pin"
         if not isinstance(self.name, str):
-            _not_a_pin_name(self.function or "Pin", "Pin", (self.name,), 0)
+            _not_a_pin(self, kind, "Pin", (self.name,), 0)
+            object.__setattr__(self, "name", "?")
         if self.wires is not None and not counted(self.wires):
-            _not_a_wire_count(self.function or "Pin", self.wires)
+            problem = f"{shown(self.wires)} is not a number of wires"
+            hint = "write how many wires the screw accepts, such as wires=4"
+            self._keep(Wrong(problem, hint, "wires="), what=f"{kind}(wires=...)", code="pin-wires")
 
     @overload
     def __get__(self, obj: None, owner: type | None = None) -> Pin: ...
@@ -180,8 +233,8 @@ class Pin:
     def _copy(self, **changes: Any) -> Pin:
         """Return a copy of the pin with *changes*, and report nothing again.
 
-        `dataclasses.replace` would run `__post_init__` again and report a
-        wrong `wires=` twice.
+        `dataclasses.replace` would run `__post_init__` again and add a wrong
+        `wires=` twice.
         """
         out = copy.copy(self)
         for name, value in changes.items():
@@ -190,28 +243,6 @@ class Pin:
 
 
 PinLike = str | Pin
-
-
-def _not_a_wire_count(kind: str, wires: object) -> None:
-    """Report the `wires=` of a pin that is not a whole number above 0.
-
-    *kind* is the name that the call writes, such as "Pin" or "Return". While
-    a file records, this adds a finding at the call. Outside a recording it
-    raises TypeError.
-    """
-    # These modules import this one, so the import waits until a mistake needs it.
-    from ferrule.context import _active, where
-    from ferrule.findings import site
-
-    project = _active.get()
-    problem = f"{wires!r} is not a number of wires"
-    if project is None:
-        raise TypeError(f"{kind}(wires=...): {problem}.")
-    project.report(
-        "pin-wires",
-        site(where(), problem, "wires="),
-        hint="write how many wires the screw accepts, such as wires=4",
-    )
 
 
 def _here() -> Where:
@@ -283,11 +314,10 @@ def _face_numbers(
     return tuple(held), Wrong(problem, hint, "numbers=")
 
 
-def _load_circuit(kind: str, given: object) -> LoadCircuit | None:
-    """Return the `circuit=` of a load of the class *kind*, or None when *given* names no circuit.
+def _load_circuit(part: Load, given: object) -> LoadCircuit | None:
+    """Return *given*, the `circuit=` of *part*, or None when it names no circuit.
 
-    A value that names none is a `circuit-unknown` warning at the call while
-    a file records. Outside a recording it raises TypeError.
+    A value that names none is a `circuit-unknown` warning.
     """
     match given:
         case None:
@@ -297,47 +327,39 @@ def _load_circuit(kind: str, given: object) -> LoadCircuit | None:
         case "control":
             return "control"
     problem = f"{shown(given)} is not a kind of circuit that a load can be on"
-    _circuit_unknown(kind, problem, 'write circuit="power" or "control"')
+    wrong = Wrong(problem, 'write circuit="power" or "control"', "circuit=")
+    part._keep(wrong, code="circuit-unknown", level="warning")
     return None
 
 
-def _source_circuit(kind: str, given: object) -> str | None:
-    """Return the `circuit=` of a source of the class *kind*, or None when it is None or no name.
+def _source_circuit(part: Source, given: object) -> str | None:
+    """Return *given*, the `circuit=` of *part*, or None when it is None or no name.
 
     Any text that is not blank is a name. Anything else is a
-    `circuit-unknown` warning at the call while a file records. Outside a
-    recording it raises TypeError.
+    `circuit-unknown` warning.
     """
     if given is None:
         return None
     if isinstance(given, str) and given.strip():
         return given.strip()
     problem = f"{shown(given)} is not the name of a kind of circuit"
-    _circuit_unknown(kind, problem, 'write a name in quotes, such as circuit="drive_signal"')
+    hint = 'write a name in quotes, such as circuit="drive_signal"'
+    part._keep(Wrong(problem, hint, "circuit="), code="circuit-unknown", level="warning")
     return None
 
 
-def _circuit_unknown(kind: str, problem: str, hint: str) -> None:
-    """Report a wrong `circuit=` of a part of the class *kind*."""
-    # These modules import this one, so the import waits until a mistake needs it.
-    from ferrule.context import _active, where
-    from ferrule.findings import site
-
-    project = _active.get()
-    if project is None:
-        raise TypeError(f"{kind}(circuit=...): {problem}. Hint: {hint}.")
-    project.report(
-        "circuit-unknown", site(where(), problem, "circuit="), hint=hint, level="warning"
-    )
-
-
-def _not_a_pin_name(
-    kind: str, role: str, items: Sequence[Any], index: int, inner: object = None
+def _not_a_pin(
+    made: Declared, kind: str, role: str, items: Sequence[Any], index: int, inner: object = None
 ) -> None:
+    """Report that a call got something that is no pin, and keep the mistake on *made*, its result.
+
+    `ferrule.grammar.part_type` reports it at the call, because the call can
+    also stand in a row. There, no class has *made* to report.
+    """
     # The grammar imports this module, so the import waits until a mistake needs it.
     from ferrule.grammar import part_type
 
-    part_type(kind, role, items, index, inner)
+    made._add(part_type(kind, role, items, index, inner))
 
 
 def _check_pins(part: Part, items: Sequence[Any], *, poles: bool = False) -> bool:
@@ -345,18 +367,19 @@ def _check_pins(part: Part, items: Sequence[Any], *, poles: bool = False) -> boo
 
     Otherwise report the first item that is not, and return False. A pole
     written as a tuple is checked pin by pin, so `Through(("1L1", R1))` is
-    reported too.
+    reported too. *part* takes over the mistakes of each pin.
     """
     kinds = (str, Pin, tuple) if poles else (str, Pin)
     for index, item in enumerate(items):
         if not isinstance(item, kinds):
-            _not_a_pin_name(type(part).__name__, part.role, items, index)
+            _not_a_pin(part, type(part).__name__, part.role, items, index)
             return False
-        if isinstance(item, tuple):
-            for inner in item:
-                if not isinstance(inner, str | Pin):
-                    _not_a_pin_name(type(part).__name__, part.role, items, index, inner)
-                    return False
+        for inner in item if isinstance(item, tuple) else (item,):
+            if isinstance(inner, Pin):
+                part._add(*inner.mistakes)
+            elif not isinstance(inner, str):
+                _not_a_pin(part, type(part).__name__, part.role, items, index, inner)
+                return False
     return True
 
 
@@ -365,11 +388,10 @@ def _pin(item: PinLike, confirmed: bool) -> Pin:
     return pin if confirmed else pin._copy(confirmed=False)
 
 
-class Part:
+class Part(Declared):
     """A group of pins with one role. Subclasses set the role.
 
-    `symbol` names the drawing symbol for the part. A symbol that is not a
-    str raises TypeError where the type is written. `default=True` makes the
+    `symbol` names the drawing symbol for the part. `default=True` makes the
     part the one that the bare device name means for the verb that takes its
     role (a contactor is its coil in `load()` and its poles in `wire()`).
     `guards` names what this part must be in series with: a pin, a label or
@@ -402,10 +424,15 @@ class Part:
         self, pins: Sequence[Pin], *, symbol: str, default: bool, guards: str | None = None
     ) -> None:
         if not isinstance(symbol, str):
-            raise TypeError(
-                f"{type(self).__name__}(symbol={symbol!r}): a symbol is named in quotes, "
-                'such as symbol="coil".'
-            )
+            problem = f"symbol={shown(symbol)} is not text, and a symbol is named in quotes"
+            hint = 'write the name of the symbol, such as symbol="coil"'
+            self._keep(Wrong(problem, hint, "symbol="))
+            symbol = "path"
+        if guards is not None and not isinstance(guards, str):
+            problem = f"guards={shown(guards)} is not the name of a pin or a part"
+            hint = 'write one name in quotes, such as guards="A1"'
+            self._keep(Wrong(problem, hint, "guards="))
+            guards = None
         self.pins: tuple[Pin, ...] = tuple(pins)
         self.declared: Where = written_at()
         self.symbol = symbol
@@ -418,35 +445,41 @@ class Part:
         self.owner: type | None = DEFINING.get()
 
     def _address(self, given: str | None) -> None:
-        """Keep *given* as the part's PLC address. Raise TypeError when it is not text, or blank."""
+        """Keep *given* as the part's PLC address. Report it when it is not text, or blank."""
         if given is None:
             return
         if not isinstance(given, str) or not given.strip():
-            raise TypeError(
-                f"{type(self).__name__}(address={given!r}): write the PLC address in quotes, "
-                'as the PLC writes it, such as address="X001".'
-            )
+            problem = f"address={shown(given)} is not a PLC address"
+            hint = 'write it in quotes, as the PLC writes it, such as address="X001"'
+            self._keep(Wrong(problem, hint, "address="))
+            return
         self.address = given.strip()
 
     def _state(self, keyword: Kind, given: object, kinds: tuple[type[Quantity], ...]) -> None:
-        """Parse *given* as one of *kinds* and keep it as the part's *keyword*. Otherwise report it."""
-        read = None if given is None else accepted(quantity(keyword, given, kinds))
-        if read is not None:
+        """Parse *given* as one of *kinds* and keep it as the part's *keyword*."""
+        if given is not None:
+            self._read(keyword, quantity(keyword, given, kinds))
+
+    def _read(self, keyword: Kind, read: Quantity | Wrong) -> None:
+        """Keep *read* as the part's *keyword*, or keep the mistake in it."""
+        if isinstance(read, Wrong):
+            self._keep(read, code="rating-value")
+        else:
             self.stated[keyword] = read
             self.at = written_at()
 
     def _signal(self, given: object) -> None:
         """Parse *given* as the analog signal of the part, such as "4..20ma", and keep it.
 
-        Text that does not read is reported as `rating-value`, and the part
-        keeps an `UnreadSignal` in its place, so the build still knows that
-        it states a signal. Outside a recording it raises TypeError.
+        Text that does not read is a `rating-value`, and the part keeps an
+        `UnreadSignal` in its place, so the build still knows that it states
+        a signal.
         """
         if given is None:
             return
         read = signal("signal", given)
         if isinstance(read, Wrong):
-            accepted(read)
+            self._keep(read, code="rating-value")
             read = UnreadSignal(read.message)
         self.stated["signal"] = read
         self.at = written_at()
@@ -484,17 +517,27 @@ class Part:
 Pole = tuple[PinLike, PinLike]
 
 
-def _poles(args: Sequence[Any], what: str) -> tuple[Pole, ...]:
-    """Read poles written as one (in, out) pair of pins, or as several pairs."""
+def _poles(part: Part, args: Sequence[Any], what: str) -> tuple[Pole, ...]:
+    """Read the poles of *part*, written as one (in, out) pair of pins, or as several pairs."""
     if not args:
         return ()
-    if all(isinstance(a, str | Pin) for a in args):
-        if len(args) != 2:
-            raise TypeError(f"{what}: write one pole as two pins, or each pole as a pair.")
+    if len(args) == 2 and all(isinstance(a, str | Pin) for a in args):
         return ((args[0], args[1]),)
     if all(isinstance(a, tuple) and len(a) == 2 for a in args):
         return tuple((a[0], a[1]) for a in args)
-    raise TypeError(f"{what}: write one pole as two pins, or each pole as a pair.")
+    written = ", ".join(_as_written(a) for a in args)
+    hint = 'write one pole as two pins, "1", "2", or each pole as a pair, ("1", "2"), ("3", "4")'
+    wrong = Wrong(f"{written} can't be read as poles of two pins", hint)
+    part._keep(wrong, what=what, fatal=True)
+    return ()
+
+
+def _as_written(item: Any) -> str:
+    """Return a pin, or a tuple of pins, as a device type writes it, with the name of each pin."""
+    if isinstance(item, tuple):
+        return f"({', '.join(map(_as_written, item))})"
+    name = item.name if isinstance(item, Pin) else item
+    return json.dumps(name, ensure_ascii=False) if isinstance(name, str) else shown(name)
 
 
 class Through(Part):
@@ -548,11 +591,11 @@ class Through(Part):
         if not _check_pins(self, poles, poles=True):
             poles = ()
         if protects not in (None, "fuse", "breaker"):
-            raise TypeError(
-                f"{type(self).__name__}(protects={protects!r}): "
-                'write protects="fuse" or protects="breaker".'
-            )
-        self.poles = _make_poles(_poles(poles, "Through"), confirmed)
+            problem = f"protects={shown(protects)} is neither a fuse nor a breaker"
+            hint = 'write protects="fuse" or protects="breaker"'
+            self._keep(Wrong(problem, hint, "protects="))
+            protects = None
+        self.poles = _make_poles(_poles(self, poles, "Through"), confirmed)
         self.nc: tuple[tuple[Pin, Pin], ...] = ()
         self.symmetric = symmetric
         self.protects = protects
@@ -634,13 +677,15 @@ class Contact(Through):
         self.position = position
         self.digits = digits
         if not no and not nc:
-            raise TypeError("Contact: give its NO side, its NC side, or both.")
+            hint = 'give one of them, or both, such as Contact(no=("13", "14"))'
+            wrong = Wrong("the contact has no NO side and no NC side", hint)
+            self._keep(wrong, fatal=True)
         for side in (_side(no), _side(nc)):
             if not _check_pins(self, side, poles=any(isinstance(i, tuple) for i in side)):
                 no, nc = (), ()
                 break
-        self.poles = _make_poles(_poles(_side(no), "Contact(no=...)"), confirmed)
-        self.nc = _make_poles(_poles(_side(nc), "Contact(nc=...)"), confirmed)
+        self.poles = _make_poles(_poles(self, _side(no), "Contact(no=...)"), confirmed)
+        self.nc = _make_poles(_poles(self, _side(nc), "Contact(nc=...)"), confirmed)
         self.symmetric = symmetric
         Part.__init__(
             self, _unique(self.poles + self.nc), symbol=symbol, default=default, guards=guards
@@ -665,11 +710,11 @@ def is_contact_set(part: Part) -> bool:
 
 
 def _side(value: Any) -> Sequence[Any]:
+    """Return what `no=` or `nc=` lists. A single value, such as a text, is a list of one."""
     if not value:
         return ()
-    if isinstance(value, tuple) and all(isinstance(v, str | Pin) for v in value):
-        return value
-    return tuple(value)
+    single = isinstance(value, str) or not isinstance(value, Iterable)
+    return (value,) if single else tuple(value)
 
 
 def _make_poles(poles: Sequence[Pole], confirmed: bool) -> tuple[tuple[Pin, Pin], ...]:
@@ -695,7 +740,9 @@ class _Ends(Part):
         confirmed: bool = True,
     ) -> None:
         if not pins:
-            raise TypeError(f"{type(self).__name__}: give at least one pin.")
+            kind = type(self).__name__
+            wrong = Wrong(f"this {kind} has no pin", f'give at least one pin, such as {kind}("1")')
+            self._keep(wrong, fatal=True)
         if not _check_pins(self, pins):
             pins = tuple(p if isinstance(p, str | Pin) else "?" for p in pins)
         super().__init__(
@@ -760,34 +807,34 @@ class Load(_Ends):
         circuit: str | None = None,
     ) -> None:
         if not isinstance(polarized, bool):
-            raise TypeError(
-                f"{type(self).__name__}(polarized={polarized!r}): write polarized=True, "
-                "or leave it out."
-            )
+            problem = f"polarized={shown(polarized)} is not True or False"
+            hint = "write polarized=True, or leave it out"
+            self._keep(Wrong(problem, hint, "polarized="))
+            polarized = False
         self.polarized = polarized
-        self.circuit = _load_circuit(type(self).__name__, circuit) or self.default_circuit
+        self.circuit = _load_circuit(self, circuit) or self.default_circuit
         self.windings = self._pairs(pins, confirmed)
         # The starts of the windings come first, so that the three lines land side by side.
         ends = _unique(zip(*self.windings, strict=True))
         each = ends or [p for p in pins if not isinstance(p, tuple)]
         super().__init__(*each, symbol=symbol, default=default, confirmed=confirmed)
         self._state("draw", draw, (Watts, VA, Amps, HP))
-        read = None if tolerance is None else accepted(read_tolerance("tolerance", tolerance))
-        if read is not None:
-            self.stated["tolerance"] = read
-            self.at = written_at()
+        if tolerance is not None:
+            self._read("tolerance", read_tolerance("tolerance", tolerance))
 
     def _pairs(self, pins: Sequence[Any], confirmed: bool) -> tuple[tuple[Pin, Pin], ...]:
         """Read the windings that *pins* writes as pairs. Return none when it lists single pins."""
         if not any(isinstance(p, tuple) for p in pins):
             return ()
         if not all(isinstance(p, tuple) and len(p) == 2 for p in pins):
-            raise TypeError(
-                f"{type(self).__name__}: write each winding as a pair of pins, such as "
-                '("U1", "U2"), or write every pin by itself.'
+            wrong = Wrong(
+                f"{', '.join(map(_as_written, pins))} are not all pairs of pins",
+                'write each winding as a pair of pins, such as ("U1", "U2"), or write every pin '
+                "by itself",
             )
-        if _check_pins(self, pins, poles=True):
-            return _make_poles(_poles(pins, type(self).__name__), confirmed)
+            self._keep(wrong, fatal=True)
+        elif _check_pins(self, pins, poles=True):
+            return _make_poles(_poles(self, pins, type(self).__name__), confirmed)
         return ((Pin("?"), Pin("?")),)
 
     def with_pins(self, new: Callable[[Pin], Pin]) -> Self:
@@ -886,7 +933,7 @@ class Source(_Ends):
     ) -> None:
         super().__init__(*pins, symbol=symbol, default=default, confirmed=confirmed)
         self.minus = minus
-        self.circuit = _source_circuit(type(self).__name__, circuit)
+        self.circuit = _source_circuit(self, circuit)
         self._address(address)
         self._signal(signal)
 
@@ -950,7 +997,7 @@ class Core(Terminal):
     """One core of a cable. It follows the rules of a separate terminal. A `Cable` makes these."""
 
 
-class Attach:
+class Attach(Declared):
     """A face: a place on a device where another device can be mounted.
 
     A face is a socket unless it is declared with `plug=True`. The name of
@@ -1055,7 +1102,7 @@ class Attach:
         return f"Attach({', '.join(self.pins)}, kind={self.kind!r}{plug}{numbers})"
 
 
-class Connector:
+class Connector(Declared):
     """A kind of connector, with the color of the lead on each of its pins.
 
     `M8_3 = Connector("M8_3", {1: "BN", 3: "BU", 4: "BK"})` is an M8
@@ -1067,38 +1114,43 @@ class Connector:
     A `Sensor` names its connector with `connector=`, and so do a
     `Cordset` and an `Extension`. Two connectors are the
     same when their names and their pins are the same.
+
+    When the table can't be read, the build leaves out each device with the
+    connector.
     """
 
     def __init__(self, name: str, pins: Mapping[int | str, str]) -> None:
+        read = _connector_pins(pins)
         if not isinstance(name, str) or not name.strip():
-            raise TypeError(f"Connector({name!r}, ...): give the connector a name, such as M8_3.")
-        if not isinstance(pins, Mapping) or not pins:
-            raise TypeError(
-                f'Connector("{name}", ...): give each pin and its color, such as '
-                '{1: "BN", 3: "BU", 4: "BK"}.'
-            )
-        found: dict[str, str] = {}
-        for number, color in pins.items():
-            if isinstance(number, bool) or not isinstance(number, int | str) or not str(number):
-                raise TypeError(
-                    f'Connector("{name}", ...): {number!r} is not a pin number. Write a '
-                    "number or text, such as 1."
-                )
-            if not isinstance(color, str) or not color.strip():
-                raise TypeError(
-                    f'Connector("{name}", ...): pin {number} has the color {color!r}. '
-                    'Write its color as text, such as "BN".'
-                )
-            if str(number) in found:
-                raise TypeError(f'Connector("{name}", ...): pin {number} is written twice.')
-            found[str(number)] = color
-        if len(set(found.values())) != len(found):
-            raise TypeError(
-                f'Connector("{name}", ...): two pins have one color. Give each pin its own '
-                "color, because the color names the pin."
-            )
-        self.name = name
-        self.pins: dict[str, str] = found
+            hint = 'write its name in quotes, such as "M8_3"'
+            read = Wrong(f"{shown(name)} is not the name of a connector", hint)
+        self.name = str(name)
+        self.pins: dict[str, str] = {} if isinstance(read, Wrong) else read
+        if isinstance(read, Wrong):
+            self._keep(read, what=f"Connector({shown(name)}, ...)", fatal=True)
+
+    def leads(self, cordset: type) -> dict[str, str]:
+        """Return the color of each lead of the class *cordset*, by pin number.
+
+        They are the `colors` that the class states, or the connector's own.
+        Raise PartError when `colors` names a pin that the connector lacks,
+        or gives two leads one color.
+        """
+        # This module imports this one, so the import waits for a call.
+        from ferrule.findings import PartError
+
+        given = getattr(cordset, "colors", None)
+        if given is None:
+            return dict(self.pins)
+        read, token = _connector_pins(given), ""
+        extra = [n for n in read if n not in self.pins] if isinstance(read, dict) else []
+        if extra:
+            hint = f"use the pins of {self.name}: {', '.join(self.pins)}"
+            read, token = Wrong(f"{self.name} has no pin {extra[0]}", hint), extra[0]
+        if isinstance(read, Wrong):
+            what = f"{cordset.__name__}.colors"
+            raise PartError(what, read.message, read.hint, name="colors", token=token)
+        return {n: read[n] for n in self.pins if n in read}
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Connector):
@@ -1112,7 +1164,32 @@ class Connector:
         return self.name
 
 
-class Jumper:
+def _connector_pins(pins: object) -> dict[str, str] | Wrong:
+    """Return the color of the lead on each pin of a connector, or the mistake in the table *pins*."""
+    if not isinstance(pins, Mapping) or not pins:
+        problem = f"{shown(pins)} is not a table of the pins of a connector"
+        return Wrong(problem, 'give each pin and its color, such as {1: "BN", 3: "BU", 4: "BK"}')
+    found: dict[str, str] = {}
+    for number, color in pins.items():
+        if isinstance(number, bool) or not isinstance(number, int | str) or not str(number):
+            return Wrong(
+                f"{shown(number)} is not a pin number", "write a number or text, such as 1"
+            )
+        if not isinstance(color, str) or not color.strip():
+            problem = f"pin {number} has the color {shown(color)}"
+            return Wrong(problem, 'write its color as text, such as "BN"')
+        if str(number) in found:
+            return Wrong(f"pin {number} is written twice", f"write pin {number} once")
+        found[str(number)] = color
+    twice = next((c for c in found.values() if list(found.values()).count(c) > 1), None)
+    if twice is not None:
+        both = " and ".join(number for number, color in found.items() if color == twice)
+        problem = f"two pins have one color: {both} are {twice}"
+        return Wrong(problem, "give each pin its own color, because the color names the pin")
+    return found
+
+
+class Jumper(Declared):
     """A jumper that the device adds between two pins, such as a single-phase link.
 
     Each end is a pin of this device, or `"top:5L3"` for a pin of the device
@@ -1126,6 +1203,10 @@ class Jumper:
 
     def __init__(self, a: str, b: str, *, when: str | None = None) -> None:
         self.ends: tuple[str, str] = (str(a), str(b))
+        if when is not None and not isinstance(when, str):
+            problem = f"when={shown(when)} is not the name of an option"
+            self._keep(Wrong(problem, 'write it in quotes, such as when="bridged"', "when="))
+            when = None
         self.when = when
         self.at = _here()
         self.attr: str | None = None
@@ -1138,7 +1219,7 @@ class Jumper:
         return f"Jumper({self.ends[0]!r}, {self.ends[1]!r}{when})"
 
 
-class Joins:
+class Joins(Declared):
     """A group of pins that are connected inside the device, such as a module's commons.
 
     `commons = Joins("Common-1", "Common-2", "Common-3")` puts the three pins
@@ -1151,7 +1232,8 @@ class Joins:
 
     def __init__(self, *pins: str) -> None:
         if not pins:
-            raise TypeError("Joins needs two pins or more.")
+            hint = 'name two pins or more, such as Joins("C1", "C2")'
+            self._keep(Wrong("this Joins names no pin", hint))
         self.pins: tuple[str, ...] = tuple(str(p) for p in pins)
         self.at = _here()
         self.attr: str | None = None
@@ -1179,7 +1261,7 @@ class Faces:
     west: str = ""
 
 
-class Group:
+class Group(Declared):
     """Parts that share a common and a current budget, such as a PLC card's outputs.
 
     `outputs = Group("y", common=("V1", "V2"))` names parts that the type
@@ -1205,16 +1287,20 @@ class Group:
         per_point: Amps | None = None,
         per_common: Amps | None = None,
     ) -> None:
-        if not parts:
-            raise TypeError("Group needs one part or more.")
         names = (common,) if isinstance(common, str) else common
-        if not isinstance(names, tuple | list) or not all(isinstance(c, str) for c in names):
-            raise TypeError(
-                f"Group: common={shown(common)} is not a pin name. "
-                'Write a name such as common="C1", or several, such as common=("V1", "V2").'
-            )
-        if not names:
-            raise TypeError("Group needs a common pin.")
+        wrong = None
+        if not parts:
+            hint = 'name its parts, such as Group("y", common="C1")'
+            wrong = Wrong("a Group needs one part or more", hint)
+        elif not isinstance(names, tuple | list) or not all(isinstance(c, str) for c in names):
+            hint = 'write a name such as common="C1", or several, such as common=("V1", "V2")'
+            wrong = Wrong(f"common={shown(common)} is not a pin name", hint, "common=")
+        elif not names:
+            hint = 'name the pin, such as common="C1"'
+            wrong = Wrong("a Group needs a common pin", hint, "common=")
+        if wrong is not None:
+            self._keep(wrong)
+            names = ()
         self.parts: tuple[str, ...] = tuple(str(p) for p in parts)
         self.common: tuple[str, ...] = tuple(names)
         self.output = False
@@ -1229,10 +1315,10 @@ class Group:
         self.owner: type | None = DEFINING.get()
 
     def _rating(self, keyword: str, given: object) -> Amps | None:
-        """Read *given*, written as `keyword=`, as one current. Otherwise report it."""
-        if given is None:
-            return None
-        read = accepted(quantity(keyword, given, (Amps,)), self.at)
+        """Read *given*, written as `keyword=`, as one current. Return None for a mistake."""
+        read = None if given is None else quantity(keyword, given, (Amps,))
+        if isinstance(read, Wrong):
+            self._keep(read, at=self.at, code="rating-value")
         return read if isinstance(read, Amps) else None
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -1258,7 +1344,7 @@ class Group:
         return f"Group({', '.join(self.parts)}, common={', '.join(self.common)})"
 
 
-class Bus:
+class Bus(Declared):
     """Power that a device draws through the bus of the device that it plugs into.
 
     An expansion module that plugs into a PLC's CPU draws its logic power
@@ -1278,8 +1364,10 @@ class Bus:
         self.part = str(part)
         self.stated: dict[Kind, Quantity] = {}
         self.at: Where | None = None
-        read = None if draw is None else accepted(quantity("draw", draw, (Watts, VA, Amps)))
-        if read is not None:
+        read = None if draw is None else quantity("draw", draw, (Watts, VA, Amps))
+        if isinstance(read, Wrong):
+            self._keep(read, code="rating-value")
+        elif read is not None:
             self.stated["draw"] = read
             self.at = written_at()
         self.attr: str | None = None

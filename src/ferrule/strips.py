@@ -37,7 +37,7 @@ from ferrule.device import (
     report_faces,
     spoiled,
 )
-from ferrule.findings import UnknownName, Where, count, site
+from ferrule.findings import PartError, UnknownName, Where, count, site
 from ferrule.hints import Code, Hint, Named, Words, code_list, py_name, spread
 from ferrule.markings import (
     NOTE_HINT,
@@ -739,6 +739,8 @@ class Strip(Places):
     _regrouped: ClassVar[bool] = False
     # The connector of the part's ports, from `connector=` on the class line.
     _connector: ClassVar[Connector | None] = None
+    # The mistakes in the table of that connector. The strip then has none.
+    _misread: ClassVar[tuple[PartError, ...]] = ()
 
     def __init_subclass__(cls, connector: Connector | None = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -748,7 +750,9 @@ class Strip(Places):
                 "connector= a connector, such as M12_4, with no quotes."
             )
         if connector is not None:
-            cls._connector = connector
+            cls._connector = None if connector.mistakes else connector
+            cls._misread = connector.mistakes
+        cls._report_connector()
         stated: dict[str, tuple[Any, type[Strip]]] = {
             n: (v, cls) for n, v in vars(cls).items() if _is_stated(n, v)
         }
@@ -777,6 +781,12 @@ class Strip(Places):
             cls._regrouped = False
         elif groups:
             cls._regrouped = True
+
+    @classmethod
+    def _report_connector(cls) -> None:
+        """Report each mistake in the table of the connector, in each recording that uses the class."""
+        for err in cls._misread:
+            current().report_part(err)
 
     def __init__(
         self,
@@ -831,6 +841,7 @@ class Strip(Places):
         self._own_groups = bool(groups) or cls._regrouped
         # Whether the strip took a card's labels (`_take_card_labels`).
         self._labeled = False
+        cls._report_connector()
         readable = _check_class(project, cls, self.where)
         read = self._read_groups(project, unnamed, part, color, groups)
         if read is None or not readable:

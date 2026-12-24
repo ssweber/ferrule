@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, TypeVar, assert_type
 
 import pytest
-from refused import refused
+from refused import class_mistake, refused
 from test_build import caret_text
 
 import ferrule
@@ -361,7 +361,7 @@ def test_a_part_class_with_no_decorator_keeps_its_facts_on_each_device(tmp_path:
 
 def test_an_annotated_part_fact_is_refused() -> None:
     # Under @dataclass, the annotation would make `part` a keyword of the declaration again.
-    with pytest.raises(TypeError, match=r"Bad\.part: write it as a plain class attribute"):
+    with pytest.raises(TypeError, match=r"Bad\.part: .* write it as a plain class attribute"):
 
         @dataclass(kw_only=True)
         class Bad(Breaker):
@@ -501,7 +501,7 @@ def test_option_value_builds_the_part_and_the_name_means_the_part(
 
 
 def test_a_rule_that_is_not_a_static_method_is_refused() -> None:
-    with pytest.raises(TypeError, match="declare it with @staticmethod"):
+    with pytest.raises(TypeError, match="check is not a static method"):
 
         @dataclass(kw_only=True)
         class Bad(Device):
@@ -524,8 +524,8 @@ def test_a_jumper_option_must_be_the_hosts(declaring: ferrule.RecordedProject) -
         top = Attach(kind="k", plug=True)
         link = Jumper("A1", "top:A2", when="bridged")
 
-    with pytest.raises(TypeError, match="names an option of Bad"):
-        Bad("B1")
+    assert Bad("B1")._rec.jumpers == {}
+    assert "names an option of Bad itself" in class_mistake(declaring)
 
 
 def test_a_guard_must_name_a_pin_label_or_part_of_its_type(
@@ -544,23 +544,31 @@ def test_a_guard_must_name_a_pin_label_or_part_of_its_type(
     class Bad(Device):
         trip = Contact(nc=("95", "96"), guards="lamp")
 
-    with pytest.raises(TypeError, match="no pin, label or part lamp to guard"):
-        Bad("B1")
+    assert Bad("B1")._rec.parts["trip"].guards is None
+    finding = refused(declaring)
+    assert finding.code == "unknown-pin"
+    assert finding.message == "the Contact trip of Bad guards lamp, which Bad doesn't have"
 
 
 def test_joins_names_two_pins_of_its_type_or_more(declaring: ferrule.RecordedProject) -> None:
-    with pytest.raises(TypeError, match="two pins or more"):
-        Joins()
+    @dataclass(kw_only=True)
+    class Empty(Device):
+        coil = Load("A1", "A2")
+        commons = Joins()
+
+    assert Empty("E1")._rec.joins == ()
+    assert "this Joins names no pin" in class_mistake(declaring)
+    declaring.findings.clear()
 
     @dataclass(kw_only=True)
     class One(Device):
         coil = Load("A1", "A2")
         commons = Joins("A1")
 
-    with pytest.raises(
-        TypeError, match=r"One.commons: Joins needs two pins or more, and A1 names 1\."
-    ):
-        One("O1")
+    assert One("O1")._rec.joins == ()
+    said = "the Joins commons of One names one pin, A1, and joins it to nothing"
+    assert said in class_mistake(declaring)
+    declaring.findings.clear()
 
     @dataclass(kw_only=True)
     class Bad(Device):
@@ -618,8 +626,8 @@ def test_a_jumper_end_is_one_pin(declaring: ferrule.RecordedProject) -> None:
         top = Attach(kind="k", plug=True)
         link = Jumper("coil", "top:5L3")
 
-    with pytest.raises(TypeError, match="coil names 2 pins. A jumper end is one pin."):
-        Bad("B1")
+    assert Bad("B1")._rec.jumpers == {}
+    assert "names coil, which is 2 pins, A1 and A2" in class_mistake(declaring)
 
 
 def test_option_without_its_part_has_no_part(declaring: ferrule.RecordedProject) -> None:

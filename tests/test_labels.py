@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from refused import refused
+from refused import class_mistake, refused
 from test_build import caret_text
 from texts import without_ratings
 
@@ -504,11 +504,8 @@ def test_a_face_that_names_a_new_label_says_which_name_to_write(tmp_path: Path) 
         '    west = "C1 C2 3 4 5 6 7 8"\n'
         'K1 = FacedCard("K1").spare()'
     )
-    with pytest.raises(
-        TypeError,
-        match="Write the type's names 1 and 2, which FacedCard.labels renames to C1 and C2.",
-    ):
-        record(tmp_path, devices)
+    advice = "Write the type's names 1 and 2, which FacedCard.labels renames to C1 and C2."
+    assert advice in class_mistake(record(tmp_path, devices))
 
 
 @pytest.mark.parametrize(
@@ -543,12 +540,16 @@ def test_labels_that_are_not_a_dict_of_text_raise_type_error() -> None:
         class Spaced(LimitSwitch):
             labels = "1 2"  # ty: ignore[invalid-assignment]
 
-    with pytest.raises(TypeError, match=r"Numbered\.labels: 13: '1' is not a pin name and a label"):
+    with pytest.raises(
+        TypeError, match=r"Numbered\.labels: \{13: '1'\} is not a dict from each pin"
+    ):
 
         class Numbered(LimitSwitch):
             labels = {13: "1"}  # ty: ignore[invalid-assignment]
 
-    with pytest.raises(TypeError, match=r"Annotated\.labels: write it as a plain class attribute"):
+    with pytest.raises(
+        TypeError, match=r"Annotated\.labels: .* write it as a plain class attribute"
+    ):
 
         class Annotated(LimitSwitch):
             labels: dict[str, str] = {"13": "1"}  # ty: ignore[incompatible-attribute-override]

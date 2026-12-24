@@ -9,6 +9,7 @@ in other orders.
 
 from __future__ import annotations
 
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -739,7 +740,7 @@ with Location("Main"):
         ("unknown-pin", "the Jumper single_phase of Small names 4T2, which Small doesn't have")
     ]
     assert finding.hint == (
-        "declare single_phase again in Small, with pins of Small: 1, 2, 3, 4, 95, 96"
+        "declare single_phase again in Small, and use a pin of Small: 1, 2, 3, 4, 95, 96"
     )
 
 
@@ -755,6 +756,33 @@ def test_a_wrong_name_is_one_finding_for_a_class_and_the_class_that_inherits_it(
     text = text.replace("class Mine(Card): pass", 'class Mine(Card): c3 = Pin("C3")')
     said = [("unknown-pin", "the Joins tie of Mine names C9, which Mine doesn't have")]
     assert messages(build_all(tmp_path, text)[1]) == said
+
+
+def test_a_wrong_name_in_what_define_returns_is_one_finding_for_a_class_and_its_subclass(
+    tmp_path: Path,
+) -> None:
+    # No class body has the name `tie`, so the class that writes define() declares it.
+    devices = [WIRED, WIRED.replace("D1", "D2").replace("Card(", "Mine(")]
+    text = card("XX", *devices, rows="load(D1); load(D2)").replace(
+        "tie = XX",
+        'def define(self): return {**super().define(), "tie": Joins("C1", "C9")}',
+    )
+    path, built = build_all(tmp_path, text)
+    (finding,) = without_ratings(built.findings)
+    assert finding is found(built.findings, "unknown-pin", path, line_of(text, "def define"))
+    assert finding.message == "the Joins tie of Card names C9, which Card doesn't have"
+
+
+def test_an_apart_group_names_its_points_in_one_order(tmp_path: Path) -> None:
+    # The rows number the points, so a file with its rows in another order swaps the numbers.
+    rows = ["    with wire(LS1): feed(D1.a)", "    with wire(LS2): feed(D1.b)"]
+    said = []
+    for order in (rows, rows[::-1]):
+        sheet = "\n".join(["with power(P):", *order])
+        text = typed(f'{LS}\nD1 = Bridge("D1").spare("2", "6")', sheet)
+        said.append(messages(build_all(tmp_path, text)[1]))
+    assert said[0] == said[1]
+    assert ("linked-apart", "D1 joins 1 and 5 inside, and they are on 1 and 2.") in said[0]
 
 
 # Each case: the declaration, the wires of D1 and of the lamps H1 and H2, and every other finding
@@ -819,6 +847,109 @@ def test_a_wrong_name_hides_no_turned_switch(tmp_path: Path) -> None:
         ("not-fed", "the supply of D1 is on pin 2, its load side"),
         ("unknown-pin", "the Joins tie of Card names C9, which Card doesn't have"),
     ]
+
+
+# Each case: the declaration, and the code, the message, the caret text and the hint of its finding.
+CONTRADICTIONS = {
+    "a guard of nothing": (
+        'Contact(no=("13", "14"), guards="zz")',
+        "unknown-pin",
+        "the Contact tie of Card guards zz, which Card doesn't have",
+        '"zz"',
+        "use a pin or a part of Card: A1, A2, C1, C2, C3, X1, logic, x",
+    ),
+    "a face that the type lacks": (
+        'Jumper("A1", "tpo:5L3")',
+        "unknown-face",
+        "the Jumper tie of Card names the face tpo, which Card doesn't have",
+        '"tpo:5L3"',
+        "declare the face in Card: tpo = Attach(...)",
+    ),
+    "a jumper to a pin of its own part": (
+        'Jumper("logic", "A1")',
+        "part-class",
+        "the Jumper tie of Card names logic, which is 2 pins, A1 and A2. A jumper end is one pin",
+        '"logic"',
+        'write "A2" in place of "logic"',
+    ),
+    "a Joins of one pin": (
+        'Joins("C1")',
+        "part-class",
+        "the Joins tie of Card names one pin, C1, and joins it to nothing",
+        'Joins("C1")',
+        'name "C1" with another pin of Card: A1, A2, C2, C3, X1',
+    ),
+    "a common pin that no pole has": (
+        'Group("a", common="C1"); a = Through("1", "2")',
+        "part-class",
+        "the pole 1-2 of a has no pin in common= of the Group tie of Card",
+        'common="C1"',
+        "name one pin of each pole in common=",
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", ["Card", "Mine"], ids=["its own class", "the user's base class"])
+@pytest.mark.parametrize("name", list(CONTRADICTIONS))
+def test_a_declaration_that_contradicts_its_type_is_one_finding(
+    tmp_path: Path, name: str, kind: str
+) -> None:
+    decl, code, message, caret, hint = CONTRADICTIONS[name]
+    own = {"Contact": '"13", "14"', "Group": '"1", "2"'}.get(decl.split("(")[0])
+    wired = WIRED + (f".spare({own})" if own else "")
+    devices = [line.replace("Card(", f"{kind}(") for line in (wired, wired.replace("D1", "D2"))]
+    text = card(decl, *devices, rows="load(D1); load(D2)")
+    text = text.replace("import Group", "import Contact, Through, Group")
+    path, built = build_all(tmp_path, text)
+    (finding,) = without_ratings(built.findings)
+    assert finding is found(built.findings, code, path, line_of(text, f"tie = {decl}"))
+    assert (finding.message, finding.hint) == (message, hint)
+    assert caret_text(finding) == caret
+    # The devices are built without the wrong declaration, and so is the rest of the drawing.
+    assert [device.tag for device in built.devices] == ["D1", "D2"]
+
+
+@pytest.mark.parametrize("name", list(CONTRADICTIONS))
+def test_a_declaration_that_contradicts_its_type_hides_no_open_pin(
+    tmp_path: Path, name: str
+) -> None:
+    decl = CONTRADICTIONS[name][0]
+    text = card(decl, 'D1 = Card("D1").pin({"C1": N, "C2": N, "X1": P})')
+    _, built = build_all(tmp_path, text.replace("import Group", "import Contact, Through, Group"))
+    assert ("unconnected-pin", "D1:C3 is unconnected") in messages(built)
+
+
+def test_a_part_in_two_groups_is_one_finding_whatever_their_order(tmp_path: Path) -> None:
+    said = []
+    for first, second in (('"1"', '"2"'), ('"2"', '"1"')):
+        decl = (
+            f'Group("a", common={first}); two = Group("a", common={second}); a = Through("1", "2")'
+        )
+        text = card(decl, WIRED + '.spare("1", "2")').replace(
+            "import Group", "import Through, Group"
+        )
+        said.append(messages(build_all(tmp_path, text)[1]))
+    assert said[0] == said[1] == [("part-class", "a is in two Groups of Card, tie and two")]
+
+
+def test_the_groups_that_share_parts_have_the_same_findings_in_any_order(tmp_path: Path) -> None:
+    groups = [
+        'one = Group("a", common="1")',
+        'two = Group("a", "b", common=("1", "3"))',
+        'tri = Group("b", common="3")',
+    ]
+    said = []
+    for order in permutations(groups):
+        decl = "; ".join(['Joins("C1", "C2")', *order])
+        decl += '; a = Through("1", "2"); b = Through("3", "4")'
+        text = card(decl, WIRED + '.spare("1", "2", "3", "4")')
+        text = text.replace("import Group", "import Joins, Through, Group")
+        said.append(sorted(messages(build_all(tmp_path, text)[1])))
+    assert said[0] == [
+        ("part-class", "a is in two Groups of Card, one and two"),
+        ("part-class", "b is in two Groups of Card, tri and two"),
+    ]
+    assert all(each == said[0] for each in said)
 
 
 def test_a_group_with_an_unknown_name_adds_no_finding_where_show_names_it(tmp_path: Path) -> None:

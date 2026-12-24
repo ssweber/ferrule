@@ -10,7 +10,7 @@ from ferrule.connect import groups, side_code
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
-from ferrule.project import DeviceRec, Element, part_name
+from ferrule.project import DeviceRec, Element, name_order, part_name
 from ferrule.resolve import Model
 from ferrule.screws import UnfedScrew
 from ferrule.strips import TerminalPart
@@ -85,6 +85,32 @@ def terminal_not_fed(model: Model) -> list[Finding]:
     return list(found.values())
 
 
+def open_mates(model: Model) -> dict[int, int]:
+    """Return the other pin of the pole of each unfed screw, for the poles with no wire on either side.
+
+    The `not-fed` finding of the screw names both pins. The common of a
+    changeover contact is in two poles, and has no such pin.
+    """
+    col = model.collected
+    found: dict[int, int] = {}
+    for screw in model.unfed:
+        rec = screw.element.device
+        poles = [
+            {col.pin(rec, a.name), col.pin(rec, b.name)}
+            for part in rec.parts.values()
+            if isinstance(part, Through)
+            for a, b in (*part.poles, *part.nc)
+        ]
+        mates = [pole - {screw.node} for pole in poles if screw.node in pole]
+        if screw.ring or len(mates) != 1:
+            continue
+        for mate in mates[0]:
+            known = mate in model.connected or mate in model.unresolved or mate in model.spared
+            if not known and model.id(mate) not in model.spares:
+                found[screw.node] = mate
+    return found
+
+
 def screw_not_fed(model: Model) -> list[Finding]:
     """Report each device screw that something starts from and that nothing else connects.
 
@@ -108,7 +134,8 @@ def _backward(screws: Sequence[UnfedScrew]) -> Finding:
     When the supply comes through another switch the right way, that switch
     can be meant to feed the same load, such as the second contactor of a
     pair. The mistake is then a missing feed or a turned device, and the hint
-    gives both ways out.
+    gives both ways out. When only a neutral is there, nothing feeds the
+    device, and the finding names the neutral.
     """
     rec = screws[0].element.device
     order = list(rec.pins)
@@ -119,7 +146,12 @@ def _backward(screws: Sequence[UnfedScrew]) -> Finding:
     at = sorted(dict.fromkeys(screw.element.where for screw in screws), key=_spot)
     label = f"the supply of {rec.called} is on {pin} {load}, its load side"
     hint = f"move the supply to {pin} {line}, and start {the_wire} to the load at {pin} {load}"
-    if any(screw.through_switch for screw in screws):
+    neutrals = sorted({screw.neutral for screw in screws}, key=name_order)
+    if all(neutrals):
+        label = f"only the neutral {joined(neutrals)} comes to {pin} {load} of {rec.called}, "
+        label += f"its load side, and nothing comes to {pin} {line}"
+        hint = f"feed {pin} {line} from a line, and put {the_wire} to the load on {pin} {load}"
+    elif any(screw.through_switch for screw in screws):
         label = f"a supply comes to {pin} {load} of {rec.called}, its load side, "
         label += f"and none to {pin} {line}"
         hint = f"feed {pin} {line}. Or, if {rec.called} is the wrong way round, {hint}"
@@ -134,6 +166,10 @@ def _not_fed(model: Model, screw: UnfedScrew) -> Finding:
     if part is not None:
         hint = Hint("end a row on the part with ", Code("feed(", part, ")"))
     label = f"nothing else connects {text}"
+    mate = open_mates(model).get(screw.node)
+    if mate is not None:
+        label += f", and {model.text(mate)} on the other side of its pole is unconnected too"
+        hint = "connect both screws to their points with a row, a .pin() or ret="
     if screw.ring:
         label = f"the wires from {text} lead back to it, and nothing else connects it"
     return finding("not-fed", site(screw.element.where, label), hint=hint)

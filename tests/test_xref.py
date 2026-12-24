@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from page_checks import references_of, unnamed_references
+from refused import class_mistake
 from test_build import TUMBLER, build_text
 
 import ferrule
@@ -391,12 +392,11 @@ def test_a_device_with_two_coils_prints_the_pairs_that_its_type_states(tmp_path:
     named(built, found)
 
 
-def test_moves_that_name_a_part_the_type_lacks_is_a_type_error(tmp_path: Path) -> None:
+def test_moves_that_name_a_part_the_type_lacks_is_a_finding(tmp_path: Path) -> None:
     text = TWIN.replace("{moves}", '    moves = {"three": ("first",)}\n')
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(TypeError, match="Twin.moves: the type has no part 'three'"):
-        ferrule.record(path)
+    assert "the type has no part 'three'" in class_mistake(ferrule.record(path))
 
 
 def test_relay_module_coil_n_moves_channel_n(tmp_path: Path) -> None:
@@ -413,20 +413,18 @@ def test_relay_module_coil_n_moves_channel_n(tmp_path: Path) -> None:
     assert r5.moves == {f"coil[{n}]": (f"ch[{n}]",) for n in range(1, 5)}
 
 
-def test_two_parts_that_move_one_part_is_a_type_error(tmp_path: Path) -> None:
+def test_two_parts_that_move_one_part_is_a_finding(tmp_path: Path) -> None:
     text = TWIN.replace("{moves}", '    moves = {"one": ("first",), "two": ("first",)}\n')
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(TypeError, match="'one' and 'two' both move 'first'"):
-        ferrule.record(path)
+    assert "'one' and 'two' both move 'first'" in class_mistake(ferrule.record(path))
 
 
-def test_a_misspelled_moved_part_is_a_type_error(tmp_path: Path) -> None:
+def test_a_misspelled_moved_part_is_a_finding(tmp_path: Path) -> None:
     text = TWIN.replace("{moves}", '    moves = {"one": ("frist",)}\n')
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
-    with pytest.raises(TypeError, match="Twin.moves: the type has no part 'frist' for 'one'"):
-        ferrule.record(path)
+    assert "the type has no part 'frist' for 'one'" in class_mistake(ferrule.record(path))
 
 
 # Every shipped type that sets `moves`, declared with every option that builds a part.

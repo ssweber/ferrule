@@ -15,6 +15,7 @@ from ferrule.checks._common import (
     what_at,
 )
 from ferrule.checks.connectors import open_faces
+from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, code_list, spread
@@ -144,10 +145,13 @@ def unconnected_pins(model: Model) -> list[Finding]:
     The load side of a part that a row feeds and no `power()` starts from has
     a `not-started` finding, which covers the parts mounted on it too. The
     pins of a pre-made cable's open end have `cable-open` or
-    `cordset-missing` (`ferrule.checks.connectors`).
+    `cordset-missing` (`ferrule.checks.connectors`). When a row starts from
+    one side of a pole and nothing connects either side, the `not-fed`
+    finding names both pins (`ferrule.checks.strips`).
     """
     spares = set(model.spares)
     not_started = {node for _, load in _not_started(model) for node in load.pins}
+    mates = set(open_mates(model).values())
     found = []
     for rec in model.project.devices:
         if not _checked(model, rec):
@@ -161,6 +165,7 @@ def unconnected_pins(model: Model) -> list[Finding]:
                 or node in model.unresolved
                 or node in model.spared
                 or node in not_started
+                or node in mates
                 or model.id(node) in spares
             ):
                 continue

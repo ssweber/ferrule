@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
-from ferrule.connect import JOINING, Collected, Connection, Ret, groups
+from ferrule.connect import JOINING, Collected, Connection, Node, Ret, groups
 from ferrule.parts import Pin, Through
 from ferrule.project import DeviceRec, Element
 
@@ -31,7 +31,8 @@ class UnfedScrew:
     breaker with its supply on pin 2 has such a pole. A changeover contact
     has none, because its common is the line pin of two poles.
     `through_switch` is True when that supply comes only from the load side
-    of another switch.
+    of another switch. `neutral` is the name of the neutral when nothing but
+    a neutral comes to that load pin, and "" otherwise.
     """
 
     element: Element
@@ -39,6 +40,7 @@ class UnfedScrew:
     ring: bool = False
     backward: tuple[Pin, Pin] | None = None
     through_switch: bool = False
+    neutral: str = ""
 
 
 @dataclass
@@ -286,8 +288,13 @@ class _Tracer:
             nodes = self.col.nodes
             el, node = min(named, key=lambda s: (_spot(s[0]), nodes[s[1]].key))
             pole = self._reversed(el.device, node)
-            certain = pole is None or self._fed(self.col.pin(el.device, pole[1].name), certain=True)
-            self.unfed.append(UnfedScrew(el, node, ring, pole, not certain))
+            load = None if pole is None else self.col.pin(el.device, pole[1].name)
+            certain = load is None or bool(self._feeds(load, certain=True))
+            feeds = [] if load is None else self._feeds(load)
+            rails = [n.rail for n in feeds if n.rail is not None and n.rail.neutral]
+            only = bool(rails) and len(rails) == len(feeds)
+            neutral = " and ".join(rail.name for rail in rails) if only else ""
+            self.unfed.append(UnfedScrew(el, node, ring, pole, not certain, neutral))
 
     def _reversed(self, rec: DeviceRec, node: int) -> tuple[Pin, Pin] | None:
         """Return the pole of *rec* that starts at *node*, when its load side is the one that is fed."""
@@ -299,12 +306,12 @@ class _Tracer:
             if self.col.pin(rec, line.name) == node
         ]
         # The common of a changeover contact starts two poles.
-        if len(poles) == 1 and self._fed(self.col.pin(rec, poles[0][1].name)):
+        if len(poles) == 1 and self._feeds(self.col.pin(rec, poles[0][1].name)):
             return poles[0]
         return None
 
-    def _fed(self, node: int, *, certain: bool = False) -> bool:
-        """Say whether a circuit comes to *node* from a rail that is no earth rail, or from a supply.
+    def _feeds(self, node: int, *, certain: bool = False) -> list[Node]:
+        """Return each rail that is no earth rail, and each supply, that brings a circuit to *node*.
 
         The circuit may come through other switches, and through each one from
         either side. So the second of two breakers has its supply on the load
@@ -323,14 +330,15 @@ class _Tracer:
             through += [(end, a) for _, a, end in col.passes]
         for b, a in [*starts, *through]:
             after.setdefault(self.whole(b), set()).add(self.whole(a))
-        sources = {
-            self.whole(n.index)
+        at = self.whole(node)
+        reached = {at, *_follow(after, at)}
+        return [
+            n
             for n in col.nodes
             if (n if n.supply_of is None else col.nodes[n.supply_of]).source
             and n.index not in col.earth
-        }
-        at = self.whole(node)
-        return not sources.isdisjoint({at, *_follow(after, at)})
+            and self.whole(n.index) in reached
+        ]
 
     # ── fed parts ───────────────────────────────────────────────────────
 

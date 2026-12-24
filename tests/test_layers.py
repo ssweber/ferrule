@@ -26,6 +26,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "ferrule"
 # helpers `check_interlock` and `DeviceView`, and the catalog is not a recording module.
 RECORDER = {
     "carets",
+    "class_facts",
     "colors",
     "contacts",
     "context",
@@ -101,7 +102,7 @@ RECORDER = {
 # module answers from the placement.
 LAYERS = {name: RECORDER for name in RECORDER} | {
     "colors": set(),
-    "details": {"colors", "data"},
+    "details": {"colors", "data", "findings"},
     "tables": {"built"},
     "ends": {"built", "project"},
     "wirelist": {"built", "tables"},

@@ -45,7 +45,7 @@ from ferrule.device import (
     spoiled,
     to_element,
 )
-from ferrule.findings import STAND_IN, Frame, RecordError, StandIn, Where, site
+from ferrule.findings import STAND_IN, Frame, PartError, RecordError, StandIn, Where, site
 from ferrule.hints import Code, Hint, New, Words, code_list, spread
 from ferrule.markings import TerminalRef
 from ferrule.mount import pair
@@ -761,6 +761,7 @@ def comment(text: str) -> None:
 
 def finish(project: RecordedProject) -> None:
     """Report what can only be decided once the whole file has run."""
+    project.report_parts()
     if project._comment is not None:
         _report_dangling(project, project._comment)
         project._comment = None
@@ -1491,8 +1492,12 @@ def _part_type_fix(role: str, item: Code, text: str) -> Hint:
             return Hint("in a row, write ", spread(ways, last=" or "), f", by what {text} does")
 
 
-def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: object = None) -> None:
+def part_type(
+    kind: str, role: str, items: Sequence[Any], index: int, inner: object = None
+) -> PartError:
     """Report a part type called on something that is not a pin name, such as Load(R1).
+
+    Return the mistake too, for the part that keeps it.
 
     *kind* is the name of the part type that was called, and *role* is its role,
     or "Pin". *items* are the arguments of the call, and the one at *index* is
@@ -1517,12 +1522,13 @@ def part_type(kind: str, role: str, items: Sequence[Any], index: int, inner: obj
         project._tried.add(parent)
         hint = _part_type_fix(role, code, text)
     else:
-        hint = f'give pin names as strings, such as {kind}("A1")'
-    project.report(
-        "part-type",
-        site(at, f"{kind} declares a part of a device type, and accepts only pin names"),
-        hint=hint,
-    )
+        poles = {"Contact": 'Contact(no=("13", "14"))', "Through": 'Through("1", "2")'}
+        example = poles.get(kind, f'{kind}("A1")')
+        hint = f"give pin names as strings, such as {example}"
+    label = f"{kind} declares a part of a device type, and accepts only pin names"
+    err = PartError(kind, label, hint, where=at, code="part-type")
+    project.report_part(err)
+    return err
 
 
 def _role_fix(role: str, item: Code) -> Hint:
