@@ -12,6 +12,7 @@ from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, Words, spread
+from ferrule.movers import trips
 from ferrule.project import Element, PinDecl, Point, Switched, name_order, py_name
 from ferrule.quantities import Value
 from ferrule.resolve import Model, ModelPoint
@@ -97,6 +98,33 @@ def joined(texts: list[str]) -> str:
     if len(texts) < 2:
         return "".join(texts)
     return ", ".join(texts[:-1]) + " and " + texts[-1]
+
+
+def soft_starter_hint(model: Model, pins: Collection[int]) -> str:
+    """Return the end of a hint, for poles that can be those of a soft starter.
+
+    A user's own class of a soft starter looks like an overload when its
+    poles move a fault contact and it doesn't say what it is. An overload
+    has no control supply, so the hint is only for a device with one. *pins*
+    are pins of the poles. The text is empty when there is no such device.
+    """
+    nodes = [model.collected.nodes[n] for n in pins]
+    recs = {
+        node.device.tag: node.device
+        for node in nodes
+        if node.device is not None
+        and not (node.device.contactor or node.device.soft_starter)
+        and any(part.role == "Load" for part in node.device.parts.values())
+        and any(
+            trips(node.device, name) and node.pin in part.pin_names
+            for name, part in node.device.parts.items()
+        )
+    }
+    texts = [
+        f". If {tag} is a soft starter, write `soft_starter = True` in the class {rec.type}"
+        for tag, rec in sorted(recs.items())
+    ]
+    return "".join(texts)
 
 
 def pair_text(model: Model, pair: Pair) -> str:

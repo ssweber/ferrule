@@ -9,8 +9,8 @@ other condition stays, so a place that fails one of them is still an error.
 - Rows from two or more starters may meet at a terminal, when nothing else
   that is wired there could feed it. A starter is a contactor or a soft
   starter (`Side.starter`). The check `contactors-both-on` warns that the
-  starters must not be on at the same time, unless one is a soft starter and
-  the other only bypasses it. An overload, a breaker or a fuse may stand
+  starters must not be on at the same time, unless one of them only bypasses
+  a soft starter. An overload, a breaker or a fuse may stand
   between a starter and the terminal. The line side of a part has a rule of
   its own (`resolve._Resolver._from_starters`).
 - Two outputs of sensors or PLCs may meet at a terminal, when a contact
@@ -199,8 +199,10 @@ class Feeders:
     `sides` finds the side of a part by the two pins of a pole. `carried`
     lists the line pin and the load pin of each pole of an overload, a
     breaker or a fuse. `closed` lists them and those of the disconnects, in
-    the order of their names, each pole both ways round. `starters` lists each
-    contactor and soft starter with the load pins of its main poles.
+    the order of their names, each pole both ways round. `upstream` adds the
+    main poles of the starters to `closed`, each from its load pin to its line
+    pin. `starters` lists each contactor and soft starter with the load pins
+    of its main poles.
     """
 
     def __init__(self, project: RecordedProject, col: Collected) -> None:
@@ -215,9 +217,10 @@ class Feeders:
                             self.sides[pins] = side
         poles = [(a, b, self.sides[frozenset((a, b))]) for a, b in col.poles]
         self.carried = [(a, b) for a, b, side in poles if side.carries]
-        closed = [x for x in poles if x[2].carries or x[2].by_hand]
-        closed.sort(key=lambda x: (name_order(x[2].text), x[:2]))
+        ordered = sorted(poles, key=lambda x: (name_order(x[2].text), x[:2]))
+        closed = [x for x in ordered if x[2].carries or x[2].by_hand]
         self.closed = [x for a, b, side in closed for x in ((a, b, side), (b, a, side))]
+        self.upstream = [*self.closed, *((b, a, s) for a, b, s in ordered if s.starter is not None)]
         starters: dict[int, tuple[DeviceRec, set[int]]] = {}
         for _, b, side in poles:
             if side.starter is not None:
@@ -286,14 +289,12 @@ class Feeders:
         them, because joining their load sides would then bypass it.
         """
         place = self._run(terminal)
-        if place in self._live:
+        if place in self._live or self._fed_from_behind(place):
             return False
         lines: dict[int, set[int]] = {}
         for feed in self._opens.get(place, []):
             if feed.starter is not None and feed.forward:
                 lines.setdefault(feed.starter, set()).add(feed.start)
-            elif feed.start != place and self._live & self._reach(feed.start, place):
-                return False
         if len(lines) < 2 or any(len(each) > 1 for each in lines.values()):
             return False
         for starter, (line,) in lines.items():
@@ -305,7 +306,58 @@ class Feeders:
                 return False
         return True
 
-    def same_lines(self, one: int, two: int) -> bool:
+    def _fed_from_behind(self, place: int) -> bool:
+        """Say whether a line could feed *place* in another way than through starters that feed it.
+
+        The search follows a starter both ways, with one exception. When a
+        starter leads from *place* to a point, the search skips the other
+        starters that feed the point. The two are a pair, such as a reversing
+        pair, and `contactors-both-on` is the finding about them. The first
+        round finds these points, and the second one follows the starters that
+        feed any other point.
+        """
+        paired = {place}
+        for second in (False, True):
+            walk = [place]
+            for at in walk:
+                for feed in self._opens.get(at, []):
+                    if feed.starter is not None and feed.forward:
+                        if at in paired or not second:
+                            continue
+                    elif feed.starter is not None and not second:
+                        paired.add(feed.start)
+                    if feed.start in self._live:
+                        return True
+                    if feed.start not in walk:
+                        walk.append(feed.start)
+        return False
+
+    def bypasses(self, one: int, two: int) -> bool:
+        """Say whether one of the starters *one* and *two* only bypasses a soft starter.
+
+        The soft starter is the other one, or it stands on the way to the
+        other one and to no other contactor. Both ways start from the same
+        lines.
+        """
+        first, second = self._soft_starters(one), self._soft_starters(two)
+        return bool(first - second) != bool(second - first) and self._same_lines(one, two)
+
+    def _soft_starters(self, starter: int) -> set[int]:
+        """Return the soft starters that current passes on the way to the load side of *starter*.
+
+        One that feeds two contactors is left out. While it runs one motor, a
+        bypass of the other motor would connect its output to the lines.
+        """
+        feeds = [(end, f) for end, each in self._opens.items() for f in each if f.forward]
+        runs = {run for _, f in feeds if f.starter == starter for run in self._reach(f.start)}
+        found = {starter}
+        for soft in {f.starter for end, f in feeds if end in runs - self._live} - {None}:
+            behind = {end for end, f in feeds if f.starter == soft}
+            if len({f.starter for _, f in feeds if f.start in behind} - {None}) == 1:
+                found.add(soft)
+        return {id(rec) for rec, _ in self.starters if not rec.contactor} & found
+
+    def _same_lines(self, one: int, two: int) -> bool:
         """Say whether the starters *one* and *two* feed each place that they share from one line.
 
         The two may start at one point, or a contactor may stand before one of
@@ -322,19 +374,16 @@ class Feeders:
                     return False
         return True
 
-    def _reach(self, run: int, place: int | None = None) -> set[int]:
+    def _reach(self, run: int) -> set[int]:
         """Return *run* and the runs that could feed it, up to the first live one on each way.
 
-        With a *place*, the search avoids that run, and it follows a starter
-        both ways. Without one, it goes from the load side of a starter to its
-        line side only.
+        The search goes from the load side of a starter to its line side only.
         """
         found = {run}
         walk = [run]
         for at in walk:
             for feed in [] if at in self._live else self._opens.get(at, []):
-                back = feed.starter is None or feed.forward or place is not None
-                if back and feed.start != place and feed.start not in found:
+                if (feed.starter is None or feed.forward) and feed.start not in found:
                     found.add(feed.start)
                     walk.append(feed.start)
         return found
