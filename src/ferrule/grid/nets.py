@@ -55,6 +55,7 @@ arrow that the sheet draws as one page. Each fault is one of these:
     pin starts at that other terminal, or the row names that terminal next.
     The page then has to draw it with a line that comes to it and a line
     that leads on.
+  - An `as` name that stands in a row needs a line at one of its cells.
 - "false": a stretch of line that the build has no wire for. A stretch
   is the wire cells that are joined with no pin between them.
 - "misnamed": a port that names the wrong wire for its line. The build
@@ -868,6 +869,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             text = "a wire with four open sides"
             found.append(Fault("join", text, (track, column), page.label))
     found += _in_air(pages, lines, built, asked.left, screws)
+    found += _bare_names(pages)
     # A pin that a row names is "undrawn" already when no cell draws it.
     named = asked.named | asked.started
     terminals = _terminals(pages, built, sheet, named)
@@ -1938,6 +1940,31 @@ def _ties(built: BuiltProject, drawn: Collection[NodeId]) -> list[tuple[NodeId, 
                 elif (pin, start) not in found:
                     found[start, pin] = None
     return list(found)
+
+
+def _bare_names(pages: Sequence[Grid]) -> list[Fault]:
+    """Return a fault for each `as` name in a row that no line of the pages comes to or leaves.
+
+    When the block that starts from a name starts no line, no other rule
+    asks for the line to the name. A name in a header is left out here. A
+    name of a row that the build rejects has no point, and needs no line.
+    """
+    lined: set[tuple[NodeId, str]] = set()
+    bare: dict[tuple[NodeId, str], Fault] = {}
+    for page in pages:
+        for at, cell in sorted(page.cells.items()):
+            if cell.glyph is None or cell.w is None or cell.w.point is None:
+                continue
+            glyph = page.glyphs[cell.glyph]
+            if glyph.kind not in ("point", "arrow") or glyph.across:
+                continue
+            name = (cell.w.point, glyph.text)
+            if cell.sides:
+                lined.add(name)
+            else:
+                text = f"the line to the name {glyph.text}"
+                bare.setdefault(name, Fault("loose", text, at, page.label, ends=(cell.w.point,)))
+    return [fault for name, fault in bare.items() if name not in lined]
 
 
 def _in_air(

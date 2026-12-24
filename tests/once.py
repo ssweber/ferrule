@@ -386,8 +386,8 @@ def unspanned(
     the ends which part a row ends at. Nothing else here comes from the
     composer.
 
-    A part can join a run when it is a part of a block device with one
-    line, alone on its line and on a track that reaches the device once,
+    A part can join a run when it is a part of a block device, alone on its
+    lines and on tracks that each reach the device once,
     with a symbol that can stand as one box over the rows (*spreads* says
     which symbols can), printing only the reference to the figure, and
     hanging no stub. Each part of a run is a head, which its row starts
@@ -412,7 +412,7 @@ def unspanned(
             if part is not None:
                 lines[glyph.track + line, glyph.device, part] = (index, glyph)
     # Each part that can join a run, by its device, its kind and its column.
-    can: defaultdict[tuple[str, str, int], list[tuple[int, str]]] = defaultdict(list)
+    can: defaultdict[tuple[str, str, int], list[tuple[int, int, str]]] = defaultdict(list)
     for track, kind, ref in _starts_and_ends(found, sheet):
         if ref.device not in blocks or ref.part is None or (ref.device, ref.part) in moving:
             continue
@@ -420,31 +420,30 @@ def unspanned(
         if held is None:
             continue
         index, glyph = held
+        length = _length(glyph, track - glyph.track)
         if (
             glyph.kind == ("end" if kind == "end" else "part")
-            and not _long(glyph, track - glyph.track)
             and index not in hung
             and spreads(glyph.symbol or "box")
-            and reach[track, ref.device] == 1
+            and all(reach[track + line, ref.device] == 1 for line in range(length))
         ):
-            can[ref.device, kind, glyph.column].append((track, ref.part))
+            can[ref.device, kind, glyph.column].append((track, length, ref.part))
     runs: set[Span] = set()
     for (device, _, column), parts in can.items():
-        found_runs: list[list[tuple[int, str]]] = []
-        for track, part in sorted(parts):
+        found_runs: list[list[tuple[int, int, str]]] = []
+        for track, length, part in sorted(parts):
             run = found_runs[-1] if found_runs else []
-            if run and track == run[-1][0] + 1 and part not in {p for _, p in run}:
-                run.append((track, part))
+            if run and track == sum(run[-1][:2]) and part not in {p for *_, p in run}:
+                run.append((track, length, part))
             else:
-                found_runs.append([(track, part)])
+                found_runs.append([(track, length, part)])
         runs |= {
-            (device, column, run[0][0], tuple(p for _, p in run))
+            (device, column, run[0][0], tuple(p for *_, p in run))
             for run in found_runs
             if len(run) > 1
         }
     # A span may go on over the lines of the pins of pre-made cables that carry no wire, which
-    # no row names. Only the lines that rows name make the run. A part of several lines makes
-    # none, but the lines of the free pins can go on from it.
+    # no row names. Only the lines that rows name make the run.
     tied = tied_pins(built)
     spans = {
         (g.device, g.column, g.track, parts)
@@ -467,11 +466,14 @@ def unspanned(
     return out
 
 
-def _long(glyph: Glyph, line: int) -> bool:
-    """Say whether the part that *glyph* draws from line *line* on has several lines."""
+def _length(glyph: Glyph, line: int) -> int:
+    """Return the number of lines of the part that *glyph* draws from line *line* on."""
     if not glyph.parts:
-        return glyph.lines > 1
-    return line + 1 < glyph.lines and goes_on(glyph, line + 1)
+        return glyph.lines
+    length = 1
+    while line + length < glyph.lines and goes_on(glyph, line + length):
+        length += 1
+    return length
 
 
 def _noted_cores(built: BuiltProject) -> dict[str, dict[str, tuple[str, ...]]]:

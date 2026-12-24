@@ -1664,6 +1664,17 @@ def odd_returns(built: BuiltProject) -> dict[PinId, OddReturn]:
     return found
 
 
+def source_pins(built: BuiltProject) -> set[PinId]:
+    """Return each pin of a Source part, such as X1 and X2 of a transformer."""
+    return {
+        PinId(device.tag, pin)
+        for device in built.devices
+        for part in device.parts
+        if part.role == "Source"
+        for pin in part.pins
+    }
+
+
 def starts_nothing(block: BuiltPower) -> bool:
     """Say whether no row and no end starts at the source of *block*.
 

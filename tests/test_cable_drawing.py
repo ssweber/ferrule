@@ -42,7 +42,7 @@ from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
 from ferrule.fonts import text_box
 from ferrule.grid import layers
 from ferrule.grid import page as page_steps
-from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of, parts_of
+from ferrule.grid.cells import Cell, Glyph, Grid, Link, Port, cells_of
 from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.cut import split
 from ferrule.grid.nets import check
@@ -1134,12 +1134,13 @@ def test_a_channel_of_two_pins_on_a_ziplink_draws_both_beside_the_free_pins(
     # Each pin of the card is on one line, and each channel in use is drawn once.
     pins = [pin for g in card for pin, _ in g.pins]
     assert sorted(map(str, pins)) == sorted(f"IN{n}{s}" for n in range(1, 11) for s in "+-")
-    ends = [part for g in card if g.kind == "end" for line, part in parts_of(g) if line == 0]
-    assert ends == [f"ch[{n}]" for n in channels]
+    # The channels of the rows are one box, with the free pins on its last lines.
+    (box,) = [g for g in card if g.kind == "end"]
+    assert box.parts[: 2 * len(channels)] == tuple(f"ch[{n}]" for n in channels for _ in "+-")
 
 
 @pytest.mark.parametrize("way", sorted(WAYS))
-def test_a_channel_of_two_pins_stands_in_a_box_apart_from_the_inputs_above_it(way: str) -> None:
+def test_a_channel_of_two_pins_stands_in_one_box_with_the_inputs_above_it(way: str) -> None:
     inputs = [f"X{n}" for n in range(1, 5)]
     text = TWO_PIN_CARD.replace(
         'pins = [f"IN{n}{sign}" for n in range(1, 11)',
@@ -1163,9 +1164,8 @@ def test_a_channel_of_two_pins_stands_in_a_box_apart_from_the_inputs_above_it(wa
     built = ferrule.build(_record(text))
     assert built.errors == []
     (sheet,) = ladders(built)
-    boxes = [g.parts[:3] for g in composed(built, sheet, WAYS[way]).glyphs if g.device == "A1"]
-    assert boxes[0][:2] == ("x[1]", "x[2]")
-    assert any(parts[:2] == ("ch[5]", "ch[5]") for parts in boxes)
+    (box,) = [g for g in composed(built, sheet, WAYS[way]).glyphs if g.device == "A1"]
+    assert box.parts[:4] == ("x[1]", "x[2]", "ch[5]", "ch[5]")
 
 
 def test_no_page_ends_between_the_two_pins_of_a_channel_in_the_box_of_its_card() -> None:

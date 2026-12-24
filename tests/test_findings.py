@@ -292,6 +292,36 @@ with Sheet("S"):
     assert {f.code for f in project.findings} == {"point-in-header"}
 
 
+@pytest.mark.parametrize(
+    "group",
+    [
+        "Or(NEXT, And(DC_24V, R2.contact))",
+        "And(Or(NEXT, DC_24V), R2.contact)",
+        "Or(Or(NEXT, DC_24V))",
+    ],
+)
+def test_a_point_before_an_or_of_points_leads_nowhere(tmp_path: Path, group: str) -> None:
+    path, project = record_text(
+        tmp_path,
+        f"""\
+with Sheet("S"):
+    with power(DC_24V):
+        with wire(LS1) as FEED: load(R1)
+    with power(DC_24V):
+        with wire(LS2) as NEXT: load(R2)
+    with power(DC_24V):
+        with wire(Or(R1.contact, And(FEED, Or(NEXT, R2.contact)))):  # a device in a branch
+            load(R1)
+        with wire(Or(R1.contact, And(FEED, {group}))):  # here
+            load(R1)
+""",
+    )
+    finding = found(project.findings, "point-in-header", path, line_of(path, "# here"))
+    assert "FEED leads nowhere" in finding.frames[0].label
+    assert "remove FEED" in finding.hint
+    assert len(project.findings) == 1
+
+
 def test_unused_point_in_a_tuple(tmp_path: Path) -> None:
     path, project = record_text(
         tmp_path,

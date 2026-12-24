@@ -18,10 +18,15 @@ fits, and some of the wires that only a `.pin()` asks for.
 They go in a `wire-not-drawn` info. It is no warning, because `--strict`
 would then fail a drawing that the user can't change (issue #229).
 
+The page draws no ground wire that a `.pin()` puts on a pin of a supply,
+as `.pin("X2", PE)` on a transformer does. The user can write the wire as a
+row, which the page draws. So the wire gets an `earth-not-drawn` warning
+that gives the row.
+
 Some kinds of fault are left out (`_told`). Only the tests read them until
 issue #304 is done.
 
-A build with an error gets neither. Its wire list is not final until the
+A build with an error gets none of them. Its wire list is not final until the
 error is fixed, so a finding could not say that it is right.
 """
 
@@ -36,6 +41,7 @@ from ferrule.built import (
     BuiltWire,
     odd_returns,
     row_refs,
+    source_pins,
 )
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import Grid
@@ -52,10 +58,11 @@ _NAMED = 3
 def mismatches(built: BuiltProject, sheet: BuiltSheet, pages: Sequence[Grid]) -> list[Finding]:
     """Return the findings of *sheet* when its *pages* do not match the wires of *built*.
 
-    The list has at most one warning, for the faults, and one info, for the
-    wires that ferrule does not draw yet (`_not_drawn_yet`). *pages* holds
-    the final pages of the sheet, in order. The list is empty when *built*
-    has an error.
+    The list has at most one `page-mismatch` warning, one `earth-not-drawn`
+    warning for each ground wire of a supply that the pages leave out
+    (`_ground_wires`), and one info for the wires that ferrule does not draw
+    yet (`_not_drawn_yet`). *pages* holds the final pages of the sheet, in
+    order. The list is empty when *built* has an error.
     """
     if any(f.level == "error" for f in built.findings):
         return []
@@ -63,9 +70,22 @@ def mismatches(built: BuiltProject, sheet: BuiltSheet, pages: Sequence[Grid]) ->
     if not faults:
         return []
     known = _not_drawn_yet(built, pages)
+    grounds = _ground_wires(built)
     left = {fault.wire for fault in faults if fault.wire in known}
-    wrong = [fault for fault in faults if fault.wire not in left]
+    grounded = {fault.wire for fault in faults if fault.wire in grounds}
+    wrong = [fault for fault in faults if fault.wire not in left | grounded]
     found = [_warning(wrong, built, sheet, pages)] if wrong else []
+    found += [
+        finding(
+            "earth-not-drawn",
+            Where(wire.file, wire.line),
+            problem=f"{_sheet(pages)} does not draw {_wire(wire)}",
+            hint=row_hint(*grounds[wire.id]),
+            level="warning",
+        )
+        for wire in built.wires
+        if wire.id in grounded
+    ]
     if left:
         found.append(_info([wire for wire in built.wires if wire.id in left], pages))
     return found
@@ -232,6 +252,10 @@ class _Words:
                 return "two lines or symbols stand in one place"
             case "loose" if fault.text.endswith(", which ends in the air"):
                 return f"no line leads on from {ends[0]}"
+            case "loose" if fault.text.startswith("the line to the name "):
+                return (
+                    f"no line leads to the name {fault.text.removeprefix('the line to the name ')}"
+                )
             case _:
                 return f"a line{at} ends in the air"
 
@@ -267,6 +291,35 @@ def _wire(wire: BuiltWire) -> str:
     can start at another pin (`BuiltWire.drawn`).
     """
     return f"the {wire.kind} from {wire.start} to {wire.end}"
+
+
+def row_hint(pin: PinId, rail: str) -> str:
+    """Return the hint to write the ground wire from *pin* of a supply to *rail* as a row.
+
+    The hint gives no code, because the names that the file binds are not
+    known here. The tag and the name of the rail can differ from them.
+    """
+    return (
+        f"in place of the .pin(), write a row from pin {pin.pin} of {pin.tag} that ends with"
+        f" feed() on the rail {rail}. The wire list has the wire either way"
+    )
+
+
+def _ground_wires(built: BuiltProject) -> dict[WireId, tuple[PinId, str]]:
+    """Return the pin and the rail of each wire of *built* from a pin of a supply to an earth rail, by the wire.
+
+    Only the wires that a `.pin()` asks for count. A row draws its own.
+    """
+    earths = {rail.name for rail in built.rails if rail.earth}
+    sources = source_pins(built)
+    return {
+        wire.id: (pin, rail.name)
+        for wire in built.wires
+        if wire.sheet is None
+        for pin, rail in ((wire.start, wire.end), (wire.end, wire.start))
+        if isinstance(pin, PinId) and pin in sources
+        if isinstance(rail, RailId) and rail.name in earths
+    }
 
 
 def _not_drawn_yet(built: BuiltProject, pages: Sequence[Grid]) -> set[WireId]:

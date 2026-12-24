@@ -115,7 +115,8 @@ as a glyph of kind "source". A block that starts at a bank starts at the
 name of its rail, such as "TB / P", and each row passes its own terminal
 (`_supply`). The page leaves out the name of a block when no line leaves
 it and the page shows elsewhere what it gives. It also leaves out the
-name of a rail when no row and no end starts there (`_needless`).
+name of a rail, or the `as` name of a row of the sheet, when no row and no
+end starts there (`_needless`).
 
 A Return pin lands the same way as a block starts, on the far side of its
 load.
@@ -168,7 +169,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
-from itertools import islice, pairwise
+from itertools import groupby, islice, pairwise
 from math import inf
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
@@ -201,6 +202,7 @@ from ferrule.built import (
     first_sheets,
     odd_returns,
     row_lines,
+    source_pins,
     starts_nothing,
 )
 from ferrule.grid.branches import branched, opened, starts
@@ -796,6 +798,7 @@ class _Composer:
                 self.group_of[key] = self.group_of.get(key, frozenset()) | {
                     f"{group.device}.{group.name}"
                 }
+        self.outputs = source_pins(built)
         # The parts that move others or that another moves. They print references of their own.
         self.moving = {
             (d.tag, part) for d in built.devices for k, v in d.moves.items() for part in (k, *v)
@@ -1231,6 +1234,8 @@ class _Composer:
         the first case, the name of a rail stays when no other name with a line
         gives the rail, because the check asks for the name of each rail that
         a row or an end starts from.
+        The `as` name of a row of this sheet goes in both cases. An arrow from
+        another sheet stays, because the arrow at its other end refers to it.
         Any other name stays when the sheet shows neither the rail nor a
         terminal that the name gives. "TB-1 / 1" is then all that says where
         the line into the bank comes from.
@@ -1257,6 +1262,8 @@ class _Composer:
                 continue
             if isinstance(source, BuiltRailRef):
                 needless = given <= shown or starts_nothing(block)
+            elif isinstance(source, BuiltPointRef):
+                needless = source in self.named and (name in passed or starts_nothing(block))
             elif name in passed:
                 # A name such as "TB / 1" gives neither, so the page loses nothing without it.
                 needless = not given or not given.isdisjoint(shown | symbols)
@@ -1296,10 +1303,11 @@ class _Composer:
     def _spanned(self, found: Grid) -> Grid:
         """Return *found* with each run of parts of a block device that stand one under the other as one span.
 
-        A part can join a span when it stands alone on its line, has a
+        A part can join a span when it stands alone on its lines, has a
         symbol that can spread over the rows (`Spreads`), prints only the
-        reference to its figure, and hangs no stub. Its track must reach
-        the device once. It is a head when its row starts from it, and an
+        reference to its figure, and hangs no stub. Each of its tracks must
+        reach the device once. A part of several lines, such as a channel
+        with two pins, joins as a whole. A part is a head when its row starts from it, and an
         end when its row ends at it. A part in the middle of a row joins
         no span. The parts of a run are of one device and one class, in
         one column, on tracks that follow each other. No part appears
@@ -1309,7 +1317,7 @@ class _Composer:
 
         def span(run: list[int]) -> Glyph:
             glyph = found.glyphs[run[0]]
-            n = len(run)
+            n = sum(found.glyphs[i].lines for i in run)
             return replace(
                 glyph,
                 stubs=_ANY if self.carries is None else self.carries(glyph.symbol or BOX, n),
@@ -1332,11 +1340,10 @@ class _Composer:
             if (
                 kind is None
                 or device not in self.blocks
-                or glyph.lines != 1
                 or glyph.part is None
                 or (device, glyph.part) in self.moving
                 or index in hung
-                or reach[glyph.track, device] != 1
+                or any(reach[track, device] != 1 for track, _ in cells_of(glyph))
                 or not self._can_spread(glyph.symbol)
             ):
                 continue
@@ -1348,7 +1355,7 @@ class _Composer:
             for index in members[1:]:
                 before, glyph = found.glyphs[run[-1]], found.glyphs[index]
                 taken = {found.glyphs[i].part for i in run}
-                if glyph.track == before.track + 1 and glyph.part not in taken:
+                if glyph.track == before.track + before.lines and glyph.part not in taken:
                     run.append(index)
                     continue
                 merged.append(run)
@@ -2065,8 +2072,7 @@ class _Composer:
                     run.append(each[2])
                 shown = (id(block), k) not in self.bare
                 given = self._name(source, head, lane, tuple(run), block.body, True, shown)
-                if not isinstance(source, BuiltPointRef):
-                    self.started[id(block), k] = (block, source, given)
+                self.started[id(block), k] = (block, source, given)
             bank = BankId(source.device, source.part) if isinstance(source, BuiltBankRef) else None
             name = (id(block), k)
             ink = (_Ink(partial(self.left.add, name)),)
@@ -3829,8 +3835,17 @@ class _Composer:
 
         Each line of a drive's output "U,V,W" is a rail with its own name,
         as L1, L2 and L3 of a supply are. An output with no name on any
-        line stays one part.
+        line stays one part. Pins that the drawing names one by one, such as
+        `PS1["+", "-"]`, stay together, and only a named output is a source of
+        its own. The line side of a breaker is on a rail too, but it is no
+        output, so the lines run from the cells that draw it.
         """
+        if isinstance(source, BuiltLines):
+            split: list[BuiltItem] = []
+            for named, run in groupby(source.places, self._is_output):
+                places = tuple(run)
+                split += places if named else [BuiltLines(places)]
+            return split
         if not isinstance(source, BuiltPartRef) or len(source.pins) < 2:
             return [source]
         points = [
@@ -3841,6 +3856,16 @@ class _Composer:
         if not any(point is not None and point.origin == "rail" for point in points):
             return [source]
         return [replace(source, pins=(line,)) for line in source.pins]
+
+    def _is_output(self, ref: BuiltRef) -> bool:
+        """Say whether *ref* is an output of a supply that has a name, such as `PS1["+"]`."""
+        points = [
+            self.points.get(at.point)
+            for line in ref.pins
+            for at in line
+            if at.pin in self.outputs and at.point is not None
+        ]
+        return any(point is not None and point.origin == "rail" for point in points)
 
     def _supply(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> BuiltPoint | None:
         """Return the point whose name starts the lines from *ref*, or None when *ref* itself starts them.

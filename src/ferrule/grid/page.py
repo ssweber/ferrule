@@ -63,7 +63,8 @@ build and a `wire-not-drawn` info for each sheet that leaves out a wire
 that ferrule does not draw yet (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
-each earth `.pin()` of a device whose symbols have no earth pin, a
+each earth `.pin()` of a device whose symbols have no earth pin and for
+each ground wire on a pin of a supply that no row draws, a
 `comment-not-drawn` warning for each comment on a row that no page draws, a
 `look-principle` warning for each principle of the look that a size of
 the style breaks (`ferrule.principles`), a `border-*` warning for each
@@ -90,6 +91,7 @@ from ferrule.built import (
     BuiltRow,
     not_clean,
     part_refs,
+    source_pins,
 )
 from ferrule.coils import Moved
 from ferrule.figures import FigurePlace
@@ -99,7 +101,7 @@ from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
 from ferrule.grid.layers import AtList, AtSlot, Entry, marked
-from ferrule.grid.mismatch import mismatches
+from ferrule.grid.mismatch import mismatches, row_hint
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
 from ferrule.grid.refs import PART_KINDS, Cite, Room, contacts_of, end, entries, figure_ref, room
 from ferrule.grid.sheet import composed, measure
@@ -744,8 +746,10 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
 
     The sheets draw an earth connection as a stub under a symbol of its
     device. A device counts when a sheet draws one of its parts, none of
-    those symbols has an earth pin, and no row draws a pin of the entry.
+    those symbols has an earth pin, and no row draws a pin of the entry. The
+    hint for a pin of a supply gives the row that draws the wire.
     """
+    sources = source_pins(built)
     earth = {rail.name for rail in built.rails if rail.earth}
     drawn: set[NodeId] = set()
     shown: set[str] = set()
@@ -769,6 +773,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
             if any(PinId(device.tag, pin) in drawn for pin in entry.pins):
                 continue
             pins = ", ".join(entry.pins)
+            supply = next((p for p in entry.pins if PinId(device.tag, p) in sources), None)
             found.append(
                 finding(
                     "earth-not-drawn",
@@ -777,7 +782,9 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[Findin
                         f"no symbol of {device.tag} has an earth pin, so no sheet draws the"
                         f" wire from {pins} to {entry.target.name}"
                     ),
-                    hint=(
+                    hint=row_hint(PinId(device.tag, supply), entry.target.name)
+                    if supply is not None
+                    else (
                         f"give a part of the type of {device.tag} a symbol that has an earth"
                         f" pin: {', '.join(_earthed(style))}. The wire list has the wire either way"
                     ),
