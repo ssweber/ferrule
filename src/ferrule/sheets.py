@@ -216,6 +216,7 @@ class Drawing:
                 blocks=tuple(self.power(block) for block in sheet.body),
                 file=sheet.where.file,
                 line=sheet.where.line,
+                marks=tuple(sheet.marks.items()),
             )
             for sheet, (number, origin) in zip(sheets, self.numbered, strict=True)
         ]

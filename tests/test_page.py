@@ -643,19 +643,19 @@ def test_an_earth_pin_that_no_symbol_draws_is_a_warning(tmp_path: Path) -> None:
 def test_an_earth_warning_does_not_hide_the_wire_of_another_device_of_the_line(
     tmp_path: Path,
 ) -> None:
-    """One line declares both heaters. The warning names HTR1 only, and no row draws HTR2."""
+    """One line grounds both devices. The warning names HTR1 only, and no `show=` lists VFD1."""
     text = EARTH.replace(
         'HTR1 = Heater("HTR1").pin(Earth, PE).pin(Return, N)',
-        'HTR1, HTR2 = (Heater(t).pin(Earth, PE).pin(Return, N) for t in ("HTR1", "HTR2"))',
+        'HTR1, VFD1 = Heater("HTR1").pin(Earth, PE).pin(Return, N), Drive("VFD1").pin(Earth, PE)\n'
+        '    VFD1.spare("R/L1", "S/L2", "T/L3", "U/T1", "V/T2", "W/T3")',
     )
-    text = text.replace('with Sheet("S")', '    HTR2.spare("1")\nwith Sheet("S")')
     built = build_text(tmp_path, text, "panel.py")[1]
     assert built.errors == []
     found = package(built).findings
     (warning,) = [f for f in found if f.code == "earth-not-drawn"]
     assert "HTR1" in warning.problem
     (info,) = [f for f in found if f.code == "wire-not-drawn"]
-    assert "from PE to HTR2:E" in info.problem and "HTR1" not in info.problem
+    assert "from PE to VFD1:PE" in info.problem and "HTR1" not in info.problem
 
 
 @pytest.mark.parametrize("symbol_set", sorted(symbols.SYMBOLS))

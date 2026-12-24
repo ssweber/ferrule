@@ -120,7 +120,8 @@ class Port:
     is on, or None when the build left it on no point. `names` lists what a
     name cell stands for: the name of its rail, and each pin that the name
     gives, such as the output of a supply that the rail starts at or the
-    terminal in "TB-8 / N1".
+    terminal in "TB-8 / N1". At an arrow to a device that no row draws, it
+    is the pin of the device.
 
     `wire` is the id of the wire of the build that the row brings into the
     pin (`BuiltPinAt.wire`). The composer sets it on the W port of a part,
@@ -223,7 +224,8 @@ class Glyph:
       row that names the point and every block that starts from it are
       on this sheet.
     - "arrow": the name of a point where a line goes on to another sheet
-      or comes from one.
+      or comes from one. It is also the name of a pin where a line goes on
+      to a device that no row draws, such as "R3-A1".
     - "return": the name where a Return pin ends on another point than
       its block's `ret=`.
     - "pin": the earth pin of a device where a row ends, as in

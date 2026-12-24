@@ -96,9 +96,8 @@ def generic(devices: str, rows: str) -> str:
 def test_an_ice_cube_drawing_builds_clean(tmp_path: Path) -> None:
     _, built = build_all(tmp_path, ICE_CUBE)
     assert without_ratings(built.findings) == []
-    # Only a `.pin()` grounds the power supply, so no page draws that wire.
-    (found,) = package(built).findings
-    assert found.message == "no sheet draws the wire from PE to PWS1:PE"
+    # Only a `.pin()` grounds the power supply. Its figure draws that wire.
+    assert package(built).findings == ()
 
 
 def test_the_wire_list_prints_the_pins_of_the_relay(tmp_path: Path) -> None:
@@ -137,8 +136,9 @@ def test_the_socket_and_the_module_are_drawn_with_the_relay(tmp_path: Path) -> N
         ("CR1", "ADC_782_2C_SKT", None)
     ]
     assert [(d.tag, d.type) for d in relay.fitted[0].fitted] == [("CR1", "AD_BSMD_250")]
-    # No page draws a figure of the socket.
-    assert [f.device for page in package(built).pages for f in page.figures] == []
+    # No page draws a figure of the socket. The rows start at the outputs of PWS1, and no row draws
+    # its other pins.
+    assert [f.device for page in package(built).pages for f in page.figures] == ["PWS1"]
 
 
 def test_a_socket_is_optional(tmp_path: Path) -> None:
