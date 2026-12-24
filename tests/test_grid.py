@@ -256,7 +256,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     )
     if placed != named:
         out.append(f"the rows name {named}, and the glyphs are {placed}")
-    out += drawn_twice([found], built)
+    out += drawn_twice([found], built, sheet)
     out += shared_faults([found], built, sheet)
     out += undrawn([found], built, sheet)
     out += span_faults(found)

@@ -52,6 +52,7 @@ from ferrule.grid.cells import (
     Port,
     cells_of,
     fixed_tracks,
+    goes_on,
     groups,
     parts_of,
 )
@@ -125,9 +126,9 @@ def _part_lines(
             if glyph.kind != "part" or glyph.device is None:
                 continue
             line = cell.line or 0
-            part, at = (glyph.parts[line], 0) if glyph.parts else (glyph.part, line)
+            first, part = max(each for each in parts_of(glyph) if each[0] <= line)
             where = (page.piece[0], track, page.piece[1], column)
-            yield where, page, track, cell, glyph.device, part, at
+            yield where, page, track, cell, glyph.device, part, line - first
 
 
 def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
@@ -174,12 +175,14 @@ def shared_faults(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet)
     return out
 
 
-def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
+def drawn_twice(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each pin of a block device that *pages* draw more often than the wires into it, as a sentence.
 
-    *pages* are the pages of one sheet. A pin may be drawn once for each
+    *pages* are the pages of *sheet*. A pin may be drawn once for each
     wire that a port of it brings in (`Port.wire`), and once when no port
-    brings one in. Two ports that bring in the same wire are one too many.
+    brings one in. A Return pin may be drawn once for each line of a load
+    that ends at it, because each of these lines leaves its own symbol.
+    Two ports that bring in the same wire are one too many.
     A part that the rows name more than once draws its pins each time, so
     its pins do not count.
     """
@@ -206,9 +209,18 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject) -> list[str]:
                     cells[port.pin].append(f"track {track} of page {page.label}")
                     if port.wire is not None:
                         wires[port.pin][port.wire] += 1
+    returned = Counter(
+        line[-1].pin
+        for block in sheet.blocks
+        for item in _walk(block)
+        if isinstance(item, BuiltEnd) and item.kind == "load"
+        for ref in (item.item.places if isinstance(item.item, BuiltLines) else (item.item,))
+        for line in ref.pins
+        if len(line) > 1
+    )
     out: list[str] = []
     for pin, on in sorted(cells.items()):
-        if len(on) > max(1, len(wires[pin])):
+        if len(on) > max(1, len(wires[pin]), returned[pin]):
             out.append(f"{pin} is drawn on {', '.join(on)}")
         out += [f"{pin} is drawn {n} times for {wire}" for wire, n in wires[pin].items() if n > 1]
     return out
@@ -329,7 +341,9 @@ def span_faults(found: Grid) -> list[str]:
     """Return each span of *found* that breaks a rule of a span, as a sentence.
 
     - A span has a line for each of its parts, two or more, and no part
-      appears twice. A cable's capsule can have one line.
+      appears twice. A part of several lines, such as a channel with two
+      pins, has them next to each other, each with its own pin. A cable's
+      capsule can have one line.
       A line of a card's pin that is a part of none, such as C2, names
       the part "".
     - Each of its cells is on the page, so no span reaches past a page.
@@ -343,8 +357,9 @@ def span_faults(found: Grid) -> list[str]:
         least = 1 if glyph.symbol in CAPSULES else 2
         if glyph.lines != len(glyph.parts) or glyph.lines < least:
             out.append(f"{name} has {glyph.lines} lines and the parts {glyph.parts}")
-        named = [part for part in glyph.parts if part]
-        if len(set(named)) != len(named):
+        named = [part for _, part in parts_of(glyph) if part]
+        drawn = [each for each in zip(glyph.parts, glyph.pins, strict=True) if each[0]]
+        if len(set(named)) != len(named) or len(set(drawn)) != len(drawn):
             out.append(f"{name} draws a part twice: {glyph.parts}")
         for line, at in enumerate(cells_of(glyph)):
             cell = found.cells.get(at)
@@ -370,17 +385,17 @@ def unspanned(
     the ends which part a row ends at. Nothing else here comes from the
     composer.
 
-    A part can join a run when it is a part of a block device, alone on
-    its line and on a track that reaches the device once, with a symbol
-    that can stand as one box over the rows (*spreads* says which
-    symbols can), printing only the reference to the
-    figure, and hanging no stub. Each part of a run is a head, which its
-    row starts from, or each is an end, where its row ends. The parts of
-    a run stand on tracks that follow each other, in one column. A run
-    ends where a part would appear in it a second time, and the next run
-    starts there. No part moves to line up with another, so two such
-    parts in two columns are two boxes. Each run of two parts or more
-    must be one span, and each span must be such a run.
+    A part can join a run when it is a part of a block device with one
+    line, alone on its line and on a track that reaches the device once,
+    with a symbol that can stand as one box over the rows (*spreads* says
+    which symbols can), printing only the reference to the figure, and
+    hanging no stub. Each part of a run is a head, which its row starts
+    from, or each is an end, where its row ends. The parts of a run stand
+    on tracks that follow each other, in one column. A run ends where a
+    part would appear in it a second time, and the next run starts there.
+    No part moves to line up with another, so two such parts in two
+    columns are two boxes. Each run of two parts or more must be one span,
+    and each span must be such a run.
     """
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     moving = {(d.tag, p) for d in built.devices for k, v in d.moves.items() for p in (k, *v)}
@@ -406,7 +421,7 @@ def unspanned(
         index, glyph = held
         if (
             glyph.kind == ("end" if kind == "end" else "part")
-            and (glyph.parts or glyph.lines == 1)
+            and not _long(glyph, track - glyph.track)
             and index not in hung
             and spreads(glyph.symbol or "box")
             and reach[track, ref.device] == 1
@@ -427,13 +442,15 @@ def unspanned(
             if len(run) > 1
         }
     # A span may go on over the lines of the pins of pre-made cables that carry no wire, which
-    # no row names. Only the lines that rows name make the run.
+    # no row names. Only the lines that rows name make the run. A part of several lines makes
+    # none, but the lines of the free pins can go on from it.
     tied = tied_pins(built)
     spans = {
         (g.device, g.column, g.track, parts)
         for g in found.glyphs
         if g.parts and g.device and g.symbol not in CAPSULES
-        for parts in (g.parts[: g.lines - tied_lines(found, g, tied)],)
+        for rows in (g.lines - tied_lines(found, g, tied),)
+        for parts in (tuple(part or "" for line, part in parts_of(g) if line < rows),)
         if len(parts) > 1
     }
     out = [
@@ -447,6 +464,13 @@ def unspanned(
         for device, _, track, parts in sorted(spans - runs)
     ]
     return out
+
+
+def _long(glyph: Glyph, line: int) -> bool:
+    """Say whether the part that *glyph* draws from line *line* on has several lines."""
+    if not glyph.parts:
+        return glyph.lines > 1
+    return line + 1 < glyph.lines and goes_on(glyph, line + 1)
 
 
 def _noted_cores(built: BuiltProject) -> dict[str, dict[str, tuple[str, ...]]]:

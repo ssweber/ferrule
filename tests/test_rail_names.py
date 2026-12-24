@@ -19,8 +19,10 @@ from ways import WAYS
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import Glyph, Grid
-from ferrule.grid.nets import check
+from ferrule.grid.nets import check, check_pages
+from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
+from ferrule.ids import PinId
 from ferrule.style import Style
 
 # Each case is the rows of a sheet, and the name of each rail that a line starts or ends at.
@@ -203,3 +205,131 @@ def test_the_check_reports_each_rail_whose_name_is_missing_where_a_line_ends(way
     built, found = drawn(CASES["a load"][0], WAYS[way])
     for index, glyph in rails(found):
         assert check(without(found, index), built, built.sheets[0]) != [], glyph.text
+
+
+# A drive whose output names its three lines, issue 366.
+DRIVE = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+PE = Rail.earth("PE")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+with Location("Main"):
+    D1 = Drive("D1", volts_in="480vac", volts_out="480vac").pin(Earth, PE)
+with Location("Field"):
+    M1 = Motor("M1", hp=5, volts="480vac").pin(Earth, PE)
+    M2 = Motor("M2", hp=5, volts="480vac").pin(Earth, PE)
+OUT = D1.output("U,V,W")
+with Sheet("Power"):
+    with power(L1, L2, L3): load(D1)
+"""
+LINES = ["L1", "L2", "L3"]
+OUTPUT = ["D1 / U", "D1 / V", "D1 / W"]
+# Each case is the rows after the row of the drive, and the name of each rail on the page.
+OUTPUTS: dict[str, tuple[str, list[str]]] = {
+    "two loads": ("    with power(OUT):\n        load(M1)\n        load(M2)\n", LINES + OUTPUT),
+    "two blocks": (
+        "    with power(OUT): load(M1)\n    with power(OUT): load(M2)\n",
+        LINES + OUTPUT + OUTPUT,
+    ),
+    "a second block that writes no name": (
+        "    with power(OUT): load(M1)\n    with power(D1.output): load(M2)\n",
+        LINES + OUTPUT + OUTPUT,
+    ),
+    "a block in a block": (
+        "    with power(OUT):\n        load(M1)\n        with power(OUT): load(M2)\n",
+        LINES + OUTPUT,
+    ),
+    "a block on another sheet": (
+        '    with power(OUT): load(M1)\nwith Sheet("Two"):\n    with power(OUT): load(M2)\n',
+        LINES + OUTPUT + OUTPUT,
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(OUTPUTS, WAYS))
+def test_each_line_of_a_named_drive_output_starts_at_its_own_name(
+    case: tuple[str, list[str]], style: Style
+) -> None:
+    rows, names = case
+    built = ferrule.build(shapes._record(DRIVE + rows))
+    assert built.errors == []
+    found = [composed(built, sheet, style) for sheet in built.sheets]
+    assert sorted(glyph.text for each in found for _, glyph in rails(each)) == sorted(names)
+    shapes.check_grid(DRIVE + rows, style)
+
+
+def test_a_drive_output_with_one_empty_name_still_draws() -> None:
+    """The build reports the empty name. Each named line starts at its name, and D1 draws V/T2."""
+    text = (
+        DRIVE.replace("U,V,W", "U,,W")
+        + "    with power(OUT):\n        load(M1)\n        load(M2)\n"
+    )
+    built = ferrule.build(shapes._record(text))
+    assert [f.code for f in built.errors] == ["label-empty"]
+    (sheet,) = built.sheets
+    names = [glyph.text for _, glyph in rails(composed(built, sheet, WAYS["us"]))]
+    assert names == [*LINES, "D1 / U", "D1 / W"]
+    shapes.check_grid(text)
+
+
+# A block from LS11:14 that holds only another block, issue 402. The field is the rows from LS11 on.
+NO_ROW = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+
+P, N1 = Rail.supply("P", "N1")
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    LS3 = LimitSwitch("LS3")
+    LS11 = LimitSwitch("LS11")
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(P, ret=N1):
+        with wire(LS3) as X1: load(R1)
+    with power(P, ret=N1):
+        load(R2)
+%s"""
+NO_ROWS = {
+    "the drawing of issue 402": (
+        "        with wire(LS11, Or(X1, X1)):\n"
+        '            with power(LS11["14"]):\n'
+        "                with power(L1, L2, L3): load(MTR1)\n"
+    ),
+    "a name in the row and no Or": (
+        "        with wire(LS11, X1):\n"
+        '            with power(LS11["14"]):\n'
+        "                with power(L1, L2, L3): load(MTR1)\n"
+    ),
+    "no name in the row": (
+        "        with wire(LS11):\n"
+        '            with power(LS11["14"]):\n'
+        "                with power(L1, L2, L3): load(MTR1)\n"
+    ),
+    "a block in a block in the block": (
+        "        with wire(LS11):\n"
+        '            with power(LS11["14"]):\n'
+        "                with power(P):\n"
+        "                    with power(L1, L2, L3): load(MTR1)\n"
+    ),
+}
+
+
+@pytest.mark.parametrize(("rows", "style"), cross(NO_ROWS, WAYS))
+def test_a_block_with_no_row_of_its_own_draws_no_line(rows: str, style: Style) -> None:
+    built = ferrule.build(shapes._record(NO_ROW % rows))
+    assert "unconnected-pin" in {f.code for f in built.errors}
+    (sheet,) = built.sheets
+    found = composed(built, sheet, style)
+    assert check(found, built, sheet) == []
+    (left,) = [
+        cell
+        for cell in found.cells.values()
+        if cell.e is not None and cell.e.pin == PinId("LS11", "14")
+    ]
+    assert "E" not in left.sides
+    pages = [page.placed.grid for page in package(built, style).pages if page.number == 2]
+    assert check_pages(pages, built, sheet) == []

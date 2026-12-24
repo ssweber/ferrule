@@ -753,7 +753,7 @@ def cut_clean(
     found = cut(whole, built, over)
     assert_pages(found.pages, built, sheet, known)
     assert undrawn(found.pages, built, sheet) == []
-    assert drawn_twice(found.pages, built) == []
+    assert drawn_twice(found.pages, built, sheet) == []
     assert shared_faults(found.pages, built, sheet) == []
     for page in found.pages:
         assert span_faults(page) == []
@@ -1128,7 +1128,7 @@ def test_the_pages_of_a_block_from_a_bank_draw_its_shared_pin_once(name: str) ->
     assert len(found.pages) > 1
     pages = [page.placed.grid for page in package(built, style).pages]
     assert shared_faults(pages, built, sheet) == []
-    assert drawn_twice(pages, built) == []
+    assert drawn_twice(pages, built, sheet) == []
     assert undrawn(pages, built, sheet) == []
 
 
@@ -1213,7 +1213,7 @@ def test_the_checks_catch_a_missing_or_an_extra_line_into_a_shared_pin(
                 more = _changed(found, k, at, extra)
                 assert shared_faults(more, built, sheet), (at, extra)
                 if extra.w is not None:
-                    assert drawn_twice(more, built), (at, extra)
+                    assert drawn_twice(more, built, sheet), (at, extra)
     wires = {w.id for w in built.wires if w.end == PinId("PLC1", "V1")}
     assert owners == len(wires)
     assert others == 3 + (name == "a rail and a terminal") - len(wires)

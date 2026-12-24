@@ -1407,7 +1407,7 @@ def check_grid(text: str, style: Style = STYLE) -> None:
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels
             assert shared_faults(grids, built, sheet) == [], labels
-            assert drawn_twice(grids, built) == [], labels
+            assert drawn_twice(grids, built, sheet) == [], labels
             for each in grids:
                 assert span_faults(each) == [], each.label
                 assert spare_faults(each) == [], each.label

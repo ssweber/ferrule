@@ -251,7 +251,10 @@ class Glyph:
     `parts` is empty unless the glyph is a span: the parts of one block
     device on tracks that follow each other, drawn as one box.
     It then holds the part of each line, and `part` is the first
-    of them. The tracks of a span are rows, each as tall as its row needs.
+    of them. A part of several lines, such as a channel with two pins that
+    a row uses, stands there once for each of its lines. The line of a free
+    pin holds a part only when the pin is the last one of the part.
+    The tracks of a span are rows, each as tall as its row needs.
 
     A span whose symbol is in `CAPSULES` is the capsule of a cable over a
     run of its cores, in one column on tracks that follow each other.
@@ -479,13 +482,25 @@ def groups(cell: Cell) -> tuple[str, ...]:
 def parts_of(glyph: Glyph) -> tuple[tuple[int, str | None], ...]:
     """Return the first line of each part that *glyph* draws, with the part.
 
-    A span draws a part on each line. A spare core of a cable's capsule is
+    A span names the part of each line. A spare core of a cable's capsule is
     no part that a row names, so its line is left out. Any other glyph
     draws `Glyph.part` on its first line.
     """
     if glyph.parts:
-        return tuple(enumerate(glyph.parts[: glyph.lines - len(glyph.spares)]))
+        lines = range(glyph.lines - len(glyph.spares))
+        return tuple((n, glyph.parts[n]) for n in lines if not goes_on(glyph, n))
     return ((0, glyph.part),)
+
+
+def goes_on(glyph: Glyph, line: int) -> bool:
+    """Say whether line *line* of span *glyph* draws the part of the line above it, such as IN1- of a channel.
+
+    The value is False for a capsule, because each core has one line.
+    """
+    part = glyph.parts[line]
+    return (
+        line > 0 and part != "" and part == glyph.parts[line - 1] and glyph.symbol not in CAPSULES
+    )
 
 
 def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
