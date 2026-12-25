@@ -328,19 +328,21 @@ def gaps(pages: Package, tag: str) -> list[float]:
     return found
 
 
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("name", WAYS)
-def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str) -> None:
-    """The marking of the last spare stands between the last two lines of the cable, upright.
+def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str, along: bool) -> None:
+    """A level marking of the last spare stands between the last two lines of the cable, upright.
 
-    The other lines of the cable keep their places. On a level page the
-    marking stands over its own line, so it moves no line.
+    The other lines of the cable keep their places. A turned marking reads
+    along its own line, and on a level page the marking stands over its own
+    line. So neither moves a line.
     """
-    style = WAYS[name]
+    style = reading(WAYS[name], pin=along)
     (short,) = package(build(CABLES[SPARES]), style).pages
     (long,) = package(build(CABLES[SPARES].replace('"GN"', '"GREEN/YELLOW"')), style).pages
     before, after = spacing(short.placed, "W1"), spacing(long.placed, "W1")
     assert before[:-1] == after[:-1]
-    if name in ("iec", "us-upright"):
+    if name in ("iec", "us-upright") and not along:
         assert after[-1] > before[-1]
     else:
         assert after[-1] == before[-1]

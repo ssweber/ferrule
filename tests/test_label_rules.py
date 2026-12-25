@@ -28,6 +28,13 @@ FLOWS = pytest.mark.parametrize("flow", [LEVEL, UPRIGHT], ids=["level", "upright
 SETTINGS = pytest.mark.parametrize("side", ["left", "right"])
 """Each value of `Style.labels.upright_pins`."""
 
+READS = pytest.mark.parametrize(
+    ("flow", "along"),
+    [(LEVEL, True), (UPRIGHT, True), (UPRIGHT, False)],
+    ids=["level", "upright", "upright-level-names"],
+)
+"""Each flow, and whether the table turns the pin names (`TextLevel.along`). Every text of a level page is level."""
+
 DRAWN = Drawing(
     shapes=(Rect(0, -6, 60, 30), Line(0, 0, 60, 0), Line(0, 18, 60, 18)),
     box=Box(0, -6, 60, 30),
@@ -56,8 +63,13 @@ def slots(flow: Flow, names: Names = "outside", style: Style = STYLE) -> tuple[S
 def spans(flow: Flow, slot: Slot, text: str = "A1") -> tuple[float, float, float, float]:
     """Return where *text* at *slot* starts and ends along the lines, and then across them.
 
-    The box goes from the baseline to one text size above it.
+    The box of a level text goes from the baseline to one text size above it.
+    A turned text has the box of its font, from its ascent to its descent.
     """
+    if slot.angle:
+        return flow.spans(
+            fonts.text_box(slot.x, slot.y, text, slot.font, slot.anchor, STYLE, slot.angle)
+        )
     box = fonts.text_box(slot.x, slot.y, text, slot.font, slot.anchor, STYLE)
     size = STYLE.types[slot.font].size
     return flow.spans(Box(box.x, slot.y - size, box.w, size))
@@ -133,16 +145,19 @@ def test_a_drawing_gets_the_same_slots_on_both_pages(flow: Flow, names: Names) -
     )
 
 
-@FLOWS
+@READS
 @SETTINGS
-def test_a_pin_name_stands_off_the_end_of_its_line_and_beside_it(flow: Flow, side: str) -> None:
-    style = styled(upright_pins=side)
+def test_a_pin_name_stands_off_the_end_of_its_line_and_beside_it(
+    flow: Flow, along: bool, side: str
+) -> None:
+    style = reading(styled(upright_pins=side), pin=along)
     # The names stand under a level line, and on the side that the style says by an upright one.
     after = flow == LEVEL or side == "right"
     found = [s for s in slots(flow, style=style) if s.name == "pin"]
     assert len(found) == 4
     for slot in found:
         assert slot.pin is not None
+        assert slot.angle == (-90 if flow == UPRIGHT and along else 0)
         pin = PINS[slot.pin, slot.line]
         start, end, first, last = spans(flow, slot)
         gap = style.pin_gap
@@ -150,9 +165,9 @@ def test_a_pin_name_stands_off_the_end_of_its_line_and_beside_it(flow: Flow, sid
         assert (first - pin.y if after else pin.y - last) == pytest.approx(gap)
 
 
-@FLOWS
-def test_a_pin_name_inside_a_box_stands_in_from_its_pin(flow: Flow) -> None:
-    found = [s for s in slots(flow, "inside") if s.name == "pin"]
+@READS
+def test_a_pin_name_inside_a_box_stands_in_from_its_pin(flow: Flow, along: bool) -> None:
+    found = [s for s in slots(flow, "inside", reading(STYLE, pin=along)) if s.name == "pin"]
     assert len(found) == 6
     for slot in found:
         start, end, first, last = spans(flow, slot)
@@ -165,52 +180,74 @@ def test_a_pin_name_inside_a_box_stands_in_from_its_pin(flow: Flow) -> None:
             assert 60 - end == pytest.approx(STYLE.text_gap)
         # No ink runs through the box in either direction.
         assert first < line < last
-        if flow == UPRIGHT:
+        if slot.angle:
+            # The middle of a letter is a third of its size from the baseline.
+            assert slot.x == pytest.approx(line + STYLE.types["pin"].size / 3)
+        elif flow == UPRIGHT:
             assert (first + last) / 2 == pytest.approx(line)
 
 
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("size", [6, 10, 20])
-def test_a_large_pin_name_at_the_foot_of_a_box_stands_off_the_end_of_its_line(size: float) -> None:
-    style = replace(STYLE, types=replace(STYLE.types, pin=Type(size)))
+def test_a_large_pin_name_at_the_foot_of_a_box_stands_off_the_end_of_its_line(
+    size: float, along: bool
+) -> None:
+    style = replace(STYLE, types=replace(STYLE.types, pin=Type(size, along=along)))
     found = [s for s in slots(UPRIGHT, "inside", style) if s.pin == "out"]
     assert len(found) == 2
     for slot in found:
-        box = fonts.text_box(slot.x, slot.y, "gy", slot.font, slot.anchor, style)
+        box = fonts.text_box(slot.x, slot.y, "gy", slot.font, slot.anchor, style, slot.angle)
         # The line ends 60 along the symbol.
         assert box.y + box.h <= 60 + 1e-9
 
 
-@FLOWS
+@READS
 @SETTINGS
 def test_a_split_terminal_has_its_strip_before_its_line_and_its_screw_after_it(
-    flow: Flow, side: str
+    flow: Flow, along: bool, side: str
 ) -> None:
-    found = by_name(slots(flow, "marking", styled(terminals="split", upright_pins=side)))
+    style = reading(styled(terminals="split", upright_pins=side), pin=along)
+    found = by_name(slots(flow, "marking", style))
+    # The strip names a part, so only the screw turns.
+    assert found["strip"].angle == 0
+    assert found["screw"].angle == (-90 if flow == UPRIGHT and along else 0)
     assert spans(flow, found["strip"])[3] == pytest.approx(-6 - STYLE.pin_gap)
     assert spans(flow, found["screw"])[2] == pytest.approx(24 + STYLE.pin_gap)
 
 
-@FLOWS
+@READS
 @SETTINGS
 def test_a_joined_terminal_prints_one_text_on_one_of_those_two_places(
-    flow: Flow, side: str
+    flow: Flow, along: bool, side: str
 ) -> None:
-    style = styled(upright_pins=side)
+    style = reading(styled(upright_pins=side), pin=along)
     split = by_name(
         slots(flow, "marking", replace(style, labels=replace(style.labels, terminals="split")))
     )
     found = by_name(slots(flow, "marking", style))
     assert found["strip"] == replace(found["screw"], name="strip", into="screw")
     at = "strip" if flow == LEVEL or side == "left" else "screw"
+    if flow == UPRIGHT and along:
+        # The one text turns as the screw does. It stands as far from the terminal.
+        one, apart = (spans(flow, slot) for slot in (found["screw"], split[at]))
+        near = 3 if at == "strip" else 2
+        assert one[near] == pytest.approx(apart[near])
+        assert (found["screw"].anchor, found["screw"].y, found["screw"].angle) == (
+            "middle",
+            30,
+            -90,
+        )
+        return
     assert (found["screw"].x, found["screw"].y) == (split[at].x, split[at].y)
 
 
-@FLOWS
-def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow) -> None:
+@READS
+def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow, along: bool) -> None:
+    style = reading(STYLE, pin=along)
     cable = replace(
         DRAWN, names="cable", pins=(PINS["in", 0], Pin("spare", 1, 60, 18, WAY["right"]))
     )
-    found = LABELS[flow].slots(turned(cable, directed(STYLE, flow)), STYLE)
+    found = LABELS[flow].slots(turned(cable, directed(style, flow)), style)
     (slot,) = [s for s in found if s.pin == "spare"]
     start, _, first, last = spans(flow, slot)
     assert start == 60 + STYLE.pin_gap and first < 18 < last
@@ -218,12 +255,12 @@ def test_the_word_at_a_spare_core_stands_past_the_end_of_its_stub(flow: Flow) ->
     assert [s.line for s in found if s.name == "pin" and s.pin is None] == [0, 1]
 
 
-@FLOWS
+@READS
 @SETTINGS
 def test_the_marking_of_a_core_stands_clear_of_its_line_and_its_slash(
-    flow: Flow, side: str
+    flow: Flow, along: bool, side: str
 ) -> None:
-    style = styled(upright_pins=side)
+    style = directed(reading(styled(upright_pins=side), pin=along), flow)
     cable = replace(DRAWN, names="cable")
     found = LABELS[flow].slots(turned(cable, directed(style, flow)), style)
     sizes, slash = style.sizes, core_slash(60, style)
@@ -236,6 +273,11 @@ def test_the_marking_of_a_core_stands_clear_of_its_line_and_its_slash(
             # Over its line, past the slash.
             assert last <= line - style.pin_gap
             assert start == pytest.approx(slash + sizes.core_slash_half + style.pin_gap)
+            continue
+        if along:
+            # Beside its line, on the side of the pin names, just past the slash.
+            assert start == pytest.approx(slash + sizes.core_slash_half + style.pin_gap)
+            assert (line - last if side == "left" else first - line) == pytest.approx(style.pin_gap)
             continue
         # Beside the slash, on the side of the pin names.
         assert start < slash < end
@@ -394,17 +436,19 @@ def test_the_name_of_a_pin_stands_clear_of_its_stub(
         assert end < line - style.pens["line"].width / 2
 
 
-@FLOWS
-def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> None:
+@READS
+def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow, along: bool) -> None:
     drawing = turned(DRAWN, directed(STYLE, flow))
     stubs = [stub_pin(name, lead, directed(STYLE, flow)) for name, lead in drawing.leads.items()]
-    moved = {p.name: LABELS[flow].plugged(p, 2, 7, STYLE) for p in (*drawing.pins, *stubs)}
-    # A name that moves up the page rises by the depth of a descender too, so its whole text
-    # stands over the chevrons.
+    style = reading(STYLE, pin=along)
+    moved = {p.name: LABELS[flow].plugged(p, 2, 7, style) for p in (*drawing.pins, *stubs)}
+    # A level name that moves up the page rises by the depth of a descender too, so its whole
+    # text stands over the chevrons. A turned name has its start there, and no descender.
     low = fonts.text_box(0, 0, "", "pin", style=STYLE)
     rise = low.y + low.h
     assert rise > 0
-    assert moved["in"] == pytest.approx({LEVEL: (-7, 0), UPRIGHT: (0, -7 - rise)}[flow])
+    up = -7 if along else -7 - rise
+    assert moved["in"] == pytest.approx({LEVEL: (-7, 0), UPRIGHT: (0, up)}[flow])
     assert moved["out"] == flow.xy(7, 0)
     # Beside a stub that runs down, the names move down with the plugs. Over a stub that runs
     # to the right, they rise clear of the chevrons. The gap without a plug has the room for a
@@ -413,15 +457,17 @@ def test_the_name_of_a_pin_on_a_line_moves_out_past_its_plugs(flow: Flow) -> Non
     assert moved["return"] == pytest.approx({LEVEL: (0, 7), UPRIGHT: (0, -2)}[flow])
 
 
-@FLOWS
+@READS
 @SETTINGS
 @pytest.mark.parametrize("names", ["outside", "inside", "marking"])
-def test_no_two_texts_of_a_drawing_overlap(flow: Flow, side: str, names: Names) -> None:
+def test_no_two_texts_of_a_drawing_overlap(
+    flow: Flow, along: bool, side: str, names: Names
+) -> None:
     drawing = turned(replace(DRAWN, names=names), directed(STYLE, flow))
-    style = styled(upright_pins=side)
+    style = reading(styled(upright_pins=side), pin=along)
     found = LABELS[flow].slots(drawing, style)
     boxes = [
-        (s, fonts.text_box(s.x, s.y, "A1", s.font, s.anchor, style))
+        (s, fonts.text_box(s.x, s.y, "A1", s.font, s.anchor, style, s.angle))
         for s in found
         # The strip of a joined terminal prints in its screw. The stack stands clear of the pin
         # names when the sheet knows their widths.

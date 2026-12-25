@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 import pytest
+from ways import reading
 
 import ferrule
 from ferrule import symbols
@@ -235,6 +236,13 @@ def test_only_the_style_at_the_end_is_checked(folder: Path, text: str) -> None:
 def test_the_grid_unit_reaches_the_pens(folder: Path) -> None:
     found = read(folder, 'style = "us"\npitch.unit = 14.4\n')
     assert found.style.pens.line.width == 2 * PRESETS["us"].pens.line.width
+
+
+def test_the_file_turns_the_pin_names(folder: Path) -> None:
+    iec = PRESETS["iec"]
+    found = read(folder, 'style = "iec"\n[text.pin]\nalong = true\n')
+    assert (iec.types.pin.along, found.findings) == (False, ())
+    assert found.style == reading(iec, pin=True)
 
 
 def test_the_file_turns_the_pages(folder: Path) -> None:

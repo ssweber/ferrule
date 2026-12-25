@@ -7,8 +7,10 @@ says which way the lines run. It is a `Flow` (`ferrule.flow`), and it turns
 a place along and across into x and y. The code here asks the flow for x
 and y, and it never asks which way the page runs.
 
-A text reads from left to right on every page. So two things about texts
-depend on the flow, and the code here looks both of them up:
+Every text of a level page reads from left to right. On an upright page, a
+text about a line reads up the line, and a text about a part stays level. A
+style can turn the names of the pins too. So two things about texts depend on
+the flow, and the code here looks both of them up:
 
 - Where a label stands beside its line. `ferrule.labels.labels_of()` returns the
   rules.
@@ -983,6 +985,11 @@ class _Placer:
             if isinstance(entry.at, OnGlyph):
                 self.of.setdefault(entry.at.glyph, []).append(index)
         columns, tracks = grid.columns, len(grid.tracks)
+        # The glyphs that stand on each track, by their indices.
+        self.on: list[list[int]] = [[] for _ in range(tracks)]
+        for index, glyph in enumerate(grid.glyphs):
+            for t in _tracks_of(glyph):
+                self.on[t].append(index)
         # How far each track stands past the track before it, when the two are a fixed space
         # apart, and how long each stub and each box is, by the index of its glyph. They start
         # at the sizes of the style, and `_fit_symbols()` grows them.
@@ -1544,8 +1551,9 @@ class _Placer:
                 continue
             slot = self._slot(at)
             if self.entries[i].apart and slot.into is not None:
-                # The text stands on a line of its own over the slot that it would join.
-                slot = replace(slot, into=None, after=slot.into, grow="up")
+                refs = sym.slot("refs")
+                assert refs is not None, "a terminal prints its references"
+                slot = self.labels.alone(slot, refs, st)
             if slot.into is not None and slot.into in taken:
                 joined[slot.into] = self.entries[i].text
                 out[i] = _Laid(i, (), (), ())
@@ -2104,7 +2112,8 @@ class _Placer:
         A run reads the sizes of the columns to its left, so the columns
         come from left to right. Every glyph of one column reads the same
         sizes, and the column grows once, by the most that any of them
-        lacks.
+        lacks. It also grows for the texts of other lines beside its wire
+        numbers (`_short`).
         """
         st = self.st
         lacks: dict[int, list[tuple[int, int, float]]] = {}
@@ -2137,8 +2146,57 @@ class _Placer:
                 lacks.setdefault(glyph.column, []).append((index, line, need))
         for column in sorted(lacks):
             short = max(need - self._shared(index, line) for index, line, need in lacks[column])
+            short = max(short, self._short(column, laid))
             if short > 0:
                 self.before[column] += self._snap(short)
+
+    def _short(self, column: int, laid: dict[int, list[_Laid]]) -> float:
+        """Return how much longer the lead of *column* must be for the texts of other lines beside its wire numbers.
+
+        A run needs that room when a text or a symbol of another glyph
+        reaches the place of the number across the rows. That glyph stands at
+        a line a fixed space away, in *column* or in any column that the run
+        passes. `_fit_tracks` keeps every other line clear. `_fit_numbers` counts
+        the texts on the number's own line.
+
+        The number stands at the middle of its run, counted back from the pin
+        where the run ends. A longer lead moves the number back by half of what
+        it grows. It moves a glyph in an earlier column back by all of it, and a
+        glyph in *column* not at all. So in both cases the number gets half of
+        what the lead grows.
+        """
+        glyphs, short = self.grid.glyphs, 0.0
+        for index, glyph in enumerate(glyphs):
+            if glyph.column != column or glyph.across:
+                continue
+            for each in laid.get(index, ()):
+                at = self.entries[each.entry].at
+                if not isinstance(at, AtLead):
+                    continue
+                a0, a1, _, _ = self.flow.spans(each.boxes[0])
+                _, _, c0, c1 = self.flow.spans(fonts.clear(each.texts[0], self.st))
+                into, out = self._boxes_on_run(index, at.line)
+                middle = -(self._shared(index, at.line) - out + into) / 2
+                half = (a1 - a0) / 2 + self.st.label_gap
+                start = self._run_start(index, at.line)
+                own = glyph.track + at.line
+                top, bottom = self._ends(own)
+                near = [t for t in range(top, bottom + 1) if t != own]
+                for other in {i for t in near for i in self.on[t]} - {index}:
+                    beside = glyphs[other]
+                    if beside.across or not start <= beside.column <= column:
+                        continue
+                    # Where line 0 of the other glyph stands from line 0 of this one.
+                    across = self._down(top, beside.track) - self._down(top, glyph.track)
+                    along = self.off[other] - self.off[index] - self._between(beside.column, column)
+                    for b0, b1, d0, d1 in self._spans(other, laid, numbers=False):
+                        if d0 + across < c1 and c0 < d1 + across:
+                            if beside.column == column:
+                                lacks = middle + half - (b0 + along)
+                            else:
+                                lacks = b1 + along - (middle - half)
+                            short = max(short, 2 * lacks)
+        return short
 
     def _fit_tracks(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the tracks until the symbol, the texts and the wire numbers of each glyph fit.

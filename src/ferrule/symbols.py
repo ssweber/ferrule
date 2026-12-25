@@ -199,7 +199,9 @@ class Symbol:
         its end moves left, until it ends `Style.label_gap` left of the
         leftmost of those boxes. It ends twice as far from the word of a
         position, because a word of the stack on the same line would read as
-        one text with it. The slots of a stub move too.
+        one text with it. It ends only `Style.text_gap` from a text that
+        reads along its line. No level text reads as one with that text, and
+        the stack stays by its symbol. The slots of a stub move too.
 
         The slots anchored at their middle are the stack under a level
         symbol, and they move down as one. The stack starts `Style.text_gap`
@@ -215,6 +217,9 @@ class Symbol:
                 boxes = [box for name in slot.clear for box in texts.get(name, ())]
                 down = max([down, *(box.y + box.h + style.text_gap - top for box in boxes)])
 
+        gaps = {slot.name: style.text_gap for slot in self.slots if slot.angle}
+        gaps["position"] = 2 * style.label_gap
+
         def moved(slot: Slot) -> Slot:
             if not slot.clear:
                 return slot
@@ -222,7 +227,7 @@ class Symbol:
                 return slot.moved(0, down)
             assert slot.anchor == "end", slot
             ends = [
-                box.x - style.label_gap * (2 if name == "position" else 1)
+                box.x - gaps.get(name, style.label_gap)
                 for name in slot.clear
                 for box in texts.get(name, ())
             ]

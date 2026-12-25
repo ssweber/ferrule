@@ -1298,7 +1298,8 @@ def pitch_faults(built: BuiltProject, pages: Package) -> list[str]:
             if not isinstance(at, AtSlot | AtLead):
                 continue
             glyph = grid.glyphs[at.glyph]
-            if glyph.across or (glyph.lines > 1 and isinstance(at, AtSlot) and at.name != "pin"):
+            named = isinstance(at, AtLead) or at.name in ("pin", "address")
+            if glyph.across or (glyph.lines > 1 and not named):
                 continue
             line = 0 if glyph.lines == 1 else at.line
             boxes = [put.flow.spans(fonts.box(text, st)) for text in each.texts]

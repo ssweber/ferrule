@@ -159,9 +159,10 @@ class Slot:
     over the ink of its symbol that such a letter would touch the ink.
 
     `angle` turns the text about its place, clockwise. On an upright page,
-    the name and the references of a page cut read from the bottom up, at
-    -90. "Past the end of the widest line" then counts
-    along the turned text.
+    the name and the references of a page cut read from the bottom up, at -90.
+    If the style turns the names of the pins, then the names of the pins, the
+    screw of a terminal and the marking of a core do too. "Past the end of the
+    widest line" then counts along the text.
 
     `into` names the slot that prints
     this slot's text joined to its own, or None. A terminal can print its
@@ -173,7 +174,8 @@ class Slot:
     texts, so `x` and `y` are where the slot stands when none of them prints.
     `Symbol.cleared()` takes the boxes of the texts. It moves a slot that is
     anchored at its end left, until the slot ends `Style.label_gap` left of
-    the leftmost box. It moves the slots that are anchored at their middle
+    the leftmost box, or `Style.text_gap` left of a text that reads along
+    its line. It moves the slots that are anchored at their middle
     down together, until they stand under each box.
     """
 

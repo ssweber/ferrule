@@ -35,7 +35,7 @@ from test_cables import GOOD
 from test_cut import check_pages
 from test_grid import ladders, problems
 from test_shapes import SHAPES, SHEETS, _record, check_grid, drawing
-from ways import STYLES, WAYS
+from ways import STYLES, WAYS, reading
 
 import ferrule
 from ferrule.built import BuiltPointRef, BuiltProject, BuiltRow
@@ -739,14 +739,16 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
             assert page_checks.pitch_faults(built, found) == [], (name, preset)
 
 
-# The distance between two free pins in each preset, in grid units of 0.1 inch. The iec preset
-# prints the marking beside its terminal, and its lines stand side by side, so a pin takes the
-# width of its marking. With level lines, it prints the marking under the terminal, over the
-# terminal of the next line.
-PITCHES = {"us": 2, "iec": 4, "iec-level": 3}
+# The distance between two free pins in each style, in grid units of 0.1 inch. The lines of the
+# iec preset stand side by side, so a pin takes the width of its marking. A turned marking reads
+# along its line, and the pin then takes the width of its PLC address, which is level. With level
+# lines, the iec preset prints the marking under the terminal, over the terminal of the next
+# line.
+PITCHES = {"us": 2, "iec": 4, "iec-level": 3, "iec, turned names": 3}
+PITCHED = {**STYLES, "iec, turned names": reading(STYLES["iec"], pin=True)}
 
 
-@pytest.mark.parametrize("preset", STYLES)
+@pytest.mark.parametrize("preset", PITCHED)
 def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: str) -> None:
     """The pitch comes from the texts, and a free pin with a name keeps it.
 
@@ -755,7 +757,7 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
     """
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
-    style = STYLES[preset]
+    style = PITCHED[preset]
     (page,) = package(built, style).pages
     (run,) = page_checks.free_runs(built, page)
     assert len(run.pins) == 19
@@ -764,14 +766,14 @@ def test_free_pins_stand_as_close_as_their_texts_allow(tmp_path: Path, preset: s
     assert steps == {PITCHES[preset]}
 
 
-@pytest.mark.parametrize("preset", STYLES)
+@pytest.mark.parametrize("preset", PITCHED)
 def test_the_rules_of_a_run_fire_on_a_broken_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
     """A page with a wrong tag or a wrong pitch gives a sentence."""
     text = PANEL + WIRED["positions on both commons of the outputs"]
     built = build_text(tmp_path, text, "panel.py")[1]
-    style = STYLES[preset]
+    style = PITCHED[preset]
 
     def says(words: str, count: int) -> None:
         faults = page_checks.package_faults(built, package(built, style), style)
@@ -805,7 +807,9 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             crowded = [f for f in package(built, style).findings if f.code == "page-crowded"]
             assert bool(crowded) == (units < 0 and preset != "iec-level")
             # One sentence speaks for the cable when its pins take more room than they need.
-            says(words, 1 if units > 0 else 18)
+            # With turned markings, one unit less is too close only where two pins that follow
+            # each other both have an address, which is level.
+            says(words, 1 if units > 0 else 9 if preset == "iec, turned names" else 18)
     # The slash of each core, four times as large, reaches a text at the next line.
     found = package(built, style)
     faults = page_checks.pitch_faults(built, replace(found, pages=tuple(map(slashed, found.pages))))

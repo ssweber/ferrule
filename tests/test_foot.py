@@ -19,7 +19,7 @@ from crossed import cross
 from return_shapes import RETURNS, drawing
 from test_cut import cut_clean
 from test_label_room import COMPOSED
-from ways import WAYS
+from ways import WAYS, reading
 
 import ferrule
 from ferrule import fonts
@@ -348,21 +348,35 @@ def test_the_names_of_a_secondary_are_the_outputs_of_the_type(name: str) -> None
     assert page_checks.package_faults(built, found, FEET[name]) == []
 
 
-SENSED = "LS10, LS11, LS12, LS13, LS14, LS15, LS16, TB[1], TB[2], TB[3], TB[4], TB[5]"
-BREAKERS = ", ".join([*(f"CB{n}" for n in range(1, 9)), "TB[1, 2, 3]", "TB[4, 5, 6]"])
-# Circuits that end in the last 14.4 points of the page, with no line that returns to a rail.
+def sensed(switches: int, screws: int) -> str:
+    """Return a row of the input X1, through some limit switches and some terminals."""
+    parts = [f"LS{10 + n}" for n in range(switches)] + [f"TB[{n + 1}]" for n in range(screws)]
+    return f"    with power(P):\n        with wire({', '.join(parts)}): sense(PLC1.x[1])\n"
+
+
+def driven(breakers: int, *terminals: str) -> str:
+    """Return a row of a motor, through some breakers and then *terminals*."""
+    parts = ", ".join([*(f"CB{n + 1}" for n in range(breakers)), *terminals])
+    return f"    with power(L1, L2, L3):\n        with wire({parts}): load(MTR1)\n"
+
+
+# Circuits that end in the last 14.4 points of the page, with no line that returns to a rail, and
+# whether the pin names are turned. A turned name takes its width along the line, which is more
+# than its height. So fewer parts fill the page.
 NEAR = {
-    "an input": f"    with power(P):\n        with wire({SENSED}): sense(PLC1.x[1])\n",
-    "a motor": f"    with power(L1, L2, L3):\n        with wire({BREAKERS}): load(MTR1)\n",
+    "an input": (sensed(8, 3), True),
+    "a motor": (driven(9), True),
+    "an input, level names": (sensed(7, 5), False),
+    "a motor, level names": (driven(8, "TB[1, 2, 3]", "TB[4, 5, 6]"), False),
 }
 
 
-@pytest.mark.parametrize("rows", NEAR.values(), ids=NEAR)
-def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str) -> None:
+@pytest.mark.parametrize(("rows", "along"), NEAR.values(), ids=NEAR)
+def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str, along: bool) -> None:
     plc = '    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n' if "PLC1" in rows else ""
     text = drawing(rows).replace("    TB = ", f"{plc}    TB = ")
     built = build("from ferrule.hardware.automationdirect import *\n" + text)
-    found = package(built, STYLE)
+    found = package(built, reading(STYLE, pin=along))
     assert [f.concise() for f in found.findings] == []
     (page,) = found.pages
     _, last, _, _ = STYLE.direction.spans(Frame(STYLE).rows)

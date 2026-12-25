@@ -1,10 +1,14 @@
 """Say where each text of a page stands by its line or its symbol, on a level page and on an upright one.
 
-A text reads from left to right on both pages. So you can't turn a level
-page's labels to get an upright page's labels. `LABELS` has one `Labels`
-for each `Flow`, and it is the one table of what differs. The code of a
-page looks up its `Labels` once, and it asks no other question about
-labels.
+Every text of a level page reads from left to right. On an upright page, a
+text about a line, such as a wire number, reads along the line, from the
+bottom up. A text about a part, such as a tag or the name of a pin, stays
+level. A style can turn the names of the pins too
+(`ferrule.style.TextLevel.along`). So you can't
+turn a level page's labels to get an upright page's labels. `LABELS` has
+one `Labels` for each `Flow`, and it is the one table of what differs. The
+code of a page looks up its `Labels` once, and it asks no other question
+about labels.
 
 Most rules are the same on both pages when you count along the lines and
 across them, such as "a pin's name stands off the end of its line and
@@ -270,9 +274,10 @@ class Labels:
 
         The name of a pin on a line moves out along the line, past the
         chevrons of the plugs. The names beside a stub move to the
-        `stub_gap` for those plugs. On a line, a name that moves up the page
-        stands over the chevrons. It rises by the depth of a descender too.
-        The `stub_gap` has that depth already.
+        `stub_gap` for those plugs. On a line, a level name that moves up the
+        page stands over the chevrons. It rises by the depth of a descender
+        too. The `stub_gap` has that depth already. A name that reads along
+        its line has no descender on that side.
         """
         if pin.name in ("earth", "return"):
             back, out = self.stub_gap(0, 0, style)
@@ -280,7 +285,8 @@ class Labels:
             return self.flow.xy(back - far_back, far_out - out)
         dx, dy = pin.step
         x, y = dx * reach, dy * reach
-        return (x, y - _descent("pin", style)) if y < 0 else (x, y)
+        level = not self.angle("pin", style)
+        return (x, y - _descent("pin", style)) if y < 0 and level else (x, y)
 
     def _names(self, drawing: Drawing, style: Style) -> list[Slot]:
         """Return the slots of the pin names, or of the markings, as `Drawing.names` says."""
@@ -323,6 +329,19 @@ class Labels:
                     self._slot("pin", self._at(p.x, p.y), (1, 0), gap, style, p.name, p.line)
                     for p in spares
                 ]
+
+    def alone(self, strip: Slot, refs: Slot, style: Style) -> Slot:
+        """Return the slot of a strip name that prints on a line of its own, and not in the screw's text.
+
+        *strip* is the slot that joins the screw, and *refs* is the slot of
+        the terminal's references. The strip name stands over a level screw.
+        A screw that reads along the line has no level line over it. So the
+        strip name, which stays level, is then the line over the references.
+        """
+        if not strip.angle:
+            return replace(strip, into=None, after=strip.into, grow="up")
+        y = refs.y - style.types[refs.font].size - style.text_gap
+        return Slot("strip", refs.x, y, refs.anchor, grow="up")
 
     def _positions(self, drawing: Drawing, style: Style) -> list[Slot]:
         """Return the slot of the word of each position of a selector switch, by the end of its lever.
@@ -394,17 +413,24 @@ class Labels:
             for pin in drawing.pins
             if (pin.name, pin.line) in drawing.terminals
         ]
-        # The middle of the names at each end, along the lines (`_off`).
-        third = style.types[FONTS["pin"]].size / 3
+        # `_off` puts the baseline of a level name a third of its size under the middle of the
+        # name. A turned name starts or ends at its place, so it needs no correction.
+        turned = any(slot.angle for slot in slots)
+        third = 0.0 if turned else style.types[FONTS["pin"]].size / 3
         ends = {slot.pin: self.flow.along(slot.x, slot.y - third) for slot in slots}
         place, way = (drawing.width, -1) if "in" in ends else (0.0, 1)
         if len(ends) != 1:
             place, way = sum(ends.values()) / 2 if ends else drawing.width / 2, 0
         lines = {pin.line: self.flow.across(pin.x, pin.y) for pin in drawing.pins}
-        slots += [
-            self._slot("address", (place, across), (way, 0), gap, style, None, line)
-            for line, across in lines.items()
-        ]
+        for line, across in lines.items():
+            slot = self._slot("address", (place, across), (way, 0), gap, style, None, line)
+            if turned and not slot.angle:
+                # `card_length` counts the whole height of a level address. Turned names fill
+                # their own share of the box, so the address has to stand inside its share.
+                box = fonts.text_box(0, 0, "", FONTS["address"], style=style)
+                free = drawing.width - 2 * gap[0] - box.h
+                slot = replace(slot, y=gap[0] + (1 - way) / 2 * free - box.y)
+            slots.append(slot)
         return slots
 
     def card_length(self, first: float, last: float, address: float, style: Style) -> float:
@@ -614,8 +640,9 @@ def _stack_before(
     """Return the stack of an upright symbol: every text of `STACK` left of its ink, from its top down.
 
     The stack stands clear of the pin names that are left of the lines
-    (`Slot.clear`). On a terminal, it starts under the marking that is left
-    of it, with the room that a descender takes. On a selector switch, the
+    (`Slot.clear`). On a terminal, it starts under a level marking that is
+    left of it, with the room that a descender takes, and it stands clear of
+    a marking that reads along the line. On a selector switch, the
     words about its spring return stand under its tag, and the stack stands
     clear of the words of its positions.
     """
