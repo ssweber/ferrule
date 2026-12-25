@@ -37,10 +37,17 @@ from ferrule.style import STYLE, Style
 # It is one em. The widest characters of Helvetica are one em wide.
 _UNKNOWN = 1000
 
-# The characters that reach under the baseline in Helvetica, and the marks that hang under a
-# letter: a cedilla, an ogonek and a comma.
+# The characters that reach under the baseline, and the marks that hang under a letter: a cedilla,
+# an ogonek and a comma. Each character of the two data files counts when its box in Adobe's Core14
+# font metrics reaches 50 thousandths of the size or more under the baseline. The curve of a round
+# letter, such as "O", stays under 30. The first line holds those of Helvetica on a US
+# keyboard, and "@", which reaches only 19. The second line holds the others of Helvetica, and the
+# last two those of Symbol.
 _HANGING = frozenset(
-    "gjpqyQ,;()[]{}|@$_\u00b5\u03bc\u00fe\u00b6\u00a7\u201e\u201a\u0327\u0328\u0326"
+    "gjpqyQ,;()[]{}|@$_"
+    "\u00b5\u00fe\u00b6\u00a7\u201e\u201a\u0327\u0328\u0326\u00b8\u02db\u0192\u00bf\u00a1\u2020\u2021\u00a6\u00a2"
+    "\u03b2\u03b3\u03b6\u03b7\u03bc\u03be\u03c1\u03c2\u03c6\u03d5\u03c7\u03c8"
+    "\u2118\u3008\u3009\u2286\u2287\u2284\u2209\u2211\u220f\u222b\u2320\u2321\u2111"
 )
 
 # The width of each character, and the ascent and descent of a font, in thousandths of the
@@ -216,7 +223,9 @@ def turned(dx: float, dy: float, angle: float) -> tuple[float, float]:
 
 def hangs(text: str) -> bool:
     """Say whether a character of *text* reaches under the baseline, such as a "g"."""
-    return not _HANGING.isdisjoint(unicodedata.normalize("NFD", text))
+    # A mark such as a cedilla counts by itself, and "∉" counts only as one character.
+    apart, whole = (unicodedata.normalize(form, text) for form in ("NFD", "NFC"))
+    return not _HANGING.isdisjoint(apart + whole)
 
 
 def ink(text: Text, style: Style = STYLE) -> Box:
