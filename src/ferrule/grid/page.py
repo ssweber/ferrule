@@ -891,6 +891,7 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
     hint for a pin of a supply gives the row that draws the wire.
     """
     sources = source_pins(built)
+    bonded = {bond.point for bond in built.bonds}
     earth = {rail.name for rail in built.rails if rail.earth}
     drawn: set[NodeId] = set()
     shown: set[str] = set()
@@ -913,8 +914,16 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
                 continue
             if any(PinId(device.tag, pin) in drawn for pin in entry.pins):
                 continue
-            pins = ", ".join(entry.pins)
-            supply = next((p for p in entry.pins if PinId(device.tag, p) in sources), None)
+            pins = ", ".join(str(PinId(device.tag, pin)) for pin in entry.pins)
+            # A second minus screw is no Source pin, and it is on the point that the bond grounds.
+            supply = next(
+                (
+                    p
+                    for p in entry.pins
+                    if PinId(device.tag, p) in sources or device.points.get(p) in bonded
+                ),
+                None,
+            )
             warning = finding(
                 "earth-not-drawn",
                 Where(entry.file, entry.line),

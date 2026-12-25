@@ -1550,6 +1550,15 @@ OTHER_CONTACTS = {
         "use starter.hand[3] here, or end ",
         "starter.hand[3]",
     ),
+    "a contact of a timer block": (
+        (
+            'Contactor("M1").mount(TimerBlock(on_delay="5 s", timed="NO NO"))',
+            "starter.timed[5]",
+            *STARTER,
+        ),
+        "use starter.timed[6] here, or end ",
+        "starter.timed[6]",
+    ),
 }
 
 
@@ -1567,6 +1576,29 @@ def test_the_hint_of_a_contact_in_two_rows_names_another_contact(
     assert found.hint.startswith(hint), found.hint
     _, built = build_all(tmp_path, twice(declared_as, contact, other, *rest))
     assert [str(f) for f in built.findings if f.level != "info"] == []
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize(
+    ("aux", "second"),
+    [("NO NO", "mount a contact block on starter for one more contact"), ("NO NO NO", "aux[3]")],
+)
+def test_two_hints_never_name_the_same_free_contact(
+    tmp_path: Path, aux: str, second: str, turned: bool
+) -> None:
+    """Three rows name one contact, so two of them need another one."""
+    text = twice(f'Contactor("M1", aux="{aux}")', "starter.aux[1]", "starter.aux[1]", *STARTER)
+    text = text.replace("R1, R2 =", "R1, R2, R3 =").replace("(1, 2)", "(1, 2, 3)")
+    path = tmp_path / "panel.py"
+    path.write_text(f"{text}        with wire(starter.aux[1]): load(R3)\n", encoding="utf-8")
+    project = ferrule.record(path)
+    built = ferrule.build(reverse(project) if turned else project)
+    hints = sorted(
+        (f for f in built.findings if f.code == "contact-twice"), key=lambda f: f.where.line
+    )
+    second = second if second.startswith("mount") else f"use starter.{second} here"
+    starts = {f.hint.split(", or end ")[0] for f in hints}
+    assert len(hints) == 2 and starts == {"use starter.aux[2] here", second}
 
 
 def test_the_hint_of_a_contact_in_two_rows_takes_a_spare_contact(tmp_path: Path) -> None:
@@ -1656,6 +1688,8 @@ def test_the_hint_of_a_contact_in_two_rows_offers_no_spare_contact_that_means_so
     [
         ('Contactor("M1", aux="NO")', "starter.aux"),
         ('Pushbutton("PB1", contacts="NO")', "starter"),
+        # The free place is on the block that the button has already.
+        ('Pushbutton("PB1").mount(ContactBlock(contacts="NO"))', "starter"),
     ],
 )
 def test_the_hint_of_a_contact_in_two_rows_says_when_a_block_fits(

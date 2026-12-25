@@ -96,13 +96,17 @@ def contacts_like(host: DeviceRec, sides: Set[tuple[DeviceRec, str, bool]]) -> l
 
     Each of *sides* is a device, a part of it, and whether it is the NC side.
     Only the contacts that a type's `contact_list` lists count, and those of
-    a selector switch, which state the positions that close them. Contacts that
-    a type declares one by one, such as those of a drive, can mean different things.
+    a selector switch, which state the positions that close them. The type can
+    be that of a block on *host*, such as a timer block. Contacts that a type
+    declares one by one, such as those of a drive, can mean different things.
     """
 
     def known(rec: DeviceRec, name: str) -> bool:
         part, family = rec.parts[name], rec.named_part(name)[1].split("[")[0]
-        return isinstance(part, Contact) and (family in host.contacts or part.turn is not None)
+        listed = family in host.contacts or (
+            rec.parts_on_host and name.split("[")[0] in rec.contacts
+        )
+        return isinstance(part, Contact) and (listed or part.turn is not None)
 
     throws = {throw_of(*side) for side in sides if known(*side[:2])}
     return [

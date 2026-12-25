@@ -197,6 +197,18 @@ ONLY_GROUND = (
     "take {} off PE. A ground line takes only terminals, cores, earth pins and shield pins"
 )
 ONE_TERMINAL = "These lines come from different points, and X1:PE would connect them."
+END_ON_PE = (
+    "to ground T1:X2, end its row with feed(PE), and leave X1:PE out of it. "
+    "Remove the row to X1:PE if nothing else uses it"
+)
+ONE_LINE = (
+    "ground only one line of a supply: end the row of that line with feed() on the earth rail, "
+    "and take the other lines off earth. Remove the row to this terminal if nothing else uses it"
+)
+ONE_FEED = (
+    "feed this terminal from one line only. To ground that line, pass its row through the "
+    "terminal, and end the row with feed() on the earth rail"
+)
 ONLY_FEED = "an earth pin, and only feed() ends a row on one, not {}()"
 
 # The devices and the rows of each wrong form, then the code, the message, the caret and the fix.
@@ -311,7 +323,7 @@ WRONG = {
         f"{T1}\n{MOTOR}",
         f"{FED}\n{T1_ROWS}\nwith power(PE), wire(X1.PE): feed(M1.earth)\n"
         'with power(T1["X2"]): feed(X1.PE)',
-        ("rows-joined", ONE_TERMINAL, "X1.PE", "to ground T1:X2, end its row with feed(PE)"),
+        ("rows-joined", ONE_TERMINAL, "X1.PE", END_ON_PE),
     ),
     "a phase on the terminal of a ground row": (
         MOTOR,
@@ -532,10 +544,13 @@ TO_THE_PIN = (
     "Name the terminals and cores that it passes in a wire() header"
 )
 GROUND_T1 = (
-    'to ground T1:X2, write the row with power(T1["X2"]): feed(PE) in place of its .pin(). '
-    "Remove the row to this terminal if nothing else uses it"
+    'to ground T1:X2, one row is enough: with power(T1["X2"]): feed(PE). '
+    "Remove its .pin(), and the row to this terminal if nothing else uses it"
 )
 LAMP = f"{MOTOR}\nwith MAIN: LT1 = PilotLight('LT1')"
+# T1 with a bank, and the rows of T1 and its lamp, which returns at the bank.
+T1_BANK = f"{T1}\nwith MAIN: B1 = Strip('B1', G=Bank(4))"
+T1_LAMP = 'with power(L1, L2): load(T1)\nwith power(T1["X1"], ret=B1.G): load(LT1)'
 
 # The devices and the rows of each ground line that the file writes the wrong way, then the code
 # of each finding, the hint of the first one, and the devices and the rows that the hint asks for.
@@ -588,6 +603,85 @@ TURNED = {
         T1,
         f'{T1_ROWS}\nwith power(T1["X2"]): feed(PE)',
     ),
+    "a .pin() to a terminal that a row takes to the earth rail": (
+        f'{T1}\nT1.pin("X2", X1.PE)',
+        f"{T1_ROWS}\nwith power(X1.PE): feed(PE)",
+        ["not-fed"],
+        'to ground T1:X2, write one row: with power(T1["X2"]), wire(X1.PE): feed(PE). '
+        "Remove its .pin()",
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X2"]), wire(X1.PE): feed(PE)',
+    ),
+    "an end of a secondary on a terminal that feeds an earth pin": (
+        f"{T1}\n{MOTOR}",
+        f"{FED}\n{T1_ROWS}\nwith power(PE), wire(X1.PE): feed(M1.earth)\n"
+        'with power(T1["X2"]): feed(X1.PE)',
+        ["rows-joined"],
+        END_ON_PE,
+        f"{T1}\n{MOTOR}",
+        f"{FED}\n{T1_ROWS}\nwith power(PE), wire(X1.PE): feed(M1.earth)\n"
+        'with power(T1["X2"]): feed(PE)',
+    ),
+    # Nothing starts from the terminal. The one mistake gets no `not-started` as well.
+    "an end of a secondary on a terminal that only the earth rail feeds": (
+        T1,
+        f'{T1_ROWS}\nwith power(PE): feed(X1.PE)\nwith power(T1["X2"]): feed(X1.PE)',
+        ["rows-joined"],
+        END_ON_PE,
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X2"]): feed(PE)',
+    ),
+    "the row that grounds a secondary through the terminal of a ground row": (
+        T1,
+        f'{T1_ROWS}\nwith power(PE): feed(X1.PE)\nwith power(T1["X2"]), wire(X1.PE): feed(PE)',
+        ["rows-joined"],
+        END_ON_PE,
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X2"]): feed(PE)',
+    ),
+    "both ends of a secondary on the terminal of a ground row": (
+        T1,
+        f'{T1_ROWS}\nwith power(PE): feed(X1.PE)\nwith power(T1["X1"]): feed(X1.PE)\n'
+        'with power(T1["X2"]): feed(X1.PE)',
+        ["rows-joined"],
+        ONE_LINE,
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X2"]): feed(PE)',
+    ),
+    "the end of a secondary on a terminal, and the other end on earth": (
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X1"]): feed(PE)\nwith power(PE): feed(X1.PE)\n'
+        'with power(T1["X2"]): feed(X1.PE)',
+        ["rows-joined"],
+        ONE_LINE,
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X1"]): feed(PE)',
+    ),
+    "a .pin() to a terminal of a ground row, and the other end on earth": (
+        f'{T1}\nT1.pin("X2", X1.PE)',
+        f'{T1_ROWS}\nwith power(T1["X1"]): feed(PE)\nwith power(PE): feed(X1.PE)',
+        ["two-sources"],
+        ONE_LINE,
+        T1,
+        f'{T1_ROWS}\nwith power(T1["X1"]): feed(PE)',
+    ),
+    # A row to earth that leaves the terminal out would put the return of the lamp on earth.
+    "an end of a secondary on the bank of a ground row and of a return": (
+        T1_BANK,
+        f'{T1_LAMP}\nwith power(PE): feed(B1.G)\nwith power(T1["X2"]): feed(B1.G)',
+        ["rows-joined"],
+        ONE_FEED,
+        T1_BANK,
+        f'{T1_LAMP}\nwith power(T1["X2"]), wire(B1.G): feed(PE)',
+    ),
+    "a .pin() to the bank of a ground row and of a return": (
+        f'{T1_BANK}\nT1.pin("X2", B1.G)',
+        f"{T1_LAMP}\nwith power(PE): feed(B1.G)",
+        ["two-sources"],
+        ONE_FEED,
+        T1_BANK,
+        f'{T1_LAMP}\nwith power(T1["X2"]), wire(B1.G): feed(PE)',
+    ),
     # The row ends on a terminal of another circuit. That is a second mistake, which stays.
     "a row from the earth pin to a 24 V terminal": (
         LAMP,
@@ -635,6 +729,36 @@ def test_a_ground_line_written_the_wrong_way_says_what_to_write(
     assert sorted(found) == codes and len(reported(built)) == len(codes)
     assert found[codes[0]] == hint
     assert reported(build(tmp_path, drawing(*right))) == []
+
+
+def test_the_hint_for_a_pin_beside_a_ground_row_asks_for_the_row_alone(tmp_path: Path) -> None:
+    """The drawing has the row that the hint gives already, so the hint can't ask for another."""
+    rows = f'{T1_ROWS}\nwith power(PE): feed(X1.PE)\nwith power(T1["X2"]): feed(PE)'
+    built = build(tmp_path, drawing(f'{T1}\nT1.pin("X2", X1.PE)', rows))
+    (found,) = [f for f in built.findings if f.code == "two-sources"]
+    assert found.hint == GROUND_T1
+
+
+@pytest.mark.parametrize(
+    ("devices", "rows", "code", "hint"),
+    [
+        (MOTOR, f"{FED}\nwith power(M1.earth): feed(X1.PE)", "not-fed", TO_THE_PIN),
+        (
+            SHIELDED,
+            f'{SHIELDED_ROW}\nwith power(X1.PE): feed(E1["SH"])',
+            "bad-item",
+            PIN_THE_SHIELD,
+        ),
+    ],
+    ids=["an earth pin", "a shield pin"],
+)
+def test_the_hint_for_a_ground_line_declares_the_earth_rail_first(
+    tmp_path: Path, devices: str, rows: str, code: str, hint: str
+) -> None:
+    text = drawing(devices, rows).replace('    PE = Rail.earth("PE")\n', "")
+    (found,) = [f for f in build(tmp_path, text).findings if f.code == code]
+    declare = 'declare an earth rail, such as PE = Rail.earth("PE"). '
+    assert found.hint == declare + hint[0].upper() + hint[1:]
 
 
 def test_the_hint_for_a_ground_line_names_no_rail_when_there_are_two(tmp_path: Path) -> None:

@@ -641,8 +641,11 @@ def test_the_points_are_those_of_the_drawing_without_screws(tmp_path: Path, name
         text = text.replace(old, new)
     _, plain = build_any(tmp_path, text)
     assert points(built) == points(plain)
-    # The wires start at other screws, so other screws can be full.
-    kept = [[code for code, _ in codes(b) if code != "screw-full"] for b in (built, plain)]
+    # The wires start at other screws, so other screws can be full. Two rows that differ in the
+    # screw alone are one row in the plain drawing.
+    changed = {"screw-full", "row-twice"}
+    assert "row-twice" not in dict(codes(built))
+    kept = [[code for code, _ in codes(b) if code not in changed] for b in (built, plain)]
     assert kept[0] == kept[1]
 
 

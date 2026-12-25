@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_build import build_text, caret_text, found, tumbler
+from test_build import build_text, caret_text, codes, found, tumbler
 from texts import without_ratings
 
 import ferrule
@@ -164,9 +164,10 @@ def test_one_part_under_two_rets_is_on_neither(tmp_path: Path) -> None:
     assert point_of(built, "R1:A2") is None
 
 
-def test_one_part_under_two_equal_rets_is_fine(tmp_path: Path) -> None:
+def test_one_part_under_two_equal_rets_is_on_their_point(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, TWO_RETS.replace("ret=N2", "ret=N1"), "panel.py")
-    assert built.findings == []
+    # The two rows are the same, and the second one is the only fault.
+    assert codes(built) == [("row-twice", 9)]
     assert [end for end, *_ in ends(built, "R1:A2")] == ["N1"]
 
 
@@ -517,7 +518,9 @@ THREE_BLOCKS = panel(
 
 def test_the_finding_names_each_point_once(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, THREE_BLOCKS, "panel.py")
-    assert messages(built) == [apart("R1:A2", "N1", "N2")]
+    # Lines 9 and 10 are the same row.
+    assert codes(built) == [("ret-two-points", 8), ("row-twice", 10)]
+    assert messages(built)[0] == apart("R1:A2", "N1", "N2")
     assert [f.where.line for f in built.findings[0].frames] == [8, 9, 10]
 
 

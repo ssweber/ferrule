@@ -152,6 +152,16 @@ MISTAKES = {
         "PS2:+V1 is already on R2:A1",
         'PS1["+V2"]',
     ),
+    "a second - screw on earth, on a supply that may not be grounded": (
+        panel(
+            f'PE = Rail.earth("PE")\n{SUPPLY}\n{R1}\nPS1.pin("-V2", PE)',
+            FEED + 'with power(PS1["+V1"], ret=PS1["-V1"]): load(R1)',
+        ),
+        "two-sources",
+        19,
+        "shorts PS1:-V1 and PE",
+        "PE",
+    ),
     # The .pin() and the row from PS2's other + screw reach the same point.
     "another supply on one load through its join": (
         panel(
@@ -241,3 +251,36 @@ def test_the_lock_changes_nothing(tmp_path: Path, name: str) -> None:
     again = ferrule.build(ferrule.record(path))
     assert wires(again) == wires(first)
     assert codes(again) == codes(first)
+
+
+# A supply that may be grounded, and one whose second - screw is a plain pin that a `Joins` puts on
+# the output.
+GROUNDABLE = SUPPLY.replace("class Psp(Device):\n", "class Psp(Device):\n    groundable = True\n")
+PLAIN = GROUNDABLE.replace('neg2 = Source("-V2", minus=True)', 'neg2 = Pin("-V2")').replace(
+    "import Joins", "import Joins, Pin"
+)
+# The .pin() and the row of each way to ground a - screw.
+GROUND = {
+    "a .pin()": ('\nPS1.pin("-V2", PE)', ""),
+    "a row": ("", '\nwith power(PS1["-V2"]): feed(PE)'),
+    "a .pin() on each screw": ('\nPS1.pin("-V1", PE).pin("-V2", PE)', ""),
+}
+GROUNDED_TEXTS = {
+    f"{way}, {kind}": panel(
+        f'PE = Rail.earth("PE")\n{supply}\n{R1}{pinned}',
+        FEED + 'with power(PS1["+V1"], ret=PS1["-V1"]): load(R1)' + row,
+    )
+    for way, (pinned, row) in GROUND.items()
+    for kind, supply in {"a Source": GROUNDABLE, "a Pin": PLAIN}.items()
+}
+
+
+@pytest.mark.parametrize("name", GROUNDED_TEXTS)
+def test_a_second_minus_screw_can_be_grounded(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, GROUNDED_TEXTS[name], "panel.py")
+    # The note names the output. A screw that is a Source part is an output of its own.
+    way, kind = name.rsplit(", ", 1)
+    output = "PS1:-V2" if kind == "a Source" and way != "a .pin() on each screw" else "PS1:-V1"
+    assert {(f.code, f.message) for f in built.findings} == {
+        ("earth-bond", f"{output} is bonded to PE")
+    }

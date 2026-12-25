@@ -109,6 +109,7 @@ from test_interlock import (
     TWO_PLACES,
 )
 from test_joined_supply import GOOD as JOINED_SUPPLY_GOOD
+from test_joined_supply import GROUNDED_TEXTS as JOINED_SUPPLY_GROUNDED
 from test_joined_supply import MISTAKE_TEXTS as JOINED_SUPPLY_MISTAKES
 from test_joins import ORDER_CASES as JOINS_CASES
 from test_nesting import ORDER_CASES as NESTING_CASES
@@ -546,6 +547,7 @@ ORDERS = {
     **{f"screw, {name}": text for name, text in SCREW_GOOD.items()},
     **{f"screw, {name} in error": text for name, text in SCREW_MISTAKES.items()},
     **{f"joined supply, {name}": text for name, text in JOINED_SUPPLY_GOOD.items()},
+    **{f"joined supply on earth, {name}": text for name, text in JOINED_SUPPLY_GROUNDED.items()},
     **{f"joined supply, {name} in error": text for name, text in JOINED_SUPPLY_MISTAKES.items()},
     **{f"spare terminal, {name}": text for name, text in SPARE_GOOD.items()},
     **{f"spare terminal, {name} in error": text for name, text in SPARE_WIRED.items()},
@@ -1154,7 +1156,24 @@ def test_a_lock_number_with_a_rails_name(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, tumbler())
     finding = found(built.findings, "number-two-points", tmp_path / "ferrule.lock", 2)
     assert finding.message == "The number 0vdc is also the name of a rail or supply output."
-    assert finding.hint
+    assert "ferrule.lock" in finding.hint and "ferrule unlock" in finding.hint
+    assert "in the row" not in finding.hint
+
+
+def test_a_lock_number_that_a_row_writes_on_another_point(tmp_path: Path) -> None:
+    (tmp_path / "ferrule.lock").write_text('[numbers]\n"LS2:14" = "2"\n', encoding="utf-8")
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        'P, N = Rail.supply("P", neutral="N", volts="24vdc")\nwith Location("M"):\n'
+        '    LS1, LS2 = LimitSwitch("LS1"), LimitSwitch("LS2")\n'
+        '    LT1, LT2 = PilotLight("LT1"), PilotLight("LT2")\n'
+        'with Sheet("S"):\n    with power(P, ret=N):\n'
+        '        with wire(LS1("2")): load(LT1)\n        with wire(LS2): load(LT2)\n'
+    )
+    _, built = build_text(tmp_path, text, "panel.py")
+    (finding,) = [f for f in built.findings if f.code == "number-two-points"]
+    assert "ferrule unlock" in finding.hint
+    assert finding.hint.endswith(". Or write another number in the row")
 
 
 # ── a part that two rows join or bypass ─────────────────────────────────

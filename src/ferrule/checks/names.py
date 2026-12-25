@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ferrule.checks._common import shorted
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.ids import PinId
@@ -152,6 +154,14 @@ def name_two_points(model: Model) -> list[Finding]:
             else:
                 problem = f"The number {name} is on two points."
                 hint = "give each point its own number, or join the two points"
+            if point.origin == "lock":
+                file = Path(point.where.file).name
+                hint = (
+                    f"the number of this point is in {file}: {_delete(model, point.hits[0][0])}. "
+                    "The next build then gives the point its own number"
+                )
+                if keeper.origin == "inline":
+                    hint += ". Or write another number in the row"
             found.append(
                 finding("number-two-points", point.where, keeper.where, problem=problem, hint=hint)
             )
