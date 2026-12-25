@@ -33,13 +33,13 @@ from ferrule.grid.refs import PART_KINDS, references, room
 from ferrule.grid.sheet import composed
 from ferrule.ids import PinId, RailId
 from ferrule.scene import Circle, Group, Text
-from ferrule.style import IEC, STYLE, Style
+from ferrule.style import STYLE, Style
 from ferrule.xref import cite
 
 PUMP = Path(__file__).parent.parent / "examples/pump/pump.py"
 
 # These tests read references by zone, so they draw with the border of the iec preset.
-ZONES = Style(border=IEC)
+ZONES = Style(border="zones")
 """The border of the iec preset, with no look."""
 
 

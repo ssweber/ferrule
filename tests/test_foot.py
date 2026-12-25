@@ -33,12 +33,12 @@ from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, place, size
 from ferrule.grid.sheet import composed
 from ferrule.scene import Box
-from ferrule.style import IEC, PRESETS, Style
+from ferrule.style import PRESETS, Style
 
 STYLE = PRESETS["iec"]
 FEET = {
     "upright": STYLE,
-    "level": replace(PRESETS["us"], foot=12, border=IEC, contact_images="off"),
+    "level": replace(PRESETS["us"], foot=12, border="zones", contact_images="off"),
 }
 """A style with a foot rail in each direction. No module asks which way the pages of such a style run.
 

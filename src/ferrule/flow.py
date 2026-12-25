@@ -103,10 +103,8 @@ class Flow:
         """
         if self._angle != 0:
             raise ValueError(
-                "an upright page has no line numbers, so its references can't name a line and "
-                'its border can\'t print them. Set `border.cites` to "zone", `border.rows` to '
-                '"letters" and `border.rail_lines` to false together with the direction. In '
-                "Python, `border=IEC` sets all three. Or draw the pages level"
+                "an upright page has no line numbers, and the border asks for them. Write"
+                ' `border = "zones"`, or draw level pages with `direction = "level"`'
             )
 
     def spans(self, box: Box) -> tuple[float, float, float, float]:

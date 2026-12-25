@@ -1,14 +1,15 @@
 """Say what each cross-reference of the ladder sheets reads.
 
-A reference names a place on a sheet in one of two forms, as
-`Style.border.cites` says. By zone, it reads
+A reference names a place on a sheet in one of three forms, as
+`Style.border` says. By zone, it reads
 sheet-row-column, such as "(8-E-2)": the sheet's number, then the zone row
 A to K and the zone column 1 to 14 that the place is in. By
 line, it reads the sheet's number and the grid line that the place is on,
-such as "(8-06)". An extra page of a sheet prints its own number, such as
-"(4.1-B-7)" or "(4.1-06)". The list below says "the
-zone" for the place that a reference names. When `cites` is "line", the
-reference names the line instead. These are the references:
+such as "(8-06)". By hundreds, it reads the same two numbers as one, such
+as "(806)" (`line_number`). An extra page of a sheet prints its own number,
+such as "(4.1-B-7)", "(4.1-06)" or "(4.106)". The list below says "the
+zone" for the place that a reference names. When the border has line
+numbers, the reference names the line instead. These are the references:
 
 - By a coil, a list with a line for each contact that it moves
   (`ferrule.coils`): the pins, a picture of the contact, and the zone of
@@ -182,20 +183,36 @@ def line_of(spot: Spot, style: Style = STYLE) -> int:
     return line(spot.y if spot.line is None else spot.line, style)
 
 
+def line_number(sheet: str, number: int, style: Style = STYLE) -> str:
+    """Return what the border prints at line *number* of page *sheet*, such as "06" or "806".
+
+    When `Style.border` is "hundreds", the number of the line starts with the
+    number of the page. Line 6 is "806" on sheet 8 and "8.106" on page 8.1.
+    The last two digits are always the line, so no two lines share a number.
+    A line past 99 has no such number. It prints "8-100", also in a reference.
+    The last line of a normal page is 93.
+    """
+    if style.border != "hundreds":
+        return f"{number:02d}"
+    return f"{sheet}{number:02d}" if number < 100 else f"{sheet}-{number}"
+
+
 def cite(spot: Spot, style: Style = STYLE, seen: set[Spot] | None = None) -> str:
-    """Return the reference to *spot* as the sheet prints it, such as "(8-E-2)" or "(8-06)".
+    """Return the reference to *spot* as the sheet prints it, such as "(8-E-2)", "(8-06)" or "(806)".
 
     When *seen* is a set, the function adds *spot* to it. `ferrule.grid.page`
     reads that set to learn which lines of each page a reference names.
     """
     if seen is not None:
         seen.add(spot)
-    match style.border.cites:
-        case "zone":
+    match style.border:
+        case "zones":
             return f"({reference(spot.sheet, spot.x, spot.y, style)})"
-        case "line":
-            return f"({spot.sheet}-{line_of(spot, style):02d})"
-    assert_never(style.border.cites)
+        case "both" | "lines":
+            return f"({spot.sheet}-{line_number(spot.sheet, line_of(spot, style), style)})"
+        case "hundreds":
+            return f"({line_number(spot.sheet, line_of(spot, style), style)})"
+    assert_never(style.border)
 
 
 class Moves:
@@ -355,8 +372,9 @@ def widest(sheets: Iterable[str], style: Style = STYLE) -> float:
     """Return the width of the widest reference to any zone or any line of *sheets*.
 
     *sheets* holds the number of each sheet as it prints, such as "4.1".
-    The width counts both forms, whatever `Style.border.cites` says, so
-    that no place on a sheet depends on the form.
+    The width counts the forms by zone and by line, whatever
+    `Style.border` says, so that no place on a sheet depends on the
+    form. The form by hundreds is never wider than the form by line.
     """
     return fonts.text_width(widest_text(sheets, style), "xref", style)
 

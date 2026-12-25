@@ -2,7 +2,8 @@
 
 The Python blocks of `docs/index.md` are one drawing file, and so are those of
 `concepts.md`. The quickstart has a drawing with one mistake in its first block and the
-corrected line in its second.
+corrected line in its second. `look.md` has one drawing, and each of its pictures is that
+drawing with the settings of the `ferrule.toml` block just above the picture.
 
 Each picture in `docs/images` is one page that the build writes, cropped to its drawn corner
 and without its links, because the docs have no file for the other pages.
@@ -27,9 +28,10 @@ DOCS = Path(__file__).parent.parent / "docs"
 INDEX = DOCS / "index.md"
 QUICKSTART = DOCS / "getting-started" / "quickstart.md"
 CONCEPTS = DOCS / "getting-started" / "concepts.md"
+LOOK = DOCS / "getting-started" / "look.md"
 
 # Each picture: the page of the docs that shows it, the file that the build writes, and the
-# part of the page that the picture shows, in points from the top left corner.
+# part of the page that the picture shows: its left, its top, its width and its height, in points.
 PICTURES = {
     "index-horn.svg": (INDEX, "horn.page-2.svg", "0 0 654 125"),
     "quickstart-control.svg": (QUICKSTART, "pump.page-3.svg", "0 0 766 205"),
@@ -41,6 +43,15 @@ PICTURES = {
     "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
     "concepts-ground.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 235"),
     "concepts-pump.svg": (CONCEPTS, "conveyor.page-12.svg", "0 0 766 280"),
+    "look-both.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-zones.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-lines.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-hundreds.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-ladder-end.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-ladder-start.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    # The foot of the page, from the loads down to the title band.
+    "look-upright-end.svg": (LOOK, "lamp.page-2.svg", "0 480 320 230"),
+    "look-upright-start.svg": (LOOK, "lamp.page-2.svg", "0 0 320 230"),
 }
 
 pytestmark = pytest.mark.skipif(not INDEX.exists(), reason="docs/ is not in the sdist")
@@ -63,13 +74,37 @@ def drawing_of(page: Path) -> tuple[str, str]:
     """Return the file name and the text of the drawing that *page* ends up with."""
     if page == QUICKSTART:
         return "pump.py", corrected()
-    name = "horn.py" if page == INDEX else "conveyor.py"
+    name = {INDEX: "horn.py", CONCEPTS: "conveyor.py", LOOK: "lamp.py"}[page]
     return name, "\n".join(blocks(page, "python"))
 
 
-def save(folder: Path, name: str, text: str) -> None:
-    (folder / name).write_text(text, encoding="utf-8")
+def settings_of(picture: str) -> str:
+    """Return the ferrule.toml of *picture*.
+
+    A picture of `look.md` has the block just above it. The other pages have the block of the
+    quickstart.
+    """
+    if PICTURES[picture][0] == LOOK:
+        return looks()[picture]
     (style,) = blocks(QUICKSTART, "toml")
+    return style
+
+
+def looks() -> dict[str, str]:
+    """Return each picture of `look.md`, with the text of the ferrule.toml block just above it."""
+    pairs = re.findall(
+        r"^```toml\n([^`]*)^```\n\n!\[[^]]*\]\(\.\./images/([\w-]+\.svg)\)$",
+        LOOK.read_text("utf-8"),
+        re.M,
+    )
+    return {picture: style for style, picture in pairs}
+
+
+def save(folder: Path, name: str, text: str, style: str | None = None) -> None:
+    """Write the drawing *text* in *folder*, with the ferrule.toml *style*, or else that of the quickstart."""
+    (folder / name).write_text(text, encoding="utf-8")
+    if style is None:
+        (style,) = blocks(QUICKSTART, "toml")
     (folder / "ferrule.toml").write_text(style, encoding="utf-8")
 
 
@@ -156,6 +191,31 @@ def test_the_drawing_of_each_page_builds(
             assert kept == picture(tmp_path, drawn), "run `uv run python tests/test_docs.py`"
 
 
+def test_each_ferrule_toml_of_the_look_page_has_a_picture() -> None:
+    page = LOOK.read_text("utf-8")
+    assert list(looks()) == [
+        name for name, (shown_on, _, _) in PICTURES.items() if shown_on == LOOK
+    ]
+    assert list(looks()) == re.findall(r"\(\.\./images/([\w-]+\.svg)\)", page)
+    assert len(looks()) == len(blocks(LOOK, "toml"))
+    assert len(set(looks().values())) == len(looks())
+
+
+@pytest.mark.parametrize("drawn", [name for name in PICTURES if PICTURES[name][0] == LOOK])
+def test_each_picture_of_the_look_page_has_the_settings_above_it(
+    drawn: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    name, text = drawing_of(LOOK)
+    save(tmp_path, name, text, settings_of(drawn))
+    assert main(["build", "--strict", name]) == 0, capsys.readouterr().out
+    kept = (DOCS / "images" / drawn).read_text(encoding="utf-8")
+    assert kept == picture(tmp_path, drawn), "run `uv run python tests/test_docs.py`"
+
+
 def test_the_concepts_page_says_which_wires_are_orange(tmp_path: Path) -> None:
     name, text = drawing_of(CONCEPTS)
     save(tmp_path, name, text)
@@ -171,7 +231,7 @@ def test_the_concepts_page_says_which_wires_are_orange(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS], ids=lambda page: page.stem)
+@pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS, LOOK], ids=lambda page: page.stem)
 def test_each_link_to_a_file_works(page: Path) -> None:
     links = re.findall(r"\]\(([^)#]+)\)", page.read_text("utf-8"))
     assert links
@@ -183,7 +243,7 @@ if __name__ == "__main__":
     for drawn, (shown_on, _, _) in PICTURES.items():
         with tempfile.TemporaryDirectory() as folder:
             file, text = drawing_of(shown_on)
-            save(Path(folder), file, text)
+            save(Path(folder), file, text, settings_of(drawn))
             main(["build", str(Path(folder) / file), "--concise"])
             (DOCS / "images" / drawn).write_text(
                 picture(Path(folder), drawn), encoding="utf-8", newline="\n"

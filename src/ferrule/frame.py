@@ -24,13 +24,15 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
-from string import ascii_uppercase
-from typing import assert_never
 
 from ferrule import xref
 from ferrule.fonts import text_width
 from ferrule.scene import Box, Line, Rect, Shape, Text
 from ferrule.style import STYLE, Style
+
+# A line number prints at each line that a reference names, and at every fifth line that has no
+# such line beside it.
+EVERY = 5
 
 # The caption of each title-block field of `Project(...)`, by its keyword, in the order that
 # the title band prints the fields from left to right.
@@ -71,7 +73,8 @@ class Frame:
         Its left side and its top are on the grid, one unit or more inside
         the room that the border leaves. The column of line numbers beside
         the left rail has that room whether the border prints it or not,
-        so the setting moves no row.
+        so the setting moves no row. The column ends before `rows` starts,
+        also when its numbers are long.
         """
         st = self.style
         inner = self.inner
@@ -102,7 +105,7 @@ def border(
     style: Style = STYLE,
     fields: Mapping[str, str] | None = None,
 ) -> list[Shape]:
-    """Return the frame of a page, what its bands print as `Style.border` says, and its title band.
+    """Return the frame of a page, the zones and line numbers that `Style.border` asks for, and its title band.
 
     *label* is the number of the page as it prints, such as "4.1".
     *continued* says that the page goes on from the page before it.
@@ -112,7 +115,6 @@ def border(
     (`title_cells`).
     """
     st = style
-    settings = st.border
     m, w, h = st.margin, st.page_width, st.page_height
     inner = m + st.zone_band
     shapes: list[Shape] = [
@@ -121,70 +123,81 @@ def border(
     ]
     size = st.types["zone"].size
     col_w = (w - 2 * m) / st.zone_columns
-    for i in range(st.zone_columns if settings.columns is not None else 0):
+    for i in range(st.zone_columns if st.has_zones else 0):
         x = m + i * col_w
         if i:
             shapes += [Line(x, m, x, inner, "grid"), Line(x, h - inner, x, h - m, "grid")]
-        text = str(i + 1) if settings.columns == "numbers" else _letters(i)
+        text = str(i + 1)
         cx = x + col_w / 2
         shapes += [
             Text(cx, m + st.zone_band / 2 + size / 3, text, "zone", "middle"),
             Text(cx, h - m - st.zone_band / 2 + size / 3, text, "zone", "middle"),
         ]
-    match settings.rows:
-        case "letters":
-            row_h = (h - 2 * m) / len(st.zone_rows)
-            for i, letter in enumerate(st.zone_rows):
-                y = m + i * row_h
-                if i:
-                    shapes += [
-                        Line(m, y, inner, y, "grid"),
-                        Line(w - inner, y, w - m, y, "grid"),
-                    ]
-                cy = y + row_h / 2 + size / 3
-                shapes += [
-                    Text(m + st.zone_band / 2, cy, letter, "zone", "middle"),
-                    Text(w - m - st.zone_band / 2, cy, letter, "zone", "middle"),
-                ]
-        case "lines":
-            shapes += _lines(m + st.zone_band / 2, inner, -1, cited, span, st)
-            shapes += _lines(w - m - st.zone_band / 2, w - inner, 1, cited, span, st)
-        case None:
-            pass
-        case _:
-            assert_never(settings.rows)
-    if settings.rail_lines:
+    for i, letter in enumerate(st.zone_rows if st.has_zones else ""):
+        row_h = (h - 2 * m) / len(st.zone_rows)
+        y = m + i * row_h
+        if i:
+            shapes += [
+                Line(m, y, inner, y, "grid"),
+                Line(w - inner, y, w - m, y, "grid"),
+            ]
+        cy = y + row_h / 2 + size / 3
+        shapes += [
+            Text(m + st.zone_band / 2, cy, letter, "zone", "middle"),
+            Text(w - m - st.zone_band / 2, cy, letter, "zone", "middle"),
+        ]
+    if st.has_lines:
         # A column of line numbers inside the frame, left of the left rail.
-        edge = inner + st.zone_band
+        edge = inner + _column(label, span, st)
         shapes.append(Line(edge, inner, edge, h - inner - st.title_height, "grid"))
-        shapes += _lines(inner + st.zone_band / 2, edge, -1, cited, span, st)
+        shapes += _lines(inner, edge, label, cited, span, st)
     shapes += _title(title_cells(project, title, label, continued, fields or {}, st), st)
     return shapes
 
 
-def _lines(
-    cx: float, edge: float, side: int, cited: Collection[int], span: tuple[int, int], style: Style
-) -> list[Shape]:
-    """Return the line numbers of a band or column centered on *cx*, with a tick at each line.
+def _column(label: str, span: tuple[int, int], style: Style) -> float:
+    """Return the width of the column of line numbers inside the frame, on page *label*.
 
-    Each tick runs from *edge* into the band: left of it when *side* is
-    -1, and right of it when *side* is 1. A number prints at each line of
-    *cited*. It also prints at every `line_every`th line, unless a line
-    beside that one prints its number, so that two numbers stand a line
-    apart only when references name both lines.
+    It is as wide as a zone band. A long number such as "4.107" makes it
+    wider, up to where the rows start.
     """
     st = style
-    every = max(1, st.border.line_every)
+    longest = max((xref.line_number(label, n, st) for n in span), key=len)
+    # The number stands in the middle, with a tick at one side of it.
+    wide = text_width(longest, "zone", st) + 3 * st.text_gap
+    frame = Frame(st)
+    return max(st.zone_band, min(wide, frame.rows.x - frame.inner.x))
+
+
+def _lines(
+    left: float,
+    edge: float,
+    label: str,
+    cited: Collection[int],
+    span: tuple[int, int],
+    style: Style,
+) -> list[Shape]:
+    """Return the line numbers of page *label*, in the column from *left* to *edge*.
+
+    A number prints at each line of *cited*. It also prints at every
+    `EVERY`th line, unless a line beside that one prints its number, so
+    that two numbers stand a line apart only when references name both
+    lines. A tick runs from *edge* into the column at each line, but not
+    where a long number reaches it.
+    """
+    st = style
     size = st.types["zone"].size
-    tick = st.text_gap
+    cx = (left + edge) / 2
     first, last = span
     shapes: list[Shape] = []
     for n in range(first, last + 1):
         y = xref.line_y(n, st)
-        shapes.append(Line(edge, y, edge + side * tick, y, "grid"))
-        counted = n % every == 0 and n - 1 not in cited and n + 1 not in cited
-        if n in cited or counted:
-            shapes.append(Text(cx, y + size / 3, f"{n:02d}", "zone", "middle"))
+        counted = n % EVERY == 0 and n - 1 not in cited and n + 1 not in cited
+        number = xref.line_number(label, n, st) if n in cited or counted else ""
+        if cx + text_width(number, "zone", st) / 2 < edge - st.text_gap:
+            shapes.append(Line(edge, y, edge - st.text_gap, y, "grid"))
+        if number:
+            shapes.append(Text(cx, y + size / 3, number, "zone", "middle"))
     return shapes
 
 
@@ -275,12 +288,6 @@ def _title(cells: Sequence[TitleCell], style: Style) -> list[Shape]:
             Text(cell.x + inset, base, cell.text, "title"),
         ]
     return shapes
-
-
-def _letters(i: int) -> str:
-    """Return the letters of zone column *i*, counted from 0: A to Z, then AA, AB and on."""
-    head, tail = divmod(i, 26)
-    return (_letters(head - 1) if head else "") + ascii_uppercase[tail]
 
 
 def _grid(x: float, style: Style) -> float:

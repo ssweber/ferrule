@@ -37,6 +37,9 @@ EPS = 1e-6
 # A reference names a sheet such as 4, or an extra page such as 4.1, then a
 # zone row and column, or a line.
 CITE = re.compile(r"\((\d+(?:\.\d+)?)-(?:([A-Z])-)?(\d+)\)")
+# By hundreds, the last two digits are the line, and the rest is the page. A line past 99
+# stands after a dash.
+HUNDREDS = re.compile(r"\((\d+(?:\.\d+)?)()(\d\d|-\d{3,})\)")
 
 
 def line_y(number: int, style: Style = STYLE) -> float:
@@ -49,12 +52,17 @@ def line_y(number: int, style: Style = STYLE) -> float:
     return (first + number - 1) * unit
 
 
-def cites(text: str) -> list[tuple[str, str, int]]:
+def cite_form(style: Style) -> re.Pattern[str]:
+    """Return the pattern of a reference in *style*."""
+    return HUNDREDS if style.border == "hundreds" else CITE
+
+
+def cites(text: str, style: Style = STYLE) -> list[tuple[str, str, int]]:
     """Return each reference in *text* as (sheet, row, column), with the sheet as it prints.
 
     A reference to a line has the row "" and the line's number for the column.
     """
-    return [(s, r, int(c)) for s, r, c in CITE.findall(text)]
+    return [(s, r, int(c.lstrip("-"))) for s, r, c in cite_form(style).findall(text)]
 
 
 def outside_frame(scene: Scene, style: Style = STYLE) -> list[str]:
@@ -87,55 +95,81 @@ def line_number_problems(scenes: Mapping[str, Scene], style: Style = STYLE) -> l
     """Return each problem with the line numbers that the border of each page of *scenes* prints.
 
     *scenes* holds each page's scene by the page's number as it prints.
-    The check reads the numbers as a reader does: the two-digit texts of
-    the border, in the middle of the left band when `Border.rows` is
-    "lines", and in the middle of the column inside the frame when
-    `Border.rail_lines` is set. It reports a number that does not stand
-    on its line, and a line that a reference on any page names and that
-    is not numbered in each of those places. With `rail_lines`, it also
-    reports a shape that is not part of the border and that reaches into
-    the column.
+    The check reads the numbers as a reader does: the texts in the middle of
+    the column beside the left rail. Each is the number of the line. By
+    hundreds, it is what a reference to the line prints in its parentheses.
+    The check reports a number that does not stand on its line, and a line
+    that a reference on any page names and that is not numbered. It also
+    reports a number that touches a tick or an edge of the column, and a
+    shape that is not part of the border and that reaches into the column.
+    A border with zones alone has no numbers, so it has no problems.
     """
-    border = style.border
+    if style.border == "zones":
+        return []
     inner = style.margin + style.zone_band
-    places: list[float] = []
-    if border.rows == "lines":
-        places.append(style.margin + style.zone_band / 2)
-    if border.rail_lines:
-        places.append(inner + style.zone_band / 2)
     size = style.types["zone"].size
     named: dict[str, set[int]] = {}
     found: list[str] = []
     for page, scene in scenes.items():
         for shape in _flat(scene.items):
             if isinstance(shape, Text):
-                for sheet, row, number in cites(shape.text):
+                for sheet, row, number in cites(shape.text, style):
                     if not row:
                         named.setdefault(sheet, set()).add(number)
-        if not border.rail_lines:
-            continue
         for item in scene.items:
             if isinstance(item, Group) and item.classes == ("border",):
                 continue
             for shape in _flat((item,)):
                 left = _box(shape, style)[0]
-                if left < inner + style.zone_band - EPS:
+                if left < column_edge(scene, style) - EPS:
                     found.append(f"{shape} on sheet {page} reaches into the column of line numbers")
     for page, scene in scenes.items():
         borders = [i for i in scene.items if isinstance(i, Group) and i.classes == ("border",)]
-        texts = [s for g in borders for s in _flat(g.items) if isinstance(s, Text)]
-        for x in places:
-            printed: set[int] = set()
-            for t in texts:
-                if abs(t.x - x) > EPS or not re.fullmatch(r"\d\d", t.text):
-                    continue
-                number = int(t.text)
-                printed.add(number)
-                if abs(t.y - size / 3 - line_y(number, style)) > EPS:
-                    found.append(f"line {t.text} on sheet {page} prints at y {t.y}, off its line")
-            for number in sorted(named.get(page, set()) - printed):
-                found.append(f"line {number:02d} of sheet {page} is named and not numbered")
+        shapes = [s for g in borders for s in _flat(g.items)]
+        edge = column_edge(scene, style)
+        printed: set[int] = set()
+        for t in shapes:
+            if not isinstance(t, Text) or abs(t.x - (inner + edge) / 2) > EPS:
+                continue
+            if style.border == "hundreds":
+                number = next(
+                    (n for sheet, _, n in cites(f"({t.text})", style) if sheet == page), 0
+                )
+            else:
+                number = int(t.text) if re.fullmatch(r"\d\d+", t.text) else 0
+            if not number:
+                found.append(f"{t.text} on sheet {page} is no line number")
+                continue
+            printed.add(number)
+            y = line_y(number, style)
+            box = text_box(t.x, t.y, t.text, t.role, t.anchor, style)
+            ticks = [
+                min(s.x1, s.x2)
+                for s in shapes
+                if isinstance(s, Line) and abs(s.y1 - y) < EPS and abs(s.y2 - y) < EPS
+            ]
+            if box.x < inner or box.x + box.w >= min([edge, *(x for x in ticks if x < edge)]):
+                found.append(f"{t.text} on sheet {page} is too wide for its column")
+            if abs(t.y - size / 3 - y) > EPS:
+                found.append(f"line {t.text} on sheet {page} prints at y {t.y}, off its line")
+        for number in sorted(named.get(page, set()) - printed):
+            found.append(f"line {number:02d} of sheet {page} is named and not numbered")
     return found
+
+
+def column_edge(scene: Scene, style: Style) -> float:
+    """Return the x of the line at the right of the column of line numbers inside the frame.
+
+    It is the first upright line of the border that starts at the top of the inner frame.
+    """
+    inner = style.margin + style.zone_band
+    return min(
+        line.x1
+        for group in scene.items
+        if isinstance(group, Group) and group.classes == ("border",)
+        for line in _flat(group.items)
+        if isinstance(line, Line) and line.x1 == line.x2 > inner + EPS and line.y1 == inner
+    )
 
 
 def _ys(shape: Shape, style: Style) -> tuple[float, float]:

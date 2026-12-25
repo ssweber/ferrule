@@ -1,8 +1,6 @@
 """What the border prints and what a reference names, as `Style.border` says.
 
-Four options are values of the same settings, and one renderer draws each:
-zones only, line numbers in the band, zones with line numbers beside the
-rail, and lettered columns with the line numbers as the rows. Each option
+Each option of the border puts zones, line numbers or both on the page, and
 places every part in the same place. Only the border and the text of the
 references change. `named()` of tests/test_xref.py reads each reference
 against the place of its target, and the oracle reads the printed line
@@ -14,31 +12,27 @@ from __future__ import annotations
 import re
 from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
+from typing import get_args
 
 import oracle
 import pytest
+from page_drawings import HORN, block, panel
 from test_build import TUMBLER
 from test_xref import named
-from ways import STYLES
 
 import ferrule
 from ferrule import xref
 from ferrule.built import BuiltProject
 from ferrule.flow import LEVEL, UPRIGHT
-from ferrule.frame import Frame
+from ferrule.frame import EVERY, Frame, border
 from ferrule.grid.layers import AtList
 from ferrule.grid.page import Package, draw, package
 from ferrule.scene import Group, Line, Scene, Text
-from ferrule.style import IEC, PRESETS, STYLE, US, Border, Style
+from ferrule.style import PRESETS, STYLE, Border, Style
 
 PUMP = Path(__file__).parent.parent / "examples" / "pump" / "pump.py"
 
-OPTIONS = {
-    "zones": Border(),
-    "lines": Border(columns=None, rows="lines", cites="line"),
-    "zones and lines": Border(rail_lines=True, cites="line"),
-    "lines as rows": Border(columns="letters", rows="lines", cites="line"),
-}
+OPTIONS: tuple[Border, ...] = get_args(Border)
 
 
 def styled(border: Border) -> Style:
@@ -50,18 +44,18 @@ def built() -> dict[str, BuiltProject]:
     return {path.stem: ferrule.build(ferrule.record(path)) for path in (TUMBLER, PUMP)}
 
 
-def blank(value: object) -> object:
-    """Return *value* with the text of every reference replaced, to compare places alone."""
+def blank(value: object, style: Style) -> object:
+    """Return *value* with the text of every reference in *style* replaced, to compare places alone."""
     if isinstance(value, str):
-        return oracle.CITE.sub("(ref)", value)
+        return oracle.cite_form(style).sub("(ref)", value)
     if is_dataclass(value) and not isinstance(value, type):
-        return tuple((f.name, blank(getattr(value, f.name))) for f in fields(value))
+        return tuple((f.name, blank(getattr(value, f.name), style)) for f in fields(value))
     if isinstance(value, (tuple, list)):
-        return tuple(blank(v) for v in value)
+        return tuple(blank(v, style) for v in value)
     if isinstance(value, frozenset):
-        return frozenset(blank(v) for v in value)
+        return frozenset(blank(v, style) for v in value)
     if isinstance(value, dict):
-        return tuple((blank(k), blank(v)) for k, v in value.items())
+        return tuple((blank(k, style), blank(v, style)) for k, v in value.items())
     return value
 
 
@@ -75,7 +69,8 @@ def places(built: BuiltProject, style: Style) -> object:
         tuple(
             (page.label, tuple(g.box for g in page.placed.glyphs), page.figures)
             for page in package(built, style).pages
-        )
+        ),
+        style,
     )
 
 
@@ -85,8 +80,31 @@ def border_texts(scene: Scene) -> list[Text]:
 
 
 def test_the_presets_are_these_options() -> None:
-    assert PRESETS["iec"].border == IEC == OPTIONS["zones"]
-    assert PRESETS["us"].border == US == OPTIONS["zones and lines"]
+    assert OPTIONS == ("both", "zones", "lines", "hundreds")
+    assert (PRESETS["us"].border, PRESETS["iec"].border) == ("both", "zones")
+
+
+@pytest.mark.parametrize(
+    ("border", "zones", "number"),
+    [
+        ("both", True, "10"),
+        ("zones", True, None),
+        ("lines", False, "10"),
+        ("hundreds", False, "210"),
+    ],
+)
+def test_the_border_prints_the_zones_and_the_line_numbers_that_its_name_says(
+    built: dict[str, BuiltProject], border: Border, zones: bool, number: str | None
+) -> None:
+    style = styled(border)
+    scene = draw(built["pump"], package(built["pump"], style).page("2"))
+    texts = border_texts(scene)
+    inner, rows = Frame(style).inner.x, Frame(style).rows.x
+    beside = {t.text for t in texts if inner < t.x < rows}
+    around = {t.text for t in texts if not inner < t.x < rows}
+    every_zone = [*map(str, range(1, style.zone_columns + 1)), *style.zone_rows]
+    assert around == (set(every_zone) if zones else set())
+    assert (number in beside) if number else not beside
 
 
 @pytest.mark.parametrize("name", ["tumbler", "pump"])
@@ -94,7 +112,7 @@ def test_each_option_places_everything_in_the_same_place(
     built: dict[str, BuiltProject], name: str
 ) -> None:
     project = built[name]
-    found = {option: places(project, styled(border)) for option, border in OPTIONS.items()}
+    found = {option: places(project, styled(option)) for option in OPTIONS}
     zones = found.pop("zones")
     for option, each in found.items():
         assert each == zones, option
@@ -103,10 +121,10 @@ def test_each_option_places_everything_in_the_same_place(
 @pytest.mark.parametrize("option", OPTIONS)
 @pytest.mark.parametrize("name", ["tumbler", "pump"])
 def test_every_reference_names_a_place_where_its_target_is_drawn(
-    built: dict[str, BuiltProject], name: str, option: str
+    built: dict[str, BuiltProject], name: str, option: Border
 ) -> None:
     project = built[name]
-    style = styled(OPTIONS[option])
+    style = styled(option)
     found = package(project, style)
     assert [f for f in found.findings if f.level == "error"] == []
     named(project, found, style)
@@ -116,34 +134,7 @@ def test_every_reference_names_a_place_where_its_target_is_drawn(
         assert oracle.outside_frame(drawn[page.label], style) == [], page.label
 
 
-@pytest.mark.parametrize(
-    ("border", "code"),
-    [
-        (Border(cites="line"), "border-without-lines"),
-        (Border(rows="lines"), "border-without-zones"),
-        (Border(columns=None), "border-without-zones"),
-        (Border(rows="lines", rail_lines=True, cites="line"), "border-lines-twice"),
-        (Border(line_every=0), "border-line-every"),
-    ],
-)
-def test_a_border_that_cannot_be_followed_is_a_warning_and_still_draws(
-    built: dict[str, BuiltProject], border: Border, code: str
-) -> None:
-    project = built["pump"]
-    style = styled(border)
-    found = package(project, style)
-    warned = [f for f in found.findings if f.code.startswith("border-")]
-    assert [(f.code, f.level) for f in warned] == [(code, "warning")]
-    assert warned[0].hint
-    for page in found.pages:
-        assert draw(project, page).items
-
-
-@pytest.mark.parametrize(
-    "border",
-    [Border(cites="line"), Border(rows="lines"), Border(rail_lines=True), US],
-    ids=["cites lines", "rows by line", "lines at the rail", "us"],
-)
+@pytest.mark.parametrize("border", ["both", "lines", "hundreds"])
 def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Border) -> None:
     """The error comes where the style is built, before any page."""
     level = Style(direction=LEVEL, border=border)
@@ -152,7 +143,7 @@ def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Bo
         lambda: replace(level, direction=UPRIGHT),
         lambda: replace(PRESETS["iec"], border=border),
     ):
-        with pytest.raises(ValueError, match='Set `border.cites` to "zone"'):
+        with pytest.raises(ValueError, match='Write `border = "zones"`'):
             build()
 
 
@@ -165,14 +156,8 @@ def test_the_direction_is_a_setting_beside_the_symbol_set() -> None:
     assert replace(iec, direction=LEVEL).symbol_set == "iec"
 
 
-@pytest.mark.parametrize("name", sorted(STYLES))
-def test_no_preset_warns_about_its_border(built: dict[str, BuiltProject], name: str) -> None:
-    found = package(built["pump"], STYLES[name])
-    assert not [f for f in found.findings if f.code.startswith("border-")]
-
-
 def test_a_reference_by_line_names_the_sheet_and_the_line() -> None:
-    style = styled(US)
+    style = styled("both")
     unit = style.grid
     # The frame is 32 points from the top of the page. Line 1 is the first grid line below it, at 36 points.
     assert xref.line_y(1, style) == pytest.approx(5 * unit)
@@ -182,7 +167,75 @@ def test_a_reference_by_line_names_the_sheet_and_the_line() -> None:
     # A part cites its first line, not the middle of its box.
     spot = xref.Spot("4.1", 100, 300, line=xref.line_y(12, style))
     assert xref.cite(spot, style) == "(4.1-12)"
-    assert xref.cite(spot, styled(IEC)) == "(4.1-E-1)"
+    assert xref.cite(spot, styled("zones")) == "(4.1-E-1)"
+
+
+def test_a_reference_by_hundreds_is_the_page_and_two_digits_of_the_line() -> None:
+    style = styled("hundreds")
+
+    def cited(sheet: str, line: int) -> str:
+        return xref.cite(xref.Spot(sheet, 100, xref.line_y(line, style)), style)
+
+    assert (cited("4", 7), cited("4", 42), cited("12", 7)) == ("(407)", "(442)", "(1207)")
+    # A page that a sheet runs over to has its own number, so its lines have their own too.
+    assert (cited("4.1", 7), cited("4.10", 7)) == ("(4.107)", "(4.1007)")
+    # Three digits would make line 107 of sheet 4 read as line 07 of sheet 41.
+    assert (cited("41", 7), cited("4", 107)) == ("(4107)", "(4-107)")
+    pages = ["1", "4", "4.1", "4.2", "4.10", "4.11", "10", "11", "40", "41", "410", "411"]
+    numbers = [xref.line_number(page, n, style) for page in pages for n in range(1, 250)]
+    assert len(set(numbers)) == len(numbers)
+
+
+def test_a_normal_page_has_fewer_than_a_hundred_lines() -> None:
+    assert Frame(styled("hundreds")).span == (2, 93)
+
+
+def over(tmp_path: Path, sheet: int) -> BuiltProject:
+    """Return a drawing whose sheet *sheet* runs over to several pages."""
+    path = tmp_path / "panel.py"
+    text = panel(block(1, 80), HORN).replace('Sheet("One")', f'Sheet("One", number={sheet})')
+    path.write_text(text, encoding="utf-8")
+    return ferrule.build(ferrule.record(path))
+
+
+@pytest.mark.parametrize("sheet", [2, 12, 100, 1000])
+def test_the_line_numbers_by_hundreds_of_a_sheet_with_several_pages(
+    tmp_path: Path, sheet: int
+) -> None:
+    project = over(tmp_path, sheet)
+    style = styled("hundreds")
+    found = package(project, style)
+    labels = [page.label for page in found.pages if page.number == sheet]
+    assert labels[:3] == [f"{sheet}", f"{sheet}.1", f"{sheet}.2"]
+    drawn = scenes(project, found, style)
+    assert oracle.line_number_problems(drawn, style) == []
+    printed = [t.text for page in found.pages for t in border_texts(drawn[page.label])]
+    assert f"{sheet}10" in printed and f"{sheet}.110" in printed
+    assert len(set(printed)) == len(printed)
+
+
+def test_a_line_whose_number_reaches_its_tick_has_no_tick() -> None:
+    style = styled("hundreds")
+    span = Frame(style).span
+    for label, ticks in (("2", 92), ("12.1", 92), ("100.10", 92 - 18)):
+        shapes = border("P", "T", label, False, [], span, style)
+        level = [s for s in shapes if isinstance(s, Line) and s.y1 == s.y2 and s.role == "grid"]
+        assert len(level) == ticks, label
+        assert sum(isinstance(s, Text) and s.role == "zone" for s in shapes) == 18
+
+
+@pytest.mark.parametrize("option", ["both", "lines", "hundreds"])
+def test_a_line_past_99_has_its_number_in_the_margin(tmp_path: Path, option: Border) -> None:
+    project = over(tmp_path, 4)
+    style = replace(styled(option), page_height=1600)
+    found = package(project, style)
+    assert any(line > 99 for line in found.page("4").lines)
+    drawn = scenes(project, found, style)
+    assert oracle.line_number_problems(drawn, style) == []
+    # The oracle finds such a line when the margin doesn't number it.
+    drawn["4"] = draw(project, replace(found.page("4"), lines=frozenset()))
+    missing = [p for p in oracle.line_number_problems(drawn, style) if "not numbered" in p]
+    assert any(int(p.split()[1]) > 99 for p in missing)
 
 
 def test_tumbler_cites_these_lines_in_the_us_preset(built: dict[str, BuiltProject]) -> None:
@@ -229,7 +282,7 @@ def test_the_border_numbers_the_lines_that_references_name(built: dict[str, Buil
                     cited[sheet].add(number)
     assert cited["4"]
     column = style.margin + style.zone_band + style.zone_band / 2
-    every = style.border.line_every
+    every = EVERY
     first, last = Frame(style).span
     for page in found.pages:
         named = cited[page.label]
@@ -257,27 +310,6 @@ def test_the_oracle_finds_a_named_line_that_the_border_does_not_number(
     assert any("of sheet 4 is named and not numbered" in f for f in problems)
 
 
-def test_lines_as_rows_print_lettered_columns_and_numbered_bands(
-    built: dict[str, BuiltProject],
-) -> None:
-    style = styled(OPTIONS["lines as rows"])
-    project = built["tumbler"]
-    page = package(project, style).page("6")
-    scene = draw(project, page)
-    top = style.margin + style.zone_band / 2
-    left = style.margin + style.zone_band / 2
-    texts = border_texts(scene)
-    columns = [t.text for t in texts if t.y < top + style.zone_band / 2]
-    assert columns == [chr(ord("A") + i) for i in range(style.zone_columns)]
-    rows = {t.text for t in texts if t.x == left}
-    assert page.lines
-    assert {f"{n:02d}" for n in page.lines} <= rows
-    assert all(re.fullmatch(r"\d\d", text) for text in rows)
-    border = next(i for i in scene.items if isinstance(i, Group) and i.classes == ("border",))
-    ticks = [s for s in border.items if isinstance(s, Line) and s.y1 == s.y2 and s.x2 - s.x1 != 0]
-    assert ticks
-
-
 STARTS_AT_A_PIN = """\
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -301,7 +333,7 @@ def test_the_tag_of_a_part_that_starts_a_block_stays_clear_of_the_line_numbers(
     path = tmp_path / "panel.py"
     path.write_text(STARTS_AT_A_PIN.format(tag=tag), encoding="utf-8")
     project = ferrule.build(ferrule.record(path))
-    found = {places(project, styled(border)) for border in OPTIONS.values()}
+    found = {places(project, styled(border)) for border in OPTIONS}
     assert len(found) == 1
     style = PRESETS["us"]
     drawn = scenes(project, package(project, style), style)

@@ -40,7 +40,7 @@ from ferrule.scene import (
     Text,
     refs,
 )
-from ferrule.style import IEC, STYLE, Pen, Style, Type
+from ferrule.style import STYLE, Pen, Style, Type
 from ferrule.svg import svg
 from ferrule.wirelist import wire_list
 from ferrule.xref import reference, zone
@@ -400,7 +400,7 @@ def drawings() -> dict[str, str]:
 
 
 def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: BuiltProject) -> None:
-    scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border=IEC))
+    scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border="zones"))
     parts = by_ref(scene, "part")
     assert text_in(parts["FU1.path"]) == ["FU1", "1", "2", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
@@ -411,7 +411,7 @@ def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: Bui
     xs = [x for line in contact for x in (line.x1, line.x2)]
     ys = [y for line in contact for y in (line.y1, line.y2)]
     middle = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
-    zone = reference(small.sheets[0].number, *middle, replace(STYLE, border=IEC))
+    zone = reference(small.sheets[0].number, *middle, replace(STYLE, border="zones"))
     assert text_in(parts["CR1.coil"]) == ["CR1", "A1", "A2", "13", "14", f"({zone})"]
     # The grid draws the contact in row C, column 2. A change that moves it fails here first.
     assert zone == "2-C-2"
@@ -489,7 +489,7 @@ def test_a_reference_names_the_sheet_the_zone_row_and_the_zone_column() -> None:
 
 def test_the_border_labels_every_zone(small: BuiltProject) -> None:
     # The border of the iec preset prints the zones alone. The us preset prints line numbers too.
-    scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border=IEC))
+    scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border="zones"))
     (border,) = [g for g in groups(scene) if g.classes == ("border",)]
     labels = text_in(border)
     for label in [*"ABCDEFGHIJK", *(str(n) for n in range(1, 15))]:

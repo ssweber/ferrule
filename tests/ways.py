@@ -12,18 +12,18 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ferrule.flow import LEVEL, UPRIGHT, Flow
-from ferrule.style import IEC, PRESETS, Style
+from ferrule.style import PRESETS, Style
 
 
 def directed(style: Style, flow: Flow) -> Style:
     """Return *style* for pages whose lines run the way of *flow*.
 
     An upright page has no line numbers, so an upright style gets the
-    border of the iec preset in place of a border that counts lines. Its
-    references then name zones. A style that turns loses its foot rail
-    (`Style.foot`), because the depth of that band belongs to its pages.
+    border with zones alone. Its references then name zones. A style that
+    turns loses its foot rail (`Style.foot`), because the depth of that band
+    belongs to its pages.
     """
-    border = IEC if flow != LEVEL and style.border.numbered else style.border
+    border = style.border if flow == LEVEL else "zones"
     foot = style.foot if flow == style.direction else None
     return replace(style, direction=flow, border=border, foot=foot)
 

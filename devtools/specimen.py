@@ -122,11 +122,12 @@ def draw() -> list[Cell]:
     turned: dict[str, Any] = {"upright": True}
     if "direction" in {field.name for field in fields(STYLE)}:
         from ferrule.flow import UPRIGHT
-        from ferrule.style import IEC
+        from ferrule.style import PRESETS
 
         # An upright style can't have the border of the us preset, which counts lines. A
         # symbol does not read the border.
-        turned = {"style": replace(STYLE, direction=UPRIGHT, border=IEC)}
+        border = PRESETS["iec"].border
+        turned = {"style": replace(STYLE, direction=UPRIGHT, border=border)}
     elif "flow" in inspect.signature(symbols.symbol).parameters:
         from ferrule.flow import UPRIGHT
 

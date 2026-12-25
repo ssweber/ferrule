@@ -23,11 +23,11 @@ from ferrule.grid.page import Package, draw, package
 from ferrule.grid.refs import PART_KINDS, end
 from ferrule.ids import PinId
 from ferrule.scene import Group, Text
-from ferrule.style import IEC, PRESETS, STYLE, Style
+from ferrule.style import PRESETS, STYLE, Style
 from ferrule.xref import NOT_DRAWN
 
 # The references that these tests read are by zone, as the Tumbler PDF prints them.
-ZONES = Style(border=IEC)
+ZONES = Style(border="zones")
 """The border of the iec preset, with no look."""
 
 

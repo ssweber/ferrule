@@ -37,6 +37,7 @@ Read the last line like the drawing: from L, through the fuse and the button, to
 
 1. [Quickstart](getting-started/quickstart.md): a pump panel, from an empty folder to a drawing.
 2. [Core concepts](getting-started/concepts.md): the rest of the vocabulary, on a conveyor with a CLICK PLC.
-3. [`examples/tumbler/tumbler.py`](../examples/tumbler/tumbler.py): a real package of nine sheets.
+3. [The look of the pages](getting-started/look.md): the borders, and where comments print.
+4. [`examples/tumbler/tumbler.py`](../examples/tumbler/tumbler.py): a real package of nine sheets.
 
 ferrule is the companion to [pyrung](https://pyrung.com), which writes and tests the ladder logic. The examples are not designs to build from.

@@ -38,7 +38,7 @@ from ferrule.grid.sheet import composed, placed
 from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
 from ferrule.scene import Group, Item, Text
-from ferrule.style import IEC, PRESETS, STYLE, US, Border, LabelStyle, Style, SymbolSet
+from ferrule.style import PRESETS, STYLE, Border, LabelStyle, Style, SymbolSet
 from ferrule.svg import svg
 
 
@@ -326,7 +326,7 @@ def test_the_border_of_a_page_is_the_border_of_the_frame(
         )
 
 
-@pytest.mark.parametrize("border", [US, IEC], ids=["us", "iec"])
+@pytest.mark.parametrize("border", ["both", "zones"])
 def test_a_page_follows_the_settings_of_the_border(tumbler: BuiltProject, border: Border) -> None:
     style = replace(STYLE, border=border)
     found = package(tumbler, style)
@@ -337,17 +337,15 @@ def test_a_page_follows_the_settings_of_the_border(tumbler: BuiltProject, border
     refs = [e.text for e in page.placed.entries if e.layer == "references" and e.text]
     assert refs
     numbers = {f"{n:02d}" for n in page.lines}
-    if border.cites == "zone":
+    if border == "zones":
         assert all(text.count("-") == 2 for text in refs if text.startswith("(4"))
     else:
         assert all(text.count("-") == 1 for text in refs if text.startswith("(4"))
     # The lines that a reference names are numbered only in the column beside the left rail.
     assert page.lines
-    assert (numbers <= set(texts)) == border.rail_lines
+    assert (numbers <= set(texts)) == (border == "both")
     # No place on the page depends on the form of the references.
-    other = replace(
-        style, border=replace(border, cites="zone" if border.cites == "line" else "line")
-    )
+    other = replace(style, border="zones" if border == "both" else "both")
     again = package(tumbler, other).page("4")
     assert [g.box for g in again.placed.glyphs] == [g.box for g in page.placed.glyphs]
     assert [f.box for f in again.figures] == [f.box for f in page.figures]
