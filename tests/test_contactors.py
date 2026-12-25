@@ -382,8 +382,10 @@ def test_another_part_beside_contactors_stays_an_error(
     rows = "".join(f"with power(L1, L2, L3), {way}\n" for way in ways[:: -1 if swapped else 1])
     rows += "with power(TB[1, 2, 3]): load(MTR1)\n"
     built = build(tmp_path, drawing(rows, ol=TB, more=device) + ("" if more else "C2.spare()\n"))
-    assert codes(built).count("rows-joined") == 3
-    assert warned(built) == []
+    # The check for a part that keeps a motor live names all three lines, once for each contactor.
+    by_hand = name == "a disconnect"
+    assert codes(built).count("rows-joined") == (0 if by_hand else 2 if more else 1)
+    assert warned(built) == ([PAIR] if more else [])
 
 
 # A lamp that is on with the motor, and with the button.
@@ -418,7 +420,8 @@ def test_a_push_to_test_lamp_at_the_terminal_of_two_contactors_is_an_error(
 def test_other_rows_at_the_terminal_of_a_contactor_stay_an_error(tmp_path: Path, name: str) -> None:
     rows, after = NOT_CONTACTORS[name]
     text = drawing(rows, ol=TB + FU) + f"{after}\n"
-    assert "rows-joined" in {f.code for f in build(tmp_path, text).errors}
+    code = "bypassed" if name == "a rail beside a contactor" else "rows-joined"
+    assert code in {f.code for f in build(tmp_path, text).errors}
 
 
 # ── refused shapes ──────────────────────────────────────────────────────

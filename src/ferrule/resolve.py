@@ -12,18 +12,17 @@ the wires back on their screws. The steps:
    brings a circuit there. These rows are judged before they are joined.
    When two different circuits reach the same line-side pins, none of these
    rows lands on those pins, and the model lists the rows in `meets`, for a
-   check to report. The same holds for rows that end on a load or an input,
-   when they would wire two outputs of sensors or PLCs in parallel
-   (feeders.py).
+   check to report. For rows that end on a load, an input or a terminal,
+   and for the branches of an `Or`, feeders.py says which may not meet.
    `feed()` rows from different contactors may meet, and a soft starter
    counts as a contactor here. Those rows stand, and the model lists the
    elements that they end on in `shared`. A terminal starts no circuit of its
    own. Terminals that a comb or a row joins are judged as one place, and the
    one circuit that reaches the place goes on from it. Rows from different
-   contactors may meet at such a place too. Rows that reach a place from one
-   wire, by different paths through parts, also stand. The model lists
-   them in `paths_meet`, unless every row that reaches the place is a branch
-   of one `Or`. A jumper row between two terminals does not reach the place.
+   contactors may meet at such a place too. When the rows of a place that
+   stands lead back to one wire, by different paths through parts, the model
+   lists them in `paths_meet`, unless every row that reaches the place is a
+   branch of one `Or`. A jumper row between two terminals does not reach the place.
    When rows that stand join two such outputs while some contacts are
    closed, the model lists them in `outputs_meet`.
 2. Bonds. A connection between an earth rail and a Source part's pin, as
@@ -205,13 +204,18 @@ class Meet:
     of a load. `circuits` has a number for each of them. Rows of the same
     circuit have the same number. `others` are the circuits that reach the
     line side some other way. `outputs` lists the solid-state outputs that
-    the rows would wire in parallel for good.
+    the rows would wire in parallel for good. `decided` is True when
+    `Feeders` refused the rows, and False for rows on a line side. `past` is
+    True when one of the rows is a wire past parts in series on another. The
+    rows of an `Or` with no terminal are the wires that join its branches.
     """
 
     rows: tuple[Connection, ...]
     circuits: tuple[int, ...]
     others: tuple[OtherStart, ...]
     outputs: tuple[Side, ...] = ()
+    decided: bool = False
+    past: bool = False
 
     @property
     def ends(self) -> frozenset[int]:
@@ -866,11 +870,12 @@ class _Resolver:
     def _meet(self) -> None:
         """Leave out the rows that would join two different circuits.
 
-        The rows that end on one pin of a load or an input come first. They
-        are left out when they would wire two outputs of sensors or PLCs in
-        parallel for good. The other rows of a load stand.
+        The rows that end on one pin of a load or an input come first, and
+        the branches of each `Or` that no terminal is on. They are left out
+        when `Feeders.refuses` says so, or when they would wire two outputs
+        of sensors or PLCs in parallel for good.
 
-        The drawing without its line-side rows comes first. Starts that it
+        The drawing without its line-side rows comes next. Starts that it
         puts on one point are one circuit. A `.pin()`, a `ret=` or a `Joins`
         joins nothing here, so a wrong one can't make two circuits look like
         one. Only the joined screws of one supply output are one point from
@@ -884,15 +889,19 @@ class _Resolver:
         body = self._united([c for c in drawn if JOINING[c.kind] == "tie"])
         self.feeders = Feeders(self.project, col)
         loads: dict[int, list[Connection]] = {}
+        ors: dict[int, list[Connection]] = {}
         for c in drawn:
             if c.kind == "row" and not c.line and c.b not in col.terminals:
                 loads.setdefault(body.find(c.b), []).append(c)
-        for _, ends in sorted(loads.items()):
+            elif c.kind == "or" and not self._or_at_terminal(c):
+                ors.setdefault(self.feeders.place(c), []).append(c)
+        for _, ends in [*sorted(loads.items()), *sorted(ors.items())]:
             parallel = self.feeders.parallel(ends)
-            if parallel.fixed:
+            if parallel.fixed or self.feeders.refuses(ends, terminal=False):
                 # Each row counts as a circuit of its own, unless two start at one place.
                 circuits = tuple(body.find(c.a) for c in ends)
-                self.meets.append(Meet(tuple(ends), circuits, (), parallel.fixed))
+                past = self.feeders.past_parts(ends)
+                self.meets.append(Meet(tuple(ends), circuits, (), parallel.fixed, True, past))
             elif parallel.joints:
                 self.outputs_meet.append(OutputsMeet(tuple(ends), parallel.joints))
         out = {id(c) for meet in self.meets for c in meet.rows}
@@ -939,23 +948,21 @@ class _Resolver:
         circuits of *first* with those rows joined.
 
         Terminals that a comb or a row joins are one place. The rows of a
-        place pass when they bring one circuit, when only contactors and soft
-        starters feed the place (`Feeders.starters_meet`), or when their paths
-        lead back to one wire (`_paths`). A place that passes is joined to its
-        rows. That can make two other rows one circuit, so this repeats until
-        nothing changes. The rows of every other place are left out.
+        place stand when they bring one circuit, when only contactors and soft
+        starters feed the place (`Feeders.starters_meet`), or when
+        `Feeders.refuses` finds nothing against them. A place that stands is
+        joined to its rows. That can make two other rows one circuit, so this
+        repeats until nothing changes. The rows of every other place are left
+        out, and so are rows that wire two outputs in parallel for good.
 
-        A join at one place can short a contact on the paths of another. So
-        the paths are traced again at the end. If they then fail, that place
-        is barred from passing on its paths, and everything is judged again.
-        All places are judged before any of them is joined, so their order
-        changes nothing. A place that passes on its paths goes into
-        `paths_meet`, unless every row that reaches the place comes from one
-        `Or` (`one_or`). A place that joins two outputs while some contacts
-        are closed goes into `outputs_meet` instead, with the same exception.
+        When the rows bring different circuits that lead back to one wire
+        (`_paths`), the place goes into `paths_meet`, unless every row that
+        reaches the place comes from one `Or` (`one_or`). A place that joins
+        two outputs while some contacts are closed goes into `outputs_meet`
+        instead.
 
         A wire of an `Or` that touches a terminal joins two circuits only
-        after the rows of that terminal's place have passed. Otherwise the
+        when the rows of that terminal's place are joined. Otherwise the
         wire could make two rows look like one circuit when only the place
         itself would connect them.
         """
@@ -978,13 +985,6 @@ class _Resolver:
                 if not {place.find(n) for n in (c.a, c.b) if n in terminals} & left:
                     circuit.union(c.a, c.b)
 
-        parallel = {at: self.feeders.parallel(rows) for at, rows in landed.items()}
-
-        def paths(circuit: _UnionFind, at: int, left: Set[int]) -> PathsMeet | None:
-            joined = circuit.copy()
-            join(joined, {at}, left - {at})
-            return self._paths(landed[at], first, joined, ways, parallel[at])
-
         def one_or(at: int) -> bool:
             """Say whether every row that reaches the place comes from one `Or`.
 
@@ -1003,80 +1003,69 @@ class _Resolver:
             tops = {c.row_or for c in rows}
             return len(tops) == 1 and None not in tops
 
+        # An `Or` can join two of the places, and its branches then meet once.
+        whole: dict[int, list[int]] = {}
+        for at, rows in landed.items():
+            whole.setdefault(self.feeders.place(rows[0]), []).append(at)
+        parallel: dict[int, Parallel] = {}
+        for each in whole.values():
+            found = self.feeders.parallel([c for at in each for c in landed[at]])
+            parallel.update(dict.fromkeys(each, found))
+        # Rows of one circuit can still meet another line on a branch of an `Or`.
+        fixed = {
+            at
+            for at, rows in landed.items()
+            if parallel[at].fixed or self.feeders.refuses(rows, terminal=False)
+        }
         starters = {at for at in landed if self.feeders.starters_meet(landed[at][0].b)}
-        barred: set[int] = set()
-        while True:
-            circuit, left = first.copy(), set(landed)
-            met: set[int] = set()
-            passed: set[int] = set()
-            while True:
-                join(circuit, passed, left)
-                passed = {at for at in left if len({circuit.find(c.a) for c in landed[at]}) == 1}
-                if not passed:
-                    passed = left & starters
-                if not passed:
-                    passed = {at for at in left - barred if paths(circuit, at, left)}
-                    met |= passed
-                if not passed:
-                    break
-                left -= passed
-            found = {at: paths(circuit, at, left) for at in sorted(met)}
-            wrong = {at for at, meet in found.items() if meet is None}
-            if not wrong:
+        stand = {at for at, rows in landed.items() if not self.feeders.refuses(rows, terminal=True)}
+        circuit, refused, met = first.copy(), set(landed), set[int]()
+        while judged := refused - fixed:
+            one = {at for at in judged if len({circuit.find(c.a) for c in landed[at]}) == 1}
+            passed = one or judged & starters or judged & stand
+            if not passed:
                 break
-            barred |= wrong
+            if not one and not judged & starters:
+                met |= passed
+            refused -= passed
+            join(circuit, passed, refused)
         # The branches of one `Or` already say that they are one circuit, so they get no warning.
         # One place gets one finding, so `outputs_meet` takes the place of this list. When the
         # contacts between the outputs can never be closed together, there is nothing to warn of.
-        self.paths_meet = [
-            meet
-            for at, meet in found.items()
-            if not (meet is None or meet.outputs or parallel[at].joints or one_or(at))
-        ]
-        self.outputs_meet += [
-            OutputsMeet(tuple(landed[at]), parallel[at].joints)
-            for at in sorted(landed.keys() - left)
-            if parallel[at].joints and not parallel[at].fixed and not one_or(at)
-        ]
-        for at in sorted(left):
-            rows = landed[at]
-            circuits = tuple(circuit.find(c.a) for c in rows)
-            self.meets.append(Meet(tuple(rows), circuits, (), parallel[at].fixed))
-        return sorted(c.b for at in landed.keys() - left for c in landed[at]), circuit
+        for at in sorted(met):
+            meet = self._paths(landed[at], first, circuit, ways, parallel[at])
+            if meet and not (meet.outputs or parallel[at].joints or one_or(at)):
+                self.paths_meet.append(meet)
+        for each in sorted(whole.values()):
+            rows = tuple(c for at in each for c in landed[at])
+            found = parallel[each[0]]
+            if found.joints and refused.isdisjoint(each):
+                self.outputs_meet.append(OutputsMeet(rows, found.joints))
+            for some in [rows] if found.fixed else [landed[at] for at in each if at in refused]:
+                circuits = tuple(circuit.find(c.a) for c in some)
+                past = self.feeders.past_parts(some)
+                self.meets.append(Meet(tuple(some), circuits, (), found.fixed, True, past))
+        return sorted(c.b for at in landed.keys() - refused for c in landed[at]), circuit
 
     def _ways(self, rows: list[Connection]) -> list[_Way]:
         """Return every way that current can come to a node, apart from the rows on terminals.
 
         *rows* land on the line side of a part. A `.pin()` brings current to
-        its pin from the point that it names. Current may also come to that
-        point from the pin, unless the pin is one of a load that nothing else
-        is wired to. The trace doesn't follow that way, so it has no start.
-
-        A way has a name when it comes through a part. The poles of a
-        contactor and of a soft starter have neither a name nor a start,
-        because `Feeders.starters_meet` says where these may meet. A loop
-        transmitter has none either, because no other row may meet its signal.
+        its pin from the point that it names. A way has a name when it comes
+        through a part. A loop transmitter has neither a name nor a start,
+        because no other row may meet its signal.
         """
         col = self.col
-        loads: set[int] = set()
-        others: set[int] = set()
-        for rec in self.project.devices:
-            for part in rec.parts.values():
-                pins = loads if part.role == "Load" else others
-                pins.update(col.pin(rec, pin) for pin in part.pin_names)
         ways = [_Way(n.index) for n in self.nodes if n.source or n.kind == "supply"]
         for a, b in col.poles:
             side = self.feeders.sides[frozenset((a, b))]
-            named = side.starter is None and not side.signals
-            ways.append(_Way(b, a, side.text, side.kind == "solid-state") if named else _Way(b))
-        ends = Counter(n for c in col.connections for n in (c.a, c.b))
+            solid = side.kind == "solid-state"
+            ways.append(_Way(b) if side.signals else _Way(b, a, side.text, solid))
         for c in col.connections:
             if JOINING[c.kind] == "judged":
                 ways.append(_Way(c.b, c.a))
                 if c.kind == "link":
                     ways.append(_Way(c.a, c.b))
-                elif c.b not in loads - others or ends[c.b] > 1:
-                    ways.append(_Way(c.a))
         ways += [_Way(c.b, c.a) for c in rows]
         return sorted(ways, key=lambda w: (w.name, w.to, -1 if w.start is None else w.start))
 
@@ -1088,19 +1077,14 @@ class _Resolver:
         ways: list[_Way],
         parallel: Parallel,
     ) -> PathsMeet | None:
-        """Return how *rows* lead back to one wire through parts, or None.
+        """Return how *rows* lead back to one wire through parts, or None if they don't.
 
         *joined* are the points with the rows joined at their place. The trace
         starts at the place and follows every way back, to the nearest wire
         that all of them reach. It never goes through the place itself, so
         what the rows join there is no evidence. A way that leads back to the
-        place is a contact that the rows would short.
-
-        Rows that would join two solid-state outputs for good, as *parallel*
-        says, fail.
+        place is a contact that the rows short.
         """
-        if parallel.fixed:
-            return None
         at = joined.find(rows[0].b)
         # Two rows that land on one pin from one point are one way.
         into: dict[int, dict[tuple[int | None, _Way | None], None]] = {}

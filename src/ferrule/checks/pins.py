@@ -615,13 +615,15 @@ def rows_joined(model: Model) -> list[Finding]:
     finding. When those pairs are the only ones that disagree, this check
     reports nothing. A row on a pole whose two sides the device ties together
     has a `bypassed` finding, and it counts only against a row that has none.
-    Rows that meet at several poles make one finding.
+    Rows that `Feeders` refused always get a finding. Rows that meet at
+    several poles make one finding.
     """
     meets: dict[frozenset[int], list[tuple[Meet, list[_Arrival]]]] = {}
     for meet in model.meets:
         arrivals = _arrivals(model, meet)
         pairs = [(a, b) for i, a in enumerate(arrivals) for b in arrivals[:i]]
-        if any(a.circuit != b.circuit and not _reported(a, b) for a, b in pairs):
+        differ = any(a.circuit != b.circuit and not _reported(a, b) for a, b in pairs)
+        if meet.decided or differ:
             meets.setdefault(frozenset(a.row for a in arrivals), []).append((meet, arrivals))
     return [_rows_joined(model, same) for same in meets.values()]
 
@@ -718,11 +720,12 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
                 seen.add(a.circuit)
                 frames[a.row] = a.where
     at = sorted(frames.values(), key=_spot)
+    in_or = all(c.kind == "or" for m, _ in meets for c in m.rows)
     parallel = [m for m, _ in meets if m.outputs]
     if parallel:
         texts = [
             f"{joined([side.text for side in m.outputs])} are solid-state outputs, and "
-            f"{_meeting_place(model, [m])} would join them in parallel."
+            f"{'this Or' if in_or else _meeting_place(model, [m])} would join them in parallel."
             for m in parallel
         ]
         problem = " ".join(sorted(texts, key=name_order))
@@ -731,8 +734,25 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             hint = "land one output here, and combine the outputs in the PLC program"
         return finding("rows-joined", *at, problem=problem, hint=hint)
     pin = _meeting_place(model, [m for m, _ in meets])
+    if all(m.past for m, _ in meets):
+        return finding(
+            "rows-joined",
+            *at,
+            problem=f"A wire leads past parts in series, and {'this Or' if in_or else pin} "
+            "would join its two ends.",
+            hint="remove the row or the branch that has none of these parts",
+        )
     terminals = any(c.b in model.collected.terminals for m, _ in meets for c in m.rows)
+    if in_or:
+        return finding(
+            "rows-joined",
+            *at,
+            problem="The branches come from different points, and this Or would connect them.",
+            hint="start the branches from one point",
+        )
     fix = "use a part with a line side of its own"
+    if all(m.decided for m, _ in meets):
+        fix = "give each a load of its own"
     if terminals:
         fix = "land them on terminals or cores that nothing joins"
     problem = f"These lines come from different points, and {pin} would connect them."
@@ -825,6 +845,8 @@ def outputs_both_on(model: Model) -> list[Finding]:
         on = {c.b for c in meet.rows}
         places = sorted((model.text(n) for n in on & model.collected.terminals), key=name_order)
         pin = joined(places) or model.text(min(on, key=lambda n: nodes[n].key))
+        if all(c.kind == "or" for c in meet.rows):
+            pin = "This Or"
         join = "join" if len(places) > 1 else "joins"
         texts = []
         for joint in meet.joints[:_JOINTS]:
@@ -849,10 +871,7 @@ def outputs_both_on(model: Model) -> list[Finding]:
             "NO and the NC contact of one relay, or land each output on a place of its own"
         )
         if all(joint.mover for joint in meet.joints):
-            hint = (
-                "land each output on a place of its own, such as an input or a relay coil, or "
-                "write one row with an Or if the outputs may be in parallel"
-            )
+            hint = "land each output on a place of its own, such as an input or a relay coil"
         problem = " ".join(texts)
         found.append(
             finding("outputs-both-on", *frames, problem=problem, hint=hint, level="warning")

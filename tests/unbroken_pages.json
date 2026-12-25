@@ -419,16 +419,16 @@
    "7785adfd4affa9b7"
   ],
   "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
-   "7b234099f5d3fcd4"
+   "f1f3b11206146dfd"
   ],
   "a column of parts, both outputs of a prox on a cordset, later, 1 lines": [
-   "c146337f726f0dbe"
+   "6bbf57f9de484ba2"
   ],
   "a column of parts, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "8b8ff14b070d7155"
+   "22a842f638c71d6a"
   ],
   "a column of parts, both outputs of a prox on a cordset, only, 1 lines": [
-   "6a00a46f631f2420"
+   "981327d81170c934"
   ],
   "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
    "573caf8a8b7aec65",
@@ -848,16 +848,16 @@
    "805558657839a8a6"
   ],
   "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
-   "24314045b18d2c15"
+   "42a52d11c3499e81"
   ],
   "a name of several points, both outputs of a prox on a cordset, later, 1 lines": [
-   "dad350c795db92e8"
+   "e906a96db4877343"
   ],
   "a name of several points, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "21e576a311d4dd31"
+   "edb83868a6966e44"
   ],
   "a name of several points, both outputs of a prox on a cordset, only, 1 lines": [
-   "a611297e3655226c"
+   "9a31d958cbf53d39"
   ],
   "a name of three points in a header": [
    "97d5735f71809e34"
@@ -1046,148 +1046,148 @@
    "0cd470e678fdc68c"
   ],
   "a supply output and screws, a nested and and or with a name, first, 3 lines": [
-   "358621fdf94e7a4f"
+   "5738aaaf70669cdc"
   ],
   "a supply output and screws, a nested and and or with a name, later, 3 lines": [
-   "5ace408eacb5a7d2"
+   "f1de13a87bccc15b"
   ],
   "a supply output and screws, a nested and and or with a name, on the block, 3 lines": [
-   "00d72b42c1de9611"
+   "5c0c4b1cb33e22c0"
   ],
   "a supply output and screws, a nested and and or with a name, only, 3 lines": [
-   "4b7ca20b1068a359"
+   "1a7d115f8ff21a50"
   ],
   "a supply output and screws, a nested and and or, first, 3 lines": [
-   "079f38ce6c0327e7"
+   "c8f7e062b1259672"
   ],
   "a supply output and screws, a nested and and or, later, 3 lines": [
-   "d25cf0bb664b89ed"
+   "e82aad62e79d13b4"
   ],
   "a supply output and screws, a nested and and or, on the block, 3 lines": [
-   "57ddccc357c10ad1"
+   "d16d5d0c6a86a658"
   ],
   "a supply output and screws, a nested and and or, only, 3 lines": [
-   "575e1ab0eea8506c"
+   "81307e30a90801c1"
   ],
   "a supply output and screws, a nested block with its own ret=, first, 3 lines": [
-   "13f25e33db7a89f8"
+   "a7a103bd609ea3d4"
   ],
   "a supply output and screws, a nested block with its own ret=, later, 3 lines": [
-   "cca89b82f59438ef"
+   "2a889c4bcee2ec89"
   ],
   "a supply output and screws, a nested block with its own ret=, on the block, 3 lines": [
-   "63a55c7f58742540"
+   "2d42489da220398c"
   ],
   "a supply output and screws, a nested block with its own ret=, only, 3 lines": [
-   "73460fedebaaab72"
+   "905d9e238690f827"
   ],
   "a supply output and screws, a nested block, first, 3 lines": [
-   "48a29f110b21186b"
+   "bf36044fd0b0942f"
   ],
   "a supply output and screws, a nested block, later, 3 lines": [
-   "e6f0b8aaad727deb"
+   "2fe866902ac93085"
   ],
   "a supply output and screws, a nested block, on the block, 3 lines": [
-   "deeb59d3d2f9aa6b"
+   "25cfd811acb8a33f"
   ],
   "a supply output and screws, a nested block, only, 3 lines": [
-   "e76b64fbf08d05fc"
+   "bf3ce8d71262fa6e"
   ],
   "a supply output and screws, a part, first, 3 lines": [
-   "4a0fa47e238b09d4"
+   "700e5b10eebac0c3"
   ],
   "a supply output and screws, a part, later, 3 lines": [
-   "6a5bcdb4b85600b3"
+   "976e72b4fa23b656"
   ],
   "a supply output and screws, a part, on the block, 3 lines": [
-   "a3290b1fb663e38d"
+   "eff6edd10e2f1e6d"
   ],
   "a supply output and screws, a part, only, 3 lines": [
-   "698342283430f107"
+   "310d85aae08acfcc"
   ],
   "a supply output and screws, a terminal group, first, 3 lines": [
-   "3041405b72bfc056"
+   "d804336c8c91a1a3"
   ],
   "a supply output and screws, a terminal group, later, 3 lines": [
-   "9d97c010365a3635"
+   "ba0d68c9887ca0af"
   ],
   "a supply output and screws, a terminal group, on the block, 3 lines": [
-   "afb95dabacb43608"
+   "4be89ef1eaa4cfcd"
   ],
   "a supply output and screws, a terminal group, only, 3 lines": [
-   "a08b9d5626f297c0"
+   "55ed43753dcfeeb1"
   ],
   "a supply output and screws, an off-page end after an or, first, 3 lines": [
-   "c1f89cc10a7a2502"
+   "546c774fa4cba32a"
   ],
   "a supply output and screws, an off-page end after an or, later, 3 lines": [
-   "052ad828cd44ddcb"
+   "6502f25549dc94ca"
   ],
   "a supply output and screws, an off-page end after an or, on the block, 3 lines": [
-   "6a1d9c4baf40f0cd"
+   "a3b514db389f6aa0"
   ],
   "a supply output and screws, an off-page end after an or, only, 3 lines": [
-   "b284a7f40b8ce412"
+   "dbd3de485e2e13da"
   ],
   "a supply output and screws, an off-page end, first, 3 lines": [
-   "a1d82360bd00b7c3"
+   "fea37633cc044c6e"
   ],
   "a supply output and screws, an off-page end, later, 3 lines": [
-   "f1a40cbd24954aa7"
+   "d1e6a41f268c4aa5"
   ],
   "a supply output and screws, an off-page end, on the block, 3 lines": [
-   "05f57857bd44e656"
+   "b627d281efb5436f"
   ],
   "a supply output and screws, an off-page end, only, 3 lines": [
-   "51204a9249d29d18"
+   "e70b7891abf107b6"
   ],
   "a supply output and screws, an or of different widths, first, 3 lines": [
-   "9adf0e084e5cafbe"
+   "ed818b5233e7458e"
   ],
   "a supply output and screws, an or of different widths, later, 3 lines": [
-   "471e4ea2afa3bb1b"
+   "41a6e788e7122e15"
   ],
   "a supply output and screws, an or of different widths, on the block, 3 lines": [
-   "88a1242793cefc26"
+   "6905d690c356e8e4"
   ],
   "a supply output and screws, an or of different widths, only, 3 lines": [
-   "f770024f979f7eff"
+   "3df74ff8ef981f72"
   ],
   "a supply output and screws, an or of names, first, 3 lines": [
-   "a2c94587cbcfd469"
+   "dbe244777f54abbd"
   ],
   "a supply output and screws, an or of names, later, 3 lines": [
-   "5ac2c865b6efd5ec"
+   "bc9fbda3029c197d"
   ],
   "a supply output and screws, an or of names, on the block, 3 lines": [
-   "dc49ef141bb4b396"
+   "a0311d3aa49d603b"
   ],
   "a supply output and screws, an or of names, only, 3 lines": [
-   "73451c3d87d1e795"
+   "f852038b900d2cee"
   ],
   "a supply output and screws, an or with a named branch, first, 3 lines": [
-   "332730c539446b7d"
+   "09f0df01c66584b8"
   ],
   "a supply output and screws, an or with a named branch, later, 3 lines": [
-   "00869dd24b5007d9"
+   "460b26d6c11b4294"
   ],
   "a supply output and screws, an or with a named branch, on the block, 3 lines": [
-   "874a1f176050ec0a"
+   "7b4de71db276380e"
   ],
   "a supply output and screws, an or with a named branch, only, 3 lines": [
-   "f8c7bfe433307755"
+   "d4219dc089aff304"
   ],
   "a supply output and screws, an or, first, 3 lines": [
-   "c2af0f5706ef7ee1"
+   "6d14692720a860cf"
   ],
   "a supply output and screws, an or, later, 3 lines": [
-   "64c819aca4c7747e"
+   "14e80fcd724ea76a"
   ],
   "a supply output and screws, an or, on the block, 3 lines": [
-   "503f4e007a87f406"
+   "3080cc0695b7496e"
   ],
   "a supply output and screws, an or, only, 3 lines": [
-   "5afc5eb4a38d2ad9"
+   "b241a3784353ffde"
   ],
   "a supply output, a nested and and or with a name, first, 1 lines": [
    "98956dc7ebd0786c"
@@ -1494,16 +1494,16 @@
    "0437d8b4c8cfcb4c"
   ],
   "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
-   "f08e04253a098910"
+   "18f8191836fa3896"
   ],
   "a supply output, both outputs of a prox on a cordset, later, 1 lines": [
-   "0af3afadb82cd25e"
+   "d7a77617e9f51387"
   ],
   "a supply output, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "9fd2fc61235bfcd0"
+   "2e8a59389008e2af"
   ],
   "a supply output, both outputs of a prox on a cordset, only, 1 lines": [
-   "aef000a08b531124"
+   "a9b1f27665d70816"
   ],
   "a switch after the name of a terminal, in an or after a second one": [
    "92f07d51b33eefd8"
@@ -1812,16 +1812,16 @@
    "7785adfd4affa9b7"
   ],
   "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
-   "7b234099f5d3fcd4"
+   "f1f3b11206146dfd"
   ],
   "a terminal group, both outputs of a prox on a cordset, later, 1 lines": [
-   "c146337f726f0dbe"
+   "6bbf57f9de484ba2"
   ],
   "a terminal group, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "8b8ff14b070d7155"
+   "22a842f638c71d6a"
   ],
   "a terminal group, both outputs of a prox on a cordset, only, 1 lines": [
-   "6a00a46f631f2420"
+   "981327d81170c934"
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "22340544c19801e5"
@@ -2470,16 +2470,16 @@
    "a22a622860d7ebf0"
   ],
   "rails, both outputs of a prox on a cordset, first, 1 lines": [
-   "4490ec48b0f0682f"
+   "9858e92dbdd08df1"
   ],
   "rails, both outputs of a prox on a cordset, later, 1 lines": [
-   "c84819bec8710585"
+   "534edae42b015aa7"
   ],
   "rails, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "92e96c3e514fde2b"
+   "23c5225b29f512d4"
   ],
   "rails, both outputs of a prox on a cordset, only, 1 lines": [
-   "8d75d91208ab009f"
+   "d03de0c1c9de51b6"
   ],
   "row of a group of three terminals, first body item an or": [
    "c75da750c51748fd"
@@ -2826,16 +2826,16 @@
    "b7f054ab9a5d42cd"
   ],
   "screws, both outputs of a prox on a cordset, first, 1 lines": [
-   "7fc3b703af28b059"
+   "cf0648dc5e617825"
   ],
   "screws, both outputs of a prox on a cordset, later, 1 lines": [
-   "0ef237fdd45c897d"
+   "e8eae03d72752e61"
   ],
   "screws, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "00bccaebbc2af468"
+   "b615e54ec903d773"
   ],
   "screws, both outputs of a prox on a cordset, only, 1 lines": [
-   "70b765d3a34353f4"
+   "5402424f1f4b5d2a"
   ],
   "supply, its ground row through a terminal and a core": [
    "2946ac45c0563741"
@@ -3352,16 +3352,16 @@
    "6a1403149f9151a3"
   ],
   "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
-   "58c4357ae46691ee"
+   "5104b230cb54d145"
   ],
   "a column of parts, both outputs of a prox on a cordset, later, 1 lines": [
-   "9deeab7a4aaae978"
+   "58244cafdfc87edf"
   ],
   "a column of parts, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "3da7d54277a16363"
+   "0ab8ca85f29a6a86"
   ],
   "a column of parts, both outputs of a prox on a cordset, only, 1 lines": [
-   "61e7f1cf35ed67e2"
+   "7d0895e9a12ea8d8"
   ],
   "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
    "ae4efc751afb6866",
@@ -3751,16 +3751,16 @@
    "1754c2f48819d914"
   ],
   "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
-   "1221cdfad581f738"
+   "dec44d493ed89b51"
   ],
   "a name of several points, both outputs of a prox on a cordset, later, 1 lines": [
-   "d93e26f4e3b95cb7"
+   "16ddedc2315bae10"
   ],
   "a name of several points, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "67fb3fed1525e75e"
+   "8c24c079c4a072c2"
   ],
   "a name of several points, both outputs of a prox on a cordset, only, 1 lines": [
-   "38854acb12d2ccdb"
+   "ad704090ad1b27c8"
   ],
   "a name of three points in a header": [
    "142df3d36cb8f940"
@@ -3835,148 +3835,148 @@
    "ffa00badd68c600b"
   ],
   "a supply output and screws, a nested and and or with a name, first, 3 lines": [
-   "5ca3857252912a98"
+   "8c7b4902531457bd"
   ],
   "a supply output and screws, a nested and and or with a name, later, 3 lines": [
-   "aca01c4c63656c91"
+   "1872b21511a80f45"
   ],
   "a supply output and screws, a nested and and or with a name, on the block, 3 lines": [
-   "552c7c7028669ffa"
+   "f704a62eba2eb0c3"
   ],
   "a supply output and screws, a nested and and or with a name, only, 3 lines": [
-   "0827bc59b6cb3ab7"
+   "feb2160df8bb8d30"
   ],
   "a supply output and screws, a nested and and or, first, 3 lines": [
-   "b8069478c010052a"
+   "632fce7d5794fe57"
   ],
   "a supply output and screws, a nested and and or, later, 3 lines": [
-   "2658c33c6d9de331"
+   "41fc0c2013fc7eb1"
   ],
   "a supply output and screws, a nested and and or, on the block, 3 lines": [
-   "e8af4617986a4943"
+   "323e9e76492633bb"
   ],
   "a supply output and screws, a nested and and or, only, 3 lines": [
-   "bc514408447c044f"
+   "a12c9c50987f5c59"
   ],
   "a supply output and screws, a nested block with its own ret=, first, 3 lines": [
-   "1c1e47e70d23b819"
+   "31a47cbb9f7c1e5b"
   ],
   "a supply output and screws, a nested block with its own ret=, later, 3 lines": [
-   "49daeb50033f0491"
+   "0bfd90b8f8298df6"
   ],
   "a supply output and screws, a nested block with its own ret=, on the block, 3 lines": [
-   "d8eb0c60379da21e"
+   "9a8b18a2e584f743"
   ],
   "a supply output and screws, a nested block with its own ret=, only, 3 lines": [
-   "42f0ebd7d5e298da"
+   "bf249ad51eb2c288"
   ],
   "a supply output and screws, a nested block, first, 3 lines": [
-   "6a1b0b7d0eced22d"
+   "05b8dcc12e369df4"
   ],
   "a supply output and screws, a nested block, later, 3 lines": [
-   "8de282688e0268e9"
+   "80f5453e84fb8272"
   ],
   "a supply output and screws, a nested block, on the block, 3 lines": [
-   "14423a2d7a3c681a"
+   "89d30bb63b8fb206"
   ],
   "a supply output and screws, a nested block, only, 3 lines": [
-   "0fba999c4912698e"
+   "364d39c96658e20a"
   ],
   "a supply output and screws, a part, first, 3 lines": [
-   "be4d5a64042c041c"
+   "c3b39fcf6bcc9dd0"
   ],
   "a supply output and screws, a part, later, 3 lines": [
-   "e1b5cfdb9fbc082e"
+   "25965108d20153c4"
   ],
   "a supply output and screws, a part, on the block, 3 lines": [
-   "9142e42d16ef6d70"
+   "b90e11e377c48dcc"
   ],
   "a supply output and screws, a part, only, 3 lines": [
-   "8b6d7e78e47d5d8c"
+   "12705557c68ccf0f"
   ],
   "a supply output and screws, a terminal group, first, 3 lines": [
-   "d7d3c2452b1ae60a"
+   "c133c4d119501a81"
   ],
   "a supply output and screws, a terminal group, later, 3 lines": [
-   "5326bdd18cfc4bdc"
+   "bb6327f902a358af"
   ],
   "a supply output and screws, a terminal group, on the block, 3 lines": [
-   "1cbe690acec0b247"
+   "c259da04c89bb425"
   ],
   "a supply output and screws, a terminal group, only, 3 lines": [
-   "68d856b13d7add71"
+   "5760d12a89fbdd5a"
   ],
   "a supply output and screws, an off-page end after an or, first, 3 lines": [
-   "05ecec4e56f5325a"
+   "390a83120f489f07"
   ],
   "a supply output and screws, an off-page end after an or, later, 3 lines": [
-   "10dcab6b82ab6d8e"
+   "bc6b4f5c52829ac9"
   ],
   "a supply output and screws, an off-page end after an or, on the block, 3 lines": [
-   "57daf1d0c7ce0e5a"
+   "52170ac86ef20dc7"
   ],
   "a supply output and screws, an off-page end after an or, only, 3 lines": [
-   "4c14c2faa1c25376"
+   "c9d4c57a524a8e6a"
   ],
   "a supply output and screws, an off-page end, first, 3 lines": [
-   "6238f0f72090532a"
+   "0a12e370a21da5a9"
   ],
   "a supply output and screws, an off-page end, later, 3 lines": [
-   "ce5b0ddde8d2d9ed"
+   "1f24fec8e94bb59a"
   ],
   "a supply output and screws, an off-page end, on the block, 3 lines": [
-   "25f1b41951829588"
+   "b7ccf8d29d4006bc"
   ],
   "a supply output and screws, an off-page end, only, 3 lines": [
-   "7ed695ea3c9183b1"
+   "727439a1d9d9e9e7"
   ],
   "a supply output and screws, an or of different widths, first, 3 lines": [
-   "59daeda21f31a1c9"
+   "c0b9d839607546d7"
   ],
   "a supply output and screws, an or of different widths, later, 3 lines": [
-   "4c2eebe4225ada38"
+   "f010b7db724e23cc"
   ],
   "a supply output and screws, an or of different widths, on the block, 3 lines": [
-   "d6fb60966a3cbd73"
+   "6f4cb02a2fc3fe62"
   ],
   "a supply output and screws, an or of different widths, only, 3 lines": [
-   "9e743bd4a8e3bc7c"
+   "68315aec298389b0"
   ],
   "a supply output and screws, an or of names, first, 3 lines": [
-   "4feb3c4ec8e25b90"
+   "e97d4b949c01f254"
   ],
   "a supply output and screws, an or of names, later, 3 lines": [
-   "5f3877f5e2539c3f"
+   "5940c98f335570b9"
   ],
   "a supply output and screws, an or of names, on the block, 3 lines": [
-   "361519885ab27d36"
+   "633b80b4c2d78c42"
   ],
   "a supply output and screws, an or of names, only, 3 lines": [
-   "0ebe1ad124041212"
+   "be60048624c4f95d"
   ],
   "a supply output and screws, an or with a named branch, first, 3 lines": [
-   "28d7482daeb44fe2"
+   "4db15482234ea9b7"
   ],
   "a supply output and screws, an or with a named branch, later, 3 lines": [
-   "c8d6686fc25cc2e7"
+   "680a7417a4457283"
   ],
   "a supply output and screws, an or with a named branch, on the block, 3 lines": [
-   "c78b679ce42687be"
+   "a61900961e9ddedd"
   ],
   "a supply output and screws, an or with a named branch, only, 3 lines": [
-   "7f889197e051c41e"
+   "b7a24128653c7bf1"
   ],
   "a supply output and screws, an or, first, 3 lines": [
-   "1942600dd2cbe511"
+   "332864cc20e7ed8b"
   ],
   "a supply output and screws, an or, later, 3 lines": [
-   "13b39dcd57fc723d"
+   "b334006a3934694f"
   ],
   "a supply output and screws, an or, on the block, 3 lines": [
-   "efed5d2ae9dd9d59"
+   "65e6170b26c9d593"
   ],
   "a supply output and screws, an or, only, 3 lines": [
-   "bafb1fea542eda8f"
+   "2d8df9a7890ac9ed"
   ],
   "a supply output, a nested and and or with a name, first, 1 lines": [
    "fc33e673aba55ca5"
@@ -4279,16 +4279,16 @@
    "cb4f411adfbcd126"
   ],
   "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
-   "73a2aca6ca9bf74e"
+   "ee624a3426f212b3"
   ],
   "a supply output, both outputs of a prox on a cordset, later, 1 lines": [
-   "1ccdde69b0b0f513"
+   "fe8f3d0d37e766cb"
   ],
   "a supply output, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "d1943b2ce026ef00"
+   "9cbb94b2399ee064"
   ],
   "a supply output, both outputs of a prox on a cordset, only, 1 lines": [
-   "d6bc4aec223bcc37"
+   "33c113aa23928626"
   ],
   "a switch after the name of a terminal, in an or after a second one": [
    "7ccd938227dbbcfd"
@@ -4594,16 +4594,16 @@
    "6a1403149f9151a3"
   ],
   "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
-   "58c4357ae46691ee"
+   "5104b230cb54d145"
   ],
   "a terminal group, both outputs of a prox on a cordset, later, 1 lines": [
-   "9deeab7a4aaae978"
+   "58244cafdfc87edf"
   ],
   "a terminal group, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "3da7d54277a16363"
+   "0ab8ca85f29a6a86"
   ],
   "a terminal group, both outputs of a prox on a cordset, only, 1 lines": [
-   "61e7f1cf35ed67e2"
+   "7d0895e9a12ea8d8"
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "60b56de14cf17183"
@@ -5209,16 +5209,16 @@
    "27d23fce0ad8946a"
   ],
   "rails, both outputs of a prox on a cordset, first, 1 lines": [
-   "2f23a0dbee4aeed9"
+   "26ecb17476297dfb"
   ],
   "rails, both outputs of a prox on a cordset, later, 1 lines": [
-   "1c08a3ad1b28d9e7"
+   "7b7bf18046ef734e"
   ],
   "rails, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "5667b5927684a3cb"
+   "ffd91dbad4cb241e"
   ],
   "rails, both outputs of a prox on a cordset, only, 1 lines": [
-   "b88989e0235e3b5a"
+   "d11194672e477818"
   ],
   "row of a group of three terminals, first body item an or": [
    "b7c150b71e6002ba"
@@ -5533,16 +5533,16 @@
    "d6b06732c10bf525"
   ],
   "screws, both outputs of a prox on a cordset, first, 1 lines": [
-   "6f37f49d5e01c3dc"
+   "c407555a8f9f4ef8"
   ],
   "screws, both outputs of a prox on a cordset, later, 1 lines": [
-   "b38e992567fa7dea"
+   "b1242d9a8f1b0bec"
   ],
   "screws, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "eed24f42b5439858"
+   "5a235b84378b990b"
   ],
   "screws, both outputs of a prox on a cordset, only, 1 lines": [
-   "be585ea3541ef0c5"
+   "852d7badb2eb7244"
   ],
   "supply, its ground row through a terminal and a core": [
    "3d6a5f74b7628f74"
@@ -6055,16 +6055,16 @@
    "7367347b506c7086"
   ],
   "a column of parts, both outputs of a prox on a cordset, first, 1 lines": [
-   "ba7122fd396289e9"
+   "c91db4bd0830e89a"
   ],
   "a column of parts, both outputs of a prox on a cordset, later, 1 lines": [
-   "78cde7c4fb41ac1e"
+   "aeecad97ccb330d9"
   ],
   "a column of parts, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "e9a9bdd4f1a1073e"
+   "7504a829344262f4"
   ],
   "a column of parts, both outputs of a prox on a cordset, only, 1 lines": [
-   "06cdc55495d5942f"
+   "facabb8cc61287db"
   ],
   "a cordset to a ZIPLink's terminal, a sheet after the free pins": [
    "7c4c59386db2ba70",
@@ -6454,16 +6454,16 @@
    "fa52e29f6a5cd2d6"
   ],
   "a name of several points, both outputs of a prox on a cordset, first, 1 lines": [
-   "b908cb23eb3c27ed"
+   "ef5c2b53544b3500"
   ],
   "a name of several points, both outputs of a prox on a cordset, later, 1 lines": [
-   "7afbc7c4a68fef72"
+   "b5a18ae9f25690f1"
   ],
   "a name of several points, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "da97dbf78486a4c9"
+   "1277cf16561d9f37"
   ],
   "a name of several points, both outputs of a prox on a cordset, only, 1 lines": [
-   "4a77d311c38bfd75"
+   "90ce1844b4893825"
   ],
   "a name of three points in a header": [
    "4e63cdaf6be0cfe0"
@@ -6538,148 +6538,148 @@
    "0d64d691ebc9defd"
   ],
   "a supply output and screws, a nested and and or with a name, first, 3 lines": [
-   "bb6a64b335a06014"
+   "71724afb2921a60a"
   ],
   "a supply output and screws, a nested and and or with a name, later, 3 lines": [
-   "b070f90c4a0c60d5"
+   "ca935faf4b490ffe"
   ],
   "a supply output and screws, a nested and and or with a name, on the block, 3 lines": [
-   "0d10c7c049e1660b"
+   "795377ad3af37562"
   ],
   "a supply output and screws, a nested and and or with a name, only, 3 lines": [
-   "9a445898067e4578"
+   "e4b2d45ee20b3973"
   ],
   "a supply output and screws, a nested and and or, first, 3 lines": [
-   "3330af7afc87689a"
+   "8e4227b308b37378"
   ],
   "a supply output and screws, a nested and and or, later, 3 lines": [
-   "639095aea531b59f"
+   "5f8a8c6208ec8021"
   ],
   "a supply output and screws, a nested and and or, on the block, 3 lines": [
-   "a7afecdfafea6d0c"
+   "7fe938383835862a"
   ],
   "a supply output and screws, a nested and and or, only, 3 lines": [
-   "cefe3399823d6969"
+   "0b01064ff3e475a4"
   ],
   "a supply output and screws, a nested block with its own ret=, first, 3 lines": [
-   "9a127e96a309cb84"
+   "e61a61a07adca281"
   ],
   "a supply output and screws, a nested block with its own ret=, later, 3 lines": [
-   "2d125eaa64f280b5"
+   "fbc9191e73c2b529"
   ],
   "a supply output and screws, a nested block with its own ret=, on the block, 3 lines": [
-   "6b2bd3796e3aac2c"
+   "a598797290ecaf6c"
   ],
   "a supply output and screws, a nested block with its own ret=, only, 3 lines": [
-   "c6b4aff56ac2f723"
+   "2a61692512f45554"
   ],
   "a supply output and screws, a nested block, first, 3 lines": [
-   "05f2aba618b55e0c"
+   "cc5345e2dcf7b039"
   ],
   "a supply output and screws, a nested block, later, 3 lines": [
-   "48bc685cc03afcb3"
+   "4bb1e455ac6753b7"
   ],
   "a supply output and screws, a nested block, on the block, 3 lines": [
-   "a5501f0d69305951"
+   "a5d0190d719673a5"
   ],
   "a supply output and screws, a nested block, only, 3 lines": [
-   "0a6e6038355ff9b9"
+   "ef1ba7e227f80bf9"
   ],
   "a supply output and screws, a part, first, 3 lines": [
-   "7981ce4f52d5c26c"
+   "6e5497979eb9666d"
   ],
   "a supply output and screws, a part, later, 3 lines": [
-   "5df56730a3465a9a"
+   "c0e701b29d7d332b"
   ],
   "a supply output and screws, a part, on the block, 3 lines": [
-   "166dd392adb5572f"
+   "1296cf031cd92c69"
   ],
   "a supply output and screws, a part, only, 3 lines": [
-   "a01d3486f6db4f37"
+   "690963241d4888cf"
   ],
   "a supply output and screws, a terminal group, first, 3 lines": [
-   "004e0fd3fc2c2958"
+   "9b83926d88586938"
   ],
   "a supply output and screws, a terminal group, later, 3 lines": [
-   "7f60d87849d3a9c1"
+   "5547c3758fe7e5a4"
   ],
   "a supply output and screws, a terminal group, on the block, 3 lines": [
-   "b3a616194d244e2d"
+   "0e84d42ace0b466e"
   ],
   "a supply output and screws, a terminal group, only, 3 lines": [
-   "971a5dfeb2d7a06e"
+   "798a7ce832b9d610"
   ],
   "a supply output and screws, an off-page end after an or, first, 3 lines": [
-   "62c1f6b0d2a63511"
+   "fb2b1e000a3e1fae"
   ],
   "a supply output and screws, an off-page end after an or, later, 3 lines": [
-   "19bec619c9d95073"
+   "d76aa2f83927eff2"
   ],
   "a supply output and screws, an off-page end after an or, on the block, 3 lines": [
-   "8c4f6bca2159772f"
+   "f9e53960d208fcc0"
   ],
   "a supply output and screws, an off-page end after an or, only, 3 lines": [
-   "0e6d2495467d331b"
+   "808fdd1812e10a61"
   ],
   "a supply output and screws, an off-page end, first, 3 lines": [
-   "39b02877597779c1"
+   "0d246b643a03002a"
   ],
   "a supply output and screws, an off-page end, later, 3 lines": [
-   "3de4fbef7756be4f"
+   "4f1b5e0830ce8542"
   ],
   "a supply output and screws, an off-page end, on the block, 3 lines": [
-   "afbcfb11b0cd81b2"
+   "b8cec02f4e9a0597"
   ],
   "a supply output and screws, an off-page end, only, 3 lines": [
-   "9e8d31817835499d"
+   "6ed3257162aa786b"
   ],
   "a supply output and screws, an or of different widths, first, 3 lines": [
-   "4070d503fc5e8fcd"
+   "ada6da77026c4ddb"
   ],
   "a supply output and screws, an or of different widths, later, 3 lines": [
-   "be841bcf00b6cc7f"
+   "01fb952ca36d3ab1"
   ],
   "a supply output and screws, an or of different widths, on the block, 3 lines": [
-   "4b9e8004fce682e4"
+   "57914bcbc8eb376d"
   ],
   "a supply output and screws, an or of different widths, only, 3 lines": [
-   "87fb614cf4e1d472"
+   "3132605f0895c695"
   ],
   "a supply output and screws, an or of names, first, 3 lines": [
-   "5ceff77bac5e4987"
+   "24742ff0eedca188"
   ],
   "a supply output and screws, an or of names, later, 3 lines": [
-   "aa350876d1651727"
+   "f39e78230ea76269"
   ],
   "a supply output and screws, an or of names, on the block, 3 lines": [
-   "0bb36673b208d8ca"
+   "c127aa4d4bdc5c50"
   ],
   "a supply output and screws, an or of names, only, 3 lines": [
-   "627023a4fc13c36c"
+   "2157a0406d4f1e3d"
   ],
   "a supply output and screws, an or with a named branch, first, 3 lines": [
-   "e3b1ca6ecb45c611"
+   "0434e67683f3aca4"
   ],
   "a supply output and screws, an or with a named branch, later, 3 lines": [
-   "01fb435c16f04ae2"
+   "76c6c6ed1cd9841a"
   ],
   "a supply output and screws, an or with a named branch, on the block, 3 lines": [
-   "6a08a0bad46f6d80"
+   "f927ad5370bc82bd"
   ],
   "a supply output and screws, an or with a named branch, only, 3 lines": [
-   "d0400b4ac451bfe9"
+   "2edbad3875f92789"
   ],
   "a supply output and screws, an or, first, 3 lines": [
-   "bd027fce1ee43a4f"
+   "1b5ba71787d428be"
   ],
   "a supply output and screws, an or, later, 3 lines": [
-   "24391d6ecde9d784"
+   "79c3e73ca00cc546"
   ],
   "a supply output and screws, an or, on the block, 3 lines": [
-   "51714aee9d2db4d3"
+   "aed311c12610a69d"
   ],
   "a supply output and screws, an or, only, 3 lines": [
-   "324f65752538af61"
+   "5c73dcff11546d1c"
   ],
   "a supply output, a nested and and or with a name, first, 1 lines": [
    "b9b5bc6a0615bdd6"
@@ -6982,16 +6982,16 @@
    "028b033b2df800cb"
   ],
   "a supply output, both outputs of a prox on a cordset, first, 1 lines": [
-   "5988672a88fc4cb7"
+   "c00d10ab2923a470"
   ],
   "a supply output, both outputs of a prox on a cordset, later, 1 lines": [
-   "b5d8f25d3d0eac74"
+   "9970acd5bead894c"
   ],
   "a supply output, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "5f2eb9cf7ecad52a"
+   "58cfe0488f38ee9d"
   ],
   "a supply output, both outputs of a prox on a cordset, only, 1 lines": [
-   "bc4e9aff2cde8568"
+   "0a47abd59acc4b8d"
   ],
   "a switch after the name of a terminal, in an or after a second one": [
    "2b16f321d58853f9"
@@ -7297,16 +7297,16 @@
    "7367347b506c7086"
   ],
   "a terminal group, both outputs of a prox on a cordset, first, 1 lines": [
-   "ba7122fd396289e9"
+   "c91db4bd0830e89a"
   ],
   "a terminal group, both outputs of a prox on a cordset, later, 1 lines": [
-   "78cde7c4fb41ac1e"
+   "aeecad97ccb330d9"
   ],
   "a terminal group, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "e9a9bdd4f1a1073e"
+   "7504a829344262f4"
   ],
   "a terminal group, both outputs of a prox on a cordset, only, 1 lines": [
-   "06cdc55495d5942f"
+   "facabb8cc61287db"
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "cbe5047e1ede0c33"
@@ -7912,16 +7912,16 @@
    "f7f49bb498008db6"
   ],
   "rails, both outputs of a prox on a cordset, first, 1 lines": [
-   "c17777ee1eed7368"
+   "48a53e682dd1e9ed"
   ],
   "rails, both outputs of a prox on a cordset, later, 1 lines": [
-   "e3b99cdeea412627"
+   "810a8a758d6ccccf"
   ],
   "rails, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "451a100d31e1dde8"
+   "8de4cdff6209f4e1"
   ],
   "rails, both outputs of a prox on a cordset, only, 1 lines": [
-   "89747a7d3dedf60e"
+   "3e38da6ec6a4a710"
   ],
   "row of a group of three terminals, first body item an or": [
    "586d8c3d7a244028"
@@ -8236,16 +8236,16 @@
    "44364eeb5b3b8d35"
   ],
   "screws, both outputs of a prox on a cordset, first, 1 lines": [
-   "33caa01a1d1ab5ee"
+   "126bb7eb4e84ef79"
   ],
   "screws, both outputs of a prox on a cordset, later, 1 lines": [
-   "c818544c2b46aa02"
+   "6823cdedcc7bc1ef"
   ],
   "screws, both outputs of a prox on a cordset, on the block, 1 lines": [
-   "ac279ce393f2d28a"
+   "58b8a75ad7f09936"
   ],
   "screws, both outputs of a prox on a cordset, only, 1 lines": [
-   "260081132ba0184e"
+   "5b6122485bf7c1d8"
   ],
   "supply, its ground row through a terminal and a core": [
    "06b528d8ed33fd08"

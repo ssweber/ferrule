@@ -158,11 +158,11 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
     ),
 }
 # Ways that nothing opens, or that a part opens that is no contactor. A contactor may not meet
-# them at a terminal or at an overload.
+# them at an overload. The answer is the one at a terminal.
 NO_STARTER: dict[str, tuple[str, Way, Way, str]] = {
-    "a power meter": ("", (LINES, "PM"), (LINES, "B"), "error"),
-    "a disconnect": ("", (LINES, "DS"), (LINES, "B"), "error"),
-    "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), "error"),
+    "a power meter": ("", (LINES, "PM"), (LINES, "B"), ""),
+    "a disconnect": ("", (LINES, "DS"), (LINES, "B"), ""),
+    "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), ""),
     "a fused disconnect behind the same contactor": (ahead("K"), (X, "FD"), (X, "B"), "error"),
     "a line contactor ahead of a breaker beside a contactor": (
         ahead("K"),
@@ -174,7 +174,7 @@ NO_STARTER: dict[str, tuple[str, Way, Way, str]] = {
         ahead("K"),
         (LINES, "CB"),
         (X, "B"),
-        "error",
+        "",
     ),
 }
 
@@ -287,7 +287,7 @@ def test_a_contactor_beside_a_part_that_is_no_starter(
 ) -> None:
     text = drawing(circuit, PLACES[place], WRITTEN["rows"])
     _, built = build_text(tmp_path, text, "panel.py")
-    assert answer(built) == "error"
+    assert answer(built) == (circuit[-1] if place == "terminals" else "error")
 
 
 def test_a_bypass_of_a_soft_starter_keeps_every_wire(tmp_path: Path) -> None:

@@ -112,7 +112,6 @@ PAIRS = {
     "a fuse and a switch after one sensor": ("PX1, LS1, D1", "PX2", PX + LS + FUSES, CLOSING),
     "two switches": ("LS1", "LS2", LS, MAY),
     "a sensor and a switch": ("PX1", "LS1", PX + LS, MAY),
-    "an Or of sensors and a switch": ("Or(PX1, PX2)", "LS1", PX + LS, MAY),
     "relay outputs of a PLC": ("DO1.a", "DO1.b", RELAY_OUT, MAY),
     "a relay output of a PLC and a sensor": ("DO1.a", "PX1", RELAY_OUT + PX, MAY),
     "an output of a PLC and a switch": ("PLC1.y[1]", "LS1", LS, MAY),
@@ -370,12 +369,12 @@ ONE_BY_ONE = {
     "a switch before an Or of sensors, at a terminal": (
         R1 + FOUR + TB + LS,
         rows("LS1, Or(PX1, PX2)", "PX3", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
-        [OR_AND_PX3],
+        [for_good(NAMES, "this Or"), OR_AND_PX3],
     ),
     "a switch after an Or of sensors, at a terminal": (
         R1 + FOUR + TB + LS,
         rows("Or(PX1, PX2), LS1", "PX3", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
-        [OR_AND_PX3],
+        [for_good(NAMES, "this Or"), OR_AND_PX3],
     ),
     "a switch that a .pin() wires to a sensor": (
         R1 + R2 + PX + 'LS1 = LimitSwitch("LS1").pin("13", PX1["BK"])\n',
@@ -411,11 +410,31 @@ ONE_BY_ONE = {
             "R1:A1 joins the solid-state outputs PX2.contact[1] and PX3.contact[1] in parallel while LS2 is closed."
         ],
     ),
-    "an Or": (R1 + PX, "with power(P), wire(Or(PX1, PX2)): load(R1)\n", []),
+    "an Or": (
+        R1 + PX,
+        "with power(P), wire(Or(PX1, PX2)): load(R1)\n",
+        [for_good(NAMES, "this Or")],
+    ),
+    "an Or beside a switch, at a terminal": (
+        R1 + PX + LS + TB,
+        rows("Or(PX1, PX2)", "LS1", "feed(TB[1])") + "with power(TB[1]): load(R1)\n",
+        [for_good(NAMES, "this Or")],
+    ),
+    "an Or with a switch in one branch": (
+        R1 + PX + LS,
+        "with power(P), wire(Or(And(PX1, LS1), PX2)): load(R1)\n",
+        [
+            "This Or joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel "
+            "while LS1 is closed."
+        ],
+    ),
     "an Or with a switch in each branch, at a terminal": (
         R1 + PX + LS + TB,
         "with power(P), wire(Or(And(PX1, LS1, TB[1]), And(PX2, LS2, TB[1]))): load(R1)\n",
-        [],
+        [
+            "TB:1 joins the solid-state outputs PX1.contact[1] and PX2.contact[1] in parallel while LS1 and LS2 are "
+            "closed. Make sure that these contacts are never closed at the same time."
+        ],
     ),
     "one sensor by two switches": (
         R1 + PX + LS,
@@ -460,15 +479,14 @@ def test_the_hint_for_contacts_of_one_device_can_be_followed(tmp_path: Path) -> 
     _, built = build_text(tmp_path, text, "panel.py")
     (found,) = [f for f in built.findings if f.code == "outputs-both-on"]
     assert found.hint == (
-        "land each output on a place of its own, such as an input or a relay coil, or write one row "
-        "with an Or if the outputs may be in parallel"
+        "land each output on a place of its own, such as an input or a relay coil"
     )
 
 
 # ── a terminal that a contact doesn't excuse ────────────────────────────
 
-# Each row is a rail and the parts after it. The rows meet at TB[1] and do not lead back to one
-# wire, so contacts in series with the outputs change nothing.
+# Each row is a rail and the parts after it. The rows meet at TB[1]. They come from two supplies,
+# so contacts in series with the outputs change nothing.
 REFUSED = {
     "sensors on two supplies": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2, LS2")]),
     "sensors on two supplies, and one switch": (PX + LS, [("P", "PX1, LS1"), ("P2", "PX2")]),
@@ -477,17 +495,9 @@ REFUSED = {
         [("P", "PX1, S1.hand"), ("P2", "PX2, S1.auto")],
     ),
     "a selector switch on two supplies": (SELECTOR, [("P", "S1.hand"), ("P2", "S1.auto")]),
-    "a PNP sensor and an NPN sensor": (
-        PX.splitlines()[0] + "\n" + NPN.splitlines()[1] + "\n" + LS,
-        [("P", "PX1, LS1"), ("N1", "PX2, LS2")],
-    ),
     "a sensor and a solid-state relay on two supplies": (
         PX + SSR + LS,
         [("P", "PX1, LS1"), ("P2", "S1, LS2")],
-    ),
-    "a rail beside two sensors": (
-        PX + LS,
-        [("P", "PX1, LS1"), ("P", "PX2, LS2"), ("P", "")],
     ),
 }
 
@@ -527,21 +537,27 @@ def test_a_loop_transmitter_shares_no_terminal(tmp_path: Path, two: str) -> None
 
 
 # Two rows from two supplies, or from two lines of one supply, each with a contact, and the
-# warning at a coil.
+# findings at a coil and at a terminal. Whether two supplies may meet is a question for Sam.
 TWO_LINES_MEET = {
-    "switches on two supplies": (LS, "P:LS1", "P2:LS2", []),
-    "switches on two lines": (LS, "L1:LS1", "L2:LS2", ["short-when-closed"]),
-    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", []),
+    "switches on two supplies": (LS, "P:LS1", "P2:LS2", [[], ["rows-joined"]]),
+    "switches on two lines": (LS, "L1:LS1", "L2:LS2", [["short-when-closed"]] * 2),
+    "solid-state relays on two supplies": (SSR, "P:S1", "P2:S2", [[], ["rows-joined"]]),
+    "a PNP sensor and an NPN sensor": (
+        PX.splitlines()[0] + "\n" + NPN.splitlines()[1] + "\n" + LS,
+        "P:PX1, LS1",
+        "N1:PX2, LS2",
+        [["outputs-both-on", "short-when-closed"]] * 2,
+    ),
 }
 
 
 @pytest.mark.parametrize("step", [1, -1])
 @pytest.mark.parametrize("name", TWO_LINES_MEET)
-def test_rows_from_two_lines_are_an_error_only_at_a_terminal(
+def test_rows_from_two_supplies_are_an_error_only_at_a_terminal(
     tmp_path: Path, name: str, step: int
 ) -> None:
-    devices, *ways, warned = TWO_LINES_MEET[name]
-    pairs = [way.split(":") for way in ways[::step]]
+    devices, one, two, expected = TWO_LINES_MEET[name]
+    pairs = [way.split(":") for way in (one, two)[::step]]
     answers = []
     for end, after in (("load(R1)", ""), ("feed(TB[1])", "with power(TB[1]): load(R1)\n")):
         sheet = "".join(f"with power({rail}), wire({part}): {end}\n" for rail, part in pairs)
@@ -550,7 +566,7 @@ def test_rows_from_two_lines_are_an_error_only_at_a_terminal(
         answers.append(
             [f.code for f in built.findings if f.code in (*ANSWERS, "short-when-closed")]
         )
-    assert answers == [warned, ["rows-joined"]]
+    assert answers == expected
 
 
 # PX2 reaches TB:1 on a wire of the `Or`, and not on a row that lands there.

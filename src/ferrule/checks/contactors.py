@@ -157,8 +157,8 @@ def kept_live(model: Model) -> list[Finding]:
     contactor gets the warning `contactors-both-on`.
 
     The check reads only the connections that the resolver kept. The resolver
-    already drops rows that would do this at a terminal or at the line side
-    of a part, and reports them as `rows-joined` or `contact-twice`.
+    already drops rows that would do this at the line side of a part, and
+    reports them as `rows-joined` or `contact-twice`.
     """
     feeders = Feeders(model.project, model.collected)
     sides = feeders.sides

@@ -619,7 +619,7 @@ MISTAKES = {
     "two circuits on one core": (
         f"{LS1}\n{FU1}\n{R1N}",
         "with power(P):\n    with wire(LS1, CBL1[1]): load(R1)\n"
-        "with power(N2):\n    with wire(FU1): feed(CBL1[1])",
+        "with power(L1):\n    with wire(FU1): feed(CBL1[1])",
         "rows-joined",
         15,
         "CBL1[1]",

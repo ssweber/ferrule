@@ -512,11 +512,6 @@ TWO_CIRCUITS = {
         "with power(TB[1]): load(R1)",
         "TB:1",
     ),
-    "passing through": (
-        f"{TB}\n{LS1}\n{R1N}\n{R2N}",
-        "with power(P):\n    with wire(LS1, TB[1]): load(R1)\n    with wire(TB[1]): load(R2)",
-        "TB:1",
-    ),
     "one bank": (
         f"{BANKS}\n{R1N}",
         "with power(P): feed(TB.P)\nwith power(N2): feed(TB.P)\nwith power(TB.P): load(R1)",
@@ -533,14 +528,20 @@ TWO_CIRCUITS = {
         "with power(TB[1]): feed(TB[2])\nwith power(TB[2]): load(R1)",
         "TB:1 and TB:2",
     ),
-    "past a fuse": (
+}
+# A wire leads past the one part between a rail and a terminal.
+PAST_A_PART = {
+    "passing through": panel(
+        f"{TB}\n{LS1}\n{R1N}\n{R2N}",
+        "with power(P):\n    with wire(LS1, TB[1]): load(R1)\n    with wire(TB[1]): load(R2)",
+    ),
+    "past a fuse": panel(
         f"{TB}\n{FU1}\n{R1N}",
         "with power(P):\n    with wire(FU1): feed(TB[1])\n    feed(TB[1])\n"
         "with power(TB[1]): load(R1)",
-        "TB:1",
     ),
 }
-TWO_CIRCUIT_TEXTS = {name: panel(*case[:2]) for name, case in TWO_CIRCUITS.items()}
+TWO_CIRCUIT_TEXTS = {name: panel(*case[:2]) for name, case in TWO_CIRCUITS.items()} | PAST_A_PART
 
 
 @pytest.mark.parametrize("name", TWO_CIRCUITS)
@@ -555,6 +556,13 @@ def test_two_circuits_on_one_place(tmp_path: Path, name: str) -> None:
     assert len(joined.frames) == 2
     # The build leaves the rows out, so no point has two rails.
     assert all(len(p.rails) < 2 for p in built.points)
+
+
+@pytest.mark.parametrize("text", PAST_A_PART.values(), ids=PAST_A_PART)
+def test_a_wire_past_a_part_is_a_bypass_at_a_terminal(tmp_path: Path, text: str) -> None:
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert "bypassed" in {f.code for f in built.errors}
+    assert "rows-joined" not in {f.code for f in built.errors}
 
 
 # Two circuits reach CR1's common, and one of them comes through a terminal.
