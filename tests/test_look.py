@@ -407,11 +407,11 @@ def test_the_page_names_a_text_of_a_row_that_stands_on_a_text_of_a_figure(
     long = drawn_with_rows()["long texts"]
     drawn = package(long, large)
     said = [f.problem for f in drawn.findings if f.code == "page-crowded"]
-    assert said == ['on page 2.15, in the figure of M1, "(2.11-16)" stands on "(2.15-11)"']
+    assert said == ['on page 2.8, in the figure of M1, "(2.5-16)" stands on "(2.8-11)"']
     assert page_checks.room_faults(long, drawn) == []
     monkeypatch.setattr(figures, "crowded", lambda *found: [])
     assert page_checks.room_faults(long, package(long, large)) == [
-        "'(2.11-16)' stands on '(2.15-11)' on page 2.15, and no finding names them"
+        "'(2.5-16)' stands on '(2.8-11)' on page 2.8, and no finding names them"
     ]
 
 

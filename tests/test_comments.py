@@ -41,6 +41,7 @@ from ferrule.built import (
     BuiltRailRef,
     BuiltRow,
 )
+from ferrule.findings import Finding
 from ferrule.flow import LEVEL
 from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, fixed_tracks
@@ -51,7 +52,7 @@ from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.place import overlaps, wires
 from ferrule.scene import Box, Text
-from ferrule.style import Style
+from ferrule.style import PRESETS, Style
 
 HEAD = """\
 from ferrule import *
@@ -678,6 +679,139 @@ def test_an_error_that_the_comments_do_not_cause_keeps_its_own_words(way: str) -
     own = {problem for problem in errors if "comment()" not in problem}
     assert own and own <= {f.problem for f in bare if f.level == "error"}
     assert len(own) < len(errors)
+
+
+LETTER = {name: replace(PRESETS[name], page_width=612, page_height=792) for name in ("us", "iec")}
+"""The styles of the drawings of issue 410, on pages 8.5 inches wide and 11 inches high."""
+
+
+def beside_a_card(first: str = "", last: str = "", branches: int = 0) -> str:
+    """Return the drawing of issue 410, whose rows end on a PLC. The PLC has a figure on some pages.
+
+    *first* is the comment of the first row, and *last* that of the last
+    input. Each has a line of its own, also when it is empty, so a row has
+    the same line number in each drawing. With *branches*, one more row has
+    an `Or` of that many contacts.
+    """
+    first, last = (f"comment({text!r})" if text else "# no comment" for text in (first, last))
+    names = [f"B{k}" for k in range(1, branches + 1)]
+    more = "".join(f'    {name} = LimitSwitch("{name}")\n' for name in names)
+    row = f"        with wire(Or({', '.join(names)})): load(L20)\n" if names else ""
+    return f"""\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    PLC1 = C0_10DD2E_D("PLC1")
+    S = {{n: LimitSwitch(f"S{{n}}", f"Guard {{n}}") for n in range(1, 48)}}
+    L13, L19, L20 = PilotLight("L13"), PilotLight("L19"), PilotLight("L20")
+{more}with Sheet("S"):
+    with power(P, ret=N):
+        {first}
+        with wire(S[2], S[3], Or(S[4], S[5]), S[6], S[7], S[8], S[9], S[10]):
+            load(L13)
+            with wire(S[14], S[15], S[16], S[17]):
+                load(L19)
+                with wire(S[20], S[21], Or(S[22], And(S[23], S[24]))):
+                    sense(PLC1.x[1])
+        with wire(S[28], S[29], Or(S[30], S[31]), S[32], S[33], Or(S[34], S[35])):
+            sense(PLC1.x[2])
+    with power(P, ret=N):
+        with wire(S[44], S[45], S[46], S[47]):
+            {last}
+            sense(PLC1.x[3])
+{row}"""
+
+
+def errors_of(pages: Package) -> list[Finding]:
+    return [f for f in pages.findings if f.level == "error"]
+
+
+@pytest.mark.parametrize("name", LETTER)
+def test_a_comment_beside_a_plc_figure_adds_no_page(name: str) -> None:
+    """The room for a figure follows the rows that draw the PLC, whatever numbers their pages get.
+
+    On an upright page two rows of the drawing are too long for a sheet, with
+    a comment and without one.
+    """
+    bare = package(build(beside_a_card()), LETTER[name])
+    assert len(bare.pages) == {"us": 9, "iec": 5}[name]
+    own = [(f.where.line, f.problem) for f in errors_of(bare)]
+    assert [("comment()" in problem) for _, problem in own] == {"us": [], "iec": [False] * 2}[name]
+    for first, last in (("", "PLC1|50"), ("the guards", "PLC1|50"), ("", THREE_LINES)):
+        pages = package(build(beside_a_card(first, last)), LETTER[name])
+        assert len(pages.pages) == len(bare.pages)
+        assert [(f.where.line, f.problem) for f in errors_of(pages)] == own
+        texts = [each.text for page in pages.pages for each in printed(page)]
+        assert texts == [text for text in (first, last) if text]
+
+
+@pytest.mark.parametrize("name", LETTER)
+def test_a_drawing_with_two_causes_names_both(name: str) -> None:
+    """The `Or` of 90 branches is too long for a sheet, and so is the comment on another row."""
+    text = beside_a_card(last="the first line\n" + "a line\n" * 99, branches=90)
+    pages = package(build(text), LETTER[name])
+    ((where, problem),) = [
+        (f.where, f.problem) for f in errors_of(pages) if "comment()" in f.problem
+    ]
+    (page,) = [page for page in pages.pages if printed(page)]
+    assert '"the first line..."' in problem and problem.endswith(f"sheet {page.label}")
+    lines = text.splitlines()
+    assert lines[where.line - 1].strip() == "sense(PLC1.x[3])"
+    own = [f for f in errors_of(pages) if "comment()" not in f.problem]
+    assert any("Or(B1, B2" in lines[f.where.line - 1] for f in own)
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_an_error_that_several_comments_cause_names_the_longest(way: str) -> None:
+    """The block, its row and its load each have a comment. A sheet has no room for two of the comments."""
+    block, row, end = (
+        f"{name}\n" + "a line\n" * n for name, n in (("a", 80), ("b", 81), ("c", 80))
+    )
+    built = build(f"""\
+{HEAD}with Location("Main"):
+    LS1, L1 = LimitSwitch("LS1"), PilotLight("L1")
+with Sheet("One"):
+    comment({block!r})
+    with power(P, ret=N):
+        comment({row!r})
+        with wire(LS1):
+            comment({end!r})
+            load(L1)
+""")
+    error, *_ = errors_of(package(built, WAYS[way]))
+    assert error.problem == (
+        "the texts of comment() take so much room that the rows here don't fit on sheet 2."
+        ' The longest text is "b..."'
+    )
+
+
+def test_the_only_comment_of_a_sheet_is_named_on_each_page_that_it_makes_too_wide() -> None:
+    """The comment parts the two rows. The names of the switches then reach past both pages."""
+    wide = "Overtemperature" * 8
+    text = f"""\
+{HEAD}with Location("Main"):
+    S1, S2 = LimitSwitch("S1", {wide!r}), LimitSwitch("S2", {wide!r})
+    L1, L2 = PilotLight("L1"), PilotLight("L2")
+with Sheet("One"):
+    with power(P, ret=N):
+        {{said}}
+        with wire(S1): load(L1)
+        with wire(S2): load(L2)
+"""
+    bare = package(build(text.format(said="# no comment")), LETTER["us"])
+    assert len(bare.pages) == 1 and errors_of(bare) == []
+    said = "\n".join(["tall"] * 30)
+    built = build(text.format(said=f"comment({said!r})"))
+    here, there = errors_of(package(built, LETTER["us"]))
+    lines = text.splitlines()
+    for error in (here, there):
+        assert lines[error.where.line - 1].strip() == "with wire(S1): load(L1)"
+        assert 'the text "tall..." of comment() at this row' in error.problem
+        assert error.hint == "make the text shorter"
+    assert "on another sheet" in there.problem and "on another sheet" not in here.problem
 
 
 @pytest.mark.parametrize("way", WAYS)

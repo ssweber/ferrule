@@ -112,8 +112,9 @@ between whole circuits, and none of them balances its pages.
    page, gets a page of its own and reaches past the frame of that page.
    When the page is too long across its rows, `cut()` returns a
    `row-not-drawn` error that points at the row. The error is
-   `block-too-tall` when the run holds no row. When the sheet has no such
-   error without the texts of `comment()`, the error names them as the cause.
+   `block-too-tall` when the run holds no row. The cut then runs again
+   without the texts of `comment()`. An error that this second cut does not
+   have is caused by a comment, and it names the comment and the page.
 
 Every page that ends before the end of the sheet gets an arrow at its
 foot under each line that goes on below it. A page that runs on past
@@ -298,15 +299,15 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
         # Each pass adds a cut between two columns, and a sheet has only so many places for one.
         assert set(more) > set(columns), f"the cut of sheet {grid.label} makes no progress"
         columns = more
-    findings = _findings(grid, pages, over, found, columns, free)
-    if any(f.level == "error" for f in findings) and any(c.comments for c in grid.cells.values()):
-        cells = {at: replace(cell, comments=()) for at, cell in grid.cells.items()}
-        bare = cut(replace(grid, cells=cells), built, over)
+    errors = _errors(grid, pages, over, found, columns)
+    if errors and (said := _said(grid)):
+        bare = cut(_unsaid(grid, said), built, over)
         own = {(f.code, f.where) for f in bare.findings if f.level == "error"}
-        findings = tuple(
-            _comments_blamed(f) if f.level == "error" and (f.code, f.where) not in own else f
-            for f in findings
-        )
+        errors = [
+            (f if (f.code, f.where) in own else _comments_blamed(f, page, grid, over), page)
+            for f, page in errors
+        ]
+    findings = (*(f for f, _ in errors), *_findings(grid, found, columns, free))
     return Cut(pages, findings, tuple(found.cuts), tuple(columns), tuple(found.refused))
 
 
@@ -353,26 +354,18 @@ def kept(over: Measure) -> Measure:
     return kept
 
 
-def _findings(
-    grid: Grid,
-    pages: Sequence[Grid],
-    over: Measure,
-    found: _Tracks,
-    columns: Sequence[int],
-    free: Set[int],
-) -> tuple[Finding, ...]:
-    """Return the finding for each page of *pages* that reaches past its frame, and for each row that a cut between two columns goes through.
+_NAME_A_POINT = (
+    "name a point in the row with `as`, and start a block from the name with power()."
+    " Each of the two then fits on a sheet"
+)
 
-    *free* holds the tracks of the free pins of ZIPLink cables. A warning
-    about a split names only the pages and the lines of the author's rows
-    around it.
-    """
+
+def _errors(
+    grid: Grid, pages: Sequence[Grid], over: Measure, found: _Tracks, columns: Sequence[int]
+) -> list[tuple[Finding, Grid]]:
+    """Return the error for each page of *pages* that reaches past its frame, with that page."""
     labels = _labels(grid, found.cuts, columns)
-    findings: list[Finding] = []
-    hint = (
-        "name a point in the row with `as`, and start a block from the name with power()."
-        " Each of the two then fits on a sheet"
-    )
+    errors: list[tuple[Finding, Grid]] = []
     bands = _pieces(len(grid.tracks), found.cuts)
     strips = _pieces(grid.columns, columns)
     high: set[int] = set()
@@ -385,22 +378,35 @@ def _findings(
             high.add(band)
             run = next((r for r in found.tall if top <= r.first < foot), Run(top, foot))
             first = labels[min(piece for piece in labels if piece[0] == band)]
-            findings.append(_too_tall(_range_of(grid, run), first))
+            errors.append((_too_tall(_range_of(grid, run), first), page))
         if along:
             stretch = _furthest(grid, top, foot, left, right)
             if stretch is not None:
-                findings.append(
-                    finding(
-                        "row-too-wide",
-                        Where(stretch.file, stretch.line),
-                        problem=(
-                            "this row has a stretch with no symbol that a sheet can end"
-                            " after, and the stretch is too wide for a sheet, so it reaches"
-                            f" past the right edge of sheet {page.label}"
-                        ),
-                        hint=hint,
-                    )
+                error = finding(
+                    "row-too-wide",
+                    Where(stretch.file, stretch.line),
+                    problem=(
+                        "this row has a stretch with no symbol that a sheet can end"
+                        " after, and the stretch is too wide for a sheet, so it reaches"
+                        f" past the right edge of sheet {page.label}"
+                    ),
+                    hint=_NAME_A_POINT,
                 )
+                errors.append((error, page))
+    return errors
+
+
+def _findings(
+    grid: Grid, found: _Tracks, columns: Sequence[int], free: Set[int]
+) -> tuple[Finding, ...]:
+    """Return the warning for each block or row that breaks between rows, and the info for each row that a cut between two columns goes through.
+
+    *free* holds the tracks of the free pins of ZIPLink cables. A warning
+    about a split names only the pages and the lines of the author's rows
+    around it.
+    """
+    labels = _labels(grid, found.cuts, columns)
+    findings: list[Finding] = []
     if found.between:
         usable = {t for t, b in _breaks(grid).items() if b.boundary and not b.orphan}
         held: dict[Range, list[tuple[Run, int, str, str]]] = {}
@@ -443,20 +449,75 @@ def _findings(
                     f"this row is too wide for a sheet, so it goes on from sheet {here} to"
                     f" sheet {there}"
                 ),
-                hint=hint,
+                hint=_NAME_A_POINT,
                 level="info",
             )
         )
     return tuple(findings)
 
 
-def _comments_blamed(error: Finding) -> Finding:
-    """Return *error*, which the sheet does not have without its comments, with the comments as the cause."""
-    problem = (
-        "the text of comment() at this line, or near it, takes so much room that the rows here"
-        " don't fit on a sheet"
+def _said(grid: Grid) -> list[tuple[int, str]]:
+    """Return the text of each `comment()` that *grid* prints, with its track, from the top down."""
+    return [
+        (track, text)
+        for (track, _), cell in sorted(grid.cells.items())
+        for text in cell.comments
+        if text.strip()
+    ]
+
+
+def _unsaid(grid: Grid, said: Iterable[tuple[int, str]]) -> Grid:
+    """Return *grid* without the comments *said*, each of which is a track and a text."""
+    gone = set(said)
+    cells = {
+        at: replace(cell, comments=tuple(c for c in cell.comments if (at[0], c) not in gone))
+        for at, cell in grid.cells.items()
+    }
+    return replace(grid, cells=cells)
+
+
+def _comments_blamed(error: Finding, page: Grid, sheet: Grid, over: Measure) -> Finding:
+    """Return *error*, which *sheet* does not have without its comments, with the comments as the cause.
+
+    *page* is the page that reaches past its frame on the side that *error*
+    reports. When it no longer does without one of its comments, the error
+    names that comment and points at its row. So does an error of a sheet
+    with one comment, which can also stand on another page. Otherwise several
+    comments cause the error together. The error then keeps its place and
+    names the longest.
+    """
+
+    def named(text: str) -> str:
+        first, *more = text.strip().splitlines()
+        return f'"{first[:40]}..."' if more or len(first) > 40 else f'"{first}"'
+
+    def fits(said: tuple[int, str]) -> bool:
+        along, across = over(_unsaid(page, [said]))
+        return not (along if error.code == "row-too-wide" else across)
+
+    here, every = _said(page), _said(sheet)
+    room = "so much room" if here else "so much room on another sheet"
+    alone = [each for each in here if fits(each)]
+    if not alone and len(every) > 1:
+        longest = max((text for _, text in here or every), key=len)
+        problem = (
+            f"the texts of comment() take {room} that the rows here don't fit on sheet"
+            f" {page.label}. The longest text is {named(longest)}"
+        )
+        return replace(error, problem=problem).hinted("make the texts shorter")
+    grid, said = (page, alone) if alone else (sheet, every)
+    track, text = max(said, key=lambda each: len(each[1]))
+    rows = [r for r in grid.ranges if r.comment == text and r.track <= track < r.stop]
+    at = max(rows, key=lambda r: r.depth, default=None)
+    return finding(
+        error.code,
+        error.where if at is None else Where(at.file, at.line),
+        problem=(
+            f"the text {named(text)} of comment() at this row takes {room} that the rows"
+            f" don't fit on sheet {page.label}"
+        ),
+        hint="make the text shorter",
     )
-    return replace(error, problem=problem).hinted("make the text shorter")
 
 
 def _too_tall(stretch: Range, label: str) -> Finding:

@@ -24,15 +24,19 @@ its rows cannot use, and the pins that the rows of a page draw say which
 figures stand on it. The pages also say how wide the widest reference is,
 because it prints the longest page number. A reference to a pin on a
 figure lists every figure that draws the pin, and the
-figures say how many that is. So `package()` first cuts with no room for
-figures, with room for one figure in each reference, and with the numbers
-of the sheets. Then it repeats steps 2 and 3. It stops when no page has
+figures say how many that is. So `package()` repeats steps 2 and 3. For each
+page that the cut tries, it places the figures that this page would have if
+the other pages were those of the pass before (`_Beside`). In the first pass,
+each sheet is one page, a reference has room for one figure, and the page
+numbers are those of the sheets. `package()` stops when no page has
 figures wider than the cut left room for, no page number is longer than
-the cut counted, and no pin is on more figures than the cut counted. The
-room for the figures of a page, the width of the widest reference and the
-pages counted for each pin's figures only grow from one pass to the next,
-so the passes end. A page can then keep room for figures that an earlier
-pass put on it and a later pass did not. In the same way, a reference can
+the cut counted, and no pin is on more figures than the cut counted.
+
+A figure can turn out wider than the cut left room for, because the other
+pages changed. The next pass then keeps that width for the page with the same
+number and the same pins. Those widths, the width of the widest reference and
+the pages counted for each pin's figures only grow from one pass to the next,
+so the passes end. A reference can
 keep room for a figure that an earlier pass drew and a later pass did
 not. That room stays blank.
 
@@ -84,6 +88,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple, TypeAlias
 
 from ferrule import figures, fonts, principles, symbols, xref
 from ferrule.built import (
@@ -197,7 +202,10 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     built, goes, printed = boxed(built)
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     labels = {str(number) for number in grids}
-    taken: dict[str, float] = {}
+    # What the rows of each page of the last pass draw. At first each sheet is one page.
+    rows = {str(number): _drawn(built, number, grid) for number, grid in grids.items()}
+    # The width of the figures that a pass found wider than the cut left room for.
+    grown: dict[_Key, float] = {}
     figured: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
@@ -207,19 +215,23 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
             number: pitched(grid, entries(grid, built, held, style)[0], style)
             for number, grid in grids.items()
         }
-        over = measure(built, style, held, taken)
+        beside = _Beside(built, rows, grown, held, goes, style)
+        over = measure(built, style, held, beside.width)
         cuts = {
             sheet.number: cut(spaced[sheet.number], built, over)
             if sheet.blocks
             else Cut((spaced[sheet.number],))
             for sheet in built.sheets
         }
-        drawn = _figures(built, cuts, held, goes, style)
-        wider = {
-            label: wide
-            for label, found in drawn.items()
-            if (wide := figures.width(found, style)) > taken.get(label, 0.0)
-        }
+        numbered = [(number, grid) for number, found in cuts.items() for grid in found.pages]
+        rows = {grid.label: _drawn(built, number, grid) for number, grid in numbered}
+        drawn = _figures(built, rows, held, goes, style)
+        wider: list[str] = []
+        for _, grid in numbered:
+            wide = figures.width(drawn.get(grid.label, ()), style)
+            if wide > beside.width(grid) + 1e-9:
+                grown[grid.label, rows[grid.label]] = wide
+                wider.append(grid.label)
         longer = _labels(cuts) - labels
         # A reference names the figures of a pin. A box's own page draws a figure of each of
         # its pins, so a reference needs more room only when a pin is on a second figure.
@@ -231,7 +243,6 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         if not wider and not more and not _wider(labels | longer, labels, style):
             settled = True
             break
-        taken |= wider
         labels |= longer
         figured |= more
     placed = [
@@ -241,7 +252,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
                 grid,
                 entries(grid, built, held, style)[0],
                 style,
-                Frame(style).room(taken.get(grid.label, 0.0)),
+                Frame(style).room(beside.width(grid)),
             ),
         )
         for number, found in cuts.items()
@@ -394,26 +405,93 @@ def _in_order(grid: Grid) -> Iterator[tuple[int, Glyph]]:
         yield index, grid.glyphs[index]
 
 
+class _Drawn(NamedTuple):
+    """What the figures of a page depend on.
+
+    `number` is the number of the sheet, `pins` holds the pins that the rows
+    draw (`_pins`), `named` the outputs that a name gives by a number
+    (`_numbered`), and `arrows` the pins that an arrow names.
+    """
+
+    number: int
+    pins: tuple[NodeId, ...]
+    named: tuple[NodeId, ...]
+    arrows: tuple[PinId, ...]
+
+
+_Key: TypeAlias = tuple[str, _Drawn]
+"""The number of a page as it prints, and what its rows draw."""
+
+
+def _drawn(built: BuiltProject, number: int, grid: Grid) -> _Drawn:
+    arrows = tuple(to for glyph in grid.glyphs if (to := arrow_to(grid, glyph)) is not None)
+    return _Drawn(number, tuple(_pins(grid)), tuple(_numbered(built, grid)), arrows)
+
+
 def _figures(
     built: BuiltProject,
-    cuts: Mapping[int, Cut],
+    pages: Mapping[str, _Drawn],
     held: Room,
     goes: Mapping[NodeId, str],
     style: Style,
 ) -> dict[str, tuple[FigurePlace, ...]]:
-    """Return the figures of each page of *cuts*, by the number of the page as it prints."""
-    pages = [(grid.label, number) for number, found in cuts.items() for grid in found.pages]
-    pins = {grid.label: _pins(grid) for found in cuts.values() for grid in found.pages}
-    named = {grid.label: _numbered(built, grid) for found in cuts.values() for grid in found.pages}
+    """Return the figures of each page of *pages*, which are in the order of the package, by the page's number."""
+    order = [(label, page.number) for label, page in pages.items()]
+    pins = {label: page.pins for label, page in pages.items()}
+    named = {label: page.named for label, page in pages.items()}
     rows = Frame(style).rows
     wide = fonts.text_width(held.widest, "xref", style)
-    grids = [grid for found in cuts.values() for grid in found.pages]
-    arrows = {to for grid in grids for glyph in grid.glyphs if (to := arrow_to(grid, glyph))}
-    drawn = figures.place(built, pages, pins, named, goes, arrows, wide, (rows.x, rows.y), style)
+    arrows = {pin for page in pages.values() for pin in page.arrows}
+    drawn = figures.place(built, order, pins, named, goes, arrows, wide, (rows.x, rows.y), style)
     for found in drawn.values():
         # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
         figures.board(found, style)
     return drawn
+
+
+@dataclass(frozen=True)
+class _Beside:
+    """Says how much width the figures of a page take at its right edge, in one pass of `package()`.
+
+    `pages` holds what the pages of the pass before draw, and `grown` the
+    widths that an earlier pass found too small. `found` holds each width
+    that this pass has worked out.
+    """
+
+    built: BuiltProject
+    pages: Mapping[str, _Drawn]
+    grown: Mapping[_Key, float]
+    held: Room
+    goes: Mapping[NodeId, str]
+    style: Style
+    found: dict[_Key, float] = field(default_factory=dict)
+
+    def width(self, page: Grid) -> float:
+        """Return the width that the figures of *page* take when the other pages are those of the pass before.
+
+        A pin that *page* draws is on none of the other pages then.
+        """
+        sheet = int(page.label.partition(".")[0])
+        here = _drawn(self.built, sheet, page)
+        key = (page.label, here)
+        if key not in self.found:
+            pins, named, arrows = set(here.pins), set(here.named), set(here.arrows)
+            pages = {
+                label: each._replace(
+                    pins=tuple(pin for pin in each.pins if pin not in pins),
+                    named=tuple(pin for pin in each.named if pin not in named),
+                    arrows=tuple(pin for pin in each.arrows if pin not in arrows),
+                )
+                for label, each in self.pages.items()
+            }
+            pages[page.label] = here
+            # The pages of a sheet are 4, 4.1, 4.2 and so on. The sheets are in the order of the build.
+            sheets = [each.number for each in self.built.sheets]
+            order = sorted(pages, key=lambda p: (sheets.index(pages[p].number), len(p), p))
+            tried = {label: pages[label] for label in order}
+            drawn = _figures(self.built, tried, self.held, self.goes, self.style)
+            self.found[key] = figures.width(drawn.get(page.label, ()), self.style)
+        return max(self.found[key], self.grown.get(key, 0.0))
 
 
 def _figured(drawn: Mapping[str, tuple[FigurePlace, ...]]) -> dict[PinId, frozenset[str]]:

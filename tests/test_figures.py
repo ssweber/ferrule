@@ -8,6 +8,7 @@ drawn page. `check()` asserts what must hold of every figure.
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import count
 from pathlib import Path
 
 import oracle
@@ -16,7 +17,7 @@ import pytest
 from page_drawings import TWO_SHEETS, card
 from refused import class_mistake
 from test_build import TUMBLER, build_text
-from ways import directed
+from ways import WAYS, directed
 
 import ferrule
 import ferrule.hardware.automationdirect as automationdirect
@@ -921,3 +922,74 @@ def test_a_jumper_on_another_point_than_its_pins_is_a_short(
     )
     with pytest.raises(Short):
         board([replace(relays, jumpers=(low, *rest))])
+
+
+def with_inputs(tmp_path: Path, sheets: list[list[tuple[str, int, int]]]) -> BuiltProject:
+    """Return a panel whose first sheet has the 8 inputs of PLC1, with a sheet for each item of *sheets*.
+
+    Each row of an item is the output of PLC1 that starts it, or "", then the
+    number of its contacts, and the number of branches of the `Or` that ends it.
+    """
+    number, lamp = count(1), count(1)
+    pages = [
+        "".join(f"        with wire(S[{next(number)}]): sense(PLC1.x[{n}])\n" for n in range(1, 9))
+    ]
+    for rows in sheets:
+        body = ""
+        for output, contacts, branches in rows:
+            items = [output] if output else []
+            items += [f"S[{next(number)}]" for _ in range(contacts)]
+            if branches:
+                items.append(f"Or({', '.join(f'S[{next(number)}]' for _ in range(branches))})")
+            body += f"        with wire({', '.join(items)}): load(L[{next(lamp)}])\n"
+        pages.append(body)
+    _, built = build_text(
+        tmp_path,
+        f"""\
+from ferrule import *
+from ferrule.hardware.automationdirect import *
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("P", neutral="N", volts="24vdc")
+with Location("Main"):
+    PLC1 = C0_10DD2E_D("PLC1").pin({{("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P}})
+    S = {{n: LimitSwitch(f"S{{n}}", f"Door {{n}}") for n in range(1, {next(number)})}}
+    L = {{n: PilotLight(f"L{{n}}", f"Lamp {{n}}") for n in range(1, {next(lamp)})}}
+"""
+        + "".join(
+            f'with Sheet("Sheet {n}"):\n    with power(P, ret=N):\n{body}'
+            for n, body in enumerate(pages, 1)
+        ),
+    )
+    return built
+
+
+def outputs(first: int, *row: int) -> list[list[tuple[str, int, int]]]:
+    """Return one sheet for each output of PLC1 from *first*, with one row of the contacts and branches *row*."""
+    contacts, branches = row
+    return [[(f"PLC1.y[{n}]", contacts, branches)] for n in range(first, 7)]
+
+
+FULL_SHEETS = {
+    "stations of ten rows": (
+        [[(f"PLC1.y[{n}]", 2, 0), *[("", 2, 0)] * 9] for n in range(1, 7)],
+        ("iec",),
+    ),
+    "stations of one long row": (outputs(1, 10, 0), ("us",)),
+    "three long outputs": ([[(f"PLC1.y[{n}]", 13, 0) for n in range(1, 4)]], ("us", "iec-level")),
+    "an output into ten branches": ([[("PLC1.y[1]", 0, 10)], *outputs(2, 0, 0)], ("iec",)),
+}
+"""Sheets after the inputs of PLC1 that each fit on one page beside their own figure of PLC1."""
+
+
+@pytest.mark.parametrize(
+    ("name", "way"), [(name, way) for name, (_, ways) in FULL_SHEETS.items() for way in ways]
+)
+def test_a_page_has_room_for_its_own_figures_only(name: str, way: str, tmp_path: Path) -> None:
+    """The figure of PLC1 is widest on the first sheet, because it lists the pins that no row there draws."""
+    sheets, _ = FULL_SHEETS[name]
+    found = package(with_inputs(tmp_path, sheets), WAYS[way])
+    assert len(found.pages) == len(sheets) + 1
+    assert [f.problem for f in found.findings if f.level == "error"] == []
+    widths = [each.ink.w for page in found.pages for each in page.figures]
+    assert len(widths) == len(found.pages) and widths[0] > max(widths[1:])

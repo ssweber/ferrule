@@ -831,7 +831,12 @@ def slashed(page: Page) -> Page:
     return replace(page, placed=replace(put, glyphs=glyphs))
 
 
-WIDE = "a row of twelve limit switches into an input on a ZIPLink"
+# One switch more than the drawing of twelve has, which fits on one page.
+WIDE = (
+    drawing(SHAPES["a row of twelve limit switches into an input on a ZIPLink"])
+    .replace("    PLC1 = ", '    LS13 = LimitSwitch("LS13")\n    PLC1 = ', 1)
+    .replace("LS12)", "LS12, LS13)")
+)
 
 
 # An upright page holds fewer symbols along a line and more lines, so it cuts this row in two pages.
@@ -839,12 +844,12 @@ WIDE = "a row of twelve limit switches into an input on a ZIPLink"
 def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_its_cores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preset: str
 ) -> None:
-    """One page has the terminals, the next has the cores and the last has the card.
+    """One page has the terminals, and the next has the cores and the card.
 
     Each rule reads the pages by what they draw of the free pins, so each
-    fires on a page that holds only one of the three.
+    fires on a page that holds only a part of the cable.
     """
-    built = build_text(tmp_path, drawing(SHAPES[WIDE]), "panel.py")[1]
+    built = build_text(tmp_path, WIDE, "panel.py")[1]
     style = STYLES[preset]
     found = package(built, style)
     assert page_checks.package_faults(built, found, style) == []
@@ -856,7 +861,7 @@ def test_a_cable_has_one_pitch_and_a_tag_where_a_cut_parts_its_terminals_from_it
         label for label, each in runs.items() for run in each if label not in with_terminals
     ]
     assert len(with_terminals) == 1
-    assert len(with_none) == 2
+    assert len(with_none) == 1
     tags = layers._run_tags
     with monkeypatch.context() as patch:
         patch.setattr(layers, "_run_tags", lambda *grid: dict.fromkeys(tags(*grid), False))

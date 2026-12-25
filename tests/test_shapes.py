@@ -699,8 +699,8 @@ SHAPES = {
         "    with power(P, ret=A):\n"
         "        with wire(LS1): load(R1)\n"
     ),
-    # The row is wider than a sheet, so a cut puts the module's terminals on one page and the
-    # cores on the next.
+    # The row just fits on a sheet. With one switch more, a cut puts the module's terminals on one
+    # page and the cores on the next (`tests/test_cable_drawing.py`).
     "a row of twelve limit switches into an input on a ZIPLink": (
         "    with power(P, ret=N1):\n"
         f"        with wire({', '.join(f'LS{n}' for n in range(1, 13))}): sense(PLC1.x[1])\n"
