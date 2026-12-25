@@ -189,7 +189,7 @@ class Package:
 def package(built: BuiltProject, style: Style = STYLE) -> Package:
     """Return every page of *built*, with its rows, its figures and its references.
 
-    `Style.direction` says which way the lines of the rows run on every page.
+    `Style.circuits` says which way the lines of the rows run on every page.
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
     ends. The sheets are cut again while a figure needs

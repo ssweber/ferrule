@@ -226,7 +226,7 @@ def past_halfway(page: Page, said: Printed, top: int, end: int) -> bool:
     style, lines = page.placed.style, paths(page)
     here = page.placed.tracks[said.track].at
     own = sorted({here, *(at for t, at in lines.items() if top <= t <= end)})
-    _, _, first, last = style.direction.spans(said.box())
+    _, _, first, last = style.circuits.spans(said.box())
     if last - first <= narrowest([said.text], style) + 0.01:
         return False
     before = [at for t, at in lines.items() if t < top]
@@ -246,7 +246,7 @@ def faults(built: BuiltProject, pages: Package, style: Style) -> list[str]:
         unprinted = sum(1 for problem in left if f'"{text}"' in problem)
         if prints + unprinted != n:
             found.append(f"{text!r} prints {prints} times, and {unprinted} warnings name it")
-    flow, room = style.direction, Frame(style).rows
+    flow, room = style.circuits, Frame(style).rows
     owner = items(built)
     for page in pages.pages:
         put, here = page.placed, printed(page)
@@ -340,9 +340,9 @@ def test_the_comments_stand_past_the_contact_lists(name: str, way: str) -> None:
     assert list_faults(pages, style) == []
     for page in pages.pages:
         lists = [box for line in lines_of(page) for box in line.ink(style)]
-        ends = [style.direction.spans(box)[1] for box in lists]
+        ends = [style.circuits.spans(box)[1] for box in lists]
         for each in printed(page):
-            assert style.direction.spans(each.box())[0] > max(ends, default=0.0)
+            assert style.circuits.spans(each.box())[0] > max(ends, default=0.0)
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -367,7 +367,7 @@ def test_a_style_can_put_the_comments_before_the_rows(name: str, way: str) -> No
     for page in pages.pages:
         first = page.placed.columns[0].start
         for each in printed(page):
-            assert style.direction.spans(each.box())[1] < first
+            assert style.circuits.spans(each.box())[1] < first
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -490,7 +490,7 @@ UPRIGHT_WAYS = ["iec", "us-upright"]
 
 def widest(said: Printed) -> float:
     """Return the width of *said*, across the lines of its page."""
-    _, _, first, last = said.page.placed.style.direction.spans(said.box())
+    _, _, first, last = said.page.placed.style.circuits.spans(said.box())
     return last - first
 
 
@@ -863,7 +863,7 @@ def test_a_comment_is_level_with_its_row_on_a_level_page_and_centered_under_it_o
         (page,) = package(rows(3, lambda k: "Pump running" if k == 2 else None), style).pages
         ((each,), put) = (printed(page), page.placed)
         box, line = each.box(), put.tracks[each.track].at
-        middle = box.y + box.h / 2 if style.direction == LEVEL else box.x + box.w / 2
+        middle = box.y + box.h / 2 if style.circuits == LEVEL else box.x + box.w / 2
         assert middle == pytest.approx(line, abs=1.0), way
         # A comment has the size and the weight of a description.
         assert style.types["note"] == style.types["description"]

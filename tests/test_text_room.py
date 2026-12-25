@@ -272,7 +272,7 @@ def test_a_wire_number_stands_clear_of_the_terminal_name_of_the_next_line(
     pages = package(built, style)
     assert near(built, pages) == []
     assert [each for page in pages.pages for each in overlaps(page.placed)] == []
-    if along and style.direction == UPRIGHT and (terminals == "joined" or "TC" not in parts):
+    if along and style.circuits == UPRIGHT and (terminals == "joined" or "TC" not in parts):
         (page,) = pages.pages
         assert room.spacing(page.placed, "MTR1") == [style.line_gap] * 2
 

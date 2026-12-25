@@ -120,14 +120,14 @@ def draw() -> list[Cell]:
     # An upright path comes from the style. The code of an older commit takes
     # a flow, and before that a flag.
     turned: dict[str, Any] = {"upright": True}
-    if "direction" in {field.name for field in fields(STYLE)}:
+    if "circuits" in {field.name for field in fields(STYLE)}:
         from ferrule.flow import UPRIGHT
         from ferrule.style import PRESETS
 
         # An upright style can't have the border of the us preset, which counts lines. A
         # symbol does not read the border.
         border = PRESETS["iec"].border
-        turned = {"style": replace(STYLE, direction=UPRIGHT, border=border)}
+        turned = {"style": replace(STYLE, circuits=UPRIGHT, border=border)}
     elif "flow" in inspect.signature(symbols.symbol).parameters:
         from ferrule.flow import UPRIGHT
 

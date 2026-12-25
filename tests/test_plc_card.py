@@ -277,7 +277,7 @@ def test_the_texts_of_a_card_keep_the_clear_gap_in_a_box_of_the_least_length(
     plain = reading(WAYS[way], pin=along)
     text = replace(plain.text, gap=gap * plain.text.gap)
     style = looked(replace(plain, text=text), plain.look or Look())
-    labels, flow, held = labels_of(style), style.direction, ENDS[ends]
+    labels, flow, held = labels_of(style), style.circuits, ENDS[ends]
     turns = labels.angle("pin", style)
 
     def spans(x: float, y: float, words: str, slot: Slot) -> tuple[float, float]:

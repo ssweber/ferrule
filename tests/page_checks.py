@@ -884,7 +884,7 @@ def location_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -
                 for line, _, at in lines:
                     if _apart(side, line) or put.grid.cells[at].glyph in held[n]:
                         continue
-                    if style.direction.along(line.w, line.h) <= EPS or at[0] not in tracks:
+                    if style.circuits.along(line.w, line.h) <= EPS or at[0] not in tracks:
                         out.append(f"{start}a line at {at} runs through a box of {name}")
     return out
 

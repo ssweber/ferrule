@@ -1750,7 +1750,7 @@ def nearest(x: float, y: float, a: tuple[float, float], b: tuple[float, float]) 
 def test_the_circle_of_an_iec_disconnect_touches_its_bar_and_stays_clear_of_every_blade(
     name: str, lines: int, flow: Flow, strokes: int
 ) -> None:
-    style = replace(with_look(PRESETS["iec"], Look(strokes=strokes)), direction=flow)
+    style = replace(with_look(PRESETS["iec"], Look(strokes=strokes)), circuits=flow)
     sym = symbols.symbol(name, lines, False, style)
     circles = [s for s in sym.shapes if isinstance(s, Circle)]
     assert len(circles) == lines

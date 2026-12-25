@@ -786,9 +786,9 @@ ON_FIGURES: Labels = LABELS[LEVEL]
 
 def as_read(style: Style) -> Style:
     """Return *style* for a drawing inside a line of text, whose own lines run from left to right on every page."""
-    return replace(style, direction=LEVEL)
+    return replace(style, circuits=LEVEL)
 
 
 def labels_of(style: Style) -> Labels:
     """Return the `Labels` of the pages that *style* draws."""
-    return LABELS[style.direction]
+    return LABELS[style.circuits]

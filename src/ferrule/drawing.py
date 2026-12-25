@@ -303,14 +303,14 @@ class Drawing:
 
 
 def turned(drawing: Drawing, style: Style) -> Drawing:
-    """Return *drawing* with its lines running the way that `Style.direction` says.
+    """Return *drawing* with its lines running the way that `Style.circuits` says.
 
     Every shape and every pin goes through `Flow.xy`. A text inside the
     symbol, such as the "M" of a motor, is anchored at its middle. The
     middle moves with the symbol, and the text still reads from left to
     right.
     """
-    flow = style.direction
+    flow = style.circuits
 
     def points(*found: tuple[float, float]) -> tuple[tuple[float, float], ...]:
         return tuple(flow.xy(x, y) for x, y in found)
@@ -365,7 +365,7 @@ def stub_pin(name: StubName, lead: Line, style: Style) -> Pin:
 
     A stub leaves the symbol across the lines of the pages of *style*.
     """
-    return Pin(name, 0, lead.x2, lead.y2, style.direction.xy(0, 1))
+    return Pin(name, 0, lead.x2, lead.y2, style.circuits.xy(0, 1))
 
 
 def stub_end(pin: Pin, style: Style) -> tuple[float, float]:

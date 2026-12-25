@@ -521,7 +521,7 @@ def test_each_position_word_stands_on_its_own_side_of_the_lever(
     boxes = [fonts.box(text, WAYS[way]) for text in texts]
     middles = [(b.x + b.w / 2, b.y + b.h / 2) for b in boxes]
     # The first position is left of the last one on a level page, and above it on an upright one.
-    along = 0 if WAYS[way].direction == LEVEL else 1
+    along = 0 if WAYS[way].circuits == LEVEL else 1
     foot = [(a + b) / 2 for a, b in zip(*head.points[1:], strict=True)]
     # The base of the head of a leaning lever is off its middle, toward the drawn position.
     assert middles[0][along] < foot[along] < middles[-1][along]

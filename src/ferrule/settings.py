@@ -363,7 +363,14 @@ def _styled(base: Style, leaves: list[_Leaf]) -> tuple[Style, list[Fault]]:
 
 
 def _built(base: Style, leaves: list[_Leaf]) -> Style:
-    """Return *base* with the values of *leaves*, and with each size that the file does not set worked out."""
+    """Return *base* with the values of *leaves*, and with each size that the file does not set worked out.
+
+    The foot of the page goes with the way that the circuits run
+    (`Style.with_usual_foot`). So a file that turns them has the foot of the other
+    way, unless it sets `foot` too.
+    """
+    if any(path == ("circuits",) for path, _, _ in leaves):
+        base = replace(base, foot=_changed(base, leaves).with_usual_foot().foot)
     style = _changed(base, leaves)
     # With `look = "none"`, the names of sizes in `line` and `text` are those of the preset.
     style = _changed(looked(style, style.look or base.look or Look()), leaves)

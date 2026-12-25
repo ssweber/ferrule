@@ -2,7 +2,7 @@
 
 `place(grid, entries, style)` returns a `Placed`. It changes no cell. The
 code measures the bands along the lines and across them. A column is a
-band along the lines, and a track is a band across them. `Style.direction`
+band along the lines, and a track is a band across them. `Style.circuits`
 says which way the lines run. It is a `Flow` (`ferrule.flow`), and it turns
 a place along and across into x and y. The code here asks the flow for x
 and y, and it never asks which way the page runs.
@@ -304,7 +304,7 @@ class Placed:
     @property
     def flow(self) -> Flow:
         """The way that the lines of the page run, which the style says."""
-        return self.style.direction
+        return self.style.circuits
 
     def xy(self, along: float, across: float) -> tuple[float, float]:
         """Return the place on the page of a place counted along the rows and across them."""
@@ -524,9 +524,9 @@ def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool
     the margin and the zone band past the ink of the page.
     """
     edge = style.margin + style.zone_band + _SLACK
-    _, along, _, across = style.direction.spans(room)
+    _, along, _, across = style.circuits.spans(room)
     width, height = size
-    flow = style.direction
+    flow = style.circuits
     return flow.along(width, height) > along + edge, flow.across(width, height) > across + edge
 
 
@@ -943,7 +943,7 @@ class _Placer:
     ) -> None:
         self.grid, self.st, self.beside = grid, style, beside
         self.room = Frame(style).room() if room is None else room
-        self.flow = style.direction
+        self.flow = style.circuits
         self.labels = labels_of(style)
         st = style
         self.problems: list[Problem] = []

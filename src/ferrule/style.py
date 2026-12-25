@@ -8,7 +8,7 @@ A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
 and weight. A writer reads the sizes from here.
 
-`Style.direction` says which way the rows run on every ladder page. The
+`Style.circuits` says which way the rows run on every ladder page. The
 `us` preset draws level pages, and the `iec` preset upright ones.
 
 A `Look` holds the relations that the eight principles of docs/symbols.md
@@ -32,7 +32,7 @@ from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
 from typing import Any, Generic, Literal, TypeVar
 
-from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
+from ferrule.flow import FLOWS, FOOT, LEVEL, UPRIGHT, Flow
 from ferrule.scene import Font, Stroke
 
 SymbolSet = Literal["ansi", "iec"]
@@ -679,7 +679,7 @@ class Style:
 
     def __post_init__(self) -> None:
         if self.has_lines:
-            self.direction.check_line_numbers()
+            self.circuits.check_line_numbers()
 
     def check(self) -> None:
         """Raise `ValueError` when no page can be drawn in this style, and say which size is wrong.
@@ -742,7 +742,7 @@ class Style:
     # Which way the lines of the rows run on every ladder page. `LEVEL` draws rungs, from
     # left to right. `UPRIGHT` draws paths down the page, side by side. This is the one home
     # of the direction, and it does not depend on `symbol_set`.
-    direction: Flow = LEVEL
+    circuits: Flow = LEVEL
 
     # The foot of the page: the depth of the band between the return rail and the end of the
     # room for the rows, in grid units. The return rail of each block then
@@ -911,6 +911,10 @@ class Style:
     def grid(self) -> float:
         """The grid unit. Every pin of every symbol falls on this grid, and a symbol's width rounds up to it."""
         return self.pitch.unit
+
+    def with_usual_foot(self) -> Style:
+        """Return this style with the `foot` that goes with the way that its circuits run."""
+        return replace(self, foot=FOOT[self.circuits])
 
     @property
     def line_gap(self) -> float:
@@ -1086,8 +1090,8 @@ PRESETS: dict[str, Style] = {
     "us": looked(Style()),
     "iec": looked(
         Style(
-            direction=UPRIGHT,
-            foot=19,
+            circuits=UPRIGHT,
+            foot=FOOT[UPRIGHT],
             border="zones",
             symbol_set="iec",
             labels=LabelStyle(terminals="split"),
@@ -1099,7 +1103,7 @@ PRESETS: dict[str, Style] = {
 # The style of a project that names no preset.
 STYLE = PRESETS["us"]
 
-# The types whose values a ferrule.toml writes as a name, such as `direction = "upright"`.
+# The types whose values a ferrule.toml writes as a name, such as `circuits = "vertical"`.
 NAMED: Mapping[type, Mapping[str, object]] = {Style: PRESETS, Flow: FLOWS}
 
 # The fields that only `looked()` sets, and the field that a ferrule.toml sets in place of each.

@@ -98,7 +98,7 @@ if __name__ == "__main__":
             out[way] = {}
             for name in names(way):
                 found, plain = hashes(texts_by_id[name], Path(folder), way)
-                if plain or style.direction == UPRIGHT:
+                if plain or style.circuits == UPRIGHT:
                     out[way][name] = found
     with PINNED.open("w", encoding="utf-8", newline="\n") as f:
         json.dump(out, f, indent=1, sort_keys=True)

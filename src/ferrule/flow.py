@@ -105,8 +105,8 @@ class Flow:
         """
         if self._angle != 0:
             raise ValueError(
-                "an upright page has no line numbers, and the border asks for them. Write"
-                ' `border = "zones"`, or draw level pages with `direction = "level"`'
+                "a page with vertical circuits has no line numbers, and the border asks for them."
+                ' Write `border = "zones"` or `circuits = "horizontal"`'
             )
 
     def spans(self, box: Box) -> tuple[float, float, float, float]:
@@ -120,8 +120,13 @@ class Flow:
 LEVEL = Flow(_angle=0)
 UPRIGHT = Flow(_angle=90)
 
-FLOWS: Mapping[str, Flow] = MappingProxyType({"level": LEVEL, "upright": UPRIGHT})
-"""Each flow by the name that a ferrule.toml writes, such as `direction = "upright"`.
+# A foot rail puts the loads at one height on every page with vertical circuits. A page with
+# horizontal circuits is wide, and the loads would stand far from their contacts.
+FOOT: Mapping[Flow, int | None] = MappingProxyType({LEVEL: None, UPRIGHT: 19})
+"""The `Style.foot` that goes with each flow, in grid units."""
+
+FLOWS: Mapping[str, Flow] = MappingProxyType({"horizontal": LEVEL, "vertical": UPRIGHT})
+"""Each flow by the name that a ferrule.toml writes, such as `circuits = "vertical"`.
 
 Only `ferrule.settings` reads a name. The rest of the code takes the `Flow`,
 so that no code can compare the name of one.

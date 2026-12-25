@@ -65,7 +65,7 @@ def foot(style: Style, last: float | None = None) -> float:
     """Return where the return rail of a page of *style* stands, along the lines, when the room ends at *last*."""
     assert style.foot is not None
     if last is None:
-        _, last, _, _ = style.direction.spans(Frame(style).rows)
+        _, last, _, _ = style.circuits.spans(Frame(style).rows)
     return (int(last / style.grid + 1e-9) - style.foot) * style.grid
 
 
@@ -89,7 +89,7 @@ def past_rail(page: Placed, index: int) -> bool:
 
 
 def along(style: Style, size: tuple[float, float]) -> float:
-    return style.direction.along(*size)
+    return style.circuits.along(*size)
 
 
 # Two drawings of issue 283 place the return rail of page 2.1 one grid step or more short of
@@ -134,8 +134,8 @@ def test_the_return_rail_of_each_page_stands_at_the_foot(
             continue
         entries, room = used[found.grid.label]
         own = place(found.grid, entries, replace(style, foot=1000))
-        _, last, _, _ = style.direction.spans(room)
-        _, end, _, _ = style.direction.spans(Frame(style).room(width(page.figures, style)))
+        _, last, _, _ = style.circuits.spans(room)
+        _, end, _, _ = style.circuits.spans(Frame(style).room(width(page.figures, style)))
         assert last <= end + 1e-6, page.label
         assert rail(found) == pytest.approx(max(foot(style, last), rail(own))), page.label
 
@@ -150,9 +150,9 @@ def test_a_page_that_just_fits_with_no_foot_rail_fits_with_one(text: str, style:
         found = page.placed
         long = along(style, size(found.grid, found.entries, loose))
         rows = Frame(style).rows
-        first, _, above, below = style.direction.spans(rows)
-        x, y = style.direction.xy(first, above)
-        w, h = style.direction.xy(long - edge - first, below - above)
+        first, _, above, below = style.circuits.spans(rows)
+        x, y = style.circuits.xy(first, above)
+        w, h = style.circuits.xy(long - edge - first, below - above)
         tight = Box(x, y, w, h)
         with_foot = size(found.grid, found.entries, style, tight)
         assert along(style, with_foot) <= long + 1e-6, page.label
@@ -388,7 +388,7 @@ def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str, along: bool) -
     found = package(built, reading(STYLE, pin=along))
     assert [f.concise() for f in found.findings] == []
     (page,) = found.pages
-    _, last, _, _ = STYLE.direction.spans(Frame(STYLE).rows)
+    _, last, _, _ = STYLE.circuits.spans(Frame(STYLE).rows)
     assert last - page.placed.columns[-1].end < STYLE.lane
     assert page.placed.columns[page.placed.grid.rail].start == page.placed.columns[-1].end
 
@@ -407,7 +407,7 @@ def test_a_further_rail_of_a_block_takes_a_lane_of_its_own() -> None:
 def test_the_columns_past_the_rail_stay_in_the_room_of_a_shallow_band() -> None:
     style = replace(STYLE, foot=1)
     (page,) = package(build(returning({n: f"N{n % 2 + 1}" for n in range(1, 5)})), style).pages
-    _, last, _, _ = style.direction.spans(Frame(style).rows)
+    _, last, _, _ = style.circuits.spans(Frame(style).rows)
     assert page.placed.columns[-1].end <= last
     assert rail(page.placed) < foot(style)
 
