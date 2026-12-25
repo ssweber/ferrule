@@ -30,6 +30,8 @@ The composer reads a row's header as series-parallel boxes
   terminal where the last one ends, then the contacts of an odd return. The
   right rails stand right of the longest such run of the sheet. Loads that
   share a Return pin on a cable join before its core, which stands once.
+- The line of an output of a load, such as X1 of a transformer, runs past
+  the right rails to the name of its point (`ferrule.grid.outlets`).
 
 Columns come in groups: lanes for upright lines, then one column for
 symbols. A split, a join or a drop takes the lanes of the next free group,
@@ -169,8 +171,9 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
-from itertools import groupby, islice, pairwise
+from itertools import count, groupby, islice, pairwise
 from math import inf
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
 
 from ferrule.boxes import Box, box, header
@@ -229,6 +232,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.claims import Claims, claims
 from ferrule.grid.grounds import on_their_lines
+from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.pen import Column, Finished, Pen, Tap, before
 from ferrule.grid.screws import Screws, StripEnd, pins
 from ferrule.grid.stamp import stamp
@@ -586,6 +590,8 @@ class _Ending:
     track: int
     ret: _Ret | None
     load: bool
+    # Each output that the symbol of the load draws, by the line of the symbol (`_led`).
+    outlets: Mapping[int, Outlet] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -754,10 +760,15 @@ class _Composer:
     heights: dict[int, int] = field(default_factory=dict)
     # The cores of the pre-made cables that stand after the pin of their card (`_onto`).
     after: set[NodeId] = field(default_factory=set)
+    # The devices whose outputs a load of this walk has drawn (`_led`).
+    led: set[str] = field(default_factory=set)
+    # The line of each output: its track, the column of the load and the column of the name (`_lead`).
+    leads: list[tuple[int, int, int, Outlet]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         built = self.built
         self.screws = Screws(built)
+        self.outlets = Outlets(built)
         # For each point that is a rail, by its id: the rails and supplies that have the point's
         # name (`_whole`).
         self.rail_ids: dict[NodeId, tuple[RailId | SupplyId, ...]] = {
@@ -1042,6 +1053,7 @@ class _Composer:
         cells, runs = stamp(
             self.built, done.cells, lambda index: self.glyphs[index].text, self.sheet.number
         )
+        self._leave(done, cells, runs)
         cells = self._commented(cells)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
@@ -1050,7 +1062,10 @@ class _Composer:
             tracks=tracks,
             columns=len(done.numbers),
             cells=cells,
-            glyphs=tuple(replace(g, column=done.column(g.column)) for g in self.glyphs),
+            glyphs=tuple(
+                replace(g, column=done.column(g.column), outlets=self._outlets(g))
+                for g in self.glyphs
+            ),
             end=done.column(end),
             rail=done.column(land + 1),
             stubs=stubs,
@@ -2362,6 +2377,7 @@ class _Composer:
                 ats, column = self._enter(found, feeds, top, column)
                 self.cursor = max(self.cursor, column)
                 places = item.item.places if isinstance(item.item, BuiltLines) else (item.item,)
+                outlets = self._led(item)
                 taken = 0
                 for place in places:
                     n = max(len(place.pins), 1)
@@ -2373,10 +2389,27 @@ class _Composer:
                                 top + taken,
                                 ret,
                                 item.kind == "load",
+                                outlets,
                             )
                         )
                     taken += n
-                return top, top + found.lines
+                return top, top + max(found.lines, *(line + 1 for line in outlets), 0)
+
+    def _led(self, item: BuiltEnd) -> dict[int, Outlet]:
+        """Return each output that the symbol of load *item* draws, by the line of the symbol.
+
+        Each output leaves the first line that has no `Return` pin and no
+        other output on that side. The outputs that are left over take lines
+        under the pins of the load. A sheet draws the outputs of a device once.
+        """
+        ref = item.item
+        found = self.outlets.of(self.sheet.number, ref)
+        if not found or not isinstance(ref, BuiltPartRef) or ref.device in self.led:
+            return {}
+        self.led.add(ref.device)
+        held = {i for i, line in enumerate(ref.pins) if len(line) > 1}
+        free = (i for i in count() if i not in held)
+        return dict(zip(free, found, strict=False))
 
     def _lower(self, item: BuiltRow | BuiltEnd, top: int) -> int:
         """Return the first track from *top* down where no tap to *item* runs through a header beside it."""
@@ -3228,6 +3261,7 @@ class _Composer:
         column: int,
         kind: GlyphKind,
         chained: frozenset[int] = frozenset(),
+        outlets: Mapping[int, Outlet] = MappingProxyType({}),
     ) -> list[_At | None]:
         """Put the cells of *ref* in *column* from track *top*, and join each line that feeds it.
 
@@ -3237,12 +3271,17 @@ class _Composer:
         cores of pre-made cables (`_into`). The first of them prints the
         number and draws the end of the wire. No line comes into a terminal
         or a core whose wire a load, a sense or a feed draws (`_landed`).
+        *outlets* holds the outputs that leave the part, by their lines.
         """
         symbol = self._symbol(ref)
+        if outlets and any(len(line) > 1 for line in ref.pins):
+            # The windings of a transformer have only outputs on their E side. This part has a
+            # `Return` pin there too.
+            symbol = BOX
         strip = self._terminal(ref)
         if kind == "part" and strip:
             kind = "core" if ref.device in self.cables else "terminal"
-        n = max(len(ref.pins), 1)
+        n = max(len(ref.pins), *(line + 1 for line in outlets), 1)
         index = len(self.glyphs)
         names: list[tuple[str | None, str | None]] = []
         outs: list[_At | None] = []
@@ -3250,7 +3289,7 @@ class _Composer:
         for i in range(n):
             line = ref.pins[i] if i < len(ref.pins) else ()
             first = line[0] if line else None
-            last = line[-1] if len(line) > 1 else None
+            last = line[-1] if len(line) > 1 else outlets[i].at if i in outlets else None
             at = ats[i] if i < len(ats) else None
             if kind == "part" and self._sharing(ref, line) and not self._brings(line, top + i):
                 # A row above draws this wire into the pin, so this cell draws no pin there.
@@ -3261,7 +3300,10 @@ class _Composer:
             chain = i in chained and first is not None
             wire = first.wire if first and not chain else None
             w = Port(first.pin, first.point, wire=wire) if first else None
-            e = Port(last.pin, last.point) if last else None
+            # An output with no point here has a bare lead, which is ink and a name. No wire
+            # comes to it, or the figure of its device draws the pin. So no cell has the pin.
+            bare = i in outlets and outlets[i].at.point is None
+            e = Port(last.pin, last.point) if last and not bare else None
             number = self._number(first.point) if fed and first and not chain else None
             token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))
@@ -3391,12 +3433,19 @@ class _Composer:
         point: NodeId | None,
         names: tuple[NodeId, ...] = (),
         output: PinId | None = None,
+        outlets: tuple[NodeId, ...] = (),
     ) -> None:
-        """Put a name of one line. It stands for *point*, for each of *names*, and for *output*, the pin of a supply."""
-        cell = Cell("name", "", len(self.glyphs), 0, Port(None, point, names))
+        """Put a name of one line. It stands for *point*, for each of *names*, and for *output*, the pin of a supply.
+
+        *outlets* is as in `Glyph.outlets`.
+        """
+        token = "arrow" if kind == "arrow" else "name"
+        cell = Cell(token, "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
         wire = self._whole(names, point)
-        self.glyphs.append(Glyph(kind, None, track, column, 1, text, wire=wire, output=output))
+        self.glyphs.append(
+            Glyph(kind, None, track, column, 1, text, wire=wire, output=output, outlets=outlets)
+        )
 
     def _whole(self, names: tuple[NodeId, ...], point: NodeId | None) -> WireId | None:
         """Return the id of the wire that a name draws by itself, or None.
@@ -3487,8 +3536,14 @@ class _Composer:
                 self._ground(waiting.item, ats[0], waiting.track, end)
                 self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
                 continue
-            outs = self._part(waiting.item, ats, waiting.track, end, "end", chained)
+            outs = self._part(
+                waiting.item, ats, waiting.track, end, "end", chained, waiting.outlets
+            )
             self.drawn_at_end[k] = range(first_glyph, len(self.glyphs))
+            for i, outlet in waiting.outlets.items():
+                if outlet.name is not None:
+                    # The name stands past every right rail, so the load keeps its place before them.
+                    self._lead(outlet, waiting.track + i, end, land + 2 + max(deepest, 0))
             if not waiting.load:
                 continue
             # The track of the first cable or contact after each Return pin of the load, by the pin.
@@ -3547,6 +3602,44 @@ class _Composer:
         if self.one_return:
             self._share(apart, reached, land)
         return land, deepest + 1
+
+    def _lead(self, outlet: Outlet, track: int, end: int, column: int) -> None:
+        """Draw the line of *outlet* from the load in column *end* to the name of its point in *column*."""
+        assert outlet.name is not None
+        self._put_name(
+            track,
+            column,
+            "arrow" if outlet.away else "point",
+            outlet.name,
+            outlet.at.point,
+            outlet.rails,
+            outlets=(outlet.at.pin,) if outlet.away else (),
+        )
+        self.pen.along(track, end, column, outlet.at.point)
+        self.leads.append((track, end, column, outlet))
+
+    def _leave(
+        self, done: Finished, cells: dict[tuple[int, int], Cell], runs: dict[WireId, int]
+    ) -> None:
+        """Put each wire that only other sheets draw whole on the line of its output (`Outlet.wires`).
+
+        The stamper runs a wire only on the sheets that draw it whole. This
+        method adds the others to the links in *cells*, to the port of the
+        output and to *runs*. The line is straight, and no other line joins it.
+        """
+        for track, end, column, outlet in self.leads:
+            first, last = done.column(end), done.column(column)
+            wires = outlet.wires
+            for at in ((track, c) for c in range(first, last)):
+                if (link := cells[at].east) is not None:
+                    link = replace(link, wires=tuple(sorted({*link.wires, *wires})))
+                    cells[at] = replace(cells[at], east=link)
+            load = cells[track, first]
+            if load.e is not None:
+                port = replace(load.e, wires=tuple(sorted({*load.e.wires, *wires})))
+                cells[track, first] = replace(load, e=port)
+            for wire in wires:
+                runs[wire] = runs.get(wire, 0) + last - first
 
     def _alone(self, each: _Return, column: int) -> None:
         """Draw the line of *each* to a name of its own in *column*."""
@@ -4158,6 +4251,17 @@ class _Composer:
             return None
         pins = (at.pin for line in ref.pins for at in line)
         return next((pin for pin in pins if isinstance(pin, PinId) and pin in self.outputs), None)
+
+    def _outlets(self, glyph: Glyph) -> tuple[NodeId, ...]:
+        """Return each output that *glyph* cites the other end of (`Glyph.outlets`)."""
+        if glyph.outlets:
+            return glyph.outlets
+        cells = [self.pen.glyphs[at] for at in cells_of(glyph)]
+        pins = [pin for cell in cells for p in cell.ports for pin in (p.pin, *p.names)]
+        pins.append(glyph.output)
+        number = self.sheet.number
+        found = [pin for pin in pins if pin is not None and self.outlets.elsewhere(number, pin)]
+        return tuple(dict.fromkeys(found))
 
     def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
         """Return the jumper bars (`Screws.one`) of `ret=` *ref*, or None when it is on no strip."""

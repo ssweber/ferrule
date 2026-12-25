@@ -43,8 +43,8 @@ A `Link` names the built point that its line is on and the wires of the
 build that run along it. The composer sets the links and stamps their
 wires from the build's wires (`ferrule.grid.compose`). No later step
 works out a wire or a point from where the lines run. The wires of a
-link join nothing, so the check of `ferrule.grid.nets` does not read
-them.
+link join nothing. The check of `ferrule.grid.nets` reads them only at
+the loop of a sensor and on the line of an output.
 
 A `Glyph` says what a part, a screw, a name or an arrow draws: its symbol,
 its texts and the cells that it takes. The cells of the glyph name it by
@@ -122,7 +122,9 @@ class Port:
     gives, such as the output of a supply that the rail starts at or the
     terminal in "TB-8 / N1". The name of a block that starts from a bank
     can give no terminal, as in "TC / P". It then lists the bank. At an
-    arrow to a device that no row draws, it is the pin of the device.
+    arrow to a device that no row draws, it is the pin of the device. At the
+    name of an output beside its symbol, it is the rail or the supply name
+    that the wire of the output ends at.
 
     `wire` is the id of the wire of the build that the row brings into the
     pin (`BuiltPinAt.wire`). The composer sets it on the W port of a part,
@@ -136,7 +138,9 @@ class Port:
     wire. Every port that draws an end of a wire lists it: the ports of
     parts, screws, names and arrows, and the ports of a stub.
     It can list a wire of another sheet that no link of this sheet
-    carries, where the way of that wire starts or ends at the port.
+    carries, where the way of that wire starts or ends at the port. The port
+    of an output at the symbol of its device lists each wire of the output
+    that leaves by the line there (`ferrule.grid.outlets`).
     """
 
     pin: NodeId | None
@@ -154,7 +158,10 @@ class Link:
     when the build left it on no point. `wires` holds the id of each wire
     of the build that runs along the link, in sorted order. A link that
     several wires share, such as one on the line from a pin to the place
-    where it splits to two branches of an `Or`, has the id of each.
+    where it splits to two branches of an `Or`, has the id of each. A wire
+    runs along links of each sheet that draws it whole (`BuiltWire.sheets`).
+    A wire of an output, such as X1 of a transformer, also runs along the line
+    from the symbol to the name of the output's point (`ferrule.grid.outlets`).
     `wires` is empty when no wire of the build runs along it.
     """
 
@@ -172,7 +179,8 @@ class Cell:
     line of, and `line` is that line. Both are None on a crossing, and on
     a wire that no sensor stands around. `w` is the
     port of the W side of a part, and of the one net of a screw, a name or
-    an arrow. `e` is the port of the E side of a part. `number` is the text
+    an arrow. `e` is the port of the E side of a part, and it is None at a
+    bare lead (`Glyph.pins`). `number` is the text
     that stands over the wire into the cell: a wire number or a rail's
     name. `east` and `south` are the links that the cell owns, on its E
     side and its S side, or None where the side is closed. `comments` holds
@@ -225,7 +233,8 @@ class Glyph:
       row that names the point and every block that starts from it are
       on this sheet.
     - "arrow": the name of a point where a line goes on to another sheet
-      or comes from one. It is also the name of a pin where a line goes on
+      or comes from one, or where the line of an output, such as X1 of a
+      transformer, does. It is also the name of a pin where a line goes on
       to a device that no row draws, such as "R3-A1".
     - "return": the name where a Return pin ends on another point than
       its block's `ret=`.
@@ -259,7 +268,9 @@ class Glyph:
     sheet writes once over a bracket. `text` is the tag of a part, or the
     words of a name. `pins` holds the name of the pin on the W side and on
     the E side of each line, as `Symbol.pin("in", line)` and
-    `Symbol.pin("out", line)` place them. `description` is the device's
+    `Symbol.pin("out", line)` place them. An output with a bare lead has its
+    name here and no port in its cell: no wire lands on it, or the figure of
+    its transformer has its wires. `description` is the device's
     description. `device` and `part` name the part in the built project.
     `stubs` holds each stub that the glyph's symbol has a pin for: "earth",
     "return", both or none. The composer is told this for each symbol,
@@ -319,6 +330,11 @@ class Glyph:
     `output` is the pin of the supply output that the name of a rail stands
     for, such as `PS1:-` for "PS1 / 0V". The names of its cell list that pin
     only when a wire lands on it. `output` is None on every other glyph.
+
+    `outlets` lists each output, such as T1:X1, whose line goes on to another
+    sheet at the glyph (`ferrule.grid.outlets`). The arrow at the symbol of T1
+    lists one. On each other sheet, a name or a symbol lists the outputs that it
+    stands for, one for each line at most. It is empty on every other glyph.
     """
 
     kind: GlyphKind
@@ -344,6 +360,7 @@ class Glyph:
     joins: int | None = None
     loop: int | None = None
     output: PinId | None = None
+    outlets: tuple[NodeId, ...] = ()
 
 
 @dataclass(frozen=True)

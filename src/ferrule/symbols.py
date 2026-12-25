@@ -317,6 +317,9 @@ class Entry:
     `through` draws the symbol with a pin "out" on each line too, for a
     symbol that `draw` gives no pin on its right. It is a motor with a
     `Return` pin, such as a 24 VDC motor. It is None for every other symbol.
+
+    `partial` is True for a symbol that draws a lead only where its part has a
+    pin, such as a transformer with two primary pins and three outputs.
     """
 
     draw: Draw
@@ -325,6 +328,7 @@ class Entry:
     rated: bool = False
     spread: Spread | None = None
     through: Draw | None = None
+    partial: bool = False
 
 
 @cache
@@ -347,10 +351,11 @@ def symbol(
     a chevron at a pin for each molded plug that it goes through
     (`plugged()`). *through* is True for a part with a pin on the right of
     a line. Every symbol then has pin "out" on each line (`Entry.through`).
-    *terminals* lists the pins where a PLC card draws a terminal, and None
-    draws one at every pin. No other symbol reads it. *loop* is the number of
-    the one line that a sensor's window goes around. The other lines run
-    straight past, and None puts the window around every line.
+    *terminals* lists the pins where a PLC card draws a terminal and where a
+    transformer draws a lead (`Entry.partial`). None draws one at every pin.
+    No other symbol reads it. *loop* is the number of the one line that a
+    sensor's window goes around. The other lines run straight past, and None
+    puts the window around every line.
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -365,7 +370,27 @@ def symbol(
         straight = [Line(0, y, w, y) for i, y in enumerate(ys) if i != loop]
         around = [move(shape, 0, ys[loop]) for shape in drawing.shapes]
         drawing = finish([*straight, *around], w, line_pins(ys, w), style)
+    if found.partial and terminals is not None:
+        drawing = _without_leads(drawing, terminals, style)
     return _symbol(drawing, plugs, style, terminals)
+
+
+def _without_leads(drawing: Drawing, terminals: Terminals, style: Style) -> Drawing:
+    """Return *drawing* with only the pins of *terminals*, and no lead at any other pin."""
+    kept = [pin for pin in drawing.pins if (pin.name, pin.line) in terminals]
+    gone = {(pin.x, pin.y) for pin in drawing.pins if pin not in kept}
+
+    def leads(shape: Shape) -> bool:
+        """Say whether *shape* is the lead of a pin that goes."""
+        match shape:
+            case Line():
+                return not gone.isdisjoint({(shape.x1, shape.y1), (shape.x2, shape.y2)})
+            case Polyline():
+                return not gone.isdisjoint({shape.points[0], shape.points[-1]})
+        return False
+
+    shapes = [shape for shape in drawing.shapes if not leads(shape)]
+    return finish(shapes, drawing.width, kept, style, drawing.names)
 
 
 @cache
@@ -2145,7 +2170,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "motor": Entry(_motor(right=False), per_line=False, through=_motor(right=True)),
         "valve": Entry(_spans(_valve), per_line=False),
         "horn": Entry(_spans(_horn), per_line=False),
-        "transformer": Entry(_transformer, per_line=False),
+        "transformer": Entry(_transformer, per_line=False, partial=True),
         "thermocouple": Entry(_spans(_thermocouple), per_line=False),
         # The symbol of a part whose `symbol=` the set does not list (`ferrule.built.BOX`).
         "box": _BOX,
@@ -2217,7 +2242,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "coil": _IEC_COIL,
         "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
         "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),
-        "transformer": Entry(_iec_transformer, per_line=False),
+        "transformer": Entry(_iec_transformer, per_line=False, partial=True),
     }
 )
 """Every symbol of the IEC set, by the name that a part's `symbol=` gives."""

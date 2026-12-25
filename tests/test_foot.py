@@ -27,7 +27,7 @@ from ferrule.built import BuiltProject
 from ferrule.figures import width
 from ferrule.frame import Frame
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
-from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, layers
+from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, OnGlyph, layers
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, place, size
@@ -80,6 +80,12 @@ def right(found: Grid) -> list[tuple[int, Glyph]]:
     return [
         (i, g) for i, g in enumerate(found.glyphs) if g.column > found.end and g.kind in NAME_KINDS
     ]
+
+
+def past_rail(page: Placed, index: int) -> bool:
+    """Say whether glyph *index* of *page* is the name of an output of a load, such as X1 of a transformer."""
+    glyph = page.grid.glyphs[index]
+    return glyph.column > page.grid.rail and glyph.kind in ("arrow", "point")
 
 
 def along(style: Style, size: tuple[float, float]) -> float:
@@ -201,7 +207,10 @@ def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_lis
             (
                 b.y + b.h
                 for put in found.puts
-                if not isinstance(found.entries[put.entry].at, AtList | AtComment)
+                for at in [found.entries[put.entry].at]
+                if not isinstance(at, AtList | AtComment)
+                # The name of an output of a load stands past the rail, with its references.
+                and not (isinstance(at, OnGlyph) and past_rail(found, at.glyph))
                 for t in put.texts
                 for b in [fonts.box(t, STYLE)]
             ),

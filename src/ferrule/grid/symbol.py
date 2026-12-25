@@ -51,7 +51,10 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
 
 
 def _terminals(glyph: Glyph) -> symbols.Terminals:
-    """Return each pin of *glyph* that has a name, which is where a PLC card draws a terminal."""
+    """Return each pin of *glyph* that has a name.
+
+    A PLC card draws a terminal there, and a transformer draws a lead.
+    """
     found: list[tuple[symbols.PinName, int]] = []
     for line, (first, last) in enumerate(glyph.pins):
         found += [("in", line)] if first is not None else []
