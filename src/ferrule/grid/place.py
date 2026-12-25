@@ -61,10 +61,10 @@ room before its line and room after it.
 
 The last run of each row is long, so the loads stand in line at the
 return rail. In a style with a foot rail (`Style.foot`), the return
-rail stands at one place on every page, and only contact lists and
-comments stand in the band past it. The rail of a page stands elsewhere
-when the page's circuits, or its lists and comments, are too long for that
-place (`_Placer._stretch`).
+rail stands at one place on every page. Contact lists, comments and the
+names of the outputs of a load, such as X1 of a transformer, stand in the
+band past it. The rail of a page stands elsewhere when the page's circuits,
+or its lists and comments, are too long for that place (`_Placer._stretch`).
 In any other style, the column where the rows end stands halfway along
 the page or further. A wire number stands at the middle of its run:
 the straight line into a glyph, back to the pin, the corner or the hop
@@ -1756,9 +1756,10 @@ class _Placer:
             return 0.0
         if glyph.kind in NAME_KINDS:
             return self._ys(index)[line]
-        # A spare core of a cable has pin "spare" on its line and no pin "in".
+        # A spare core of a cable has pin "spare" on its line and no pin "in". A line of a
+        # transformer past the last pin of its primary has only pin "out".
         sym = self.syms[index]
-        pin = sym.pin("in", line) or sym.pin("spare", line)
+        pin = sym.pin("in", line) or sym.pin("spare", line) or sym.pin("out", line)
         assert pin is not None
         return self.flow.across(pin.x, pin.y)
 
@@ -2409,9 +2410,14 @@ class _Placer:
                 kind: _Kind = "other" if line is None else "name"
                 if self._on_run(at):
                     kind = "number" if isinstance(at, AtLead) else "mark"
-                elif self.entries[each.entry].layer == "references" and glyph.kind not in CUT_KINDS:
-                    # The reference at a page cut belongs to its line, as the name there does.
-                    kind = "reference"
+                elif self.entries[each.entry].layer == "references":
+                    # The reference at a page cut, or under an arrow, belongs to its line, as
+                    # the name there does. The reference from a symbol to its outputs belongs to
+                    # its line too. A symbol of two outputs has one reference for both lines.
+                    if glyph.outlets:
+                        kind = "name"
+                    elif glyph.kind not in CUT_KINDS and index not in self.raised:
+                        kind = "reference"
                 ends = (0, end) if line is None else (line, line)
                 boxes += [(box, *ends, kind) for box in each.boxes]
             for box, first, last, kind in boxes:
@@ -2434,7 +2440,8 @@ class _Placer:
         That is a wire number, the mark of a wire on a line, the name of a
         pin on a line, the PLC address of a line or the marking of a core.
         The marking of a terminal names its line, and so do the name of a
-        point on one line and its references.
+        point on one line and its references. So do the references from a symbol
+        of one line to its output (`Glyph.outlets`).
         """
         if not isinstance(at, OnGlyph) or self.grid.glyphs[at.glyph].across:
             return None
@@ -2445,7 +2452,8 @@ class _Placer:
         glyph = self.grid.glyphs[at.glyph]
         if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
             return at.line
-        whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or at.name in ("strip", "screw"))
+        own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
+        whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or own)
         return 0 if whole else None
 
     def _starts(self, sizes: list[float], kind: Literal["columns", "tracks"]) -> list[float]:

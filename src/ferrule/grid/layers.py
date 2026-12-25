@@ -409,9 +409,7 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     description, after the rating when its entry is `rated`, and then the
     notes on its spare leads (`Glyph.notes`). A contact of a selector switch
     prints the positions that close it before all of these, and the word of
-    each position by the lever. A transformer prints the names of its
-    secondary at the leads that no line leaves, when its type has one output
-    for each lead. A pin on a connector prints as
+    each position by the lever. A pin on a connector prints as
     `Style.labels.leads` says, and a lead that meets a molded plug prints
     its number and its color. A box of a device that has a figure prints no
     description, because the figure prints it.
@@ -455,14 +453,6 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
         # A card has a terminal at each end that has a pin, and each terminal has its name.
         if last is not None and (last != first or sym.names == "card"):
             found.append(Entry("pins", AtSlot(index, "pin", "out", line), last))
-    leads = [pin.line for pin in sym.pins if pin.name == "out"]
-    outputs = under.outputs_of(glyph.device, glyph.part)
-    if sym.names == "outside" and len(leads) == len(outputs) and not any(b for _, b in pins):
-        # The symbol draws a lead at each output, and no line of the row runs from there.
-        found += [
-            Entry("pins", AtSlot(index, "pin", "out", line), name)
-            for line, name in zip(leads, outputs, strict=True)
-        ]
     if sym.names == "card" and glyph.device is not None:
         for line, part in parts_of(glyph):
             if address := under.address_of(glyph.device, part):

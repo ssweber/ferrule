@@ -28,6 +28,10 @@ numbers, the reference names the line instead. These are the references:
   through the window.
 - After the name at an arrow to or from another sheet, on the same line,
   the zone of each arrow at the other end of its point.
+- After the name at an arrow from an output of a device with no figure, such
+  as X1 of a transformer, the zone of each place where another sheet draws a
+  name or a symbol of the output. At each of those places, the zone of the
+  arrow.
 - Beside the arrow under a rail that a page break splits, and after the
   rail's name on the next page, the zone of the arrow at the other side of
   the break.
@@ -131,6 +135,11 @@ class End:
     the first page after a break that its block's rail goes on past. That
     arrow then answers both the arrows of the name and the arrow down on
     the page before.
+
+    `outlets` holds the output, such as T1:X1, of the arrow at the symbol of its
+    device. On another sheet, it holds each output that the name or the symbol
+    there stands for. Such an end matches only the ends that share an output with
+    it. It is empty on every other end.
     """
 
     side: Side
@@ -138,6 +147,7 @@ class End:
     spot: Spot | None = None
     pair: str | None = None
     also: str | None = None
+    outlets: frozenset[NodeId] = frozenset()
 
     @property
     def pairs(self) -> frozenset[str | None]:
@@ -326,9 +336,16 @@ class Moves:
 
 
 def matches(end: End, other: End) -> bool:
-    """Say whether *other* is an arrow at the other end of *end*: the other side, a shared point and a shared break."""
+    """Say whether *other* is at the other end of *end*.
+
+    The two have different sides, and share a point and a break. If either
+    has an output, they share an output too.
+    """
     return (
-        other.side != end.side and bool(other.points & end.points) and bool(other.pairs & end.pairs)
+        other.side != end.side
+        and (bool(other.outlets & end.outlets) or not (other.outlets or end.outlets))
+        and bool(other.points & end.points)
+        and bool(other.pairs & end.pairs)
     )
 
 
