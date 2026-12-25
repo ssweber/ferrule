@@ -47,6 +47,7 @@ from ferrule.frame import Frame
 from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, fixed_tracks
 from ferrule.grid.comments import narrowest
 from ferrule.grid.compose import grid
+from ferrule.grid.joined import rows_joined
 from ferrule.grid.layers import AtComment
 from ferrule.grid.nets import check_pages
 from ferrule.grid.page import Package, Page, package
@@ -149,10 +150,12 @@ def ends_met(built: BuiltProject) -> dict[str, list[Item]]:
 
     The page can join two such rows and draw the pins once
     (`ferrule.grid.joined`). The comment of the end then stands by the
-    symbols of its own row.
+    symbols of its own row. A sheet where no rows join has none.
     """
     found: dict[str, list[Item]] = {}
     for sheet in built.sheets:
+        if rows_joined(built, sheet.number) is built:
+            continue
         held: dict[frozenset[str], list[tuple[BuiltEnd, Item]]] = {}
 
         def note(item: Item, held: dict[frozenset[str], list[tuple[BuiltEnd, Item]]]) -> None:
