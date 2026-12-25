@@ -23,6 +23,10 @@ a glyph:
   part's first pin on it. So a coil whose contacts are all free has one.
 - At the name at an arrow to or from another sheet, one entry that names
   each arrow at the other end of the point.
+- At the arrow from an output, such as X1 of a transformer, one entry that
+  names each place where another sheet draws a name or a symbol of the
+  output. At each of those places, one entry that names the arrow. A symbol
+  of several outputs names the arrow of each (`Glyph.outlets`).
 - At the name at an arrow of a page cut, one entry that names the arrow
   at the other end of its line, on the other page.
 - At the name of a rail that stands for a supply output of a device drawn
@@ -126,7 +130,8 @@ class Cite:
     - "figure": each figure of the glyph's device that draws a pin of the
       glyph, at the place of the glyph's first pin on it.
     - "arrow": each arrow at the other end of the point of the glyph,
-      which is an arrow of a point or of a page cut.
+      which is an arrow of a point or of a page cut. For an output
+      (`Glyph.outlets`), it is the arrow or each place at the other end.
     - "output": the terminal of `pin` on each figure of its device that draws
       it. The pin is a supply output, or the pin that an arrow names.
     - "contact": each place where a row draws `contact`.
@@ -227,15 +232,19 @@ def end(grid: Grid, index: int, spot: xref.Spot | None = None) -> xref.End | Non
     in. An arrow of a page cut names its cut by the two pages and by its
     line through the cut. So it matches only the arrow at the other end
     of that line, on the other page, even when its point crosses the cut
-    on several lines.
+    on several lines. A name or a symbol of an output of another sheet is
+    where the output comes in (`Glyph.outlets`).
     """
     glyph = grid.glyphs[index]
-    if glyph.kind != "arrow" and glyph.kind not in CUT_KINDS:
+    if glyph.kind != "arrow" and glyph.kind not in CUT_KINDS and not glyph.outlets:
         return None
     if arrow_to(grid, glyph) is not None:
         return None
     cells = [grid.cells[at] for at in cells_of(glyph)]
     points = frozenset(p.point for cell in cells for p in cell.ports if p.point is not None)
+    if glyph.outlets:
+        side = "to" if glyph.kind == "arrow" else "from"
+        return xref.End(side, points, spot, outlets=frozenset(glyph.outlets))
     if glyph.kind in CUT_KINDS:
         # The pages on the two sides of a cut keep the tracks or the columns across it in
         # line. So the line of an arrow has one number on both pages: its column when the
@@ -290,6 +299,12 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
     found: list[tuple[Entry, Cite]] = []
     for index, glyph in enumerate(grid.glyphs):
         at = AtSlot(index, "refs")
+        own = end(grid, index)
+        if own is not None:
+            count = 1 if own.pair is not None else xref.expected(own, room.ends)
+            if count:
+                text = " ".join([wide] * (count - 1) + [one])
+                found.append((Entry("references", at, text), Cite(index, "arrow")))
         if glyph.kind in PART_KINDS and glyph.device is not None:
             lists = _lists(index, glyph, room, style)
             found += lists
@@ -311,12 +326,7 @@ def references(grid: Grid, room: Room, style: Style = STYLE) -> list[tuple[Entry
                 text = " ".join([wide] * (count - 1) + [one])
                 found.append((figure_ref(index, glyph, text, style), Cite(index, "figure")))
             continue
-        own = end(grid, index)
         if own is not None:
-            count = 1 if own.pair is not None else xref.expected(own, room.ends)
-            if count:
-                text = " ".join([wide] * (count - 1) + [one])
-                found.append((Entry("references", at, text), Cite(index, "arrow")))
             continue
         pin = output(grid, glyph, room)
         if pin is not None:

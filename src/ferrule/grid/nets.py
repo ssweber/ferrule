@@ -61,7 +61,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "misnamed": a port that names the wrong wire for its line. The build
   brings another wire into the pin of a W port, or the wire that a port
   lists has no end there. A W port that names no wire is "misnamed" too
-  when its line leads to the other end of a wire into the pin.
+  when its line leads to the other end of a wire into the pin. So is a name
+  or an arrow that cites the wrong output.
 - "join": a wire cell with four open sides. Where two lines cross, the
   cell is a crossing, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
@@ -137,6 +138,17 @@ reads the build through `ferrule.grid.started`:
   row's line, as the composer does (`ferrule.grid.grounds`).
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
+- For each output that a load's symbol draws and a wire lands on, such as X1
+  of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
+  on a net with a name of its point. The name is an arrow that cites the
+  output when another sheet draws the output (`Glyph.outlets`). The arrow
+  stands on the net of that output. Each wire of the output that this sheet
+  doesn't draw whole runs along the line from the pin to the name
+  (`Outlet.wires`). Its other end can be on this sheet too, such as a terminal
+  that a block starts from, and the sheet needs no line between the two.
+- For each output that this sheet draws and another sheet has the symbol of, a
+  name or a symbol that cites the output. Each name and each symbol cites
+  the outputs that it stands for, and no other.
 - A net that joins the Return pin of each load with a name of the pin's
   point.
 - For a Return pin with an odd return, such as
@@ -419,6 +431,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.grounds import on_their_lines
+from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.screws import Screws
 from ferrule.grid.started import started
 from ferrule.ids import BankId, CoreId, PinId, RailId, SupplyId, TerminalId, tag_of
@@ -762,11 +775,21 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind in _ROWS
         for p in cell.ports
     }
-    found += [Fault("undrawn", str(pin), ends=(pin,)) for pin in sorted(asked.named - in_rows)]
-    found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
     found += [
         Fault("undrawn", str(pin), ends=(pin,))
-        for pin in sorted(asked.started - asked.named - cells - given)
+        for pin in sorted((asked.named | asked.led.keys()) - in_rows)
+    ]
+    found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
+    # A load that draws its output doesn't draw the start of the block that leaves the output.
+    begins = {
+        p.pin
+        for k, _, cell in every
+        if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "source"
+        for p in cell.ports
+    }
+    found += [
+        Fault("undrawn", str(pin), ends=(pin,))
+        for pin in sorted(asked.started - asked.named - (cells - asked.led.keys()) - begins - given)
     ]
     found += [Fault("undrawn", f"the name of rail {name}") for name in sorted(asked.rails - given)]
     drawn_by = [pages[k].glyphs[cell.glyph] for k, _, cell in every if cell.glyph is not None]
@@ -802,17 +825,41 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             if drawn:
                 text += f", drawn {drawn} of {len(items)} times"
             found.append(Fault("undrawn", text, ends=(bank,), part=(bank.tag, bank.bank)))
-    # The arrow of a page cut is no arrow to another sheet.
+    # The arrow of a page cut is no arrow to another sheet, and neither is an arrow to a pin.
     arrows = {
         cell.w.point
         for k, _, cell in every
         if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
-        if not cell.w.names
+        if not any(isinstance(name, PinId) for name in cell.w.names)
+        if cell.glyph is not None and not pages[k].glyphs[cell.glyph].outlets
     }
     found += [
         Fault("undrawn", f"the arrow of {point}", ends=(point,))
         for point in sorted(asked.away - arrows)
     ]
+    # Another arrow can have the point of an output, so these compare the outputs.
+    cited = {(pin, g.kind == "arrow") for page in pages for g in page.glyphs for pin in g.outlets}
+    lost = asked.outlets ^ cited
+    found += [
+        Fault("undrawn", f"the {'arrow' if arrow else 'name'} of {pin}", ends=(pin,))
+        for pin, arrow in sorted(lost)
+    ]
+    for page in pages:
+        for glyph in (each for each in page.glyphs if each.kind != "arrow"):
+            on = [p for at in cells_of(glyph) if at in page.cells for p in page.cells[at].ports]
+            stands = [glyph.output, *(name for p in on for name in (p.pin, *p.names))]
+            due = {pin for pin in stands if pin is not None and (pin, False) in asked.outlets}
+            found += [
+                Fault(
+                    "misnamed",
+                    f"the name of {pin}",
+                    (glyph.track, glyph.column),
+                    page.label,
+                    ends=(pin,),
+                )
+                for pin in sorted(due ^ {*glyph.outlets})
+                if (pin, False) not in lost
+            ]
     carried = {(p.pin, p.wire) for _, _, cell in every if (p := cell.w) is not None}
     for pin, wires in sorted(asked.into.items()):
         found += [
@@ -836,13 +883,18 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     # by the pin: those whose net has a name of the pin's point, and the others.
     landed: dict[NodeId, int] = {}
     open_cells: dict[NodeId, list[Fault]] = {}
+    led = {pin: each.at.point for pin, each in asked.led.items() if each.at.point is not None}
     for k, (track, column), cell in every:
         label = pages[k].label
         # The line leaves a part on its E side. A terminal that ends an odd return is one net.
         leaves = cell.e if cell.token == "part" else cell.w if cell.token == "screw" else None
-        if leaves is not None and leaves.pin is not None and leaves.pin in asked.returns:
+        # A load draws its Return pins and its outputs. A block that starts from an output draws the
+        # output again, with no name after it.
+        at_load = cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "end"
+        points = asked.returns | led if at_load else asked.returns
+        if leaves is not None and leaves.pin is not None and leaves.pin in points:
             net = of.get((k, (track, column, "E" if cell.token == "part" else cell.sides)))
-            point = asked.returns[leaves.pin]
+            point = points[leaves.pin]
             lands = net is not None and any(p.pin is None and p.point == point for p in net.ports)
             text = f"the name that {leaves.pin} returns to"
             fault = Fault("undrawn", text, (track, column), label, ends=(leaves.pin, point))
@@ -856,8 +908,21 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
                     open_cells.setdefault(leaves.pin, []).append(fault)
         if _cut(pages[k], cell):
             continue
+        if cell.token == "arrow" and cell.glyph is not None:
+            net = of.get((k, (track, column, cell.sides)))
+            on = {p.pin for p in net.ports} if net is not None else set()
+            found += [
+                Fault("misnamed", f"the arrow of {pin}", (track, column), label, ends=(pin,))
+                for pin in pages[k].glyphs[cell.glyph].outlets
+                if pin not in on
+            ]
         for port, group in _sides(cell):
             net = of.get((k, (track, column, group))) if group is not None else None
+            outlet = asked.led.get(port.pin) if port.pin is not None else None
+            if outlet is not None and at_load and port is cell.e:
+                # `_unled()` asks for the line of the wires that this sheet doesn't draw whole.
+                own = tuple(wire for wire in port.wires if wire not in outlet.wires)
+                port = replace(port, wires=own)
             found += _ends(port, net, by_id, here, screws, (track, column), label)
     for k, page in enumerate(pages):
         for i, stub in enumerate(page.stubs):
@@ -875,6 +940,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     lines = stretches(pages)
     drawn = _Lines(pages, lines, here, screws)
     found += _unjoined(drawn, built, sheet, asked)
+    found += _unled(drawn, asked)
     found += _barless(drawn, built)
     found += _unfed(pages, lines, built, screws)
     found += [Fault("undrawn", str(pin), ends=(pin,)) for pin in _unstubbed(pages, built)]
@@ -1113,12 +1179,15 @@ class _Asked:
     `returns` holds the Return pin of each line of each load, with its
     point. For a Return pin with an odd return, it holds the pin that the
     line leaves the last contact at, and `switched` counts the odd returns
-    that end on that pin. `away` holds the points of each `as` name that a
-    block of another sheet starts from. `full` holds what each symbol of a
-    full bank stands for: a wire that an item brings to the bank, or the
-    `id()` of an item that brings none. `screws` holds each terminal and
-    each core where a place of the sheet puts an end of a wire
-    (`BuiltWire.places`). It leaves out those of `by_name`, which holds each
+    that end on that pin. `led` holds each output that the symbol of a load
+    draws and a wire lands on, by its pin. `outlets` holds each output that
+    this sheet and another one both draw, one of them at the symbol of the
+    device. The flag says whether the symbol is on this sheet. `away` holds
+    the points of each `as` name that a block of another sheet starts from.
+    `full` holds what each symbol of a full bank stands for: a wire that an
+    item brings to the bank, or the `id()` of an item that brings none.
+    `screws` holds each terminal and each core where a place of the sheet
+    puts an end of a wire (`BuiltWire.places`). It leaves out those of `by_name`, which holds each
     one that an `as` name in a header stands for. `into` holds each wire
     that the build brings into the first pin of a line that a header or
     an end names, by the pin. `before` holds the pins and the points that
@@ -1140,6 +1209,8 @@ class _Asked:
     pins: dict[tuple[str, str | None], set[NodeId]] = field(default_factory=dict)
     returns: dict[NodeId, NodeId] = field(default_factory=dict)
     switched: dict[NodeId, int] = field(default_factory=dict)
+    led: dict[NodeId, Outlet] = field(default_factory=dict)
+    outlets: set[tuple[NodeId, bool]] = field(default_factory=set)
     away: set[NodeId] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
     screws: set[NodeId] = field(default_factory=set)
@@ -1257,6 +1328,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     # block or a `ret=` names them.
     headed: set[NodeId] = set()
     begun: set[BuiltPointRef] = set()
+    outlets = Outlets(built)
+    found.outlets |= {(pin, False) for pin in outlets.used if outlets.elsewhere(sheet.number, pin)}
     # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
     cabled: set[NodeId] = set()
 
@@ -1327,6 +1400,10 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 heads: tuple[BuiltItem, ...] = (item.item,)
                 for ref in _parts(item.item) if item.kind == "load" else ():
                     heads += tuple(returns(ref))
+                for outlet in outlets.of(sheet.number, item.item):
+                    if outlet.name is not None:
+                        found.led[outlet.at.pin] = outlet
+                        found.outlets |= {(outlet.at.pin, True)} if outlet.away else set()
             case BuiltRow():
                 heads = item.items
                 headed.update(p for name in _uses(replace(item, body=())) for p in name.points)
@@ -1895,6 +1972,27 @@ def _unjoined(drawn: _Lines, built: BuiltProject, sheet: BuiltSheet, asked: _Ask
             end = drawn.lost(tie, drawn.point[tie[0]])
             if end is not None:
                 found.append(drawn.fault(f"the line between {tie[0]} and {tie[1]}", end, tie))
+    return found
+
+
+def _unled(drawn: _Lines, asked: _Asked) -> list[Fault]:
+    """Return a fault for each wire of `Outlet.wires` that is not on the line from its output to a name."""
+    found: list[Fault] = []
+    for k, page in enumerate(drawn.pages):
+        for at, cell in sorted(page.cells.items()):
+            if cell.glyph is None or page.glyphs[cell.glyph].kind != "end" or cell.e is None:
+                continue
+            led = asked.led.get(cell.e.pin) if cell.e.pin is not None else None
+            if led is None:
+                continue
+            line = drawn.at.get((k, at, "E"))
+            links = [drawn.pages[n].link(to, side) for n, to, side in (line.ends if line else ())]
+            named = _has_name(line, led.at.point)
+            found += [
+                Fault("undrawn", f"{wire} at {led.at.pin}", at, page.label, wire, (led.at.pin,))
+                for wire in led.wires
+                if not named or any(link is None or wire not in link.wires for link in links)
+            ]
     return found
 
 

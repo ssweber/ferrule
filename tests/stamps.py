@@ -30,6 +30,10 @@ of the cells alone:
   (`Stub.wire`) with no link too, as the tail of a `.pin(Earth, PE)` does
   at an earth pin that a ground row also ends on.
 - The point of each link is the point of the net of its line.
+- A wire that the build lists other sheets for is on one line only: the line
+  from an output at the symbol of its device, such as X1 of a transformer, to
+  a name of the wire's point. That line carries each such wire. The other end
+  of the wire can be on the sheet too, and the line does not run there.
 
 Check a page of a cut sheet with the grid of the whole sheet as well
 (`leg_faults(page, built, sheet)`), since only the sheet says which ends
@@ -45,11 +49,13 @@ link, owned by the cell on its W or N side.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from heapq import heappop, heappush
 from itertools import count
 
-from ferrule.built import BuiltProject, BuiltWire, drawing_sheets
+from ferrule.built import BuiltProject, BuiltWire, drawing_sheets, source_pins
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
+from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways, stamp
@@ -136,8 +142,18 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
     drawing = drawing_sheets(started(built))
+    sheets = {wire.id: wire.sheets for wire in started(built).wires}
+    # The wire of a ground row is on the point of the output that the row starts from.
+    lined = {wire.id: wire for wire in on_their_lines(built).wires}
     # A mark of a rail stands on many pages, so it says nothing about the page of a wire.
     pins = {p.pin for p in ports.values() if p.pin is not None and not isinstance(p.pin, RailId)}
+    # The outputs that leave a load, such as X1 of a transformer.
+    sources = source_pins(built)
+    led = {
+        node: port
+        for node, port in ports.items()
+        if port.pin in sources and found.glyphs[found.cells[node[:2]].glyph or 0].kind == "end"
+    }
     whole = {w for link in legs(sheet).values() for w in link.wires} if sheet is not None else set()
     for wire in built.wires:
         start, end = wire.drawn or (wire.start, wire.end)
@@ -163,17 +179,29 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
                 out.append(
                     f"{wire.id} runs from a pin on the sheet to a name of its point, and no link carries it"
                 )
+        if wire.id not in legged and number is not None and number not in sheets[wire.id]:
+            if any(
+                port.pin in (start, end)
+                and _named(replace(port, pin=None), lined[wire.id])
+                and _reaches_a_name(found, joined, ports, node, wire)
+                for node, port in led.items()
+            ):
+                out.append(f"{wire.id} starts at an output on the sheet, and no link carries it")
         lines = carried.get(wire.id, set())
         if not lines:
             continue
         starts, ends = (_places(ports, wire, each, on, rails) for each in (start, end))
         if starts & ends:
             continue
+        names = {n for n, port in ports.items() if _named(port, wire)}
+        if number is not None and number not in sheets[wire.id]:
+            # The wire of an output that another sheet draws whole ends at a name here.
+            names = {n for n, port in ports.items() if _named(port, lined[wire.id])}
+            starts, ends = starts | ends, set(names)
         # A name or an arrow that a cut added, whose link carries the wire, is a place of
         # either end: the wire goes on to that end on another page.
         starts |= cut.get(wire.id, set())
         ends |= cut.get(wire.id, set())
-        names = {n for n, port in ports.items() if _named(port, wire)}
         allowed = lines | starts | ends | names
         seen = set(starts)
         todo = list(starts)
