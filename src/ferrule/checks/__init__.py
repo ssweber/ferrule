@@ -69,6 +69,7 @@ from ferrule.checks.protection import protection_current, wire_gauge
 from ferrule.checks.rated import rated_current
 from ferrule.checks.ratings import part_twice, rating_differs
 from ferrule.checks.references import reference_supply
+from ferrule.checks.repeats import row_twice
 from ferrule.checks.sheets import block_sheet, sheet_clash, symbol_unknown
 from ferrule.checks.shorts import short_when_closed
 from ferrule.checks.signals import signal_mismatch
@@ -101,6 +102,7 @@ CHECKS: tuple[Check, ...] = (
     device_rules,
     channels,
     contact_twice,
+    row_twice,
     branch_twice,
     or_always_closed,
     rows_joined,

@@ -628,11 +628,14 @@ with Sheet("S"):
 
 def test_an_earth_pin_that_no_symbol_draws_is_a_warning(tmp_path: Path) -> None:
     """The page still draws, and the finding names the pin, the rail and the symbols that have an earth pin."""
-    built = build_text(tmp_path, EARTH, "panel.py")[1]
+    # The pin has the name of the rail, so the finding gives the device beside it.
+    built = build_text(tmp_path, EARTH.replace('Earth("E")', 'Earth("PE")'), "panel.py")[1]
     found = package(built)
     (warning,) = [f for f in found.findings if f.code == "earth-not-drawn"]
     assert warning.level == "warning"
-    assert "HTR1" in warning.problem and "PE" in warning.problem
+    assert warning.problem == (
+        "no symbol of HTR1 has an earth pin, so no sheet draws the wire from HTR1:PE to PE"
+    )
     assert "motor" in warning.hint
     # The warning names the wire, so no info names it again.
     assert "wire-not-drawn" not in {f.code for f in found.findings}

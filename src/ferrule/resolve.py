@@ -566,21 +566,33 @@ def is_bond(collected: Collected, c: Connection) -> bool:
     """Say whether *c* bonds a supply to earth.
 
     That is a connection between the earth rail and a Source pin of a type
-    that says `groundable = True`, as in `PWS1.pin("-", PE)`. It is also the
-    wire of a `feed(PE)` whose other end is on a line that may be grounded
-    (`_grounds`). Anything else that a connection joins to the earth rail is
-    on its point.
+    that says `groundable = True`, as in `PWS1.pin("-", PE)`. A second minus
+    screw that a `Joins` puts on the Source pin counts as that pin. It is
+    also the wire of a `feed(PE)` whose other end is on a line that may be
+    grounded (`_grounds`). Anything else that a connection joins to the earth
+    rail is on its point.
     """
     if c.ground is not None:
         return c.order in _grounds(collected)
-
-    def supply_pin(index: int) -> bool:
-        node = collected.nodes[index]
-        return node.kind == "pin" and node.source and groundable(node)
-
-    return (c.a in collected.earth and supply_pin(c.b)) or (
-        c.b in collected.earth and supply_pin(c.a)
+    outputs = _groundable_pins(collected)
+    return (c.a in collected.earth and c.b in outputs) or (
+        c.b in collected.earth and c.a in outputs
     )
+
+
+def _groundable_pins(collected: Collected) -> frozenset[int]:
+    """Return the Source pins that a panel may ground, and each pin that a `Joins` puts on one."""
+    if collected.groundable is None:
+        joined = groups([(c.a, c.b) for c in collected.connections if c.kind == "join"])
+        outputs = {
+            joined(node.index)
+            for node in collected.nodes
+            if node.kind == "pin" and node.source and groundable(node)
+        }
+        collected.groundable = frozenset(
+            node.index for node in collected.nodes if joined(node.index) in outputs
+        )
+    return collected.groundable
 
 
 def _grounds(collected: Collected) -> frozenset[int]:

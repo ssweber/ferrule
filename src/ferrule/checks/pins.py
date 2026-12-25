@@ -13,10 +13,16 @@ from ferrule.checks._common import (
     contacts_like,
     joined,
     soft_starter_hint,
-    sources_at,
     what_at,
 )
 from ferrule.checks.connectors import open_faces
+from ferrule.checks.grounding import (
+    ONE_FEED,
+    ONE_LINE,
+    lines_to_ground,
+    serves_only_earth,
+    shorts_on_earth,
+)
 from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.findings import Finding, Where, finding, site
@@ -32,7 +38,7 @@ from ferrule.project import (
     name_order,
     part_name,
 )
-from ferrule.resolve import Meet, Model, OtherStart, groundable
+from ferrule.resolve import Meet, Model, OtherStart
 from ferrule.spares import lead_notes, lead_of
 
 
@@ -370,6 +376,7 @@ def contact_twice(model: Model) -> list[Finding]:
     for el in col.starts:
         if _side(el) not in fed:
             started.setdefault(_side(el), el)
+    offered: set[tuple[int, str | None, bool]] = set()
     for el in [*col.uses, *started.values()]:
         if el.device.parts_on_host and col.dropped(el.device):
             continue
@@ -380,7 +387,7 @@ def contact_twice(model: Model) -> list[Finding]:
         if earlier is el or {id(el), id(earlier)} <= model.shared:
             continue
         text, side = side_text(el), side_code(el.device, el.part or "", el.nc)
-        another = _another_contact(model, el)
+        another = _another_contact(model, el, offered)
         if _side(el) not in fed:
             hint = Hint(
                 another,
@@ -408,23 +415,54 @@ def contact_twice(model: Model) -> list[Finding]:
     return found
 
 
-def _another_contact(model: Model, el: Element) -> Words:
-    """Return the words that name a contact to use in place of *el*, or a way to add one."""
+def _another_contact(
+    model: Model, el: Element, offered: set[tuple[int, str | None, bool]]
+) -> Words:
+    """Return the words that name a contact to use in place of *el*, or a way to add one.
+
+    *offered* holds the contacts that the hints name so far. No two hints
+    name one contact, because each row needs a contact of its own.
+    """
     host, name = el.device.named_part(el.part or "")
     if el.part is None or not isinstance(el.device.parts[el.part], Contact):
         return "use another part"
     for side in contacts_like(host, {(el.device, el.part, el.nc)}):
-        match contact_use(model, side):
+        key = (id(side.owner), side.part, side.nc)
+        use = "used" if key in offered else contact_use(model, side)
+        if use != "used":
+            offered.add(key)
+        match use:
             case "free":
                 return Hint("use ", side.code, " here")
             case "spare":
                 return Hint("take ", side.code, " out of .spare() and use it here")
-    # A contact block goes on a face with no pins, such as the front of a contactor.
-    takes = any(not (face.pins or face.plug) for face in host.attach.values())
-    listed = name.split("[")[0] in host.contacts
-    if listed and takes and not any(p.plug.parts_on_host for p in host.faces.values()):
+    if name.split("[")[0] in host.contacts and _takes_a_block(host):
         return Hint("mount a contact block on ", host.code, " for one more contact")
     return "use another part"
+
+
+def _takes_a_block(host: DeviceRec) -> bool:
+    """Say whether another contact block fits *host*, or the back of a block that is mounted on it.
+
+    A contact block goes on a face with no pins, such as the front of a
+    contactor. Once a block is there, only a free face of the same kind takes
+    another, because other faces take other things, such as a mechanical
+    interlock.
+    """
+    free: set[str] = set()
+    taken: set[str] = set()
+    stack = [host]
+    for rec in stack:
+        for name, face in rec.attach.items():
+            if face.plug or face.pins:
+                continue
+            on = rec.partner(name)
+            if on is None:
+                free.add(face.kind)
+            elif on.parts_on_host:
+                taken.add(face.kind)
+                stack.append(on)
+    return bool(free & taken if taken else free)
 
 
 def not_started(model: Model) -> list[Finding]:
@@ -706,27 +744,31 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
         )
     hint = f"start these lines from one point, or {fix}"
     hint += soft_starter_hint(model, [c.a for m, _ in meets for c in m.rows])
-    grounding = _grounding(model, [c for m, _ in meets for c in m.rows])
+    grounding = _grounding(model, [c for m, _ in meets for c in m.rows], pin)
     return finding("rows-joined", *at, problem=problem, hint=grounding or hint)
 
 
-def _grounding(model: Model, rows: list[Connection]) -> Hint | None:
-    """Return the hint for a line that a panel may ground, on a terminal of a ground row, or None.
+def _grounding(model: Model, rows: list[Connection], place: str) -> Hint | None:
+    """Return the hint for a line that a panel may ground, on *place* of a ground row, or None.
 
     The two lines are two points, so the terminal can't join them. A row
-    that ends on the earth rail grounds the line.
+    that ends on the earth rail and passes no terminal of another ground row
+    grounds the line. The hint is a fixed sentence when that would short a
+    supply, or when the terminal serves a load, which would then return
+    through earth.
     """
-    nodes = model.collected.nodes
-    sources = frozenset().union(*(sources_at(model, c.a) for c in rows))
-    earth = sources & model.collected.earth
-    others = sources - earth
-    if not earth or not others or not all(groundable(nodes[n]) for n in others):
+    lines = lines_to_ground(model, rows)
+    if lines is None:
         return None
-    texts = joined([bond_text(model, n) for n in sorted(others, key=lambda n: nodes[n].key)])
-    rail = nodes[min(earth, key=lambda n: nodes[n].key)].rail
-    assert rail is not None
-    its = "its row" if len(others) == 1 else "each row"
-    return Hint(f"to ground {texts}, end {its} with ", Code("feed(", rail.code, ")"))
+    rail, others = lines
+    if shorts_on_earth(model, others):
+        return Hint(ONE_LINE)
+    if not all(serves_only_earth(model, c.b, rows) for c in rows):
+        return Hint(ONE_FEED)
+    its, it = ("its row", "it") if len(others) == 1 else ("each row", "them")
+    end = f"to ground {joined([bond_text(model, n) for n in others])}, end {its} with "
+    rest = f", and leave {place} out of {it}. Remove the row to {place} if nothing else uses it"
+    return Hint(end, Code("feed(", rail.code, ")"), rest)
 
 
 def _meeting_place(model: Model, meets: list[Meet]) -> str:

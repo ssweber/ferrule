@@ -5,14 +5,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ferrule.bars import bars
-from ferrule.checks._common import connection_at, joined
+from ferrule.checks._common import connection_at, joined, sources_at
+from ferrule.checks.grounding import ONE_LINE, lines_to_ground, shorts_on_earth
 from ferrule.connect import groups, side_code
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.grammar import ground_hint
 from ferrule.hints import Code, Hint, Words
 from ferrule.parts import Through
 from ferrule.project import DeviceRec, Element, name_order, part_name
-from ferrule.resolve import Model
+from ferrule.resolve import Model, groundable
 from ferrule.screws import UnfedScrew
 from ferrule.strips import TerminalPart
 from ferrule.terminals import Full
@@ -76,7 +77,8 @@ def terminal_not_fed(model: Model) -> list[Finding]:
         found[place(node)] = finding(
             "not-fed",
             site(el.where, f"no row feeds {el.text}"),
-            hint=Hint(
+            hint=_row_of_ground(model, el, node)
+            or Hint(
                 "end a row on it with ",
                 Code("feed(", el.code, ")"),
                 ", or pass a row through it: ",
@@ -84,6 +86,30 @@ def terminal_not_fed(model: Model) -> list[Finding]:
             ),
         )
     return list(found.values())
+
+
+def _row_of_ground(model: Model, el: Element, node: int) -> Hint | None:
+    """Return the row that grounds a supply through *el*, the terminal *node*, or None.
+
+    The drawing has a `.pin()` from an output that a panel may ground to the
+    terminal, and a row from the terminal to the earth rail. The hint makes
+    one row of the two. It is None when another `.pin()` names the terminal
+    too, because that pin would stay on the line of the supply.
+    """
+    col = model.collected
+    ends = [c.ground for c in col.connections if c.ground is not None and c.a == node]
+    pins = [c for c in col.connections if c.kind == "pin" and c.a == node]
+    sources = sources_at(model, node)
+    if not ends or len(pins) != 1 or len(sources) != 1:
+        return None
+    pinned = col.nodes[pins[0].b]
+    if not groundable(col.nodes[min(sources)]) or pinned.device is None or pinned.pin is None:
+        return None
+    if shorts_on_earth(model, [pinned.index]):
+        return Hint(ONE_LINE)
+    line = pinned.device.screw_code(pinned.pin)
+    row = Code("with power(", line, "), wire(", el.code, "): feed(", ends[0].rail.code, ")")
+    return Hint(f"to ground {pinned.text}, write one row: ", row, ". Remove its .pin()")
 
 
 def open_mates(model: Model) -> dict[int, int]:
@@ -203,11 +229,15 @@ def terminal_not_started(model: Model) -> list[Finding]:
     A `wire()` header that names the terminal starts from it too. A comb
     makes two banks one. A `feed()` that ends on a terminal that `.spare()`
     marks counts as a start too. A wire that the drawing does not show
-    leaves that terminal.
+    leaves that terminal. A terminal where the row of a line to ground meets
+    a ground row has a `rows-joined` finding, which moves that row away.
     """
     col = model.collected
     tied = groups([(c.a, c.b) for c in col.connections if c.kind == "bar"])
     started = {tied(node) for _, node in col.taps}
+    for meet in model.meets:
+        if lines_to_ground(model, meet.rows) is not None:
+            started |= {tied(c.b) for c in meet.rows}
     # A statement that a finding left out may start from the terminal.
     started |= {tied(node) for node in col.unresolved & col.terminals}
     started |= {tied(node) for _, node, verb in col.lands if verb == "wire"}

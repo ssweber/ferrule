@@ -263,7 +263,8 @@ def test_a_screw_wire_drawn_twice_still_counts(tmp_path: Path, pin_first: bool) 
 def test_two_feeds_on_a_marked_terminal_are_one_side(tmp_path: Path) -> None:
     rows = "with power(P): feed(TB[2])\nwith power(P): feed(TB[2])"
     _, built = build_any(tmp_path, spare("2", rows, ""))
-    assert built.findings == []
+    # The second row repeats the first. The terminal itself gets no finding.
+    assert [f.code for f in built.findings] == ["row-twice"]
 
 
 # ── a wire that two rows draw in opposite directions ────────────────────

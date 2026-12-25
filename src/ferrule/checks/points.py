@@ -15,11 +15,19 @@ from ferrule.checks._common import (
     target_text,
     what_at,
 )
+from ferrule.checks.grounding import (
+    ONE_FEED,
+    ONE_LINE,
+    screws,
+    serves_only_earth,
+    shorted_bonds,
+    shorts_on_earth,
+)
 from ferrule.connect import Connection, Node, groups
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.grammar import code_of
 from ferrule.hints import Code, Hint, Words
-from ferrule.parts import Source, Through
+from ferrule.parts import Through
 from ferrule.project import (
     DECLARE_EARTH,
     Element,
@@ -58,20 +66,38 @@ def _grounding_pin(model: Model, point: ModelPoint) -> Connection | None:
     others = [n for n in point.sources if n not in col.earth]
     if len(others) != 1 or not groundable(col.nodes[others[0]]):
         return None
-    path = model.path(point.sources[0], point.sources[1])
-    pins = (c for c in path if c.kind == "pin" and c.b == others[0] and c.a in col.terminals)
-    return next(pins, None)
+    # The pins that a `Joins` puts on the output are the output too.
+    screw = screws(model)
+    output = screw(others[0])
+    links = model.galvanic()
+    past = groups([(c.a, c.b) for c in links if output not in (screw(c.a), screw(c.b))])
+    earth = {past(n) for n in point.sources if n in col.earth}
+    pins = (
+        c
+        for c in links
+        if c.kind == "pin" and c.a in col.terminals and screw(c.b) == output and past(c.a) in earth
+    )
+    return min(pins, key=lambda c: c.order, default=None)
 
 
 def _row_to_ground(model: Model, pin: Connection) -> Hint:
-    """Return the hint that writes the row to the earth rail for the output that *pin* connects."""
+    """Return the hint that writes the row to the earth rail for the output that *pin* connects.
+
+    The drawing can have that row already, beside the `.pin()`. The hint is a
+    fixed sentence when the row would short the supply, or when the terminal
+    serves a load, which would then return through earth.
+    """
+    if shorts_on_earth(model, [pin.b]):
+        return Hint(ONE_LINE)
+    if not serves_only_earth(model, pin.a, [pin]):
+        return Hint(ONE_FEED)
     nodes = model.collected.nodes
     source = nodes[pin.b]
     rail = next(nodes[n].rail for n in model.points[model.point_of[pin.b]].sources if nodes[n].rail)
     assert source.device is not None and source.pin is not None and rail is not None
     row = Code("with power(", source.device.screw_code(source.pin), "): feed(", rail.code, ")")
-    rest = " in place of its .pin(). Remove the row to this terminal if nothing else uses it"
-    return Hint(f"to ground {bond_text(model, pin.b)}, write the row ", row, rest)
+    rest = ". Remove its .pin(), and the row to this terminal if nothing else uses it"
+    return Hint(f"to ground {bond_text(model, pin.b)}, one row is enough: ", row, rest)
 
 
 def _short_hint(model: Model, point: ModelPoint) -> str:
@@ -95,15 +121,14 @@ def _short_hint(model: Model, point: ModelPoint) -> str:
 
 
 def both_grounded(model: Model) -> list[Finding]:
-    """Report each supply whose two outputs are both bonded to earth, which shorts the supply.
+    """Report each supply with two outputs that are bonded to earth, which shorts the supply.
 
-    The two outputs are the parts that a voltage of the type is between
-    (`Device.takes`). Each of two separate windings may be grounded.
-    Outputs on two different earth rails count too, because the rails meet
-    at the ground of the building.
+    `ferrule.checks.grounding` says which outputs those are. Outputs on two
+    different earth rails count too, because the rails meet at the ground of
+    the building.
     """
     found = []
-    for bonds in _shorted_bonds(model):
+    for bonds in shorted_bonds(model):
         rails = joined(list(dict.fromkeys(bond_text(model, b.earth_node) for b in bonds)))
         texts = joined(list(dict.fromkeys(_bonded_text(model, b) for b in bonds)))
         last = max((bond.connection for bond in bonds), key=lambda c: c.order)
@@ -118,26 +143,11 @@ def both_grounded(model: Model) -> list[Finding]:
 
 
 def _bonded_text(model: Model, bond: Bond) -> str:
-    """Return the name of the source that *bond* grounds, also when it does so at a terminal."""
+    """Return the name of the source that *bond* grounds, also at a terminal or a second screw."""
     source = bond.other_node
-    if model.collected.nodes[source].kind == "terminal":
+    if not model.collected.nodes[source].source:
         source = next(iter(model.points[bond.other].sources), source)
     return bond_text(model, source)
-
-
-def _shorted_bonds(model: Model) -> list[list[Bond]]:
-    """Return the bonds of each supply that has both its outputs on earth, in the order of the outputs."""
-    found: dict[tuple[int | None, ...], list[Bond]] = {}
-    for rec in model.project.devices:
-        for kind, names in rec.takes.values():
-            outputs = [part for name in names if isinstance(part := rec.parts.get(name), Source)]
-            if kind != "volts" or len(names) != 2 or len(outputs) != 2:
-                continue
-            at = [model.point_of.get(model.collected.pin(rec, p.pin_names[0])) for p in outputs]
-            bonds = [bond for point in at for bond in model.bonds if bond.other == point]
-            if len({bond.other for bond in bonds}) == 2:
-                found[tuple(at)] = bonds
-    return list(found.values())
 
 
 def shared_minus(model: Model) -> list[Finding]:
@@ -169,14 +179,15 @@ def _joined_by(model: Model, point: ModelPoint) -> Connection | None:
 
     Of the connections between them, it is the last one in the drawing. A
     join between two Source pins of one source does not count, because the
-    device makes it and the drawing does not.
+    device makes it and the drawing does not. Any other join counts only when
+    nothing in the drawing joins the two sources.
     """
     path = [
         c
         for c in model.path(point.sources[0], point.sources[1])
         if not (c.kind == "join" and model.one_source(c.a, c.b))
     ]
-    return max(path, key=lambda c: c.order, default=None)
+    return max(path, key=lambda c: (c.kind != "join", c.order), default=None)
 
 
 def earth_on_supply(model: Model) -> list[Finding]:
@@ -294,7 +305,7 @@ def earth_bonds(model: Model) -> list[Finding]:
 
     `both_grounded` reports the bonds of a supply that they short.
     """
-    shorts = [bond for bonds in _shorted_bonds(model) for bond in bonds]
+    shorts = [bond for bonds in shorted_bonds(model) for bond in bonds]
     return [
         finding(
             "earth-bond",

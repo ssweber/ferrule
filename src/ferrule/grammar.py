@@ -53,6 +53,7 @@ from ferrule.mount import pair
 from ferrule.names import NOT_FOUND, Written, call_args, call_keyword, with_target
 from ferrule.parts import Core, Part, Pin, Through, Window
 from ferrule.project import (
+    DECLARE_EARTH,
     EARTH,
     DeviceRec,
     Doubt,
@@ -1181,20 +1182,24 @@ def _ground_row(rail: Rail, block: PowerBlock | None = None) -> Hint:
 def ground_hint(project: RecordedProject, rec: DeviceRec, pin: str) -> Hint | None:
     """Return the hint that grounds earth or shield pin *pin* of *rec*.
 
-    It is None for any other pin, and when the drawing has no earth rail or
-    several, because the hint can't know which rail is meant.
+    It is None for any other pin, and when the drawing has several earth
+    rails, because the hint can't know which rail is meant. In a drawing with
+    no earth rail, the hint declares one first.
     """
     rails = earth_rails(project)
-    if len(rails) != 1 or rec.pins[pin].function not in ("Earth", "Shield"):
+    if len(rails) > 1 or rec.pins[pin].function not in ("Earth", "Shield"):
         return None
-    rail = rails[0].code
+    rail = rails[0].code if rails else Code(EARTH)
+    declare = Hint() if rails else Hint("declare an earth rail, such as ", DECLARE_EARTH, ". ")
     if pin in rec.earths:
         row = Code("with power(", rail, "): feed(", rec.earth_code(pin), ")")
-        words = Hint("a ground line starts at the earth rail: ", row)
+        # After the declaration, the next sentence starts with a capital letter.
+        start = "a" if rails else "A"
+        words = Hint(declare, start, " ground line starts at the earth rail: ", row)
         return Hint(words, ". Name the terminals and cores that it passes in a wire() header")
     name = json.dumps(rec.written(pin), ensure_ascii=False)
     pinned = Code(rec.code, f".pin({name}, ", rail, ")")
-    words = Hint("no row ends on a shield pin: write ", pinned)
+    words = Hint(declare, "no" if rails else "No", " row ends on a shield pin: write ", pinned)
     return Hint(words, ", or name the terminal in place of ", rail)
 
 
