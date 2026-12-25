@@ -1060,7 +1060,7 @@ class _Composer:
             columns=len(done.numbers),
             cells=cells,
             glyphs=tuple(
-                replace(g, column=done.column(g.column), outlet=self._outlet(g))
+                replace(g, column=done.column(g.column), outlets=self._outlets(g))
                 for g in self.glyphs
             ),
             end=done.column(end),
@@ -3427,18 +3427,18 @@ class _Composer:
         point: NodeId | None,
         names: tuple[NodeId, ...] = (),
         output: PinId | None = None,
-        outlet: NodeId | None = None,
+        outlets: tuple[NodeId, ...] = (),
     ) -> None:
         """Put a name of one line. It stands for *point*, for each of *names*, and for *output*, the pin of a supply.
 
-        *outlet* is as in `Glyph.outlet`.
+        *outlets* is as in `Glyph.outlets`.
         """
         token = "arrow" if kind == "arrow" else "name"
         cell = Cell(token, "", len(self.glyphs), 0, Port(None, point, names))
         self.pen.put(track, column, cell)
         wire = self._whole(names, point)
         self.glyphs.append(
-            Glyph(kind, None, track, column, 1, text, wire=wire, output=output, outlet=outlet)
+            Glyph(kind, None, track, column, 1, text, wire=wire, output=output, outlets=outlets)
         )
 
     def _whole(self, names: tuple[NodeId, ...], point: NodeId | None) -> WireId | None:
@@ -3607,7 +3607,7 @@ class _Composer:
             outlet.name,
             outlet.at.point,
             outlet.rails,
-            outlet=outlet.at.pin if outlet.away else None,
+            outlets=(outlet.at.pin,) if outlet.away else (),
         )
         self.pen.along(track, end, column, outlet.at.point)
 
@@ -4222,15 +4222,14 @@ class _Composer:
         pins = (at.pin for line in ref.pins for at in line)
         return next((pin for pin in pins if isinstance(pin, PinId) and pin in self.outputs), None)
 
-    def _outlet(self, glyph: Glyph) -> NodeId | None:
-        """Return the output that *glyph* cites the other end of (`Glyph.outlet`), or None."""
-        if glyph.outlet is not None:
-            return glyph.outlet
-        pin: NodeId | None = glyph.output
-        if glyph.kind == "source":
-            port = self.pen.glyphs[glyph.track, glyph.column].w
-            pin = port.pin if port is not None else None
-        return pin if self.outlets.elsewhere(self.sheet.number, pin) else None
+    def _outlets(self, glyph: Glyph) -> tuple[NodeId, ...]:
+        """Return each output that *glyph* cites the other end of (`Glyph.outlets`)."""
+        if glyph.outlets or glyph.across:
+            return glyph.outlets
+        cells = [self.pen.glyphs[glyph.track + i, glyph.column] for i in range(glyph.lines)]
+        pins = [pin for cell in cells for p in cell.ports for pin in (p.pin, *p.names)]
+        found = [pin for pin in pins if self.outlets.elsewhere(self.sheet.number, pin)]
+        return tuple(dict.fromkeys(found))
 
     def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
         """Return the jumper bars (`Screws.one`) of `ret=` *ref*, or None when it is on no strip."""

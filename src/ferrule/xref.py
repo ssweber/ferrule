@@ -136,9 +136,10 @@ class End:
     arrow then answers both the arrows of the name and the arrow down on
     the page before.
 
-    `outlet` is an output, such as T1:X1, on the arrow at the symbol of its
-    device and on each place of the output on another sheet. Such an end matches
-    only the ends with the same `outlet`. It is None on every other end.
+    `outlets` holds the output, such as T1:X1, of the arrow at the symbol of its
+    device. On another sheet, it holds each output that the name or the symbol
+    there stands for. Such an end matches only the ends that share an output with
+    it. It is empty on every other end.
     """
 
     side: Side
@@ -146,7 +147,7 @@ class End:
     spot: Spot | None = None
     pair: str | None = None
     also: str | None = None
-    outlet: NodeId | None = None
+    outlets: frozenset[NodeId] = frozenset()
 
     @property
     def pairs(self) -> frozenset[str | None]:
@@ -335,10 +336,10 @@ class Moves:
 
 
 def matches(end: End, other: End) -> bool:
-    """Say whether *other* is at the other end of *end*: the other side, the same output, a shared point and a shared break."""
+    """Say whether *other* is at the other end of *end*: the other side, a shared output or none, a shared point and a shared break."""
     return (
         other.side != end.side
-        and other.outlet == end.outlet
+        and (bool(other.outlets & end.outlets) or not (other.outlets or end.outlets))
         and bool(other.points & end.points)
         and bool(other.pairs & end.pairs)
     )

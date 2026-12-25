@@ -145,7 +145,7 @@ def places_of(pages: Package) -> tuple[Places, Places]:
     The first value holds the places by the name of the part, such as
     "C1.coil", or of the terminal, such as "PLC1:X1". The second holds the
     places of the arrows by side and point, such as "to 2", and the places
-    of an output by side and pin, such as "to T1:X1" (`Glyph.outlet`). An
+    of an output by side and pin, such as "to T1:X1" (`Glyph.outlets`). An
     arrow of a page cut is not in it.
     """
     places: Places = {}
@@ -162,7 +162,7 @@ def places_of(pages: Package) -> tuple[Places, Places]:
             found = end(grid, index)
             if found is not None and found.pair is None:
                 # An arrow that stands over its text ends before the middle of its cell.
-                pin = put.glyphs[index].pin("in" if glyph.kind in NAME_KINDS else "out", 0)
+                pin = put.glyphs[index].pins[0]
                 assert pin is not None
                 spot = xref.Spot(page.label, pin.x, pin.y)
                 for name in _joins(found):
@@ -176,7 +176,7 @@ def places_of(pages: Package) -> tuple[Places, Places]:
 
 def _joins(end: xref.End) -> list[NodeId]:
     """Return what joins *end* to the arrows at its other end: its output, or else each of its points."""
-    return [end.outlet] if end.outlet is not None else sorted(end.points)
+    return sorted(end.outlets or end.points)
 
 
 def references_of(
@@ -197,7 +197,7 @@ def references_of(
         grid = page.placed.grid
         for index, found in sorted(references(page).items()):
             glyph = grid.glyphs[index]
-            if glyph.kind in PART_KINDS and glyph.outlet is None:
+            if glyph.kind in PART_KINDS and not glyph.outlets:
                 assert glyph.device is not None
                 key = (glyph.device, glyph.part or "")
                 lines: Lines = []
@@ -402,7 +402,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
       output's terminal on each figure that draws it, once each and in
       the order of the pages. No other rail prints a reference but the
       name of an output of a device with no figure, such as "T1 / X1"
-      (`Glyph.outlet`), which `unnamed_references` checks. An arrow
+      (`Glyph.outlets`), which `unnamed_references` checks. An arrow
       that names a pin of a device that no row draws, such as "R3-A1",
       prints the reference to that pin in the same way.
     - The body, each terminal, each stub and each jumper of a figure stand
@@ -507,7 +507,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                             f"{glyph.text} on page {page.label} reads {entry.text}, "
                             f"and the figures on pages {', '.join(pages_of)} draw its pins"
                         )
-            elif glyph.outlet is None and (
+            elif not glyph.outlets and (
                 glyph.kind == "rail" or arrow_to(grid, glyph) is not None
             ):
                 to = arrow_to(grid, glyph)

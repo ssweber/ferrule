@@ -323,11 +323,10 @@ class Glyph:
     for, such as `PS1:-` for "PS1 / 0V". The names of its cell list that pin
     only when a wire lands on it. `output` is None on every other glyph.
 
-    `outlet` is an output, such as T1:X1, whose line goes on to another sheet
-    at the glyph (`ferrule.grid.outlets`). It is set on the arrow at the symbol
-    of T1. On each other sheet, it is set where a block starts from the output
-    or returns to it: on the name of the rail, or on the symbol of the output.
-    It is None on every other glyph.
+    `outlets` lists each output, such as T1:X1, whose line goes on to another
+    sheet at the glyph (`ferrule.grid.outlets`). The arrow at the symbol of T1
+    lists one. On each other sheet, a name or a symbol lists the outputs that it
+    stands for, one for each line at most. It is empty on every other glyph.
     """
 
     kind: GlyphKind
@@ -353,7 +352,7 @@ class Glyph:
     joins: int | None = None
     loop: int | None = None
     output: PinId | None = None
-    outlet: NodeId | None = None
+    outlets: tuple[NodeId, ...] = ()
 
 
 @dataclass(frozen=True)

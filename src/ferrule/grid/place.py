@@ -2352,14 +2352,10 @@ class _Placer:
                 kind: _Kind = "other" if line is None else "name"
                 if self._on_run(at):
                     kind = "number" if isinstance(at, AtLead) else "mark"
-                elif (
-                    self.entries[each.entry].layer == "references"
-                    and glyph.kind not in CUT_KINDS
-                    and index not in self.raised
-                ):
-                    # The reference at a page cut, or under an arrow, belongs to its line, as
-                    # the name there does.
-                    kind = "reference"
+                elif self.entries[each.entry].layer == "references" and line is None:
+                    # The reference from a symbol to the outputs that it stands for gets room as
+                    # a name does.
+                    kind = "name" if glyph.outlets else "reference"
                 ends = (0, end) if line is None else (line, line)
                 boxes += [(box, *ends, kind) for box in each.boxes]
             for box, first, last, kind in boxes:
@@ -2382,7 +2378,8 @@ class _Placer:
         That is a wire number, the mark of a wire on a line, the name of a
         pin on a line, the PLC address of a line or the marking of a core.
         The marking of a terminal names its line, and so do the name of a
-        point on one line and its references.
+        point on one line and its references. So do
+        the references of a symbol of one line to its output (`Glyph.outlets`).
         """
         if not isinstance(at, OnGlyph) or self.grid.glyphs[at.glyph].across:
             return None
@@ -2393,7 +2390,8 @@ class _Placer:
         glyph = self.grid.glyphs[at.glyph]
         if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
             return at.line
-        whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or at.name in ("strip", "screw"))
+        own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
+        whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or own)
         return 0 if whole else None
 
     def _starts(self, sizes: list[float], kind: Literal["columns", "tracks"]) -> list[float]:

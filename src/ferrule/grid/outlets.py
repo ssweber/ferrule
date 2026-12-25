@@ -6,11 +6,18 @@ there where its outputs go. The symbol of any other device says it itself.
 The composer draws a line from each output that a wire lands on, and the
 line ends at the name of the output's point:
 
-- At an arrow, when a block of another sheet starts from the output or
-  returns to it. The arrow and the name on the other sheet cite each other,
-  as the two arrows of an `as` name do.
-- At the name alone, when only this sheet uses the output. The name of a
-  row that goes on at another place of its sheet has no arrow either.
+- At an arrow, when another sheet draws a name or a symbol of the output.
+  The arrow cites each of them, and each of them cites the arrow, as the two
+  arrows of an `as` name do.
+- At the name alone, when no other sheet draws one. The name of a row that
+  goes on at another place of its sheet has no arrow either.
+
+Another sheet draws a name or a symbol of the output where a row or a block
+names the output, and where a load's Return pin has a wire to it. It draws one
+only for a wire of the sheet, so a block that feeds nothing counts for
+nothing. A part in a `wire()` header can have a Return pin too, and the end of
+its stub names the output. No reference stands there, so such a stub doesn't
+count. The output then has its name with no arrow.
 
 An output with no wire keeps its lead, with no line and no name after it.
 
@@ -44,10 +51,10 @@ class Outlet:
     """An output at the symbol of its device.
 
     `at` is its pin and its point. `name` is the name of the point, or None
-    when no wire lands on the output. `away` is True when a block of another
-    sheet starts from the output or returns to it. `rails` lists each rail and
-    each supply name that a wire from the output ends at, such as the name
-    24vac-A that the drawing gives to the output.
+    when no wire lands on the output. `away` is True when another sheet draws a
+    name or a symbol of the output. `rails` lists each rail and each supply name
+    that a wire from the output ends at, such as the name 24vac-A that the
+    drawing gives to the output.
     """
 
     at: BuiltPinAt
@@ -82,25 +89,44 @@ class Outlets:
             ]
         # The sheet and the part of the first primary that the sheets draw, by the device.
         self.first: dict[str, tuple[int, str | None]] = {}
-        # The sheets with a block that starts from each pin or returns to it.
-        used: dict[NodeId, set[int]] = {}
+        # Each pin that a sheet names, and each Return pin of its loads, with the sheet.
+        named: set[tuple[NodeId, int]] = set()
+        returning: set[tuple[NodeId, int]] = set()
         for sheet in built.sheets:
             for item in _items(sheet.blocks):
                 match item:
-                    case BuiltEnd(item=BuiltPartRef(device=tag, part=part)):
-                        if (tag, part) in primaries:
-                            self.first.setdefault(tag, (sheet.number, part))
+                    case BuiltEnd():
+                        heads: tuple[BuiltItem | None, ...] = (item.item,)
+                    case BuiltRow():
+                        heads = item.items
                     case BuiltPower():
-                        heads = (*item.sources, *((item.ret,) if item.ret is not None else ()))
-                        for ref in (ref for head in heads for ref in part_refs(head)):
-                            for at in (at for line in ref.pins for at in line):
-                                used.setdefault(at.pin, set()).add(sheet.number)
+                        heads = (*item.sources, item.ret)
+                for ref in (ref for head in heads if head is not None for ref in part_refs(head)):
+                    named |= {(at.pin, sheet.number) for line in ref.pins for at in line}
+                    if isinstance(item, BuiltEnd) and item.kind == "load":
+                        returning |= {(at.pin, sheet.number) for line in ref.pins for at in line[1:]}
+                        if isinstance(ref, BuiltPartRef) and (ref.device, ref.part) in primaries:
+                            self.first.setdefault(ref.device, (sheet.number, ref.part))
+        # The sheets that draw a name or a symbol of each output.
+        used: dict[NodeId, set[int]] = {}
+        for wire in built.wires:
+            ends = wire.drawn or (wire.start, wire.end)
+            for end, far in (ends, ends[::-1]):
+                used.setdefault(end, set()).update(
+                    n for n in wire.sheets if (end, n) in named or (far, n) in returning
+                )
+        # The sheets other than the one of the symbol that draw each output.
+        self.used = {
+            at.pin: used.get(at.pin, set()) - {self.first[tag][0]}
+            for tag in self.first
+            for at in outputs[tag]
+        }
         self.outlets = {
             tag: tuple(
                 Outlet(
                     at,
                     names.get(at.point) if at.point is not None and at.point in wired else None,
-                    bool(used.get(at.pin, set()) - {self.first[tag][0]}),
+                    bool(self.used[at.pin]),
                     tuple(sorted(rails.get(at.pin, ()))),
                 )
                 for at in outputs[tag]
@@ -116,11 +142,8 @@ class Outlets:
         return self.outlets[item.device] if drawn else ()
 
     def elsewhere(self, sheet: int, pin: NodeId | None) -> bool:
-        """Say whether *pin* is an output at a symbol of another sheet than number *sheet*."""
-        if not isinstance(pin, PinId) or pin.tag not in self.first:
-            return False
-        outputs = {outlet.at.pin for outlet in self.outlets[pin.tag]}
-        return self.first[pin.tag][0] != sheet and pin in outputs
+        """Say whether sheet number *sheet* uses *pin*, an output at a symbol of another sheet."""
+        return pin is not None and sheet in self.used.get(pin, ())
 
 
 def _items(items: Sequence[_Body]) -> Iterator[_Body]:
