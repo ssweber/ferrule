@@ -282,14 +282,15 @@ class Box:
     def meets(self, other: Box) -> bool:
         """Say whether the two boxes overlap. Two boxes that only touch do not."""
         return (
-            self.x + _TOUCH < other.x + other.w
-            and other.x + _TOUCH < self.x + self.w
-            and self.y + _TOUCH < other.y + other.h
-            and other.y + _TOUCH < self.y + self.h
+            self.x + TOUCH < other.x + other.w
+            and other.x + TOUCH < self.x + self.w
+            and self.y + TOUCH < other.y + other.h
+            and other.y + TOUCH < self.y + self.h
         )
 
 
-_TOUCH = 0.01
+# Two boxes that overlap by no more than this, in points, only touch.
+TOUCH = 0.01
 
 
 @dataclass(frozen=True)

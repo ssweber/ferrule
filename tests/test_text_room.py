@@ -31,7 +31,7 @@ from ferrule.grid.layers import AtBox, AtComment, AtLead, AtSlot, AtWire, Entry,
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import overlaps
 from ferrule.scene import Font
-from ferrule.style import PRESETS, Look, Style, looked
+from ferrule.style import PRESETS, Look, Style, TextLevel, looked
 
 Change = Callable[[Style, pytest.MonkeyPatch], Style]
 """Changes the texts of a page. It returns the style to draw in, and may patch the words of the page."""
@@ -358,15 +358,96 @@ with Sheet("S"):
     with power(Z1, ret=N1): load(R5)
     with power(Z2, ret=N1): load(R7)
 """
+# One line of MTR1 runs in the same track as a line of FEEDER_TWO, and the other two in tracks of
+# FEEDER_ONE. So the lines of both names are a fixed space apart (issue #527).
+NAMES_BESIDE_A_MOTOR = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1, CB2, CB3, CB4 = [Breaker(f"CB{n}", poles=3) for n in range(1, 5)]
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as FEEDER_ONE: ...
+        with wire(CB2) as FEEDER_TWO: ...
+        with wire(Or(CB3, FEEDER_ONE, FEEDER_TWO)):
+            with wire(CB4):
+                with power(L1, L2, L3): load(MTR1)
+                load(MTR2)
+"""
 
 
 @pytest.mark.parametrize("way", WAYS)
-@pytest.mark.parametrize("text", [ON_THE_MOTOR, ON_A_REFERENCE], ids=["motor", "reference"])
+@pytest.mark.parametrize(
+    "text",
+    [ON_THE_MOTOR, ON_A_REFERENCE, NAMES_BESIDE_A_MOTOR],
+    ids=["motor", "reference", "names"],
+)
 def test_two_texts_that_once_met_stand_apart(text: str, way: str) -> None:
     built = room.build(text)
     pages = package(built, WAYS[way])
     assert near(built, pages) == []
     assert room.faults(built, pages) == []
+
+
+ONE_NAME_BESIDE_A_MOTOR = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1, CB3, CB4 = [Breaker(f"CB{{n}}", poles=3) for n in (1, 3, 4)]
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as {name}: ...
+        with wire(Or(CB3, {name})):
+            with wire(CB4):
+                with power(L1, L2, L3): load(MTR1)
+                load(MTR2)
+"""
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("name", ["PUMP_FEEDER", "PUMP_FEEDER_ONE", "MAIN_PUMP_FEEDER_ONE"])
+def test_a_long_name_with_nothing_beside_it_spreads_no_lines(name: str, way: str) -> None:
+    """The name reaches past its three lines over blank paper, so the lines stay as they are."""
+    built = room.build(ONE_NAME_BESIDE_A_MOTOR.format(name=name))
+    style = WAYS[way]
+    pages = package(built, style)
+    assert near(built, pages) == []
+    for page in pages.pages:
+        for motor in ("MTR1", "MTR2"):
+            assert room.spacing(page.placed, motor) == [style.line_gap] * 2
+
+
+ONE_MOTOR = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply({rails})
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(CB1): load(MTR1)
+"""
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("rails", ['"L1", "L2", "L3"', '"gy1", "gy2", "gy3"'])
+def test_a_large_wire_number_stands_clear_of_the_pin_name_of_the_next_line(
+    rails: str, way: str
+) -> None:
+    """The number has a letter under its baseline, or it has paper there (issue #528)."""
+    built = room.build(ONE_MOTOR.format(rails=rails))
+    pages = package(built, printed(WAYS[way], number=TextLevel("large", along=True)))
+    assert near(built, pages) == []
+    assert page_checks.room_faults(built, pages) == []
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -449,3 +530,9 @@ def test_no_text_is_too_close_because_a_file_sets_a_gap(key: str, points: float,
 def test_a_letter_under_the_baseline_counts_with_its_mark(text: str) -> None:
     assert fonts.hangs(text)
     assert not fonts.hangs("TB1 É Ü")
+
+
+def test_a_greek_letter_with_a_tail_counts_as_under_the_baseline() -> None:
+    """The box of each letter is the one in Adobe's metrics of the font Symbol."""
+    assert [each for each in "βγζημξρςφϕχψ" if not fonts.hangs(f"3{each}")] == []
+    assert [each for each in "αδεθικλνοπστυωΔΣΦΩ" if fonts.hangs(f"3{each}")] == []

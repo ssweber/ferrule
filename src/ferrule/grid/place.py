@@ -141,9 +141,11 @@ A symbol with such a size is drawn in a style of its own
 (`ferrule.grid.symbol.roomy`). So the function that draws it knows nothing
 of the texts.
 
-The gap before such a line grows for no other text. A tag and a
-description belong to a whole symbol, and they get their room before the
-first of the lines or after the last. The composer moves a row or a
+The gap before such a line grows for one other text: a name of several
+lines, such as an `as` name. It grows only when the name would come too close
+to something else at its place (`_Placer._apart_from_names`).
+A tag and a description belong to a whole symbol, and they get their room
+before the first of the lines or after the last. The composer moves a row or a
 branch further down when its symbol would meet another one between two
 such lines of a part (`ferrule.grid.compose`). Two terminals can still
 stand under each other there, and so can the parts of one row, such as a
@@ -228,8 +230,8 @@ from ferrule.grid.links import linked
 from ferrule.grid.lists import Listed, Row, column_widths, lay_list
 from ferrule.grid.symbol import name_mark, over_text, roomy, spread, symbol
 from ferrule.labels import labels_of
+from ferrule.scene import TOUCH, Box, Line, Polyline, Rect, Shape, Text, struck
 from ferrule.scene import Anchor as TextAnchor
-from ferrule.scene import Box, Line, Polyline, Rect, Shape, Text, struck
 from ferrule.style import Style
 
 # A placed page may reach this far past its room, in points, so that a sum of sizes that
@@ -415,7 +417,7 @@ class Overlap:
     motor. `wire` is the track and the column of the cell whose line the
     text stands on, or None.
     `tight` says that the two stand at lines a fixed space apart, which
-    grows only for a text that names one of the lines. `entry` is the
+    grows only for the name of a line or of several. `entry` is the
     index of the entry that prints `text`, and `other` the index of the
     entry that prints `over`. `touches` is False when paper shows between the
     two, but less of it than the clear gap (`ferrule.fonts.clear`).
@@ -920,11 +922,11 @@ class _Laid:
     boxes: tuple[Box, ...]
 
 
-_Kind = Literal["name", "number", "mark", "shape", "reference", "other"]
+_Kind = Literal["name", "names", "number", "mark", "shape", "reference", "other"]
 """What a `_Thing` is.
 
-It is a name of one line, a wire number, the mark of a wire, a shape of a symbol, a reference
-or another text.
+It is a name of one line, a name of several lines ("names"), a wire number, the mark of a wire, a
+shape of a symbol, a reference or another text.
 """
 
 
@@ -1307,6 +1309,7 @@ class _Placer:
             for t in asked:
                 need = max(self._apart(things, t), self._side_between(things, t))
                 gap[t] = max(gap[t], self._snap(need))
+                gap[t] = max(gap[t], self._snap(self._apart_from_names(things, t, gap[t])))
         even = [
             range(glyph.track + 1, glyph.track + glyph.lines)
             for glyph in self.grid.glyphs
@@ -2388,7 +2391,7 @@ class _Placer:
         under_reference = self.st.types["xref"].size + clear
 
         def counts(thing: _Thing) -> bool:
-            return every or thing.kind not in ("reference", "other")
+            return every or thing.kind not in ("names", "reference", "other")
 
         over = [thing for thing in things.get(track - 1, []) if counts(thing)]
         under = [thing for thing in things.get(track, []) if counts(thing)]
@@ -2406,6 +2409,26 @@ class _Placer:
                         space = under_reference
                     need = max(need, a.down + b.up + space)
         return need
+
+    def _apart_from_names(self, things: dict[int, list[_Thing]], track: int, gap: float) -> float:
+        """Return the gap before *track* that keeps a name of several lines off what stands at its place.
+
+        *gap* is the gap so far, and it stays unless such a name would come
+        closer than `Style.clear_gap` to a text or a shape across it. Then the
+        two get `Style.line_clear`. The place of the name is the one over lines
+        at their usual gap. A wire number and the mark of a wire don't count,
+        because no one knows their place yet.
+        """
+        reach = [
+            a.down + b.up
+            for a in things.get(track - 1, [])
+            for b in things.get(track, [])
+            if "names" in (kinds := (a.kind, b.kind)) and "mark" not in kinds and a.meets(b)
+        ]
+        # This is the limit of `overlaps()`.
+        if reach and max(reach) + self.st.clear_gap > gap + TOUCH:
+            return max(gap, max(reach) + self.st.line_clear)
+        return gap
 
     def _things(
         self, laid: dict[int, list[_Laid]], near: list[int] | None = None, sized: bool = False
@@ -2455,6 +2478,8 @@ class _Placer:
                 at = self.entries[each.entry].at
                 line = self._line_of(at)
                 kind: _Kind = "other" if line is None else "name"
+                if line is None and glyph.kind in NAME_KINDS and not glyph.across:
+                    kind = "names"
                 if self._on_run(at):
                     kind = "number" if isinstance(at, AtLead) else "mark"
                 elif self.entries[each.entry].layer == "references":
