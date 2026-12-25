@@ -122,7 +122,9 @@ class Port:
     gives, such as the output of a supply that the rail starts at or the
     terminal in "TB-8 / N1". The name of a block that starts from a bank
     can give no terminal, as in "TC / P". It then lists the bank. At an
-    arrow to a device that no row draws, it is the pin of the device.
+    arrow to a device that no row draws, it is the pin of the device. At the
+    name of an output beside its symbol, it is the rail or the supply name
+    that the wire of the output ends at.
 
     `wire` is the id of the wire of the build that the row brings into the
     pin (`BuiltPinAt.wire`). The composer sets it on the W port of a part,
@@ -225,7 +227,8 @@ class Glyph:
       row that names the point and every block that starts from it are
       on this sheet.
     - "arrow": the name of a point where a line goes on to another sheet
-      or comes from one. It is also the name of a pin where a line goes on
+      or comes from one, or where the line of an output, such as X1 of a
+      transformer, does. It is also the name of a pin where a line goes on
       to a device that no row draws, such as "R3-A1".
     - "return": the name where a Return pin ends on another point than
       its block's `ret=`.
@@ -319,6 +322,12 @@ class Glyph:
     `output` is the pin of the supply output that the name of a rail stands
     for, such as `PS1:-` for "PS1 / 0V". The names of its cell list that pin
     only when a wire lands on it. `output` is None on every other glyph.
+
+    `outlet` is an output, such as T1:X1, whose line goes on to another sheet
+    at the glyph (`ferrule.grid.outlets`). It is set on the arrow at the symbol
+    of T1. On each other sheet, it is set where a block starts from the output
+    or returns to it: on the name of the rail, or on the symbol of the output.
+    It is None on every other glyph.
     """
 
     kind: GlyphKind
@@ -344,6 +353,7 @@ class Glyph:
     joins: int | None = None
     loop: int | None = None
     output: PinId | None = None
+    outlet: NodeId | None = None
 
 
 @dataclass(frozen=True)

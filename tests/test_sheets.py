@@ -293,8 +293,10 @@ def test_each_end_of_a_wire_lists_the_places_that_put_it_there(built: BuiltProje
     # from the CALL_HEAT name of the Control sheet, whose block draws its line and its arrow.
     row = ("row", 8, line("with wire(TB4[1], LS3"))
     assert places(built, "R5-8:11>TB4:1") == [[("as", 6, line("as CALL_HEAT")), row], [row]]
-    # A ret= puts both ends of its wire on its own place.
+    # A ret= puts both ends of its wire on its own place. The load of T1 draws the line from its
+    # output, so the end at the output is on the place of the load too.
     assert places(built, "T1:24v-3>24vac-B")[0] == [
+        ("row", 2, line("load(T1)")),
         ("ret", 6, line("with power(AC_24V_A, ret=AC_24V_B)")),
         ("ret", 8, line("with power(CALL_HEAT")),
         ("ret", 8, line("with power(R3.valve")),

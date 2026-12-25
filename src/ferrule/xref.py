@@ -28,6 +28,10 @@ numbers, the reference names the line instead. These are the references:
   through the window.
 - After the name at an arrow to or from another sheet, on the same line,
   the zone of each arrow at the other end of its point.
+- After the name at an arrow from an output of a device with no figure, such
+  as X1 of a transformer, the zone of each place on another sheet where a
+  block starts from the output or returns to it. At each of those places,
+  the zone of the arrow.
 - Beside the arrow under a rail that a page break splits, and after the
   rail's name on the next page, the zone of the arrow at the other side of
   the break.
@@ -131,6 +135,10 @@ class End:
     the first page after a break that its block's rail goes on past. That
     arrow then answers both the arrows of the name and the arrow down on
     the page before.
+
+    `outlet` is an output, such as T1:X1, on the arrow at the symbol of its
+    device and on each place of the output on another sheet. Such an end matches
+    only the ends with the same `outlet`. It is None on every other end.
     """
 
     side: Side
@@ -138,6 +146,7 @@ class End:
     spot: Spot | None = None
     pair: str | None = None
     also: str | None = None
+    outlet: NodeId | None = None
 
     @property
     def pairs(self) -> frozenset[str | None]:
@@ -326,9 +335,12 @@ class Moves:
 
 
 def matches(end: End, other: End) -> bool:
-    """Say whether *other* is an arrow at the other end of *end*: the other side, a shared point and a shared break."""
+    """Say whether *other* is at the other end of *end*: the other side, the same output, a shared point and a shared break."""
     return (
-        other.side != end.side and bool(other.points & end.points) and bool(other.pairs & end.pairs)
+        other.side != end.side
+        and other.outlet == end.outlet
+        and bool(other.points & end.points)
+        and bool(other.pairs & end.pairs)
     )
 
 

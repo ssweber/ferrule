@@ -327,21 +327,27 @@ def test_a_rejected_row_keeps_the_name_of_its_rail(style: Style) -> None:
 
 
 def test_the_info_names_the_wire_to_a_supply_name_that_no_line_starts_at() -> None:
-    """A transformer has no figure, so no page draws the wire from X1 to the name 24h."""
+    """A row draws only the contact of T1, whose symbol has no output, so no page draws the wire from X1 to the name 24h."""
     built = ferrule.build(
         shapes._record(
-            "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
-            'L1, L2 = Rail.supply("L1", "L2", volts="120vac")\n'
-            'with Location("Main"):\n'
-            '    T1 = Transformer("T1", primary="120vac", secondary="24vac")\n'
-            'with Sheet("S"):\n    with power(L1, L2): load(T1)\n'
+            "from ferrule import *\nfrom ferrule.device import Device\n"
+            "from ferrule.hardware.generic import *\n"
+            "from ferrule.parts import Contact, Source, Transform\n"
+            "class Module(Device):\n"
+            '    contact, primary = Contact(no=("1", "2")), Transform("H1", "H2")\n'
+            '    x1, x2 = Source("X1"), Source("X2")\n'
+            'L1, N = Rail.supply("L1", neutral="N", volts="120vac")\n'
+            'with Location("Main"):\n    T1, LT1 = Module("T1"), PilotLight("LT1")\n'
+            'T1.pin("H1", L1).pin("H2", N)\n'
+            'with Sheet("S"):\n    with power(L1, ret=N), wire(T1.contact): load(LT1)\n'
             '    with power(T1.x1("24h"), T1.x2("24n")): ...\n'
         )
     )
     assert built.errors == []
     (info,) = [f for f in package(built).findings if f.code == "wire-not-drawn"]
     assert info.problem == (
-        "no sheet draws the wire from T1:X1 to 24h and the wire from T1:X2 to 24n"
+        "no sheet draws the wire from T1:X1 to 24h, the wire from T1:X2 to 24n, "
+        "the wire from L1 to T1:H1 and the wire from N to T1:H2"
     )
     assert "start a row at the name" in info.hint
 

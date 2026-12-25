@@ -137,6 +137,10 @@ reads the build through `ferrule.grid.started`:
   row's line, as the composer does (`ferrule.grid.grounds`).
 - An arrow for each `as` name of the sheet that a block of another sheet
   starts from.
+- For each output that a load's symbol draws and a wire lands on, such as X1
+  of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
+  on a net with a name of its point. The point needs an arrow when a block of
+  another sheet starts from the output or returns to it.
 - A net that joins the Return pin of each load with a name of the pin's
   point.
 - For a Return pin with an odd return, such as
@@ -419,6 +423,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.grounds import on_their_lines
+from ferrule.grid.outlets import Outlets
 from ferrule.grid.screws import Screws
 from ferrule.grid.started import started
 from ferrule.ids import BankId, CoreId, PinId, RailId, SupplyId, TerminalId, tag_of
@@ -762,11 +767,21 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind in _ROWS
         for p in cell.ports
     }
-    found += [Fault("undrawn", str(pin), ends=(pin,)) for pin in sorted(asked.named - in_rows)]
-    found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
     found += [
         Fault("undrawn", str(pin), ends=(pin,))
-        for pin in sorted(asked.started - asked.named - cells - given)
+        for pin in sorted((asked.named | asked.led.keys()) - in_rows)
+    ]
+    found += _cores_undrawn(pages, every, whole, built, sheet, asked.named)
+    # A load that draws its output doesn't draw the start of the block that leaves the output.
+    begins = {
+        p.pin
+        for k, _, cell in every
+        if cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "source"
+        for p in cell.ports
+    }
+    found += [
+        Fault("undrawn", str(pin), ends=(pin,))
+        for pin in sorted(asked.started - asked.named - (cells - asked.led.keys()) - begins - given)
     ]
     found += [Fault("undrawn", f"the name of rail {name}") for name in sorted(asked.rails - given)]
     drawn_by = [pages[k].glyphs[cell.glyph] for k, _, cell in every if cell.glyph is not None]
@@ -802,12 +817,12 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             if drawn:
                 text += f", drawn {drawn} of {len(items)} times"
             found.append(Fault("undrawn", text, ends=(bank,), part=(bank.tag, bank.bank)))
-    # The arrow of a page cut is no arrow to another sheet.
+    # The arrow of a page cut is no arrow to another sheet, and neither is an arrow to a pin.
     arrows = {
         cell.w.point
         for k, _, cell in every
         if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
-        if not cell.w.names
+        if not any(isinstance(name, PinId) for name in cell.w.names)
     }
     found += [
         Fault("undrawn", f"the arrow of {point}", ends=(point,))
@@ -840,9 +855,13 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         label = pages[k].label
         # The line leaves a part on its E side. A terminal that ends an odd return is one net.
         leaves = cell.e if cell.token == "part" else cell.w if cell.token == "screw" else None
-        if leaves is not None and leaves.pin is not None and leaves.pin in asked.returns:
+        # A load draws its Return pins and its outputs. A block that starts from an output draws the
+        # output again, with no name after it.
+        at_load = cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "end"
+        points = asked.returns | asked.led if at_load else asked.returns
+        if leaves is not None and leaves.pin is not None and leaves.pin in points:
             net = of.get((k, (track, column, "E" if cell.token == "part" else cell.sides)))
-            point = asked.returns[leaves.pin]
+            point = points[leaves.pin]
             lands = net is not None and any(p.pin is None and p.point == point for p in net.ports)
             text = f"the name that {leaves.pin} returns to"
             fault = Fault("undrawn", text, (track, column), label, ends=(leaves.pin, point))
@@ -1113,8 +1132,10 @@ class _Asked:
     `returns` holds the Return pin of each line of each load, with its
     point. For a Return pin with an odd return, it holds the pin that the
     line leaves the last contact at, and `switched` counts the odd returns
-    that end on that pin. `away` holds the points of each `as` name that a
-    block of another sheet starts from. `full` holds what each symbol of a
+    that end on that pin. `led` holds each output that the symbol of a load
+    draws and a wire lands on, with its point. `away` holds the points of
+    each `as` name and of each such output that a block of another sheet
+    starts from. `full` holds what each symbol of a
     full bank stands for: a wire that an item brings to the bank, or the
     `id()` of an item that brings none. `screws` holds each terminal and
     each core where a place of the sheet puts an end of a wire
@@ -1140,6 +1161,7 @@ class _Asked:
     pins: dict[tuple[str, str | None], set[NodeId]] = field(default_factory=dict)
     returns: dict[NodeId, NodeId] = field(default_factory=dict)
     switched: dict[NodeId, int] = field(default_factory=dict)
+    led: dict[NodeId, NodeId] = field(default_factory=dict)
     away: set[NodeId] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
     screws: set[NodeId] = field(default_factory=set)
@@ -1257,6 +1279,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     # block or a `ret=` names them.
     headed: set[NodeId] = set()
     begun: set[BuiltPointRef] = set()
+    outlets = Outlets(built)
     # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
     cabled: set[NodeId] = set()
 
@@ -1327,6 +1350,10 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 heads: tuple[BuiltItem, ...] = (item.item,)
                 for ref in _parts(item.item) if item.kind == "load" else ():
                     heads += tuple(returns(ref))
+                for outlet in outlets.of(sheet.number, item.item):
+                    if outlet.name is not None and outlet.at.point is not None:
+                        found.led[outlet.at.pin] = outlet.at.point
+                        found.away.update([outlet.at.point] if outlet.away else [])
             case BuiltRow():
                 heads = item.items
                 headed.update(p for name in _uses(replace(item, body=())) for p in name.points)

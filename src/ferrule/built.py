@@ -157,7 +157,8 @@ class BuiltWire:
     contact of an odd return, puts nothing there. A jumper that a type
     declares is on the places of the rows that name its pins. An end that
     comes from an `as` name is on the place of the block whose `as` names it
-    too. A bar is on the places of the wires' ends at the terminal that it
+    too. An end at an output of a device with no figure, such as X1 of a
+    transformer, is on the place of the load that draws the output too. A bar is on the places of the wires' ends at the terminal that it
     runs into, at both of its ends.
 
     `sheets` lists the numbers of the sheets of those places, sorted: the

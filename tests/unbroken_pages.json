@@ -2893,16 +2893,16 @@
    "d2fbf72f03618ad8"
   ],
   "transformer, its ground row through a terminal and a core": [
-   "02a1c6e83f01b6fa"
+   "f9d7e1a44084b465"
   ],
   "tumbler": [
-   "6edc3468a69a99d9",
+   "210de8bc4f9a5f22",
    "77a9f47c2f9f3d5e",
    "6d71b57be2b624fd",
    "d5f5cf46980e8ea8",
-   "1c5240fc1d6b6f11",
+   "3ffdcf0a41a4cf5d",
    "d2a1ee270ba5d5e4",
-   "d4b5fc64d495684b",
+   "27469fd5a89ce621",
    "5b196f364a8c5406"
   ],
   "two contactors that meet at a motor": [
@@ -5596,16 +5596,16 @@
    "535dc2fb68b6b3b4"
   ],
   "transformer, its ground row through a terminal and a core": [
-   "60df2b32a204b850"
+   "477797da47e58a76"
   ],
   "tumbler": [
-   "48da4630e88a6c94",
+   "b4c25c98fc120017",
    "77a9f47c2f9f3d5e",
-   "949a3ff9e38607ca",
+   "82f95778a78761d1",
    "47a9c3e00b8ecc41",
-   "5c1ece4684b30745",
-   "c2dbd9ec0ae125df",
-   "407117f24f25ab4a",
+   "e8939b873c3ad837",
+   "f9c769e15a94b2b6",
+   "cee7e16a1e6aaae3",
    "5b196f364a8c5406"
   ],
   "two contactors that meet at a motor": [
@@ -8299,16 +8299,16 @@
    "f34aabda328b171a"
   ],
   "transformer, its ground row through a terminal and a core": [
-   "eca73057cacb6dcc"
+   "73ea5899ddf003a4"
   ],
   "tumbler": [
-   "c36c4d9e5d4644ff",
+   "dda5b13360550030",
    "995516a7ce60e806",
-   "eda9c3bf5ebabc82",
+   "4b5923145d11ebd6",
    "678e706bb49e2cbd",
-   "60070db1a697f45b",
-   "5d41d9f0ef525bd9",
-   "53f1be1baed4d7b2",
+   "8af24a0929df1cc4",
+   "039642c2b5a310c8",
+   "656ea592e0c6a817",
    "382c6cc0fa080595"
   ],
   "two contactors that meet at a motor": [
@@ -8352,13 +8352,13 @@
    "107e38dcea687e49"
   ],
   "tumbler": [
-   "e7f75b35aa8ab5ee",
+   "87f945a4d7e0cc87",
    "77a9f47c2f9f3d5e",
    "742a3332d865c698",
    "dd08b7794c73c199",
-   "8d66dedcfc7d7135",
+   "d0511cbf55f77bb9",
    "4b6bf96e17beddeb",
-   "db1211c32af7175d",
+   "0ae2f9006c9b911a",
    "5b196f364a8c5406"
   ]
  }

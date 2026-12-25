@@ -179,6 +179,28 @@ def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
     )
 
 
+def _leading(built: BuiltProject, sheet: BuiltSheet) -> dict[int, list[PinId]]:
+    """Return the output pins that the page draws at a load of *sheet*, by the id of the load's reference.
+
+    The first load of the package that names a primary of a device with no
+    figure draws every output of the device.
+    """
+    devices = {d.tag: d for d in built.devices if d.drawn_as != "block"}
+    seen: set[str] = set()
+    found: dict[int, list[PinId]] = {}
+    for each in built.sheets:
+        for ref in (ref for block in each.blocks for ref in _named(block, {})):
+            device = devices.get(ref.device)
+            if device is None or ref.device in seen or not isinstance(ref, BuiltPartRef):
+                continue
+            if (ref.part, "Transform") in {(p.name, p.role) for p in device.parts}:
+                seen.add(ref.device)
+                if each is sheet:
+                    outputs = [p for p in device.parts if p.role == "Source"]
+                    found[id(ref)] = [PinId(ref.device, pin) for p in outputs for pin in p.pins]
+    return found
+
+
 def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each rule of the grid that *found* breaks, as a sentence.
 
@@ -187,6 +209,9 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - A row or an end draws each part reference as one glyph: the same
       device, part, form and pins. So does each contact of the odd
       return of a load.
+    - The first load of a transformer draws each output too, on the E side
+      of the lines that have no pin there and then on lines of their own
+      (`_leading`).
     - The page draws a pin once. A pin that the rows name several times
       is drawn that many times.
     - Several parts of a block device can take a line in at one pin.
@@ -224,6 +249,14 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     ]
     switched = odd_returns(built)
     refs = [ref for block in sheet.blocks for ref in _named(block, switched)]
+    leading = _leading(built, sheet)
+
+    def cells_of_ref(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
+        """Return the pins of each line of *ref*, with the outputs that leave it."""
+        outputs = iter(leading.get(id(ref), []))
+        lines = [(w, e if e is not None else next(outputs, None)) for w, e in _cells(ref)]
+        return (*lines, *((None, pin) for pin in outputs))
+
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     # Each W pin that several parts of a block device take a line in at.
     takers: dict[NodeId, set[str | None]] = {}
@@ -239,7 +272,12 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
 
     tied = tied_pins(built)
     named = sorted(
-        (ref.device, ref.part or "", isinstance(ref, BuiltPartRef) and ref.nc, bare(_cells(ref)))
+        (
+            ref.device,
+            ref.part or "",
+            isinstance(ref, BuiltPartRef) and ref.nc,
+            bare(cells_of_ref(ref)),
+        )
         for ref in refs
     )
     placed = sorted(
@@ -278,7 +316,15 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         for p in cell.ports
         if p.pin is not None
     ]
-    asked = [pin for ref in refs for line in _cells(ref) for pin in line if pin is not None]
+    asked = [pin for ref in refs for line in cells_of_ref(ref) for pin in line if pin is not None]
+    # A block that starts from such an output draws the output once more, though no row names it.
+    led = {pin for pins in leading.values() for pin in pins}
+    asked += led & {
+        port.pin
+        for cell in found.cells.values()
+        if cell.glyph is not None and found.glyphs[cell.glyph].kind == "source"
+        for port in cell.ports
+    }
     # After a pin with pre-made cables, a line draws the terminal that its wire lands on, even
     # where a row names that terminal too, so the terminal stands on each line.
     lands = {
@@ -700,7 +746,8 @@ def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumble
     assert wires["R5-8:11>TB4:1"] == (6, 8)
     assert wires["R5-8:12>TB5:4"] == (6, 7)
     assert wires["0vdc>R5-8:1"] == (4,)
-    assert wires["T1:24v-3>24vac-B"] == (6, 8)
+    # Sheet 2 draws the line from the secondary of T1 to the name 24vac-B.
+    assert wires["T1:24v-3>24vac-B"] == (2, 6, 8)
     # The check of each page asks for each wire that lists its sheet: `problems()`.
     assert problems(tumbler, removals=False) == []
 
@@ -1452,11 +1499,15 @@ def test_the_check_reports_each_lost_line_of_the_probe(tmp_path: Path, name: str
 
 
 def _named_instead(found: Grid, pin: str) -> Grid:
-    """Return *found* with the one cell that draws *pin* turned into a bare name of its point."""
+    """Return *found* with the one cell that draws *pin* turned into a bare name of its point.
+
+    The cell of a load that draws its outputs stays as it is.
+    """
     ((at, cell),) = [
         (at, cell)
         for at, cell in found.cells.items()
         if cell.token in ("screw", "part") and pin in {str(p.pin) for p in cell.ports}
+        if cell.glyph is None or found.glyphs[cell.glyph].kind != "end"
     ]
     port = next(p for p in cell.ports if str(p.pin) == pin)
     return replace(
