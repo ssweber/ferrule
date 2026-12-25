@@ -51,6 +51,8 @@ PICTURES = {
     "look-zones.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-lines.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-hundreds.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-horizontal.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
+    "look-vertical.svg": (LOOK, "lamp.page-2.svg", "0 0 420 710"),
     "look-ladder-end.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-ladder-start.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     # The foot of the page, from the loads down to the title band.

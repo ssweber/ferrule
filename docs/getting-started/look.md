@@ -1,6 +1,6 @@
 # The look of the pages
 
-`ferrule.toml` sets how the pages look. It stands beside your drawing file, as in the [Quickstart](quickstart.md#draw-the-panel). Write the settings of this page above any table, such as `[wire_colors]`. This page shows the borders that you can choose, and where a comment prints. Each picture is a part of the page of this small panel:
+`ferrule.toml` sets how the pages look. It stands beside your drawing file, as in the [Quickstart](quickstart.md#draw-the-panel). Write the settings of this page above any table, such as `[wire_colors]`. This page shows the borders that you can choose, which way the circuits run, and where a comment prints. Each picture is a part of the page of this small panel:
 
 ```python
 from ferrule import *
@@ -39,7 +39,7 @@ border = "both"
 
 ### `"zones"`
 
-Zones only. `(2-B-7)` means sheet 2, row B, column 7. This is the default of the `iec` style. The circuits of that style run down the page, so its pages can't have line numbers.
+Zones only. `(2-B-7)` means sheet 2, row B, column 7. This is the default of the `iec` style. The [circuits of that style run down the page](#which-way-the-circuits-run), and such a page can't have line numbers.
 
 ```toml
 style = "us"
@@ -72,11 +72,38 @@ border = "hundreds"
 
 When sheet 2 needs a second page, that page is 2.1, and its line 9 is 2.109.
 
+## Which way the circuits run
+
+`circuits` says which way the circuits run on the page. The sheet stays landscape either way.
+
+### `"horizontal"`
+
+From left to right, between two rails at the sides. This is the default of the `us` style. `style` picks the symbols. This page has IEC symbols on horizontal circuits:
+
+```toml
+style = "iec"
+circuits = "horizontal"
+```
+
+![Two rails at the sides, and circuits with IEC symbols between them](../images/look-horizontal.svg)
+
+### `"vertical"`
+
+Down the page, with the power across the top. This is the default of the `iec` style. These pages can't have line numbers, so a page with US symbols needs `border = "zones"` too:
+
+```toml
+style = "us"
+circuits = "vertical"
+border = "zones"
+```
+
+![The power across the top, and circuits with US symbols down the page](../images/look-vertical.svg)
+
 ## Where comments print
 
 `comments` says which end of the row the text of a `comment()` stands at.
 
-### On a ladder page
+### With horizontal circuits
 
 `"end"` prints comments right of the return rail. This is the default.
 
@@ -96,7 +123,7 @@ comments = "start"
 
 ![The comment between the line numbers and the first rail](../images/look-ladder-start.svg)
 
-### On an upright page
+### With vertical circuits
 
 `"end"` prints comments along the foot of the page. This is the default.
 

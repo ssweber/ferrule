@@ -83,7 +83,7 @@ Some of these look like a missing check. They are not one.
 
 ## Drawings
 
-- **The docs list only five keys of `ferrule.toml`**: `style`, `border`, `comments`, `draw_spares` and the table `wire_colors`. Every other key of the style works too, but it can change in any release.
+- **The docs list only six keys of `ferrule.toml`**: `style`, `circuits`, `border`, `comments`, `draw_spares` and the table `wire_colors`. Every other key of the style works too, but it can change in any release.
 - **The layout comes from the rows.** No place on a page is in a drawing file or in the lock. No setting is for one sheet or one wire.
 - **Use the conventions that readers know.** ferrule invents no mark of its own. Its readers are small shops, integrators and maintenance engineers, and they trust a complete and plain package.
 - **A page draws only what the build states.** It adds no earth to a shield.
