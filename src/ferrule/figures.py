@@ -47,7 +47,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import combinations
+from itertools import combinations, product
 from typing import TYPE_CHECKING
 
 from ferrule import fonts, symbols, xref
@@ -55,7 +55,7 @@ from ferrule.board import Board, Line, crossings
 from ferrule.built import BuiltDevice, BuiltProject, BuiltWire
 from ferrule.ids import PinId, WireId
 from ferrule.labels import ON_FIGURES
-from ferrule.scene import Anchor, Arc, Box, Circle, Font, Group, Item, Rect, Shape, Text
+from ferrule.scene import Anchor, Arc, Box, Circle, Font, Group, Item, Rect, Shape, Text, struck
 from ferrule.scene import Line as Stroke
 from ferrule.style import STYLE, Style
 
@@ -880,7 +880,7 @@ def crowded(
     rows: Sequence[Text] = (),
     lines: Sequence[Box] = (),
 ) -> list[str]:
-    """Return a sentence for each text that stands on another text or on a stroke in *figure*.
+    """Return a sentence for each text that stands on another text or on a stroke in *figure*, or too close to one.
 
     *rows* holds the texts of the rows beside the figure, and *lines* the
     boxes of their wires and symbols. A row that is too wide for its page
@@ -888,29 +888,26 @@ def crowded(
     """
     shapes = list(_shapes(draw(figure, style)))
     strokes = [(s, symbols.ink([s], style)) for s in shapes if not isinstance(s, Text)]
-    texts = [(shape, fonts.box(shape, style)) for shape in shapes if isinstance(shape, Text)]
+
+    def boxed(texts: Iterable[Text]) -> list[tuple[Text, Box, Box]]:
+        """Return each text with the box of its ink and the box of the paper that it needs."""
+        return [(text, fonts.ink(text, style), fonts.clear(text, style)) for text in texts]
+
+    texts, beside = boxed(s for s in shapes if isinstance(s, Text)), boxed(rows)
     found = [
-        f'"{a.text}" stands on "{b.text}"'
-        for (a, one), (b, two) in combinations(texts, 2)
-        if one.meets(two)
+        f'"{a.text}" {fonts.stands(one.meets(two))} "{b.text}"'
+        for (a, one, room), (b, two, _) in (*combinations(texts, 2), *product(beside, texts))
+        if room.meets(two)
     ]
-    beside = [(text, fonts.box(text, style)) for text in rows]
-    found += [
-        f'"{a.text}" stands on "{b.text}"'
-        for a, one in beside
-        for b, two in texts
-        if one.meets(two)
-    ]
-    found += [
-        f'"{text.text}" stands on a line of the figure'
-        for text, box in (*texts, *beside)
-        if fonts.struck(text, [s for s, ink in strokes if box.meets(ink)], style)
-    ]
-    return found + [
-        f'"{text.text}" stands on a line or a symbol of a row'
-        for text, box in texts
-        if any(box.meets(line) for line in lines)
-    ]
+    for text, ink, room in (*texts, *beside):
+        near = [s for s, box in strokes if room.meets(box)]
+        if struck(near, room):
+            found.append(f'"{text.text}" {fonts.stands(struck(near, ink))} a line of the figure')
+    for text, ink, room in texts:
+        if near := [line for line in lines if room.meets(line)]:
+            touches = any(ink.meets(line) for line in near)
+            found.append(f'"{text.text}" {fonts.stands(touches)} a line or a symbol of a row')
+    return found
 
 
 def _shapes(item: Item) -> Iterator[Shape]:

@@ -26,11 +26,9 @@ from __future__ import annotations
 
 import math
 import unicodedata
-from collections.abc import Iterable
 from dataclasses import replace
 from functools import cache, lru_cache
 
-from ferrule import scene
 from ferrule.data import rows
 from ferrule.scene import Anchor, Box, Font, Text
 from ferrule.style import STYLE, Style
@@ -38,6 +36,12 @@ from ferrule.style import STYLE, Style
 # The width of a character that neither font has, in thousandths of the size.
 # It is one em. The widest characters of Helvetica are one em wide.
 _UNKNOWN = 1000
+
+# The characters that reach under the baseline in Helvetica, and the marks that hang under a
+# letter: a cedilla, an ogonek and a comma.
+_HANGING = frozenset(
+    "gjpqyQ,;()[]{}|@$_\u00b5\u03bc\u00fe\u00b6\u00a7\u201e\u201a\u0327\u0328\u0326"
+)
 
 # The width of each character, and the ascent and descent of a font, in thousandths of the
 # size, when the build can't read them from the data file. No source gives these numbers. They
@@ -210,16 +214,34 @@ def turned(dx: float, dy: float, angle: float) -> tuple[float, float]:
     return dx * cos - dy * sin, dx * sin + dy * cos
 
 
-def struck(text: Text, shapes: Iterable[object], style: Style = STYLE) -> bool:
-    """Say whether a stroke of *shapes* runs through *text*, where the shapes belong to the same symbol.
+def hangs(text: str) -> bool:
+    """Say whether a character of *text* reaches under the baseline, such as a "g"."""
+    return not _HANGING.isdisjoint(unicodedata.normalize("NFD", text))
 
-    The text counts down to its baseline. The name of a pin stands so close
-    over its line that the tail of a "g" may touch it.
+
+def ink(text: Text, style: Style = STYLE) -> Box:
+    """Return the box of *text* from the top of its font down to its lowest letter.
+
+    That is its baseline, or the descent of the font for a text that `hangs()`.
     """
     found = box(text, style)
-    if not text.angle:
-        found = replace(found, h=text.y - found.y)
-    return scene.struck(shapes, found)
+    if hangs(text.text):
+        return found
+    if text.angle:
+        assert text.angle == -90, "a text is level, or it reads from the bottom up"
+        return replace(found, w=text.x - found.x)
+    return replace(found, h=text.y - found.y)
+
+
+def clear(text: Text, style: Style = STYLE) -> Box:
+    """Return the paper that *text* needs to itself: its ink, with the clear gap of the style on each side."""
+    found, gap = ink(text, style), style.clear_gap
+    return Box(found.x - gap, found.y - gap, found.w + 2 * gap, found.h + 2 * gap)
+
+
+def stands(touches: bool) -> str:
+    """Return how a finding says that a text has no room by another thing, which it *touches* or not."""
+    return "stands on" if touches else "stands too close to"
 
 
 def box(text: Text, style: Style = STYLE) -> Box:

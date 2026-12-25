@@ -360,7 +360,9 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
     look = Look()
     size = (*look.texts, look.title)[SIZES.index(level.size)]
     assert style == replace(
-        before, text=table, types=replace(before.types, **{role: Type(size, level.bold)})
+        before,
+        text=table,
+        types=replace(before.types, **{role: Type(size, level.bold, level.along)}),
     )
     found, roles = faults(style)
     # The drawings print every kind of text.

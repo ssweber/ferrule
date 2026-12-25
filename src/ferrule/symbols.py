@@ -584,8 +584,8 @@ def name_mark(
     name ask for that.
 
     With *turned*, the texts at the end of a line that runs up or down
-    read at the angle of the wire numbers of the page. When those numbers
-    are turned, the name and then its references stand past the end of the
+    read along the line when `Style.types` says so for a name of kind
+    "rail". The name and then its references then stand past the end of the
     line, in line with it. The texts at a level line stay level.
 
     With *under*, the texts stand under the lines, level and centered on
@@ -601,7 +601,7 @@ def name_mark(
     side = "bottom" if under else _name_side(sides)
     angle = 0.0
     if turned and sides in (frozenset({"top"}), frozenset({"bottom"})):
-        angle = labels_of(style).sides(style.labels).number_angle
+        angle = labels_of(style).angle("rail", style)
         if angle:
             side = _ACROSS[min(sides)]
     dx, dy = WAY[side]

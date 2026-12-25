@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from itertools import pairwise
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import page_checks
 import pytest
@@ -19,7 +19,8 @@ from anchored import astray
 from crossed import cross, usual
 from test_cable_drawing import DRAWINGS as CABLES
 from test_cable_drawing import GOOD, PANEL, PLUGS, WIRED
-from ways import STYLES, WAYS
+from text_room import near_texts
+from ways import STYLES, WAYS, reading
 
 import ferrule
 from ferrule import figures, fonts, labels, symbols
@@ -87,6 +88,7 @@ def faults(built: BuiltProject, pages: Package) -> list[str]:
         ]
         for figure in page.figures:
             found += figures.crowded(figure, page.placed.style)
+        found += [str(each) for each in near_texts(built, page, page.placed.style.clear_gap)]
     # Where a reference stands on a drawing that the build rejects needs no rule.
     if not any(f.level == "error" for f in built.findings):
         found += [each for page in pages.pages for each in astray(page.placed)]
@@ -376,25 +378,25 @@ def ends_of_cuts(page: Placed) -> list[tuple[int, Text, Text]]:
     return [(index, held["rail"], held["refs"]) for index, held in sorted(texts.items())]
 
 
-@pytest.mark.parametrize("numbers", ["turned", "level"])
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("way", WAYS)
 @pytest.mark.parametrize("name", LONG_ROWS)
 def test_the_name_and_the_reference_at_a_cut_turn_with_an_upright_line(
-    name: str, way: str, numbers: Literal["turned", "level"]
+    name: str, way: str, along: bool
 ) -> None:
-    """They read from the bottom up where the line runs up or down and the wire numbers are turned.
+    """They read from the bottom up where the line runs up or down and the style turns such a name.
 
     Both then stand past the end of the line and in line with it, with the
     name next to the line. The name at a level line is level on every page.
     """
-    style = replace(WAYS[way], labels=replace(WAYS[way].labels, upright_numbers=numbers))
+    style = reading(WAYS[way], rail=along)
     seen: set[tuple[str, float]] = set()
     for page in package(build(SHAPES[name]), style).pages:
         put = page.placed
         for index, text, ref in ends_of_cuts(put):
             glyph = put.grid.glyphs[index]
             (side,) = (put.flow.face(s) for s in put.grid.cells[glyph.track, glyph.column].sides)
-            turns = side in ("top", "bottom") and put.flow == UPRIGHT and numbers == "turned"
+            turns = side in ("top", "bottom") and put.flow == UPRIGHT and along
             assert (text.angle, ref.angle) == ((-90, -90) if turns else (0, 0))
             assert ref.text.startswith("(")
             seen.add((side, text.angle))
@@ -410,7 +412,7 @@ def test_the_name_and_the_reference_at_a_cut_turn_with_an_upright_line(
             else:
                 assert second.y + second.h < first.y < first.y + first.h < mark.box.y
     if way in ("iec", "us-upright"):
-        angle = -90 if numbers == "turned" else 0
+        angle = -90 if along else 0
         assert {("top", angle), ("bottom", angle)} <= seen
 
 

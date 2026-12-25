@@ -60,10 +60,11 @@ class Pen:
 
 @dataclass(frozen=True)
 class Type:
-    """How a text role is drawn: its size, and whether it is bold."""
+    """How a text role is drawn: its size, whether it is bold, and whether it reads along a line (`TextLevel`)."""
 
     size: float
     bold: bool = False
+    along: bool = False
 
 
 Role = TypeVar("Role", bound=str)
@@ -103,8 +104,8 @@ class Types(_ByRole[Font, Type]):
     cable: Type = Type(6.5)
     description: Type = Type(6.5)
     pin: Type = Type(5)
-    number: Type = Type(6.5)
-    rail: Type = Type(7)
+    number: Type = Type(6.5, along=True)
+    rail: Type = Type(7, along=True)
     mark: Type = Type(10)
     note: Type = Type(7)
     zone: Type = Type(6)
@@ -371,16 +372,10 @@ inside the frame. The value moves nothing that `ferrule.grid` places.
 
 @dataclass(frozen=True)
 class LabelStyle:
-    """Where the grid of `ferrule.grid` prints wire numbers, pin names and terminals.
+    """Where the grid of `ferrule.grid` prints pin names and terminals, and wire numbers beside them.
 
     A wire number stands at the middle of its run of line, beside the
     line: over a level line, and left or right of an upright one.
-
-    `upright_numbers` says how a wire number on an upright line reads.
-    "turned" reads from the bottom up, along the line. "level" reads from
-    left to right. A level number that is wider than the room between two
-    lines stands on the next line, and the placement reports it. The name
-    and the reference at a page cut of an upright line read the same way.
 
     `upright_pins` says which side of an upright line the pin names of a
     part stand on. With "left", the tag and the description stand left of
@@ -403,7 +398,6 @@ class LabelStyle:
     2026-12-18 that each lead of a cordset prints its pin and its color.
     """
 
-    upright_numbers: Literal["turned", "level"] = "turned"
     upright_pins: Literal["left", "right"] = "left"
     terminals: Literal["joined", "split"] = "joined"
     leads: Literal["color", "pin", "both"] = "both"
@@ -493,10 +487,17 @@ class LineLevel:
 
 @dataclass(frozen=True)
 class TextLevel:
-    """The size of a kind of text, and whether it is bold. The size is a name, or a number of points."""
+    """The size of a kind of text, whether it is bold, and which way it reads. The size is a name, or a number of points.
+
+    `along` counts on an upright page, for a text about a line or about a
+    point on it. When it is True, such a text reads from the bottom up,
+    along the line. A text about a part stays level, and so does every text
+    of a level page.
+    """
 
     size: Size | float
     bold: bool = False
+    along: bool = False
 
 
 @dataclass(frozen=True)
@@ -519,9 +520,17 @@ class LineLevels(_ByRole[Stroke, LineLevel]):
 
 @dataclass(frozen=True)
 class TextLevels(_ByRole[Font, TextLevel]):
-    """How heavy each kind of text prints in a style with a look. `ferrule.scene.Font` says what each kind is.
+    """How each kind of text prints in a style with a look, and the gap around each text.
 
-    Only the tag of a device is bold, because a reader looks for it first.
+    `ferrule.scene.Font` says what each kind is. Only the tag of a device is
+    bold, because a reader looks for it first. The names of kind "rail" that
+    read along a line are those at a page cut, and their references turn
+    with them.
+
+    `gap` is the least clear paper between a text and a line, a symbol or
+    another text, as a share of the smallest size of `Look.texts`.
+    `looked()` makes no gap of the style smaller. `Style.clear_gap` is what a
+    page is checked for.
     """
 
     tag: TextLevel = TextLevel("large", bold=True)
@@ -529,14 +538,19 @@ class TextLevels(_ByRole[Font, TextLevel]):
     cable: TextLevel = TextLevel("middle")
     description: TextLevel = TextLevel("middle")
     pin: TextLevel = TextLevel("small")
-    number: TextLevel = TextLevel("middle")
-    rail: TextLevel = TextLevel("middle")
+    number: TextLevel = TextLevel("middle", along=True)
+    rail: TextLevel = TextLevel("middle", along=True)
     mark: TextLevel = TextLevel("large")
     note: TextLevel = TextLevel("middle")
     zone: TextLevel = TextLevel("small")
     title: TextLevel = TextLevel("title", bold=True)
     caption: TextLevel = TextLevel("small")
     xref: TextLevel = TextLevel("middle")
+    gap: float = 1 / 6
+
+    def items(self) -> tuple[tuple[Font, TextLevel], ...]:
+        """Return each kind of text and its level, without `gap`."""
+        return tuple((name, level) for name, level in super().items() if name != "gap")
 
 
 Measure = Literal["M", "U", "P", "O", "F"]
@@ -816,10 +830,10 @@ class Style:
     pens: Pens = Pens()
     types: Types = Types()
 
-    # Where the grid prints wire numbers, pin names and terminals.
+    # Where the grid prints pin names and terminals.
     labels: LabelStyle = LabelStyle()
 
-    # How heavy each kind of line and of text is. `looked()` works out
+    # How heavy each kind of line and of text is, and which way a text reads. `looked()` works out
     # `pens` and `types` from these two and the look. To change the look of one kind, change
     # its field here. To change every fine line, change `Look.fine`, and to change a text
     # size, change `Look.texts`. The placement measures each text in the size and the weight
@@ -833,6 +847,15 @@ class Style:
     # with `look = "none"` still works, because `ferrule.settings` works them out from the look
     # of the preset.
     look: Look | None = None
+
+    @property
+    def clear_gap(self) -> float:
+        """The least clear paper that a text needs on each side: the smallest gap of the style.
+
+        A `ferrule.toml` can make one gap smaller, and a text then stands that
+        near on purpose.
+        """
+        return min(self.label_gap, self.pin_gap, self.text_gap, self.line_clear)
 
     @property
     def has_zones(self) -> bool:
@@ -1003,8 +1026,9 @@ def looked(style: Style, look: Look = Look()) -> Style:
     """Return *style* with *look*, and with every pen, text size and symbol size worked out from it.
 
     `Style.line` says which pen each kind of line takes. `Style.text` says
-    which size each kind of text takes and whether it is bold. The gaps between a text and
-    what it labels are shares of the smallest size of `Look.texts`. A size of a
+    which size each kind of text takes, whether it is bold and which way it reads. The gaps
+    between a text and what it labels are shares of the smallest size of `Look.texts`, and none
+    is less than the clear gap (`TextLevels.gap`). A size of a
     symbol is its count in `LOOK_SIZES`. The grid unit, the pole pitch and
     every other gap of `Pitch` stay as *style* has them.
     """
@@ -1020,6 +1044,7 @@ def looked(style: Style, look: Look = Look()) -> Style:
     p = pen(look) * unit
     m = module(look) * unit
     small, middle, large = look.texts
+    clear = style.text.gap * small
     weights: dict[Weight, float] = {"wire": p, "fine": look.fine * p, "frame": look.frame * p}
     sizes: dict[Size, float] = {
         "small": small,
@@ -1038,14 +1063,17 @@ def looked(style: Style, look: Look = Look()) -> Style:
             }
         ),
         types=Types(
-            **{role: Type(_points(t.size, sizes), t.bold) for role, t in style.text.items()}
+            **{
+                role: Type(_points(t.size, sizes), t.bold, t.along)
+                for role, t in style.text.items()
+            }
         ),
         dot=look.filled_mark / 2 * p,
         hop=m / 2,
-        label_gap=small / 2,
-        line_clear=small / 2,
-        text_gap=small / 3,
-        pin_gap=small / 6,
+        label_gap=max(small / 2, clear),
+        line_clear=max(small / 2, clear),
+        text_gap=max(small / 3, clear),
+        pin_gap=clear,
     )
 
 

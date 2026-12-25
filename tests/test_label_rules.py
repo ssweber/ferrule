@@ -14,7 +14,7 @@ from itertools import combinations
 from typing import Any, cast, get_args
 
 import pytest
-from ways import directed
+from ways import directed, reading
 
 from ferrule import fonts
 from ferrule.drawing import Drawing, Names, Pin, Slot, SlotName, core_slash, stub_pin, turned
@@ -110,7 +110,7 @@ def test_the_comments_are_near_level_rows_and_at_the_foot_of_an_upright_page() -
 def test_a_number_that_reads_level_stands_beside_its_line_at_the_middle_of_its_run(
     side: str,
 ) -> None:
-    style = styled(upright_numbers="level", upright_pins=side)
+    style = reading(styled(upright_pins=side), number=False)
     found = LABELS[UPRIGHT].number(30, 4, "12", style)
     assert found.angle == 0 and found.y == pytest.approx(30 + style.types["number"].size / 3)
     if side == "left":

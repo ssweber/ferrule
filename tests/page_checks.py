@@ -944,7 +944,7 @@ def room_faults(built: BuiltProject, pages: Package) -> list[str]:
         out += unsaid(built, page, pages)
         start = f"on page {page.label}, "
         said = [f.problem for f in pages.findings if f.code == "page-crowded"]
-        if (told := sum(" stands on " in s and s.startswith(start) for s in said)) < count:
+        if (told := sum(crowds(s) and s.startswith(start) for s in said)) < count:
             out.append(f"page {page.label} has {count} overlaps and reports {told}")
         for each in put.puts:
             at = put.entries[each.entry].at
@@ -967,6 +967,11 @@ def room_faults(built: BuiltProject, pages: Package) -> list[str]:
                         " stands outside its box"
                     )
     return out
+
+
+def crowds(problem: str) -> bool:
+    """Say whether *problem* says that a text stands on another thing, or too close to one."""
+    return any(f" {fonts.stands(touches)} " in problem for touches in (True, False))
 
 
 def card_edge(sym: symbols.Symbol) -> Rect | None:

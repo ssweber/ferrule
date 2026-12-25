@@ -28,6 +28,15 @@ def directed(style: Style, flow: Flow) -> Style:
     return replace(style, direction=flow, border=border, foot=foot)
 
 
+def reading(style: Style, **along: bool) -> Style:
+    """Return *style* with each kind of text of *along* turned to read along its line, or level."""
+    text = {role: replace(getattr(style.text, role), along=turns) for role, turns in along.items()}
+    types = {
+        role: replace(getattr(style.types, role), along=turns) for role, turns in along.items()
+    }
+    return replace(style, text=replace(style.text, **text), types=replace(style.types, **types))
+
+
 STYLES: dict[str, Style] = {**PRESETS, "iec-level": directed(PRESETS["iec"], LEVEL)}
 """Each preset, and the IEC symbols on level pages."""
 

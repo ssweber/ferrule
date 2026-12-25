@@ -261,7 +261,7 @@ def scaled_shape(shape: Shape, s: float) -> Shape:
 
 def scaled_symbol(sym: Symbol, s: float) -> Symbol:
     def slot(found: Slot) -> Slot:
-        return replace(found, x=found.x * s, y=found.y * s)
+        return replace(found, x=found.x * s, y=found.y * s, lift=found.lift * s)
 
     def stub(found: Stub | None) -> Stub | None:
         if found is None:
