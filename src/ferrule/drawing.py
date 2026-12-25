@@ -159,10 +159,10 @@ class Slot:
     over the ink of its symbol that such a letter would touch the ink.
 
     `angle` turns the text about its place, clockwise. On an upright page,
-    a text about a line reads from the bottom up, at -90. Such a text is the
-    name of a pin, the screw of a terminal, the marking of a core, or the name
-    and the references of a page cut. "Past the end of the widest line" then
-    counts along the text.
+    a text about a line reads from the bottom up, at -90, such as the name and
+    the references of a page cut. In a style that turns the names of the pins,
+    so do the screw of a terminal and the marking of a core.
+    "Past the end of the widest line" then counts along the text.
 
     `into` names the slot that prints
     this slot's text joined to its own, or None. A terminal can print its

@@ -663,7 +663,7 @@ def test_an_upright_part_with_its_pins_on_the_right_prints_its_number_on_the_lef
     assert tag.x < line and description.x < line and tag.y < description.y
     # No pin name stands between the stack and the symbol, so the stack ends at the ink.
     assert tag.x == pytest.approx(found.glyphs[index].box.x - st.label_gap)
-    assert (pin.anchor, pin.angle) == ("start", -90) and fonts.box(pin, st).x > line
+    assert (pin.anchor, pin.angle) == ("start", 0) and pin.x > line
     number = number_of(found, index)
     box = fonts.box(number, st)
     assert (number.anchor, number.angle) == ("middle", -90)

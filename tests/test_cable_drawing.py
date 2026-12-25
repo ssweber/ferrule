@@ -740,12 +740,12 @@ def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
 
 
 # The distance between two free pins in each style, in grid units of 0.1 inch. The lines of the
-# iec preset stand side by side, and a marking reads along its line. So a pin takes the width of
-# its PLC address, which is level. With level pin names, it takes the width of its marking. With
-# level lines, the iec preset prints the marking under the terminal, over the terminal of the
-# next line.
-PITCHES = {"us": 2, "iec": 3, "iec-level": 3, "iec, level names": 4}
-PITCHED = {**STYLES, "iec, level names": reading(STYLES["iec"], pin=False)}
+# iec preset stand side by side, so a pin takes the width of its marking. A turned marking reads
+# along its line, and the pin then takes the width of its PLC address, which is level. With level
+# lines, the iec preset prints the marking under the terminal, over the terminal of the next
+# line.
+PITCHES = {"us": 2, "iec": 4, "iec-level": 3, "iec, turned names": 3}
+PITCHED = {**STYLES, "iec, turned names": reading(STYLES["iec"], pin=True)}
 
 
 @pytest.mark.parametrize("preset", PITCHED)
@@ -806,10 +806,10 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
             # page says so. With level lines, the iec preset still leaves a little room there.
             crowded = [f for f in package(built, style).findings if f.code == "page-crowded"]
             assert bool(crowded) == (units < 0 and preset != "iec-level")
-            # One sentence speaks for the cable when its pins take more room than they need. The
-            # markings of the iec preset are turned, so one unit less is too close only where
-            # two pins that follow each other both have an address, which is level.
-            says(words, 1 if units > 0 else 9 if preset == "iec" else 18)
+            # One sentence speaks for the cable when its pins take more room than they need.
+            # With turned markings, one unit less is too close only where two pins that follow
+            # each other both have an address, which is level.
+            says(words, 1 if units > 0 else 9 if preset == "iec, turned names" else 18)
     # The slash of each core, four times as large, reaches a text at the next line.
     found = package(built, style)
     faults = page_checks.pitch_faults(built, replace(found, pages=tuple(map(slashed, found.pages))))

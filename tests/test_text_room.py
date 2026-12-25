@@ -209,9 +209,9 @@ SIDES = ("left", "right")
 """Each value of `LabelStyle.upright_pins`."""
 
 
-def sided(way: str, side: str) -> Style:
-    """Return the style *way* with the pin names of upright pages on *side*."""
-    style = WAYS[way]
+def sided(way: str, side: str, along: bool = False) -> Style:
+    """Return the style *way* with the pin names of upright pages on *side*, turned when *along* is True."""
+    style = reading(WAYS[way], pin=along)
     return replace(style, labels=replace(style.labels, upright_pins=side))
 
 
@@ -220,10 +220,15 @@ WITH_ZIPLINKS = [case for case in room.COMPOSED if case.id in SAMPLED or case.id
 """The drawings of `COMPOSED`, and those that wire the module of a ZIPLink in every other way."""
 
 
-@pytest.mark.parametrize(("drawing", "side"), cross(WITH_ZIPLINKS, {side: side for side in SIDES}))
-def test_each_text_of_an_upright_page_of_the_us_preset_has_room(drawing: str, side: str) -> None:
+@pytest.mark.parametrize(
+    ("drawing", "side", "along"),
+    cross(WITH_ZIPLINKS, {side: side for side in SIDES}, {"turned": True, "level": False}),
+)
+def test_each_text_of_an_upright_page_of_the_us_preset_has_room(
+    drawing: str, side: str, along: bool
+) -> None:
     built = built_of(drawing)
-    pages = package(built, sided("us-upright", side))
+    pages = package(built, sided("us-upright", side, along))
     assert near(built, pages) == []
     assert room.faults(built, pages) == []
 
@@ -254,41 +259,43 @@ ROWS = {
 
 @pytest.mark.parametrize("terminals", ["joined", "split"])
 @pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("way", WAYS)
 @pytest.mark.parametrize("row", ROWS)
 def test_a_wire_number_stands_clear_of_the_terminal_name_of_the_next_line(
-    row: str, way: str, side: str, terminals: str
+    row: str, way: str, side: str, terminals: str, along: bool
 ) -> None:
-    """The run gets longer for the name, and the lines of an upright page stay close together.
+    """The run gets longer for a turned name, and the lines of an upright page stay close together.
 
-    A split terminal prints its strip name level. So the names of two strips
-    side by side spread the lines.
+    A level name spreads the lines instead. A split terminal prints its strip
+    name level, so the names of two strips side by side spread them too.
     """
     rails, parts = ROWS[row]
     text = TERMINALS.format(rails=rails, parts=parts)
     built = room.build(text)
-    style = sided(way, side)
+    style = sided(way, side, along)
     style = replace(style, labels=replace(style.labels, terminals=terminals))
     pages = package(built, style)
     assert near(built, pages) == []
     assert [each for page in pages.pages for each in overlaps(page.placed)] == []
-    if style.direction == UPRIGHT and (terminals == "joined" or "TC" not in parts):
+    if along and style.direction == UPRIGHT and (terminals == "joined" or "TC" not in parts):
         (page,) = pages.pages
         assert room.spacing(page.placed, "MTR1") == [style.line_gap] * 2
 
 
 @pytest.mark.parametrize("terminals", ["joined", "split"])
 @pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("way", WAYS)
 def test_the_strip_name_of_a_ziplink_stands_level_and_clear_of_its_terminal(
-    way: str, side: str, terminals: str
+    way: str, side: str, terminals: str, along: bool
 ) -> None:
     """The free pins of the module print its name once, on a line of its own."""
     (text,) = (
         case.values[0] for case in room.COMPOSED if case.id == "a pinned common under an output"
     )
     built = room.build(text)
-    style = sided(way, side)
+    style = sided(way, side, along)
     style = replace(style, labels=replace(style.labels, terminals=terminals))
     pages = package(built, style)
     names = [

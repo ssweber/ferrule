@@ -1,9 +1,10 @@
 """Say where each text of a page stands by its line or its symbol, on a level page and on an upright one.
 
 Every text of a level page reads from left to right. On an upright page, a
-text about a line or about a point on it, such as a wire number or the name
-of a pin, reads along the line, from the bottom up. A text about a part,
-such as a tag, stays level (`ferrule.style.TextLevel.along`). So you can't
+text about a line, such as a wire number, reads along the line, from the
+bottom up. A text about a part, such as a tag or the name of a pin, stays
+level. A style can turn the names of the pins too
+(`ferrule.style.TextLevel.along`). So you can't
 turn a level page's labels to get an upright page's labels. `LABELS` has
 one `Labels` for each `Flow`, and it is the one table of what differs. The
 code of a page looks up its `Labels` once, and it asks no other question

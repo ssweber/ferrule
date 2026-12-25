@@ -352,8 +352,8 @@ def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str, al
 
 LONG_ROWS = {
     "a wire that the build names at two places, seed 361": 4,
-    # With level pin names, the cut picks breaks that make 9 pages here (#498).
-    "a wire that the build names at two places, seed 529": 6,
+    # The cut picks breaks that make 9 pages here, where 6 are possible (#498).
+    "a wire that the build names at two places, seed 529": 9,
     "a row with no body that does not fit below the rows around it, from Hypothesis": 8,
     "a rail chains past a page that draws it only under names, Hypothesis": 8,
     "a down arrow toward a page that sets the rest of its block aside, Hypothesis": 4,
@@ -544,8 +544,7 @@ with Sheet("One"):
 def test_the_rules_find_a_placement_that_gives_no_room(
     part: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The long marking of a spare core needs a wider gap between two lines when it is level.
-    style = reading(STYLES["iec"], pin=part != "the gaps")
+    style = STYLES["iec"]
     # Centered ZIPLink pin names fit even in an unexpanded box. Use
     # names that actually need the extra width to exercise that check.
     built = build({"the gaps": CABLES[LONG_SPARE], "the boxes": LONG_NAMES}.get(part, PLUGS))

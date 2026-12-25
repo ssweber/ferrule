@@ -103,7 +103,7 @@ class Types(_ByRole[Font, Type]):
     port: Type = Type(8.5)
     cable: Type = Type(6.5)
     description: Type = Type(6.5)
-    pin: Type = Type(5, along=True)
+    pin: Type = Type(5)
     number: Type = Type(6.5, along=True)
     rail: Type = Type(7, along=True)
     mark: Type = Type(10)
@@ -492,8 +492,9 @@ class TextLevel:
 
     `along` counts on an upright page, for a text about a line or about a
     point on it. When it is True, such a text reads from the bottom up,
-    along the line. A text about a part stays level, and so does every text
-    of a level page.
+    along the line. A preset turns only the texts about a line, such as wire
+    numbers. The name of a pin is about its device, so it stays level unless a
+    file turns it. Every text of a level page is level.
     """
 
     size: Size | float
@@ -538,7 +539,7 @@ class TextLevels(_ByRole[Font, TextLevel]):
     port: TextLevel = TextLevel("large")
     cable: TextLevel = TextLevel("middle")
     description: TextLevel = TextLevel("middle")
-    pin: TextLevel = TextLevel("small", along=True)
+    pin: TextLevel = TextLevel("small")
     number: TextLevel = TextLevel("middle", along=True)
     rail: TextLevel = TextLevel("middle", along=True)
     mark: TextLevel = TextLevel("large")

@@ -1106,7 +1106,7 @@ SIDES = pytest.mark.parametrize("side", ["left", "right"])
 """Each value of `Style.labels.upright_pins`."""
 
 TURNS = {"turned": True, "level": False}
-"""Each value of `along` for the pin names, by its id. The presets turn them, and a file can set them level."""
+"""Each value of `along` for the pin names, by its id. The presets keep them level, and a file can turn them."""
 
 TURNED = pytest.mark.parametrize("along", TURNS.values(), ids=TURNS)
 
@@ -1204,17 +1204,17 @@ def test_level_pin_names_of_an_upright_symbol_center_in_boxes_and_stand_beside_e
         assert slot.y < pin.y if top else slot.y - size > pin.y
 
 
-def test_the_default_style_prints_upright_pin_names_turned_and_on_the_left() -> None:
+def test_the_default_style_prints_upright_pin_names_level_and_on_the_left() -> None:
     assert STYLE.labels.upright_pins == "left"
     slots = symbols.symbol("contact", style=directed(STYLE, UPRIGHT)).slots
-    names = {s.pin: s for s in slots if s.name == "pin"}
+    assert {(s.anchor, s.angle) for s in slots if s.name == "pin"} == {("end", 0)}
+    turned = symbols.symbol("contact", style=upright_style("ansi", True)).slots
+    names = {s.pin: s for s in turned if s.name == "pin"}
     assert {pin: (s.anchor, s.angle) for pin, s in names.items()} == {
         "in": ("start", -90),
         "out": ("end", -90),
     }
     assert all(s.x < 0 for s in names.values())
-    level = symbols.symbol("contact", style=upright_style("ansi", False)).slots
-    assert {(s.anchor, s.angle) for s in level if s.name == "pin"} == {("end", 0)}
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -197,17 +196,15 @@ def test_the_marks_of_three_lines_stand_over_each_other(tmp_path: Path, way: str
 def test_with_no_stated_color_nothing_on_a_page_moves(tmp_path: Path, way: str) -> None:
     """A drawing has marks only where it states a color, and the other pages stay the same.
 
-    A mark on page 3 makes its run longer. So a reference of page 2 can name
-    another zone of page 3, and only the letter of the zone differs then.
+    The pages have no box around a location. A box and a mark on one run make
+    the run longer, and page 2 then names another zone of page 3.
     """
-    with_marks, plain = (pages_of(tmp_path, text, way)[0] for text in (drawn("ls2"), drawn()))
+    with_marks, plain = (
+        replace(pages_of(tmp_path, text, way)[0], panels=()) for text in (drawn("ls2"), drawn())
+    )
     pages, bare = package(with_marks, WAYS[way]), package(plain, WAYS[way])
     assert not any(marks(page) for page in bare.pages)
-    marked, unmarked = (
-        re.sub(r"\(3-[A-Z]-", "(3-?-", svg(draw(built, found.pages[0])))
-        for built, found in ((with_marks, pages), (plain, bare))
-    )
-    assert marked == unmarked
+    assert svg(draw(with_marks, pages.pages[0])) == svg(draw(plain, bare.pages[0]))
 
 
 @pytest.mark.parametrize("states", MORE)

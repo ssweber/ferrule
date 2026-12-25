@@ -168,10 +168,7 @@ def test_a_size_that_comes_from_the_look_follows_the_file(folder: Path) -> None:
     assert found.style == looked(us, replace(us.look, texts=(9, 10, 12)))
     assert (us.label_gap, us.types.tag) == (3, Type(8, bold=True))
     assert (found.style.label_gap, found.style.line_clear, found.style.text_gap) == (4.5, 4.5, 3)
-    assert (found.style.types.pin, found.style.types.tag) == (
-        Type(9, along=True),
-        Type(12, bold=True),
-    )
+    assert (found.style.types.pin, found.style.types.tag) == (Type(9), Type(12, bold=True))
 
 
 def test_a_size_that_the_file_sets_stands_when_the_look_changes_too(folder: Path) -> None:
@@ -190,7 +187,7 @@ def test_the_levels_of_a_text_and_a_line_reach_its_size_and_its_pen(folder: Path
         '[line.detail]\nweight = "wire"\ndashed = true\n',
     )
     us = PRESETS["us"]
-    assert found.style.types == replace(us.types, pin=Type(8, bold=True, along=True))
+    assert found.style.types == replace(us.types, pin=Type(8, bold=True))
     assert found.style.pens == replace(us.pens, detail=Pen(us.pens.line.width, us.pens.link.dash))
 
 
@@ -200,7 +197,7 @@ def test_a_text_and_a_line_take_a_number_of_points(folder: Path) -> None:
         text = f'style = "us"\n{look}text.pin.size = 6.5\nline.grid.weight = 1\ntext.mark.size = "small"\n'
         found = read(folder, text)
         assert found.findings == ()
-        assert found.style.types == replace(us.types, pin=Type(6.5, along=True), mark=Type(6))
+        assert found.style.types == replace(us.types, pin=Type(6.5), mark=Type(6))
         assert found.style.pens == replace(us.pens, grid=Pen(1))
 
 
@@ -241,11 +238,11 @@ def test_the_grid_unit_reaches_the_pens(folder: Path) -> None:
     assert found.style.pens.line.width == 2 * PRESETS["us"].pens.line.width
 
 
-def test_the_file_sets_the_pin_names_level(folder: Path) -> None:
+def test_the_file_turns_the_pin_names(folder: Path) -> None:
     iec = PRESETS["iec"]
-    found = read(folder, 'style = "iec"\n[text.pin]\nalong = false\n')
-    assert (iec.types.pin.along, found.findings) == (True, ())
-    assert found.style == reading(iec, pin=False)
+    found = read(folder, 'style = "iec"\n[text.pin]\nalong = true\n')
+    assert (iec.types.pin.along, found.findings) == (False, ())
+    assert found.style == reading(iec, pin=True)
 
 
 def test_the_file_turns_the_pages(folder: Path) -> None:
@@ -259,7 +256,7 @@ def test_a_pyproject_toml_sets_the_same_keys(folder: Path) -> None:
         'size = "large"\nturn = 1\n'
     )
     found = read(folder, text, "pyproject.toml")
-    assert found.style.types.pin == Type(8, along=True)
+    assert found.style.types.pin == Type(8)
     (fault,) = found.findings
     assert (fault.code, fault.where.line, under(fault)) == ("config-key", 7, "turn")
 
