@@ -75,14 +75,14 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
 
     The second value holds the text at the stub of each pin of a figure that a
     `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1", or to a rail
-    that is not its own point, such as "PE / 120-N" at a grounded output. It
-    holds such a text for a grounded pin of any figure, because the name of the
-    pin's point says nothing of the ground. The third value holds each wire of such a device that no row draws. It is True
-    when the figures print the wire: the name of a rail, the pin of another
-    figure, or the pin of an output whose symbol has a line to the name of its
-    point, such as X1 of a transformer (`ferrule.grid.outlets`). Otherwise an
-    arrow has to draw it. A wire with no arrow keeps its `wire-not-drawn`
-    info.
+    that is not its own point, such as "PE / 120-N" at a grounded output. A
+    power supply in a row has a figure too, and it gets the text of a grounded
+    output in the same way. The third value holds each wire of these pins that
+    no row draws. It is True when the figures print the wire: the name of a
+    rail, the pin of another figure, or the pin of an output whose symbol has a
+    line to the name of its point, such as X1 of a transformer
+    (`ferrule.grid.outlets`). Otherwise an arrow has to draw it. A wire with no
+    arrow keeps its `wire-not-drawn` info.
     """
     built = started(built)
     free = _undrawn(built)
@@ -103,8 +103,8 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     ]
     alone = {pin.tag for pin, _, wire, _ in ends if wire.sheet is None}
     figured = alone | {d.tag for d in built.devices if d.drawn_as and d.sheet is not None}
-    # A `.pin()` that grounds an output is on the point of the earth, and not on the output's.
-    # The figure of a device in a row says so too.
+    # A `.pin()` that grounds an output of a device in a row. Its wire is on the point of the
+    # earth, and not on the output's, so the name of the output's point doesn't show it.
     grounded = [
         (pin, far, wire, wire.point)
         for wire in built.wires

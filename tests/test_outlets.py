@@ -289,6 +289,22 @@ def test_an_output_that_only_its_own_sheet_uses_has_a_plain_name(style: Style) -
     assert ends(page) == []
 
 
+@pytest.mark.parametrize("apart", [False, True], ids=["on one sheet", "on two sheets"])
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_two_outputs_that_start_one_block_have_room_for_their_names(
+    style: Style, apart: bool
+) -> None:
+    """Issue 458: each output had a symbol of its own, and the names "T1:X1" and "T1:X2" met."""
+    rows = "    with power(T1.x1, T1.x2), wire(FU1): load(M2)\n"
+    found = pages(ONE, DRAWN + ('with Sheet("B"):\n' if apart else "") + rows, style)
+    first, last = found.pages[0], found.pages[-1]
+    # The number at the end of each output's line says which name is X1.
+    assert names(first) == [("arrow" if apart else "point", text) for text in ("1", "2")]
+    assert {"T1 / 1", "T1 / 2"} <= {glyph.text for glyph in last.placed.grid.glyphs}
+    if apart:
+        assert_cited(found, style)
+
+
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 def test_an_output_with_a_name_that_no_row_starts_from_has_the_name(style: Style) -> None:
     rows = DRAWN + '    with power(T1.x1("24h"), T1.x2("24n")): ...\n'

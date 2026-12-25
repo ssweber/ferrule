@@ -421,6 +421,39 @@ def test_an_info_names_a_few_wires_and_counts_the_others(tmp_path: Path) -> None
     assert "write it as a row in place of the .pin()" in found.hint
 
 
+def test_the_info_of_contacts_after_a_return_pin_names_the_load(tmp_path: Path) -> None:
+    """Issue 229: no row names the point between the two contacts, so no arrow can stand there."""
+    text = """from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS1, LT1 = LimitSwitch("LS1"), PilotLight("LT1")
+    R1, R2 = ControlRelay("R1"), ControlRelay("R2")
+LT1.pin("X2", And(R1.contact, R2.contact, N))
+with Sheet("S"):
+    with power(P, ret=N):
+        load(R2)
+        with wire(LS1) as X:
+            load(R1)
+"""
+    built = build_text(tmp_path, text + 'LT1.pin("X1", X)\n', "panel.py")[1]
+    assert built.errors == []
+    (found,) = _mismatches(built)
+    assert (found.code, found.where.line) == ("wire-not-drawn", 7)
+    assert found.message == (
+        "no sheet draws the wire from LT1:X2 to R1:13, the wire from R1:14 to R2:13"
+        " and the wire from N to R2:14"
+    )
+    assert found.hint is not None
+    assert found.hint.endswith(
+        "To draw the contacts that the .pin() of LT1 names, end a row at LT1"
+    )
+    # The page draws every wire once the user does what the hint says.
+    built = build_text(tmp_path, text + "            load(LT1)\n", "panel.py")[1]
+    assert built.errors == []
+    assert _mismatches(built) == []
+
+
 # The rows of the first sheet and of the second sheet, and the sheet that names the wire.
 SPLIT = {
     "the bar": (("X1.PE",), ("M1", "M1.earth"), '3 "T"'),

@@ -4082,12 +4082,14 @@ class _Composer:
         line would print its tag and its reference on the line beside it.
         The figure of a block device says which output has which number, and
         `ferrule.grid.page` places the figure for these names too. A
-        transformer is no block device. It starts at its pins, because no
-        page would say which number is X1.
+        transformer has no figure. When a row draws its symbol, the line at
+        each output there ends at the number (`Outlets.first`). When no row
+        does, the lines start at the pins, because no page would say which
+        number is X1.
         """
         return (
             isinstance(ref, BuiltPartRef)
-            and ref.device in self.blocks
+            and (ref.device in self.blocks or ref.device in self.outlets.first)
             and len(ref.pins) == 1
             and any(ref in _parts(source) for source in block.sources)
             and any(at.pin in self.outputs for at in ref.pins[0])

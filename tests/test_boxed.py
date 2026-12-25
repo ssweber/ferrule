@@ -57,6 +57,42 @@ THREE = HEAD.replace(
 )
 DRIVE = 'VFD1 = Drive("VFD1").pin(Earth, PE)'
 FED = f'{DRIVE}.pin("R/L1", L1).pin("S/L2", L2).pin("T/L3", L3)'
+# Two sensors plug into one field box, and they share the leads BN and BU of its cable.
+BOX = """from ferrule import *
+from ferrule.hardware.generic import *
+from ferrule.parts import Attach, Pin
+class Prox(Sensor, connector=M12_4): ...
+class Box2(FieldBox, connector=M12_4):
+    BN, BU, WH, GN = (Pin(c, wires=1) for c in ("BN", "BU", "WH", "GN"))
+    port1 = Attach("BN", "BU", "WH", kind="connector", numbers=["1", "3", "4"])
+    port2 = Attach("BN", "BU", "GN", kind="connector", numbers=["1", "3", "4"])
+P, N = Rail.supply("P", "N", volts="24vdc")
+with Location("Main"):
+    FU1, LS1, LS2 = Fuse("FU1", amps=1), LimitSwitch("LS1"), LimitSwitch("LS2")
+    R1, R2 = (ControlRelay(tag).spare("contact") for tag in ("R1", "R2"))
+with Location("Field"):
+    PX1, PX2 = Prox("PX1"), Prox("PX2")
+    BOX1 = Box2("BOX1").mount(port1=PX1, port2=PX2)
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(LS1) as X: load(R1)
+        with wire(LS2) as Y: load(R2)
+    with power(P), wire(FU1) as F: ...
+PX1.pin("BN", F).pin("BU", N).pin("BK", X)
+PX2.pin("BN", F).pin("BU", N).pin("BK", Y)
+"""
+GROUNDED = """from ferrule import *
+from ferrule.hardware.generic import *
+L1, N = Rail.supply("L1", neutral="N", volts="120vac")
+PE = Rail.earth("PE")
+with Location("Main"):
+    LS1, R1 = LimitSwitch("LS1"), ControlRelay("R1").spare("contact")
+    PS1 = PowerSupply("PS1", volts_in="120vac", volts_out="24vdc").pin(Earth, PE).pin("-", PE)
+with Sheet("S"):
+    with power(L1, ret=N): load(PS1)
+    with power(PS1["+"], ret=PS1["-"]):
+        with wire(LS1): load(R1)
+"""
 
 # Each case is a drawing, the arrows of each page, and the texts of each figure of each page. The
 # texts are each pin with what it goes to, then the tag, then the description.
@@ -334,6 +370,40 @@ T1.pin("H1", A).pin("H2", B)
         'LT1.pin("X1", R2["A1"]).pin("X2", N)\n',
         [[]],
         [["X1 R2-A1 / P X2 N LT1 Power on"]],
+    ),
+    # Issue 229: the build has one wire for each shared lead, and the box of PX2 left it out.
+    "two sensors that share the leads of a field box": (
+        BOX,
+        [["PX1-BK", "PX1-BN", "PX2-BK", "PX2-BN"]],
+        [["BN FU1-2 / 3 BU N BK LS1-14 / 1 PX1", "BN FU1-2 / 3 BU N BK LS2-14 / 2 PX2"]],
+    ),
+    # The row draws the wire to the lead BN at PX1, so the box of PX2 gives only its number.
+    "a sensor that shares a lead with one in a row": (
+        BOX.replace("        with wire(LS1) as X: load(R1)\n", "")
+        .replace(
+            "wire(FU1) as F: ...",
+            "wire(FU1, LS1) as F: ...\n    with power(F, ret=N), wire(PX1): load(R1)",
+        )
+        .replace('PX1.pin("BN", F).pin("BU", N).pin("BK", X)\n', ""),
+        [["PX2-BK"]],
+        [["BN 3 BU N BK LS2-14 / 1 PX2"]],
+    ),
+    # Issue 229: a row draws PS1, and neither a page nor a finding had the wire from PE to PS1:-.
+    "a grounded supply in a row": (GROUNDED, [[]], [["L L1 N N + 1 - PE / 3 PE PS1"]]),
+    # Issue 229: both marks looked the same.
+    "devices on two earth rails": (
+        THREE.replace("P, N =", 'IE = Rail.earth("IE")\nP, N =')
+        + f'    {FED}.spare("U/T1", "V/T2", "W/T3")\n'
+        + 'with Location("Field"): M1 = Motor("M1").pin(Earth, IE)\n'
+        + ROWS.replace('"S"', '"S", show=[VFD1]')
+        + 'M1.pin("T1", L1).pin("T2", L2).pin("T3", L3)\n',
+        [[]],
+        [
+            [
+                "R/L1 L1 S/L2 L2 T/L3 L3 PE PE U/T1 spare V/T2 spare W/T3 spare VFD1",
+                "T1 L1 T2 L2 T3 L3 PE IE M1",
+            ]
+        ],
     ),
     "a motor whose earth goes to a drive": (
         """from ferrule import *

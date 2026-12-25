@@ -23,10 +23,11 @@ would then fail a drawing that the user can't change (issue #229). To find
 the faults that follow from these wires, `mismatches()` runs the check again
 on the build without them. The faults that are then gone are not reported.
 
-The page draws no ground wire that a `.pin()` puts on a pin of a supply,
-as `.pin("X2", PE)` on a transformer does. The user can write the wire as a
-row, which the page draws. So the wire gets an `earth-not-drawn` warning
-that gives the row.
+A `.pin()` can put a ground wire on a pin of a supply, as `.pin("X2", PE)` on
+a transformer does. The figure of a power supply prints the rail at that pin
+(`ferrule.grid.boxed`). A transformer in a row has no figure, so no page draws
+its wire. The user can write the wire as a row, and the page then draws it. So
+the wire gets an `earth-not-drawn` warning that gives the row.
 
 The build lists no sheet for a wire when only a `.pin()` asks for it and no
 row names a device pin at its ends. `off_sheets()` names these wires in one
@@ -49,6 +50,7 @@ from ferrule.built import (
     BuiltSheet,
     BuiltWire,
     drawing_sheets,
+    odd_returns,
     source_pins,
     windows_of,
 )
@@ -140,7 +142,7 @@ def mismatches(
     ]
     if left := left - grounded:
         wires = [wire for wire in built.wires if wire.id in left]
-        found.append(_info(wires, f"{_sheet(pages)} does not draw"))
+        found.append(_info(built, wires, f"{_sheet(pages)} does not draw"))
     return found
 
 
@@ -193,7 +195,7 @@ def off_sheets(
         if earths.isdisjoint((wire.start, wire.end))
         or told.isdisjoint((tag_of(end), Where(wire.file, wire.line)) for end in undrawn[wire.id])
     ]
-    return [_info(left, "no sheet draws")] if left else []
+    return [_info(built, left, "no sheet draws")] if left else []
 
 
 def _told(fault: Fault) -> bool:
@@ -249,8 +251,15 @@ def _warning(
     )
 
 
-def _info(wires: Sequence[BuiltWire], says: str) -> Finding:
-    """Return the info that names the first of *wires* after *says*, such as "no sheet draws"."""
+def _info(built: BuiltProject, wires: Sequence[BuiltWire], says: str) -> Finding:
+    """Return the info that names the first of *wires* after *says*, such as "no sheet draws".
+
+    No row can stand in place of a `.pin()` with contacts after a Return pin,
+    such as `LT1.pin("X2", And(R1.contact, N))`. The page draws these contacts
+    when a row ends at the load, so the hint names the load.
+    """
+    ends = {end for wire in wires for end in (wire.drawn or (wire.start, wire.end))}
+    loads = sorted({pin.tag for pin in odd_returns(built) if pin in ends})
     return finding(
         "wire-not-drawn",
         Where(wires[0].file, wires[0].line),
@@ -260,6 +269,10 @@ def _info(wires: Sequence[BuiltWire], says: str) -> Finding:
             " type fits, or some of the wires that only a .pin() asks for. To draw a wire of a"
             " .pin(), write it as a row in place of the .pin(). To draw the name of a supply's output,"
             " start a row at the name"
+            + "".join(
+                f". To draw the contacts that the .pin() of {tag} names, end a row at {tag}"
+                for tag in loads
+            )
         ),
         level="info",
     )
