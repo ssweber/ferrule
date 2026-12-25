@@ -199,6 +199,13 @@ def _read(
                     read = read_color(value)
                     assert isinstance(read, NoColor)
                     problem, allowed_here = read.problem, read.hint()
+                if above == (COLORS_KEY,) and (key == STYLE_KEY or key in _fields(Style)):
+                    # TOML puts a line in the table that stands above it.
+                    allowed_here = (
+                        f"`{key}` is a setting of the pages. Move its line above"
+                        f" `[{COLORS_KEY}]` and the other tables of settings. In pyproject.toml, put"
+                        " it under `[tool.ferrule]`"
+                    )
                 faults.append(Fault("value", path, problem, allowed_here))
 
 

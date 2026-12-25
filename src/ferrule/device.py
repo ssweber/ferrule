@@ -1664,6 +1664,7 @@ class Device:
             estop=cls.estop,
             main=main,
             premade=cls.premade,
+            module=bool(hosts),
             boxed=cls.boxed,
             gauge=cls._gauge,
             pigtail=cls.pigtail
@@ -4873,10 +4874,15 @@ def _values(
     for name in KEYWORDS:
         if getattr(device, name) is not None and name not in cls.takes:
             fits = [f"{k}=" for k in cls.takes if k in KEYWORDS]
+            taking = _takes_of_load(device, name, parts)
+            if taking is not None:
+                hint = f"write {taking} in the class {cls.__name__}, or remove {name}="
+            else:
+                hint = f"write {_or(fits)}" if fits else f"remove {name}="
             current().report(
                 "rating-keyword",
                 site(at, f"{cls.__name__} takes no {name}=", f"{name}="),
-                hint=f"write {_or(fits)}" if fits else f"remove {name}=",
+                hint=hint,
             )
 
     def left(values: list[Value], stated: Collection[tuple[str, Collection[str]]]) -> list[Value]:
@@ -6818,6 +6824,37 @@ def family_hint(device: Device, family: str) -> Hint:
 def _one_ac(volts: Voltage) -> bool:
     """Return True if *volts* is one AC voltage: not DC, not AC/DC and not a range."""
     return volts.ac and not volts.dc and volts.low == volts.high
+
+
+def _takes_of_load(device: Device, name: str, parts: Mapping[str, Part]) -> str | None:
+    """Return the `takes` that lets the type of *device* accept the keyword *name*, as code.
+
+    It has what `takes` has, and each keyword of a plain load that the
+    declaration writes. The value is None unless *name* fits a load and
+    exactly one of *parts* is a load. With several loads, only the user
+    knows which one it describes. It is also None for a type of
+    `ferrule.hardware`, which the user can't change, and when such a type
+    under the class has a `takes`. That one leaves *name* out for a reason:
+    the watts of a motor are what its shaft gives.
+    """
+    cls = type(device)
+    loads = [key for key, part in parts.items() if part.role == "Load"]
+    chosen = any(
+        base.__module__.startswith("ferrule.hardware") and (base is cls or "takes" in vars(base))
+        for base in cls.__mro__
+    )
+    if name not in _OF_LOADS or len(loads) != 1 or chosen:
+        return None
+    given = {k: (kind, *loads) for k, kind in _OF_LOADS.items() if getattr(device, k) is not None}
+    entries = []
+    for keyword, entry in (given | dict(cls.takes)).items():
+        words = ", ".join(f'"{word}"' for word in entry)
+        entries.append(f'"{keyword}": ({words})')
+    return f"takes = {{{', '.join(entries)}}}"
+
+
+# The keywords of a plain load, each with the kind of value that it states.
+_OF_LOADS: dict[str, Kind] = {"volts": "volts", "watts": "draw", "va": "draw", "ma": "draw"}
 
 
 def _or(items: Sequence[str]) -> str:

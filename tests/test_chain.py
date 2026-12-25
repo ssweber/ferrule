@@ -7,6 +7,7 @@ builds the drawings in GOOD with their rows and declarations in other orders.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 
 import pytest
@@ -473,8 +474,14 @@ SHARED = panel(
 )
 SHARES_HINT = (
     "the chain of SS2:14 may pass a screw of this one; put a terminal or a distribution block "
-    "before these devices, or delete this entry"
+    "before these devices, or "
 )
+
+
+def freed(built: BuiltProject, key: str) -> str:
+    """Return the end of the hint that says how to delete the chain *key* from the lock."""
+    return f'delete the entry with ferrule unlock "{built.file}" --table chains "{key}"'
+
 
 # Each lock entry that the build can't follow, with the label of its lock-chain warning and the
 # chain that the build made by the rows instead, or None for no chain.
@@ -553,9 +560,9 @@ def test_a_lock_entry_the_build_cannot_follow_is_a_warning(tmp_path: Path, name:
             f"entry as {expected}, or change the rows so that the entry fits"
         )
     elif text == SHARED:
-        assert hint == SHARES_HINT
+        assert hint == SHARES_HINT + freed(built, key)
     else:
-        assert hint == "the build made no chain from this screw; delete this entry"
+        assert hint == f"the build made no chain from this screw; {freed(built, key)}"
     # The build chains the wires as if the lock had no entry.
     lock.unlink()
     _, plain = build_any(tmp_path, text)
@@ -620,8 +627,24 @@ def test_an_entry_never_takes_the_chain_of_another_screw(
     assert built.chains == plain.chains
     assert built.wires == plain.wires
     assert stale(built) == [
-        ("the chain shares a screw with another chain", 2, "warning", SHARES_HINT)
+        (
+            "the chain shares a screw with another chain",
+            2,
+            "warning",
+            SHARES_HINT + freed(built, "SS1:14"),
+        )
     ]
+
+
+def test_the_command_in_the_hint_deletes_the_chain(tmp_path: Path) -> None:
+    text, entry, *_ = STALE["the screw has room"]
+    lock, built = locked(tmp_path, text, entry)
+    ((*_, hint),) = stale(built)
+    # A shell reads the command as `shlex` does with these paths.
+    command = shlex.split(hint.partition("ferrule ")[2].replace("\\", "/"))
+    assert main(command) == 0
+    assert "SS1:14" not in lock.read_text(encoding="utf-8")
+    assert stale(ferrule.build(ferrule.record(built.file or ""))) == []
 
 
 @pytest.mark.parametrize(

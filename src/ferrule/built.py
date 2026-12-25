@@ -1100,6 +1100,9 @@ class BuiltDevice:
     such as a module that fits no face. Its `tag` is then the name of its
     type in angle brackets, and the BOM counts it under no tag.
 
+    `module` is True for a PLC CPU or a module that plugs into one: its type
+    declares an option with `Host()`, as each `PlcModule` does.
+
     `premade` is True for a pre-made cable, such as a cordset. `cores` lists
     the pins that are cores of that cable, so a screw of a field box is not
     in it. It is empty for any other device. `gauge` is the size that the
@@ -1135,6 +1138,7 @@ class BuiltDevice:
     included_with: str | None = None
     settings: dict[str, str] = field(default_factory=dict)
     tagged: bool = True
+    module: bool = False
     premade: bool = False
     cores: tuple[str, ...] = ()
     gauge: str | None = None

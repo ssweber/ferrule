@@ -1135,6 +1135,32 @@ def test_the_warning_about_a_green_wire_cites_the_standard(tmp_path: Path) -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("line", "problem"),
+    [
+        ("draw_spares = false", "false is not a color"),
+        ('style = "iec"', "'iec' is not a color"),
+    ],
+)
+def test_a_setting_of_the_pages_below_the_colors_says_to_move_it(
+    tmp_path: Path, line: str, problem: str
+) -> None:
+    toml = tmp_path / "ferrule.toml"
+    table = '[wire_colors]\npower = "BLK"\n'
+    toml.write_text(f"{table}{line}\n", encoding="utf-8")
+    (found,) = [f for f in preset(tmp_path / "panel.py").findings if f.code == "config-value"]
+    assert found.message.startswith(problem)
+    assert found.hint == (
+        f"`{line.split()[0]}` is a setting of the pages. Move its line above `[wire_colors]` and "
+        "the other tables of settings. In pyproject.toml, put it under `[tool.ferrule]`. ferrule "
+        "ignores this key until you change it"
+    )
+    # The file is right once the line stands there.
+    toml.write_text(f"{line}\n{table}", encoding="utf-8")
+    codes = {f.code for f in preset(tmp_path / "panel.py").findings}
+    assert codes <= {"style-default"}
+
+
 @pytest.mark.parametrize("table", ["", '[wire_colors]\nearth = "GRN/YEL"\n'])
 def test_a_green_ground_wire_is_right(tmp_path: Path, table: str) -> None:
     # The .pin() on the minus output bonds the supply to earth.

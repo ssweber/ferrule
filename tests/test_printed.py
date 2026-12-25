@@ -131,6 +131,7 @@ NAMED = {
     "e-stop": 'ES1 = EStop("ES1")',
     "red e-stop": 'ES1 = GCX3226_24("ES1").mount(ECX1040())',
     "red e-stop for 120 V": 'ES1 = GCX3226_120("ES1")',
+    "solenoid valve": 'SV1 = SolenoidValve("SV1")',
     "gas valve": 'GV1 = GasValve("GV1")',
     "HMI": 'HMI1 = HMI("HMI1")',
     "horn": 'AH1 = Horn("AH1")',

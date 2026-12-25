@@ -160,6 +160,7 @@ __all__ = [
     "Selector",
     "Sensor",
     "Sensor2W",
+    "SolenoidValve",
     "Suppressor",
     "TempSwitch",
     "Thermocouple",
@@ -856,6 +857,7 @@ class PlcModule(Device):
       of the two that takes +. A relay output writes `symmetric=True` and no
       `Reference`.
     - An analog or thermocouple input is `Input("CH1+", "CH1-")`.
+    - An analog output is `Source("I+", "I-", signal="4..20ma")`.
     - A CPU takes its own supply through a `Load` named `logic`. A module
       that takes its power through the CPU's bus writes
       `logic = Bus("cpu", "logic")`, and its declaration names the CPU with
@@ -1747,11 +1749,22 @@ class ContactBlock(Device):
 
 
 @dataclass(kw_only=True)
-class GasValve(Device):
-    """A gas solenoid valve (SV1)."""
+class SolenoidValve(Device):
+    """A solenoid valve, for air, water or oil (SV1). A row opens it with `load(SV1)`.
+
+    `volts=` is the voltage of its coil, and `watts=`, `va=` or `ma=` is
+    what the coil draws: `SolenoidValve("SV1", "Fill", volts="24vdc",
+    watts=4)`. The coil is on 1 and 2. A valve with other labels maps them,
+    such as `labels = {"1": "A1", "2": "A2"}`.
+    """
 
     takes = _load_keywords("coil")
     coil = Load("1", Return("2"), symbol="valve")
+
+
+@dataclass(kw_only=True)
+class GasValve(SolenoidValve):
+    """A solenoid valve for a fuel gas (SV1). It is a `SolenoidValve` under a name of its own."""
 
 
 @dataclass(kw_only=True)

@@ -12,6 +12,8 @@ from ferrule.currents import STAR, WINDING, Doubt
 from ferrule.declare import Rail
 from ferrule.findings import Frame, Level, Where, site
 from ferrule.hints import Hint, Words, spread
+from ferrule.ids import PinId
+from ferrule.lock import lock_path, unlock_command
 from ferrule.movers import throw_of, trips
 from ferrule.parts import Contact
 from ferrule.project import (
@@ -35,6 +37,20 @@ def connection_at(connection: Connection) -> Where:
     if decl is not None and connection.kind in ("pin", "feed") and decl.target_at is not None:
         return decl.target_at
     return connection.where
+
+
+def delete_entry(model: Model, table: str, key: PinId) -> str:
+    """Return how to delete the entry *key* of *table* from the lock, as a hint says it.
+
+    The hint gives the command where it can. The command reads the lock
+    beside the drawing, so it is no help when a script gave the build another
+    lock.
+    """
+    file, path = model.project.file or "", model.lock.path
+    command = unlock_command(file, table, str(key))
+    if command is None or path is None or path.resolve() != lock_path(file):
+        return f'delete the entry "{key}"'
+    return f"delete the entry with {command}"
 
 
 def target_at(decl: PinDecl) -> Where:

@@ -85,16 +85,18 @@ def channels(built: BuiltProject) -> list[Channel]:
     """Return each I/O channel of *built*.
 
     An I/O module is a device with an Input part or a `Group`, such as a
-    CLICK. Its channels are its Input parts, such as `x[1]`, and its
-    Through and Source parts, which are its outputs, such as `y[1]`. They
-    are its outputs whether a group holds them or not. The modules come in
-    the order of their tags, and the channels of a module in the order of
-    their names.
+    CLICK, and each `PlcModule` (`BuiltDevice.module`), such as a card that
+    has only analog outputs. Its channels are its Input parts, such as
+    `x[1]`, and its Through and Source parts, which are its outputs, such as
+    `y[1]`. They are its outputs whether a group holds them or not. The
+    modules come in the order of their tags, and the channels of a module in
+    the order of their names.
     """
     found = []
     for device in sorted(built.devices, key=lambda d: name_order(d.tag)):
         groups = [g for g in built.groups if g.device == device.tag]
-        if not groups and all(part.role != "Input" for part in device.parts):
+        reads = any(part.role == "Input" for part in device.parts)
+        if not (groups or reads or device.module):
             continue
         commons = {part: g.common_pins for g in groups for part in g.parts}
         found += [

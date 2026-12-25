@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ferrule.checks._common import connection_at
+from ferrule.checks._common import connection_at, delete_entry
 from ferrule.findings import Finding, Where, count, finding, site
 from ferrule.hints import Code, Hint, Words
 from ferrule.ids import keyable
@@ -84,7 +84,7 @@ def lock_chains(model: Model) -> list[Finding]:
                         f"{what}, so the build does not follow the entry",
                         str(key),
                     ),
-                    hint=f'{fix}, or delete the entry "{key}"',
+                    hint=f"{fix}, or {delete_entry(model, 'chains', key)}",
                     level="warning",
                 )
             )
@@ -103,10 +103,11 @@ def lock_chains(model: Model) -> list[Finding]:
         elif stale.shares is not None:
             hint = (
                 f"the chain of {model.text(stale.shares)} may pass a screw of this one; put a "
-                "terminal or a distribution block before these devices, or delete this entry"
+                "terminal or a distribution block before these devices, or "
+                f"{delete_entry(model, 'chains', key)}"
             )
         else:
-            hint = "the build made no chain from this screw; delete this entry"
+            hint = f"the build made no chain from this screw; {delete_entry(model, 'chains', key)}"
         found.append(
             finding(
                 "lock-chain",
