@@ -480,7 +480,7 @@ Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a te
 
 ferrule never reuses a wire number, because a wire in the panel may still have that marker. That holds for a number that you freed or edited, and for a number that a row no longer writes. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you typed 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
 
-`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages. [The look of the pages](look.md) shows the borders that you can choose, and where comments print.
+`ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages. [The look of the pages](look.md) shows the borders that you can choose, which way the circuits run, and where comments print.
 
 ## Next steps
 
