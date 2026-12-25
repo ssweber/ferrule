@@ -19,9 +19,11 @@ from ways import WAYS
 import ferrule
 from ferrule.built import BuiltProject
 from ferrule.grid.cells import Glyph, Grid
+from ferrule.grid.mismatch import mismatches
 from ferrule.grid.nets import check, check_pages, stretches
 from ferrule.grid.page import package
 from ferrule.grid.sheet import composed
+from ferrule.grid.started import started
 from ferrule.ids import PinId
 from ferrule.style import Style
 
@@ -76,7 +78,7 @@ CASES: dict[str, tuple[str, list[str]]] = {
         "        with wire(LS2) as X2: load(R2)\n"
         "    with power(DC, ret=DC0):\n"
         "        with wire(Or(X1, X2)): load(R3)\n",
-        ["L1", "L2", "L3", "P", "PWS1 / 24vdc", "N1", "PWS1 / 0vdc"],
+        ["L1", "L2", "L3", "P", "N1", "PWS1 / 0vdc"],
     ),
     "an empty block from a supply": (
         "    with power(L1, L2, L3): load(PWS1)\n"
@@ -139,38 +141,256 @@ def test_each_name_of_a_rail_with_its_line_taken_off_is_reported(
         assert f"the rail {glyph.text!r}" in fault
 
 
+# Each case is the rows of the first sheet, and what the second sheet starts blocks from.
 SOURCES = {
-    "a terminal on a rail": ("feed(TB[1])", "TB[1]", "P"),
-    "a breaker's terminal": ("with wire(CB1): feed(TB[1, 2, 3])", "TB[1, 2, 3]", "L1, L2, L3"),
-    "a switched terminal": ("with wire(LS5): feed(TB[1])", "TB[1]", "P"),
+    "a terminal on a rail": ("    with power(P): feed(TB[1])\n", "TB[1]"),
+    "a breaker's terminals": (
+        "    with power(L1, L2, L3):\n        with wire(CB1): feed(TB[1, 2, 3])\n",
+        "TB[1, 2, 3]",
+    ),
+    "terminals on rails": ("    with power(L1, L2, L3): feed(TB[1, 2, 3])\n", "TB[1, 2, 3]"),
+    "a switched terminal": ("    with power(P):\n        with wire(LS5): feed(TB[1])\n", "TB[1]"),
+    "a terminal on a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n    with power(DC, ret=DC0):\n"
+        "        load(R8)\n        feed(TB[1])\n",
+        "TB[1]",
+    ),
+    "the output of a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n    with power(DC, ret=DC0): load(R8)\n",
+        "DC",
+    ),
+    "the `as` name of a row": (
+        "    with power(P, ret=N1):\n        with wire(LS5) as X4: load(R8)\n",
+        "X4",
+    ),
+    "the `as` name of a row that ends at a terminal": (
+        "    with power(P, ret=N1):\n        with wire(LS5) as X4: feed(TB[1])\n",
+        "X4",
+    ),
+    "a pin of a part": (
+        '    with power(L1): feed(FU1)\n    with power(FU1["2"], ret=N1): load(R8)\n',
+        'FU1["2"]',
+    ),
+    "a rail": ("    with power(P, ret=N1): load(R8)\n", "P"),
 }
 BODIES = {
     "nothing": " ...\n",
     "a block from another rail": "\n        with power(Q, ret=N2): load(R3)\n",
     "a row that starts at names": "\n        with wire(Or(X1, X2)): load(R3)\n",
+    "a block that uses its return": "\n        with power(Q): load(R3)\n",
+}
+# The rows that the second sheet has from the same source beside the block that starts nothing.
+BESIDE = {
+    "no other row": "",
+    "a row from the source": "    with power({source}{ret}): load({load})\n",
 }
 
 
-@pytest.mark.parametrize(("source", "body", "way"), cross(SOURCES, BODIES, WAYS))
-def test_a_block_that_starts_nothing_from_a_terminal_of_another_sheet_draws_clean(
-    source: tuple[str, str, str], body: str, way: Style
-) -> None:
-    """The page can draw the symbol of the terminal, and its cells still match the wiring."""
-    feeds, start, rail = source
-    if "Or" in body and "," in start:
-        pytest.skip("a block of three lines holds no row of one line")
-    rows = (
-        f"    with power({rail}):\n        {feeds}\n"
-        'with Sheet("T"):\n'
+def second_sheet(source: tuple[str, str], body: str, beside: str) -> str:
+    """Return a drawing whose second sheet has a block from *source* that starts nothing."""
+    feeds, start = source
+    three = "," in start
+    if three and "ret=" not in body and "..." not in body:
+        pytest.skip("a block of three lines has no ret= and holds no row of one line")
+    ret = "" if three else ", ret=N1"
+    live = beside.format(source=start, ret=ret, load="MTR1" if three else "R4")
+    return shapes.drawing(
+        f'{feeds}with Sheet("T"):\n'
         "    with power(P, ret=N1):\n"
         "        with wire(LS1) as X1: load(R1)\n"
         "        with wire(LS2) as X2: load(R2)\n"
-        f"    with power({rail}): load({'MTR1' if ',' in rail else 'R4'})\n"
-        f"    with power({start}):{body}"
+        f"    with power({start}{ret}):{body}{live}"
     )
-    if "Or" in body:
-        rows = rows.replace(f"power({start})", f"power({start}, ret=N1)")
-    shapes.check_grid(shapes.drawing(rows), way)
+
+
+@pytest.mark.parametrize(("source", "body", "beside", "way"), cross(SOURCES, BODIES, BESIDE, WAYS))
+def test_a_block_that_starts_nothing_draws_nothing_of_its_source(
+    source: tuple[str, str], body: str, beside: str, way: Style
+) -> None:
+    """Issue 444. `check_grid` holds each name and each symbol that starts a block to its line."""
+    text = second_sheet(source, body, beside)
+    built = ferrule.build(shapes._record(text))
+    assert built.errors == []
+    codes = {f.code for f in package(built, way).findings}
+    assert codes.isdisjoint({"page-mismatch", "wire-not-drawn"})
+    shapes.check_grid(text, way)
+
+
+@pytest.mark.parametrize("source", SOURCES.values(), ids=SOURCES)
+def test_the_check_reports_a_lost_start_beside_a_block_that_starts_nothing(
+    source: tuple[str, str],
+) -> None:
+    """The check asks nothing for the idle block. It still asks for the source of the other block."""
+    text = second_sheet(source, BODIES["nothing"], BESIDE["a row from the source"])
+    built = ferrule.build(shapes._record(text))
+    sheet = built.sheets[1]
+    found = composed(built, sheet, WAYS["us"])
+    assert mismatches(built, sheet, [found]) == []
+    # The points that the lines into the load of the other block are on.
+    points = {
+        cell.w.point
+        for cell in found.cells.values()
+        if cell.w is not None and str(cell.w.pin) in ("R4:A1", "MTR1:T1", "MTR1:T2", "MTR1:T3")
+    }
+    starts = [
+        index
+        for index, glyph in enumerate(found.glyphs)
+        if glyph.kind in ("rail", "point", "arrow", "source") and glyph.column < found.end
+        for port in found.cells[glyph.track, glyph.column].ports[:1]
+        if port.point in points
+    ]
+    assert len(starts) >= len(points) > 0
+    for index in starts:
+        told = mismatches(built, sheet, [without(found, index)])
+        assert [f.code for f in told] == ["page-mismatch"], found.glyphs[index].text
+        # `idle_rails()` reports the same name, arrow or symbol when it stands there with no line.
+        bare = {
+            at: replace(cell, sides="") if cell.glyph == index else cell
+            for at, cell in found.cells.items()
+        }
+        (fault,) = page_checks.idle_rails(built, replace(found, cells=bare))
+        assert f"the {found.glyphs[index].kind} {found.glyphs[index].text!r}" in fault
+
+
+# The other drawings of issue 444. In each, a block that starts nothing stands around or beside
+# another block. Each case is the rows, and the names at the left that the pages print.
+MORE = {
+    "an `as` name around a terminal": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC, ret=DC0):\n"
+        "        with wire(LS5) as X4: feed(TB[1])\n"
+        'with Sheet("U"):\n'
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(X4, ret=DC0):\n"
+        "        with power(TB[1], ret=DC0):\n"
+        "            with wire(Or(X1, X2)): load(R3)\n"
+        "    with power(DC, ret=DC0): ...\n",
+        ["L1", "L2", "L3", "PWS1 / 24vdc", "P"],
+    ),
+    "both outputs of a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        '    with power(PWS1["+", "-"]):\n'
+        "        with power(DC, ret=DC0): load(R1)\n",
+        ["L1", "L2", "L3", "PWS1 / 24vdc"],
+    ),
+    "both names of a supply": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC, DC0):\n"
+        "        with power(DC, ret=DC0): load(R1)\n",
+        ["L1", "L2", "L3", "PWS1 / 24vdc"],
+    ),
+    "two blocks on one line of the file": (
+        "    with power(L1, L2, L3): load(PWS1)\n"
+        "    with power(DC), power(DC, ret=DC0): load(R1)\n",
+        ["L1", "L2", "L3", "PWS1 / 24vdc"],
+    ),
+}
+
+
+@pytest.mark.parametrize(("case", "style"), cross(MORE, WAYS))
+def test_the_line_of_a_block_starts_at_the_block_and_not_at_an_idle_one_around_it(
+    case: tuple[str, list[str]], style: Style
+) -> None:
+    rows, names = case
+    built = ferrule.build(shapes._record(shapes.drawing(rows)))
+    assert built.errors == []
+    grids = [composed(built, sheet, style) for sheet in built.sheets]
+    starts = [
+        g.text
+        for found in grids
+        for g in found.glyphs
+        if g.kind in ("rail", "point", "source") and g.column < 4 and found.rail > g.column
+        if found.tracks[g.track].kind in ("head", "line")
+    ]
+    assert starts == names
+    assert {f.code for f in package(built, style).findings}.isdisjoint({"page-mismatch"})
+    shapes.check_grid(shapes.drawing(rows), style)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_a_rejected_row_keeps_the_name_of_its_rail(style: Style) -> None:
+    """The first block starts nothing from P, and the second has a row whose breaker lacks two lines."""
+    text = shapes.drawing(
+        "    with power(P, ret=N1):\n        with power(L1, L2, L3): load(MTR1)\n"
+        "    with power(P, ret=N1):\n        with wire(CB1) as Z1: ...\n"
+        "    with power(Z1, ret=N1): load(R1)\n"
+    )
+    built = ferrule.build(shapes._record(text))
+    assert {f.code for f in built.errors} == {"line-count", "ret-lines"}
+    (sheet,) = built.sheets
+    found = composed(built, sheet, style)
+    assert [g.text for _, g in rails(found)] == ["L1", "L2", "L3", "P"]
+    assert check(found, built, sheet) == []
+    shapes.check_grid(text, style)
+
+
+def test_the_info_names_the_wire_to_a_supply_name_that_no_line_starts_at() -> None:
+    """A transformer has no figure, so no page draws the wire from X1 to the name 24h."""
+    built = ferrule.build(
+        shapes._record(
+            "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+            'L1, L2 = Rail.supply("L1", "L2", volts="120vac")\n'
+            'with Location("Main"):\n'
+            '    T1 = Transformer("T1", primary="120vac", secondary="24vac")\n'
+            'with Sheet("S"):\n    with power(L1, L2): load(T1)\n'
+            '    with power(T1.x1("24h"), T1.x2("24n")): ...\n'
+        )
+    )
+    assert built.errors == []
+    (info,) = [f for f in package(built).findings if f.code == "wire-not-drawn"]
+    assert info.problem == (
+        "no sheet draws the wire from T1:X1 to 24h and the wire from T1:X2 to 24n"
+    )
+    assert "start a row at the name" in info.hint
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(
+    ("outer", "inner"),
+    [
+        ("P, ret=N1", "P"),
+        ("P, ret=N1", "P, ret=N1"),
+        ("TB[1], ret=N1", "TB[1]"),
+        ('FU1["2"], ret=N1', 'FU1["2"]'),
+    ],
+)
+def test_a_block_keeps_its_name_when_a_block_in_it_starts_at_the_same_source(
+    outer: str, inner: str, style: Style
+) -> None:
+    """The line of the outer block goes on into the inner one, so the outer block is not idle."""
+    rows = (
+        "    with power(P): feed(TB[1])\n    with power(L1): feed(FU1)\n"
+        f"    with power({outer}):\n        with power({inner}): load(R1)\n"
+    )
+    built = ferrule.build(shapes._record(shapes.drawing(rows)))
+    assert started(built) is built
+    (sheet,) = built.sheets
+    found = composed(built, sheet, style)
+    assert check(found, built, sheet) == []
+    assert page_checks.idle_rails(built, found) == []
+
+
+def test_started_keeps_a_block_that_its_page_needs() -> None:
+    """A block that starts nothing stays for a comment, for its return and for rows that start at names."""
+    rows = (
+        "    with power(P, ret=N1):\n"
+        "        with wire(LS1) as X1: load(R1)\n"
+        "        with wire(LS2) as X2: load(R2)\n"
+        "    with power(Q, ret=N2):\n        with wire(Or(X1, X2)): load(R3)\n"
+        "    with power(Q, ret=N2):\n        with power(P): load(R4)\n"
+        '    comment("why")\n    with power(Q, ret=N2):\n'
+        "        with power(P, ret=N1): load(R5)\n"
+        "    with power(Q, ret=N2):\n        with power(P, ret=N1): load(R6)\n"
+        "    with power(Q): ...\n"
+    )
+    built = ferrule.build(shapes._record(shapes.drawing(rows)))
+    assert built.errors == []
+    found = started(built)
+    (sheet,) = found.sheets
+    assert [len(block.sources) for block in sheet.blocks] == [1, 0, 0, 0, 1]
+    assert started(found) is found
 
 
 @pytest.mark.parametrize(
@@ -527,6 +747,12 @@ NO_LINE = {
     "a block from the same name": (
         "    with power(X1, ret=N1):\n        with power(X1, ret=N1): load(R2)\n",
         1,
+    ),
+    # The row of X4 ends at the load. The block goes on from its line.
+    "a block from another rail around a block from the row's name": (
+        "    with power(P, ret=N1):\n        with wire(LS4) as X4:\n            load(R2)\n"
+        "            with power(Q):\n                with power(X4): load(R3)\n",
+        0,
     ),
 }
 

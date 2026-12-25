@@ -143,6 +143,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.stamp": {"built", "grid"},
     "grid.claims": {"boxes", "built", "grid"},
     "grid.grounds": {"built"},
+    "grid.started": {"built"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.mismatch": {"built", "findings", "grid"},
@@ -287,7 +288,8 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # composer. It asks `grid.screws`, which reads only the built project, what a bank is, as the
 # composer does, so the two have one rule for it. The cells import nothing.
 # The check and the composer both ask `grid.grounds` on which line the wire of a bond is drawn,
-# because the build puts that wire on the point of the earth rail.
+# because the build puts that wire on the point of the earth rail. Both also read the build
+# through `grid.started`, which takes the sources out of a block that starts no line.
 # `grid.boxed` changes the build before a sheet is composed. When a page has no arrow for a wire
 # that needs one, `undrawn_ends()` finds the wire.
 # The claims read only the build. The check does not import them, because a mistake in the claims
@@ -305,8 +307,14 @@ GRID = {
         "ferrule.ids",
     },
     "grid.grounds": {"ferrule.built"},
+    "grid.started": {"ferrule.built", "ferrule.ids"},
     "grid.branches": {"ferrule.boxes", "ferrule.built"},
-    "grid.boxed": {"ferrule.built", "ferrule.grid.screws", "ferrule.ids"},
+    "grid.boxed": {
+        "ferrule.built",
+        "ferrule.grid.screws",
+        "ferrule.grid.started",
+        "ferrule.ids",
+    },
     "grid.compose": {
         "ferrule.boxes",
         "ferrule.built",
@@ -318,6 +326,7 @@ GRID = {
         "ferrule.grid.pen",
         "ferrule.grid.screws",
         "ferrule.grid.stamp",
+        "ferrule.grid.started",
         "ferrule.ids",
     },
     "grid.stamp": {"ferrule.built", "ferrule.grid.cells", "ferrule.ids"},
@@ -327,6 +336,7 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.grounds",
         "ferrule.grid.screws",
+        "ferrule.grid.started",
         "ferrule.ids",
     },
     "grid.mismatch": {

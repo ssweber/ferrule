@@ -58,6 +58,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.nets import Node, edges
+from ferrule.grid.started import started
 from ferrule.ids import CoreId, NodeId, PinId, TerminalId, WireId
 
 # The kinds of glyph that draw a part reference of a row.
@@ -230,7 +231,8 @@ def drawn_twice(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
 def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each wire of *sheet* that the pages of *pages* draw nowhere, as a sentence.
 
-    The wires of a sheet are those that it draws (`drawing_sheets`). The pages draw a
+    The wires of a sheet are those that it draws (`drawing_sheets`). A block that starts
+    nothing asks for no wire (`ferrule.grid.started`). The pages draw a
     wire when a reader can follow it from a port of one end to a port of
     the other. The reader follows lines, the names and the stubs of a
     point to the other names and stubs of that point on the page, and the
@@ -321,7 +323,7 @@ def undrawn(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -> li
         return False
 
     out = []
-    drawing = drawing_sheets(built)
+    drawing = drawing_sheets(started(built))
     for wire in sorted(built.wires, key=lambda w: w.id):
         if sheet.number not in drawing[wire.id]:
             continue

@@ -84,7 +84,9 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "twice": a second symbol for one terminal on the sheet. The rules
   for terminal symbols follow the rules for a page cut.
 
-A sheet asks its pages for each of these:
+A sheet asks its pages for each of these. It asks for no name and no pin
+of the source of a block that starts no line, because `check_pages()`
+reads the build through `ferrule.grid.started`:
 
 - A cell for each pin that a header, a `load()`, a `sense()` or a
   `feed()` names: the first and the last pin of each line of a part, and
@@ -400,7 +402,6 @@ from ferrule.built import (
     earth_ends,
     odd_returns,
     row_refs,
-    starts_nothing,
     windows_of,
 )
 from ferrule.grid.boxed import PinArrow
@@ -419,6 +420,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.screws import Screws
+from ferrule.grid.started import started
 from ferrule.ids import BankId, CoreId, PinId, RailId, SupplyId, TerminalId, tag_of
 
 if TYPE_CHECKING:
@@ -727,7 +729,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
 
     *pages* holds every page of the sheet, in order.
     """
-    built = on_their_lines(built)
+    built = started(on_their_lines(built))
+    (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     found = [
         Fault(p.kind, p.text, (p.track, p.column), page.label)
         for page in pages
@@ -1348,15 +1351,13 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         found.away.update(name.points)
             case BuiltPower():
                 heads = ()
-                nothing = starts_nothing(item)
-                names = (item.ret,) if nothing else (*item.sources, item.ret)
+                names = (*item.sources, item.ret)
                 begun.update(name for name in names if isinstance(name, BuiltPointRef))
-                if not nothing:
-                    found.rails.update(
-                        RailId(source.name)
-                        for source in item.sources
-                        if isinstance(source, BuiltRailRef)
-                    )
+                found.rails.update(
+                    RailId(source.name)
+                    for source in item.sources
+                    if isinstance(source, BuiltRailRef)
+                )
                 # The pin that each line of the block starts at. The name of a supply output's
                 # rail stands for a one-pin start on it, and a bank that no wire ends at is
                 # never a cell. When a nested block starts from the same
@@ -1375,9 +1376,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                         )
                         rails = supplied.get(leaves.point) if leaves.point else None
                         if not bare and long == 1 and rails is not None:
-                            # The name can go when nothing starts there.
-                            if not nothing:
-                                found.outputs[leaves.pin] = rails
+                            found.outputs[leaves.pin] = rails
                         elif not bare:
                             found.started.add(leaves.pin)
                         if (bank := screws.bank_of.get(leaves.pin)) is not None:

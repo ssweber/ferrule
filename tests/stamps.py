@@ -53,6 +53,7 @@ from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, S
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways, stamp
+from ferrule.grid.started import started
 from ferrule.ids import NodeId, RailId, WireId
 
 
@@ -134,7 +135,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     listed = _listed(found, built)
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
-    drawing = drawing_sheets(built)
+    drawing = drawing_sheets(started(built))
     # A mark of a rail stands on many pages, so it says nothing about the page of a wire.
     pins = {p.pin for p in ports.values() if p.pin is not None and not isinstance(p.pin, RailId)}
     whole = {w for link in legs(sheet).values() for w in link.wires} if sheet is not None else set()

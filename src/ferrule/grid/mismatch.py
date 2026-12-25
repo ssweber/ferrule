@@ -258,7 +258,8 @@ def _info(wires: Sequence[BuiltWire], says: str) -> Finding:
         hint=(
             "the wire list has every wire. ferrule does not yet draw the jumpers that a device"
             " type fits, or some of the wires that only a .pin() asks for. To draw a wire of a"
-            " .pin(), write it as a row in place of the .pin()"
+            " .pin(), write it as a row in place of the .pin(). To draw the name of a supply's output,"
+            " start a row at the name"
         ),
         level="info",
     )
