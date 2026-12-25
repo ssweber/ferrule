@@ -774,9 +774,11 @@ def _wire_past_parts(model: Model, at: list[Where], meets: list[tuple[Meet, Past
         parts += [name for name in names if name not in parts]
         start, place = model.text(past.start), _meeting_place(model, [meet])
         opens = "it opens" if len(names) == 1 else "they open"
+        # The place can be two terminals that a row joins, as in "TB:9 and TB:10".
+        stays = "stay" if " and " in place else "stays"
         texts.append(
             f"A wire connects {start} to {place} around {joined(names)}, "
-            f"so {place} stays on {start} when {opens}."
+            f"so {place} {stays} on {start} when {opens}."
         )
     wires = "that wire" if len(texts) == 1 else "those wires"
     row = "branch" if all(c.row_or is not None for m, _ in meets for c in m.rows) else "row"

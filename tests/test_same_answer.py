@@ -733,3 +733,38 @@ def test_a_short_with_no_contact_in_it_is_an_error_wherever_it_runs(
     r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
     built = build(tmp_path, r1 + devices, sheet)
     assert [f.message for f in built.errors if f.code == "short-when-closed"] == [message]
+
+
+OL = 'OL1 = Overload("OL1").spare("trip", "3L2", "4T2", "5L3", "6T3")\n'
+# The devices, the rows, and the parts of the path.
+WARNED = {
+    "a part of a user's own type, such as a resistor": (
+        'PM1 = Meter("PM1").pin("1", P).pin("2", N1).pin({"V": P, "0": N1}).spare("3", "4")\n',
+        ["PM1.a shorts P to N1 when it is closed, with no load between."],
+    ),
+    "the heaters of an overload on a current transformer": (
+        f'CT1 = CurrentTransformer("CT1", ratio="100:5")\n{OL}'
+        'OL1.pin("1L1", CT1["X1"]).pin("2T1", CT1["X2"])\nLT1 = PilotLight("LT1").pin(Return, N1)\n'
+        "@with power(P), wire(CT1): load(LT1)\n",
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", WARNED)
+def test_a_part_that_may_draw_current_gives_no_error(tmp_path: Path, name: str) -> None:
+    devices, messages = WARNED[name]
+    r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
+    built = build(tmp_path, r1 + devices, "with power(P): load(R1)\n")
+    assert [f.message for f in built.findings if f.code == "short-when-closed"] == messages
+    assert [f for f in built.errors if f.code in CODES] == []
+
+
+def test_a_wire_past_parts_to_two_terminals_names_both(tmp_path: Path) -> None:
+    sheet = (
+        "with power(P), wire(LS1, LS2): feed(TB[9])\nwith power(P): feed(TB[10])\n"
+        "with power(TB[9]): feed(TB[10])\nwith power(TB[9]): load(R1)\n"
+    )
+    r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
+    (one,) = (f for f in build(tmp_path, r1 + LS, sheet).errors if f.code == "rows-joined")
+    assert "so TB:9 and TB:10 stay on P when they open." in one.message

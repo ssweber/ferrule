@@ -34,16 +34,21 @@ Coil = tuple[DeviceRec, str, frozenset[int]]
 
 
 def short_when_closed(model: Model) -> list[Finding]:
-    """Warn about each set of contacts that joins two sides of one supply while they are closed.
+    """Report each set of contacts, and of parts that stay closed, that joins two sides of one supply.
 
     The potential of a source goes through a closed contact, switch or output
     as through a wire, and stops at a load. Fuses, breakers, disconnects and
-    parts that only pass current are closed (`feeders.Side.closed`). When
-    closed parts alone short the supply, the finding is an error and names
-    them. `Feeders.refuses` refuses most of these shorts before their rows are
+    parts that only pass current are closed (`feeders.Side.closed`). A message
+    names one only when closed parts alone short the supply.
+
+    The finding is a warning. It is an error when only fuses, breakers,
+    overloads and disconnects are on the path, because these surely conduct.
+    `Feeders.refuses` refuses most of these shorts before their rows are
     joined. This check finds the ones that it can't see, such as a short
-    through two places where rows meet, or through a `.pin()`. These get no
-    warning:
+    through two places where rows meet, or through a `.pin()`. A `Through` of
+    a user's own type may be a resistor or a contact, so it gives a warning.
+
+    These get no finding:
 
     - Contacts that no position of one coil, lever or button closes together,
       such as the NO and the NC contact of one relay.
@@ -54,7 +59,7 @@ def short_when_closed(model: Model) -> list[Finding]:
     - Contacts between the test outputs of a safety relay (`channels`).
     - Contacts between two supplies, such as two main breakers on one bus.
 
-    Each state gets one warning, for the first two sides that it shorts. A
+    Each state gets one finding, for the first two sides that it shorts. A
     state that closes all that an earlier one closes gets none.
 
     Some types don't say what moves their contacts, such as a drum switch with
@@ -189,7 +194,7 @@ def _finding(
 ) -> Finding:
     """Return the finding that *way* shorts *ends* while *coils* are on.
 
-    It is an error when no part of *way* opens in normal running.
+    It is an error when every part of *way* surely conducts.
     """
     each = [_nodes(model, net, end) for end in ends]
     # The 0 V or the neutral comes last, as in "P to N".
@@ -204,7 +209,8 @@ def _finding(
         codes[side_name(rec, name, nc)] = side_code(rec, name, nc)
         pins = [pin.name for pin in (*part.poles, *part.nc)[i]]
         sites.setdefault(_written(model, rec, name, pins), " to ".join(map(rec.pin_text, pins)))
-    fixed = all(Side(rec, name, nc=False).closed for rec, name, _ in way)
+    sides = [Side(rec, name, nc=False) for rec, name, _ in way]
+    fixed = all(side.carries or side.by_hand for side in sides)
     short = f"closed together short {one} to {two}"
     if len(codes) == 1:
         short = f"shorts {one} to {two} when it is closed"

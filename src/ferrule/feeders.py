@@ -7,8 +7,8 @@ terminal, a bank, a core of a cable, or the end of an `Or`
 - Two sides of one supply are an error when nothing on the way to them opens
   in normal running. These stay closed: wires, fuses, breakers, overloads,
   disconnects and parts that only pass current (`Side.closed`). When a
-  contact is in the way, the rows stand. The check `short-when-closed` names the contacts that would
-  short the supply.
+  contact is in the way, the rows stand. The check `short-when-closed` names
+  the contacts that would short the supply.
 - A wire past two or more parts in series is an error (`Past`). The check
   `bypassed` reports a wire past one part.
 - Rows from one line of one supply stand.
