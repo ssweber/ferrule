@@ -289,19 +289,38 @@ def test_an_output_that_only_its_own_sheet_uses_has_a_plain_name(style: Style) -
     assert ends(page) == []
 
 
-@pytest.mark.parametrize("apart", [False, True], ids=["on one sheet", "on two sheets"])
+# Each case is the rows of the first sheet, a block that starts at outputs side by side, and the pins
+# that the block prints.
+SIDE_BY_SIDE = {
+    "two pins": (DRAWN, "power(T1.x1, T1.x2): load(M2)", ["X1", "X2"]),
+    "two pins after a rail": (DRAWN, "power(HOT, T1.x1, T1.x2): load(M1)", ["X1", "X2"]),
+    "a pin after a rail": (
+        'T1.spare("X2")\n' + DRAWN,
+        "power(HOT, T1.x1): load(M2)",
+        ["X1"],
+    ),
+    "pins of two transformers": (
+        'T1.spare("X2")\nT3.spare("X2")\n' + DRAWN + "    with power(L1, L2): load(T3)\n",
+        "power(T1.x1, T3.x1): load(M2)",
+        ["X1", "X1"],
+    ),
+}
+
+
+@pytest.mark.parametrize("sheet", ["", 'with Sheet("B"):\n'], ids=["one sheet", "two sheets"])
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
-def test_two_outputs_that_start_one_block_have_room_for_their_names(
-    style: Style, apart: bool
+@pytest.mark.parametrize(("rows", "block", "pins"), SIDE_BY_SIDE.values(), ids=SIDE_BY_SIDE)
+def test_outputs_side_by_side_have_room_for_their_names(
+    rows: str, block: str, pins: list[str], style: Style, sheet: str
 ) -> None:
-    """Issue 458: each output had a symbol of its own, and the names "T1:X1" and "T1:X2" met."""
-    rows = "    with power(T1.x1, T1.x2), wire(FU1): load(M2)\n"
-    found = pages(ONE, DRAWN + ('with Sheet("B"):\n' if apart else "") + rows, style)
-    first, last = found.pages[0], found.pages[-1]
-    # The number at the end of each output's line says which name is X1.
-    assert names(first) == [("arrow" if apart else "point", text) for text in ("1", "2")]
-    assert {"T1 / 1", "T1 / 2"} <= {glyph.text for glyph in last.placed.grid.glyphs}
-    if apart:
+    """Issue 458: each output had a symbol of its own, and the names "T1:X1" and "T1:X2" met.
+
+    `pages()` checks that no text of a page is too close to another one.
+    """
+    found = pages(ONE, f"{rows}{sheet}    with {block}\n", style)
+    starts = [g for p in found.pages for g in p.placed.grid.glyphs if g.kind == "source"]
+    assert [pin for g in starts for line in g.pins for pin in line if pin] == pins
+    if sheet:
         assert_cited(found, style)
 
 

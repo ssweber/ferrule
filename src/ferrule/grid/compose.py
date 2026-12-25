@@ -4044,7 +4044,16 @@ class _Composer:
         (`_one_of_several`), and the others stay together. The line side of
         a breaker is on a rail too, but it is no output, so the lines run
         from the cells that draw it.
+
+        An output part of a transformer, such as `T1.x1`, starts one of
+        several lines of *block* as its pin `T1["X1"]` does. A symbol on
+        each line would print its texts over the line beside it.
         """
+        if self._is_part_of_several(source, block):
+            assert isinstance(source, BuiltPartRef)
+            pin = source.pins[0][0].pin
+            assert isinstance(pin, PinId)
+            return [replace(source, part=None, screw=pin.pin)]
         if isinstance(source, BuiltLines):
             split: list[BuiltItem] = []
             for named, run in groupby(
@@ -4064,6 +4073,21 @@ class _Composer:
             return [source]
         return [replace(source, pins=(line,)) for line in source.pins]
 
+    def _is_part_of_several(self, source: BuiltItem, block: BuiltPower) -> bool:
+        """Say whether *source* is an output part with one pin and no name, on one of several lines of *block*.
+
+        The outputs of a block device start at names (`_one_of_several`).
+        """
+        return (
+            isinstance(source, BuiltPartRef)
+            and source.part is not None
+            and source.device not in self.blocks
+            and [len(line) for line in source.pins] == [1]
+            and source.pins[0][0].pin in self.outputs
+            and not self._is_output(source)
+            and sum(box(each, self.rails).lines for each in block.sources) > 1
+        )
+
     def _is_output(self, ref: BuiltRef) -> bool:
         """Say whether *ref* is an output of a supply that has a name, such as `PS1["+"]`."""
         points = [
@@ -4082,14 +4106,12 @@ class _Composer:
         line would print its tag and its reference on the line beside it.
         The figure of a block device says which output has which number, and
         `ferrule.grid.page` places the figure for these names too. A
-        transformer has no figure. When a row draws its symbol, the line at
-        each output there ends at the number (`Outlets.first`). When no row
-        does, the lines start at the pins, because no page would say which
-        number is X1.
+        transformer is no block device. It starts at its pins, because no
+        page would say which number is X1.
         """
         return (
             isinstance(ref, BuiltPartRef)
-            and (ref.device in self.blocks or ref.device in self.outlets.first)
+            and ref.device in self.blocks
             and len(ref.pins) == 1
             and any(ref in _parts(source) for source in block.sources)
             and any(at.pin in self.outputs for at in ref.pins[0])
