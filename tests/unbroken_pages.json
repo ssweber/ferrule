@@ -1984,6 +1984,57 @@
   "an input on a ZIPLink from the rail after a terminal": [
    "353398a0172a2985"
   ],
+  "an interlock after an Or in each row": [
+   "94d1350173faa3b0"
+  ],
+  "an interlock after an Or in the first row": [
+   "8eeb4b2e2b502833"
+  ],
+  "an interlock before a soft starter with a bypass": [
+   "24e0768e42e62989"
+  ],
+  "an interlock before an Or in the first row": [
+   "4bd789fa6966950c"
+  ],
+  "an interlock before an Or in the second row": [
+   "6cedcb430665f099"
+  ],
+  "an interlock on a bypass and the contactor after a soft starter": [
+   "04643bd4317ffc55"
+  ],
+  "an interlock on a pair that ends at terminals": [
+   "ef0eba0a841a063a"
+  ],
+  "an interlock on a pair that ends at the motor": [
+   "224c1da864e108ea"
+  ],
+  "an interlock on a pair with a comment on each row": [
+   "78441a3967e49218"
+  ],
+  "an interlock on a pair with long descriptions": [
+   "399614521f5b7dce"
+  ],
+  "an interlock on the contactors next to each other of an Or and a second row": [
+   "3eca145ccf2657c8"
+  ],
+  "an interlock on the first two of three contactors": [
+   "a83329d31d42655d"
+  ],
+  "an interlock on the last two of three contactors": [
+   "52a8becccd623bab"
+  ],
+  "an interlock whose line crosses the wires of an And in an Or": [
+   "1275127a39c3d1ca"
+  ],
+  "an interlock with a description of 24 letters on the second contactor": [
+   "4ee8bae9ba82d392"
+  ],
+  "an interlock with a description of 7 letters on the second contactor": [
+   "86fc99071e5b7d8e"
+  ],
+  "an interlock with a description of 78 letters on the second contactor": [
+   "41d4ed63850969c9"
+  ],
   "an or in an and in an or with a name of three points, then a part": [
    "407e0ca2f8179497"
   ],
@@ -4788,6 +4839,57 @@
   "an input on a ZIPLink from the rail after a terminal": [
    "2bb0c2a968ba875f"
   ],
+  "an interlock after an Or in each row": [
+   "4574ee7101eda7bd"
+  ],
+  "an interlock after an Or in the first row": [
+   "bd76d64eab61ef72"
+  ],
+  "an interlock before a soft starter with a bypass": [
+   "e7e3fd7d44b5485f"
+  ],
+  "an interlock before an Or in the first row": [
+   "53aadfa0b6d43f34"
+  ],
+  "an interlock before an Or in the second row": [
+   "206fcb7abc5d3198"
+  ],
+  "an interlock on a bypass and the contactor after a soft starter": [
+   "49719fb52d88502e"
+  ],
+  "an interlock on a pair that ends at terminals": [
+   "ae5b520559910654"
+  ],
+  "an interlock on a pair that ends at the motor": [
+   "a868ca506a46e6a5"
+  ],
+  "an interlock on a pair with a comment on each row": [
+   "0c37a75f771332f6"
+  ],
+  "an interlock on a pair with long descriptions": [
+   "151497d39e53aa5d"
+  ],
+  "an interlock on the contactors next to each other of an Or and a second row": [
+   "6347549ecc789d7b"
+  ],
+  "an interlock on the first two of three contactors": [
+   "35d74753ee901840"
+  ],
+  "an interlock on the last two of three contactors": [
+   "8c0d901bee4c6256"
+  ],
+  "an interlock whose line crosses the wires of an And in an Or": [
+   "ef2c02921afdbb1f"
+  ],
+  "an interlock with a description of 24 letters on the second contactor": [
+   "8a6980739e8b2a6c"
+  ],
+  "an interlock with a description of 7 letters on the second contactor": [
+   "a87e3d2811f39e72"
+  ],
+  "an interlock with a description of 78 letters on the second contactor": [
+   "a755913dc8cb8e58"
+  ],
   "an or in an and in an or with a name of three points, then a part": [
    "e5a0c7629df06e2f"
   ],
@@ -7547,6 +7649,57 @@
   ],
   "an input on a ZIPLink from the rail after a terminal": [
    "4def4d21a06c8010"
+  ],
+  "an interlock after an Or in each row": [
+   "c1886f2b9a7b8844"
+  ],
+  "an interlock after an Or in the first row": [
+   "4e097da837632287"
+  ],
+  "an interlock before a soft starter with a bypass": [
+   "e16d88b912227781"
+  ],
+  "an interlock before an Or in the first row": [
+   "53d8bfc6c733f8af"
+  ],
+  "an interlock before an Or in the second row": [
+   "e5cbe14a911648d9"
+  ],
+  "an interlock on a bypass and the contactor after a soft starter": [
+   "a5a6ed0e29986b76"
+  ],
+  "an interlock on a pair that ends at terminals": [
+   "74745ba1ff883d70"
+  ],
+  "an interlock on a pair that ends at the motor": [
+   "0b9f83c35f68ce5f"
+  ],
+  "an interlock on a pair with a comment on each row": [
+   "3b2db5d0043eed99"
+  ],
+  "an interlock on a pair with long descriptions": [
+   "d7ea7e75dc16ab3f"
+  ],
+  "an interlock on the contactors next to each other of an Or and a second row": [
+   "d5322108484d224e"
+  ],
+  "an interlock on the first two of three contactors": [
+   "afb997f0891d09bd"
+  ],
+  "an interlock on the last two of three contactors": [
+   "f6c800130e941eaa"
+  ],
+  "an interlock whose line crosses the wires of an And in an Or": [
+   "537e306a4e276b0f"
+  ],
+  "an interlock with a description of 24 letters on the second contactor": [
+   "75460c503d505602"
+  ],
+  "an interlock with a description of 7 letters on the second contactor": [
+   "5990fe91aa3560be"
+  ],
+  "an interlock with a description of 78 letters on the second contactor": [
+   "aa93d2d5ae7d4d23"
   ],
   "an or in an and in an or with a name of three points, then a part": [
    "46f8940fa92f2557"

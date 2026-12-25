@@ -1224,6 +1224,9 @@ class Device:
     motor themselves, as a soft starter's do. A contactor on the same lines
     may then bypass them (`ferrule.feeders`). A subclass of `SoftStarter`
     inherits it.
+    A type sets `mech_interlock = True` when it is a mechanical interlock,
+    which keeps the two devices that it is mounted on from closing together.
+    A subclass of `MechInterlock` inherits it.
     A type sets `groundable = True` when a panel may connect one of its
     outputs, its Source parts, to earth, as with the secondary of a
     transformer. On any other type, such as a drive, that wire is a short.
@@ -1363,6 +1366,7 @@ class Device:
     word_lists: ClassVar[Mapping[str, str]] = {}
     contactor: ClassVar[bool] = False
     soft_starter: ClassVar[bool] = False
+    mech_interlock: ClassVar[bool] = False
     groundable: ClassVar[bool] = False
     estop: ClassVar[bool] = False
     premade: ClassVar[bool] = False
@@ -1660,6 +1664,7 @@ class Device:
             | self._part_symbols(),
             contactor=cls.contactor,
             soft_starter=cls.soft_starter,
+            mech_interlock=cls.mech_interlock,
             groundable=cls.groundable,
             estop=cls.estop,
             main=main,

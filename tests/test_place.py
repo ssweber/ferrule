@@ -1161,7 +1161,7 @@ def test_every_slot_that_a_layer_names_is_a_slot_of_the_symbol(tumbler) -> None:
 
 
 @WAYS
-def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
+def test_an_item_at_a_slot_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
     held = one_cell("part", "EW", "part", "contact")
     items = (
         Entry("references", AtSlot(0, "refs"), "3.2", mark="nc"),
@@ -1169,10 +1169,9 @@ def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
         Entry("labels", AtRoom(1), "a second note"),
         Entry("comments", AtComment(1), "2.4"),
         Entry("comments", AtComment(1), "3.6"),
-        Entry("links", AtCell(1, 1), to=AtCell(1, 1)),
     )
     found = place(held, items, directed(STYLE, flow))
-    reference, note, note2, end, end2, link = found.puts
+    reference, note, note2, end, end2 = found.puts
     assert reference.shapes and reference.texts[0].text == "3.2"
     # The notes stand past the line of their track and inside the track, and the comments stand
     # past the last column.
@@ -1186,7 +1185,6 @@ def test_an_item_at_a_cell_a_room_or_an_end_gets_a_place(flow: Flow) -> None:
     # The entries of one anchor stand one under the other.
     for first, second in ((note, note2), (end, end2)):
         assert first.texts[0].y < second.texts[0].y
-    assert [type(s) for s in link.shapes] == [Line]
     assert overlaps(found) == []
     bare = place(held, (), directed(STYLE, flow))
     assert found.tracks[1].after > bare.tracks[1].after

@@ -84,6 +84,7 @@ from ferrule.capacity import group_currents, load_text
 from ferrule.carets import place, reader
 from ferrule.checks import run_checks
 from ferrule.checks.colors import circuit_unnamed, green_not_earth, outside_unknown
+from ferrule.checks.contactors import interlocks
 from ferrule.checks.details import detail_unused
 from ferrule.colors import ShopColors
 from ferrule.connect import collect
@@ -377,6 +378,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         wires=wires,
         bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],
         links=[BuiltLink(link.device, link.pins, link.fitted) for link in model.links],
+        interlocks=[tuple(host.tag for host in hosts) for hosts in interlocks(model)],
         devices=devices,
         rails=rails,
         loads=drawn,

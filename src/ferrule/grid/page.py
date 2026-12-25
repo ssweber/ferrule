@@ -732,35 +732,33 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
     names and arrows that a page cut adds, it points at the sheet.
     """
     sheets = {sheet.number: sheet for sheet in built.sheets}
+    usual = "give the text room, such as with a shorter description or a row of its own"
     found: list[Finding] = []
     for page in pages:
         grid = page.placed.grid
         sheet = sheets[page.number]
-        places: list[tuple[Where, str]] = []
+        places: list[tuple[Where, str, str]] = []
         for problem in page.placed.problems:
             if problem.kind != "crowded":
                 continue
             ranges = [s for s in grid.ranges if s.track <= problem.track < s.stop]
             inner = max(ranges, key=lambda s: s.depth, default=sheet)
-            places.append((Where(inner.file, inner.line), problem.text))
+            places.append((Where(inner.file, inner.line), problem.text, problem.hint))
         if page.figures:
             rows = [text for put in page.placed.puts for text in put.texts]
             lines = inks(page.placed)
         for figure in page.figures:
             places += [
-                (Where(sheet.file, sheet.line), f"in the figure of {figure.device}, {text}")
+                (Where(sheet.file, sheet.line), f"in the figure of {figure.device}, {text}", "")
                 for text in figures.crowded(figure, page.placed.style, rows, lines)
             ]
-        for where, text in places:
+        for where, text, hint in places:
             found.append(
                 finding(
                     "page-crowded",
                     where,
                     problem=f"on page {page.label}, {text}",
-                    hint=(
-                        "give the text room, such as with a shorter description or a row of"
-                        " its own. The page draws either way"
-                    ),
+                    hint=(hint or usual) + ". The page draws either way",
                     level="warning",
                 )
             )

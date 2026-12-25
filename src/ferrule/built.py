@@ -1433,6 +1433,9 @@ class BuiltProject:
     tag, is left out. So a ZIPLink gives the pairs ZL1:12 and ZL1:P1-2, and
     ZL1:P1-2 and PLC1:X1.
 
+    `interlocks` holds the tags of the devices that each mechanical interlock is
+    mounted on. The interlock keeps those devices from closing together.
+
     `notes` lists the notes of the spare conductors, with one entry for
     each text on each tag.
 
@@ -1460,6 +1463,7 @@ class BuiltProject:
     wires: list[BuiltWire] = field(default_factory=list)
     bonds: list[BuiltBond] = field(default_factory=list)
     links: list[BuiltLink] = field(default_factory=list)
+    interlocks: list[tuple[str, ...]] = field(default_factory=list)
     devices: list[BuiltDevice] = field(default_factory=list)
     rails: list[BuiltRail] = field(default_factory=list)
     loads: list[BuiltLoad] = field(default_factory=list)

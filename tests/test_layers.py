@@ -154,6 +154,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.symbol": {"grid", "labels", "style", "symbols"},
     "grid.locations": {"built", "grid"},
     "grid.layers": {"built", "coils", "grid", "style", "symbols", "under"},
+    "grid.links": {"fonts", "grid", "scene", "symbols"},
     "grid.lists": {"coils", "fonts", "grid", "labels", "scene", "style", "symbols"},
     "grid.comments": {"fonts", "grid", "labels", "scene", "style"},
     "grid.place": {"flow", "fonts", "frame", "grid", "labels", "scene", "style", "symbols"},
@@ -361,6 +362,12 @@ GRID = {
     "grid.cut": {"ferrule.built", "ferrule.findings", "ferrule.grid.cells"},
     "grid.text": {"ferrule.grid.cells"},
     "grid.symbol": {"ferrule.grid.cells", "ferrule.labels", "ferrule.style", "ferrule.symbols"},
+    "grid.links": {
+        "ferrule.fonts",
+        "ferrule.grid.layers",
+        "ferrule.scene",
+        "ferrule.symbols",
+    },
     "grid.lists": {
         "ferrule.coils",
         "ferrule.fonts",
@@ -397,6 +404,7 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.comments",
         "ferrule.grid.layers",
+        "ferrule.grid.links",
         "ferrule.grid.lists",
         "ferrule.grid.symbol",
         "ferrule.labels",

@@ -386,6 +386,7 @@ WRONG_VALUES = {
     "def check(self, view): return []": "check is not a static method",
     'contactor = "no"': "'no' is not True or False",
     "soft_starter = 1": "1 is not True or False",
+    "mech_interlock = 1": "1 is not True or False",
     'groundable = "no"': "'no' is not True or False",
     "estop = None": "None is not True or False",
     "def define(self): super().define()": "define() returns None, which is not a dict",

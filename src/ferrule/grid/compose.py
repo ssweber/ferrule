@@ -176,7 +176,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from functools import partial
-from itertools import count, groupby, islice, pairwise
+from itertools import count, groupby, islice, pairwise, product
 from math import inf
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, TypeAlias, assert_never
@@ -2986,6 +2986,7 @@ class _Composer:
         track = top
         places: list[_Place] = []
         inner = len(self.movers)
+        drew: list[range] = []
         for k in found.stack:
             self.branches += 1
             mover = (self.item, self.branches)
@@ -3005,12 +3006,15 @@ class _Composer:
             if meeting is not None:
                 outs = [outs[onto[k].index(i)] for i in range(n)]
             ends.append(outs)
+            drew.append(range(began[0], len(self.glyphs)))
             for row in meeting.rows[k] if meeting else ():
                 if row.comment is not None:
                     stop = track + self._height(branch)
                     self._range(row, track, stop, self.level + 1, began, branch=True)
             track += self._height(branch)
             right = max(right, after)
+        if meeting is not None:
+            self._interlock(drew, n)
         self.heights[id(found)] = track - top or found.lines
         # The first branch stands on the track of its row, so only the row can start further down.
         # The places of the branches go before those of each `Or` inside them.
@@ -3053,6 +3057,33 @@ class _Composer:
                 )
                 self.crossed |= {(far, names) for far in self._joined_to(found, i) - given}
         return left, self._symbol_column(base + n)
+
+    def _interlock(self, branches: Sequence[range], n: int) -> None:
+        """Link the poles that a mechanical interlock keeps from closing together (`Glyph.interlocked`).
+
+        *branches* holds the glyphs of each branch of joined rows of *n*
+        lines, from the top down. Two contactors get the link when they are in
+        branches next to each other and no other device stands in the way. The
+        line runs down the column of the upper one, and turns off only right above
+        the lower one (`ferrule.grid.links`). To get the mark, the user writes the
+        two interlocked rows one after the other. Two contactors in one row, in
+        series or in an `Or`, get no mark.
+        """
+        for above, under in pairwise(branches):
+            for one, two in product(above, under):
+                upper, lower = self.glyphs[one], self.glyphs[two]
+                tags = {upper.device, lower.device}
+                if len(tags) < 2 or not upper.lines == lower.lines == n:
+                    continue
+                tracks = range(upper.track + n, lower.track)
+                others = (self.glyphs[index] for index in (*above, *under))
+                if any(tags <= {*held} for held in self.built.interlocks) and not any(
+                    other.device is not None
+                    and other.track in tracks
+                    and other.column == upper.column
+                    for other in others
+                ):
+                    self.glyphs[one] = replace(upper, interlocked=(*upper.interlocked, two))
 
     def _joins(self, joined: Sequence[_At], lane: int, top: int, given: frozenset[NodeId]) -> None:
         """Draw the lines at *joined* to *lane*, and up the lane to track *top*."""
