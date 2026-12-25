@@ -434,42 +434,50 @@ from ferrule.hardware.generic import *
 
 
 class Hammond(Transformer):
-    labels = {"H1": "480v-1", "H2": "480v-3"}
+    labels = {LABELS}
 
 
 L1, L2 = Rail.supply("L1", "L2", volts="480vac")
 with Location("Main"):
-    T1 = Hammond("T1", primary="480vac", secondary="24vac").spare("X1", "X2")
+    T1 = Hammond("T1", primary="480vac", secondary="240vac").spare("X1", "X2")
 with Sheet("Power"):
     with power(L1, L2): load(T1)
 """
 
 
+WINDINGS = {
+    "primary": '{"H1": "480v-1", "H2": "480v-3"}',
+    "secondary": '{"X1": "240v-1", "X2": "240v-3"}',
+}
+
+
 @pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("winding", WINDINGS)
 def test_an_upright_power_sheet_gives_each_long_pin_name_room(
-    tumbler, side: str, along: bool
+    tumbler, winding: str, side: str, along: bool
 ) -> None:
     """A long level pin name stands between its line and the next one, so it spreads those two lines.
 
-    The primary of the transformer has "480v-1" and "480v-3". Neither fits in
-    one line gap, on the left of its line or on the right. A name that reads
-    along its line is narrower, so it spreads no line. The outputs have no
-    wire here, because a long name at the arrow of an output spreads the
-    lines too.
+    One winding of the transformer has two names such as "480v-1" and
+    "480v-3". They don't fit in one line gap, on the left of their lines or on
+    the right. A name that reads along its line is narrower, so it spreads no
+    line. The outputs have no wire here, because a long name at the arrow of
+    an output spreads the lines too.
     """
     style = reading(texts(upright_pins=side), pin=along)
     for number in (2, 6, 8):
         found = sheet_of(tumbler, number, UPRIGHT, style)
         assert overlaps(found) == [] and found.problems == ()
-    found = sheet_of(ferrule.build(shapes._record(LONG_PINS)), 2, UPRIGHT, style)
+    text = LONG_PINS.replace("{LABELS}", WINDINGS[winding])
+    found = sheet_of(ferrule.build(shapes._record(text)), 2, UPRIGHT, style)
     (glyph,) = [g for g in found.grid.glyphs if g.device == "T1"]
     first, second = (found.tracks[glyph.track + line].at for line in (0, 1))
     if along:
         assert second - first == pytest.approx(style.line_gap)
     else:
         assert second - first > style.line_gap + 1
-    # A pin name of this sheet that fits leaves its lines one line gap apart.
+    # On sheet 2 of Tumbler, a pin name that fits leaves its lines one line gap apart.
     gaps = [b.at - a.at for a, b in pairwise(sheet_of(tumbler, 2, UPRIGHT, style).tracks)]
     assert min(gaps) == pytest.approx(style.line_gap)
 
