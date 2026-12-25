@@ -58,6 +58,7 @@ from ferrule.built import (
     cutting,
     part_refs,
 )
+from ferrule.grid.joined import branch_line
 
 if TYPE_CHECKING:
     from ferrule.grid.claims import Claims
@@ -92,7 +93,11 @@ def _firsts(found: Box, line: int) -> list[BuiltPinAt | None]:
         case "series":
             return _firsts(found.boxes[0], line) if found.boxes else [None]
         case "parallel":
-            return [pin for each in found.boxes for pin in _firsts(each, line)]
+            return [
+                pin
+                for k, each in enumerate(found.boxes)
+                for pin in _firsts(each, branch_line(found, k, line))
+            ]
         case "group":
             return _firsts(found.boxes[line], 0) if line < len(found.boxes) else []
     pin = _pin(found, line)
@@ -305,7 +310,11 @@ def _taker(place: Box, after: Box, screws: Screws, fars: Fars) -> int | None:
     if after.kind != "parallel" or place.lines != after.lines:
         return None
     fed = [k for k in after.stack if after.boxes[k].fed]
-    return _first_user(place, fed, lambda k, i: _firsts(after.boxes[k], i), screws, fars)
+
+    def firsts(k: int, line: int) -> list[BuiltPinAt | None]:
+        return _firsts(after.boxes[k], branch_line(after, k, line))
+
+    return _first_user(place, fed, firsts, screws, fars)
 
 
 def _first_user(

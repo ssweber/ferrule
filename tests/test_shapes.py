@@ -32,6 +32,7 @@ from anchored import astray
 from crossed import HYPOTHESIS, covering
 from ground_rows import GROUND_ROWS
 from hypothesis import HealthCheck, given, settings
+from joined_rows import JOINED_ROWS
 from once import (
     drawn_twice,
     pieces,
@@ -1205,7 +1206,7 @@ SHEETS = {
 def _cases() -> list[object]:
     cases: list[object] = []
     rows = {k: drawing(v) for k, v in (SHAPES | SHEETS).items()}
-    texts = {**generated(), **rows, **PINNED, **GROUND_ROWS, **WINDOWS}
+    texts = {**generated(), **rows, **PINNED, **GROUND_ROWS, **WINDOWS, **JOINED_ROWS}
     for name, text in texts.items():
         marks = [] if usual(name) else [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))
@@ -1406,7 +1407,7 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         ]
         if sheet.blocks:
             grids = [page.placed.grid for page in pages]
-            whole = composed(built, sheet, style)
+            whole = composed(built, sheet, style, apart=grids[0].apart)
             assert_pages(grids, built, sheet)
             assert count_faults(grids, whole) == [], labels
             assert undrawn(grids, built, sheet) == [], labels

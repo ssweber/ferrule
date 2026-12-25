@@ -144,6 +144,33 @@ def items(built: BuiltProject) -> dict[str, Item]:
     return {item.comment: item for item in every if item.comment}
 
 
+def ends_met(built: BuiltProject) -> dict[str, list[Item]]:
+    """Return the row around each end that names the same pins as another end of its sheet, by its comment.
+
+    The page can join two such rows and draw the pins once
+    (`ferrule.grid.joined`). The comment of the end then stands by the
+    symbols of its own row.
+    """
+    found: dict[str, list[Item]] = {}
+    for sheet in built.sheets:
+        held: dict[frozenset[str], list[tuple[BuiltEnd, Item]]] = {}
+
+        def note(item: Item, held: dict[frozenset[str], list[tuple[BuiltEnd, Item]]]) -> None:
+            for each in getattr(item, "body", ()):
+                if isinstance(each, BuiltEnd):
+                    parts = [r for r in refs(each) if isinstance(r, BuiltPartRef | BuiltBankRef)]
+                    pins = frozenset(str(p.pin) for r in parts for line in r.pins for p in line)
+                    held.setdefault(pins, []).append((each, item))
+                note(each, held)
+
+        for block in sheet.blocks:
+            note(block, held)
+        for pins, ends in held.items():
+            if len(pins) > 1 and len(ends) > 1:
+                found |= {end.comment: [row] for end, row in ends if end.comment}
+    return found
+
+
 def refs(item: Item | BuiltItem) -> list[BuiltItem]:
     """Return each part, rail and named point in *item*: in its header, its sources and its body."""
     match item:
@@ -247,7 +274,7 @@ def faults(built: BuiltProject, pages: Package, style: Style) -> list[str]:
         if prints + unprinted != n:
             found.append(f"{text!r} prints {prints} times, and {unprinted} warnings name it")
     flow, room = style.circuits, Frame(style).rows
-    owner = items(built)
+    owner, row_of = items(built), ends_met(built)
     for page in pages.pages:
         put, here = page.placed, printed(page)
         mine = {each.entry for each in here}
@@ -290,7 +317,8 @@ def faults(built: BuiltProject, pages: Package, style: Style) -> list[str]:
             if not inside:
                 found.append(f"{name} leaves the room")
             # The page draws a symbol of the row on the comment's track, and no page before it does.
-            if not starts(page, each.track, owner[each.text]):
+            own = [owner[each.text], *row_of.get(each.text, [])]
+            if not any(starts(page, each.track, item) for item in own):
                 found.append(f"{name} stands by a track with no symbol of its row")
             if any(draws(p, each.track, owner[each.text]) for p in before):
                 found.append(f"{name} stands on a page after the start of its row")

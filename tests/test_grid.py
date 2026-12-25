@@ -92,6 +92,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.compose import grid
+from ferrule.grid.joined import rows_joined
 from ferrule.grid.layers import AtSlot, layers
 from ferrule.grid.nets import Fault, Place, Stretch, check, check_pages, nets, stretches
 from ferrule.grid.page import package
@@ -233,7 +234,8 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
       of the lines that have no pin there and then on lines of their own
       (`_leading`).
     - The page draws a pin once. A pin that the rows name several times
-      is drawn that many times.
+      is drawn that many times. Rows that the page joins at the pin count
+      as one (`rows_joined()`).
     - Several parts of a block device can take a line in at one pin.
       Each wire into such a pin is drawn by the topmost line that brings
       it in. Each lower line that brings in the same wire leaves the W
@@ -253,6 +255,10 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - A line starts or ends at the name of each rail (`page_checks.idle_rails`).
     """
     out: list[str] = []
+    if not found.apart:
+        # Rows that end at one place name it once (`ferrule.grid.joined`).
+        built = rows_joined(built, sheet.number)
+        (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     # The outputs of each device that have bare leads, in the order of its type.
     bare_leads = {
@@ -735,6 +741,7 @@ SHAPES = {
     **shapes.PINNED,
     **shapes.GROUND_ROWS,
     **shapes.WINDOWS,
+    **shapes.JOINED_ROWS,
     **SHORTS,
     **FOUND,
 }
@@ -1427,10 +1434,13 @@ _BANKED = {
     "branches from a bank",
     "two loads from a bank",
 }
+# Rows go on from the terminals where the rows above them end (`ferrule.grid.joined`). Above
+# those rows, they start at the names of the terminals, as `tests/test_joined.py` checks.
+_ONWARD = {name for name, text in shapes.JOINED_ROWS.items() if "with power(TB[" in text}
 TURNED = {
     name: other
     for name, text in SHAPES.items()
-    if name not in _BANKED and " as " not in text and (other := turned(text)) is not None
+    if name not in _BANKED | _ONWARD and " as " not in text and (other := turned(text)) is not None
 }
 
 
@@ -1462,11 +1472,11 @@ def test_a_line_from_a_pin_of_a_header_to_its_right_starts_at_a_name(
 
 
 # The usual run takes each glyph away on the drawings of `REMOVALS`: the drawings that
-# Hypothesis found, the ground rows, the rows through a sensor, and one of the other shapes
-# in 12. Tumbler, the pump, the probes and those rows have each kind of glyph, and their tests
-# take each glyph away too.
+# Hypothesis found, the ground rows, the rows through a sensor, the rows that end at one
+# place, and one of the other shapes in 12. Tumbler, the pump, the probes and those rows have
+# each kind of glyph, and their tests take each glyph away too.
 # `make test-hypothesis` does it on every shape.
-_ALWAYS = {*SHORTS, *FOUND, *shapes.GROUND_ROWS, *shapes.WINDOWS}
+_ALWAYS = {*SHORTS, *FOUND, *shapes.GROUND_ROWS, *shapes.WINDOWS, *shapes.JOINED_ROWS}
 REMOVALS = {*_ALWAYS, *sorted(set(SHAPES) - _ALWAYS)[::12]}
 
 

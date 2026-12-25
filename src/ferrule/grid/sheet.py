@@ -35,6 +35,7 @@ def composed(
     built: BuiltProject,
     sheet: BuiltSheet,
     style: Style = STYLE,
+    apart: bool = False,
 ) -> Grid:
     """Return the grid of *sheet* that the placement of *style* takes.
 
@@ -45,6 +46,7 @@ def composed(
     where it would be a plain box (`ferrule.grid.symbol.prints`).
     `Style.draw_spares` says whether the spare conductors are drawn. A
     style with a foot rail (`Style.foot`) draws one return rail for a block.
+    *apart* keeps the rows that end at one place apart (`ferrule.grid.joined`).
     """
     return grid(
         built,
@@ -54,6 +56,7 @@ def composed(
         style.draw_spares,
         style.foot is not None,
         lambda name: prints(name, style),
+        apart,
     )
 
 

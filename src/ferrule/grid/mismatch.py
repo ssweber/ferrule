@@ -60,6 +60,7 @@ from ferrule.built import (
 )
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import Grid
+from ferrule.grid.joined import as_drawn
 from ferrule.grid.nets import Fault, check_pages
 from ferrule.ids import NodeId, PinId, RailId, TerminalId, WireId, tag_of
 
@@ -94,7 +95,7 @@ def undrawn_ends(
     # A name that lists both ends of a wire draws it by itself.
     alone = {glyph.wire for page in pages for glyph in page.glyphs}
     found: dict[WireId, set[NodeId]] = {}
-    for wire in built.wires:
+    for wire in as_drawn(built, pages).wires:
         by_figure = (printed or {}).get(wire.id)
         if wire.kind == "bar" or wire.id in alone or by_figure:
             continue

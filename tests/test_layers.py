@@ -144,6 +144,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.claims": {"boxes", "built", "grid"},
     "grid.grounds": {"built"},
     "grid.started": {"built"},
+    "grid.joined": {"boxes", "built", "grid"},
     "grid.outlets": {"built"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
@@ -290,7 +291,9 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 # composer does, so the two have one rule for it. The cells import nothing.
 # The check and the composer both ask `grid.grounds` on which line the wire of a bond is drawn,
 # because the build puts that wire on the point of the earth rail. Both also read the build
-# through `grid.started`, which takes the sources out of a block that starts no line.
+# through `grid.started`, which takes the sources out of a block that starts no line, and through
+# `grid.joined`, which makes one row of the rows that end at one place. The check compares the
+# lines with the wires of the build, and no step changes which pins a wire joins.
 # `grid.boxed` changes the build before a sheet is composed. When a page has no arrow for a wire
 # that needs one, `undrawn_ends()` finds the wire.
 # The claims read only the build. The check does not import them, because a mistake in the claims
@@ -309,8 +312,9 @@ GRID = {
     },
     "grid.grounds": {"ferrule.built"},
     "grid.started": {"ferrule.built", "ferrule.ids"},
+    "grid.joined": {"ferrule.boxes", "ferrule.built", "ferrule.grid.cells", "ferrule.ids"},
     "grid.outlets": {"ferrule.built", "ferrule.ids"},
-    "grid.branches": {"ferrule.boxes", "ferrule.built"},
+    "grid.branches": {"ferrule.boxes", "ferrule.built", "ferrule.grid.joined"},
     "grid.boxed": {
         "ferrule.built",
         "ferrule.grid.outlets",
@@ -326,6 +330,7 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.claims",
         "ferrule.grid.grounds",
+        "ferrule.grid.joined",
         "ferrule.grid.outlets",
         "ferrule.grid.pen",
         "ferrule.grid.screws",
@@ -339,6 +344,7 @@ GRID = {
         "ferrule.grid.boxed",
         "ferrule.grid.cells",
         "ferrule.grid.grounds",
+        "ferrule.grid.joined",
         "ferrule.grid.outlets",
         "ferrule.grid.screws",
         "ferrule.grid.started",
@@ -348,6 +354,7 @@ GRID = {
         "ferrule.built",
         "ferrule.findings",
         "ferrule.grid.cells",
+        "ferrule.grid.joined",
         "ferrule.grid.nets",
         "ferrule.ids",
     },
@@ -443,6 +450,7 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.cut",
         "ferrule.grid.draw",
+        "ferrule.grid.joined",
         "ferrule.grid.layers",
         "ferrule.grid.mismatch",
         "ferrule.grid.place",

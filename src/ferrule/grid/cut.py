@@ -916,6 +916,7 @@ class _Splicer:
             ),
             piece=piece,
             runs=grid.runs,
+            apart=grid.apart,
         )
 
 
@@ -1197,12 +1198,17 @@ class _Break:
     heading: bool
 
 
+def _whole(grid: Grid) -> list[Range]:
+    """Return the ranges of *grid* without the branches of joined rows, because no page ends between those."""
+    return [each for each in grid.ranges if each.kind != "branch"]
+
+
 def _children(grid: Grid, parent: Range) -> list[Range]:
     """Return the blocks, rows and ends one level inside *parent*, from the top down, whatever the order of `Grid.ranges`."""
     return sorted(
         (
             s
-            for s in grid.ranges
+            for s in _whole(grid)
             if s.depth == parent.depth + 1 and parent.track <= s.track < parent.stop
         ),
         key=lambda s: (s.track, s.stop),
@@ -1220,7 +1226,7 @@ def _breaks(grid: Grid) -> dict[int, _Break]:
     """
     feet = {stretch.track for stretch in _feet(grid)}
     found: dict[int, _Break] = {}
-    for parent in sorted(grid.ranges, key=lambda s: (s.depth, s.track, s.stop)):
+    for parent in sorted(_whole(grid), key=lambda s: (s.depth, s.track, s.stop)):
         children = _children(grid, parent)
         grouped: Range | None = None
         for k, child in enumerate(children):
@@ -1242,7 +1248,7 @@ def _breaks(grid: Grid) -> dict[int, _Break]:
     # end, or a part of that row, when the break is no lower than the start of the second.
     # The ground row that stands close under a block is no part of its body, so a page can end
     # before it.
-    for parent in grid.ranges:
+    for parent in _whole(grid):
         children = [
             each
             for each in _children(grid, parent)
@@ -1399,7 +1405,7 @@ def _feet(grid: Grid) -> tuple[Range, ...]:
         for track in range(min(rows) + 1, max(rows) + 1):
             if split(glyph, (track,)) is None:
                 inside.add(track)
-    return tuple(stretch for stretch in grid.ranges if stretch.track not in inside)
+    return tuple(stretch for stretch in _whole(grid) if stretch.track not in inside)
 
 
 def _holder(grid: Grid, track: int) -> Range:

@@ -107,6 +107,7 @@ from ferrule.grid.boxed import boxed
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid, cells_of, parts_of
 from ferrule.grid.cut import Cut, cut
 from ferrule.grid.draw import draw as draw_rows
+from ferrule.grid.joined import rows_joined
 from ferrule.grid.layers import AtList, AtSlot, Entry, marked
 from ferrule.grid.mismatch import mismatches, off_sheets, row_hint, undrawn_ends
 from ferrule.grid.place import Placed, inks, pitched, place, reworded
@@ -192,7 +193,9 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     `Style.circuits` says which way the lines of the rows run on every page.
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
-    ends. The sheets are cut again while a figure needs
+    ends. When a cut would go through joined rows, or a row fits on no
+    page, the sheet is composed again with its rows apart (`_parted`).
+    The sheets are cut again while a figure needs
     more room, a page number gets longer or a pin is on more figures than
     its references made room for. When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
@@ -221,6 +224,12 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
             else Cut((spaced[sheet.number],))
             for sheet in built.sheets
         }
+        parted = _parted(built, grids, cuts)
+        if parted:
+            # The next pass cuts the sheet with its rows apart.
+            for sheet in (each for each in built.sheets if each.number in parted):
+                grids[sheet.number] = composed(built, sheet, style, apart=True)
+            continue
         numbered = [(number, grid) for number, found in cuts.items() for grid in found.pages]
         rows = {grid.label: _drawn(built, number, grid) for number, grid in numbered}
         drawn = _figures(built, rows, held, goes, style)
@@ -285,6 +294,23 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         findings.append(_unsettled(built, changed))
     note = not_clean([*built.findings, *findings])
     return Package(tuple(replace(page, note=note) for page in pages), tuple(findings))
+
+
+def _parted(
+    built: BuiltProject, grids: Mapping[int, Grid], cuts: Mapping[int, Cut]
+) -> frozenset[int]:
+    """Return the sheets of *cuts* with joined rows (`ferrule.grid.joined`) that have to stand apart.
+
+    Joined rows are one row. A cut between two columns goes through it, and
+    a sheet with an error has a row or a block that is too long for a page.
+    """
+    return frozenset(
+        number
+        for number, found in cuts.items()
+        if (found.columns or any(f.level == "error" for f in found.findings))
+        and not grids[number].apart
+        and rows_joined(built, number) is not built
+    )
 
 
 def _unsettled(built: BuiltProject, changed: set[str]) -> Finding:
