@@ -884,9 +884,10 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
 
     The sheets draw an earth connection as a stub under a symbol of its
     device. A device counts when a sheet draws one of its parts, none of
-    those symbols has an earth pin, and no row draws a pin of the entry. A load
-    that draws its outputs shows no ground there, so they don't count. The
-    hint for a pin of a supply gives the row that draws the wire.
+    those symbols has an earth pin, and no row draws a pin of the entry. The
+    symbol of a transformer draws its outputs with no ground, so an output
+    there doesn't count as drawn. The hint for a pin of a supply gives the
+    row that draws the wire.
     """
     sources = source_pins(built)
     bonded = {bond.point for bond in built.bonds}

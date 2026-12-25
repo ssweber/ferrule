@@ -12,12 +12,16 @@ line ends at the name of the output's point:
 - At the name alone, when no other sheet draws one. The name of a row that
   goes on at another place of its sheet has no arrow either.
 
-Another sheet draws a name or a symbol of the output where a row or a block
-names the output, and where a load's Return pin has a wire to it. It draws one
-only for a wire of the sheet, so a block that feeds nothing counts for
-nothing. A part in a `wire()` header can have a Return pin too, and the end of
-its stub names the output. No reference stands there, so such a stub doesn't
-count. The output then has its name with no arrow.
+`Outlets` finds the sheets that draw a name or a symbol of an output. Such a
+sheet has a wire of the output, and one of these is true:
+
+- A block starts from the output or returns to it.
+- A load has a Return pin that a `.pin()` puts on the output, with or without
+  contacts before it.
+
+A sensor in a `wire()` header can have a Return pin on the output too. The page
+draws it as a stub, and no reference stands at a stub. So when only such stubs
+use the output on other sheets, the name of the output has no arrow.
 
 An output with no wire keeps its lead, with no line and no name after it.
 
@@ -155,9 +159,9 @@ class Outlets:
         drawn = self.first.get(item.device) == (sheet, item.part)
         return self.outlets[item.device] if drawn else ()
 
-    def elsewhere(self, sheet: int, pin: NodeId | None) -> bool:
+    def elsewhere(self, sheet: int, pin: NodeId) -> bool:
         """Say whether sheet number *sheet* draws a name or a symbol of *pin*, an output at a symbol of another sheet."""
-        return pin is not None and sheet in self.used.get(pin, ())
+        return sheet in self.used.get(pin, ())
 
 
 def _items(items: Sequence[_Body]) -> Iterator[_Body]:

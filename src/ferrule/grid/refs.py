@@ -24,9 +24,9 @@ a glyph:
 - At the name at an arrow to or from another sheet, one entry that names
   each arrow at the other end of the point.
 - At the arrow from an output, such as X1 of a transformer, one entry that
-  names each place on another sheet where a block starts from the output or
-  returns to it. At each of those places, one entry that names the arrow
-  (`Glyph.outlets`).
+  names each place where another sheet draws a name or a symbol of the
+  output. At each of those places, one entry that names the arrow. A symbol
+  of several outputs names the arrow of each (`Glyph.outlets`).
 - At the name at an arrow of a page cut, one entry that names the arrow
   at the other end of its line, on the other page.
 - At the name of a rail that stands for a supply output of a device drawn

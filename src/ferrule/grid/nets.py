@@ -1145,8 +1145,8 @@ class _Asked:
     draws and a wire lands on, with its point. `outlets` holds each output that
     a symbol of one sheet and a name or a symbol of another one draw, and
     whether its arrow is on this sheet. `away` holds the points of each `as`
-    name that a block of another sheet starts from. `full` holds what each symbol of a
-    full bank stands for: a wire that an item brings to the bank, or the
+    name that a block of another sheet starts from. `full` holds what each symbol
+    of a full bank stands for: a wire that an item brings to the bank, or the
     `id()` of an item that brings none. `screws` holds each terminal and
     each core where a place of the sheet puts an end of a wire
     (`BuiltWire.places`). It leaves out those of `by_name`, which holds each

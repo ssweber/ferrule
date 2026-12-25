@@ -163,7 +163,6 @@ def places_of(pages: Package) -> tuple[Places, Places]:
             if found is not None and found.pair is None:
                 # An arrow that stands over its text ends before the middle of its cell.
                 pin = put.glyphs[index].pins[0]
-                assert pin is not None
                 spot = xref.Spot(page.label, pin.x, pin.y)
                 for name in _joins(found):
                     arrows.setdefault(f"{found.side} {name}", []).append(spot)
@@ -507,9 +506,7 @@ def figure_faults(built: BuiltProject, pages: Package, style: Style = STYLE) -> 
                             f"{glyph.text} on page {page.label} reads {entry.text}, "
                             f"and the figures on pages {', '.join(pages_of)} draw its pins"
                         )
-            elif not glyph.outlets and (
-                glyph.kind == "rail" or arrow_to(grid, glyph) is not None
-            ):
+            elif not glyph.outlets and (glyph.kind == "rail" or arrow_to(grid, glyph) is not None):
                 to = arrow_to(grid, glyph)
                 pins = [to] if to is not None else _outputs(built, grid, glyph)
                 if to is not None and to not in on:

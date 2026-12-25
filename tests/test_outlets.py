@@ -127,7 +127,9 @@ def assert_cited(found: Package, style: Style) -> None:
     arrows = [(p, i, g) for p in found.pages for i, g in ends(p) if g.kind == "arrow"]
     others = [(p, i, g) for p in found.pages for i, g in ends(p) if g.kind != "arrow"]
     assert arrows
-    assert {o for _, _, g in others for o in g.outlets} == {o for *_, g in arrows for o in g.outlets}
+    assert {o for _, _, g in others for o in g.outlets} == {
+        o for *_, g in arrows for o in g.outlets
+    }
     for these, those in ((arrows, others), (others, arrows)):
         for page, index, glyph in these:
             far = [place(p, i, style) for p, i, g in those if set(g.outlets) & set(glyph.outlets)]
@@ -282,12 +284,14 @@ CITED = {
     "the Return pin of a load": (
         ONE,
         'LT1.pin(Return, T1["X2"])\n'
-        + DRAWN + 'with Sheet("B"):\n    with power(T1["X1"]): load(LT1)\n',
+        + DRAWN
+        + 'with Sheet("B"):\n    with power(T1["X1"]): load(LT1)\n',
     ),
     "a contact after the Return pin of a load": (
         ONE,
         'LT1.pin(Return, And(S1, T1["X2"]))\n'
-        + DRAWN + 'with Sheet("B"):\n    with power(T1["X1"]): load(LT1)\n',
+        + DRAWN
+        + 'with Sheet("B"):\n    with power(T1["X1"]): load(LT1)\n',
     ),
 }
 
@@ -311,13 +315,23 @@ PLAIN = {
     "a return that no load of the sheet uses": (
         ONE,
         "LT2.pin(Return, N)\n"
-        + DRAWN + OWN + 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]): load(LT2)\n',
+        + DRAWN
+        + OWN
+        + 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]): load(LT2)\n',
         [("arrow", "1"), ("point", "2")],
+    ),
+    "a return that only a sensor of the sheet uses": (
+        ONE,
+        "LT1.pin(Return, N)\n"
+        + DRAWN
+        + 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]), wire(PX1): load(LT1)\n',
+        [("arrow", "1"), ("point", "3")],
     ),
     "the Return pin of a sensor": (
         ONE,
         'PX1.pin(Return, T1["X2"])\nLT1.pin(Return, N)\n'
-        + DRAWN + 'with Sheet("B"):\n    with power(T1["X1"]), wire(PX1): load(LT1)\n',
+        + DRAWN
+        + 'with Sheet("B"):\n    with power(T1["X1"]), wire(PX1): load(LT1)\n',
         [("arrow", "1"), ("point", "3")],
     ),
 }
@@ -357,7 +371,10 @@ def test_a_grounded_output_that_a_load_draws_has_one_warning_for_its_ground(
 def test_the_page_check_reports_a_lost_output_beside_an_arrow_of_the_same_point(at: int) -> None:
     """The arrow of the name FEED has the point of X1 too, so a check of the points finds no fault."""
     device = ONE + '\n    TB = Strip("TB", "1..4")'
-    rows = DRAWN + '    with power(T1["X1"], ret=T1["X2"]):\n        with wire(TB[1]) as FEED: load(LT1)\n'
+    rows = (
+        DRAWN
+        + '    with power(T1["X1"], ret=T1["X2"]):\n        with wire(TB[1]) as FEED: load(LT1)\n'
+    )
     rows += 'with Sheet("B"):\n    with power(FEED, ret=T1["X2"]): load(LT2)\n'
     rows += 'with Sheet("C"):\n    with power(T1["X1"], ret=T1["X2"]): load(LT3)\n'
     built = ferrule.build(shapes._record(HEAD.replace("DEVICE", device) + rows))

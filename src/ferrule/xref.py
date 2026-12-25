@@ -29,9 +29,9 @@ numbers, the reference names the line instead. These are the references:
 - After the name at an arrow to or from another sheet, on the same line,
   the zone of each arrow at the other end of its point.
 - After the name at an arrow from an output of a device with no figure, such
-  as X1 of a transformer, the zone of each place on another sheet where a
-  block starts from the output or returns to it. At each of those places,
-  the zone of the arrow.
+  as X1 of a transformer, the zone of each place where another sheet draws a
+  name or a symbol of the output. At each of those places, the zone of the
+  arrow.
 - Beside the arrow under a rail that a page break splits, and after the
   rail's name on the next page, the zone of the arrow at the other side of
   the break.

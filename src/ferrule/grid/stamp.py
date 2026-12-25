@@ -30,9 +30,9 @@ a wire runs through the names only when no way along links joins its
 ends. Of the names, those with one text are nearer each other than
 those with two. A wire whose ends the sheet both draws runs along at
 least one link: a name that lists an end is not a way to it by itself.
-So does a wire that leaves a pin of the sheet for another sheet, even
-where a name of the sheet lists the pin too. The line of X2 of a
-transformer is such a wire, beside the name "T1 / 2" of a rail.
+A wire can also leave a pin of the sheet for another sheet, such as a
+wire from X2 of a transformer. It runs along the line from the pin, even
+where a rail of the sheet has a name that lists the pin, such as "T1 / 2".
 
 A way takes each link once. A wire takes the shortest way: the fewest
 links, and of ways of one length, the one whose links, sorted by their
@@ -457,7 +457,7 @@ class _Ways:
                     for name in sorted(self.holds.get(node, ())):
                         if node in self.at.get(name, ()):
                             yield (0, 0), None, ("end", name), "jump"
-                # A way from a name that lists a pin of the sheet would miss the line from the pin.
+                # From a name that lists the pin, the way would miss the line from the pin itself.
                 if glyph and node in self.names and not (by == "start" and self.pinned):
                     yield (0, 0), None, ("text", self.names[node]), "jump"
                 if glyph and by == "link":

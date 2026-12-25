@@ -4229,7 +4229,8 @@ class _Composer:
         cells = [self.pen.glyphs[at] for at in cells_of(glyph)]
         pins = [pin for cell in cells for p in cell.ports for pin in (p.pin, *p.names)]
         pins.append(glyph.output)
-        found = [pin for pin in pins if self.outlets.elsewhere(self.sheet.number, pin)]
+        number = self.sheet.number
+        found = [pin for pin in pins if pin is not None and self.outlets.elsewhere(number, pin)]
         return tuple(dict.fromkeys(found))
 
     def _bar(self, ref: _Ref) -> frozenset[NodeId] | None:
