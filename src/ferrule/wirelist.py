@@ -80,32 +80,32 @@ def wire_pages(built: BuiltProject, pages: Package) -> dict[WireId, str]:
 
     When no page prints the number, the page is a page that carries the
     wire: a line, a port, a name or a stub that the composer marked with
-    the wire's id. Of those pages, it is the one whose ports hold the most
-    of the wire's ends as pins, then as names, and the first of those.
-    When no page carries a wire that only a declaration asks for, its page
-    is the first page with a figure that draws one of its ends with a
-    stub, such as the 0 V terminal of a PLC. A wire that no page draws has
-    no entry.
+    the wire's id. For a wire that only a declaration asks for, a page
+    also counts when one of its figures draws an end of the wire with a
+    stub, such as the 0 V terminal of a PLC. Of all these pages, the
+    function picks the one whose ports hold the most of the wire's ends as
+    pins. Among equal pages, one with such a figure comes first. Then comes
+    the page whose ports hold the most of the ends as names, and then the
+    first page. So the page that draws the PLC comes before a page that has
+    only the name of its supply rail. A wire that no page draws has no
+    entry.
     """
     drawn = [_drawn(page) for page in pages.pages]
     found: dict[WireId, str] = {}
     for wire in built.wires:
         ends = {wire.start, wire.end}
         sheet = [d for d in drawn if wire.sheet is None or d.page.number == wire.sheet]
-        on = [
-            (len(ends & d.pins), len(ends & d.names), -i, d.page)
-            for i, d in enumerate(sheet)
-            if wire.id in d.carried
-        ]
         printed = next((d.page for d in sheet if wire.id in d.printed), None)
         if printed is not None:
             found[wire.id] = printed.label
-        elif on:
-            found[wire.id] = max(on, key=lambda o: o[:3])[3].label
-        elif wire.sheet is None:
-            page = next((d.page for d in drawn if _figured(d.page, wire)), None)
-            if page is not None:
-                found[wire.id] = page.label
+            continue
+        on = []
+        for i, d in enumerate(sheet):
+            figured = wire.sheet is None and _figured(d.page, wire)
+            if figured or wire.id in d.carried:
+                on.append((len(ends & d.pins), figured, len(ends & d.names), -i, d.page.label))
+        if on:
+            found[wire.id] = max(on)[-1]
     return found
 
 

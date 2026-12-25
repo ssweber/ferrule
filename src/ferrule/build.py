@@ -339,6 +339,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
             included_with=None if rec.included_with is None else rec.included_with.tag,
             settings=dict(rec.settings),
             tagged=rec.tagged or rec.lender is not None,
+            module=rec.module,
             premade=rec.premade,
             cores=tuple(rec.cores),
             gauge=None if rec.gauge is None else str(rec.gauge),

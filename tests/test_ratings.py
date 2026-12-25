@@ -91,6 +91,8 @@ def option_error(tmp_path: Path, devices: str, types: str = "") -> Finding:
 @pytest.mark.parametrize(
     ("declaration", "parts", "kind", "quantity"),
     [
+        ('SolenoidValve("D1", watts=12)', ("coil",), "draw", Watts(12)),
+        ('SolenoidValve("D1", volts="24vdc")', ("coil",), "volts", dc(24)),
         ('GasValve("D1", watts=12)', ("coil",), "draw", Watts(12)),
         ('Horn("D1", va=12)', ("horn",), "draw", VA(12)),
         ('HMI("D1", ma=12)', ("power",), "draw", Amps(0.012)),
@@ -178,6 +180,71 @@ def test_a_type_with_no_keyword_says_to_remove_it(tmp_path: Path) -> None:
     assert (found.code, found.message) == ("rating-keyword", "LimitSwitch takes no amps=")
     assert found.hint == "remove amps="
     assert values(built, "D1") == []
+
+
+VALVE = """\
+from ferrule.device import Device
+from ferrule.parts import Load
+class Valve(Device):
+    coil = Load("1", Return("2"))
+"""
+BOTH = 'takes = {"volts": ("volts", "coil"), "watts": ("draw", "coil")}'
+
+
+@pytest.mark.parametrize("stated", ["", '    takes = {"volts": ("volts", "coil")}\n'])
+def test_the_hint_for_a_type_of_your_own_gives_its_takes(tmp_path: Path, stated: str) -> None:
+    device = 'D1 = Valve("D1", volts="24vdc", watts=4)'
+    _, built = build_any(tmp_path, drawing(device, types=VALVE + stated))
+    missing = ["watts"] if stated else ["watts", "volts"]
+    assert [(f.message, f.hint) for f in rating_findings(built)] == [
+        (f"Valve takes no {name}=", f"write {BOTH} in the class Valve, or remove {name}=")
+        for name in missing
+    ]
+    # The drawing is right once the class has the line of the hint.
+    _, built = build_any(tmp_path, drawing(device, types=f"{VALVE}    {BOTH}\n"))
+    assert rating_findings(built) == []
+
+
+@pytest.mark.parametrize(
+    ("base", "hint"),
+    [
+        # The watts of a motor are what its shaft gives, and not what it draws.
+        ("Motor", "write hp=, fla= or volts="),
+        # The watts of a suppressor are those of a pulse.
+        ("Suppressor", "write volts="),
+    ],
+)
+def test_a_type_of_your_own_keeps_the_keywords_of_the_type_under_it(
+    tmp_path: Path, base: str, hint: str
+) -> None:
+    types = f"class Own({base}):\n    pass\n"
+    _, built = build_any(tmp_path, drawing('D1 = Own("D1", watts=2200)', types=types))
+    (found,) = rating_findings(built)
+    assert found.hint == hint
+
+
+def test_a_part_of_ferrule_gets_no_line_for_its_class(tmp_path: Path) -> None:
+    types = "from ferrule.hardware.automationdirect import GCX3221_24\n"
+    _, built = build_any(tmp_path, drawing('D1 = GCX3221_24("D1", watts=4)', types=types))
+    (found,) = rating_findings(built)
+    assert found.hint == "remove watts="
+
+
+@pytest.mark.parametrize(
+    ("more", "given"),
+    [
+        # A horsepower describes a motor, and not a plain load.
+        ("", "hp=2"),
+        # Nothing says which of the two loads draws the watts.
+        ('    lamp = Load("3", Return("4"))\n', "watts=4"),
+    ],
+)
+def test_the_hint_gives_no_takes_that_it_would_have_to_guess(
+    tmp_path: Path, more: str, given: str
+) -> None:
+    _, built = build_any(tmp_path, drawing(f'D1 = Valve("D1", {given})', types=VALVE + more))
+    (found,) = rating_findings(built)
+    assert found.hint == f"remove {given.partition('=')[0]}="
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from refused import refused
+from test_build import build_text
 from test_volts import build as volts_build
 from test_volts import mismatches, panel, three_phase
 from texts import without_ratings
@@ -17,9 +18,11 @@ import ferrule
 import ferrule.hardware
 from ferrule.built import BuiltDevice
 from ferrule.device import Device
+from ferrule.grid.page import draw, package
 from ferrule.hardware.generic import Contactor
 from ferrule.parts import Connector
 from ferrule.quantities import Tolerance, Voltage, tolerance_of
+from ferrule.svg import svg
 
 FOLDER = Path(ferrule.hardware.__file__).parent
 TUMBLER = FOLDER.parents[2] / "examples" / "tumbler" / "tumbler.py"
@@ -147,6 +150,25 @@ def test_each_catalog_module_lists_the_types_it_defines() -> None:
     assert listed["C0_10DD2E_D"] == "ferrule.hardware.automationdirect"
     assert listed["PlcModule"] == "ferrule.hardware.generic"
     assert listed["Contactor"] == "ferrule.hardware.generic"
+
+
+def test_a_gas_valve_is_a_solenoid_valve_under_another_name(tmp_path: Path) -> None:
+    text = (
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        'with Location("Main"):\n'
+        '    P, N = Rail.supply("24V", neutral="0V", volts="24vdc")\n'
+        '    SV1 = SolenoidValve("SV1", "Fill", volts="24vdc", watts=4)\n'
+        'with Sheet("Valve"):\n    with power(P, ret=N): load(SV1)\n'
+    )
+    drawn = []
+    for name in ("SolenoidValve", "GasValve"):
+        built = build_text(tmp_path, text.replace("SolenoidValve", name), "panel.py")[1]
+        assert built.findings == []
+        (page,) = package(built).pages
+        (valve,) = built.devices
+        assert (valve.type, valve.generic) == (name, name)
+        drawn.append((valve.parts, valve.points, svg(draw(built, page))))
+    assert drawn[0] == drawn[1]
 
 
 # The labels of each part of the generic types that carry standard markings,

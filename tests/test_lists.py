@@ -635,6 +635,52 @@ def test_an_output_that_no_group_holds_is_a_channel(tmp_path: Path) -> None:
     assert [r[6:] for r in rows] == [("LS1", "Door"), ("CR1", "Run")]
 
 
+# A card that has only analog outputs, one with a PLC address and one without, beside a drive
+# and a power supply that have no channel.
+ANALOG_OUT = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import *
+from ferrule.parts import Bus, Input, Source
+class Output(PlcModule):
+    logic = Bus("cpu", "logic")
+    out1 = Source("I1+", "I1-", address="AO1", signal="4..20ma")
+    out2 = Source("I2+", "I2-", signal="4..20ma")
+class Meter(PlcModule):
+    logic = Bus("cpu", "logic")
+    ch = Input("CH1+", "CH1-", signal="4..20ma")
+with Location("Panel"):
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
+    PS1 = PowerSupply("PS1", volts_in="480vac", volts_out="24vdc", phases=3).pin(Earth, PE)
+    P, N = PS1.pos("24V"), PS1.neg("0V")
+    PLC1 = C0_10DD2E_D("PLC1").spare("X1..X8", "Y1..Y6", "ETH")
+    PLC1.pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
+    AO1 = Output("AO1", cpu=PLC1).spare("out2")
+    AI1 = Meter("AI1", "Speed meter", cpu=PLC1)
+    VFD1 = Drive("VFD1", volts_in="480vac", volts_out="460vac").pin(Earth, PE)
+    MTR1 = Motor("MTR1", volts="460vac").pin(Earth, PE)
+with Sheet("Outputs", show=[PLC1]):
+    comment("Belt speed")
+    with power(AO1.out1): sense(AI1.ch)
+    with power(L1, L2, L3):
+        load(PS1)
+        load(VFD1)
+    with power(VFD1.output): load(MTR1)
+"""
+
+
+def test_a_card_with_only_analog_outputs_lists_its_channels(tmp_path: Path) -> None:
+    built = build_any(tmp_path, ANALOG_OUT)[1]
+    assert built.errors == []
+    rows = io_list(built)
+    assert [row for row in rows if row[0] == "AO1"] == [
+        ("AO1", "out1", "AO1", "Belt speed", "I1+, I1-", "1, 2", "AI1", "Speed meter"),
+        ("AO1", "out2", "", "", "I2+, I2-", "", "spare", ""),
+    ]
+    assert {row[0] for row in rows} == {"AI1", "AO1", "PLC1"}
+
+
 # ── The page of each wire in the wire list ────────────────────────────
 
 
@@ -684,6 +730,36 @@ def test_tumbler_wires_keep_their_sheet_and_a_declared_wire_gets_the_page_that_d
         ("0vdc", "LS4:BU"): "4",
         ("PE", "HMI1:3"): "7",
     }
+
+
+# Sheet 2 has the names of both rails, and only sheet 3 has the figure of PLC1.
+SUPPLY_ELSEWHERE = """\
+from ferrule import *
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24V", neutral="0V", volts="24vdc")
+    PE = Rail.earth("PE")
+    H1, H2 = PilotLight("H1"), PilotLight("H2")
+    R1 = ControlRelay("R1").pin("A2", N).spare("contact")
+    PLC1 = C0_10DD2E_D("PLC1").spare("X1..X8", "Y2..Y6", "ETH")
+    PLC1.pin({("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE})
+with Sheet("Lamp"):
+    with power(P, ret=N): load(H1)
+with Sheet("Outputs"):
+    with power(P, ret=N), wire(PLC1.y[1]): load(H2)
+with Sheet("Relay"):
+    with power(P): load(R1)
+"""
+
+
+def test_a_pinned_wire_lists_the_page_that_draws_its_pin(tmp_path: Path) -> None:
+    built = build_text(tmp_path, SUPPLY_ELSEWHERE, "panel.py")[1]
+    pages = {row.end: row.page for row in wire_list(built, package(built))}
+    pins = ("C1", "C2", "C0", "0V", "V1", "V2", "24vdc", "GRD")
+    assert {pin: pages[f"PLC1:{pin}"] for pin in pins} == dict.fromkeys(pins, "3")
+    # No figure draws R1, so the page of its wire is the one whose row draws the pin.
+    assert pages["R1:A2"] == "4"
 
 
 # ── All three ─────────────────────────────────────────────────────────

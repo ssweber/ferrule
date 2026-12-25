@@ -519,7 +519,8 @@ class DeviceRec:
     `estop` when it is an emergency stop. `groundable` is True when a panel
     may connect an output of the type to earth. `main` is True when the
     declaration says `main=True`, and None when the type has no such option.
-    `premade` is True when the type is a pre-made cable, such as a cordset, and
+    `module` is True when the type declares an option with `Host()`, as each
+    `PlcModule` does. `premade` is True when the type is a pre-made cable, such as a cordset, and
     `boxed` when that cable is molded onto a box, such as a `FieldBox`. `pigtail`
     is True when the pins are the leads of a cable that comes out of the
     device, such as a sensor with no connector. `moves` is the type's
@@ -672,6 +673,7 @@ class DeviceRec:
     groundable: bool = False
     estop: bool = False
     main: bool | None = None
+    module: bool = False
     premade: bool = False
     boxed: bool = False
     pigtail: bool = False

@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ferrule.checks._common import shorted
+from ferrule.checks._common import delete_entry, shorted
 from ferrule.findings import Finding, Where, finding, site
-from ferrule.ids import PinId
-from ferrule.lock import lock_path, unlock_command
 from ferrule.resolve import Model, ModelPoint, lock_miss
 
 
@@ -58,8 +56,9 @@ def two_names(model: Model) -> list[Finding]:
                             site(model.lock.where(other), token=str(other)),
                             site(model.lock.where(key), token=str(key)),
                             problem=f"The lock numbers one point {other_number} and {number}.",
-                            hint=f"keep one entry for the point: {_delete(model, other)}, or "
-                            f"{_delete(model, key)}",
+                            hint="keep one entry for the point: "
+                            f"{delete_entry(model, 'numbers', other)}, or "
+                            f"{delete_entry(model, 'numbers', key)}",
                         )
                     )
     return found
@@ -90,7 +89,7 @@ def lock_contradicts(model: Model) -> list[Finding]:
         finding(
             "lock-contradicts",
             site(model.lock.where(key), f"{key} is on the rail {point.name}", str(key)),
-            hint=_delete(model, key),
+            hint=delete_entry(model, "numbers", key),
         )
         for point in model.points
         if point.origin == "rail"
@@ -117,7 +116,7 @@ def lock_renumbered(model: Model) -> list[Finding]:
                     problem=f"The row numbers the point {first.text}, and the lock numbers it "
                     f"{number}. {number} stays unused.",
                     hint=f"to keep {number}, remove {first.text} from the row; to keep {first.text}, "
-                    f"{_delete(model, key)}",
+                    f"{delete_entry(model, 'numbers', key)}",
                     level="warning",
                 )
             )
@@ -156,8 +155,9 @@ def name_two_points(model: Model) -> list[Finding]:
                 hint = "give each point its own number, or join the two points"
             if point.origin == "lock":
                 file = Path(point.where.file).name
+                fix = delete_entry(model, "numbers", point.hits[0][0])
                 hint = (
-                    f"the number of this point is in {file}: {_delete(model, point.hits[0][0])}. "
+                    f"the number of this point is in {file}: {fix}. "
                     "The next build then gives the point its own number"
                 )
                 if keeper.origin == "inline":
@@ -200,25 +200,11 @@ def lock_stale(model: Model) -> list[Finding]:
             finding(
                 "lock-stale",
                 site(model.lock.where(key), f"{what}, so {number} stays unused", str(key)),
-                hint=f"{fix}, or {_delete(model, key)}",
+                hint=f"{fix}, or {delete_entry(model, 'numbers', key)}",
                 level="warning",
             )
         )
     return found
-
-
-def _delete(model: Model, key: PinId) -> str:
-    """Return how to delete the number at *key* from the lock, as a hint says it.
-
-    The hint gives the command where it can. The command reads the lock
-    beside the drawing, so it is no help when a script gave the build another
-    lock.
-    """
-    file, path = model.project.file or "", model.lock.path
-    command = unlock_command(file, "numbers", str(key))
-    if command is None or path is None or path.resolve() != lock_path(file):
-        return f'delete the entry "{key}"'
-    return f"delete the entry with {command}"
 
 
 def _at(model: Model) -> Where:

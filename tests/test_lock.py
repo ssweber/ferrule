@@ -370,14 +370,14 @@ def test_the_lock_keys_no_entry_by_a_pin_name_with_a_colon(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
-    ("table", "value", "label", "hint"),
+    ("table", "value", "label"),
     [
-        ("numbers", '"7"', "7 stays unused", "with {command}"),
-        ("chains", '["R1:A2", "R2:A2"]', "the build does not follow the entry", '"R2:A:1"'),
+        ("numbers", '"7"', "7 stays unused"),
+        ("chains", '["R1:A2", "R2:A2"]', "the build does not follow the entry"),
     ],
 )
 def test_a_key_on_a_pin_name_with_a_colon_is_stale(
-    tmp_path: Path, table: str, value: str, label: str, hint: str
+    tmp_path: Path, table: str, value: str, label: str
 ) -> None:
     lock = tmp_path / "ferrule.lock"
     lock.write_text(f'[{table}]\n"R2:A:1" = {value}\n', encoding="utf-8")
@@ -387,10 +387,10 @@ def test_a_key_on_a_pin_name_with_a_colon_is_stale(
         f"the lock reads this key as the pin 1 of R2:A, because R2's pin A:1 has a colon, so "
         f"{label}"
     )
-    command = f'ferrule unlock "{tmp_path / "panel.py"}" --table numbers "R2:A:1"'
+    command = f'ferrule unlock "{tmp_path / "panel.py"}" --table {table} "R2:A:1"'
     assert stale.hint == (
         'name the pin A:1 of Card without a colon, such as "A1", and key the entry by "R2:A1", '
-        f"or delete the entry {hint.format(command=command)}"
+        f"or delete the entry with {command}"
     )
     assert "lock-chain" not in {f.code for f in built.findings}
     assert "7" not in {p.name for p in built.points}
