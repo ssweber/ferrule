@@ -132,6 +132,9 @@ class Port:
     on the E port, on a name, on an arrow and when the row brings no wire
     into the pin.
 
+    Where rows meet at the pin (`ferrule.grid.joined`), the composer lists
+    the wires of the other rows in `wires`.
+
     `wires` lists the id of each wire of the build whose end the port
     draws, sorted: each wire whose way the stamper runs from or to the
     port (`ferrule.grid.stamp`). It holds `wire` when the page draws that
@@ -418,9 +421,11 @@ class Track:
 class Range:
     """The tracks of one block, row, load, sense or feed of a sheet.
 
-    `kind` is "end" for a load, a sense or a feed. The range takes the
-    tracks from `track` up to `stop`, and `stop` is not one of them. Its
-    arrows and everything in its body are among them. `depth` counts the
+    `kind` is "end" for a load, a sense or a feed. It is "branch" for a
+    block, a row or an end with a comment that the page draws as a branch of
+    joined rows (`ferrule.grid.joined`). No page ends between two branches.
+    The range takes the tracks from `track` up to `stop`, and `stop` is not
+    one of them. Its arrows and everything in its body are among them. `depth` counts the
     blocks and rows that the range is inside, so a block of the sheet
     itself has depth 0. `file` and `line` are the place of the block, the
     row or the end in the drawing file. `groups` holds each `Group` of a
@@ -431,7 +436,7 @@ class Range:
     draws no symbol of the item.
     """
 
-    kind: Literal["block", "row", "end"]
+    kind: Literal["block", "row", "end", "branch"]
     track: int
     stop: int
     depth: int
@@ -472,6 +477,9 @@ class Grid:
     `runs` holds the run of each wire that the links carry: the number
     of links of the sheet that it runs along. Each page of the sheet
     keeps the runs of the whole sheet.
+
+    `apart` is True when the sheet does not join the rows that end at one
+    place (`ferrule.grid.joined`).
     """
 
     label: str
@@ -487,6 +495,7 @@ class Grid:
     ranges: tuple[Range, ...] = ()
     piece: tuple[int, int] = (0, 0)
     runs: Mapping[WireId, int] = field(default_factory=dict)
+    apart: bool = False
 
     def link(self, at: tuple[int, int], side: Side) -> Link | None:
         """Return the link on side *side* of the cell at *at*, or None where that side is closed.

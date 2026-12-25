@@ -14,6 +14,10 @@ The composer reads a row's header as series-parallel boxes
   splits before the terminals, and each branch passes its own
   (`ferrule.grid.branches`). A line from a rail splits in the lane that it
   has. A line that comes out of a part or of an `Or` takes a new lane.
+- Rows that end at one place are one row, and their headers are the
+  branches of an `Or` (`ferrule.grid.joined`). Such a branch can take the
+  lines in another order, and join them in another order. The lines then
+  cross in the lanes.
 - The first item of a row's body goes on the row's own tracks. Each later
   item goes below, and its lines drop from lanes right of the header.
   Rows of a body that use different terminals of a jumper bar split before
@@ -59,7 +63,8 @@ A terminal that another item draws is no symbol of the item. So the comment
 of a row that taps such a terminal stands by the row's next symbol, and the
 comment of a block whose name the page leaves out stands by the first symbol
 in its body. A bare name such as "TB-4" belongs to the row whose line starts
-at it, and not to an item in the body that joins the line first.
+at it, and not to an item in the body that joins the line first. The comments
+of joined rows stand by the branches that draw the rows (`Meeting.rows`).
 
 A line starts at the screw that the build starts its wire at,
 and a page draws that screw once. These rules say which cell
@@ -232,6 +237,7 @@ from ferrule.grid.cells import (
 )
 from ferrule.grid.claims import Claims, claims
 from ferrule.grid.grounds import on_their_lines
+from ferrule.grid.joined import Meeting, branch_line, meeting_wires, rows_joined
 from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.pen import Column, Finished, Pen, Tap, before
 from ferrule.grid.screws import Screws, StripEnd, pins
@@ -305,6 +311,7 @@ def grid(
     draw_spares: bool = True,
     one_return: bool = False,
     prints: Prints | None = None,
+    apart: bool = False,
 ) -> Grid:
     """Return the grid of *sheet*.
 
@@ -337,6 +344,9 @@ def grid(
     loads of a block that return to one place then share one line with one
     name. Without it, each load of a block with no rail on its point ends
     at a name of its own.
+
+    *apart* says that no rows join where they end at one place
+    (`ferrule.grid.joined`). The grid repeats it in `Grid.apart`.
 
     A line that starts at a pin of a header runs from the cell of that
     pin, and the header may stand below the line. One walk over the
@@ -378,6 +388,7 @@ def grid(
     pads: dict[_Mover, int] = {}
     close: frozenset[int] = frozenset()
     built = started(built)
+    built = built if apart else rows_joined(built, sheet.number)
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     table = claims(built, sheet)
     built, sheet = _opened(on_their_lines(built), sheet, table)
@@ -426,7 +437,7 @@ def grid(
                 bare |= composer.unused
                 continue
             if composer.risen <= close:
-                return found
+                return replace(found, apart=apart)
             # A row that belongs to the block above takes one track less, so the tracks move.
             close |= composer.risen
             known = composer.places
@@ -776,6 +787,8 @@ class _Composer:
             for p in built.points
             if p.origin == "rail" and p.name
         }
+        # The wires of the other rows that meet at the end of a wire, by that wire.
+        self.meet = meeting_wires(built, self.sheet)
         self.points: dict[NodeId, BuiltPoint] = {p.id: p for p in built.points}
         # The point of each rail and supply, by the name that a row gives it.
         self.rails: dict[str, NodeId] = {}
@@ -1172,16 +1185,22 @@ class _Composer:
         return len(self.glyphs), len(self.pending), len(self.inked)
 
     def _range(
-        self, item: _Body, start: int, stop: int, depth: int, began: tuple[int, int, int]
+        self,
+        item: _Body,
+        start: int,
+        stop: int,
+        depth: int,
+        began: tuple[int, int, int],
+        branch: bool = False,
     ) -> None:
         """Note the tracks of *item*, and its comment with the glyphs that the item draws.
 
-        *began* is what the sheet had before *item* (`_drawn_yet`).
+        *began* is what the sheet had before *item* (`_drawn_yet`). *branch*
+        says that a branch of joined rows draws the item.
         """
-        kind = _KINDS[item.kind]
-        self.ranges.append(
-            Range(kind, start, stop, depth, item.file, item.line, self._groups(item))
-        )
+        kind = "branch" if branch else _KINDS[item.kind]
+        groups = frozenset() if branch else self._groups(item)
+        self.ranges.append(Range(kind, start, stop, depth, item.file, item.line, groups))
         if item.comment is not None:
             drew = map(range, began, self._drawn_yet())
             self.said.append(_Said(item.comment, depth, len(self.ranges) - 1, *drew))
@@ -2490,8 +2509,9 @@ class _Composer:
         if len(starts(found, line, self.screws, self._begun)) > 1:
             return True
         begin: list[NodeId | None] = []
-        for each in (found.boxes[k] for k in found.stack if line < found.boxes[k].lines):
-            entry = _entry(each, line)
+        for k in (k for k in found.stack if line < found.boxes[k].lines):
+            each = found.boxes[k]
+            entry = _entry(each, branch_line(found, k, line))
             if entry is not None and self._away(entry[0]):
                 pin = entry[1][0].pin
                 begin.append(None if pin in at.pins else pin)
@@ -2606,6 +2626,11 @@ class _Composer:
         """Note the far end of the wire to *pin*, when the line at *at* draws it and does not touch that end."""
         self.crossed |= {(far, at.names) for far in self._fars([pin], at.point) - at.pins}
 
+    def _port(self, pin: NodeId, point: NodeId | None, wire: WireId | None) -> Port:
+        """Return the port of *pin* that draws the end of *wire*, and of each wire that meets it there."""
+        others = self.meet.get(wire, ()) if wire is not None else ()
+        return Port(pin, point, wire=wire, wires=others)
+
     def _screw(
         self,
         pin: StripEnd,
@@ -2624,7 +2649,7 @@ class _Composer:
         """
         tag = pin.tag
         index = len(self.glyphs)
-        port = Port(pin, point, wire=wire)
+        port = self._port(pin, point, wire)
         self.pen.put(track, column, Cell("screw", "", index, 0, port, number=number))
         self.glyphs.append(
             Glyph(
@@ -2926,10 +2951,20 @@ class _Composer:
         column: int,
         kind: GlyphKind,
     ) -> tuple[list[_At | None], int]:
-        """Compose the branches of an `Or` under each other, between the lanes that split and join its lines."""
+        """Compose the branches of an `Or` under each other, between the lanes that split and join its lines.
+
+        The branches of a `Meeting` can take the lines in another order,
+        and join them in another order.
+        """
         n = found.lines
+        straight = tuple(range(n))
+        meeting = found.item if isinstance(found.item, Meeting) else None
+        into = meeting.into if meeting else (straight,) * len(found.boxes)
+        onto = meeting.onto if meeting else (straight,) * len(found.boxes)
+        lowest = found.stack[-1] if found.boxes else None
         base = self._lanes(column)
-        # Line 1 splits in the rightmost lane, so that the lines nest.
+        # The top line of the lowest branch splits in the rightmost lane, so that the lines nest.
+        order = straight if lowest is None else into[lowest]
         split: list[_At | None] = []
         kept = fresh = False
         for i in range(n):
@@ -2941,7 +2976,7 @@ class _Composer:
                 split.append(at)
                 continue
             at = self._drop(at, top + i)
-            lane = base + n - 1 - i
+            lane = base + n - 1 - order.index(i)
             split.append(replace(at, lane=lane, straight=False) if at and at.point else None)
             fresh = fresh or split[-1] is not None
         # When each line splits in the lane that it has, the branches need no lanes before them.
@@ -2958,14 +2993,22 @@ class _Composer:
             places.append(_Place(mover, track, column, inf, len(self.glyphs)))
             self.kinds.setdefault(track, "row")
             branch = found.boxes[k]
-            fed, after = self._enter(branch, split, track, column)
-            fed, after = self._unfed(branch, split, fed, track, after)
+            began = self._drawn_yet()
+            come = [split[i] for i in into[k]]
+            fed, after = self._enter(branch, come, track, column)
+            fed, after = self._unfed(branch, come, fed, track, after)
             outs, after = self._box(branch, tuple(fed), track, after, kind)
             if self._gone(branch):
                 # Other items draw each terminal of the branch. Its lines leave those terminals
                 # and run on to the join.
                 outs = [self._drop(at, track + i) for i, at in enumerate(outs)]
+            if meeting is not None:
+                outs = [outs[onto[k].index(i)] for i in range(n)]
             ends.append(outs)
+            for row in meeting.rows[k] if meeting else ():
+                if row.comment is not None:
+                    stop = track + self._height(branch)
+                    self._range(row, track, stop, self.level + 1, began, branch=True)
             track += self._height(branch)
             right = max(right, after)
         self.heights[id(found)] = track - top or found.lines
@@ -2973,6 +3016,7 @@ class _Composer:
         # The places of the branches go before those of each `Or` inside them.
         self.movers[inner:inner] = [replace(place, right=right) for place in places[1:]]
         base = self._lanes(right)
+        order = straight if lowest is None else onto[lowest]
         left: list[_At | None] = []
         for i in range(n):
             point = found.outs[i] if i < len(found.outs) else None
@@ -2982,8 +3026,8 @@ class _Composer:
                 for out in outs[i : i + 1]
                 if out is not None and _same(out.point, point)
             ]
-            # Line 1 joins in the leftmost lane.
-            lane = base + i
+            # The top line of the lowest branch joins in the leftmost lane.
+            lane = base + order.index(i)
             if not joined:
                 left.append(None)
             elif len(joined) == 1:
@@ -3228,13 +3272,13 @@ class _Composer:
         it.
         """
         if isinstance(piece, PinId):
-            port = Port(piece, point, wire=wire)
+            port = self._port(piece, point, wire)
             self.pen.put(track, column, Cell("screw", "", len(self.glyphs), 0, port, number=number))
             self.glyphs.append(self._pin_box(piece, track, column, east))
             pin: NodeId = piece
         elif isinstance(piece, BuiltCord):
             index = len(self.glyphs)
-            port = Port(piece.pin, point, wire=wire)
+            port = self._port(piece.pin, point, wire)
             self.pen.put(track, column, Cell("screw", "", index, 0, port, number=number))
             self.glyphs.append(
                 Glyph(
@@ -3304,7 +3348,7 @@ class _Composer:
                 fed = not self._landed(first.pin, at)
             chain = i in chained and first is not None
             wire = first.wire if first and not chain else None
-            w = Port(first.pin, first.point, wire=wire) if first else None
+            w = self._port(first.pin, first.point, wire) if first else None
             # An output with no point here has a bare lead, which is ink and a name. No wire
             # comes to it, or the figure of its device draws the pin. So no cell has the pin.
             bare = i in outlets and outlets[i].at.point is None
@@ -4657,7 +4701,11 @@ def _enters(found: Box, line: int) -> set[NodeId]:
         case "series":
             return _enters(found.boxes[0], line) if found.boxes else set()
         case "parallel":
-            return {point for branch in found.boxes for point in _enters(branch, line)}
+            return {
+                point
+                for k, branch in enumerate(found.boxes)
+                for point in _enters(branch, branch_line(found, k, line))
+            }
 
 
 def _again(line: object, source: object) -> bool:

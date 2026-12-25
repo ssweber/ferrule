@@ -111,6 +111,9 @@
   "a branch that starts at a bank": [
    "f366be3c3f3ba892"
   ],
+  "a bypass around a soft starter": [
+   "62023c0c3c9573c7"
+  ],
   "a chain and a grounded neutral on the last of two pages": [
    "a9f7fa459847bac5",
    "562cf5e0024422ee"
@@ -884,6 +887,48 @@
   "a one-line branch and a name beside a breaker of three poles, issue 235": [
    "4af327d8e943416c"
   ],
+  "a pair from the rails, turned at the rails": [
+   "5bfae2a5e8b91232"
+  ],
+  "a pair from two sources": [
+   "ee0cfa4f63257144"
+  ],
+  "a pair that ends at terminals, turned at the terminals": [
+   "7766909622056d87"
+  ],
+  "a pair that ends at the motor, turned at the source": [
+   "85ff888c60d0eaed"
+  ],
+  "a pair whose second contactor has the first name": [
+   "eb53fb9ba1a19359"
+  ],
+  "a pair whose terminals start two rows": [
+   "a359d8fa76eff76a"
+  ],
+  "a pair with a comment on each row": [
+   "b988fc507ab4d269"
+  ],
+  "a pair with a name after a contactor": [
+   "edd290e45e87ac10"
+  ],
+  "a pair with a row between them": [
+   "56c5a2d2b2a48a47"
+  ],
+  "a pair with an Or in the first row": [
+   "acf63b2b4f1b2579"
+  ],
+  "a pair with an overload in each row": [
+   "be9aab537a88e386"
+  ],
+  "a pair with one overload after the joint": [
+   "dc64439d4913f5e6"
+  ],
+  "a pair with the terminals and the cores of a cable in each row": [
+   "3ecf731814307617"
+  ],
+  "a pair with the terminals in each row": [
+   "c6bfff2fa8540d4e"
+  ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "bb09fa57f1887ce5"
   ],
@@ -1041,6 +1086,9 @@
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "07201f61a244463f",
    "91723c1fbce02bba"
+  ],
+  "a star-delta starter": [
+   "a7b81a4637f10226"
   ],
   "a supply and terminals, rows of three lines": [
    "0cd470e678fdc68c"
@@ -1825,6 +1873,9 @@
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "22340544c19801e5"
+  ],
+  "a third row that joins after the terminals of a pair": [
+   "a3edd7b7051f3312"
   ],
   "a window and nothing else in the header": [
    "61d9684b899cbee4"
@@ -2873,6 +2924,9 @@
   "the second line of three": [
    "3a3fa2cdcb12f21e"
   ],
+  "three contactors, the second turned": [
+   "98072cb6ad48eb93"
+  ],
   "three contacts after a full screw": [
    "2192fd46b62dea9e"
   ],
@@ -2906,7 +2960,10 @@
    "5b196f364a8c5406"
   ],
   "two contactors that meet at a motor": [
-   "538cb2e6f43de3a0"
+   "b9d89f4e5b4e004a"
+  ],
+  "two control rows of one line": [
+   "e1947abd45ffd21b"
   ],
   "two loads from a bank": [
    "45ef464770484be0"
@@ -3050,6 +3107,9 @@
   ],
   "a branch that starts at a bank": [
    "c57348ebfc29562c"
+  ],
+  "a bypass around a soft starter": [
+   "228d230a28a9112d"
   ],
   "a column of parts, a nested and and or with a name, first, 1 lines": [
    "17fe8979b9e0a2ee"
@@ -3774,6 +3834,48 @@
   "a one-line branch and a name beside a breaker of three poles, issue 235": [
    "37354233eb991c9c"
   ],
+  "a pair from the rails, turned at the rails": [
+   "34b8e9c2f34e335b"
+  ],
+  "a pair from two sources": [
+   "9517261832659be5"
+  ],
+  "a pair that ends at terminals, turned at the terminals": [
+   "ac8059cd9ac29c86"
+  ],
+  "a pair that ends at the motor, turned at the source": [
+   "63ac8ed55ed80253"
+  ],
+  "a pair whose second contactor has the first name": [
+   "326ccde13c8d451f"
+  ],
+  "a pair whose terminals start two rows": [
+   "5c686014af1111df"
+  ],
+  "a pair with a comment on each row": [
+   "1e8cce8fee3ff293"
+  ],
+  "a pair with a name after a contactor": [
+   "7b16e7cd6b75e7ae"
+  ],
+  "a pair with a row between them": [
+   "8a9858f196bf2dd0"
+  ],
+  "a pair with an Or in the first row": [
+   "09441f14a2457ae0"
+  ],
+  "a pair with an overload in each row": [
+   "81ac5a1198b18d58"
+  ],
+  "a pair with one overload after the joint": [
+   "19315af2b8089f59"
+  ],
+  "a pair with the terminals and the cores of a cable in each row": [
+   "48cf2068c4bb51d3"
+  ],
+  "a pair with the terminals in each row": [
+   "c0373fac21b6b36d"
+  ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "31f84e46c08f9bf8"
   ],
@@ -3830,6 +3932,9 @@
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "1c5d35c756fc62a5",
    "afd5aef076296f34"
+  ],
+  "a star-delta starter": [
+   "419730e4005d28a7"
   ],
   "a supply and terminals, rows of three lines": [
    "ffa00badd68c600b"
@@ -4607,6 +4712,9 @@
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "60b56de14cf17183"
+  ],
+  "a third row that joins after the terminals of a pair": [
+   "5f7a9c4e8198c646"
   ],
   "a window and nothing else in the header": [
    "6a4f286f44fd45fb"
@@ -5580,6 +5688,9 @@
   "the second line of three": [
    "2e72e83ab74c3511"
   ],
+  "three contactors, the second turned": [
+   "27ed7d6e3487bb71"
+  ],
   "three contacts after a full screw": [
    "bccd84505ff1c637"
   ],
@@ -5609,7 +5720,10 @@
    "5b196f364a8c5406"
   ],
   "two contactors that meet at a motor": [
-   "0423303bd3b0f350"
+   "c23f8d31a5f49ded"
+  ],
+  "two control rows of one line": [
+   "289ef3661b31e660"
   ],
   "two loads from a bank": [
    "7fb6fc6676879dd0"
@@ -5753,6 +5867,9 @@
   ],
   "a branch that starts at a bank": [
    "857143c1ec14f048"
+  ],
+  "a bypass around a soft starter": [
+   "11cc8d42454decfa"
   ],
   "a column of parts, a nested and and or with a name, first, 1 lines": [
    "ad36b8e30b84e1d2"
@@ -6477,6 +6594,48 @@
   "a one-line branch and a name beside a breaker of three poles, issue 235": [
    "0a0b501f7fd22f15"
   ],
+  "a pair from the rails, turned at the rails": [
+   "804463bf9e2895fd"
+  ],
+  "a pair from two sources": [
+   "d492e24cdd5dd643"
+  ],
+  "a pair that ends at terminals, turned at the terminals": [
+   "30cdcb1a8c9d176a"
+  ],
+  "a pair that ends at the motor, turned at the source": [
+   "8bf29b2940fb08f9"
+  ],
+  "a pair whose second contactor has the first name": [
+   "e69ab6b57ce4a252"
+  ],
+  "a pair whose terminals start two rows": [
+   "260fa5e5eff56ffb"
+  ],
+  "a pair with a comment on each row": [
+   "a34140d4aa2a5daa"
+  ],
+  "a pair with a name after a contactor": [
+   "ba3ab7b7344b7259"
+  ],
+  "a pair with a row between them": [
+   "4fbf5aac811ea858"
+  ],
+  "a pair with an Or in the first row": [
+   "ddb4a027635904c6"
+  ],
+  "a pair with an overload in each row": [
+   "d3d29846249b49e0"
+  ],
+  "a pair with one overload after the joint": [
+   "4534ff09044a6f38"
+  ],
+  "a pair with the terminals and the cores of a cable in each row": [
+   "d87e33f6d130fd94"
+  ],
+  "a pair with the terminals in each row": [
+   "0a075b2899db9cb1"
+  ],
   "a part of one line that starts a row of three lines, from Hypothesis": [
    "7303da96cc8e0c8f"
   ],
@@ -6533,6 +6692,9 @@
   "a sensor's 0 V lead that no row draws, to the bank of ret=, issue 275": [
    "cd3f59e17182bc44",
    "7744970a9187a4a2"
+  ],
+  "a star-delta starter": [
+   "5988a8a2c3211f6d"
   ],
   "a supply and terminals, rows of three lines": [
    "0d64d691ebc9defd"
@@ -7310,6 +7472,9 @@
   ],
   "a terminal that a page draws again for a block that starts from the name on it, which the oracle took for a break in the block before, Hypothesis": [
    "cbe5047e1ede0c33"
+  ],
+  "a third row that joins after the terminals of a pair": [
+   "13b80570824373dc"
   ],
   "a window and nothing else in the header": [
    "ac5850b64a6d7cb4"
@@ -8283,6 +8448,9 @@
   "the second line of three": [
    "fa9f7a7289b62f1d"
   ],
+  "three contactors, the second turned": [
+   "03d3490ca4641a24"
+  ],
   "three contacts after a full screw": [
    "ce1048e85be28d7e"
   ],
@@ -8312,7 +8480,10 @@
    "382c6cc0fa080595"
   ],
   "two contactors that meet at a motor": [
-   "960992e83128ad70"
+   "11ec7265ef3862d5"
+  ],
+  "two control rows of one line": [
+   "a412a2170917e3bb"
   ],
   "two loads from a bank": [
    "8cb04c4c9864d192"

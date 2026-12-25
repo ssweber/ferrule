@@ -56,6 +56,7 @@ from itertools import count
 from ferrule.built import BuiltProject, BuiltWire, drawing_sheets, source_pins
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
 from ferrule.grid.grounds import on_their_lines
+from ferrule.grid.joined import rows_joined
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways, stamp
@@ -105,6 +106,10 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     holds a name or an arrow that a cut added.
     """
     assert sheet is not None or not _is_page(found), "check a page with its sheet"
+    label = (sheet or found).label
+    number = int(label) if label.isdigit() else None
+    if number is not None and not found.apart:
+        built = rows_joined(built, number)
     out: list[str] = []
     joined = edges(found)
     carried: dict[WireId, set[Node]] = {}
@@ -139,8 +144,6 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     rails = _rails(built)
     alone = _alone(found, built) | {stub.wire for stub in (sheet or found).stubs}
     listed = _listed(found, built)
-    label = (sheet or found).label
-    number = int(label) if label.isdigit() else None
     drawing = drawing_sheets(started(built))
     sheets = {wire.id: wire.sheets for wire in started(built).wires}
     # The wire of a ground row is on the point of the output that the row starts from.
@@ -347,7 +350,7 @@ def _reaches_a_name(
     """
     port = ports[node]
     cell = found.cells[node[0], node[1]]
-    if cell.token == "screw" and port.wire is not None and port.wire != wire.id:
+    if cell.token == "screw" and port.wire is not None and wire.id not in port.wires:
         if "E" not in node[2]:
             return False
     seen = {node}

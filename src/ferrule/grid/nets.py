@@ -87,7 +87,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
 
 A sheet asks its pages for each of these. It asks for no name and no pin
 of the source of a block that starts no line, because `check_pages()`
-reads the build through `ferrule.grid.started`:
+reads the build through `ferrule.grid.started`, and through
+`ferrule.grid.joined` where the rows of the pages are joined:
 
 - A cell for each pin that a header, a `load()`, a `sense()` or a
   `feed()` names: the first and the last pin of each line of a part, and
@@ -431,6 +432,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.grounds import on_their_lines
+from ferrule.grid.joined import Meeting, rows_joined
 from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.screws import Screws
 from ferrule.grid.started import started
@@ -743,6 +745,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     *pages* holds every page of the sheet, in order.
     """
     built = started(on_their_lines(built))
+    if not any(page.apart for page in pages):
+        built = rows_joined(built, sheet.number)
     (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     found = [
         Fault(p.kind, p.text, (p.track, p.column), page.label)
@@ -1653,6 +1657,13 @@ def _follow(item: BuiltItem, lines: list[set[NodeId]], steps: list[_Step]) -> li
             for each in item.items:
                 lines = _follow(each, lines, steps)
             return lines
+        case Meeting():
+            joins: list[set[NodeId]] = [set() for _ in item.points]
+            for each, into, onto in zip(item.items, item.into, item.onto, strict=True):
+                come = [lines[i] if i < len(lines) else set() for i in into]
+                for i, line in zip(onto, _follow(each, come, steps), strict=True):
+                    joins[i] |= line
+            return joins
         case BuiltBranches():
             outs = [_follow(each, lines, steps) for each in item.items]
             return [set().union(*line) for line in zip_longest(*outs, fillvalue=())]

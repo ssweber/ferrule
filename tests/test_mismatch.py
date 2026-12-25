@@ -945,9 +945,11 @@ def test_a_loose_line_is_not_at_a_pin_whose_line_is_right(tmp_path: Path) -> Non
     assert seen == {True, False}
 
 
+# Two sources feed the overload, so the page draws it at the end of each row.
 TWICE = """from ferrule import *
 from ferrule.hardware.generic import *
 L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+G1, G2, G3 = Rail.supply("G1", "G2", "G3")
 with Location("Main"):
     F = Contactor("F").spare("A1", "A2")
     V = Contactor("V").spare("A1", "A2")
@@ -955,6 +957,7 @@ with Location("Main"):
 with Sheet("S"):
     with power(L1, L2, L3):
         with wire(F): feed(OL1.poles)
+    with power(G1, G2, G3):
         with wire(V): feed(OL1.poles)
 """
 

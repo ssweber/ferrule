@@ -468,10 +468,11 @@ class _Ways:
         """Say whether the wire may run along the link on *side* of the net *node*.
 
         The W side of a screw takes in the wire that its row brings into
-        the screw (`Port.wire`), and no other. Every other line from a
-        screw leaves it on its E side.
+        the screw (`Port.wire`), and the wires that the composer lists there
+        because their rows meet at the screw (`ferrule.grid.joined`). Every
+        other line from a screw leaves it on its E side.
         """
         cell = self.cells[node[:2]]
         if side != "W" or cell.token != "screw" or cell.w is None or cell.w.wire is None:
             return True
-        return cell.w.wire == self.wire.id
+        return self.wire.id in (cell.w.wire, *cell.w.wires)
