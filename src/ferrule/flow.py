@@ -15,8 +15,10 @@ reads the same for both pages, and it never asks which page it is on.
          v
 ```
 
-A text reads from left to right on both pages. So swapping x and y does not
-give the place of a label, and `ferrule.labels` has the rules for that.
+Every text of a level page reads from left to right. On an upright page, a
+text about a line reads up the line, and a text about a part stays level. So
+swapping x and y does not give the place of a label, and `ferrule.labels`
+has the rules for that.
 """
 
 from __future__ import annotations

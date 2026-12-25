@@ -91,12 +91,15 @@ def texts(**settings: str) -> Style:
 
 
 SETTINGS: dict[str, Style] = {
-    "level numbers": reading(STYLE, number=False, rail=False),
+    "level texts": reading(STYLE, number=False, pin=False, rail=False),
     "pins right": texts(upright_pins="right"),
     "split": texts(terminals="split"),
     "both leads": texts(leads="both"),
     "every other value": reading(
-        texts(upright_pins="right", terminals="split", leads="pin"), number=False, rail=False
+        texts(upright_pins="right", terminals="split", leads="pin"),
+        number=False,
+        pin=False,
+        rail=False,
     ),
     "iec": PRESETS["iec"],
 }
@@ -424,15 +427,19 @@ def test_a_page_of_the_shape_is_the_same_in_any_order_of_its_glyphs(name: str, f
     same_in_any_order(ferrule.build(shapes._record(SHAPES[name])), flow)
 
 
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("side", ["left", "right"])
-def test_an_upright_power_sheet_gives_each_long_pin_name_room(tumbler, side: str) -> None:
-    """A long pin name stands between its line and the next one, so it spreads those two lines.
+def test_an_upright_power_sheet_gives_each_long_pin_name_room(
+    tumbler, side: str, along: bool
+) -> None:
+    """A long level pin name stands between its line and the next one, so it spreads those two lines.
 
     On the right of its line, "480v-3" at the primary of T1 needs more than
     one line gap. On the left, "24v-3" on the second line of the secondary
-    does. The name of the first line has the room of its track there.
+    does. The name of the first line has the room of its track there. A name
+    that reads along its line is narrower, so it spreads no line.
     """
-    style = texts(upright_pins=side)
+    style = reading(texts(upright_pins=side), pin=along)
     for number in (2, 6, 8):
         found = sheet_of(tumbler, number, UPRIGHT, style)
         assert overlaps(found) == [] and found.problems == ()
@@ -444,7 +451,10 @@ def test_an_upright_power_sheet_gives_each_long_pin_name_room(tumbler, side: str
         if [text.text for text in put.texts] == ["480v-3"]
     }
     gap = found.tracks[track + 1].at - found.tracks[track].at
-    assert gap > style.line_gap + 1
+    if along:
+        assert gap == pytest.approx(style.line_gap)
+    else:
+        assert gap > style.line_gap + 1
     # A pin name of this sheet that fits leaves its lines one line gap apart.
     gaps = [b.at - a.at for a, b in pairwise(found.tracks)]
     assert min(gaps) == pytest.approx(style.line_gap)
@@ -608,18 +618,20 @@ def number_of(found: Placed, glyph: int, line: int = 0) -> Text:
     return number
 
 
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 def test_an_upright_part_prints_its_tag_then_its_pins_then_its_line_then_its_number(
-    tumbler,
+    tumbler, along: bool
 ) -> None:
-    found = sheet_of(tumbler, 8, UPRIGHT)
+    found = sheet_of(tumbler, 8, UPRIGHT, reading(STYLE, pin=along))
     st = found.style
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     line = found.tracks[found.grid.glyphs[index].track].at
     tag, description, pin = (put_of(found, index, n) for n in ("tag", "description", "pin"))
-    assert tag.anchor == description.anchor == pin.anchor == "end"
+    assert tag.anchor == description.anchor == "end"
+    assert (tag.angle, description.angle, pin.angle) == (0, 0, -90 if along else 0)
     assert tag.y < description.y
-    # The stack ends one label gap left of the ink and of the widest pin name, and each pin
-    # name ends left of the line.
+    # The stack ends one label gap left of the ink. It ends as far left of the widest level pin
+    # name, and one text gap left of the turned ones. Each pin name ends left of the line.
     names = [
         fonts.box(put.texts[0], st)
         for put in found.puts
@@ -627,8 +639,9 @@ def test_an_upright_part_prints_its_tag_then_its_pins_then_its_line_then_its_num
         if isinstance(at, AtSlot) and (at.glyph, at.name) == (index, "pin") and put.texts
     ]
     assert len(names) == 2 and fonts.box(pin, st) in names
-    left = min(found.glyphs[index].box.x, *(b.x for b in names))
-    assert tag.x == description.x == pytest.approx(left - st.label_gap)
+    beside = st.text_gap if along else st.label_gap
+    left = min(found.glyphs[index].box.x - st.label_gap, *(b.x - beside for b in names))
+    assert tag.x == description.x == pytest.approx(left)
     assert all(name.x + name.w < line for name in names)
     # The number reads up the line, one label gap right of it.
     number = number_of(found, index)
@@ -650,7 +663,7 @@ def test_an_upright_part_with_its_pins_on_the_right_prints_its_number_on_the_lef
     assert tag.x < line and description.x < line and tag.y < description.y
     # No pin name stands between the stack and the symbol, so the stack ends at the ink.
     assert tag.x == pytest.approx(found.glyphs[index].box.x - st.label_gap)
-    assert pin.anchor == "start" and pin.x > line
+    assert (pin.anchor, pin.angle) == ("start", -90) and fonts.box(pin, st).x > line
     number = number_of(found, index)
     box = fonts.box(number, st)
     assert (number.anchor, number.angle) == ("middle", -90)
@@ -673,25 +686,35 @@ def test_a_level_number_of_an_upright_line_stands_on_the_side_that_the_pins_are_
         assert (number.anchor, number.x) == ("end", pytest.approx(line - style.label_gap))
 
 
-def test_an_upright_terminal_prints_one_text_on_the_side_of_the_pin_names(tumbler) -> None:
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
+def test_an_upright_terminal_prints_one_text_on_the_side_of_the_pin_names(
+    tumbler, along: bool
+) -> None:
     for side, style in (("left", STYLE), ("right", SETTINGS["pins right"])):
+        style = reading(style, pin=along)
         found = sheet_of(tumbler, 8, UPRIGHT, style)
         index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
         line = found.tracks[found.grid.glyphs[index].track].at
         one = put_of(found, index, "screw")
         assert one.text == "TB4-1"
-        assert (one.anchor, one.x < line) == (("end", True) if side == "left" else ("start", False))
+        assert (one.x < line) == (side == "left")
+        level = "end" if side == "left" else "start"
+        assert (one.anchor, one.angle) == (("middle", -90) if along else (level, 0))
         with pytest.raises(AssertionError):
             put_of(found, index, "strip")
 
 
-def test_an_upright_split_terminal_prints_its_strip_left_and_its_screw_right(tumbler) -> None:
-    found = sheet_of(tumbler, 8, UPRIGHT, SETTINGS["split"])
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
+def test_an_upright_split_terminal_prints_its_strip_left_and_its_screw_right(
+    tumbler, along: bool
+) -> None:
+    found = sheet_of(tumbler, 8, UPRIGHT, reading(SETTINGS["split"], pin=along))
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.symbol == "terminal")
     line = found.tracks[found.grid.glyphs[index].track].at
     strip, screw = put_of(found, index, "strip"), put_of(found, index, "screw")
     assert (strip.text, screw.text) == ("TB4", "1")
-    assert strip.x < line < screw.x and (strip.anchor, screw.anchor) == ("end", "start")
+    assert strip.x < line < screw.x and (strip.anchor, strip.angle) == ("end", 0)
+    assert (screw.anchor, screw.angle) == (("middle", -90) if along else ("start", 0))
 
 
 def test_a_level_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(tumbler) -> None:

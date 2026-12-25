@@ -14,7 +14,8 @@ from typing import Any, cast
 import page_checks
 import pytest
 import test_label_room as room
-from crossed import cross
+import test_shapes as shapes
+from crossed import covering, cross
 from test_grid import PUMP, TUMBLER
 from text_room import near_texts
 from ways import WAYS, directed, reading
@@ -120,11 +121,33 @@ CHANGES: dict[str, Change] = {
     **{f"turned {kind}": turned(kind) for kind in KINDS},
     "wider gap": wider,
 }
+GENERATED = {shapes._name(*each): each for each in shapes._combinations()}
+"""Where each generated drawing starts, how its row ends, and how many lines it has, by its name."""
+
+SAMPLE = {
+    shapes._name(*each)
+    for each in covering(
+        [each for name, each in GENERATED.items() if name in shapes.GENERATED_USUAL], long={0, 1}
+    )
+}
+"""Generated drawings with each kind of start and each kind of end at least once."""
+
+COMPOSED: list[Any] = [
+    *(case for case in room.COMPOSED if case.id in SAMPLE),
+    *[case for case in room.COMPOSED if case.id not in GENERATED][::25],
+]
 DRAWINGS: list[Any] = [
     pytest.param(TUMBLER, id="tumbler"),
     pytest.param(PUMP, id="pump"),
-    *room.COMPOSED[::25],
+    *COMPOSED,
 ]
+
+
+def test_the_sample_has_each_kind_of_start_and_of_end() -> None:
+    taken = [GENERATED[case.id] for case in COMPOSED if case.id in GENERATED]
+    assert {start for start, _, _, _ in taken} == set(shapes.SOURCES)
+    assert {end for _, end, _, _ in taken} == set(shapes.ITEMS)
+    assert {lines for _, _, _, lines in taken} == {1, 3}
 
 
 EARTH_NAME = pytest.mark.xfail(
@@ -180,6 +203,104 @@ def test_no_text_touches_anything_when_a_kind_of_text_changes(
     assert [each for page in pages.pages for each in overlaps(page.placed)] == []
     assert page_checks.room_faults(built, pages) == []
     assert len(lost(pages)) == len(plain)
+
+
+SIDES = ("left", "right")
+"""Each value of `LabelStyle.upright_pins`."""
+
+
+def sided(way: str, side: str) -> Style:
+    """Return the style *way* with the pin names of upright pages on *side*."""
+    style = WAYS[way]
+    return replace(style, labels=replace(style.labels, upright_pins=side))
+
+
+SAMPLED = {case.id for case in COMPOSED}
+WITH_ZIPLINKS = [case for case in room.COMPOSED if case.id in SAMPLED or case.id in room.WIRED]
+"""The drawings of `COMPOSED`, and those that wire the module of a ZIPLink in every other way."""
+
+
+@pytest.mark.parametrize(("drawing", "side"), cross(WITH_ZIPLINKS, {side: side for side in SIDES}))
+def test_each_text_of_an_upright_page_of_the_us_preset_has_room(drawing: str, side: str) -> None:
+    built = built_of(drawing)
+    pages = package(built, sided("us-upright", side))
+    assert near(built, pages) == []
+    assert room.faults(built, pages) == []
+
+
+# Each terminal is a symbol of its own. So its name is a text of another symbol than the one whose
+# wire number stands beside it.
+TERMINALS = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply({rails})
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    TB = Strip("TB10", T=Terminals(12, wires=4))
+    TC = Strip("TC100", T=Terminals(12, wires=4))
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3), wire({parts}): load(MTR1)
+"""
+SHORT, LONG = '"L1", "L2", "L3"', '"480V-L1", "480V-L2", "480V-L3"'
+ROWS = {
+    "a group": (SHORT, "TB[7, 8, 9]"),
+    "two strips in one column": (SHORT, "(TB[1], TC[1], TB[2])"),
+    "two groups in series": (SHORT, "TB[1, 2, 3], TB[4, 5, 6]"),
+    "long wire numbers": (LONG, "TB[1, 2, 3], CB1"),
+}
+
+
+@pytest.mark.parametrize("terminals", ["joined", "split"])
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("row", ROWS)
+def test_a_wire_number_stands_clear_of_the_terminal_name_of_the_next_line(
+    row: str, way: str, side: str, terminals: str
+) -> None:
+    """The run gets longer for the name, and the lines of an upright page stay close together.
+
+    A split terminal prints its strip name level. So the names of two strips
+    side by side spread the lines.
+    """
+    rails, parts = ROWS[row]
+    text = TERMINALS.format(rails=rails, parts=parts)
+    built = room.build(text)
+    style = sided(way, side)
+    style = replace(style, labels=replace(style.labels, terminals=terminals))
+    pages = package(built, style)
+    assert near(built, pages) == []
+    assert [each for page in pages.pages for each in overlaps(page.placed)] == []
+    if style.direction == UPRIGHT and (terminals == "joined" or "TC" not in parts):
+        (page,) = pages.pages
+        assert room.spacing(page.placed, "MTR1") == [style.line_gap] * 2
+
+
+@pytest.mark.parametrize("terminals", ["joined", "split"])
+@pytest.mark.parametrize("side", SIDES)
+@pytest.mark.parametrize("way", WAYS)
+def test_the_strip_name_of_a_ziplink_stands_level_and_clear_of_its_terminal(
+    way: str, side: str, terminals: str
+) -> None:
+    """The free pins of the module print its name once, on a line of its own."""
+    (text,) = (
+        case.values[0] for case in room.COMPOSED if case.id == "a pinned common under an output"
+    )
+    built = room.build(text)
+    style = sided(way, side)
+    style = replace(style, labels=replace(style.labels, terminals=terminals))
+    pages = package(built, style)
+    names = [
+        text
+        for page in pages.pages
+        for put in page.placed.puts
+        if page.placed.entries[put.entry].apart
+        for text in put.texts
+    ]
+    assert names and {(text.text, text.angle) for text in names} == {("ZL1", 0)}
+    assert near(built, pages) == []
+    assert room.faults(built, pages) == []
 
 
 # Both once printed a text on another one, and no finding said so (issue #200).

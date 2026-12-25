@@ -328,19 +328,21 @@ def gaps(pages: Package, tag: str) -> list[float]:
     return found
 
 
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
 @pytest.mark.parametrize("name", WAYS)
-def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str) -> None:
-    """The marking of the last spare stands between the last two lines of the cable, upright.
+def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str, along: bool) -> None:
+    """A level marking of the last spare stands between the last two lines of the cable, upright.
 
-    The other lines of the cable keep their places. On a level page the
-    marking stands over its own line, so it moves no line.
+    The other lines of the cable keep their places. A turned marking reads
+    along its own line, and on a level page the marking stands over its own
+    line. So neither moves a line.
     """
-    style = WAYS[name]
+    style = reading(WAYS[name], pin=along)
     (short,) = package(build(CABLES[SPARES]), style).pages
     (long,) = package(build(CABLES[SPARES].replace('"GN"', '"GREEN/YELLOW"')), style).pages
     before, after = spacing(short.placed, "W1"), spacing(long.placed, "W1")
     assert before[:-1] == after[:-1]
-    if name in ("iec", "us-upright"):
+    if name in ("iec", "us-upright") and not along:
         assert after[-1] > before[-1]
     else:
         assert after[-1] == before[-1]
@@ -350,8 +352,8 @@ def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str) ->
 
 LONG_ROWS = {
     "a wire that the build names at two places, seed 361": 4,
-    # The cut picks breaks that make 9 pages here, where 6 are possible (#498).
-    "a wire that the build names at two places, seed 529": 9,
+    # With level pin names, the cut picks breaks that make 9 pages here (#498).
+    "a wire that the build names at two places, seed 529": 6,
     "a row with no body that does not fit below the rows around it, from Hypothesis": 8,
     "a rail chains past a page that draws it only under names, Hypothesis": 8,
     "a down arrow toward a page that sets the rest of its block aside, Hypothesis": 4,
@@ -542,7 +544,8 @@ with Sheet("One"):
 def test_the_rules_find_a_placement_that_gives_no_room(
     part: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    style = STYLES["iec"]
+    # The long marking of a spare core needs a wider gap between two lines when it is level.
+    style = reading(STYLES["iec"], pin=part != "the gaps")
     # Centered ZIPLink pin names fit even in an unexpanded box. Use
     # names that actually need the extra width to exercise that check.
     built = build({"the gaps": CABLES[LONG_SPARE], "the boxes": LONG_NAMES}.get(part, PLUGS))

@@ -103,7 +103,7 @@ class Types(_ByRole[Font, Type]):
     port: Type = Type(8.5)
     cable: Type = Type(6.5)
     description: Type = Type(6.5)
-    pin: Type = Type(5)
+    pin: Type = Type(5, along=True)
     number: Type = Type(6.5, along=True)
     rail: Type = Type(7, along=True)
     mark: Type = Type(10)
@@ -382,6 +382,7 @@ class LabelStyle:
     the pin names, and a wire number stands right of its line. With
     "right", a wire number stands left of its line. One setting moves both
     texts, because a pin name and a wire number cannot share a side.
+    `TextLevel.along` says whether each of the two reads along the line.
 
     `terminals` says how a terminal prints its strip and its screw.
     "joined" is one text, such as "X2-1": over a level terminal, and
@@ -537,7 +538,7 @@ class TextLevels(_ByRole[Font, TextLevel]):
     port: TextLevel = TextLevel("large")
     cable: TextLevel = TextLevel("middle")
     description: TextLevel = TextLevel("middle")
-    pin: TextLevel = TextLevel("small")
+    pin: TextLevel = TextLevel("small", along=True)
     number: TextLevel = TextLevel("middle", along=True)
     rail: TextLevel = TextLevel("middle", along=True)
     mark: TextLevel = TextLevel("large")
