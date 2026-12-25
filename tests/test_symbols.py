@@ -441,10 +441,14 @@ def dashed(shape: Shape, sym: Symbol) -> bool:
 def marks_a_wire(shape: Shape, name: str) -> bool:
     """Say whether *shape* is a mark around lines or across them: a cable's, or a sensor's window.
 
-    A line itself is level, and it keeps the stroke of a symbol.
+    A line itself is level, and it keeps the stroke of a symbol. Around one line, the window of an
+    IEC current transformer is an empty circle with its middle on the line. Around several lines, it
+    is two arcs and two strokes.
     """
     if name not in ("core", "cable", "shielded_cable", "current_transformer"):
         return False
+    if isinstance(shape, Circle):
+        return name == "current_transformer" and shape.cy == 0 and not shape.fill
     return isinstance(shape, Arc) or (isinstance(shape, Line) and shape.y1 != shape.y2)
 
 
@@ -463,6 +467,17 @@ def test_a_symbol_draws_in_the_symbol_stroke_and_its_link_in_the_link_stroke(
             assert marks_a_wire(shape, name), shape
         else:
             assert shape.role == "symbol", shape
+
+
+@pytest.mark.parametrize("lines", [1, 2, 3])
+def test_the_window_of_an_iec_current_transformer_is_a_mark_around_its_lines(lines: int) -> None:
+    """Around one line the window is a circle, and around several lines it is not (issue #525)."""
+    sym = symbols.symbol("current_transformer", lines, False, styled("iec"))
+    marks = [shape for shape in sym.shapes if shape.role == "detail"]
+    assert all(marks_a_wire(shape, "current_transformer") for shape in marks)
+    assert [type(shape) for shape in marks if isinstance(shape, Circle | Arc)] == (
+        [Circle] if lines == 1 else [Arc, Arc]
+    )
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
