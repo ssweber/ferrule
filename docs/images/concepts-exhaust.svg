@@ -268,13 +268,13 @@ text.xref{font-size:7px}
    </g>
   </g>
   <g class="cell arrow" data-cell="0,0">
-   <polygon class="line fill" points="96.8,64 104.8,64 100.8,72" />
+   <polygon class="line fill" points="98.55,66 103.05,66 100.8,72" />
   </g>
   <g class="layer labels" data-glyph="0">
-   <text class="rail" x="100.8" y="52" text-anchor="middle">GUARD_CLOSED 101</text>
+   <text class="rail" x="100.8" y="54" text-anchor="middle">GUARD_CLOSED 101</text>
   </g>
   <g class="layer references" data-glyph="0">
-   <text class="xref" x="100.8" y="61" text-anchor="middle">(3-15)</text>
+   <text class="xref" x="100.8" y="63" text-anchor="middle">(3-15)</text>
   </g>
  </g>
  <g class="point" data-point="PS1:-">

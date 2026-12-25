@@ -27,7 +27,7 @@ from ferrule.style import Style
 def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
     """Return the symbol of *glyph* in *style*, with its slots where `style.labels` says.
 
-    Its lines run the way that `Style.direction` says. The glyph must name a symbol: a name,
+    Its lines run the way that `Style.circuits` says. The glyph must name a symbol: a name,
     an arrow or a join has none. A span's symbol is its box over lines one
     line gap apart (`spread()`). Every symbol has a chevron at a pin for
     each plug of `Glyph.plugs`. When a line of the glyph has a pin on its
@@ -51,7 +51,10 @@ def symbol(glyph: Glyph, style: Style) -> symbols.Symbol:
 
 
 def _terminals(glyph: Glyph) -> symbols.Terminals:
-    """Return each pin of *glyph* that has a name, which is where a PLC card draws a terminal."""
+    """Return each pin of *glyph* that has a name.
+
+    A PLC card draws a terminal there, and a transformer draws a lead.
+    """
     found: list[tuple[symbols.PinName, int]] = []
     for line, (first, last) in enumerate(glyph.pins):
         found += [("in", line)] if first is not None else []

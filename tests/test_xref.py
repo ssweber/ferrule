@@ -122,18 +122,18 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         # Sheet 2: each contactor's poles name its coil, and each overload's poles its trip.
         (2, "C1.poles"): [(None, "(6-B-6)")],
         (2, "OL1.poles"): [("nc", "(6-B-3)")],
-        (2, "C2.poles"): [(None, "(6-B-6)")],
-        (2, "OL2.poles"): [("nc", "(6-B-3)")],
+        (2, "C2.poles"): [(None, "(6-C-6)")],
+        (2, "OL2.poles"): [("nc", "(6-C-3)")],
         # The blower motor's windings move its speed switch on sheet 8.
         (2, "MTR2.windings"): [("no", "(8-C-4)")],
         (4, "R4.contact"): [(None, "(8-B-7)")],
         (4, "C1.aux[5]"): [(None, "(6-B-6)")],
-        (4, "C2.aux[5]"): [(None, "(6-B-6)")],
+        (4, "C2.aux[5]"): [(None, "(6-C-6)")],
         # R5-8: coil n moves channel n (the RS4N-DE internal wiring).
         (4, "R5-8.coil[1]"): [("no", "(6-B-2)")],
-        (4, "R5-8.coil[2]"): [("no", "(6-B-2)")],
+        (4, "R5-8.coil[2]"): [("no", "(6-C-2)")],
         (4, "R5-8.coil[3]"): [("no", "(6-C-2)")],
-        (4, "R5-8.coil[4]"): [("no", "(6-D-2)")],
+        (4, "R5-8.coil[4]"): [("no", "(6-E-2)")],
         (6, "R5-8.ch[1]"): [(None, "(4-G-7)")],
         (6, "R5-8.ch[2]"): [(None, "(4-G-7)")],
         (6, "R5-8.ch[3]"): [(None, "(4-H-7)")],
@@ -152,11 +152,17 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (5, "AI2.tc[1]"): [(None, "(5-A-13)")],
         (7, "HMI1.power"): [(None, "(7-A-14)")],
     }
-    # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7.
+    # CALL_HEAT goes from sheet 6 to sheet 8, and HORN from sheet 6 to sheet 7. The secondary of
+    # T1 goes from sheet 2 to the rails of sheet 6 and of sheet 8.
     assert after(found) == {
+        (2, "T1:X1-1"): "(6-A-1)",
+        (2, "T1:24v-3"): "(6-A-8) (8-A-8) (8-D-8)",
+        (6, "T1:X1-1"): "(2-E-8)",
+        (6, "T1:24v-3"): "(2-F-8)",
+        (8, "T1:24v-3"): "(2-F-8)",
         (6, "LS3:1"): "(8-A-1)",
         (6, "AS1:A1"): "(7-B-1)",
-        (7, "AS1:A1"): "(6-D-6)",
+        (7, "AS1:A1"): "(6-E-6)",
         (8, "LS3:1"): "(6-C-6)",
     }
 

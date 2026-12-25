@@ -8,8 +8,8 @@ rings, its columns of texts and its length.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
-from itertools import permutations
+from dataclasses import dataclass, replace
+from itertools import pairwise, permutations, product
 from pathlib import Path
 
 import page_checks
@@ -18,20 +18,23 @@ from test_build import TUMBLER
 from test_cable_drawing import PANEL, WIRED, build_text
 from test_grid import ladders
 from test_shapes import _record, check_grid
-from ways import WAYS
+from ways import WAYS, reading
 
 import ferrule
 from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
+from ferrule.drawing import Slot
 from ferrule.flow import LEVEL
 from ferrule.grid.cells import Glyph, parts_of
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.place import overlaps
 from ferrule.grid.sheet import composed
+from ferrule.grid.symbol import roomy
 from ferrule.iolist import channels
-from ferrule.scene import Circle, Line, Polyline
-from ferrule.style import PRESETS, Style
+from ferrule.labels import labels_of
+from ferrule.scene import Circle, Font, Line, Polyline
+from ferrule.style import PRESETS, Look, Style, looked
 from ferrule.symbols import Symbol
 
 CLICK = """\
@@ -124,6 +127,12 @@ def built_card(tmp_path: Path) -> BuiltProject:
     path = tmp_path / "panel.py"
     path.write_text(CLICK, encoding="utf-8")
     return ferrule.build(ferrule.record(path))
+
+
+def sized(words: str, role: Font, style: Style, angle: float = 0) -> tuple[float, float]:
+    """Return the width and the height of the box of *words*, turned by *angle*."""
+    box = fonts.text_box(0, 0, words, role, "start", style, angle)
+    return box.w, box.h
 
 
 def sheet_rows(built: BuiltProject, style: Style, sheet: str) -> list[Row]:
@@ -243,6 +252,62 @@ def test_the_addresses_of_a_card_are_in_line_and_past_every_name(
         for place in places:
             order = [place[pin] for pin in ("in", None, "out") if pin in place]
             assert all(a[1] < b[0] for a, b in zip(order, order[1:], strict=False)), sheet
+
+
+ENDS: dict[str, symbols.Terminals] = {
+    "in": (("in", 0),),
+    "out": (("out", 0),),
+    "both": (("in", 0), ("out", 0)),
+}
+"""The ends of a line of a card that have a terminal."""
+
+
+@pytest.mark.parametrize("ends", ENDS)
+@pytest.mark.parametrize("gap", [1, 2, 3, 4])
+@pytest.mark.parametrize("along", [True, False], ids=["turned", "level"])
+@pytest.mark.parametrize("way", WAYS)
+def test_the_texts_of_a_card_keep_the_clear_gap_in_a_box_of_the_least_length(
+    way: str, along: bool, gap: int, ends: str
+) -> None:
+    """The box is as long as `card_length` says. A page rounds that length up, which can hide a fault.
+
+    A bracket and a comma reach under the baseline, so they show a text that
+    is measured without its descender.
+    """
+    plain = reading(WAYS[way], pin=along)
+    text = replace(plain.text, gap=gap * plain.text.gap)
+    style = looked(replace(plain, text=text), plain.look or Look())
+    labels, flow, held = labels_of(style), style.circuits, ENDS[ends]
+    turns = labels.angle("pin", style)
+
+    def spans(x: float, y: float, words: str, slot: Slot) -> tuple[float, float]:
+        assert slot.angle == (turns if slot.name == "pin" else 0)
+        printed = fonts.Text(x, y, words, slot.font, slot.anchor, slot.angle)
+        return flow.spans(fonts.ink(printed, style))[:2]
+
+    for name, address in product(("V1", "Vg,"), ("Y001", "I[0]")):
+        long = flow.along(*sized(name, "pin", style, turns))
+        first, last = (long if (pin, 0) in held else 0.0 for pin in ("in", "out"))
+        length = labels.card_length(
+            first, last, flow.along(*sized(address, "description", style)), style
+        )
+        card = symbols.spread(
+            "plc_output",
+            (0.0,),
+            roomy(style, style.line_gap, style.earth_stub, style.sizes.box_half_height, length),
+            style.labels,
+            terminals=held,
+        )
+        found = sorted(
+            spans(slot.x, slot.y, address if slot.name == "address" else name, slot)
+            for slot in card.slots
+            if slot.name == "address" or (slot.name == "pin" and (slot.pin, slot.line) in held)
+        )
+        assert len(found) == len(held) + 1
+        ring = style.sizes.terminal_radius
+        edges = [(0.0, ring), *found, (card.width - ring, card.width)]
+        for before, after in pairwise(edges):
+            assert after[0] - before[1] >= style.clear_gap - 1e-6, (name, address, edges)
 
 
 def test_a_level_card_is_as_long_with_terminals_at_one_end_as_at_both(tmp_path: Path) -> None:

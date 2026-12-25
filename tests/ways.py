@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ferrule.flow import LEVEL, UPRIGHT, Flow
+from ferrule.flow import FOOT, LEVEL, UPRIGHT, Flow
 from ferrule.style import PRESETS, Style
 
 
@@ -19,13 +19,13 @@ def directed(style: Style, flow: Flow) -> Style:
     """Return *style* for pages whose lines run the way of *flow*.
 
     An upright page has no line numbers, so an upright style gets the
-    border with zones alone. Its references then name zones. A style that
-    turns loses its foot rail (`Style.foot`), because the depth of that band
-    belongs to its pages.
+    border with zones alone. Its references then name zones. The foot of
+    the page (`Style.foot`) goes with the direction, as it does for a
+    ferrule.toml that sets `circuits`.
     """
     border = style.border if flow == LEVEL else "zones"
-    foot = style.foot if flow == style.direction else None
-    return replace(style, direction=flow, border=border, foot=foot)
+    foot = style.foot if flow == style.circuits else FOOT[flow]
+    return replace(style, circuits=flow, border=border, foot=foot)
 
 
 def reading(style: Style, **along: bool) -> Style:

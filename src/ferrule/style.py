@@ -8,7 +8,7 @@ A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
 and weight. A writer reads the sizes from here.
 
-`Style.direction` says which way the rows run on every ladder page. The
+`Style.circuits` says which way the rows run on every ladder page. The
 `us` preset draws level pages, and the `iec` preset upright ones.
 
 A `Look` holds the relations that the eight principles of docs/symbols.md
@@ -32,7 +32,7 @@ from dataclasses import dataclass, field, fields, replace
 from functools import cache, cached_property
 from typing import Any, Generic, Literal, TypeVar
 
-from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
+from ferrule.flow import FLOWS, FOOT, LEVEL, UPRIGHT, Flow
 from ferrule.scene import Font, Stroke
 
 SymbolSet = Literal["ansi", "iec"]
@@ -242,7 +242,7 @@ class SymbolSizes:
     window_lead: float = _units(6.3)
     window_stroke: float = _units(1.8)
 
-    # A round symbol: a coil, an IEC lamp or a motor. It grows to reach every line.
+    # A round symbol: a coil, an IEC lamp or a motor. It grows with its lines (`symbols._round`).
     coil_radius: float = _units(10.5)
     motor_radius: float = _units(13)
     round_margin: float = _units(4)
@@ -382,6 +382,7 @@ class LabelStyle:
     the pin names, and a wire number stands right of its line. With
     "right", a wire number stands left of its line. One setting moves both
     texts, because a pin name and a wire number cannot share a side.
+    `TextLevel.along` says whether each of the two reads along the line.
 
     `terminals` says how a terminal prints its strip and its screw.
     "joined" is one text, such as "X2-1": over a level terminal, and
@@ -491,8 +492,9 @@ class TextLevel:
 
     `along` counts on an upright page, for a text about a line or about a
     point on it. When it is True, such a text reads from the bottom up,
-    along the line. A text about a part stays level, and so does every text
-    of a level page.
+    along the line. A preset turns only the texts about a line, such as wire
+    numbers. The name of a pin is about its device, so it stays level unless a
+    file turns it. Every text of a level page is level.
     """
 
     size: Size | float
@@ -677,7 +679,7 @@ class Style:
 
     def __post_init__(self) -> None:
         if self.has_lines:
-            self.direction.check_line_numbers()
+            self.circuits.check_line_numbers()
 
     def check(self) -> None:
         """Raise `ValueError` when no page can be drawn in this style, and say which size is wrong.
@@ -740,7 +742,7 @@ class Style:
     # Which way the lines of the rows run on every ladder page. `LEVEL` draws rungs, from
     # left to right. `UPRIGHT` draws paths down the page, side by side. This is the one home
     # of the direction, and it does not depend on `symbol_set`.
-    direction: Flow = LEVEL
+    circuits: Flow = LEVEL
 
     # The foot of the page: the depth of the band between the return rail and the end of the
     # room for the rows, in grid units. The return rail of each block then
@@ -772,8 +774,10 @@ class Style:
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
     dot: float = 1.6
-    # Half the base of an arrow. The arrow is twice this long.
-    arrow: float = 4
+    # An arrow is about 8 widths of a wire long and 6 wide. Most published drawings have arrows that
+    # are longer than they are wide, and two of the six that we measured have about this size.
+    arrow_length: float = 6
+    arrow_width: float = 4.5
     hop: float = 3
     # How a line crosses another that it does not join: "hop" arcs the
     # line along the row over the other, and "plain" draws both straight, with no dot. US
@@ -907,6 +911,10 @@ class Style:
     def grid(self) -> float:
         """The grid unit. Every pin of every symbol falls on this grid, and a symbol's width rounds up to it."""
         return self.pitch.unit
+
+    def with_usual_foot(self) -> Style:
+        """Return this style with the `foot` that goes with the way that its circuits run."""
+        return replace(self, foot=FOOT[self.circuits])
 
     @property
     def line_gap(self) -> float:
@@ -1082,8 +1090,8 @@ PRESETS: dict[str, Style] = {
     "us": looked(Style()),
     "iec": looked(
         Style(
-            direction=UPRIGHT,
-            foot=19,
+            circuits=UPRIGHT,
+            foot=FOOT[UPRIGHT],
             border="zones",
             symbol_set="iec",
             labels=LabelStyle(terminals="split"),
@@ -1095,7 +1103,7 @@ PRESETS: dict[str, Style] = {
 # The style of a project that names no preset.
 STYLE = PRESETS["us"]
 
-# The types whose values a ferrule.toml writes as a name, such as `direction = "upright"`.
+# The types whose values a ferrule.toml writes as a name, such as `circuits = "vertical"`.
 NAMED: Mapping[type, Mapping[str, object]] = {Style: PRESETS, Flow: FLOWS}
 
 # The fields that only `looked()` sets, and the field that a ferrule.toml sets in place of each.

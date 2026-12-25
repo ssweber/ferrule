@@ -144,6 +144,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid.claims": {"boxes", "built", "grid"},
     "grid.grounds": {"built"},
     "grid.started": {"built"},
+    "grid.outlets": {"built"},
     "grid.compose": {"boxes", "built", "grid"},
     "grid.nets": {"built", "grid"},
     "grid.mismatch": {"built", "findings", "grid"},
@@ -308,9 +309,11 @@ GRID = {
     },
     "grid.grounds": {"ferrule.built"},
     "grid.started": {"ferrule.built", "ferrule.ids"},
+    "grid.outlets": {"ferrule.built", "ferrule.ids"},
     "grid.branches": {"ferrule.boxes", "ferrule.built"},
     "grid.boxed": {
         "ferrule.built",
+        "ferrule.grid.outlets",
         "ferrule.grid.screws",
         "ferrule.grid.started",
         "ferrule.ids",
@@ -323,6 +326,7 @@ GRID = {
         "ferrule.grid.cells",
         "ferrule.grid.claims",
         "ferrule.grid.grounds",
+        "ferrule.grid.outlets",
         "ferrule.grid.pen",
         "ferrule.grid.screws",
         "ferrule.grid.stamp",
@@ -335,6 +339,7 @@ GRID = {
         "ferrule.grid.boxed",
         "ferrule.grid.cells",
         "ferrule.grid.grounds",
+        "ferrule.grid.outlets",
         "ferrule.grid.screws",
         "ferrule.grid.started",
         "ferrule.ids",
@@ -500,15 +505,16 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
     ask in only a few ways, and each of these is a question:
 
     - The name `LEVEL` or `UPRIGHT`. Three uses are no question: the
-      default of the field `Style.direction`, the keyword `direction=` in
-      a constant of a module, such as `PRESETS`, and a loop over both. A
+      default of the field `Style.circuits`, a loop over both, and
+      `circuits=UPRIGHT` or `foot=FOOT[UPRIGHT]` in a constant of a
+      module, such as `PRESETS`. A
       default of a parameter counts as a question. A caller that forgot
       the argument would draw its page one way in every style.
     - The private field `_angle`.
     - A comparison that has a flow, or the side that `flow.face()`
       returns, on either side. A `match` on one of them is a comparison
       too. The flow of another style says which way its pages run, so two
-      flows are no exception. A flow has the name `flow` or `direction`,
+      flows are no exception. A flow has the name `flow` or `circuits`,
       alone or as an attribute, or a local name that the function gives
       it.
 
@@ -521,12 +527,20 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
         match top:
             case ast.ClassDef(name="Style", body=body):
                 for node in body:
-                    if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "direction":
+                    if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "circuits":
                         allowed.add(node.value)
             case ast.Assign() | ast.AnnAssign():
                 for node in ast.walk(top):
-                    if isinstance(node, ast.keyword) and node.arg == "direction":
-                        allowed.add(node.value)
+                    match node:
+                        case ast.keyword(arg="circuits", value=ast.Name() as way):
+                            allowed.add(way)
+                        case ast.keyword(
+                            arg="foot",
+                            value=ast.Subscript(value=ast.Name(id="FOOT"), slice=ast.Name() as way),
+                        ):
+                            allowed.add(way)
+                        case _:
+                            pass
             case _:
                 pass
     for node in ast.walk(tree):
@@ -540,7 +554,7 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
         match node:
             case ast.Name(id=name):
                 return name in names
-            case ast.Attribute(attr="flow" | "direction"):
+            case ast.Attribute(attr="flow" | "circuits"):
                 return True
             case ast.Call(func=ast.Attribute(attr="face", value=value)):
                 return tells(value, names)
@@ -548,7 +562,7 @@ def asks_the_flow(tree: ast.Module) -> set[str]:
                 return False
 
     def asks(scope: ast.AST) -> bool:
-        names = {"flow", "direction"}
+        names = {"flow", "circuits"}
         for node in ast.walk(scope):
             match node:
                 case ast.Assign(targets=[ast.Name(id=name)], value=value):
@@ -611,15 +625,15 @@ def test_only_the_homes_of_the_flow_ask_which_way_a_page_runs(path: Path) -> Non
         "return same(flow, UPRIGHT)",
         "return same(flow, other=UPRIGHT)",
         "return draw(page, flow=UPRIGHT)",
-        "return style.direction == other",
+        "return style.circuits == other",
         "return a.flow == b.flow",
-        "return a.direction is PRESETS['iec'].direction",
-        "direction: Flow = UPRIGHT\n    return direction",
-        "return style == replace(style, direction=UPRIGHT)",
-        "way = style.direction\n    return way == other",
-        "return style.direction.face('E') == 'right'",
+        "return a.circuits is PRESETS['iec'].circuits",
+        "circuits: Flow = UPRIGHT\n    return circuits",
+        "return style == replace(style, circuits=UPRIGHT)",
+        "way = style.circuits\n    return way == other",
+        "return style.circuits.face('E') == 'right'",
         "def g(page, flow=LEVEL):\n        return page",
-        "def g(page, *, direction=LEVEL):\n        return page",
+        "def g(page, *, circuits=LEVEL):\n        return page",
         "level = LEVEL\n    return flow == level",
         "f = self.flow\n    return f == other",
         "f: Flow = self.flow\n    return f == other",
@@ -666,16 +680,31 @@ def test_a_flow_has_no_public_value_that_says_which_way_the_lines_run() -> None:
 def test_a_question_outside_a_function_is_found() -> None:
     for text in (
         "TABLE = {LEVEL: 1}",
-        "direction: Flow = UPRIGHT",
-        "class Other:\n    direction: Flow = LEVEL",
+        "circuits: Flow = UPRIGHT",
+        "class Other:\n    circuits: Flow = LEVEL",
+        "PAGE = Page(foot={LEVEL: 0, UPRIGHT: 19})",
+        "PAGE = Page(circuits={LEVEL: 1})",
+        "PAGE = Page(foot=TABLE[UPRIGHT])",
     ):
         assert asks_the_flow(ast.parse(text)) == {"<module>"}, text
 
 
+def test_only_the_style_reads_the_table_of_the_foot() -> None:
+    """`FOOT[flow] is None` says which way a page runs, so a module of the layout reads `Style.foot`."""
+    readers = {
+        module_name(path)
+        for path in FILES
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Name | ast.alias)
+        and "FOOT" in (getattr(node, "id", ""), getattr(node, "name", ""))
+    }
+    assert readers == {"flow", "style"}
+
+
 def test_a_style_may_state_its_direction() -> None:
     for text in (
-        "class Style:\n    direction: Flow = LEVEL",
-        "PRESETS = {'iec': Style(direction=UPRIGHT)}",
+        "class Style:\n    circuits: Flow = LEVEL",
+        "PRESETS = {'iec': Style(circuits=UPRIGHT)}",
     ):
         assert asks_the_flow(ast.parse(text)) == set(), text
 

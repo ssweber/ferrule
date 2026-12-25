@@ -26,7 +26,7 @@ A symbol says where its text goes, and the sheet says what the text is. Each
 "address" on a PLC card, "cable" on a cable, "position" and
 "spring" on a selector switch, and "strip" and "screw" on a terminal. A
 symbol has a slot for each text that a sheet prints with it, and for no
-other. So a box has no "description" slot, and a terminal has no "tag" and
+other. So a PLC card has no "description" slot, and a terminal has no "tag" and
 no "pin" slot. `Drawing.names` says which texts a symbol has, and they are the
 same on both pages. The entry of a symbol says
 whether it prints a rating, and whether it can draw one box over the rows of
@@ -199,7 +199,9 @@ class Symbol:
         its end moves left, until it ends `Style.label_gap` left of the
         leftmost of those boxes. It ends twice as far from the word of a
         position, because a word of the stack on the same line would read as
-        one text with it. The slots of a stub move too.
+        one text with it. It ends only `Style.text_gap` from a text that
+        reads along its line. No level text reads as one with that text, and
+        the stack stays by its symbol. The slots of a stub move too.
 
         The slots anchored at their middle are the stack under a level
         symbol, and they move down as one. The stack starts `Style.text_gap`
@@ -215,6 +217,9 @@ class Symbol:
                 boxes = [box for name in slot.clear for box in texts.get(name, ())]
                 down = max([down, *(box.y + box.h + style.text_gap - top for box in boxes)])
 
+        gaps = {slot.name: style.text_gap for slot in self.slots if slot.angle}
+        gaps["position"] = 2 * style.label_gap
+
         def moved(slot: Slot) -> Slot:
             if not slot.clear:
                 return slot
@@ -222,7 +227,7 @@ class Symbol:
                 return slot.moved(0, down)
             assert slot.anchor == "end", slot
             ends = [
-                box.x - style.label_gap * (2 if name == "position" else 1)
+                box.x - gaps.get(name, style.label_gap)
                 for name in slot.clear
                 for box in texts.get(name, ())
             ]
@@ -312,6 +317,9 @@ class Entry:
     `through` draws the symbol with a pin "out" on each line too, for a
     symbol that `draw` gives no pin on its right. It is a motor with a
     `Return` pin, such as a 24 VDC motor. It is None for every other symbol.
+
+    `partial` is True for a symbol that draws a lead only where its part has a
+    pin, such as a transformer with two primary pins and three outputs.
     """
 
     draw: Draw
@@ -320,6 +328,7 @@ class Entry:
     rated: bool = False
     spread: Spread | None = None
     through: Draw | None = None
+    partial: bool = False
 
 
 @cache
@@ -338,14 +347,15 @@ def symbol(
 
     *nc* is True for the normally closed form of a contact or a switch. A
     name that the set does not list returns the set's symbol "box". The
-    lines of the symbol run the way that `Style.direction` says. *plugs* puts
+    lines of the symbol run the way that `Style.circuits` says. *plugs* puts
     a chevron at a pin for each molded plug that it goes through
     (`plugged()`). *through* is True for a part with a pin on the right of
     a line. Every symbol then has pin "out" on each line (`Entry.through`).
-    *terminals* lists the pins where a PLC card draws a terminal, and None
-    draws one at every pin. No other symbol reads it. *loop* is the number of
-    the one line that a sensor's window goes around. The other lines run
-    straight past, and None puts the window around every line.
+    *terminals* lists the pins where a PLC card draws a terminal and where a
+    transformer draws a lead (`Entry.partial`). None draws one at every pin.
+    No other symbol reads it. *loop* is the number of the one line that a
+    sensor's window goes around. The other lines run straight past, and None
+    puts the window around every line.
 
     The slots stand where *labels* says, whatever `style.labels` holds.
     `ferrule.grid` passes `style.labels`.
@@ -360,7 +370,27 @@ def symbol(
         straight = [Line(0, y, w, y) for i, y in enumerate(ys) if i != loop]
         around = [move(shape, 0, ys[loop]) for shape in drawing.shapes]
         drawing = finish([*straight, *around], w, line_pins(ys, w), style)
+    if found.partial and terminals is not None:
+        drawing = _without_leads(drawing, terminals, style)
     return _symbol(drawing, plugs, style, terminals)
+
+
+def _without_leads(drawing: Drawing, terminals: Terminals, style: Style) -> Drawing:
+    """Return *drawing* with only the pins of *terminals*, and no lead at any other pin."""
+    kept = [pin for pin in drawing.pins if (pin.name, pin.line) in terminals]
+    gone = {(pin.x, pin.y) for pin in drawing.pins if pin not in kept}
+
+    def leads(shape: Shape) -> bool:
+        """Say whether *shape* is the lead of a pin that goes."""
+        match shape:
+            case Line():
+                return not gone.isdisjoint({(shape.x1, shape.y1), (shape.x2, shape.y2)})
+            case Polyline():
+                return not gone.isdisjoint({shape.points[0], shape.points[-1]})
+        return False
+
+    shapes = [shape for shape in drawing.shapes if not leads(shape)]
+    return finish(shapes, drawing.width, kept, style, drawing.names)
 
 
 @cache
@@ -605,7 +635,7 @@ def name_mark(
         if angle:
             side = _ACROSS[min(sides)]
     dx, dy = WAY[side]
-    a, gap = style.arrow, style.label_gap
+    length, half, gap = style.arrow_length, style.arrow_width / 2, style.label_gap
     shapes: list[Shape] = []
     # How far the marks reach from the ends of the lines toward the text.
     reach = 0.0
@@ -618,13 +648,13 @@ def name_mark(
     slide = (0.0, 0.0)
     for x, y in offsets:
         if mark == "arrow":
-            base = (x, y) if out else (x - ax * 2 * a, y - ay * 2 * a)
-            tip = (base[0] + ax * 2 * a, base[1] + ay * 2 * a)
+            base = (x, y) if out else (x - ax * length, y - ay * length)
+            tip = (base[0] + ax * length, base[1] + ay * length)
             shapes.append(
                 Polygon(
                     (
-                        (base[0] - ay * a, base[1] - ax * a),
-                        (base[0] + ay * a, base[1] + ax * a),
+                        (base[0] - ay * half, base[1] - ax * half),
+                        (base[0] + ay * half, base[1] + ax * half),
                         tip,
                     ),
                     "line",
@@ -632,10 +662,10 @@ def name_mark(
                 )
             )
             if (ax, ay) in ((dx, dy), (-dx, -dy)):
-                reach = 2 * a
+                reach = length
             else:
-                reach = a
-                way = a if out else -a
+                reach = half
+                way = length / 2 if out else -length / 2
                 slide = (ax * way, ay * way)
         elif mark == "return":
             r = style.sizes.terminal_radius
@@ -861,7 +891,7 @@ def _round(
     right: bool = True,
     earth: bool = False,
 ) -> Draw:
-    """Return a round symbol, such as a coil, that grows to reach every line.
+    """Return a round symbol, such as a coil, that grows with its lines.
 
     *smallest* returns its smallest radius. *right* is False for a symbol
     with no pin on its right, such as a three-phase motor. *earth* is True
@@ -869,22 +899,31 @@ def _round(
     width is an even number of grid steps, so that the pin, under the
     middle of the ring, is on the grid.
 
-    In a style with a look, a symbol with pin "earth" keeps its
-    smallest ring on any number of lines. The lead of each line that the
-    ring does not reach bends in to meet it (`_bent`).
+    In a style with a look, the ring of a symbol with pin "earth" depends
+    on the number of its lines, and not on how far apart a page spreads
+    them. It is the smallest ring on up to three lines, so every three-phase
+    motor has one size. Each line past the third adds half of the smallest
+    ring to it. That ring reaches lines at the normal gap. The lead of each
+    line that it does not reach bends in to meet it (`_bent`). The earth pin
+    stands below the ring and below every line.
     """
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
         ys = line_ys(lines, style)
-        bends = style.look is not None and earth
-        r = smallest(k) if bends else max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
+        half = (ys[-1] - ys[0]) / 2
+        if style.look is not None and earth:
+            r = smallest(k) * max(1, (lines - 1) / 2)
+            bends = lines <= 3 or half >= r
+        else:
+            r, bends = max(smallest(k), half + k.round_margin), False
         w = max(k.width, 2 * (r + k.round_pad))
         w = 2 * snap(w / 2, style) if earth else snap(w, style)
         shapes, cy = _bent(ys, w, r, k.round_pad, right) if bends else _ring(ys, w, r, right)
         shapes += body(w / 2, cy, r, style)
         found = finish(shapes, w, line_pins(ys, w, out=right), style)
-        return stubbed(found, "earth", cy + r, style) if earth else found
+        foot = max(cy + r, ys[-1] + k.round_margin)
+        return stubbed(found, "earth", cy + r, style, foot) if earth else found
 
     return draw
 
@@ -1096,6 +1135,35 @@ def _paddle(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
     ]
 
 
+# QElectroTech's act_thermique_nf_esclave and con_centrifuge_no draw the next two marks.
+def _thermal(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    """Return the mark of the contact of an IEC overload: the step of `_iec_overload`, turned toward the contact."""
+    s, half = k.thermal_step, 2 * k.thermal_step
+    foot = edge - s
+    step = ((x - half, foot), (x - s, foot), (x - s, edge), (x + s, edge), (x + s, foot))
+    return [Polyline((*step, (x + half, foot)), "symbol")]
+
+
+def _governor(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    """Return the mark of an IEC speed switch: a centrifugal governor.
+
+    Two arms run back from the end of the link, and each has a ball at its end.
+    """
+    half, r = 2 * k.sensor_half, k.post_radius
+    ball = edge - r
+    top = ball - _actuator_half(k)
+    # Each arm ends at the edge of its ball.
+    angle = math.atan2(ball - top, half)
+    reach, foot = half - r * math.cos(angle), ball - r * math.sin(angle)
+    arms = ((x - reach, foot), (x, top), (x + reach, foot))
+    return [
+        Line(x, edge, x, top, "link"),
+        Polyline(arms, "symbol"),
+        Circle(x - half, ball, r),
+        Circle(x + half, ball, r),
+    ]
+
+
 def _process(mark: Callable[[float, float, SymbolSizes], list[Shape]], *, iec: bool) -> Entry:
     """Return the entry of a process switch or of a US timed contact, with *mark* as its actuator."""
 
@@ -1167,13 +1235,17 @@ def _iec_timed(way: int) -> Entry:
     return Entry(draw, per_line=False, nc=True)
 
 
-def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
-    """Return a contact with a temperature switch's zigzag hung below it."""
+def _temp_switch(lines: int, nc: bool, style: Style) -> Drawing:
+    """Return a US temperature switch: a linked contact on each line, with one zigzag hung below the last.
+
+    One temperature moves every contact, as one float moves every blade of
+    a float switch.
+    """
     k = style.sizes
-    c = w / 2
-    return _contact(y, w, nc, style) + _hang(
-        _zigzag, c, y + k.plate_half_height, y + k.plate_half_height + k.hang, k
-    )
+    contacts = _poles_nc(_contact)(lines, nc, style)
+    foot = line_ys(lines, style)[-1] + k.plate_half_height
+    mark = _hang(_zigzag, contacts.width / 2, foot, foot + k.hang, k)
+    return finish([*contacts.shapes, *mark], contacts.width, contacts.pins, style)
 
 
 def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> list[Shape]:
@@ -1324,6 +1396,27 @@ def _prox(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     g = k.inner_half_gap
     shapes += [Line(c - d, y, c - g, y), Line(c + g, y, c + d, y)]
     return shapes + _plates(c, y, g, k.inner_half_height, nc, k)
+
+
+def _prox_switch(lines: int, nc: bool, style: Style) -> Drawing:
+    """Return a US proximity switch: a diamond with a contact in it on each line.
+
+    On several lines, the diamonds and their contacts are small enough that
+    they stand `link_reach` apart.
+    """
+    if lines > 1:
+        k = style.symbols
+        room = style.pitch.pole - k.link_reach
+        scale = min(1, room / (2 * k.diamond_half)) if k.diamond_half else 1
+        small = replace(
+            k,
+            diamond_half=k.diamond_half * scale,
+            inner_half_gap=k.inner_half_gap * scale,
+            inner_half_height=k.inner_half_height * scale,
+            slash_reach=k.slash_reach * scale,
+        )
+        style = replace(style, symbols=small)
+    return _poles_nc(_prox)(lines, nc, style)
 
 
 def _fuse(y: float, w: float, style: Style) -> list[Shape]:
@@ -1736,8 +1829,9 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
 # - The OpenECraft example "Pump P1 – direct-on-line starter", github.com/nilres/OpenECraft,
 #   docs/launch/ai/demo/control.svg.
 #
-# contact, overload_contact, speed_switch: con_simple, con_simple_nf, and OpenECraft's
-#     contacts 13-14 and 21-22
+# contact: con_simple, con_simple_nf, and OpenECraft's contacts 13-14 and 21-22
+# overload_contact: act_thermique_nf_esclave
+# speed_switch: con_centrifuge_no, con_centrifuge_nf
 # power_contact: com_puiss1, com_puiss_nf1
 # breaker: disjoncteur2
 # limit_switch: fin_de_course_no, fin_de_course_nf
@@ -2094,7 +2188,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "float_switch": _process(_ball, iec=False),
         "pressure_switch": _process(_diaphragm, iec=False),
         "flow_switch": _process(_vane, iec=False),
-        "temp_switch": Entry(_poles_nc(_temp), per_line=True, nc=True),
+        "temp_switch": Entry(_temp_switch, per_line=False, nc=True),
         "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
         **_selectors(_bridged),
@@ -2102,7 +2196,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         # Tumbler drawings or on the published packages that it compared.
         "speed_switch": _CONTACT,
         "prox": Entry(
-            _returned(_poles_nc(_prox), lambda k, nc: k.diamond_half), per_line=True, nc=True
+            _returned(_prox_switch, lambda k, nc: k.diamond_half), per_line=True, nc=True
         ),
         "fuse": Entry(_poles(_fuse, link=False), per_line=True, rated=True),
         "breaker": Entry(_poles(_breaker), per_line=True, rated=True),
@@ -2140,7 +2234,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "motor": Entry(_motor(right=False), per_line=False, through=_motor(right=True)),
         "valve": Entry(_spans(_valve), per_line=False),
         "horn": Entry(_spans(_horn), per_line=False),
-        "transformer": Entry(_transformer, per_line=False),
+        "transformer": Entry(_transformer, per_line=False, partial=True),
         "thermocouple": Entry(_spans(_thermocouple), per_line=False),
         # The symbol of a part whose `symbol=` the set does not list (`ferrule.built.BOX`).
         "box": _BOX,
@@ -2171,14 +2265,12 @@ IEC: Mapping[str, Entry] = MappingProxyType(
     {
         # The IEC set draws the ANSI drawing of each symbol that it does not list below,
         # because the drawing is the same in IEC 60617: a motor, a solenoid valve,
-        # a horn, a thermocouple and a box. IEC has a mark of its own for a speed switch
-        # and for an overload's contact. The set draws both as a plain contact, as the
-        # ANSI set does (issue #266).
+        # a horn, a thermocouple and a box.
         **ANSI,
         **dict.fromkeys(_PILOTS, _IEC_LAMP),
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
-        "overload_contact": _IEC_CONTACT,
+        "overload_contact": _process(_thermal, iec=True),
         "on_delay_contact": _iec_timed(-1),
         "off_delay_contact": _iec_timed(1),
         "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
@@ -2189,7 +2281,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
         **_selectors(_iec_turned),
-        "speed_switch": _IEC_CONTACT,
+        "speed_switch": _process(_governor, iec=True),
         "prox": Entry(
             _returned(_poles_nc(_iec_prox), lambda k, nc: _sensor_top(nc, k) + 2 * k.sensor_half),
             per_line=True,
@@ -2212,7 +2304,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "coil": _IEC_COIL,
         "on_delay_coil": Entry(_iec_timer_coil("on"), per_line=False),
         "off_delay_coil": Entry(_iec_timer_coil("off"), per_line=False),
-        "transformer": Entry(_iec_transformer, per_line=False),
+        "transformer": Entry(_iec_transformer, per_line=False, partial=True),
     }
 )
 """Every symbol of the IEC set, by the name that a part's `symbol=` gives."""

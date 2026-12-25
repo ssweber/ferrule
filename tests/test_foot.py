@@ -19,7 +19,7 @@ from crossed import cross
 from return_shapes import RETURNS, drawing
 from test_cut import cut_clean
 from test_label_room import COMPOSED
-from ways import WAYS
+from ways import WAYS, reading
 
 import ferrule
 from ferrule import fonts
@@ -27,7 +27,7 @@ from ferrule.built import BuiltProject
 from ferrule.figures import width
 from ferrule.frame import Frame
 from ferrule.grid.cells import NAME_KINDS, Glyph, Grid
-from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, layers
+from ferrule.grid.layers import AtComment, AtList, AtSlot, Entry, OnGlyph, layers
 from ferrule.grid.nets import check
 from ferrule.grid.page import Package, package
 from ferrule.grid.place import Placed, place, size
@@ -65,7 +65,7 @@ def foot(style: Style, last: float | None = None) -> float:
     """Return where the return rail of a page of *style* stands, along the lines, when the room ends at *last*."""
     assert style.foot is not None
     if last is None:
-        _, last, _, _ = style.direction.spans(Frame(style).rows)
+        _, last, _, _ = style.circuits.spans(Frame(style).rows)
     return (int(last / style.grid + 1e-9) - style.foot) * style.grid
 
 
@@ -82,8 +82,14 @@ def right(found: Grid) -> list[tuple[int, Glyph]]:
     ]
 
 
+def past_rail(page: Placed, index: int) -> bool:
+    """Say whether glyph *index* of *page* is the name of an output of a load, such as X1 of a transformer."""
+    glyph = page.grid.glyphs[index]
+    return glyph.column > page.grid.rail and glyph.kind in ("arrow", "point")
+
+
 def along(style: Style, size: tuple[float, float]) -> float:
-    return style.direction.along(*size)
+    return style.circuits.along(*size)
 
 
 # Two drawings of issue 283 place the return rail of page 2.1 one grid step or more short of
@@ -128,8 +134,8 @@ def test_the_return_rail_of_each_page_stands_at_the_foot(
             continue
         entries, room = used[found.grid.label]
         own = place(found.grid, entries, replace(style, foot=1000))
-        _, last, _, _ = style.direction.spans(room)
-        _, end, _, _ = style.direction.spans(Frame(style).room(width(page.figures, style)))
+        _, last, _, _ = style.circuits.spans(room)
+        _, end, _, _ = style.circuits.spans(Frame(style).room(width(page.figures, style)))
         assert last <= end + 1e-6, page.label
         assert rail(found) == pytest.approx(max(foot(style, last), rail(own))), page.label
 
@@ -144,9 +150,9 @@ def test_a_page_that_just_fits_with_no_foot_rail_fits_with_one(text: str, style:
         found = page.placed
         long = along(style, size(found.grid, found.entries, loose))
         rows = Frame(style).rows
-        first, _, above, below = style.direction.spans(rows)
-        x, y = style.direction.xy(first, above)
-        w, h = style.direction.xy(long - edge - first, below - above)
+        first, _, above, below = style.circuits.spans(rows)
+        x, y = style.circuits.xy(first, above)
+        w, h = style.circuits.xy(long - edge - first, below - above)
         tight = Box(x, y, w, h)
         with_foot = size(found.grid, found.entries, style, tight)
         assert along(style, with_foot) <= long + 1e-6, page.label
@@ -201,7 +207,10 @@ def test_the_loads_of_every_page_stand_in_line_and_the_band_holds_only_names_lis
             (
                 b.y + b.h
                 for put in found.puts
-                if not isinstance(found.entries[put.entry].at, AtList | AtComment)
+                for at in [found.entries[put.entry].at]
+                if not isinstance(at, AtList | AtComment)
+                # The name of an output of a load stands past the rail, with its references.
+                and not (isinstance(at, OnGlyph) and past_rail(found, at.glyph))
                 for t in put.texts
                 for b in [fonts.box(t, STYLE)]
             ),
@@ -348,24 +357,38 @@ def test_the_names_of_a_secondary_are_the_outputs_of_the_type(name: str) -> None
     assert page_checks.package_faults(built, found, FEET[name]) == []
 
 
-SENSED = "LS10, LS11, LS12, LS13, LS14, LS15, LS16, TB[1], TB[2], TB[3], TB[4], TB[5]"
-BREAKERS = ", ".join([*(f"CB{n}" for n in range(1, 9)), "TB[1, 2, 3]", "TB[4, 5, 6]"])
-# Circuits that end in the last 14.4 points of the page, with no line that returns to a rail.
+def sensed(switches: int, screws: int) -> str:
+    """Return a row of the input X1, through some limit switches and some terminals."""
+    parts = [f"LS{10 + n}" for n in range(switches)] + [f"TB[{n + 1}]" for n in range(screws)]
+    return f"    with power(P):\n        with wire({', '.join(parts)}): sense(PLC1.x[1])\n"
+
+
+def driven(breakers: int, *terminals: str) -> str:
+    """Return a row of a motor, through some breakers and then *terminals*."""
+    parts = ", ".join([*(f"CB{n + 1}" for n in range(breakers)), *terminals])
+    return f"    with power(L1, L2, L3):\n        with wire({parts}): load(MTR1)\n"
+
+
+# Circuits that end in the last 14.4 points of the page, with no line that returns to a rail, and
+# whether the pin names are turned. A turned name takes its width along the line, which is more
+# than its height. So fewer parts fill the page.
 NEAR = {
-    "an input": f"    with power(P):\n        with wire({SENSED}): sense(PLC1.x[1])\n",
-    "a motor": f"    with power(L1, L2, L3):\n        with wire({BREAKERS}): load(MTR1)\n",
+    "an input": (sensed(8, 3), True),
+    "a motor": (driven(9), True),
+    "an input, level names": (sensed(7, 5), False),
+    "a motor, level names": (driven(8, "TB[1, 2, 3]", "TB[4, 5, 6]"), False),
 }
 
 
-@pytest.mark.parametrize("rows", NEAR.values(), ids=NEAR)
-def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str) -> None:
+@pytest.mark.parametrize(("rows", "along"), NEAR.values(), ids=NEAR)
+def test_a_circuit_that_just_fits_the_page_stays_on_it(rows: str, along: bool) -> None:
     plc = '    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()\n' if "PLC1" in rows else ""
     text = drawing(rows).replace("    TB = ", f"{plc}    TB = ")
     built = build("from ferrule.hardware.automationdirect import *\n" + text)
-    found = package(built, STYLE)
+    found = package(built, reading(STYLE, pin=along))
     assert [f.concise() for f in found.findings] == []
     (page,) = found.pages
-    _, last, _, _ = STYLE.direction.spans(Frame(STYLE).rows)
+    _, last, _, _ = STYLE.circuits.spans(Frame(STYLE).rows)
     assert last - page.placed.columns[-1].end < STYLE.lane
     assert page.placed.columns[page.placed.grid.rail].start == page.placed.columns[-1].end
 
@@ -384,7 +407,7 @@ def test_a_further_rail_of_a_block_takes_a_lane_of_its_own() -> None:
 def test_the_columns_past_the_rail_stay_in_the_room_of_a_shallow_band() -> None:
     style = replace(STYLE, foot=1)
     (page,) = package(build(returning({n: f"N{n % 2 + 1}" for n in range(1, 5)})), style).pages
-    _, last, _, _ = style.direction.spans(Frame(style).rows)
+    _, last, _, _ = style.circuits.spans(Frame(style).rows)
     assert page.placed.columns[-1].end <= last
     assert rail(page.placed) < foot(style)
 

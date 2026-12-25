@@ -196,7 +196,8 @@ def test_each_arrow_of_tumbler_with_its_reference_blanked_is_reported(
             faults = page_checks.unnamed_references(built, blanked(found, page.label, index))
             assert any("prints 0 references" in fault for fault in faults), page.label
             count += 1
-    assert count == 4
+    # Two names go on to another sheet. The secondary of T1 has two arrows and four rails.
+    assert count == 2 * 2 + 2 + 4
 
 
 def test_an_arrow_whose_reference_names_another_place_is_reported(
@@ -452,10 +453,10 @@ def test_a_rail_that_stands_for_no_supply_output_and_prints_a_reference_is_repor
     tumbler: tuple[BuiltProject, Package],
 ) -> None:
     built, found = tumbler
-    # T1 is a transformer, which is not drawn as a block.
-    glyphs = found.page("6").placed.grid.glyphs
-    (index, *_) = (i for i, glyph in enumerate(glyphs) if glyph.text == "T1 / 24vac-A")
-    patched = added(found, "6", Entry("references", AtSlot(index, "refs"), "(2-05)"))
+    # The line L1 comes from outside the panel.
+    glyphs = found.page("2").placed.grid.glyphs
+    (index, *_) = (i for i, glyph in enumerate(glyphs) if glyph.text == "L1")
+    patched = added(found, "2", Entry("references", AtSlot(index, "refs"), "(2-05)"))
     faults = page_checks.figure_faults(built, patched)
     assert any("names no terminal of its supply output" in fault for fault in faults)
 

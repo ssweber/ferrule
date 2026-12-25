@@ -326,11 +326,9 @@ def test_a_rails_name_goes_on_with_the_zone_of_its_supply_output(
         "PWS1 / 0vdc (2-A-14)",
         "PWS1 / 0vdc (2-A-14)",
     ]
-    # T1 is no block, so the rails from its secondary print no zone.
-    page = found.page("6")
-    names = [g.text for g in page.placed.grid.glyphs if g.kind == "rail" and g.text]
-    assert [name for name in names if name.startswith("T1")] == ["T1 / 24vac-A", "T1 / 24vac-B"]
-    assert not [text for text in rail_zones(page) if text.startswith("T1")]
+    # T1 has no figure. The rails from its secondary print the zones of the arrows at its symbol.
+    zones = [text for text in rail_zones(found.page("6")) if text.startswith("T1")]
+    assert zones == ["T1 / 24vac-A (2-E-8)", "T1 / 24vac-B (2-F-8)"]
 
 
 TWO_SUPPLIES = """\

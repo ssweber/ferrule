@@ -159,9 +159,10 @@ class Slot:
     over the ink of its symbol that such a letter would touch the ink.
 
     `angle` turns the text about its place, clockwise. On an upright page,
-    the name and the references of a page cut read from the bottom up, at
-    -90. "Past the end of the widest line" then counts
-    along the turned text.
+    the name and the references of a page cut read from the bottom up, at -90.
+    If the style turns the names of the pins, then the names of the pins, the
+    screw of a terminal and the marking of a core do too. "Past the end of the
+    widest line" then counts along the text.
 
     `into` names the slot that prints
     this slot's text joined to its own, or None. A terminal can print its
@@ -173,7 +174,8 @@ class Slot:
     texts, so `x` and `y` are where the slot stands when none of them prints.
     `Symbol.cleared()` takes the boxes of the texts. It moves a slot that is
     anchored at its end left, until the slot ends `Style.label_gap` left of
-    the leftmost box. It moves the slots that are anchored at their middle
+    the leftmost box, or `Style.text_gap` left of a text that reads along
+    its line. It moves the slots that are anchored at their middle
     down together, until they stand under each box.
     """
 
@@ -214,7 +216,7 @@ class Stub:
     name of the return. An earth stub puts them under the earth mark when
     the symbol has a pin "out", and beside the symbol when it has none. On an upright page, they
     stay in the stack left of the symbol. `description` is None on a symbol
-    that prints no description, such as a box.
+    that prints no description, such as a PLC card.
 
     `name` is the slot of the return's name, at the end of the stub, which
     is `Style.earth_stub` from the pin. An earth stub has no name slot, because
@@ -301,14 +303,14 @@ class Drawing:
 
 
 def turned(drawing: Drawing, style: Style) -> Drawing:
-    """Return *drawing* with its lines running the way that `Style.direction` says.
+    """Return *drawing* with its lines running the way that `Style.circuits` says.
 
     Every shape and every pin goes through `Flow.xy`. A text inside the
     symbol, such as the "M" of a motor, is anchored at its middle. The
     middle moves with the symbol, and the text still reads from left to
     right.
     """
-    flow = style.direction
+    flow = style.circuits
 
     def points(*found: tuple[float, float]) -> tuple[tuple[float, float], ...]:
         return tuple(flow.xy(x, y) for x, y in found)
@@ -363,7 +365,7 @@ def stub_pin(name: StubName, lead: Line, style: Style) -> Pin:
 
     A stub leaves the symbol across the lines of the pages of *style*.
     """
-    return Pin(name, 0, lead.x2, lead.y2, style.direction.xy(0, 1))
+    return Pin(name, 0, lead.x2, lead.y2, style.circuits.xy(0, 1))
 
 
 def stub_end(pin: Pin, style: Style) -> tuple[float, float]:
@@ -500,12 +502,14 @@ def finish(
     return Drawing(tuple(shapes), ink(shapes, style), width, tuple(pins), names)
 
 
-def stubbed(drawing: Drawing, name: StubName, low: float, style: Style) -> Drawing:
+def stubbed(
+    drawing: Drawing, name: StubName, low: float, style: Style, foot: float | None = None
+) -> Drawing:
     """Return *drawing* with stub *name* under the middle of its body, which ends at y = *low*.
 
-    The pin of the stub is on the grid, at *low* or below it. The lead of
-    the stub runs down to it.
+    The pin of the stub is on the grid, at *foot* or below it. *foot* is
+    *low* when it is not given. The lead of the stub runs down to the pin.
     """
     middle = drawing.width / 2
-    lead = Line(middle, low, middle, snap(low, style))
+    lead = Line(middle, low, middle, snap(low if foot is None else foot, style))
     return replace(drawing, leads={**drawing.leads, name: lead})

@@ -435,7 +435,7 @@ def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and
     boxes = [s for s in coil.shapes if isinstance(s, Rect)]
     # An ANSI coil is a ring 3 modules across, and an IEC coil a box as long across the line.
     assert [r.r * 2 for r in rings] == pytest.approx([3 * m]) or [
-        style.direction.across(b.w, b.h) for b in boxes
+        style.circuits.across(b.w, b.h) for b in boxes
     ] == pytest.approx([3 * m])
 
 
@@ -457,7 +457,7 @@ def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(n
     style = STYLES[name]
     for symbol, nc in _forms(style):
         box = symbols.symbol(symbol, 1, nc, style).box
-        high = style.direction.across(box.w, box.h)
+        high = style.circuits.across(box.w, box.h)
         if symbol == "motor":
             assert style.look is not None
             assert math.isclose(high, 6 * module(style.look) * style.pitch.unit)
@@ -606,7 +606,7 @@ def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
 
 def along(line: Line, style: Style) -> bool:
     """Return whether *line* runs the way of the lines of the pages of *style*."""
-    return style.direction.across(line.x2 - line.x1, line.y2 - line.y1) == 0
+    return style.circuits.across(line.x2 - line.x1, line.y2 - line.y1) == 0
 
 
 def slashes(sym: symbols.Symbol, style: Style) -> list[Line]:
@@ -1034,3 +1034,62 @@ def test_a_change_that_breaks_a_principle_draws_with_a_warning_that_names_it(
     warned = [f for f in found.findings if f.code == "look-principle"]
     assert warned and all(f.level == "warning" for f in warned)
     assert any(f"principle {principle} " in f.problem for f in warned)
+
+
+BOXES = """from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Input, Load, Supply
+
+class Fan(Device):
+    motor = Load("+", Return("-"), symbol="box")
+
+class Tap(Device):
+    pigtail = True
+    supply = Load(Supply("BN"), Return("BU"), symbol="box", default=True)
+    test = Input("WH")
+
+class Eye(Device):
+    pigtail = True
+    sees = Input("BK", symbol="box", default=True)
+    test = Input("WH")
+
+with Location("Panel"):
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    P, N = Rail.supply("24V", neutral="0V", volts="24vdc")
+    PE = Rail.earth("PE")
+    FAN1 = Fan("FAN1", "Cabinet fan")
+    TP1 = Tap("TP1", "Level tap").spare("WH", note="cap the test lead")
+    EY1 = Eye("EY1", "Door eye").spare("WH", note="tape the test lead")
+    PS1 = PowerSupply("PS1", "Supply of the valves", phases=3).pin(Earth, PE).spare("+", "-")
+with Sheet("Fan"):
+    with power(P, ret=N):
+        load(FAN1)
+        load(TP1)
+        sense(EY1)
+    with power(L1, L2, L3): load(PS1)
+"""
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_a_box_prints_its_description_once_by_the_box_or_in_its_figure(way: str) -> None:
+    """A plain box prints its description, and the box of a device with a figure leaves it to the figure."""
+    built = ferrule.build(shapes._record(BOXES))
+    assert [f.code for f in built.findings if f.level == "error"] == []
+    found = package(built, WAYS[way])
+    printed = [
+        (glyph.device, entry.text)
+        for page in found.pages
+        for entry in page.placed.entries
+        if isinstance(entry.at, AtSlot) and entry.at.name == "description"
+        for glyph in [page.placed.grid.glyphs[entry.at.glyph]]
+    ]
+    assert sorted(printed) == [
+        ("EY1", "Door eye"),
+        ("EY1", "WH tape the test lead"),
+        ("FAN1", "Cabinet fan"),
+        ("TP1", "Level tap"),
+        ("TP1", "WH cap the test lead"),
+    ]
+    drawn = "".join(svg(draw(built, page)) for page in found.pages)
+    assert drawn.count("Supply of the valves") == 1

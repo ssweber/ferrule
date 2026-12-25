@@ -72,5 +72,5 @@ def test_the_ends_of_an_arc_turn_with_the_places_that_it_runs_between(
 
 def test_a_page_whose_lines_run_down_can_have_no_line_numbers() -> None:
     LEVEL.check_line_numbers()
-    with pytest.raises(ValueError, match="an upright page has no line numbers"):
+    with pytest.raises(ValueError, match="a page with vertical circuits has no line numbers"):
         UPRIGHT.check_line_numbers()

@@ -70,7 +70,7 @@ and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
-each ground wire on a pin of a supply that no row draws, a `show-item`
+each ground wire on a pin of a supply that no row and no figure draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
 `comment-not-drawn` warning for each comment on a row that no page draws, a
 `look-principle` warning for each principle of the look that a size of
@@ -189,7 +189,7 @@ class Package:
 def package(built: BuiltProject, style: Style = STYLE) -> Package:
     """Return every page of *built*, with its rows, its figures and its references.
 
-    `Style.direction` says which way the lines of the rows run on every page.
+    `Style.circuits` says which way the lines of the rows run on every page.
     Each sheet is composed once, with no pages, and the cut makes its
     pages. Each page draws the spans that it holds, split where a page
     ends. The sheets are cut again while a figure needs
@@ -885,7 +885,9 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
     The sheets draw an earth connection as a stub under a symbol of its
     device. A device counts when a sheet draws one of its parts, none of
     those symbols has an earth pin, and no row draws a pin of the entry. The
-    hint for a pin of a supply gives the row that draws the wire.
+    symbol of a transformer draws its outputs with no ground, so an output
+    there doesn't count as drawn. The hint for a pin of a supply gives the
+    row that draws the wire.
     """
     sources = source_pins(built)
     bonded = {bond.point for bond in built.bonds}
@@ -899,9 +901,13 @@ def _earths(built: BuiltProject, grids: list[Grid], style: Style) -> list[tuple[
                 shown.add(glyph.device)
                 if "earth" in glyph.stubs:
                     stubbed.add(glyph.device)
-        drawn |= {
-            port.pin for cell in grid.cells.values() for port in cell.ports if port.pin is not None
-        }
+        for cell in grid.cells.values():
+            load = cell.glyph is not None and grid.glyphs[cell.glyph].kind == "end"
+            drawn |= {
+                port.pin
+                for port in cell.ports
+                if port.pin is not None and not (load and port is cell.e and port.pin in sources)
+            }
     found: list[tuple[str, Finding]] = []
     for device in built.devices:
         if device.drawn_as == "block" or device.tag not in shown or device.tag in stubbed:

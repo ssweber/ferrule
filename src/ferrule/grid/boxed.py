@@ -7,6 +7,11 @@ A device that its type draws as a block, such as a power supply with a row at
 its output, keeps all its pins. Any other device has only the pins where a
 wire ends, on one face of a small box.
 
+Sensors on one field box can share a lead of its cable, such as the 24 V lead.
+The build then has one wire for the lead, and it names the pin of only one
+sensor. The box of each sensor has its own pin for that wire
+(`BuiltDevice.lands`).
+
 A wire that only a `.pin()` asks for, from such a device to a row, ends at an
 arrow that names the pin, such as "R3-A1". The build gets a block for each
 arrow. It starts at the far end of the wire and holds only the name of the
@@ -48,6 +53,7 @@ from ferrule.built import (
     row_refs,
     windows_of,
 )
+from ferrule.grid.outlets import Outlets
 from ferrule.grid.screws import dashed, pins
 from ferrule.grid.started import started
 from ferrule.ids import NodeId, PinId, WireId, tag_of
@@ -69,36 +75,56 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
 
     The second value holds the text at the stub of each pin of a figure that a
     `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1", or to a rail
-    that is not its own point, such as "PE / 120-N" at a grounded output. The
-    third value holds each wire of such a device that no row draws. It is True
-    when the figures print the wire: the name of a rail, or the pin of another
-    figure. Otherwise an arrow has to draw it. A wire with no arrow keeps its
-    `wire-not-drawn` info.
+    that is not its own point, such as "PE / 120-N" at a grounded output. A
+    power supply in a row has a figure too, and it gets the text of a grounded
+    output in the same way. The third value holds each wire of these pins that
+    no row draws. It is True when the figures print the wire: the name of a
+    rail, the pin of another figure, or the pin of an output whose symbol has a
+    line to the name of its point, such as X1 of a transformer
+    (`ferrule.grid.outlets`). Otherwise an arrow has to draw it. A wire with no
+    arrow keeps its `wire-not-drawn` info.
     """
     built = started(built)
     free = _undrawn(built)
+    owns = {PinId(d.tag, pin): point for d in built.devices for pin, point in d.points.items()}
+    # The pins whose wire is one lead of a field box, by the lead.
+    sharing: dict[NodeId, list[NodeId]] = {}
+    for device in built.devices:
+        for pin, lead in device.lands.items():
+            sharing.setdefault(lead, []).append(PinId(device.tag, pin))
+    shared: dict[NodeId, list[NodeId]] = {pin: pins for pins in sharing.values() for pin in pins}
     # Each pin of a device that no row draws where a wire ends, with the other end.
     ends = [
         (pin, far, wire, wire.point)
         for wire in built.wires
-        for pin, far in permutations(wire.drawn or (wire.start, wire.end))
+        for end, far in permutations(wire.drawn or (wire.start, wire.end))
+        for pin in shared.get(end, [end])
         if isinstance(pin, PinId) and pin.tag in free and wire.point is not None
     ]
     alone = {pin.tag for pin, _, wire, _ in ends if wire.sheet is None}
+    figured = alone | {d.tag for d in built.devices if d.drawn_as and d.sheet is not None}
+    # A `.pin()` that grounds an output of a device in a row. Its wire is on the point of the
+    # earth, and not on the output's, so the name of the output's point doesn't show it.
+    grounded = [
+        (pin, far, wire, wire.point)
+        for wire in built.wires
+        for pin, far in permutations(wire.drawn or (wire.start, wire.end))
+        if isinstance(pin, PinId) and pin.tag in figured - alone and wire.point is not None
+        if wire.sheet is None and owns.get(pin) not in (None, wire.point)
+    ]
+    leaving = Outlets(built).leaving
     # The point of each pin, and what the pin goes to.
     goes: dict[NodeId, tuple[NodeId, list[str]]] = {}
     printed: dict[WireId, bool] = {}
-    if not alone or not built.sheets:
+    if not (alone or grounded) or not built.sheets:
         return built, {}, printed
     names = {point.id: point.name or str(point.id) for point in built.points}
     rails = {point.id for point in built.points if point.rails}
     earths = {rail.name for rail in built.rails if rail.earth}
     grounds = {p.id for p in built.points if any(rail.name in earths for rail in p.rails)}
     rows = [(sheet.number, *row) for sheet in built.sheets for row in _rows(sheet.blocks)]
-    figured = alone | {d.tag for d in built.devices if d.drawn_as and d.sheet is not None}
-    owns = {PinId(d.tag, pin): point for d in built.devices for pin, point in d.points.items()}
     rank = {pin: i for i, pin in enumerate(owns)}
-    ends = [end for end in ends if end[0].tag in alone]
+    ends = [*(end for end in ends if end[0].tag in alone), *grounded]
     ends.sort(key=lambda end: (rank.get(end[0], len(rank)), end[0]))
     wires = {wire.id: wire for wire in built.wires}
     # The blocks of the arrows, by the `id()` of the row or the block, and True for those in it.
@@ -119,6 +145,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         near = max(on, key=lambda row: far in row[3], default=None)
         tag = tag_of(far)
         by_figure = tag is None or point in rails or tag in (alone if near else figured)
+        by_figure |= near is None and wire.id in leaving
         printed[wire.id] = by_figure
         sheet = None if near is None or by_figure else near[0]
         places = (tuple(replace(place, sheet=sheet) for place in end) for end in wire.places)

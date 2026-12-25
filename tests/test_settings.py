@@ -12,12 +12,13 @@ from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 import pytest
+from ways import WAYS, reading
 
 import ferrule
 from ferrule import symbols
 from ferrule.config import Preset, preset
 from ferrule.findings import Finding
-from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
+from ferrule.flow import FLOWS, UPRIGHT, Flow
 from ferrule.grid.page import draw, package
 from ferrule.settings import COUNTS, LONGEST, SIZES, _changed, _fields, _value
 from ferrule.style import PRESETS, WORKED_OUT, Look, Pen, Style, TextLevel, Type, looked
@@ -121,10 +122,10 @@ def test_every_field_of_the_style_can_be_set_from_the_file(folder: Path, name: s
             text = f'style = "{name}"\n'
             # An upright page has no line numbers, so a level page takes every border, and the
             # border "zones" takes both directions.
-            if path == ("direction",):
+            if path == ("circuits",):
                 text += "border = 'zones'\n"
             elif path == ("border",):
-                text += "direction = 'level'\n"
+                text += "circuits = 'horizontal'\n"
             found = read(folder, f"{text}{'.'.join(path)} = {written(value)}\n")
             assert found.findings == (), path
             held: Any = found.style
@@ -237,9 +238,20 @@ def test_the_grid_unit_reaches_the_pens(folder: Path) -> None:
     assert found.style.pens.line.width == 2 * PRESETS["us"].pens.line.width
 
 
+def test_the_file_turns_the_pin_names(folder: Path) -> None:
+    iec = PRESETS["iec"]
+    found = read(folder, 'style = "iec"\n[text.pin]\nalong = true\n')
+    assert (iec.types.pin.along, found.findings) == (False, ())
+    assert found.style == reading(iec, pin=True)
+
+
 def test_the_file_turns_the_pages(folder: Path) -> None:
-    found = read(folder, 'style = "iec"\ndirection = "level"\n')
-    assert (found.style, found.findings) == (replace(PRESETS["iec"], direction=LEVEL), ())
+    found = read(folder, 'style = "iec"\ncircuits = "horizontal"\n')
+    assert (found.style, found.findings) == (WAYS["iec-level"], ())
+    found = read(folder, 'style = "us"\ncircuits = "vertical"\nborder = "zones"\n')
+    assert (found.style, found.findings) == (WAYS["us-upright"], ())
+    found = read(folder, 'style = "iec"\nfoot = 12\ncircuits = "horizontal"\n')
+    assert (found.style.foot, found.findings) == (12, ())
 
 
 def test_a_pyproject_toml_sets_the_same_keys(folder: Path) -> None:
@@ -268,7 +280,11 @@ WRONG = {
     "number for a text": ("zone_rows = 3", "zone_rows", "3 is not text in quotes"),
     "a date": ("dot = 1979-05-27 07:32:00", "dot", "is not a number"),
     "no such choice": ('crossing = "jump"', "crossing", '\'jump\' is not "hop" or "plain"'),
-    "no such direction": ('direction = "up"', "direction", '\'up\' is not "level" or "upright"'),
+    "no such direction": (
+        'circuits = "up"',
+        "circuits",
+        '\'up\' is not "horizontal" or "vertical"',
+    ),
     "bool for a count or none": (
         "foot = false",
         "foot",
@@ -323,9 +339,9 @@ WRONG = {
     "a text size of zero": ("look.texts = [0, 7, 8]", "texts", "the style can't have this list"),
     "wide posts": ("symbols.post = 40", "post", "the style can't have 40 here"),
     "upright with line numbers": (
-        'direction = "upright"',
-        "direction",
-        "the style can't have 'upright' here",
+        'circuits = "vertical"',
+        "circuits",
+        "the style can't have 'vertical' here",
     ),
 }
 
@@ -334,13 +350,13 @@ WRONG = {
 def test_a_wrong_value_is_an_error_at_its_key_and_the_other_keys_apply(
     folder: Path, text: str, caret: str, words: str
 ) -> None:
-    found = read(folder, f'style = "us"\narrow = 7  # dot = 1\n\n{text}\n')
+    found = read(folder, f'style = "us"\narrow_length = 7  # dot = 1\n\n{text}\n')
     (fault,) = found.findings
     (frame,) = fault.frames
     assert (fault.code, fault.level, under(fault)) == ("config-value", "error", caret)
     assert fault.where.line == 4 + text.count("\n") - text.startswith(("[[", "[border]"))
     assert words in frame.label
-    assert found.style == replace(PRESETS["us"], arrow=7)
+    assert found.style == replace(PRESETS["us"], arrow_length=7)
 
 
 def test_the_hint_lists_the_values_that_a_key_can_have(folder: Path) -> None:
@@ -353,7 +369,7 @@ def test_the_hint_lists_the_values_that_a_key_can_have(folder: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "caret", "line", "words", "keys_there"),
     [
-        ("dots = 1", "dots", 2, "ferrule reads no key 'dots'", "`style`, `direction`, `foot`"),
+        ("dots = 1", "dots", 2, "ferrule reads no key 'dots'", "`style`, `circuits`, `foot`"),
         ("[text.pin]\nsizes = 1", "sizes", 3, "`[text.pin]` has no key 'sizes'", "`size`, `bold`"),
         ("text.pin.sizes = 1", "sizes", 2, "`[text.pin]` has no key 'sizes'", "`size`, `bold`"),
         ("[text.pinn]\nsize = 1", "pinn", 2, "`[text]` has no key 'pinn'", "`tag`, `port`"),
@@ -373,7 +389,8 @@ def test_an_unknown_key_is_a_warning_at_the_key_and_lists_the_keys_there(
 
 def test_each_mistake_has_a_finding_in_the_order_of_the_file(folder: Path) -> None:
     text = (
-        'pitch.x = 1\nstyle = "ansi"\ndirection = "upright"\ndot = true\npitch.y = 1\narrow = 7\n'
+        'pitch.x = 1\nstyle = "ansi"\ncircuits = "vertical"\n'
+        "dot = true\npitch.y = 1\narrow_length = 7\n"
     )
     found = read(folder, text)
     assert [(f.code, f.where.line) for f in found.findings] == [
@@ -383,29 +400,29 @@ def test_each_mistake_has_a_finding_in_the_order_of_the_file(folder: Path) -> No
         ("config-value", 4),
         ("config-key", 5),
     ]
-    assert found.style == replace(PRESETS["us"], arrow=7)
+    assert found.style == replace(PRESETS["us"], arrow_length=7)
 
 
 def test_an_upright_page_takes_the_keys_that_make_room_for_it_in_any_order(folder: Path) -> None:
-    text = 'style = "us"\ndirection = "upright"\nborder = "zones"\n'
+    text = 'style = "us"\ncircuits = "vertical"\nborder = "zones"\n'
     found = read(folder, text)
-    assert (found.findings, found.style.direction, found.style.border) == ((), UPRIGHT, "zones")
+    assert (found.findings, found.style.circuits, found.style.border) == ((), UPRIGHT, "zones")
     # The same keys still make room when the style refuses another one.
     found = read(folder, f"{text}[text.pin]\nsize = 0\n")
     assert [f.where.line for f in found.findings] == [5]
-    assert (found.style.direction, found.style.border) == (UPRIGHT, "zones")
+    assert (found.style.circuits, found.style.border) == (UPRIGHT, "zones")
 
 
 def test_the_style_takes_the_values_that_fit_and_says_why_it_refuses_the_rest(folder: Path) -> None:
-    found = read(folder, 'style = "us"\ndirection = "upright"\nborder = "lines"\n')
+    found = read(folder, 'style = "us"\ncircuits = "vertical"\nborder = "lines"\n')
     (fault,) = found.findings
-    assert (fault.where.line, under(fault)) == (2, "direction")
-    assert "an upright page has no line numbers" in fault.hint
+    assert (fault.where.line, under(fault)) == (2, "circuits")
+    assert "a page with vertical circuits has no line numbers" in fault.hint
     assert found.style == replace(PRESETS["us"], border="lines")
 
 
 @pytest.mark.parametrize("border", ["both", "lines", "hundreds"])
-@pytest.mark.parametrize("fix", ['border = "zones"', 'direction = "level"'])
+@pytest.mark.parametrize("fix", ['border = "zones"', 'circuits = "horizontal"'])
 def test_the_hint_for_line_numbers_on_an_upright_page_works_in_the_file(
     folder: Path, border: str, fix: str
 ) -> None:
