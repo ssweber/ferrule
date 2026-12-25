@@ -242,7 +242,7 @@ class SymbolSizes:
     window_lead: float = _units(6.3)
     window_stroke: float = _units(1.8)
 
-    # A round symbol: a coil, an IEC lamp or a motor. It grows to reach every line.
+    # A round symbol: a coil, an IEC lamp or a motor. It grows with its lines (`symbols._round`).
     coil_radius: float = _units(10.5)
     motor_radius: float = _units(13)
     round_margin: float = _units(4)
