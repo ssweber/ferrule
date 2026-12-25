@@ -413,11 +413,14 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     secondary at the leads that no line leaves, when its type has one output
     for each lead. A pin on a connector prints as
     `Style.labels.leads` says, and a lead that meets a molded plug prints
-    its number and its color.
+    its number and its color. A box of a device that has a figure prints no
+    description, because the figure prints it.
     """
     assert glyph.symbol is not None
     sym = symbol(glyph, style)
     found: list[Entry] = []
+    described = sym.names != "inside" or not under.has_figure(glyph.device)
+    description = glyph.description if described else None
     if sym.names == "cable":
         return _capsule(index, glyph)
     if sym.slot("screw") is not None:
@@ -434,6 +437,9 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
     tag = under.tag_of(glyph.device, glyph.part, glyph.text)
     if middle and len(named) == 1:
         found.append(Entry("labels", AtSlot(index, "port"), f"{tag}:{named.pop()}"))
+        if description:
+            found.append(Entry("labels", AtSlot(index, "description"), description, wrap=True))
+        found += [Entry("labels", AtSlot(index, "description"), note) for note in glyph.notes]
         return _held(sym, found)
     found.append(Entry("labels", AtSlot(index, "tag"), tag))
     for line, (first, last) in enumerate(pins):
@@ -475,10 +481,8 @@ def _part(index: int, glyph: Glyph, under: Under, screws: Screws, style: Style) 
         rating = under.rating_of(glyph.device, glyph.part, glyph.symbol)
         if rating:
             found.append(Entry("labels", AtSlot(index, "description"), rating))
-        if glyph.description:
-            found.append(
-                Entry("labels", AtSlot(index, "description"), glyph.description, wrap=True)
-            )
+        if description:
+            found.append(Entry("labels", AtSlot(index, "description"), description, wrap=True))
     found += [Entry("labels", AtSlot(index, "description"), note) for note in glyph.notes]
     return _held(sym, found)
 
