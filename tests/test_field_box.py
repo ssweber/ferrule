@@ -753,7 +753,11 @@ EXTENDED = FIELD_BOX.replace(
 
 # The texts at PX1's pins. In a strip box PX1 prints its own colors. A FieldBox is a cable whose
 # leads are loose at the panel, so PX1 prints the color of the lead that its output lands on.
-EXTENDED_TEXTS = {"a strip box": {"1 BN", "3 BU", "4 BK"}, "a FieldBox": {"1 BN", "3 BU", "4 WH"}}
+# The core of the extension under pin 2 leads to a terminal of the strip box that no wire uses.
+EXTENDED_TEXTS = {
+    "a strip box": {"1 BN", "3 BU", "4 BK", "cable core 2 spare"},
+    "a FieldBox": {"1 BN", "3 BU", "4 WH"},
+}
 
 
 @pytest.mark.parametrize("box", EXTENDED_TEXTS)

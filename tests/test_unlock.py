@@ -418,6 +418,85 @@ def test_a_hint_gives_no_command_that_a_shell_reads_as_other_text(lock: Path, si
     assert stale.hint.endswith(f'delete the entry "{key}"')
 
 
+# Each entry of a terminal that the build can't use: the entry, a change of PANEL, the code of
+# the finding and the start of its hint.
+WRONG_TERMINALS = {
+    "a terminal that the bank does not have": (
+        ("TB:A R3:A1", "9"),
+        None,
+        "lock-terminal",
+        "write a marking of the bank that still has room. Or, to let the build pick a terminal, ",
+    ),
+    "a terminal that .spare() marks": (
+        ("TB:A R3:A1", "2"),
+        ("T=Terminals(2))", "T=Terminals(2)).spare(2)"),
+        "lock-terminal",
+        ".spare() marks TB:2. To let the build pick another terminal, ",
+    ),
+    "a wire whose terminal a row names": (
+        ("TB:A LS3:14", "1"),
+        ("feed(TB.A)", "feed(TB[2])"),
+        "lock-stale",
+        "the build no longer picks this terminal, so ",
+    ),
+    "a wire that is gone": (
+        ("TB:A LS9:14", "3"),
+        None,
+        "lock-stale",
+        "if the row is gone, ",
+    ),
+    "a wire to a whole strip": (
+        ("TB LS9:14", "3"),
+        None,
+        "lock-stale",
+        "write TB[3] in the row, because a row names a terminal, and ",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", WRONG_TERMINALS)
+def test_the_hint_about_a_terminal_in_the_lock_gives_a_command_that_works(
+    lock: Path, name: str
+) -> None:
+    (key, terminal), change, code, hint = WRONG_TERMINALS[name]
+    path = lock.with_name("panel.py")
+    path.write_text(PANEL.replace(*change) if change else PANEL, encoding="utf-8")
+    lock.write_text(f'[terminals]\n"{key}" = "{terminal}"\n', encoding="utf-8")
+    (found,) = ferrule.build(ferrule.record(path)).findings
+    assert found.code == code and found.hint.startswith(f"{hint}delete the entry with ")
+    (command,) = printed(found.hint)
+    assert cli.main(command) == 0
+    assert read(lock)["terminals"] == {}
+    assert ferrule.build(ferrule.record(path)).findings == []
+
+
+def test_the_hint_keeps_the_number_of_a_wire_that_lost_the_pin_of_its_entry(lock: Path) -> None:
+    """The entry of number 1 is under LS1:14. LS4 takes the place of LS1 on the wire to R1."""
+    path = lock.with_name("panel.py")
+    path.write_text(
+        PANEL.replace("LS1, LS2, LS3 =", "LS4, LS2, LS3 =")
+        .replace("in (1, 2, 3)]", "in (4, 2, 3)]", 1)
+        .replace("wire(LS1)", "wire(LS4)"),
+        encoding="utf-8",
+    )
+    lost = ferrule.build(ferrule.record(path))
+    (stale,) = [f for f in lost.findings if f.code == "lock-stale"]
+    assert stale.hint is not None
+    assert stale.hint.startswith(
+        "to keep the number, write another pin of its wire in place of LS1:14 (and delete the "
+        "entry that a later build saved for the wire), or delete the entry"
+    )
+    # `ferrule build` prints the hint and saves the new number, so the user has both entries.
+    ferrule.write_lock(lost)
+    assert read(lock)["numbers"]["LS4:14"] == "4"
+    assert unlock(lock, "--table", "numbers", "LS4:14") == 0
+    text = lock.read_text(encoding="utf-8")
+    lock.write_text(text.replace('"LS1:14"', '"R1:A1"'), encoding="utf-8")
+    kept = ferrule.build(ferrule.record(path))
+    assert kept.findings == []
+    assert {str(pin): p.name for p in kept.points for pin in p.pins}["LS4:14"] == "1"
+
+
 def test_a_hint_about_another_lock_gives_no_command(lock: Path) -> None:
     other = lock.with_name("other.lock")
     other.write_text('[numbers]\n"LS99:14" = "99"\n', encoding="utf-8")

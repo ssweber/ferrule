@@ -39,7 +39,7 @@ def connection_at(connection: Connection) -> Where:
     return connection.where
 
 
-def delete_entry(model: Model, table: str, key: PinId) -> str:
+def delete_entry(model: Model, table: str, key: PinId | str) -> str:
     """Return how to delete the entry *key* of *table* from the lock, as a hint says it.
 
     The hint gives the command where it can. The command reads the lock

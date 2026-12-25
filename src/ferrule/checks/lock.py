@@ -126,12 +126,14 @@ def lock_terminals(model: Model) -> list[Finding]:
     match nothing. The check then reports only the first kind.
     """
     lock = model.lock
-    bank_fix = (
-        "write a marking of the bank that still has room, or delete the entry to let the build pick"
-    )
-    hints = {key: bank_fix for key in model.picks.wrong_banks}
+    hints = {
+        key: "write a marking of the bank that still has room. Or, to let the build pick a "
+        f"terminal, {delete_entry(model, 'terminals', key)}"
+        for key in model.picks.wrong_banks
+    }
     hints |= {
-        key: f".spare() marks {terminal}, so delete the entry to let the build pick"
+        key: f".spare() marks {terminal}. To let the build pick another terminal, "
+        f"{delete_entry(model, 'terminals', key)}"
         for key, terminal in model.picks.marked.items()
     }
     found = [
@@ -159,7 +161,7 @@ def lock_terminals(model: Model) -> list[Finding]:
                     else "does not save their terminals."
                 ),
                 hint="rename one end to give each wire a different key, or name the terminals in the rows"
-                + (", and delete the entry" if locked else ""),
+                + (f", and {delete_entry(model, 'terminals', key)}" if locked else ""),
                 level="error" if locked else "warning",
             )
         )
@@ -168,19 +170,20 @@ def lock_terminals(model: Model) -> list[Finding]:
         return found
     for key in model.picks.stale:
         number = lock.terminals[key]
+        delete = delete_entry(model, "terminals", key)
         if key in model.picks.named:
             found.append(
                 finding(
                     "lock-stale",
                     site(lock.where(key), "a row names the terminal of this wire now", key),
-                    hint="delete this entry, because the build no longer picks this terminal",
+                    hint=f"the build no longer picks this terminal, so {delete}",
                     level="warning",
                 )
             )
             continue
         hint: Words = (
-            f"if the row is gone, delete this entry to free terminal {number}; if the row "
-            f"changed, write {number} in its new entry and delete this one"
+            f"if the row is gone, {delete}. If the row changed, write {number} in its new entry, "
+            "and then delete this one"
         )
         strip = _strip_key(model, key)
         if strip is not None:
@@ -189,7 +192,7 @@ def lock_terminals(model: Model) -> list[Finding]:
             hint = Hint(
                 "write ",
                 Code(strip.code, place),
-                " in the row and delete this entry, because a row names a terminal",
+                f" in the row, because a row names a terminal, and {delete}",
             )
         found.append(
             finding(

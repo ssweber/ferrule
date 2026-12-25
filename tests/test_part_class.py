@@ -693,6 +693,8 @@ SHARED = {
     'aux = Pin("1", wires=0)': True,
     'terminals = (Pin("A1", wires=0), "A2")': True,
     'aux = Load("1", Pin("2", wires=0))': True,
+    'aux = Attach(kind="contact-block", stack=0)': True,
+    'aux = Attach(kind="contact-block", plug=True, stack=1)': True,
     'aux = Load("1", draw=5)': True,
     'aux = Load("1", tolerance=tolerance_of(5))': True,
     'aux = Load("1", circuit="x")': True,

@@ -35,7 +35,8 @@ the wires back on their screws. The steps:
    goes. Pins that mounting or a device jumper ties together are judged as
    one pin. A `.pin()` that disagrees with the drawing is left out. When
    only `.pin()`s claim a pin and they disagree, all of them are left out
-   and the pin is on no point.
+   and the pin is on no point. A tie of two minus outputs that no other
+   `.pin()` places is no claim (`_without_ties`).
 4. Joins. Before any step runs, the resolver closes every tie once:
    mounting, a device's jumper and a `Joins`. Pins that ties connect,
    directly or through other pins, make one group, and each group with a
@@ -661,25 +662,30 @@ def printed_pins(col: Collected) -> dict[PinId, int]:
 def lock_miss(project: RecordedProject, key: PinId) -> tuple[str, str]:
     """Return why the drawing has no pin *key* of a lock entry, and how to fix the entry.
 
-    The reason reads "LS9 has no pin 2", for example, and the fix is
-    "correct the pin". For the key "B1:14" of a block that shows its pins
-    under PB1's tag, the fix is to rename the key to "PB1:14". That key can
-    always be read back, because the pin of a key has no colon. For a key
-    on a pin whose name has a colon, see `colon_miss`.
+    The reason reads "LS9 has no pin 2", for example, and the fix is to key
+    the entry by another pin of the same wire, which keeps the number. For
+    the key "B1:14" of a block that shows its pins under PB1's tag, the fix
+    is to rename the key to "PB1:14". That key can always be read back,
+    because the pin of a key has no colon. For a key on a pin whose name has
+    a colon, see `colon_miss`.
     """
     colon = colon_miss(project, key)
     if colon is not None:
         return colon
     tag, name = key.tag, key.pin
     rec = next((d for d in project.devices if d.tag == tag), None)
+    other = (
+        f"to keep the number, write another pin of its wire in place of {key} (and delete the "
+        "entry that a later build saved for the wire)"
+    )
     if rec is None:
-        return f"no device {tag} is declared", "correct the pin"
+        return f"no device {tag} is declared", other
     if name in rec.pins:
         printed = rec.pin_text(name)
         return f"the wire list writes {tag}'s pin {name} as {printed}", (
             f'rename the key to "{printed}"'
         )
-    return f"{tag} has no pin {name}", "correct the pin"
+    return f"{tag} has no pin {name}", other
 
 
 def colon_miss(project: RecordedProject, key: PinId) -> tuple[str, str] | None:
@@ -791,7 +797,7 @@ class _Resolver:
         # A join decides nothing about where a pin goes, so it is no claim and no evidence.
         galvanic = [c for c in self.kept if not is_bond(col, c) and c.kind != "join"]
         self.tied = _tied([c for c in galvanic if self._ties(c)], self.joined)
-        self.claims = self._claims(galvanic)
+        self.claims = self._without_ties(self._claims(galvanic))
         self._resolve_conflicts(galvanic)
         standing, run_pins = self._standing()
         standing, groups = self._joins(standing)
@@ -1337,6 +1343,28 @@ class _Resolver:
             or self.nodes[c.b].source
             or frozenset((c.a, c.b)) in self.col.crossed
         )
+
+    def _without_ties(self, claims: dict[int, list[Claim]]) -> dict[int, list[Claim]]:
+        """Return *claims* without each `.pin()` that ties a minus output to another that it names.
+
+        Such a tie places neither output. It stays a claim when another
+        `.pin()` places one of the tied outputs, because that place may be live.
+        """
+
+        def group(n: int) -> list[int]:
+            named = self.nodes[n].supply_of
+            return self.tied.get(n, [n]) if named is None else group(named)
+
+        ties, others = [], []
+        for c in (c for found in claims.values() for c in found if c.rank):
+            minus = all(any(self.nodes[n].minus for n in group(end)) for end in (c.pin, c.far))
+            (ties if minus else others).append(c)
+        uf = _UnionFind(len(self.nodes), {})
+        for c in ties:
+            uf.union(group(c.pin)[0], group(c.far)[0])
+        placed = {uf.find(group(c.pin)[0]) for c in others}
+        out = {id(c) for c in ties if uf.find(group(c.pin)[0]) not in placed}
+        return {pin: [c for c in found if id(c) not in out] for pin, found in claims.items()}
 
     def _resolve_conflicts(self, galvanic: list[Connection]) -> None:
         """Leave out each `.pin()` claim that disagrees with the drawing or with another `.pin()`.

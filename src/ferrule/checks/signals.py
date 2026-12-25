@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+from functools import partial
 from typing import assert_never
 
+from ferrule.feeders import Side
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.parts import Input, Part, Source, Through
 from ferrule.project import DeviceRec, part_name, py_name
 from ferrule.quantities import Signal, UnreadSignal, Unusable, Value
 from ferrule.resolve import Model
+from ferrule.view import Circuit
 
 
 def signal_mismatch(model: Model) -> list[Finding]:
@@ -18,8 +22,18 @@ def signal_mismatch(model: Model) -> list[Finding]:
     signal="0..20ma")`, reads that signal on its first pin. A `Source` puts
     its signal out of its first pin, and a `Through` part out of the second
     pin of each pole, such as the - of a loop-powered transmitter. The
-    check finds the outputs on the point of the input's pin, so it reads
-    the build's connections, never the drawing's geometry.
+    check finds the outputs on the point of the input's pin, and those
+    behind parts in series with it (`_in_series`). It reads the build's
+    connections, never the drawing's geometry.
+
+    - Fuses and breakers change no signal.
+    - Any other part that stays closed may be a loop indicator or a resistor,
+      and its type doesn't say which. Neither one changes a current. So the
+      check looks past it only from an output in mA to an input in mA. A
+      resistor can turn a current into a voltage, or lower a voltage.
+    - An output behind a contact is not checked.
+
+    An output that the check finds gets one of these findings:
 
     - An output in another unit, such as 0..10 VDC into 0..20 mA, is an
       error.
@@ -33,8 +47,19 @@ def signal_mismatch(model: Model) -> list[Finding]:
     at the input's declaration.
     """
     outputs = _outputs(model)
+    past_fuses, past_all = _in_series(model)
     col = model.collected
     found = []
+
+    def on(points: Iterable[int]) -> dict[tuple[int, str], tuple[DeviceRec, str]]:
+        """Return the outputs on *points*. A part with two poles there is one output."""
+        return {
+            (id(rec), name): (rec, name)
+            for at in points
+            for node in model.points[at].nodes
+            for rec, name in outputs.get(node, ())
+        }
+
     for rec in model.project.devices:
         for name, part in rec.parts.items():
             if not isinstance(part, Input):
@@ -49,13 +74,9 @@ def signal_mismatch(model: Model) -> list[Finding]:
             point = model.point_of.get(col.pin(rec, part.pins[0].name))
             if point is None:
                 continue
-            # A part with two poles on the point is one output.
-            on_point = {
-                (id(out_rec), out_name): (out_rec, out_name)
-                for node in model.points[point].nodes
-                for out_rec, out_name in outputs.get(node, ())
-            }
-            for out_rec, out_name in on_point.values():
+            near = on(past_fuses(point))
+            far = on(past_all(point)) if reads.unit == "mA" else {}
+            for key, (out_rec, out_name) in (near | far).items():
                 match signal_of(out_rec, out_name):
                     case Signal() as puts:
                         pass
@@ -63,9 +84,39 @@ def signal_mismatch(model: Model) -> list[Finding]:
                         continue
                     case other:
                         assert_never(other)
-                if not reads.holds(puts):
+                if not reads.holds(puts) and (key in near or puts.unit == "mA"):
                     found.append(_mismatch(rec, name, reads, out_rec, out_name, puts))
     return found
+
+
+_Walk = Callable[[int], list[int]]
+
+
+def _in_series(model: Model) -> tuple[_Walk, _Walk]:
+    """Return two functions that list a point and the points behind parts in series with it.
+
+    The first one looks past fuses and breakers (`feeders.Side.carries`), and
+    the second one past each part that stays closed (`feeders.Side.closed`).
+    The walk ends at a point with a source, because the signal of a loop goes
+    no further than its supply.
+    """
+    circuit = Circuit.of(model)
+    fuses: dict[int, list[int]] = {}
+    closed: dict[int, list[int]] = {}
+    for a, b, (index, name, nc) in circuit.edges:
+        side = Side(model.project.devices[index], name, nc)
+        for links in ([fuses] if side.carries else []) + ([closed] if side.closed else []):
+            links.setdefault(a, []).append(b)
+            links.setdefault(b, []).append(a)
+
+    def walk(links: dict[int, list[int]], point: int) -> list[int]:
+        found = [point]
+        for at in found:
+            if at not in circuit.sources:
+                found += [each for each in dict.fromkeys(links.get(at, ())) if each not in found]
+        return found
+
+    return partial(walk, fuses), partial(walk, closed)
 
 
 def signal_of(rec: DeviceRec, part: str) -> Signal | Unusable | None:

@@ -215,6 +215,9 @@ def test_a_lock_entry_for_two_bank_wires_cannot_choose_between_them(tmp_path: Pa
     _, built = build_any(tmp_path, MIXED_KEYS)
     (error,) = built.errors
     assert error.code == "lock-terminal" and caret_text(error) == "TB:P R1:A1"
+    assert error.hint.endswith(
+        f'and delete the entry with ferrule unlock "{built.file}" --table terminals "TB:P R1:A1"'
+    )
     assert "lock-stale" not in {f.code for f in built.findings}
     assert len(built.terminals) == 3 and all(t.origin != "lock" for t in built.terminals)
     assert new_terminals(built) == {"TB:P R2:A1": "3"}
@@ -315,8 +318,9 @@ def test_an_entry_for_a_strip_matches_nothing(tmp_path: Path) -> None:
     _, built = build_text(tmp_path, BANK, "panel.py")
     stale = found(built.findings, "lock-stale", lock, 2)
     assert stale.frames[0].label == "nothing in the drawing matches this entry"
-    assert (
-        stale.hint == "write TB[1] in the row and delete this entry, because a row names a terminal"
+    assert stale.hint == (
+        "write TB[1] in the row, because a row names a terminal, and delete the entry with "
+        f'ferrule unlock "{built.file}" --table terminals "TB LS1:14 R1:A1"'
     )
     assert [f.code for f in built.findings] == ["lock-stale"]
 
