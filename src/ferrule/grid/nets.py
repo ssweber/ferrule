@@ -918,10 +918,11 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             ]
         for port, group in _sides(cell):
             net = of.get((k, (track, column, group))) if group is not None else None
-            if at_load and port is cell.e and port.pin in asked.led:
+            outlet = asked.led.get(port.pin) if port.pin is not None else None
+            if outlet is not None and at_load and port is cell.e:
                 # `_unled()` asks for the line of the wires that this sheet doesn't draw whole.
-                away = asked.led[port.pin].wires
-                port = replace(port, wires=tuple(w for w in port.wires if w not in away))
+                own = tuple(wire for wire in port.wires if wire not in outlet.wires)
+                port = replace(port, wires=own)
             found += _ends(port, net, by_id, here, screws, (track, column), label)
     for k, page in enumerate(pages):
         for i, stub in enumerate(page.stubs):
@@ -1183,10 +1184,10 @@ class _Asked:
     this sheet and another one both draw, one of them at the symbol of the
     device. The flag says whether the symbol is on this sheet. `away` holds
     the points of each `as` name that a block of another sheet starts from.
-    `full` holds what each symbol of a full bank stands for: a wire that an item brings to the bank, or the
-    `id()` of an item that brings none. `screws` holds each terminal and
-    each core where a place of the sheet puts an end of a wire
-    (`BuiltWire.places`). It leaves out those of `by_name`, which holds each
+    `full` holds what each symbol of a full bank stands for: a wire that an
+    item brings to the bank, or the `id()` of an item that brings none.
+    `screws` holds each terminal and each core where a place of the sheet
+    puts an end of a wire (`BuiltWire.places`). It leaves out those of `by_name`, which holds each
     one that an `as` name in a header stands for. `into` holds each wire
     that the build brings into the first pin of a line that a header or
     an end names, by the pin. `before` holds the pins and the points that
