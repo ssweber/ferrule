@@ -52,6 +52,11 @@ class Under:
             if (text := _delay_text(d, mover, moved))
         }
 
+    def has_figure(self, tag: str | None) -> bool:
+        """Say whether device *tag* has a figure of its own, which prints its description."""
+        device = self.devices.get(tag) if tag is not None else None
+        return device is not None and device.drawn_as == "block"
+
     def tag_of(self, tag: str | None, part: str | None, text: str) -> str:
         """Return the tag that part *part* of device *tag* prints: the name of its relay, or *text*."""
         return text if tag is None or part is None else self.relays.get((tag, part), text)

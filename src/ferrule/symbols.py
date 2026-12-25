@@ -26,7 +26,7 @@ A symbol says where its text goes, and the sheet says what the text is. Each
 "address" on a PLC card, "cable" on a cable, "position" and
 "spring" on a selector switch, and "strip" and "screw" on a terminal. A
 symbol has a slot for each text that a sheet prints with it, and for no
-other. So a box has no "description" slot, and a terminal has no "tag" and
+other. So a PLC card has no "description" slot, and a terminal has no "tag" and
 no "pin" slot. `Drawing.names` says which texts a symbol has, and they are the
 same on both pages. The entry of a symbol says
 whether it prints a rating, and whether it can draw one box over the rows of
