@@ -74,8 +74,9 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     third value holds each wire of such a device that no row draws. It is True
     when the figures print the wire: the name of a rail, the pin of another
     figure, or the pin of an output whose symbol has a line to the name of its
-    point, such as X1 of a transformer (`ferrule.grid.outlets`). Otherwise an arrow has to draw it. A wire with no arrow keeps its
-    `wire-not-drawn` info.
+    point, such as X1 of a transformer (`ferrule.grid.outlets`). Otherwise an
+    arrow has to draw it. A wire with no arrow keeps its `wire-not-drawn`
+    info.
     """
     built = started(built)
     free = _undrawn(built)

@@ -2,7 +2,9 @@
 
 A row ends at the primary of a transformer, and the rows that use X1 and X2
 start somewhere else. A device with a figure, such as a power supply, says
-there where its outputs go. The symbol of any other device says it itself.
+there where its outputs go. When it is a transformer, its symbol still draws
+a bare lead with the name of each output. The symbol of any other device
+says itself where the outputs go.
 The composer draws a line from each output that a wire lands on, and the
 line ends at the name of the output's point:
 
@@ -73,8 +75,9 @@ class Outlet:
     that a wire from the output ends at, such as the name 24vac-A that the
     drawing gives to the output. `wires` lists each wire with an end at the
     output that the sheet of the symbol doesn't draw whole (`BuiltWire.sheets`).
-    A wire that grounds the output is in neither of the two, because the earth
-    rail is another point and the line doesn't show the ground.
+    A `.pin()` that grounds the output is in neither of the two, because the
+    earth rail is another point and the line doesn't show the ground. The wire
+    of a ground row is in `wires` (`ferrule.grid.grounds`).
     """
 
     at: BuiltPinAt
@@ -85,7 +88,11 @@ class Outlet:
 
 
 class Outlets:
-    """The outputs of each device of a built project that a row draws and that has no figure."""
+    """The outputs of each device of a built project that a row draws.
+
+    A device with a figure is here only when it is a transformer. Its outputs
+    have no point here, so they get no name, no arrow and no wire.
+    """
 
     def __init__(self, built: BuiltProject) -> None:
         names = {point.id: point.name or str(point.id) for point in built.points}
@@ -99,11 +106,13 @@ class Outlets:
         primaries: set[tuple[str, str | None]] = set()
         outputs: dict[str, list[BuiltPinAt]] = {}
         for device in built.devices:
-            if device.drawn_as == "block":
+            figured = device.drawn_as == "block"
+            own = [part for part in device.parts if part.role == "Transform"]
+            if figured and all(part.symbol != "transformer" for part in own):
                 continue
-            primaries |= {(device.tag, p.name) for p in device.parts if p.role == "Transform"}
+            primaries |= {(device.tag, part.name) for part in own}
             outputs[device.tag] = [
-                BuiltPinAt(PinId(device.tag, pin), device.points.get(pin))
+                BuiltPinAt(PinId(device.tag, pin), None if figured else device.points.get(pin))
                 for part in device.parts
                 if part.role == "Source"
                 for pin in part.pins
@@ -150,6 +159,7 @@ class Outlets:
             at.pin: used.get(at.pin, set()) - {self.first[tag][0]}
             for tag in self.first
             for at in outputs[tag]
+            if at.point is not None
         }
         self.outlets: dict[str, tuple[Outlet, ...]] = {}
         for tag, (number, _) in self.first.items():
@@ -166,7 +176,7 @@ class Outlets:
                     Outlet(
                         at,
                         names.get(at.point) if at.point is not None and at.point in wired else None,
-                        bool(self.used[at.pin]),
+                        bool(self.used.get(at.pin)),
                         tuple(sorted(rails)),
                         tuple(sorted(wire.id for wire in wires if number not in wire.sheets)),
                     )

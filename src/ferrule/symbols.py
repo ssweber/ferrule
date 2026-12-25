@@ -366,11 +366,11 @@ def symbol(
         around = [move(shape, 0, ys[loop]) for shape in drawing.shapes]
         drawing = finish([*straight, *around], w, line_pins(ys, w), style)
     if found.partial and terminals is not None:
-        drawing = _unled(drawing, terminals, style)
+        drawing = _without_leads(drawing, terminals, style)
     return _symbol(drawing, plugs, style, terminals)
 
 
-def _unled(drawing: Drawing, terminals: Terminals, style: Style) -> Drawing:
+def _without_leads(drawing: Drawing, terminals: Terminals, style: Style) -> Drawing:
     """Return *drawing* with only the pins of *terminals*, and no lead at any other pin."""
     kept = [pin for pin in drawing.pins if (pin.name, pin.line) in terminals]
     gone = {(pin.x, pin.y) for pin in drawing.pins if pin not in kept}

@@ -182,10 +182,15 @@ def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
 def _leading(built: BuiltProject, sheet: BuiltSheet) -> dict[int, list[PinId]]:
     """Return the output pins that the page draws at a load of *sheet*, by the id of the load's reference.
 
-    The first load of the package that names a primary of a device with no
-    figure draws every output of the device.
+    The first load of the package that names a primary of a device draws every
+    output of the device. A device with a figure draws them only when it is a
+    transformer.
     """
-    devices = {d.tag: d for d in built.devices if d.drawn_as != "block"}
+    devices = {
+        d.tag: d
+        for d in built.devices
+        if d.drawn_as != "block" or any(p.symbol == "transformer" for p in d.parts)
+    }
     seen: set[str] = set()
     found: dict[int, list[PinId]] = {}
     for each in built.sheets:

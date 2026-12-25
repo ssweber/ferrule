@@ -55,6 +55,7 @@ from itertools import count
 
 from ferrule.built import BuiltProject, BuiltWire, drawing_sheets, source_pins
 from ferrule.grid.cells import BACK, CUT_KINDS, SIDES, STEP, Grid, Link, Port, Side, groups
+from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.nets import Node, edges, nets
 from ferrule.grid.screws import Screws
 from ferrule.grid.stamp import _Ways, stamp
@@ -142,6 +143,8 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     number = int(label) if label.isdigit() else None
     drawing = drawing_sheets(started(built))
     sheets = {wire.id: wire.sheets for wire in started(built).wires}
+    # The wire of a ground row is on the point of the output that the row starts from.
+    lined = {wire.id: wire for wire in on_their_lines(built).wires}
     # A mark of a rail stands on many pages, so it says nothing about the page of a wire.
     pins = {p.pin for p in ports.values() if p.pin is not None and not isinstance(p.pin, RailId)}
     # The outputs that leave a load, such as X1 of a transformer.
@@ -179,7 +182,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         if wire.id not in legged and number is not None and number not in sheets[wire.id]:
             if any(
                 port.pin in (start, end)
-                and _named(replace(port, pin=None), wire)
+                and _named(replace(port, pin=None), lined[wire.id])
                 and _reaches_a_name(found, joined, ports, node, wire)
                 for node, port in led.items()
             ):
@@ -193,6 +196,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         names = {n for n, port in ports.items() if _named(port, wire)}
         if number is not None and number not in sheets[wire.id]:
             # The wire of an output that another sheet draws whole ends at a name here.
+            names = {n for n, port in ports.items() if _named(port, lined[wire.id])}
             starts, ends = starts | ends, set(names)
         # A name or an arrow that a cut added, whose link carries the wire, is a place of
         # either end: the wire goes on to that end on another page.

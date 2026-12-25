@@ -25,6 +25,7 @@ from ferrule.built import BuiltProject, BuiltSheet, source_pins
 from ferrule.flow import LEVEL
 from ferrule.grid import nets
 from ferrule.grid.cells import Glyph, Grid, cells_of
+from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.page import Package, Page, package
@@ -64,6 +65,10 @@ class Dual(Device):
 class Pair(Device):
     primary = Transform("H1", "H2", symbol="transformer", default=True)
     secondary = Source("X1", "X2")
+
+
+class Boxed(Transformer):
+    drawn_as = "block"
 
 
 class Two(Device):
@@ -122,7 +127,7 @@ def assert_on_the_lines(built: BuiltProject, sheet: BuiltSheet, grid: Grid) -> N
     These are the wires of the output that the sheet doesn't draw whole. Any
     other wire on the line ends at the output too.
     """
-    built = started(built)
+    built = on_their_lines(started(built))
     outputs = source_pins(built)
     points = {wire.point for wire in built.wires}
     for glyph in (each for each in grid.glyphs if each.kind == "end"):
@@ -300,6 +305,23 @@ def test_an_output_with_no_wire_keeps_its_lead_and_has_no_name(spare: str, style
     pins = {e.text for e in slots if isinstance(e.at, AtSlot) and e.at.glyph == index}
     assert pins == {"H1", "H2", "X1", "X2"}
     assert_cited(found, style)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_a_transformer_with_a_figure_keeps_a_lead_with_the_name_of_each_output(
+    style: Style,
+) -> None:
+    """The figure says where X1 and X2 go, so the leads have no line and no arrow."""
+    rows = DRAWN + 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]): load(LT1)\n'
+    found = pages(ONE.replace("Transformer", "Boxed"), rows, style)
+    page = found.pages[0]
+    assert names(page) == []
+    (index,) = [i for i, g in enumerate(page.placed.grid.glyphs) if g.device == "T1"]
+    sym = page.placed.glyphs[index]
+    assert sym.pin("out", 0) is not None and sym.pin("out", 1) is not None
+    assert {"X1", "X2"} <= {
+        e.text for e in page.placed.entries if isinstance(e.at, AtSlot) and e.at.glyph == index
+    }
 
 
 BLOCK = 'with Sheet("B"):\n    with power(T1["X1", "X2"]): load(T2)\n'
@@ -580,6 +602,13 @@ def test_each_wire_of_an_output_is_on_its_line(
         rows = 'A, B = T1.x1("120V"), T1.x2("0V")\n' + rows
     found = pages(ONE, rows, style)
     assert_cited(found, style)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_an_output_that_a_ground_row_of_another_sheet_grounds_is_cited(style: Style) -> None:
+    rows = 'with Sheet("B"):\n    with power(T1["X2"]): feed(PE)\n'
+    rows += '    with power(T1["X1"], ret=T1["X2"]): load(LT1)\n'
+    assert_cited(pages(ONE, DRAWN + rows, style), style)
 
 
 @pytest.mark.parametrize("lost", ["", 'LT9 = PilotLight("LT9")\n'], ids=["clean", "error"])

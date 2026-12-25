@@ -145,7 +145,7 @@ reads the build through `ferrule.grid.started`:
   stands on the net of that output. Each wire of the output that this sheet
   doesn't draw whole runs along the line from the pin to the name
   (`Outlet.wires`). Its other end can be on this sheet too, such as a terminal
-  that a block starts from, and no line need join the two here.
+  that a block starts from, and the sheet needs no line between the two.
 - For each output that this sheet draws and another sheet has the symbol of, a
   name or a symbol that cites the output. Each name and each symbol cites
   the outputs that it stands for, and no other.
