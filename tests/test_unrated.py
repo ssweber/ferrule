@@ -49,7 +49,7 @@ class Card(Device):
     outs = Group("y", common="C")
 
 class MilliFuse(Fuse):
-    takes = {"ma": ("rating", "path")}
+    takes = {"ma": ("rating", "poles")}
 
 class Dual(Device):
     p24, c24 = Source("24V"), Source("0V24", minus=True)

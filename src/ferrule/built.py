@@ -1242,7 +1242,7 @@ class BuiltCurrent:
     load also gives the reason, such as "SV1.coil: states no draw" or
     "SV2.coil: the build can't tell the voltage". After those loads,
     `uncounted` lists each pole that no row passes on a point that the
-    output reaches, such as "FU1.path: no row passes it". The build does
+    output reaches, such as "FU1.poles: no row passes it". The build does
     not cross such a pole, so the loads behind it are missing from `amps`.
     It also lists each load with a known current or draw that the output
     reaches and does not count, with the reason: "SW1.path: no pin to
@@ -1341,7 +1341,7 @@ class BuiltProtection:
     """A part that protects the wires after it, such as a fuse, with what it carries and allows.
 
     `device` is the device's tag, and `part` the part's name, such as
-    "path". `rating` is the part's rating in amps, and `source` the file and
+    "poles". `rating` is the part's rating in amps, and `source` the file and
     line that state it. Both are None when nothing states a rating. Both
     are None too when the rating can't be given in amps. The build then
     reports a `rating-value` finding.

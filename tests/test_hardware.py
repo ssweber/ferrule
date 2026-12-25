@@ -175,7 +175,7 @@ def test_a_gas_valve_is_a_solenoid_valve_under_another_name(tmp_path: Path) -> N
 # and of each pin that is in no part, such as an earth, by the tag that GENERICS declares.
 STANDARD = {
     "CB1": {"poles": ("1", "2", "3", "4", "5", "6")},
-    "FU1": {"path": ("1", "2")},
+    "FU1": {"poles": ("1", "2")},
     "R1": {"coil": ("A1", "A2"), "contact": ("13", "14")},
     "LS1": {"contact": ("13", "14")},
     "TS1": {"contact": ("11", "12")},
@@ -212,7 +212,7 @@ with Location("Main"):
 # tag in GENERICS of the generic type that each stand-in relabels.
 TUMBLER_PRINTS = {
     "CB1": ("CB1", {"poles": ("1L1", "2T1", "3L2", "4T2", "5L3", "6T3")}),
-    "FU1": ("FU1", {"path": ("1L1", "2T1")}),
+    "FU1": ("FU1", {"poles": ("1L1", "2T1")}),
     "R4": ("R1", {"coil": ("A1", "A2"), "contact": ("1", "2")}),
     "LS1": ("LS1", {"contact": ("1", "2")}),
     "TS1": ("TS1", {"contact": ("1", "2")}),

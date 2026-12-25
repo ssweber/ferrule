@@ -490,7 +490,7 @@ def test_a_load_behind_a_fuse_that_only_pins_connect_has_a_sum_of_its_own(tmp_pa
     outputs = group(built, "PLC1", "outputs")
     left = (
         "SV1.coil: the build can't tell how much of its current adds to this sum",
-        "FU3.path: no row passes it",
+        "FU3.poles: no row passes it",
     )
     assert rounded(outputs.currents[0]) == BuiltCurrent("y[1]", 0.5, ("SV2.coil",), left)
     assert rounded(outputs.common) == BuiltCurrent(None, 0.5, ("SV2.coil",), left)

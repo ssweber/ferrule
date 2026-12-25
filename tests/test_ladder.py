@@ -71,7 +71,7 @@ with Sheet("Control"):
 """
 
 PARTS = {
-    "FU1.path",
+    "FU1.poles",
     "LS1.contact",
     "LS2.contact",
     "TS1.contact",
@@ -402,7 +402,7 @@ def drawings() -> dict[str, str]:
 def test_a_part_shows_its_tag_its_pins_its_rating_and_its_description(small: BuiltProject) -> None:
     scene = ladder_sheet(small, small.sheets[0].number, replace(STYLE, border="zones"))
     parts = by_ref(scene, "part")
-    assert text_in(parts["FU1.path"]) == ["FU1", "1", "2", "2 A"]
+    assert text_in(parts["FU1.poles"]) == ["FU1", "1", "2", "2 A"]
     assert text_in(parts["LS1.contact"]) == ["LS1", "13", "14", "Door"]
     assert text_in(by_ref(scene, "terminal")["TB1:1"]) == ["TB1-1"]
     # In the coil's contact list, the pins of the contact that it moves and the zone of the
