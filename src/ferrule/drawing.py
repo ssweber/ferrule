@@ -502,12 +502,14 @@ def finish(
     return Drawing(tuple(shapes), ink(shapes, style), width, tuple(pins), names)
 
 
-def stubbed(drawing: Drawing, name: StubName, low: float, style: Style) -> Drawing:
+def stubbed(
+    drawing: Drawing, name: StubName, low: float, style: Style, foot: float | None = None
+) -> Drawing:
     """Return *drawing* with stub *name* under the middle of its body, which ends at y = *low*.
 
-    The pin of the stub is on the grid, at *low* or below it. The lead of
-    the stub runs down to it.
+    The pin of the stub is on the grid, at *foot* or below it. *foot* is
+    *low* when it is not given. The lead of the stub runs down to the pin.
     """
     middle = drawing.width / 2
-    lead = Line(middle, low, middle, snap(low, style))
+    lead = Line(middle, low, middle, snap(low if foot is None else foot, style))
     return replace(drawing, leads={**drawing.leads, name: lead})

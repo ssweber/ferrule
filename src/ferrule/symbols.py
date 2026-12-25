@@ -891,7 +891,7 @@ def _round(
     right: bool = True,
     earth: bool = False,
 ) -> Draw:
-    """Return a round symbol, such as a coil, that grows to reach every line.
+    """Return a round symbol, such as a coil, that grows with its lines.
 
     *smallest* returns its smallest radius. *right* is False for a symbol
     with no pin on its right, such as a three-phase motor. *earth* is True
@@ -899,22 +899,31 @@ def _round(
     width is an even number of grid steps, so that the pin, under the
     middle of the ring, is on the grid.
 
-    In a style with a look, a symbol with pin "earth" keeps its
-    smallest ring on any number of lines. The lead of each line that the
-    ring does not reach bends in to meet it (`_bent`).
+    In a style with a look, the ring of a symbol with pin "earth" depends
+    on the number of its lines, and not on how far apart a page spreads
+    them. It is the smallest ring on up to three lines, so every three-phase
+    motor has one size. Each line past the third adds half of the smallest
+    ring to it. That ring reaches lines at the normal gap. The lead of each
+    line that it does not reach bends in to meet it (`_bent`). The earth pin
+    stands below the ring and below every line.
     """
 
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         k = style.sizes
         ys = line_ys(lines, style)
-        bends = style.look is not None and earth
-        r = smallest(k) if bends else max(smallest(k), (ys[-1] - ys[0]) / 2 + k.round_margin)
+        half = (ys[-1] - ys[0]) / 2
+        if style.look is not None and earth:
+            r = smallest(k) * max(1, (lines - 1) / 2)
+            bends = lines <= 3 or half >= r
+        else:
+            r, bends = max(smallest(k), half + k.round_margin), False
         w = max(k.width, 2 * (r + k.round_pad))
         w = 2 * snap(w / 2, style) if earth else snap(w, style)
         shapes, cy = _bent(ys, w, r, k.round_pad, right) if bends else _ring(ys, w, r, right)
         shapes += body(w / 2, cy, r, style)
         found = finish(shapes, w, line_pins(ys, w, out=right), style)
-        return stubbed(found, "earth", cy + r, style) if earth else found
+        foot = max(cy + r, ys[-1] + k.round_margin)
+        return stubbed(found, "earth", cy + r, style, foot) if earth else found
 
     return draw
 
@@ -1126,6 +1135,35 @@ def _paddle(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
     ]
 
 
+# QElectroTech's act_thermique_nf_esclave and con_centrifuge_no draw the next two marks.
+def _thermal(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    """Return the mark of the contact of an IEC overload: the step of `_iec_overload`, turned toward the contact."""
+    s, half = k.thermal_step, 2 * k.thermal_step
+    foot = edge - s
+    step = ((x - half, foot), (x - s, foot), (x - s, edge), (x + s, edge), (x + s, foot))
+    return [Polyline((*step, (x + half, foot)), "symbol")]
+
+
+def _governor(x: float, edge: float, k: SymbolSizes) -> list[Shape]:
+    """Return the mark of an IEC speed switch: a centrifugal governor.
+
+    Two arms run back from the end of the link, and each has a ball at its end.
+    """
+    half, r = 2 * k.sensor_half, k.post_radius
+    ball = edge - r
+    top = ball - _actuator_half(k)
+    # Each arm ends at the edge of its ball.
+    angle = math.atan2(ball - top, half)
+    reach, foot = half - r * math.cos(angle), ball - r * math.sin(angle)
+    arms = ((x - reach, foot), (x, top), (x + reach, foot))
+    return [
+        Line(x, edge, x, top, "link"),
+        Polyline(arms, "symbol"),
+        Circle(x - half, ball, r),
+        Circle(x + half, ball, r),
+    ]
+
+
 def _process(mark: Callable[[float, float, SymbolSizes], list[Shape]], *, iec: bool) -> Entry:
     """Return the entry of a process switch or of a US timed contact, with *mark* as its actuator."""
 
@@ -1197,13 +1235,17 @@ def _iec_timed(way: int) -> Entry:
     return Entry(draw, per_line=False, nc=True)
 
 
-def _temp(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
-    """Return a contact with a temperature switch's zigzag hung below it."""
+def _temp_switch(lines: int, nc: bool, style: Style) -> Drawing:
+    """Return a US temperature switch: a linked contact on each line, with one zigzag hung below the last.
+
+    One temperature moves every contact, as one float moves every blade of
+    a float switch.
+    """
     k = style.sizes
-    c = w / 2
-    return _contact(y, w, nc, style) + _hang(
-        _zigzag, c, y + k.plate_half_height, y + k.plate_half_height + k.hang, k
-    )
+    contacts = _poles_nc(_contact)(lines, nc, style)
+    foot = line_ys(lines, style)[-1] + k.plate_half_height
+    mark = _hang(_zigzag, contacts.width / 2, foot, foot + k.hang, k)
+    return finish([*contacts.shapes, *mark], contacts.width, contacts.pins, style)
 
 
 def _push(y: float, w: float, nc: bool, style: Style, head: bool = False) -> list[Shape]:
@@ -1354,6 +1396,27 @@ def _prox(y: float, w: float, nc: bool, style: Style) -> list[Shape]:
     g = k.inner_half_gap
     shapes += [Line(c - d, y, c - g, y), Line(c + g, y, c + d, y)]
     return shapes + _plates(c, y, g, k.inner_half_height, nc, k)
+
+
+def _prox_switch(lines: int, nc: bool, style: Style) -> Drawing:
+    """Return a US proximity switch: a diamond with a contact in it on each line.
+
+    On several lines, the diamonds and their contacts are small enough that
+    they stand `link_reach` apart.
+    """
+    if lines > 1:
+        k = style.symbols
+        room = style.pitch.pole - k.link_reach
+        scale = min(1, room / (2 * k.diamond_half)) if k.diamond_half else 1
+        small = replace(
+            k,
+            diamond_half=k.diamond_half * scale,
+            inner_half_gap=k.inner_half_gap * scale,
+            inner_half_height=k.inner_half_height * scale,
+            slash_reach=k.slash_reach * scale,
+        )
+        style = replace(style, symbols=small)
+    return _poles_nc(_prox)(lines, nc, style)
 
 
 def _fuse(y: float, w: float, style: Style) -> list[Shape]:
@@ -1766,8 +1829,9 @@ def _thermocouple(ys: list[float], w: float, style: Style) -> list[Shape]:
 # - The OpenECraft example "Pump P1 – direct-on-line starter", github.com/nilres/OpenECraft,
 #   docs/launch/ai/demo/control.svg.
 #
-# contact, overload_contact, speed_switch: con_simple, con_simple_nf, and OpenECraft's
-#     contacts 13-14 and 21-22
+# contact: con_simple, con_simple_nf, and OpenECraft's contacts 13-14 and 21-22
+# overload_contact: act_thermique_nf_esclave
+# speed_switch: con_centrifuge_no, con_centrifuge_nf
 # power_contact: com_puiss1, com_puiss_nf1
 # breaker: disjoncteur2
 # limit_switch: fin_de_course_no, fin_de_course_nf
@@ -2124,7 +2188,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         "float_switch": _process(_ball, iec=False),
         "pressure_switch": _process(_diaphragm, iec=False),
         "flow_switch": _process(_vane, iec=False),
-        "temp_switch": Entry(_poles_nc(_temp), per_line=True, nc=True),
+        "temp_switch": Entry(_temp_switch, per_line=False, nc=True),
         "pushbutton": Entry(_poles_nc(_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_mushroom), per_line=True, nc=True),
         **_selectors(_bridged),
@@ -2132,7 +2196,7 @@ ANSI: Mapping[str, Entry] = MappingProxyType(
         # Tumbler drawings or on the published packages that it compared.
         "speed_switch": _CONTACT,
         "prox": Entry(
-            _returned(_poles_nc(_prox), lambda k, nc: k.diamond_half), per_line=True, nc=True
+            _returned(_prox_switch, lambda k, nc: k.diamond_half), per_line=True, nc=True
         ),
         "fuse": Entry(_poles(_fuse, link=False), per_line=True, rated=True),
         "breaker": Entry(_poles(_breaker), per_line=True, rated=True),
@@ -2201,14 +2265,12 @@ IEC: Mapping[str, Entry] = MappingProxyType(
     {
         # The IEC set draws the ANSI drawing of each symbol that it does not list below,
         # because the drawing is the same in IEC 60617: a motor, a solenoid valve,
-        # a horn, a thermocouple and a box. IEC has a mark of its own for a speed switch
-        # and for an overload's contact. The set draws both as a plain contact, as the
-        # ANSI set does (issue #266).
+        # a horn, a thermocouple and a box.
         **ANSI,
         **dict.fromkeys(_PILOTS, _IEC_LAMP),
         "contact": _IEC_CONTACT,
         "power_contact": Entry(_poles_nc(_iec_power), per_line=True, nc=True),
-        "overload_contact": _IEC_CONTACT,
+        "overload_contact": _process(_thermal, iec=True),
         "on_delay_contact": _iec_timed(-1),
         "off_delay_contact": _iec_timed(1),
         "limit_switch": Entry(_poles_nc(_iec_limit), per_line=True, nc=True),
@@ -2219,7 +2281,7 @@ IEC: Mapping[str, Entry] = MappingProxyType(
         "pushbutton": Entry(_poles_nc(_iec_push), per_line=True, nc=True),
         "mushroom": Entry(_poles_nc(_iec_mushroom), per_line=True, nc=True),
         **_selectors(_iec_turned),
-        "speed_switch": _IEC_CONTACT,
+        "speed_switch": _process(_governor, iec=True),
         "prox": Entry(
             _returned(_poles_nc(_iec_prox), lambda k, nc: _sensor_top(nc, k) + 2 * k.sensor_half),
             per_line=True,

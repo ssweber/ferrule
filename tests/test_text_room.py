@@ -158,24 +158,10 @@ def test_the_sample_has_each_kind_of_start_and_of_end() -> None:
     assert {lines for _, _, _, lines in taken} == {1, 3}
 
 
-EARTH_NAME = pytest.mark.xfail(
-    strict=True, reason="a name beside the earth stub of a motor stands on the name of its last pin"
-)
-"""The page finds the length of a stub before it spreads the lines, so the name can't move down.
-
-The motor stands beside parts that spread its three lines. Its last line
-is then level with the foot of the circle, on a page whose lines are level.
-The page reports the two names.
-"""
-
 SPREAD_MOTOR = "group of a core, a terminal and a bank"
-KNOWN = {f"{SPREAD_MOTOR}-longer pin-{way}" for way in ("us", "iec-level")}
-CASES = [
-    pytest.param(*case.values, id=case.id, marks=[*case.marks, EARTH_NAME])
-    if case.id in KNOWN
-    else case
-    for case in cross(DRAWINGS, CHANGES, WAYS)
-]
+"""A motor beside parts that spread its three lines."""
+
+CASES = cross(DRAWINGS, CHANGES, WAYS)
 
 
 def built_of(drawing: object) -> BuiltProject:
@@ -383,10 +369,7 @@ def test_two_texts_that_once_met_stand_apart(text: str, way: str) -> None:
     assert room.faults(built, pages) == []
 
 
-@pytest.mark.parametrize(
-    "way",
-    [pytest.param(way, marks=EARTH_NAME if way in ("us", "iec-level") else ()) for way in WAYS],
-)
+@pytest.mark.parametrize("way", WAYS)
 def test_the_name_of_an_earth_pin_stands_clear_of_the_last_pin_of_a_motor(way: str) -> None:
     (text,) = (case.values[0] for case in room.COMPOSED if case.id == SPREAD_MOTOR)
     named = 'class Named(Motor):\n    labels = {"PE": "EARTH"}\nPANEL, FIELD ='
