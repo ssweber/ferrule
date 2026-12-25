@@ -3300,7 +3300,10 @@ class _Composer:
             chain = i in chained and first is not None
             wire = first.wire if first and not chain else None
             w = Port(first.pin, first.point, wire=wire) if first else None
-            e = Port(last.pin, last.point) if last else None
+            # An output with no point here has a bare lead, which is ink and a name. No wire
+            # comes to it, or the figure of its device draws the pin. So no cell has the pin.
+            bare = i in outlets and outlets[i].at.point is None
+            e = Port(last.pin, last.point) if last and not bare else None
             number = self._number(first.point) if fed and first and not chain else None
             token = "part" if last is not None else "screw"
             self.pen.put(top + i, column, Cell(token, "", index, i, w, e, number))

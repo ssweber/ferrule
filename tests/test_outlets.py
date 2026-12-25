@@ -327,6 +327,12 @@ def test_a_transformer_with_a_figure_keeps_a_lead_with_the_name_of_each_output(
     zones = {t.pin: t.zone.text for f in figures for t in f.terminals if t.zone is not None}
     second = found.pages[1].placed.grid.label
     assert zones["X1"].startswith(f"({second}")
+    # X2 is the return of the block on sheet B, and no symbol there draws it.
+    assert "X2" not in zones
+    assert {t.pin for f in found.pages[0].figures for t in f.terminals if t.here} == {
+        "H1",
+        "H2",
+    }
 
 
 BLOCK = 'with Sheet("B"):\n    with power(T1["X1", "X2"]): load(T2)\n'

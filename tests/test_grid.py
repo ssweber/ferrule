@@ -179,20 +179,17 @@ def _cells(ref: BuiltRef) -> tuple[tuple[NodeId | None, NodeId | None], ...]:
     )
 
 
-def _leading(built: BuiltProject, sheet: BuiltSheet) -> dict[int, list[PinId]]:
+def _leading(built: BuiltProject, sheet: BuiltSheet) -> dict[int, list[PinId | None]]:
     """Return the output pins that the page draws at a load of *sheet*, by the id of the load's reference.
 
-    The first load of the package that names a primary of a device draws every
-    output of the device. A device with a figure draws them only when it is a
-    transformer.
+    None stands for an output with a bare lead, which no cell names.
+
+    The first load of the package that names a primary of a device with no
+    figure draws every output of the device that a wire lands on.
     """
-    devices = {
-        d.tag: d
-        for d in built.devices
-        if d.drawn_as != "block" or any(p.symbol == "transformer" for p in d.parts)
-    }
+    devices = {d.tag: d for d in built.devices if d.drawn_as != "block"}
     seen: set[str] = set()
-    found: dict[int, list[PinId]] = {}
+    found: dict[int, list[PinId | None]] = {}
     for each in built.sheets:
         for ref in (ref for block in each.blocks for ref in _named(block, {})):
             device = devices.get(ref.device)
@@ -202,14 +199,20 @@ def _leading(built: BuiltProject, sheet: BuiltSheet) -> dict[int, list[PinId]]:
                 seen.add(ref.device)
                 if each is sheet:
                     outputs = [p for p in device.parts if p.role == "Source"]
-                    found[id(ref)] = [PinId(ref.device, pin) for p in outputs for pin in p.pins]
+                    found[id(ref)] = [
+                        PinId(ref.device, pin) if device.points.get(pin) is not None else None
+                        for p in outputs
+                        for pin in p.pins
+                    ]
     return found
 
 
 def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     """Return each rule of the grid that *found* breaks, as a sentence.
 
-    - A glyph names the pin of each port of its cells, and no other pin.
+    - A glyph names the pin of each port of its cells, and no other pin. But an
+      output with a bare lead has a name and no port: no wire lands on it, or
+      its transformer has a figure.
     - No wire cell has four open sides.
     - A row or an end draws each part reference as one glyph: the same
       device, part, form and pins. So does each contact of the odd
@@ -238,11 +241,25 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     - A line starts or ends at the name of each rail (`page_checks.idle_rails`).
     """
     out: list[str] = []
+    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
+    bare_leads = {
+        (d.tag, pin)
+        for d in built.devices
+        for p in d.parts
+        if p.role == "Source"
+        for pin in p.pins
+        if d.drawn_as == "block" or d.points.get(pin) is None
+    }
     for index, glyph in enumerate(found.glyphs):
         cells = [found.cells[at] for at in cells_of(glyph)]
         if any(cell.glyph != index or cell.line != i for i, cell in enumerate(cells)):
             out.append(f"the cells of glyph {index} ({glyph.text}) name another glyph or line")
         ports = [tuple(_pin_of(port.pin if port else None) for port in (c.w, c.e)) for c in cells]
+        if glyph.kind == "end" and glyph.pins:
+            ports = [
+                (w, name if (glyph.device, name) in bare_leads else e)
+                for (w, e), (_, name) in zip(ports, glyph.pins, strict=True)
+            ]
         if glyph.pins and list(glyph.pins) != ports:
             out.append(f"{glyph.text} names the pins {glyph.pins}, and its ports are {ports}")
         if not glyph.pins and any(pin for line in ports for pin in line):
@@ -262,7 +279,6 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
         lines = [(w, e if e is not None else next(outputs, None)) for w, e in _cells(ref)]
         return (*lines, *((None, pin) for pin in outputs))
 
-    blocks = {d.tag for d in built.devices if d.drawn_as == "block"}
     # Each W pin that several parts of a block device take a line in at.
     takers: dict[NodeId, set[str | None]] = {}
     for ref in refs:
@@ -323,7 +339,7 @@ def flaws(found: Grid, built: BuiltProject, sheet: BuiltSheet) -> list[str]:
     ]
     asked = [pin for ref in refs for line in cells_of_ref(ref) for pin in line if pin is not None]
     # A block that starts from such an output draws the output once more, though no row names it.
-    led = {pin for pins in leading.values() for pin in pins}
+    led = {pin for pins in leading.values() for pin in pins if pin is not None}
     asked += led & {
         port.pin
         for cell in found.cells.values()
