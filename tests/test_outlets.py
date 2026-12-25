@@ -289,6 +289,41 @@ def test_an_output_that_only_its_own_sheet_uses_has_a_plain_name(style: Style) -
     assert ends(page) == []
 
 
+# Each case is the rows of the first sheet, a block that starts at outputs side by side, and the pins
+# that the block prints.
+SIDE_BY_SIDE = {
+    "two pins": (DRAWN, "power(T1.x1, T1.x2): load(M2)", ["X1", "X2"]),
+    "two pins after a rail": (DRAWN, "power(HOT, T1.x1, T1.x2): load(M1)", ["X1", "X2"]),
+    "a pin after a rail": (
+        'T1.spare("X2")\n' + DRAWN,
+        "power(HOT, T1.x1): load(M2)",
+        ["X1"],
+    ),
+    "pins of two transformers": (
+        'T1.spare("X2")\nT3.spare("X2")\n' + DRAWN + "    with power(L1, L2): load(T3)\n",
+        "power(T1.x1, T3.x1): load(M2)",
+        ["X1", "X1"],
+    ),
+}
+
+
+@pytest.mark.parametrize("sheet", ["", 'with Sheet("B"):\n'], ids=["one sheet", "two sheets"])
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(("rows", "block", "pins"), SIDE_BY_SIDE.values(), ids=SIDE_BY_SIDE)
+def test_outputs_side_by_side_have_room_for_their_names(
+    rows: str, block: str, pins: list[str], style: Style, sheet: str
+) -> None:
+    """Issue 458: each output had a symbol of its own, and the names "T1:X1" and "T1:X2" met.
+
+    `pages()` checks that no text of a page is too close to another one.
+    """
+    found = pages(ONE, f"{rows}{sheet}    with {block}\n", style)
+    starts = [g for p in found.pages for g in p.placed.grid.glyphs if g.kind == "source"]
+    assert [pin for g in starts for line in g.pins for pin in line if pin] == pins
+    if sheet:
+        assert_cited(found, style)
+
+
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 def test_an_output_with_a_name_that_no_row_starts_from_has_the_name(style: Style) -> None:
     rows = DRAWN + '    with power(T1.x1("24h"), T1.x2("24n")): ...\n'
