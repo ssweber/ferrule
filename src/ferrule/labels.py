@@ -56,7 +56,7 @@ from ferrule.style import LabelStyle, Style
 STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = MappingProxyType(
     {
         "outside": (("tag",), ("description", "refs")),
-        "inside": (("tag", "port"), ("refs",)),
+        "inside": (("tag", "port"), ("description", "refs")),
         "card": (("tag",), ("refs",)),
         "marking": ((), ("refs",)),
         "cable": (("cable", "description"), ("refs",)),

@@ -160,8 +160,8 @@ text.xref{font-size:7px}
   <line class="grid" x1="46" y1="230.4" x2="44" y2="230.4" />
   <line class="grid" x1="46" y1="237.6" x2="44" y2="237.6" />
   <line class="grid" x1="46" y1="244.8" x2="44" y2="244.8" />
-  <text class="zone" x="39" y="246.8" text-anchor="middle">30</text>
   <line class="grid" x1="46" y1="252" x2="44" y2="252" />
+  <text class="zone" x="39" y="254" text-anchor="middle">31</text>
   <line class="grid" x1="46" y1="259.2" x2="44" y2="259.2" />
   <line class="grid" x1="46" y1="266.4" x2="44" y2="266.4" />
   <line class="grid" x1="46" y1="273.6" x2="44" y2="273.6" />
@@ -450,42 +450,42 @@ text.xref{font-size:7px}
  <g class="point" data-point="GF1:X1">
   <g class="wire" data-wire="GF1:X1&gt;AM2:I1">
    <g class="cell screw" data-cell="6,3" data-device="GF1">
-    <line class="line" x1="165.6" y1="244.8" x2="151.2" y2="244.8" />
+    <line class="line" x1="165.6" y1="252" x2="151.2" y2="252" />
    </g>
    <g class="cell wire" data-cell="6,7">
-    <line class="line" x1="223.2" y1="244.8" x2="194.4" y2="244.8" />
-    <line class="line" x1="165.6" y1="244.8" x2="194.4" y2="244.8" />
+    <line class="line" x1="223.2" y1="252" x2="194.4" y2="252" />
+    <line class="line" x1="165.6" y1="252" x2="194.4" y2="252" />
    </g>
    <g class="cell wire" data-cell="6,11">
-    <line class="line" x1="280.8" y1="244.8" x2="252" y2="244.8" />
-    <line class="line" x1="223.2" y1="244.8" x2="252" y2="244.8" />
+    <line class="line" x1="280.8" y1="252" x2="252" y2="252" />
+    <line class="line" x1="223.2" y1="252" x2="252" y2="252" />
    </g>
    <g class="cell screw" data-cell="6,15" data-device="AM2">
-    <line class="line" x1="280.8" y1="244.8" x2="554.4" y2="244.8" />
+    <line class="line" x1="280.8" y1="252" x2="554.4" y2="252" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="AM2">
-    <text class="number" x="352.8" y="241.8" text-anchor="middle">129</text>
+    <text class="number" x="352.8" y="249" text-anchor="middle">129</text>
    </g>
   </g>
  </g>
  <g class="point" data-point="GF1:X2">
   <g class="wire" data-wire="GF1:X2&gt;AM2:I2">
    <g class="cell screw" data-cell="7,3" data-device="GF1">
-    <line class="line" x1="165.6" y1="259.2" x2="151.2" y2="259.2" />
+    <line class="line" x1="165.6" y1="266.4" x2="151.2" y2="266.4" />
    </g>
    <g class="cell wire" data-cell="7,7">
-    <line class="line" x1="223.2" y1="259.2" x2="194.4" y2="259.2" />
-    <line class="line" x1="165.6" y1="259.2" x2="194.4" y2="259.2" />
+    <line class="line" x1="223.2" y1="266.4" x2="194.4" y2="266.4" />
+    <line class="line" x1="165.6" y1="266.4" x2="194.4" y2="266.4" />
    </g>
    <g class="cell wire" data-cell="7,11">
-    <line class="line" x1="280.8" y1="259.2" x2="252" y2="259.2" />
-    <line class="line" x1="223.2" y1="259.2" x2="252" y2="259.2" />
+    <line class="line" x1="280.8" y1="266.4" x2="252" y2="266.4" />
+    <line class="line" x1="223.2" y1="266.4" x2="252" y2="266.4" />
    </g>
    <g class="cell screw" data-cell="7,15" data-device="AM2">
-    <line class="line" x1="280.8" y1="259.2" x2="554.4" y2="259.2" />
+    <line class="line" x1="280.8" y1="266.4" x2="554.4" y2="266.4" />
    </g>
    <g class="layer numbers" data-glyph="10" data-device="AM2">
-    <text class="number" x="352.8" y="256.2" text-anchor="middle">130</text>
+    <text class="number" x="352.8" y="263.4" text-anchor="middle">130</text>
    </g>
   </g>
  </g>
@@ -587,7 +587,7 @@ text.xref{font-size:7px}
    <text class="description" x="252" y="145.73" text-anchor="middle">fault</text>
   </g>
   <g class="layer references" data-glyph="7" data-device="GF1">
-   <text class="xref" x="252" y="154.73" text-anchor="middle">(12-30)</text>
+   <text class="xref" x="252" y="154.73" text-anchor="middle">(12-31)</text>
   </g>
  </g>
  <g class="part" data-device="MTR2" data-part="MTR2.windings">
@@ -630,8 +630,11 @@ text.xref{font-size:7px}
   <g class="layer pins" data-glyph="4" data-device="CT1">
    <text class="pin" x="136.8" y="203.6" text-anchor="middle">X2</text>
   </g>
+  <g class="layer labels" data-glyph="4" data-device="CT1">
+   <text class="description" x="136.8" y="215.03" text-anchor="middle">Pump current</text>
+  </g>
   <g class="layer references" data-glyph="4" data-device="CT1">
-   <text class="xref" x="136.8" y="215.03" text-anchor="middle">(12-09)</text>
+   <text class="xref" x="136.8" y="224.03" text-anchor="middle">(12-09)</text>
   </g>
  </g>
  <g class="part" data-device="AM1" data-part="AM1.current">
@@ -647,36 +650,45 @@ text.xref{font-size:7px}
   <g class="layer pins" data-glyph="9" data-device="AM1">
    <text class="pin" x="568.8" y="203.6" text-anchor="middle">I2</text>
   </g>
+  <g class="layer labels" data-glyph="9" data-device="AM1">
+   <text class="description" x="568.8" y="215.03" text-anchor="middle">Pump current</text>
+  </g>
  </g>
  <g class="part" data-device="GF1" data-part="GF1.secondary">
   <g class="cell screw" data-cell="6,3" data-device="GF1">
-   <rect class="symbol" x="122.4" y="239.4" width="28.8" height="25.2" />
+   <rect class="symbol" x="122.4" y="246.6" width="28.8" height="25.2" />
   </g>
   <g class="layer labels" data-glyph="5" data-device="GF1">
-   <text class="tag" x="136.8" y="236.4" text-anchor="middle">GF1</text>
+   <text class="tag" x="136.8" y="243.6" text-anchor="middle">GF1</text>
   </g>
   <g class="layer pins" data-glyph="5" data-device="GF1">
-   <text class="pin" x="136.8" y="246.8" text-anchor="middle">X1</text>
+   <text class="pin" x="136.8" y="254" text-anchor="middle">X1</text>
   </g>
   <g class="layer pins" data-glyph="5" data-device="GF1">
-   <text class="pin" x="136.8" y="261.2" text-anchor="middle">X2</text>
+   <text class="pin" x="136.8" y="268.4" text-anchor="middle">X2</text>
+  </g>
+  <g class="layer labels" data-glyph="5" data-device="GF1">
+   <text class="description" x="136.8" y="279.83" text-anchor="middle">Pump ground fault</text>
   </g>
   <g class="layer references" data-glyph="5" data-device="GF1">
-   <text class="xref" x="136.8" y="272.63" text-anchor="middle">(12-09)</text>
+   <text class="xref" x="136.8" y="288.83" text-anchor="middle">(12-09)</text>
   </g>
  </g>
  <g class="part" data-device="AM2" data-part="AM2.current">
   <g class="cell screw" data-cell="6,15" data-device="AM2">
-   <rect class="symbol" x="554.4" y="239.4" width="28.8" height="25.2" />
+   <rect class="symbol" x="554.4" y="246.6" width="28.8" height="25.2" />
   </g>
   <g class="layer labels" data-glyph="10" data-device="AM2">
-   <text class="tag" x="568.8" y="236.4" text-anchor="middle">AM2</text>
+   <text class="tag" x="568.8" y="243.6" text-anchor="middle">AM2</text>
   </g>
   <g class="layer pins" data-glyph="10" data-device="AM2">
-   <text class="pin" x="568.8" y="246.8" text-anchor="middle">I1</text>
+   <text class="pin" x="568.8" y="254" text-anchor="middle">I1</text>
   </g>
   <g class="layer pins" data-glyph="10" data-device="AM2">
-   <text class="pin" x="568.8" y="261.2" text-anchor="middle">I2</text>
+   <text class="pin" x="568.8" y="268.4" text-anchor="middle">I2</text>
+  </g>
+  <g class="layer labels" data-glyph="10" data-device="AM2">
+   <text class="description" x="568.8" y="279.83" text-anchor="middle">Pump ground fault</text>
   </g>
  </g>
  <g class="layer locations" data-location="Machine">

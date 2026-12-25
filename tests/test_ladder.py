@@ -964,8 +964,9 @@ def test_tumbler_burner_loop_draws_its_parts_and_terminals(tumbler: BuiltProject
         "SV1.coil",
     }
     assert set(by_ref(scene, "terminal")) == {"TB4:1", "TB4:2", "TB4:3", "TB4:4"}
-    # A part drawn as a box with one pin prints its tag and its pin once.
-    assert text_in(by_ref(scene, "part")["R3.valve"]) == ["R3:2"]
+    # A part drawn as a box with one pin prints its tag and its pin once, and then its description.
+    said = text_in(by_ref(scene, "part")["R3.valve"])
+    assert (said[0], " ".join(said[1:])) == ("R3:2", "Intermittent Burner Control")
     assert {"LS3:1", "LS3:2", "T1:24v-3", "R3:2"} <= set(by_ref(scene, "point"))
 
 

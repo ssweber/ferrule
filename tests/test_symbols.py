@@ -598,16 +598,16 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
         )
         assert description.y < box.y and refs.after is None
         return
-    if sym.names != "outside":
-        # A box and a terminal print no description, so they have no slot for one, and their
-        # references start under the ink. A terminal prints no tag either.
+    if sym.names in ("card", "marking"):
+        # A PLC card and a terminal print no description, so they have no slot for one, and
+        # their references start under the ink. A terminal prints no tag either.
         assert (len(tags), descriptions) == (int(sym.names in BOXED), [])
         assert refs.after is None
         if not tags:
             return
     (tag,) = tags
     assert (tag.x, tag.anchor, tag.grow) == (sym.width / 2, "middle", "up") and tag.y < box.y
-    if sym.names != "outside":
+    if sym.names == "card":
         return
     (description,) = descriptions
     assert (description.x, description.anchor) == (sym.width / 2, "middle")
@@ -619,7 +619,9 @@ def test_the_tag_stands_over_the_ink_and_the_description_and_references_under_it
     # The references follow the lines of the description.
     assert refs.after == "description"
     assert refs.y == description.y
-    assert {slot.clear for slot in (description, refs)} == {("pin",)}
+    # A box prints its pin names inside, so the texts under it have no pin name to clear.
+    clear = {()} if sym.names == "inside" else {("pin",)}
+    assert {slot.clear for slot in (description, refs)} == clear
 
 
 @pytest.mark.parametrize(("symbol_set", "name", "lines", "nc"), VARIANTS)
@@ -818,9 +820,9 @@ def test_a_symbol_has_a_slot_for_its_tag_each_pin_name_and_its_description() -> 
     # A pin's name goes outside the symbol, under its line, anchored away from it.
     assert (pins["in", 1].x < 0, pins["in", 1].y > STYLE.line_gap) == (True, True)
     assert (pins["in", 1].anchor, pins["out", 1].anchor) == ("end", "start")
-    # A box puts each pin's name inside. It prints no description, so it has no slot for one.
+    # A box puts each pin's name inside.
     box = symbols.symbol("hmi")
-    assert {s.name for s in box.slots} == {"tag", "port", "pin", "refs"}
+    assert {s.name for s in box.slots} == {"tag", "port", "pin", "description", "refs"}
     assert box.names == "inside"
     # The box of a PLC card prints the address of each line too.
     card = symbols.symbol("plc_input", 2)
@@ -857,11 +859,11 @@ def test_a_motor_has_an_earth_pin_under_its_ring_and_a_coil_has_none(lines: int)
         assert symbols.symbol(name).pin("earth", 0) is None
 
 
-def test_a_box_with_an_earth_stub_has_no_description_slot_on_either_path(
+def test_a_box_with_an_earth_stub_has_its_description_beside_the_stub_on_both_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # A symbol of a type's own can be a box with an earth pin, such as a drive with PE. A box
-    # prints no description, so neither the box nor its stub has a slot for one.
+    # A symbol of a type's own can be a box with an earth pin, such as a drive with PE. Its
+    # description moves clear of the stub, as at a motor.
     def draw(lines: int, nc: bool, style: Style) -> Drawing:
         box = symbols.entry("box").draw(lines, nc, style)
         motor = symbols.entry("motor").draw(lines, nc, style)
@@ -875,8 +877,8 @@ def test_a_box_with_an_earth_stub_has_no_description_slot_on_either_path(
     upright = symbols.symbol("drive", style=directed(style, UPRIGHT))
     assert contract(level) == contract(upright)
     for sym in (level, upright):
-        assert sym.earth is not None and sym.earth.description is None
-        assert "description" not in {slot.name for slot in sym.slots_at("earth")}
+        assert sym.earth is not None and sym.earth.description is not None
+        assert "description" in {slot.name for slot in sym.slots_at("earth")}
 
 
 def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
@@ -889,7 +891,7 @@ def test_a_prox_on_one_line_has_a_return_pin_and_on_two_lines_none() -> None:
 
 REQUIRED: dict[str, set[str]] = {
     "outside": {"tag", "description", "refs", "pin"},
-    "inside": {"tag", "port", "refs", "pin"},
+    "inside": {"tag", "port", "description", "refs", "pin"},
     "card": {"tag", "refs", "pin", "address"},
     "marking": {"refs", "strip", "screw"},
     "cable": {"cable", "description", "refs", "pin"},

@@ -39,7 +39,7 @@ HEATER = Entry(heater, per_line=False)
 | `names` | The symbol prints |
 |---|---|
 | `"outside"`, the default | a tag, a description, references, and each pin's name outside the symbol |
-| `"inside"` | a tag, references, and each pin's name inside a box |
+| `"inside"` | a tag, a description, references, and each pin's name inside a box |
 | `"card"` | the texts of a PLC card: a tag, references, and each terminal's name and each PLC address inside a box |
 | `"marking"` | references, and a strip and a screw |
 | `"cable"` | a tag, a description, references, and the marking of each core |
