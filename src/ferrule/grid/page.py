@@ -554,7 +554,11 @@ def _refer(
                         label, *put.flow.xy(put.flow.along(cx, cy), put.flow.across(mx, my))
                     )
                     for port in grid.cells[track, column].ports:
-                        if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
+                        # The bare lead of an output has no point, so it is no place that
+                        # the figure can send the reader to (`ferrule.grid.outlets`).
+                        if port.pin is None or port.point is None:
+                            continue
+                        if key := figures.block_pin(devices, port.pin):
                             rows.setdefault(key, []).append(spot)
             # A reference to an arrow names the place where its first line ends.
             first_pin = put.glyphs[index].pins[0]

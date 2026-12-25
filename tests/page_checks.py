@@ -332,7 +332,10 @@ def _first_rows(
                 along = flow.along(box.x + box.w / 2, box.y + box.h / 2)
                 spot = xref.Spot(page.label, *flow.xy(along, flow.across(*at)))
                 for port in put.grid.cells[track, column].ports:
-                    if port.pin is not None and (key := figures.block_pin(devices, port.pin)):
+                    # The bare lead of an output has no point, and no figure cites it.
+                    if port.pin is None or port.point is None:
+                        continue
+                    if key := figures.block_pin(devices, port.pin):
                         on = first.setdefault(key, {})
                         on.setdefault(page.label, xref.cite(spot, style))
     return first

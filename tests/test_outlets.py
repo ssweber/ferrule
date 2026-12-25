@@ -322,6 +322,11 @@ def test_a_transformer_with_a_figure_keeps_a_lead_with_the_name_of_each_output(
     assert {"X1", "X2"} <= {
         e.text for e in page.placed.entries if isinstance(e.at, AtSlot) and e.at.glyph == index
     }
+    # A type that states no `sides` can take a figure for each group of pins.
+    figures = [f for each in found.pages for f in each.figures if f.device == "T1"]
+    zones = {t.pin: t.zone.text for f in figures for t in f.terminals if t.zone is not None}
+    second = found.pages[1].placed.grid.label
+    assert zones["X1"].startswith(f"({second}")
 
 
 BLOCK = 'with Sheet("B"):\n    with power(T1["X1", "X2"]): load(T2)\n'
