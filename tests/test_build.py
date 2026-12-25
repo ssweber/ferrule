@@ -2023,9 +2023,11 @@ def test_a_pin_that_a_row_and_a_pin_put_on_two_points(tmp_path: Path) -> None:
 def test_two_rails_on_one_point(tmp_path: Path) -> None:
     text = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
     path, built = build_text(tmp_path, text, "panel.py")
-    finding = found(built.findings, "two-sources", path, 18)
-    assert finding.message in ("shorts DC_24V and DC_0V", "shorts DC_0V and DC_24V")
-    assert "connect it to one of them only" in finding.hint
+    finding = found(built.findings, "rows-joined", path, 17)
+    assert (
+        finding.message == "These lines come from different points, and R1:A1 would connect them."
+    )
+    assert finding.hint == "start these lines from one point, or give each a load of its own"
 
 
 TWO_SUPPLIES = """\

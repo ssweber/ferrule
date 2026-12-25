@@ -70,7 +70,9 @@ def found(built: BuiltProject, code: str = CODE) -> list[Finding]:
 def said(built: BuiltProject) -> list[str]:
     """Return what each warning says before its last words, which are the same in all."""
     each = found(built)
-    assert all(f.level == "warning" and f.problem.endswith(NO_LOAD) for f in each)
+    assert all(f.problem.endswith(NO_LOAD) for f in each)
+    # Only a short with no contact in it is an error.
+    assert all((f.level == "error") == (" reaches " in f.problem) for f in each)
     return sorted(f.problem.removesuffix(NO_LOAD) for f in each)
 
 
@@ -118,7 +120,7 @@ SHORTS = {
     "a fuse alone": (
         'FU1 = Fuse("FU1").pin("1", P).pin("2", N)',
         "pass",
-        ["FU1 shorts P to N when it is closed"],
+        ["P reaches N through FU1"],
     ),
     "two lines of 480 VAC": (
         'LS1.pin("13", L1).pin("14", L2)',
@@ -134,7 +136,7 @@ SHORTS = {
         'M2 = Motor("M2")\nCB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)',
         'CB2.pin({"1": L2, "3": L3, "5": L1, "2": CB1["2"], "4": CB1["4"], "6": CB1["6"]})\n'
         "with power(L1, L2, L3), wire(CB1): load(M2)",
-        ["CB1 and CB2 closed together short L1 to L2"],
+        ["L1 reaches L2 through CB1 and CB2"],
     ),
     "a switch before the relay that it follows": (
         f'{R1}\nR1.pin("13", LS3["14"]).pin("14", N)',
@@ -277,10 +279,6 @@ RIGHT = {
         "with power(P), wire(S1.hand) as A: ...\nwith power(N), wire(S1.auto) as B: ...\n"
         'LS1.pin("13", A).pin("14", B)',
     ),
-    "two contacts of a drum switch": (
-        'D1 = Drum("D1").pin({"1": P, "4": N})',
-        'D1.pin("2", D1["3"])',
-    ),
     "two supplies in parallel": (
         'PS1, PS2 = PowerSupply("PS1", volts_out="24vdc"), PowerSupply("PS2", volts_out="24vdc")\n'
         'PS2.pin("-", PS1.neg())\nLS1.pin("13", PS1.pos()).pin("14", PS2.pos())',
@@ -311,6 +309,19 @@ RIGHT = {
 @pytest.mark.parametrize("name", RIGHT)
 def test_a_drawing_with_no_such_short_gets_no_warning(tmp_path: Path, name: str) -> None:
     assert said(build(tmp_path, *RIGHT[name])) == []
+
+
+def test_the_warning_says_when_a_type_does_not_tell_what_moves_its_contacts(tmp_path: Path) -> None:
+    devices = 'D1 = Drum("D1").pin({"1": P, "4": N}).pin("2", LS1["13"]).pin("3", LS1["14"])'
+    (one,) = found(build(tmp_path, devices, "pass"))
+    assert one.message == (
+        "D1.a, D1.b and LS1 closed together short P to N, with no load between. The drawing does "
+        "not show whether D1.a and D1.b close together."
+    )
+    assert one.hint == (
+        "put a load in series with D1.a, D1.b and LS1, or connect one side to another point. If "
+        "they never close together, use a type that says what moves them, such as Selector"
+    )
 
 
 @pytest.mark.parametrize("aux", ["", ', aux="NC"'], ids=["no interlock", "interlock"])

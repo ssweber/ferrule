@@ -412,13 +412,16 @@ def test_a_sensor_output_that_meets_a_contact_is_a_warning(tmp_path: Path) -> No
     assert "rows-joined" not in {code for code, _ in codes}
 
 
-def test_two_sensors_in_an_or_have_no_finding(tmp_path: Path) -> None:
+def test_two_sensors_in_an_or_are_an_error(tmp_path: Path) -> None:
     text = drawing(
         'LS1 = Sensor("LS1")\n    LS2 = Sensor("LS2")',
         "    with power(P, ret=N):\n        with wire(Or(LS1, LS2)): load(R1)\n",
     )
     _, built = build_all(tmp_path, text)
-    assert built.findings == []
+    assert [f.message for f in built.errors] == [
+        "LS1.contact[1] and LS2.contact[1] are solid-state outputs, and this Or would join them "
+        "in parallel."
+    ]
 
 
 # ── Pin labels ────────────────────────────────────────────────────────
