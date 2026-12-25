@@ -6,12 +6,13 @@ an output, such as a drive's. Each pole and each line gets two currents. The
 *most* current is an upper limit. The *sure* current flows in one state of the
 contacts that the build checks, so it is an error over the rating.
 
-Fuses, breakers, the heaters of an overload, disconnects and reactors count
-as closed. Poles of a contactor or a soft starter, contacts and outputs may
-be open or closed. When closed parts alone would short a supply, those parts
-may be open too. So with two supplies on one bus, each behind its own main
-breaker, one of the two breakers is open. With two main breakers on one
-supply, the build counts both as closed.
+Fuses, breakers, the heaters of an overload, disconnects, and parts that only
+pass current, such as reactors, count as closed (`feeders.Side.closed`). Poles
+of a contactor or a soft starter, contacts and outputs may be open or closed.
+When closed parts alone would short a supply, those parts may be open too. So
+with two supplies on one bus, each behind its own main breaker, one of the two
+breakers is open. With two main breakers on one supply, the build counts both
+as closed.
 
 The contacts that one coil, lever or button moves change together, also when
 they are on blocks that are mounted on the device. Two of them are closed
@@ -130,9 +131,10 @@ from itertools import combinations, permutations, product
 from operator import and_, or_
 from typing import Literal
 
+from ferrule.feeders import Side as PartSide
 from ferrule.movers import throw_of
 from ferrule.opened import Pole, Source, by_name, paths_in
-from ferrule.parts import Contact, Load, Through
+from ferrule.parts import Load, Through
 from ferrule.parts import Source as Output
 from ferrule.phasors import Share, Sum, Way, angle, direction, largest, most, plain, rank
 from ferrule.project import DeviceRec, name_order
@@ -508,7 +510,8 @@ class Net:
                             side = movers.setdefault(mover, len(movers)), spots
                             self.counts[side[0]] = count
                             trips = bool(part.protects)
-                            link = Link((a, b), side, trips or _is_closed(rec, name), trips)
+                            closed = trips or PartSide(rec, name, nc=False).closed
+                            link = Link((a, b), side, closed, trips)
                             self.links[id(rec), name, i] = link
         # Two AC lines are a short, whatever their supplies are, and so are two outputs of one
         # device. The build needs to know no voltage for that.
@@ -851,21 +854,6 @@ def _winding(taker: Taker, leads: tuple[int, ...], share: float) -> Taker:
         amps *= share
         load = replace(load, amps=amps, winding=True)
     return Taker(load, amps, leads, taker)
-
-
-def _is_closed(rec: DeviceRec, name: str) -> bool:
-    """Return whether the part *name* of *rec* stays closed in normal running.
-
-    The caller handles fuses and breakers. A pole of a device with a load,
-    such as a soft starter, is switched.
-    """
-    return not (
-        isinstance(rec.parts[name], Contact)
-        or rec.contactor
-        or any(isinstance(x, Load) for x in rec.parts.values())
-        or any(x.output and name in x.parts for x in rec.groups.values())
-        or any(x.kind == "draw" and name in x.parts for x in rec.values)
-    )
 
 
 def _is_line(model: Model, number: int) -> bool:

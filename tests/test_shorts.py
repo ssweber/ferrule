@@ -277,10 +277,6 @@ RIGHT = {
         "with power(P), wire(S1.hand) as A: ...\nwith power(N), wire(S1.auto) as B: ...\n"
         'LS1.pin("13", A).pin("14", B)',
     ),
-    "two contacts of a drum switch": (
-        'D1 = Drum("D1").pin({"1": P, "4": N})',
-        'D1.pin("2", D1["3"])',
-    ),
     "two supplies in parallel": (
         'PS1, PS2 = PowerSupply("PS1", volts_out="24vdc"), PowerSupply("PS2", volts_out="24vdc")\n'
         'PS2.pin("-", PS1.neg())\nLS1.pin("13", PS1.pos()).pin("14", PS2.pos())',
@@ -311,6 +307,19 @@ RIGHT = {
 @pytest.mark.parametrize("name", RIGHT)
 def test_a_drawing_with_no_such_short_gets_no_warning(tmp_path: Path, name: str) -> None:
     assert said(build(tmp_path, *RIGHT[name])) == []
+
+
+def test_the_warning_says_when_a_type_does_not_tell_what_moves_its_contacts(tmp_path: Path) -> None:
+    devices = 'D1 = Drum("D1").pin({"1": P, "4": N}).pin("2", LS1["13"]).pin("3", LS1["14"])'
+    (one,) = found(build(tmp_path, devices, "pass"))
+    assert one.message == (
+        "D1.a, D1.b and LS1 closed together short P to N, with no load between. The drawing does "
+        "not show whether D1.a and D1.b close together."
+    )
+    assert one.hint == (
+        "put a load in series with D1.a, D1.b and LS1, or connect one side to another point. If "
+        "they never close together, use a type that says what moves them, such as Selector"
+    )
 
 
 @pytest.mark.parametrize("aux", ["", ', aux="NC"'], ids=["no interlock", "interlock"])

@@ -8,6 +8,7 @@ the usual run builds every pair in every spelling, and takes no sample.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,13 @@ from test_parallel_outputs import (
     drawing,
 )
 
+import ferrule
 from ferrule.built import BuiltProject
+from ferrule.device import Device
 from ferrule.grid.page import package
+from ferrule.hardware import automationdirect, generic
+from ferrule.parts import Part, Through
+from ferrule.project import DeviceRec
 
 # The finding at a load or in an `Or`, and the one at a terminal, a bank or a core. An error has
 # an exclamation mark.
@@ -40,15 +46,14 @@ STATES = {
     "outputs in parallel while contacts are closed": ("outputs-both-on", "outputs-both-on"),
     "a wire past a part": ("bypassed!", "bypassed!"),
     "a wire past parts in series": ("rows-joined!", "rows-joined!"),
-    # Two sides of one supply, with only wires, fuses and breakers between them.
+    # Two sides of one supply, and nothing between them opens in normal running.
     "a short": ("rows-joined!", "rows-joined!"),
     "a short while contacts are closed": ("short-when-closed", "short-when-closed"),
     "a short while both contactors are on": ("contactors-both-on", "contactors-both-on"),
-    # No position of the switch or the relay closes both contacts.
+    # No position of the switch or the relay closes both contacts, or a coil never has power.
     "never closed together": ("", ""),
-    # `short-when-closed` leaves out a drum switch, whose type doesn't say what moves its contacts,
-    # and a relay whose coil has no power.
-    "a short that the drawing can't show": ("", ""),
+    # Whether rows of starters may meet at a terminal is an open question (#420).
+    "two poles of one contactor": ("", "rows-joined!"),
     # Whether two supplies may meet is a question for Sam.
     "two supplies": ("", "rows-joined!"),
     "two supplies on one wire": ("two-sources!", "rows-joined!"),
@@ -63,10 +68,19 @@ RELAYS = "".join(
 )
 SPARE = "".join(f'K{n} = ControlRelay("K{n}", contacts="NO NC").spare("coil")\n' for n in (1, 2))
 BREAKERS = 'CB1, CB2 = Breaker("CB1", poles=1), Breaker("CB2", poles=1)\n'
+CB = 'CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)\n'
 DRUM = 'DR1 = Drum("DR1")\n'
+MAIN = 'DS1 = Disconnect("DS1", main=True)\n@with power(L1, L2, L3): feed(DS1)\n'
+METERS = 'PM1 = Meter("PM1").pin({"V": P, "0": N1})\n'
+# The three poles of a contactor on one line.
+POLES = (
+    'C3 = Contactor("C3").pin(Return, N1)\nB3 = LimitSwitch("B3")\n'
+    "@with power(P), wire(B3): load(C3)\n@with power(P, P, P): feed(C3.poles)\n"
+)
 OUTPUTS = 'DO1 = TwoCommons("DO1")\n'
 SUPPLY = 'PS1 = PowerSupply("PS1", volts_out="24vdc").pin("L", L1).pin("N", L2).pin(Earth, PE)\n'
 TYPES = """\
+from ferrule.hardware.automationdirect import *
 @dataclass(kw_only=True)
 class TwoCommons(PlcModule):
     a = Through("C1", "1", symmetric=True)
@@ -77,6 +91,11 @@ class TwoCommons(PlcModule):
 class Drum(Device):
     a = Contact(no=("1", "2"))
     b = Contact(no=("3", "4"))
+@dataclass(kw_only=True)
+class Meter(Device):
+    a = Through("1", "2")
+    b = Through("3", "4")
+    supply = Load("V", Return("0"), symbol="box")
 """
 # The state, the devices, and the two ways. A way is a source and the parts after it. A line of
 # the devices that starts with an `@` is a row.
@@ -206,14 +225,54 @@ PAIRS: dict[str, Pair] = {
         ("L1", "K1.contact[1]"),
         ("L2", "~K1.contact[2]"),
     ),
+    # The type of the switch doesn't say what moves its contacts, so they may close together.
     "two lines, a drum switch": (
-        "a short that the drawing can't show",
+        "a short while contacts are closed",
         DRUM,
         ("L1", "DR1.a"),
         ("L2", "DR1.b"),
     ),
+    "plus and minus, a drum switch": (
+        "a short while contacts are closed",
+        SUPPLY + DRUM,
+        ("PS1.pos", "DR1.a"),
+        ("PS1.neg", "DR1.b"),
+    ),
+    "two lines behind the main disconnect": ("a short", MAIN, ('DS1["2"]', ""), ('DS1["4"]', "")),
+    "two lines behind the main disconnect, two fuses": (
+        "a short",
+        MAIN + FUSES,
+        ('DS1["2"]', "D1"),
+        ('DS1["4"]', "D2"),
+    ),
+    "two lines, two power meters": ("a short", METERS, ("L1", "PM1.a"), ("L2", "PM1.b")),
+    "two lines, a power meter": ("a short", METERS, ("L1", "PM1.a"), ("L2", "")),
+    "two lines, a power meter and a switch": (
+        "a short while contacts are closed",
+        METERS + LS,
+        ("L1", "PM1.a, LS1"),
+        ("L2", ""),
+    ),
+    "one line, two poles of a power meter": (
+        "parallel paths",
+        METERS,
+        ("L1", "PM1.a"),
+        ("L1", "PM1.b"),
+    ),
+    "two fuses behind one pole of a contactor": (
+        "parallel paths",
+        POLES + FUSES,
+        ('C3["2T1"]', "D1"),
+        ('C3["2T1"]', "D2"),
+    ),
+    "two poles of one contactor": (
+        "two poles of one contactor",
+        POLES,
+        ('C3["2T1"]', ""),
+        ('C3["4T2"]', ""),
+    ),
     "two lines, two relays with no coil circuit": (
-        "a short that the drawing can't show",
+        "never closed together",
         SPARE,
         ("L1", "K1.contact[1]"),
         ("L2", "K2.contact[1]"),
@@ -242,6 +301,12 @@ BRANCHES = {
 AT_TERMINAL = {"a terminal", "terminals that a row joins", "banks that a comb joins", "a core"}
 
 
+def to_load(start: str) -> str:
+    """Return the rows from the place *start* of `ROWS` to the load, if the rows end on no load."""
+    joined = "with power(TB[9]): feed(TB[10])\n" if start == "TB[10]" else ""
+    return joined + (f"with power({start}): load(R1)\n" if start else "")
+
+
 def spellings(pair: Pair) -> dict[str, str]:
     """Return the rows of *pair* at each place of `ROWS` and `BRANCHES` that can hold them.
 
@@ -256,9 +321,7 @@ def spellings(pair: Pair) -> dict[str, str]:
                 f"with power({start}){f', wire({parts})' if parts else ''}: {end}\n"
                 for (start, parts), end in (lands[::-1] if swapped else lands)
             )
-            if after == "TB[10]":
-                text += "with power(TB[9]): feed(TB[10])\n"
-            found[place + swapped] = text + (f"with power({after}): load(R1)\n" if after else "")
+            found[place + swapped] = text + to_load(after)
         for place, ends in BRANCHES.items():
             if all(parts for _, parts in ways):
                 points = "".join(
@@ -275,13 +338,18 @@ def spellings(pair: Pair) -> dict[str, str]:
     return found
 
 
-def build(tmp_path: Path, devices: str, sheet: str) -> BuiltProject:
-    """Build *sheet* with *devices*, whose lines that start with an `@` are rows."""
+def written(devices: str, sheet: str) -> str:
+    """Return the file with *sheet* and *devices*, whose lines that start with an `@` are rows."""
     lines = devices.splitlines(keepends=True)
     parts = "".join(line for line in lines if not line.startswith("@"))
     first = "".join(line[1:] for line in lines if line.startswith("@"))
     text = drawing(STRIP + parts, first + sheet, CABLE).replace("MAIN = ", f"{TYPES}MAIN = ", 1)
-    return build_text(tmp_path, three_lines(text), "panel.py")[1]
+    return three_lines(text)
+
+
+def build(tmp_path: Path, devices: str, sheet: str) -> BuiltProject:
+    """Build the file that `written()` returns."""
+    return build_text(tmp_path, written(devices, sheet), "panel.py")[1]
 
 
 def answer(built: BuiltProject) -> str:
@@ -311,31 +379,96 @@ def test_a_pair_has_the_answer_of_its_state_in_every_spelling(tmp_path: Path, na
     assert found == expected
 
 
-PAST = "A wire leads past parts in series, and {} would join its two ends."
-# The devices, the rows, and the message of each error.
+# The devices, the rows, and the message and the hint of the error.
 PAST_PARTS = {
-    "a coil": (LS, "with power(P), wire(LS1, LS2): load(R1)\nwith power(P): load(R1)\n", "R1:A1"),
+    "a coil": (
+        LS,
+        "with power(P), wire(LS1, LS2): load(R1)\nwith power(P): load(R1)\n",
+        "A wire connects P to R1:A1 around LS1 and LS2, so they switch nothing.",
+        "remove that wire, or the row through LS1 and LS2",
+    ),
     "a terminal, beside two sensors": (
         PX + LS,
-        "with power(P):\n    with wire(PX1, LS1): feed(TB[9])\n    with wire(PX2, LS2): feed(TB[9])\n"
+        "with power(P):\n    with wire(PX2, LS2): feed(TB[9])\n    with wire(PX1, LS1): feed(TB[9])\n"
         "    feed(TB[9])\nwith power(TB[9]): load(R1)\n",
-        "TB:9",
+        "A wire connects P to TB:9 around PX1.contact[1] and LS1, so they switch nothing.",
+        "remove that wire, or the row through PX1.contact[1] and LS1",
     ),
     "a name along the row": (
         LS,
         "with power(P):\n    with wire(LS1) as X: ...\nwith power(X):\n"
         "    with wire(LS2, LS3): load(R1)\n    load(R1)\n",
-        "R1:A1",
+        "A wire connects LS1:14 to R1:A1 around LS2 and LS3, so they switch nothing.",
+        "remove that wire, or the row through LS2 and LS3",
+    ),
+    "an Or": (
+        LS,
+        "with power(P), wire(LS1) as X: ...\n"
+        "with power(P), wire(Or(And(X, TB[9]), And(X, LS2, LS3, TB[9]))): load(R1)\n",
+        "A wire connects LS1:14 to TB:9 around LS2 and LS3, so they switch nothing.",
+        "remove that wire, or the branch through LS2 and LS3",
+    ),
+    "three lines": (
+        CB + 'M1 = Motor("M1").pin(Earth, PE)\n',
+        "with power(L1, L2, L3), wire(CB1, CB2): load(M1)\nwith power(L1, L2, L3): load(M1)\n",
+        "A wire connects L1 to M1:T1 around CB1 and CB2, so they switch nothing. "
+        "A wire connects L2 to M1:T2 around CB1 and CB2, so they switch nothing. "
+        "A wire connects L3 to M1:T3 around CB1 and CB2, so they switch nothing.",
+        "remove those wires, or the row through CB1 and CB2",
+    ),
+    # The error is about the short, because it is the worse fault.
+    "a second line": (
+        LS,
+        "with power(P), wire(LS1, LS2): load(R1)\nwith power(P): load(R1)\n"
+        "with power(N1): load(R1)\n",
+        "These lines come from different points, and R1:A1 would connect them.",
+        "start these lines from one point, or give each a load of its own",
+    ),
+    "two parts beside one": (
+        LS,
+        "with power(P), wire(LS1, Or(LS2, LS3)): load(R1)\nwith power(P): load(R1)\n",
+        "A wire connects P to R1:A1 around LS1 and LS2, so they switch nothing.",
+        "remove that wire, or the row through LS1 and LS2",
     ),
 }
 
 
 @pytest.mark.parametrize("name", PAST_PARTS)
 def test_the_error_says_that_a_wire_leads_past_the_parts(tmp_path: Path, name: str) -> None:
-    devices, sheet, place = PAST_PARTS[name]
+    devices, sheet, message, hint = PAST_PARTS[name]
     r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
     built = build(tmp_path, r1 + devices, sheet)
-    assert [f.message for f in built.errors if f.code in CODES] == [PAST.format(place)]
+    (one,) = (f for f in built.errors if f.code in CODES)
+    assert (one.message, one.hint) == (message, hint)
+
+
+# Each row has two lines, and the device joins the two pins that they land on.
+ON_JOINED_PINS = {
+    "two lines": ("with power(L1, L2): load(W1)\n", "a short"),
+    "two lines through a breaker": ("with power(L1, L2), wire(CB1): load(W1)\n", "a short"),
+    "a line and its neutral": ("with power(P, N1): load(W1)\n", "a short"),
+    "two lines through a switch each": (
+        "with power(L1), wire(LS1) as X: ...\nwith power(L2), wire(LS2) as Y: ...\n"
+        "with power(X, Y): load(W1)\n",
+        "a short while contacts are closed",
+    ),
+    "one line": ("with power(L1, L1): load(W1)\n", "parallel paths"),
+}
+
+
+@pytest.mark.parametrize("name", ON_JOINED_PINS)
+def test_the_lines_of_one_row_can_meet_on_pins_that_the_device_joins(
+    tmp_path: Path, name: str
+) -> None:
+    sheet, state = ON_JOINED_PINS[name]
+    devices = f'W1 = Twin("W1").pin(Return, L3)\nCB1 = Breaker("CB1", poles=2)\n{LS}'
+    built = build(tmp_path, devices, sheet)
+    assert answer(built) == STATES[state][0]
+    for found in built.errors:
+        if found.code == "rows-joined":
+            assert found.message == (
+                "These lines come from different points, and W1:1 would connect them."
+            )
 
 
 # Two switches feed a terminal, and the terminal feeds the common V1 of the PLC.
@@ -362,7 +495,6 @@ CONTACTORS = "".join(
     f"@with power(P), wire(B{n}): load(C{n})\n"
     for n in (1, 2)
 )
-CB = 'CB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)\n'
 DS = 'DS1, DS2 = Disconnect("DS1"), Disconnect("DS2")\n'
 STRAIGHT, REVERSED, TWO_TURNED = "L1, L2, L3", "L3, L2, L1", "L2, L1, L3"
 MOTORS: dict[str, Pair] = {
@@ -389,7 +521,7 @@ MOTORS: dict[str, Pair] = {
     "wires, two lines of three turned": ("a short", "", (STRAIGHT, ""), (TWO_TURNED, "")),
     "two disconnects": ("parallel paths", DS, (STRAIGHT, "DS1"), (STRAIGHT, "DS2")),
     "two disconnects, reversed": (
-        "a short while contacts are closed",
+        "a short",
         DS,
         (STRAIGHT, "DS1"),
         (REVERSED, "DS2"),
@@ -450,6 +582,109 @@ def test_solid_state_relays_may_reverse_a_motor_through_terminals(
     assert answer(built) == ""
     ends = {(str(w.start), str(w.end)) for w in built.wires}
     assert {("Q1:2", "TB:9"), ("Q2:2", "TB:10"), ("Q3:2", "TB:9"), ("Q4:2", "TB:10")} <= ends
+
+
+# ── every part that passes current ──────────────────────────────────────
+
+SHIPPED = {
+    name: kind
+    for module in (generic, automationdirect)
+    for name in module.__all__
+    if isinstance(kind := getattr(module, name), type) and issubclass(kind, Device)
+}
+# The declaration of each type that needs more than a tag to have all its parts. A block is
+# mounted on its host. The last types are a user's own.
+DECLARED = {
+    "AuxBlock": 'Contactor("X1").mount(AuxBlock(aux="NO NC"))',
+    "Breaker": 'Breaker("X1", poles=3)',
+    "C0_04AD_1": 'C0_04AD_1("X1", cpu=PLC1)',
+    "C0_04THM": 'C0_04THM("X1", cpu=PLC1)',
+    "C0_16ND3": 'C0_16ND3("X1", cpu=PLC1)',
+    "C0_16TD2": 'C0_16TD2("X1", cpu=PLC1)',
+    "ContactBlock": 'Pushbutton("X1").mount(ContactBlock(contacts="NO NC"))',
+    "Contactor": 'Contactor("X1", aux="NO NC")',
+    "ControlRelay": 'ControlRelay("X1", contacts="NO NC")',
+    "Cordset": 'Cordset("X1", connector=M12_4)',
+    "ECX1030": 'Pushbutton("X1").mount(ECX1030())',
+    "ECX1040": 'Pushbutton("X1").mount(ECX1040())',
+    "Extension": 'Extension("X1", connector=M12_4)',
+    "FieldBox": 'FieldBox("X1", connector=M12_4)',
+    "Motor": 'Motor("X1", speed_switch="NO")',
+    "PH50MLI": 'PH50MLI("X1", primary="480vac", secondary="120vac")',
+    "Pushbutton": 'Pushbutton("X1", contacts="NO NC")',
+    "Selector": 'Selector("X1", positions="HAND OFF AUTO", contacts="HAND AUTO")',
+    "TimerBlock": 'Contactor("X1").mount(TimerBlock(on_delay="5 s"))',
+    "TimerRelay": 'TimerRelay("X1", on_delay="5 s", contacts="NO NC")',
+    "Transformer": 'Transformer("X1", primary="480vac", secondary="120vac")',
+    "Diode": 'Diode("X1")',
+    "Drum": 'Drum("X1")',
+    "Meter": 'Meter("X1")',
+}
+# The parts that conduct in normal running. Every other part has a contact or an output that
+# can open.
+CLOSED = {
+    "Breaker.poles",
+    "Disconnect.poles",
+    "FusedDisconnect.poles",
+    "Fuse.poles",
+    "Overload.poles",
+    "Diode.d",
+    "Meter.a",
+    "Meter.b",
+}
+
+
+def power_to(recs: list[DeviceRec], used: Part) -> str:
+    """Return the `.pin()` that gives power to each load of X1 with no pin of the part *used*."""
+    pins: dict[str, str] = {}
+    for rec in recs:
+        for part in rec.parts.values():
+            first, *others = part.pin_names or [""]
+            if part.role == "Load" and not {first, *others} & {*used.pin_names}:
+                pins |= {first: "P", **dict.fromkeys(others, "N1")}
+    return f"X1.pin({{{', '.join(f'{json.dumps(pin)}: {rail}' for pin, rail in pins.items())}}})\n"
+
+
+@pytest.mark.parametrize("name", sorted(SHIPPED.keys() | DECLARED))
+def test_a_line_through_any_part_that_meets_another_line_has_one_answer(
+    tmp_path: Path, name: str
+) -> None:
+    """L1 comes through the part and L2 along a wire, and they meet at a coil or at a terminal."""
+    default = f'{name}("X1")'
+    devices = f"{PLC}X1 = {DECLARED.get(name, default)}\n"
+    path = tmp_path / "parts.py"
+    path.write_text(written(devices, "pass"), encoding="utf-8")
+    project = ferrule.record(path)
+    assert not project.findings, f"list the declaration of {name} in DECLARED"
+    recs = [rec for rec in project.devices if rec.tag == "X1"]
+    (rec,) = (rec for rec in recs if rec.type == name)
+    # One part of each family is enough, such as one of 16 outputs.
+    parts: dict[tuple[str, bool, bool], tuple[str, Through]] = {}
+    for part_name, part in rec.parts.items():
+        if isinstance(part, Through):
+            family = part_name.partition("[")[0], bool(part.poles), bool(part.nc)
+            parts.setdefault(family, (part_name, part))
+    found, expected = {}, {}
+    for part_name, part in parts.values():
+        for sign, poles in [side for side in (("", part.poles), ("~", part.nc)) if side[1]]:
+            state = "a short while contacts are closed"
+            if f"{name}.{part_name}" in CLOSED:
+                state = "a short"
+            elif f"{name}.{part_name}" == "LoopTransmitter.loop":
+                # The transmitter limits the current, so this is no short.
+                state = "two loops"
+            lines = ", ".join(["L1", "L3", "L3"][: len(poles)])
+            ends = ", ".join(["X", "Y", "Z"][: len(poles)])
+            way = f"with power({lines}), wire({sign}{rec.part_text(part_name)}) as ({ends},): ...\n"
+            power = power_to(recs, part)
+            for place in ("a coil", "a terminal"):
+                one, two, after = ROWS[place]
+                sheet = f"{way}with power(X): {one}\nwith power(L2): {two}\n{to_load(after)}"
+                r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
+                key = f"{sign}{part_name} at {place}"
+                found[key] = answer(build(tmp_path, r1 + devices + power, sheet))
+                expected[key] = STATES[state][place in AT_TERMINAL]
+    assert found == expected
 
 
 # ── an `Or` that the build refuses ──────────────────────────────────────

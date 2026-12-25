@@ -36,15 +36,15 @@ def short_when_closed(model: Model) -> list[Finding]:
     """Warn about each set of contacts that joins two sides of one supply while they are closed.
 
     The potential of a source goes through a closed contact, switch or output
-    as through a wire, and stops at a load. Fuses, breakers and disconnects are
-    closed. A message names one only when closed parts alone short the supply.
-    These get no warning:
+    as through a wire, and stops at a load. Fuses, breakers, disconnects and
+    parts that only pass current are closed (`feeders.Side.closed`). A message
+    names one only when closed parts alone short the supply. These get no
+    warning:
 
     - Contacts that no position of one coil, lever or button closes together,
       such as the NO and the NC contact of one relay.
     - Contacts of two relays whose coils never have power together, and those
       of a relay whose coil has no power at all (`_can_be`).
-    - Two contacts of a drum switch, whose type doesn't say what moves them.
     - Two contactors that are on together, when the check `contactors-both-on`
       looks at them or they have a mechanical interlock.
     - Contacts between the test outputs of a safety relay (`channels`).
@@ -52,6 +52,10 @@ def short_when_closed(model: Model) -> list[Finding]:
 
     Each state gets one warning, for the first two sides that it shorts. A
     state that closes all that an earlier one closes gets none.
+
+    Some types don't say what moves their contacts, such as a drum switch with
+    a `Contact` for each pole. The message then says that the drawing doesn't
+    show whether two such contacts close together.
 
     A warning can be wrong about a relay that must be off, such as R2 when one
     switch feeds R1 and R2. The check doesn't look for power at its coil.
@@ -81,7 +85,6 @@ def short_when_closed(model: Model) -> list[Finding]:
             if (
                 not any(_asks(need, less) for less, _ in found)
                 and not any(len(hosts & each) > 1 for each in apart)
-                and not _unlisted(way)
                 and _can_be(model, net, need, coils)
             ):
                 hot = [coils[x][:2] for x in _on(need, coils)]
@@ -126,15 +129,16 @@ def _asks(need: Sides, less: Sides) -> bool:
     return all(narrow(need, side) == need for side in less)
 
 
-def _unlisted(way: list[Pole]) -> bool:
-    """Say whether two contacts of *way* are on one device that doesn't say what moves them."""
-    alone = {
-        (id(rec), name)
-        for rec, name, _ in way
-        if isinstance(rec.parts[name], Contact)
-        and throw_of(rec, name, nc=False)[0] == (id(rec), "part", name)
-    }
-    return len(alone) > len({rec for rec, _ in alone})
+def _unlisted(way: list[Pole]) -> set[str]:
+    """Return the contacts of *way* that share a device whose type doesn't say what moves them."""
+    alone: dict[int, set[str]] = {}
+    for rec, name, i in way:
+        part = rec.parts[name]
+        own = throw_of(rec, name, nc=False)[0] == (id(rec), "part", name)
+        if isinstance(part, Contact) and own:
+            text = side_name(rec, name, nc=i >= len(part.poles))
+            alone.setdefault(id(rec), set()).add(text)
+    return {text for texts in alone.values() if len(texts) > 1 for text in texts}
 
 
 def _on(need: Sides, coils: dict[int, Coil]) -> list[int]:
@@ -209,6 +213,11 @@ def _finding(
         )
     frames = (site(where, label) for where, label in sites.items())
     problem = f"{joined([*codes])} {short}, with no load between."
+    if unlisted := _unlisted(way):
+        names = joined(sorted(unlisted, key=name_order))
+        problem += f" The drawing does not show whether {names} close together."
+        rest = "use a type that says what moves them, such as Selector"
+        hint = Hint(hint, f". If they never close together, {rest}")
     return finding("short-when-closed", *frames, problem=problem, hint=hint, level="warning")
 
 

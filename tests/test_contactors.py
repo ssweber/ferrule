@@ -364,28 +364,33 @@ def test_a_third_contactor_that_a_pin_wires_backwards_is_an_error(tmp_path: Path
     assert "rows-joined" in codes(build(tmp_path, text))
 
 
-# Parts that are no contactor, with the way that a row names their poles.
-STARTERS = {
-    "a disconnect": ('DS1 = Disconnect("DS1")\n', "DS1.poles"),
-    "a breaker": ('CB2 = Breaker("CB2", poles=3)\n', "CB2.poles"),
-}
+def beside_contactors(
+    tmp_path: Path, device: str, poles: str, two: bool, step: int
+) -> BuiltProject:
+    """Build a motor at terminals that C1, C2 when *two*, and the *poles* of *device* feed."""
+    parts = ["C1", poles, *(["C2"] if two else [])]
+    ways = [f"with power(L1, L2, L3), wire({part}): feed(TB[1, 2, 3])\n" for part in parts]
+    rows = "".join(ways[::step]) + "with power(TB[1, 2, 3]): load(MTR1)\n"
+    return build(tmp_path, drawing(rows, ol=TB, more=device) + ("" if two else "C2.spare()\n"))
 
 
-@pytest.mark.parametrize("swapped", [False, True])
-@pytest.mark.parametrize("more", ["", "wire(C2): feed(TB[1, 2, 3])"], ids=["one", "two"])
-@pytest.mark.parametrize("name", STARTERS)
-def test_another_part_beside_contactors_stays_an_error(
-    tmp_path: Path, name: str, more: str, swapped: bool
-) -> None:
-    device, poles = STARTERS[name]
-    ways = [f"wire({way}): feed(TB[1, 2, 3])" for way in ("C1", poles)] + ([more] if more else [])
-    rows = "".join(f"with power(L1, L2, L3), {way}\n" for way in ways[:: -1 if swapped else 1])
-    rows += "with power(TB[1, 2, 3]): load(MTR1)\n"
-    built = build(tmp_path, drawing(rows, ol=TB, more=device) + ("" if more else "C2.spare()\n"))
+@pytest.mark.parametrize("step", [1, -1])
+@pytest.mark.parametrize("two", [False, True], ids=["one", "two"])
+def test_a_breaker_beside_contactors_is_an_error(tmp_path: Path, two: bool, step: int) -> None:
+    device = 'CB2 = Breaker("CB2", poles=3)\n'
+    built = beside_contactors(tmp_path, device, "CB2.poles", two, step)
     # The check for a part that keeps a motor live names all three lines, once for each contactor.
-    by_hand = name == "a disconnect"
-    assert codes(built).count("rows-joined") == (0 if by_hand else 2 if more else 1)
-    assert warned(built) == ([PAIR] if more else [])
+    assert codes(built).count("rows-joined") == (2 if two else 1)
+    assert warned(built) == ([PAIR] if two else [])
+
+
+@pytest.mark.parametrize("step", [1, -1])
+@pytest.mark.parametrize("two", [False, True], ids=["one", "two"])
+def test_a_disconnect_may_bypass_contactors(tmp_path: Path, two: bool, step: int) -> None:
+    built = beside_contactors(tmp_path, 'DS1 = Disconnect("DS1")\n', "DS1.poles", two, step)
+    assert "rows-joined" not in codes(built)
+    assert codes(built).count("paths-meet") == 3
+    assert warned(built) == ([PAIR] if two else [])
 
 
 # A lamp that is on with the motor, and with the button.

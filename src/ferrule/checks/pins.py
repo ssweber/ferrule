@@ -25,6 +25,7 @@ from ferrule.checks.grounding import (
 )
 from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
+from ferrule.feeders import Past
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, Words, code_list, spread
 from ferrule.markings import NOTE_HINT
@@ -734,14 +735,9 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
             hint = "land one output here, and combine the outputs in the PLC program"
         return finding("rows-joined", *at, problem=problem, hint=hint)
     pin = _meeting_place(model, [m for m, _ in meets])
-    if all(m.past for m, _ in meets):
-        return finding(
-            "rows-joined",
-            *at,
-            problem=f"A wire leads past parts in series, and {'this Or' if in_or else pin} "
-            "would join its two ends.",
-            hint="remove the row or the branch that has none of these parts",
-        )
+    past = [(m, m.past) for m, _ in meets if m.past is not None]
+    if len(past) == len(meets):
+        return _wire_past_parts(model, at, past)
     terminals = any(c.b in model.collected.terminals for m, _ in meets for c in m.rows)
     if in_or:
         return finding(
@@ -756,8 +752,9 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
     if terminals:
         fix = "land them on terminals or cores that nothing joins"
     problem = f"These lines come from different points, and {pin} would connect them."
-    if len(frames) == 1 and not terminals:
-        source = min((o.node for m, _ in meets for o in m.others), key=lambda n: nodes[n].key)
+    others = [o.node for m, _ in meets for o in m.others]
+    if len(frames) == 1 and others and not terminals:
+        source = min(others, key=lambda n: nodes[n].key)
         problem = (
             f"This row comes from another point than {model.text(source)}, and {pin} would "
             "connect them."
@@ -766,6 +763,28 @@ def _rows_joined(model: Model, meets: list[tuple[Meet, list[_Arrival]]]) -> Find
     hint += soft_starter_hint(model, [c.a for m, _ in meets for c in m.rows])
     grounding = _grounding(model, [c for m, _ in meets for c in m.rows], pin)
     return finding("rows-joined", *at, problem=problem, hint=grounding or hint)
+
+
+def _wire_past_parts(model: Model, at: list[Where], meets: list[tuple[Meet, Past]]) -> Finding:
+    """Return the finding for each of *meets*, where a wire leads past parts in series."""
+    texts: list[str] = []
+    parts: list[str] = []
+    for meet, past in meets:
+        names = [*dict.fromkeys(side.text for side in past.parts)]
+        parts += [name for name in names if name not in parts]
+        switch = "it switches" if len(names) == 1 else "they switch"
+        texts.append(
+            f"A wire connects {model.text(past.start)} to {_meeting_place(model, [meet])} "
+            f"around {joined(names)}, so {switch} nothing."
+        )
+    wires = "that wire" if len(texts) == 1 else "those wires"
+    row = "branch" if all(c.row_or is not None for m, _ in meets for c in m.rows) else "row"
+    return finding(
+        "rows-joined",
+        *at,
+        problem=" ".join(sorted(texts, key=name_order)),
+        hint=f"remove {wires}, or the {row} through {joined(parts)}",
+    )
 
 
 def _grounding(model: Model, rows: list[Connection], place: str) -> Hint | None:

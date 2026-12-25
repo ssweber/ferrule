@@ -106,7 +106,7 @@ from ferrule.connect import (
     groups,
     run_connections,
 )
-from ferrule.feeders import Feeders, Joint, Parallel, Side
+from ferrule.feeders import Feeders, Joint, Parallel, Past, Side
 from ferrule.findings import Where
 from ferrule.ids import NodeId, PinId, keyable
 from ferrule.lock import Lock, counted
@@ -205,9 +205,10 @@ class Meet:
     circuit have the same number. `others` are the circuits that reach the
     line side some other way. `outputs` lists the solid-state outputs that
     the rows would wire in parallel for good. `decided` is True when
-    `Feeders` refused the rows, and False for rows on a line side. `past` is
-    True when one of the rows is a wire past parts in series on another. The
-    rows of an `Or` with no terminal are the wires that join its branches.
+    `Feeders` refused the rows, and False for rows on a line side. `past`
+    tells which of the rows is a wire past parts in series on another, or is
+    None. The rows of an `Or` with no terminal are the wires that join its
+    branches.
     """
 
     rows: tuple[Connection, ...]
@@ -215,7 +216,7 @@ class Meet:
     others: tuple[OtherStart, ...]
     outputs: tuple[Side, ...] = ()
     decided: bool = False
-    past: bool = False
+    past: Past | None = None
 
     @property
     def ends(self) -> frozenset[int]:

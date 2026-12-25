@@ -160,6 +160,9 @@ CIRCUITS: dict[str, tuple[str, Way, Way, str]] = {
 # Ways that nothing opens, or that a part opens that is no contactor. A contactor may not meet
 # them at an overload. The answer is the one at a terminal.
 NO_STARTER: dict[str, tuple[str, Way, Way, str]] = {
+    # The build can't tell the meter from a reactor. A contactor that bypasses a reactor is an
+    # ordinary reduced-voltage starter, so neither one gets the error of a breaker beside a
+    # contactor.
     "a power meter": ("", (LINES, "PM"), (LINES, "B"), ""),
     "a disconnect": ("", (LINES, "DS"), (LINES, "B"), ""),
     "a disconnect beside a soft starter": ("", (LINES, "DS"), (LINES, "SS"), ""),

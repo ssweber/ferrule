@@ -558,10 +558,14 @@ def test_two_circuits_on_one_place(tmp_path: Path, name: str) -> None:
     assert all(len(p.rails) < 2 for p in built.points)
 
 
-@pytest.mark.parametrize("text", PAST_A_PART.values(), ids=PAST_A_PART)
-def test_a_wire_past_a_part_is_a_bypass_at_a_terminal(tmp_path: Path, text: str) -> None:
-    _, built = build_text(tmp_path, text, "panel.py")
-    assert "bypassed" in {f.code for f in built.errors}
+@pytest.mark.parametrize(("name", "tag"), [("passing through", "LS1"), ("past a fuse", "FU1")])
+def test_a_wire_past_a_part_is_a_bypass_at_a_terminal(tmp_path: Path, name: str, tag: str) -> None:
+    _, built = build_text(tmp_path, PAST_A_PART[name], "panel.py")
+    (bypassed,) = [f for f in built.errors if f.code == "bypassed"]
+    assert bypassed.hint == (
+        f"remove the connection that joins the two sides of {tag}, often a second row that lands "
+        "on its far side"
+    )
     assert "rows-joined" not in {f.code for f in built.errors}
 
 
