@@ -33,7 +33,7 @@ from ground_rows import (
 from test_build import caret_text
 from test_resolve import resolved, reverse
 from test_shapes import check_grid
-from ways import WAYS
+from ways import WAYS, reading
 
 import ferrule
 from ferrule.built import BuiltProject
@@ -872,15 +872,24 @@ def test_a_ground_row_that_joins_the_motor_above_stands_beside_the_phases(
     assert names == [tracks[-1]]
 
 
+@pytest.mark.parametrize(("along", "most"), [(True, 2), (False, 1.5)], ids=["turned", "level"])
 def test_the_ground_line_of_an_upright_page_stands_just_right_of_the_last_phase(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, along: bool, most: float
 ) -> None:
-    """The marking GNYE and the tag X1 stand between the two lines, so they need a little more room."""
+    """The earth pin of the motor stands between the two lines, so they need a little more room.
+
+    With level pin names, the marking GNYE and the tag X1 need as much. The
+    ground line stands as far from the last phase in both cases. The phases
+    stand closer together when the names are turned, at the least gap of the style.
+    """
+    monkeypatch.setitem(WAYS, "iec", reading(WAYS["iec"], pin=along))
     text = SPECIAL["a ground row through the terminals and the cable of the phases"]
     (page,) = pages(tmp_path, text, "iec")
     at = [page.placed.tracks[track].at for track in tracks_of(page, "X1")]
     phases, _, ground = [b - a for a, b in pairwise(at)]
-    assert phases <= ground <= 1.5 * phases
+    assert phases <= ground <= most * phases + 1e-6
+    assert ground == pytest.approx(4 * page.placed.style.grid)
+    assert (phases == pytest.approx(page.placed.style.line_gap)) == along
 
 
 @pytest.mark.parametrize("way", WAYS)

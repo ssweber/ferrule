@@ -258,7 +258,10 @@ def test_every_page_of_tumbler_and_the_pump_draws_whole(
 TEXTS = {
     "us": PRESETS["us"],
     "iec": PRESETS["iec"],
-    "level numbers": reading(STYLE, number=False, rail=False),
+    "level texts": reading(STYLE, number=False, rail=False),
+    "turned pins": reading(STYLE, pin=True),
+    "turned pins right": reading(replace(STYLE, labels=LabelStyle(upright_pins="right")), pin=True),
+    "turned pins split": reading(replace(STYLE, labels=LabelStyle(terminals="split")), pin=True),
     "pins right": replace(STYLE, labels=LabelStyle(upright_pins="right")),
     "split": replace(STYLE, labels=LabelStyle(terminals="split")),
     "no look": Style(),

@@ -100,6 +100,7 @@ Some of these look like a missing check. They are not one.
 - **No setting hides a `note=`.** It tells the person who wires the panel what to do.
 - **A page prints no nickname from the PLC program.** The program owns the names of its I/O, and ferrule only reads them. A script can copy nicknames into `comment()`.
 - **The text of a `comment()` prints once, by its own row.** It stands right of the return rail on a ladder page, and in a band along the foot of an upright page. In the band, each comment is centered under the first line of its row and ends halfway to the next path on either side, whether that path has a comment or not. The branches of a row are one path with it, and so are the lines of a part with several poles. Only one long word may reach past halfway.
+- **On an upright page, a text about a wire reads along the wire, and a text about a device stays level.** Wire numbers and the names at a page cut turn. Tags, descriptions, PLC addresses, and the numbers of pins and terminals stay level. A style can turn the numbers of pins and terminals.
 - **A description prints as it is typed.** Never change its case.
 - **On a ladder page, the description of a device stands just under its pin numbers.** A short one never stands between two pin numbers, so the descriptions along a row line up. A symbol that reaches lower than its pin numbers, such as a float switch, has its description under the symbol.
 - **A sheet is labeled "Sheet 4", with no "of 12".** A sheet that runs over makes pages 4, 4.1 and 4.2, and the later sheets keep their numbers.

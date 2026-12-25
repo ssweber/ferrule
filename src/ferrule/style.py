@@ -382,6 +382,7 @@ class LabelStyle:
     the pin names, and a wire number stands right of its line. With
     "right", a wire number stands left of its line. One setting moves both
     texts, because a pin name and a wire number cannot share a side.
+    `TextLevel.along` says whether each of the two reads along the line.
 
     `terminals` says how a terminal prints its strip and its screw.
     "joined" is one text, such as "X2-1": over a level terminal, and
@@ -491,8 +492,9 @@ class TextLevel:
 
     `along` counts on an upright page, for a text about a line or about a
     point on it. When it is True, such a text reads from the bottom up,
-    along the line. A text about a part stays level, and so does every text
-    of a level page.
+    along the line. A preset turns only the texts about a line, such as wire
+    numbers. The name of a pin is about its device, so it stays level unless a
+    file turns it. Every text of a level page is level.
     """
 
     size: Size | float
