@@ -206,7 +206,6 @@ from ferrule.built import (
     odd_returns,
     row_lines,
     source_pins,
-    starts_nothing,
 )
 from ferrule.grid.boxed import PinArrow
 from ferrule.grid.branches import branched, opened, starts
@@ -233,6 +232,7 @@ from ferrule.grid.grounds import on_their_lines
 from ferrule.grid.pen import Column, Finished, Pen, Tap, before
 from ferrule.grid.screws import Screws, StripEnd, pins
 from ferrule.grid.stamp import stamp
+from ferrule.grid.started import started
 from ferrule.ids import (
     BankId,
     CoreId,
@@ -373,6 +373,8 @@ def grid(
     bare: frozenset[_Head] = frozenset()
     pads: dict[_Mover, int] = {}
     close: frozenset[int] = frozenset()
+    built = started(built)
+    (sheet,) = (each for each in built.sheets if each.number == sheet.number)
     table = claims(built, sheet)
     built, sheet = _opened(on_their_lines(built), sheet, table)
     walks = 0
@@ -732,10 +734,10 @@ class _Composer:
     wrong: set[Tap] = field(default_factory=set)
     # The taps of this walk that ran through the header beside their item.
     low: set[tuple[int, Tap]] = field(default_factory=set)
-    # The names that the blocks of this walk start at, with the block and what each name gives.
+    # The names that the blocks of this walk start at, with the source and what each name gives.
     # `left` holds the names that a line leaves, and `unused` those that the page can do without
     # (`_needless`).
-    started: dict[_Head, tuple[BuiltPower, object, frozenset[NodeId]]] = field(default_factory=dict)
+    started: dict[_Head, tuple[object, frozenset[NodeId]]] = field(default_factory=dict)
     left: set[_Head] = field(default_factory=set)
     unused: set[_Head] = field(default_factory=set)
     # The blocks whose line runs up to the earth pin of the symbol above, by their `id()`.
@@ -998,7 +1000,8 @@ class _Composer:
             if id(block) in self.quiet:
                 # The block draws nothing, so it takes no track (`_quiet`).
                 continue
-            rails = _rail_names(block)
+            # The rails run on past a block with no source (`ferrule.grid.started`).
+            rails = _rail_names(block) if block.sources else names
             if rails is None or set(rails) != set(names):
                 shared = {}
             names = rails or ()
@@ -1250,13 +1253,12 @@ class _Composer:
     def _needless(self) -> set[_Head]:
         """Return the names of blocks that no line leaves, and that the page can do without.
 
-        Each row of such a block starts at a cell elsewhere, or no
-        row and no end starts at the block's rail (`starts_nothing`). In the
-        second case, the name of the rail goes. In
-        the first case, the name of a rail stays when no other name with a line
-        gives the rail, because the check asks for the name of each rail that
-        a row or an end starts from.
-        The `as` name of a row of this sheet goes in both cases. An arrow from
+        Each row of such a block starts at a cell elsewhere. A block that
+        starts no line has no name at all (`ferrule.grid.started`).
+        The name of a rail stays when no other name with a line gives the
+        rail, because the check asks for the name of each rail that a row or
+        an end starts from.
+        The `as` name of a row of this sheet goes. An arrow from
         another sheet stays, because the arrow at its other end refers to it.
         Any other name stays when the sheet shows neither the rail nor a
         terminal that the name gives. "TB-1 / 1" is then all that says where
@@ -1266,7 +1268,7 @@ class _Composer:
         no row of the block starts elsewhere. An error of the build leaves
         such a name, and it is then all that the page draws of the source.
         """
-        shown = {pin for name in self.left & self.started.keys() for pin in self.started[name][2]}
+        shown = {pin for name in self.left & self.started.keys() for pin in self.started[name][1]}
         # The pins that a symbol draws, and those that a row draws. No row starts at the symbol
         # where the line of a feed ends.
         symbols: set[NodeId | None] = set()
@@ -1279,13 +1281,13 @@ class _Composer:
         # The names whose line a row would leave if it did not start at a cell elsewhere.
         passed = {at.name for at in self.instead.values() if at is not None}
         found: set[_Head] = set()
-        for name, (block, source, given) in self.started.items():
+        for name, (source, given) in self.started.items():
             if name in self.left:
                 continue
             if isinstance(source, BuiltRailRef):
-                needless = given <= shown or starts_nothing(block)
+                needless = given <= shown
             elif isinstance(source, BuiltPointRef):
-                needless = source in self.named and (name in passed or starts_nothing(block))
+                needless = source in self.named and name in passed
             elif name in passed:
                 # A name such as "TB / 1" gives neither, so the page loses nothing without it.
                 needless = not given or not given.isdisjoint(shown | symbols)
@@ -2094,7 +2096,7 @@ class _Composer:
                     run.append(each[2])
                 shown = (id(block), k) not in self.bare
                 given = self._name(source, head, lane, tuple(run), block.body, True, shown)
-                self.started[id(block), k] = (block, source, given)
+                self.started[id(block), k] = (source, given)
             bank = BankId(source.device, source.part) if isinstance(source, BuiltBankRef) else None
             name = (id(block), k)
             ink = (_Ink(partial(self.left.add, name)),)

@@ -49,6 +49,7 @@ from ferrule.built import (
     windows_of,
 )
 from ferrule.grid.screws import dashed, pins
+from ferrule.grid.started import started
 from ferrule.ids import NodeId, PinId, WireId, tag_of
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
@@ -74,6 +75,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     figure. Otherwise an arrow has to draw it. A wire with no arrow keeps its
     `wire-not-drawn` info.
     """
+    built = started(built)
     free = _undrawn(built)
     # Each pin of a device that no row draws where a wire ends, with the other end.
     ends = [

@@ -18,8 +18,8 @@ helpers can pass the checks here. The tests of `ferrule.xref` and of
   missing reference.
 - `figure_faults()` checks the figures of the devices drawn as blocks.
 - `cut_faults()` checks the reference at each arrow and name of a page cut.
-- `idle_rails()` reports the name of a rail, and an `as` name, that no line
-  starts or ends at.
+- `idle_rails()` reports a name, an arrow or a symbol that starts a block
+  and has no line, and a name of a rail or an `as` name that no line ends at.
 - `earth_faults()` checks the name beside each earth mark.
 - `silent_faults()` reports a text of a slot that prints nothing.
 - `spare_faults()` reports a line that runs into the stub of a spare core
@@ -56,13 +56,8 @@ from oracle import EPS, DrawnPin, Place, drawn_figures
 from ferrule import figures, fonts, symbols, xref
 from ferrule.built import (
     BuiltCords,
-    BuiltEnd,
-    BuiltPartRef,
-    BuiltPower,
     BuiltProject,
-    BuiltRow,
     row_pins,
-    starts_nothing,
 )
 from ferrule.frame import Frame
 from ferrule.grid.boxed import boxed
@@ -690,45 +685,24 @@ def cut_faults(pages: Package, style: Style = STYLE) -> list[str]:
 
 
 def idle_rails(built: BuiltProject, found: Grid) -> list[str]:
-    """Return a sentence for each rail and each `as` name on *found* that no line starts or ends at.
+    """Return a sentence for each name and each symbol on *found* that starts a block and has no line.
 
-    A reader takes such a name to mean that a part of the block connects to
-    the rail. No part does. A drawing that the build rejects can keep such
-    a name left of the rows, because the name is all that the page draws of
-    the source (`_Composer._needless`). A name that gives a terminal or the
-    pin of a supply can also stay when a block that starts nothing starts
-    there, and no name with a line gives that pin. The page can need such a
-    name for the wire that it draws. An arrow to or from another sheet does
-    not count (issue #444).
+    A reader takes it to mean that something connects there, and nothing
+    does. The function also reports each other name of a rail or of an `as`
+    point that no line ends at. A drawing that the build rejects can keep a
+    name left of the rows, because the name is all that the page draws of the
+    source (`_Composer._needless`).
     """
-    starts: set[NodeId] = set()
-
-    def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
-        if isinstance(item, BuiltPower) and starts_nothing(item):
-            refs = [ref for ref in item.sources if isinstance(ref, BuiltPartRef)]
-            starts.update(line[0].pin for ref in refs for line in ref.pins if line)
-        for each in () if isinstance(item, BuiltEnd) else item.body:
-            walk(each)
-
-    for sheet in built.sheets:
-        for block in sheet.blocks:
-            walk(block)
-    names = [glyph for glyph in found.glyphs if glyph.kind in ("rail", "point")]
-    pins = [
-        {pin for at in cells_of(glyph) for port in found.cells[at].ports for pin in port.names}
-        for glyph in names
-    ]
-    lined = [any(found.cells[at].sides for at in cells_of(glyph)) for glyph in names]
-    shown = {pin for has, line in zip(pins, lined, strict=True) if line for pin in has}
     faults: list[str] = []
-    for glyph, has, line in zip(names, pins, lined, strict=True):
-        left = glyph.column < found.rail
-        if line or (built.errors and left):
-            continue
-        if left and has & starts - shown:
-            continue
+    for glyph in found.glyphs:
         at = glyph.track, glyph.column
-        faults.append(f"the {glyph.kind} {glyph.text!r} at {at} of page {found.label} has no line")
+        left = glyph.column < found.rail
+        if glyph.kind not in ("rail", "point", "arrow", "source") or (built.errors and left):
+            continue
+        if not any(found.cells[each].sides for each in cells_of(glyph)):
+            faults.append(
+                f"the {glyph.kind} {glyph.text!r} at {at} of page {found.label} has no line"
+            )
     return faults
 
 

@@ -327,6 +327,7 @@ UNDER_OTHER_ROWS = {
         "        with wire(LS1) as X:\n"
         "            load(R1)\n"
         "            with power(Q):\n"
+        "                load(R3)\n"
         "                with power(X): load(R2)\n"
     ),
     "a block from the row's name under a switch in a block from it": (

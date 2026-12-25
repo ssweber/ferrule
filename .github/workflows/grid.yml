@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file: [test_grid, test_grid_return, test_cut, test_shapes, test_stamp]
+        file: [test_grid, test_grid_return, test_cut, test_shapes, test_stamp, test_bank_pages]
 
     runs-on: ubuntu-latest
     timeout-minutes: 180
