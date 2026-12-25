@@ -746,8 +746,7 @@ def test_each_wire_of_tumbler_and_the_pump_lists_each_sheet_that_draws_it(tumble
     assert wires["R5-8:11>TB4:1"] == (6, 8)
     assert wires["R5-8:12>TB5:4"] == (6, 7)
     assert wires["0vdc>R5-8:1"] == (4,)
-    # Sheet 2 draws the line from the secondary of T1 to the name 24vac-B.
-    assert wires["T1:24v-3>24vac-B"] == (2, 6, 8)
+    assert wires["T1:24v-3>24vac-B"] == (6, 8)
     # The check of each page asks for each wire that lists its sheet: `problems()`.
     assert problems(tumbler, removals=False) == []
 

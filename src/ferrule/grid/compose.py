@@ -762,6 +762,8 @@ class _Composer:
     after: set[NodeId] = field(default_factory=set)
     # The devices whose outputs a load of this walk has drawn (`_led`).
     led: set[str] = field(default_factory=set)
+    # The line of each output: its track, the column of the load and the column of the name (`_lead`).
+    leads: list[tuple[int, int, int, Outlet]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         built = self.built
@@ -1051,6 +1053,7 @@ class _Composer:
         cells, runs = stamp(
             self.built, done.cells, lambda index: self.glyphs[index].text, self.sheet.number
         )
+        self._leave(done, cells, runs)
         cells = self._commented(cells)
         tracks = tuple(Track(self.kinds.get(t, "line")) for t in range(top))
         found = Grid(
@@ -3610,6 +3613,30 @@ class _Composer:
             outlets=(outlet.at.pin,) if outlet.away else (),
         )
         self.pen.along(track, end, column, outlet.at.point)
+        self.leads.append((track, end, column, outlet))
+
+    def _leave(
+        self, done: Finished, cells: dict[tuple[int, int], Cell], runs: dict[WireId, int]
+    ) -> None:
+        """Put each wire that only other sheets draw whole on the line of its output (`Outlet.wires`).
+
+        The stamper runs a wire only on the sheets that draw it whole. This
+        method adds the others to the links in *cells*, to the port of the
+        output and to *runs*. The line is straight, and no other line joins it.
+        """
+        for track, end, column, outlet in self.leads:
+            first, last = done.column(end), done.column(column)
+            wires = outlet.wires
+            for at in ((track, c) for c in range(first, last)):
+                if (link := cells[at].east) is not None:
+                    link = replace(link, wires=tuple(sorted({*link.wires, *wires})))
+                    cells[at] = replace(cells[at], east=link)
+            load = cells[track, first]
+            if load.e is not None:
+                port = replace(load.e, wires=tuple(sorted({*load.e.wires, *wires})))
+                cells[track, first] = replace(load, e=port)
+            for wire in wires:
+                runs[wire] = runs.get(wire, 0) + last - first
 
     def _alone(self, each: _Return, column: int) -> None:
         """Draw the line of *each* to a name of its own in *column*."""

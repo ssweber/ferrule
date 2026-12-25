@@ -30,6 +30,11 @@ the other sheets use the output only in these ways, its name has no arrow:
 
 An output with no wire keeps its lead, with no line and no name after it.
 
+Most wires of an output are drawn whole on another sheet, so the sheet of the
+symbol is not in `BuiltWire.sheets`. The line at the symbol shows where such a
+wire starts. `Outlet.wires` lists these wires. The composer puts them on the
+line, and the check of each page asks for them there (`ferrule.grid.nets`).
+
 A device can have several primaries, and its rows can draw each of them. The
 build doesn't say which primary feeds which output. So the first primary that
 the sheets draw has every output, and the others have none.
@@ -48,11 +53,12 @@ from ferrule.built import (
     BuiltPower,
     BuiltProject,
     BuiltRow,
+    BuiltWire,
     OddReturn,
     odd_returns,
     part_refs,
 )
-from ferrule.ids import NodeId, PinId, RailId, SupplyId
+from ferrule.ids import NodeId, PinId, RailId, SupplyId, WireId
 
 _Body = BuiltPower | BuiltRow | BuiltEnd
 
@@ -65,14 +71,17 @@ class Outlet:
     when no wire lands on the output. `away` is True when another sheet draws a
     name or a symbol of the output. `rails` lists each rail and each supply name
     that a wire from the output ends at, such as the name 24vac-A that the
-    drawing gives to the output. An earth rail that a wire grounds the output on
-    is not in it, because the rail is another point.
+    drawing gives to the output. `wires` lists each wire with an end at the
+    output that the sheet of the symbol doesn't draw whole (`BuiltWire.sheets`).
+    A wire that grounds the output is in neither of the two, because the earth
+    rail is another point and the line doesn't show the ground.
     """
 
     at: BuiltPinAt
     name: str | None
     away: bool
     rails: tuple[RailId | SupplyId, ...]
+    wires: tuple[WireId, ...]
 
 
 class Outlets:
@@ -81,13 +90,11 @@ class Outlets:
     def __init__(self, built: BuiltProject) -> None:
         names = {point.id: point.name or str(point.id) for point in built.points}
         wired = {wire.point for wire in built.wires}
-        # The rails and the supply names at the other ends of the wires of each pin, by the pin
-        # and the point of the wire.
-        rails: dict[tuple[NodeId, NodeId | None], set[RailId | SupplyId]] = {}
+        # The wires of each pin, by the pin and the point of the wire.
+        ending: dict[tuple[NodeId, NodeId | None], list[BuiltWire]] = {}
         for wire in built.wires:
-            for end, far in ((wire.start, wire.end), (wire.end, wire.start)):
-                if isinstance(far, RailId | SupplyId):
-                    rails.setdefault((end, wire.point), set()).add(far)
+            for end in {wire.start, wire.end, *(wire.drawn or ())}:
+                ending.setdefault((end, wire.point), []).append(wire)
         odd: Mapping[NodeId, OddReturn] = {**odd_returns(built)}
         primaries: set[tuple[str, str | None]] = set()
         outputs: dict[str, list[BuiltPinAt]] = {}
@@ -144,18 +151,27 @@ class Outlets:
             for tag in self.first
             for at in outputs[tag]
         }
-        self.outlets = {
-            tag: tuple(
-                Outlet(
-                    at,
-                    names.get(at.point) if at.point is not None and at.point in wired else None,
-                    bool(self.used[at.pin]),
-                    tuple(sorted(rails.get((at.pin, at.point), ()))),
+        self.outlets: dict[str, tuple[Outlet, ...]] = {}
+        for tag, (number, _) in self.first.items():
+            found: list[Outlet] = []
+            for at in outputs[tag]:
+                wires = ending.get((at.pin, at.point), ())
+                rails = {
+                    end
+                    for wire in wires
+                    for end in (wire.start, wire.end)
+                    if isinstance(end, RailId | SupplyId)
+                }
+                found.append(
+                    Outlet(
+                        at,
+                        names.get(at.point) if at.point is not None and at.point in wired else None,
+                        bool(self.used[at.pin]),
+                        tuple(sorted(rails)),
+                        tuple(sorted(wire.id for wire in wires if number not in wire.sheets)),
+                    )
                 )
-                for at in outputs[tag]
-            )
-            for tag in self.first
-        }
+            self.outlets[tag] = tuple(found)
 
     def of(self, sheet: int, item: BuiltItem) -> tuple[Outlet, ...]:
         """Return the outputs at the symbol of *item*, where a row of sheet number *sheet* ends."""

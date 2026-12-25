@@ -32,11 +32,6 @@ wire (`Model.wire_of`) carries the place that made it (`Connection.place`):
   sheet that name that pin, since the wire leaves the screw where they
   draw it (`Connection.screw`). A row of another sheet that names the pin
   draws the pin with its own wires only.
-- An end at an output of a device with no figure, such as X1 of a
-  transformer, is also on the place of the load that draws the output. The
-  page draws a line there from the output to the name of its point
-  (`ferrule.grid.outlets`). A wire from the output to an earth rail is not on
-  that place, because the line doesn't show the ground.
 
 So an earth pin, a Return pin that no part holds and a pin that only the
 figure of a block draws have no place on a sheet: no row names them, and
@@ -50,7 +45,6 @@ from typing import TYPE_CHECKING
 from ferrule.connect import Collected, Connection, Place
 
 if TYPE_CHECKING:
-    from ferrule.project import RecordedProject
     from ferrule.resolve import Model
 
 Ends = tuple[frozenset[Place], frozenset[Place]]
@@ -65,7 +59,7 @@ def wire_places(model: Model) -> list[Ends]:
     the rows does not change the result.
     """
     col = model.collected
-    drawn = _Drawn(col, model.project)
+    drawn = _Drawn(col)
     asked: dict[int, list[Connection]] = {}
     for c, index in model.wire_of:
         asked.setdefault(index, []).append(c)
@@ -86,9 +80,6 @@ def wire_places(model: Model) -> list[Ends]:
             at_b = (here if picked or c.b_by is None else set()) | drawn.named(
                 c.b, c.b_as, False, c.place
             )
-            if col.earth.isdisjoint((c.a, c.b)):
-                at_a |= drawn.loaded(c.a)
-                at_b |= drawn.loaded(c.b)
             if col.same_place(c.a, ends.a) and col.same_place(c.b, ends.b):
                 a |= at_a
                 b |= at_b
@@ -104,34 +95,11 @@ def wire_places(model: Model) -> list[Ends]:
     return found
 
 
-def _outputs(col: Collected, project: RecordedProject) -> dict[int, Place]:
-    """Return the place of the load that draws each output of a device with no figure, by the node of the output.
-
-    A device can have several primaries. The first one that the sheets draw
-    has every output, as in `ferrule.grid.outlets`.
-    """
-    order = {id(sheet): number for number, sheet in enumerate(project.sheets)}
-    found: dict[int, Place] = {}
-    for rec in project.devices:
-        if rec.drawn_as == "block":
-            continue
-        pins: dict[str, list[int]] = {"Transform": [], "Source": []}
-        for part in rec.parts.values():
-            if part.role in pins:
-                pins[part.role] += [col.pin(rec, name) for name in part.pin_names]
-        rows = [place for node in pins["Transform"] for place in col.drawn.get(node, ())]
-        if rows:
-            first = min(rows, key=lambda p: (order[id(p.sheet)], p.where.file, p.where.line))
-            found.update(dict.fromkeys(pins["Source"], first))
-    return found
-
-
 class _Drawn:
     """The places of the rows that draw each pin, with the pins of a jumpered run as one."""
 
-    def __init__(self, col: Collected, project: RecordedProject) -> None:
+    def __init__(self, col: Collected) -> None:
         self.col = col
-        self.outputs = _outputs(col, project)
         # The pins of each jumpered run, by each of its pins.
         self.runs: dict[int, set[int]] = {}
         for run in col.runs:
@@ -158,10 +126,6 @@ class _Drawn:
         # A `.pin()` of several pins asks for a wire to each, and each is drawn where its pin
         # is. The wires of an odd return end at none of its pins but are drawn with its one pin.
         return {place} | self.at(pins & {c.a, c.b} or pins)
-
-    def loaded(self, node: int) -> set[Place]:
-        """Return the place of the load that draws *node*, an output of a device with no figure, or nothing."""
-        return {self.outputs[node]} if node in self.outputs else set()
 
     def named(self, node: int, named: Place | None, screw: bool, by: Place | None) -> set[Place]:
         """Return the places of an end that an `as` name or a screw that the file names puts there.

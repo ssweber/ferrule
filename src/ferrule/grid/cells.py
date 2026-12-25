@@ -43,8 +43,8 @@ A `Link` names the built point that its line is on and the wires of the
 build that run along it. The composer sets the links and stamps their
 wires from the build's wires (`ferrule.grid.compose`). No later step
 works out a wire or a point from where the lines run. The wires of a
-link join nothing, so the check of `ferrule.grid.nets` does not read
-them.
+link join nothing. The check of `ferrule.grid.nets` reads them only at
+the loop of a sensor and on the line of an output.
 
 A `Glyph` says what a part, a screw, a name or an arrow draws: its symbol,
 its texts and the cells that it takes. The cells of the glyph name it by
@@ -138,7 +138,9 @@ class Port:
     wire. Every port that draws an end of a wire lists it: the ports of
     parts, screws, names and arrows, and the ports of a stub.
     It can list a wire of another sheet that no link of this sheet
-    carries, where the way of that wire starts or ends at the port.
+    carries, where the way of that wire starts or ends at the port. The port
+    of an output at the symbol of its device lists each wire of the output
+    that leaves by the line there (`ferrule.grid.outlets`).
     """
 
     pin: NodeId | None
@@ -156,7 +158,10 @@ class Link:
     when the build left it on no point. `wires` holds the id of each wire
     of the build that runs along the link, in sorted order. A link that
     several wires share, such as one on the line from a pin to the place
-    where it splits to two branches of an `Or`, has the id of each.
+    where it splits to two branches of an `Or`, has the id of each. A wire
+    runs along links of each sheet that draws it whole (`BuiltWire.sheets`).
+    A wire of an output, such as X1 of a transformer, also runs along the line
+    from the symbol to the name of the output's point (`ferrule.grid.outlets`).
     `wires` is empty when no wire of the build runs along it.
     """
 

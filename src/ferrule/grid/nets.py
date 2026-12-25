@@ -142,7 +142,10 @@ reads the build through `ferrule.grid.started`:
   of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
   on a net with a name of its point. The name is an arrow that cites the
   output when another sheet draws the output (`Glyph.outlets`). The arrow
-  stands on the net of that output.
+  stands on the net of that output. Each wire of the output that this sheet
+  doesn't draw whole runs along the line from the pin to the name
+  (`Outlet.wires`). Its other end can be on this sheet too, such as a terminal
+  that a block starts from, and no line need join the two here.
 - For each output that this sheet draws and another sheet has the symbol of, a
   name or a symbol that cites the output. Each name and each symbol cites
   the outputs that it stands for, and no other.
@@ -428,7 +431,7 @@ from ferrule.grid.cells import (
     parts_of,
 )
 from ferrule.grid.grounds import on_their_lines
-from ferrule.grid.outlets import Outlets
+from ferrule.grid.outlets import Outlet, Outlets
 from ferrule.grid.screws import Screws
 from ferrule.grid.started import started
 from ferrule.ids import BankId, CoreId, PinId, RailId, SupplyId, TerminalId, tag_of
@@ -880,6 +883,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     # by the pin: those whose net has a name of the pin's point, and the others.
     landed: dict[NodeId, int] = {}
     open_cells: dict[NodeId, list[Fault]] = {}
+    led = {pin: each.at.point for pin, each in asked.led.items() if each.at.point is not None}
     for k, (track, column), cell in every:
         label = pages[k].label
         # The line leaves a part on its E side. A terminal that ends an odd return is one net.
@@ -887,7 +891,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         # A load draws its Return pins and its outputs. A block that starts from an output draws the
         # output again, with no name after it.
         at_load = cell.glyph is not None and pages[k].glyphs[cell.glyph].kind == "end"
-        points = asked.returns | asked.led if at_load else asked.returns
+        points = asked.returns | led if at_load else asked.returns
         if leaves is not None and leaves.pin is not None and leaves.pin in points:
             net = of.get((k, (track, column, "E" if cell.token == "part" else cell.sides)))
             point = points[leaves.pin]
@@ -914,6 +918,10 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
             ]
         for port, group in _sides(cell):
             net = of.get((k, (track, column, group))) if group is not None else None
+            if at_load and port is cell.e and port.pin in asked.led:
+                # `_unled()` asks for the line of the wires that this sheet doesn't draw whole.
+                away = asked.led[port.pin].wires
+                port = replace(port, wires=tuple(w for w in port.wires if w not in away))
             found += _ends(port, net, by_id, here, screws, (track, column), label)
     for k, page in enumerate(pages):
         for i, stub in enumerate(page.stubs):
@@ -931,6 +939,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     lines = stretches(pages)
     drawn = _Lines(pages, lines, here, screws)
     found += _unjoined(drawn, built, sheet, asked)
+    found += _unled(drawn, asked)
     found += _barless(drawn, built)
     found += _unfed(pages, lines, built, screws)
     found += [Fault("undrawn", str(pin), ends=(pin,)) for pin in _unstubbed(pages, built)]
@@ -1170,7 +1179,7 @@ class _Asked:
     point. For a Return pin with an odd return, it holds the pin that the
     line leaves the last contact at, and `switched` counts the odd returns
     that end on that pin. `led` holds each output that the symbol of a load
-    draws and a wire lands on, with its point. `outlets` holds each output that
+    draws and a wire lands on, by its pin. `outlets` holds each output that
     this sheet and another one both draw, one of them at the symbol of the
     device. The flag says whether the symbol is on this sheet. `away` holds
     the points of each `as` name that a block of another sheet starts from.
@@ -1199,7 +1208,7 @@ class _Asked:
     pins: dict[tuple[str, str | None], set[NodeId]] = field(default_factory=dict)
     returns: dict[NodeId, NodeId] = field(default_factory=dict)
     switched: dict[NodeId, int] = field(default_factory=dict)
-    led: dict[NodeId, NodeId] = field(default_factory=dict)
+    led: dict[NodeId, Outlet] = field(default_factory=dict)
     outlets: set[tuple[NodeId, bool]] = field(default_factory=set)
     away: set[NodeId] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
@@ -1391,8 +1400,8 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 for ref in _parts(item.item) if item.kind == "load" else ():
                     heads += tuple(returns(ref))
                 for outlet in outlets.of(sheet.number, item.item):
-                    if outlet.name is not None and outlet.at.point is not None:
-                        found.led[outlet.at.pin] = outlet.at.point
+                    if outlet.name is not None:
+                        found.led[outlet.at.pin] = outlet
                         found.outlets |= {(outlet.at.pin, True)} if outlet.away else set()
             case BuiltRow():
                 heads = item.items
@@ -1962,6 +1971,27 @@ def _unjoined(drawn: _Lines, built: BuiltProject, sheet: BuiltSheet, asked: _Ask
             end = drawn.lost(tie, drawn.point[tie[0]])
             if end is not None:
                 found.append(drawn.fault(f"the line between {tie[0]} and {tie[1]}", end, tie))
+    return found
+
+
+def _unled(drawn: _Lines, asked: _Asked) -> list[Fault]:
+    """Return a fault for each wire of `Outlet.wires` that is not on the line from its output to a name."""
+    found: list[Fault] = []
+    for k, page in enumerate(drawn.pages):
+        for at, cell in sorted(page.cells.items()):
+            if cell.glyph is None or page.glyphs[cell.glyph].kind != "end" or cell.e is None:
+                continue
+            led = asked.led.get(cell.e.pin) if cell.e.pin is not None else None
+            if led is None:
+                continue
+            line = drawn.at.get((k, at, "E"))
+            links = [drawn.pages[n].link(to, side) for n, to, side in (line.ends if line else ())]
+            named = _has_name(line, led.at.point)
+            found += [
+                Fault("undrawn", f"{wire} at {led.at.pin}", at, page.label, wire, (led.at.pin,))
+                for wire in led.wires
+                if not named or any(link is None or wire not in link.wires for link in links)
+            ]
     return found
 
 

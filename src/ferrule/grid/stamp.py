@@ -30,11 +30,6 @@ a wire runs through the names only when no way along links joins its
 ends. Of the names, those with one text are nearer each other than
 those with two. A wire whose ends the sheet both draws runs along at
 least one link: a name that lists an end is not a way to it by itself.
-A wire that goes to another sheet from a pin of this one starts at the
-pin, and never at a name that lists the pin. So a wire from X2 of a
-transformer runs along the line from X2, even where a rail of the sheet
-has the name "T1 / 2". A wire whose ends the sheet both draws can start at
-the rail, because the line to its other end can leave the rail alone.
 
 A way takes each link once. A wire takes the shortest way: the fewest
 links, and of ways of one length, the one whose links, sorted by their
@@ -322,12 +317,6 @@ class _Ways:
         }
         self.names = sheet.names.get(wire.point, {}) if wire.point is not None else {}
         self.away = {end for end in self.ends if end not in sheet.drawn}
-        # Where the search starts. A wire to another sheet starts at the nets that draw its pin,
-        # when there are any. The line of a name that lists the pin is for other wires.
-        self.starts = self.at[self.ends[0]]
-        if self.ends[-1] in self.away:
-            pins = [node for node in self.starts if node not in self.names]
-            self.starts = pins or self.starts
         self.step = sheet.step
 
     def shortest(self) -> tuple[frozenset[_Key], tuple[_Node, ...]] | None:
@@ -441,8 +430,7 @@ class _Ways:
         """
         match place:
             case ("end", name):
-                # The search goes on from its start only, and stops at the other end.
-                for node in self.starts:
+                for node in self.at.get(name, ()):
                     yield (0, 0), None, ("net", node), "jump"
                 if name in self.away:
                     yield (1, 0), None, ("across", ""), "jump"

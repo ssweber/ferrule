@@ -30,6 +30,10 @@ of the cells alone:
   (`Stub.wire`) with no link too, as the tail of a `.pin(Earth, PE)` does
   at an earth pin that a ground row also ends on.
 - The point of each link is the point of the net of its line.
+- A wire that the build lists other sheets for is on one line only: the line
+  from an output at the symbol of its device, such as X1 of a transformer, to
+  a name of the wire's point. Its other end can be on the sheet too, and the
+  line does not run there.
 
 Check a page of a cut sheet with the grid of the whole sheet as well
 (`leg_faults(page, built, sheet)`), since only the sheet says which ends
@@ -136,6 +140,7 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
     label = (sheet or found).label
     number = int(label) if label.isdigit() else None
     drawing = drawing_sheets(started(built))
+    sheets = {wire.id: wire.sheets for wire in started(built).wires}
     # A mark of a rail stands on many pages, so it says nothing about the page of a wire.
     pins = {p.pin for p in ports.values() if p.pin is not None and not isinstance(p.pin, RailId)}
     whole = {w for link in legs(sheet).values() for w in link.wires} if sheet is not None else set()
@@ -169,11 +174,14 @@ def leg_faults(found: Grid, built: BuiltProject, sheet: Grid | None = None) -> l
         starts, ends = (_places(ports, wire, each, on, rails) for each in (start, end))
         if starts & ends:
             continue
+        names = {n for n, port in ports.items() if _named(port, wire)}
+        if number is not None and number not in sheets[wire.id]:
+            # The wire of an output that another sheet draws whole ends at a name here.
+            starts, ends = starts | ends, set(names)
         # A name or an arrow that a cut added, whose link carries the wire, is a place of
         # either end: the wire goes on to that end on another page.
         starts |= cut.get(wire.id, set())
         ends |= cut.get(wire.id, set())
-        names = {n for n, port in ports.items() if _named(port, wire)}
         allowed = lines | starts | ends | names
         seen = set(starts)
         todo = list(starts)
@@ -473,25 +481,6 @@ def _holds(port: Port | None, wire: BuiltWire) -> bool:
     return port.pin in ends or bool(ends & set(port.names)) or _named(port, wire)
 
 
-def _first_steps(ways: _Ways) -> list[tuple[tuple[int, int], None, tuple, str]]:
-    """Return the steps from the start of a wire, as `_Ways._steps()` gives them.
-
-    This applies the rule for the start by itself. A wire starts at each cell
-    that draws its start pin and at each name that lists the pin. When no cell
-    draws or lists the other end, only the cells that draw the pin count, if
-    there are any. A wire that starts at no cell starts at all the names of its
-    point.
-    """
-    holders = ways.at[ways.ends[0]]
-    if not holders:
-        return [((1, 0), None, ("across", ""), "start")]
-    if not ways.at[ways.ends[-1]]:
-        ports = {node: ways.cells[node[:2]].port(node[2]) for node in holders}
-        pins = [node for node, port in ports.items() if port is not None and port.pin is not None]
-        holders = pins or holders
-    return [((0, 0), None, ("net", node), "start") for node in holders]
-
-
 def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
     """Return the links of the shortest way of a wire as `_Ways.shortest()` defines it, by the slowest search.
 
@@ -501,9 +490,8 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
     the first way to reach the far end, which is the shortest with the
     links that come first, since no step makes a way shorter. The number
     of ways can double with each line of the sheet, so call it on a small
-    sheet only. It finds where the wire starts by itself (`_first_steps`).
-    It reads the steps through the names from `_Ways._steps()`, so it does
-    not check those.
+    sheet only. It reads the steps through the names from
+    `_Ways._steps()`, so it does not check those.
     """
     start, end = ways.ends[0], ways.ends[-1]
     if start == end:
@@ -519,8 +507,7 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
         if (place, by, way) in seen:
             continue
         seen.add((place, by, way))
-        every = _first_steps(ways) if place == first else ways._steps(place, by)
-        steps = [(c, other, came) for c, run, other, came in every if run is None]
+        steps = [(c, other, came) for c, run, other, came in ways._steps(place, by) if run is None]
         if place[0] == "net":
             node = place[1]
             glyph = ways.cells[node[:2]].token not in ("wire", "crossing")
@@ -533,6 +520,8 @@ def exact_way(ways: _Ways) -> tuple[tuple[int, int, Side], ...] | None:
                     more = tuple(sorted((*way, key)))
                     heappush(todo, (named, cost + 1, more, ("net", far), "link"))
         for (through, more), other, came in steps:
+            if place == first:
+                came = "start"
             if other[0] == "end" and other != goal:
                 continue
             heappush(todo, (max(named, through), cost + more, way, other, came))
@@ -549,9 +538,8 @@ def every_way(
     `exact_way()` takes one link at a time, so it can find the other one
     first. That is why it returns the links only. The number of ways can
     double with each line of the sheet, so call it on a small sheet only.
-    It finds where the wire starts by itself (`_first_steps`). It reads
-    every other step from `_Ways._steps()`, so it checks the search and not
-    those steps.
+    It reads every step from `_Ways._steps()`, so it checks the search and
+    not the steps.
     """
     start, end = ways.ends[0], ways.ends[-1]
     if start == end:
@@ -568,8 +556,7 @@ def every_way(
             continue
         seen.add((place, by, taken))
         last = place[1] if place[0] == "net" else None
-        every = _first_steps(ways) if place == first else ways._steps(place, by)
-        for (through, more), run, other, came in every:
+        for (through, more), run, other, came in ways._steps(place, by):
             if other[0] == "end" and other[1] != end:
                 continue
             keys = () if run is None else run.keys
@@ -583,7 +570,7 @@ def every_way(
                     tuple(sorted((*way, *keys))),
                     next(tie),
                     other,
-                    came,
+                    "start" if place == first else came,
                     taken.union(keys[:1]),
                     other[1] if place == first and other[0] == "net" else began,
                     last,
