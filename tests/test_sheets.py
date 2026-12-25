@@ -241,7 +241,7 @@ def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> N
             ("R5-8", "coil[1]"),
             ("TH1", "junction"),
             ("SV1", "coil"),
-            ("FU1", "path"),
+            ("FU1", "poles"),
             ("CB1", "poles"),
         ]
     } == {
@@ -254,7 +254,7 @@ def test_each_part_has_the_symbol_that_its_type_writes(built: BuiltProject) -> N
         ("R5-8", "coil[1]"): "coil",
         ("TH1", "junction"): "thermocouple",
         ("SV1", "coil"): "valve",
-        ("FU1", "path"): "fuse",
+        ("FU1", "poles"): "fuse",
         ("CB1", "poles"): "breaker",
     }
     # A part whose type writes no symbol= has the default of its role.

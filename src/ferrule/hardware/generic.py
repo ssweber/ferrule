@@ -41,8 +41,8 @@ The lamp of a `PilotLight` or an illuminated button is on X1-X2.
 `FloatSwitch` and `PressureSwitch` have a changeover contact on 1, 2 and 4.
 The one of `FlowSwitch` is on Red, Yellow and Blue.
 
-The poles of `Breaker`, `Disconnect` and `FusedDisconnect` are 1-2, 3-4
-and 5-6, and `Fuse` is 1-2.
+The poles of `Breaker`, `Disconnect`,
+`FusedDisconnect` and `Fuse` are 1-2, 3-4 and 5-6.
 The main poles of `Overload` and `Contactor` are 1L1-2T1, 3L2-4T2
 and 5L3-6T3.
 
@@ -256,14 +256,22 @@ class FusedDisconnect(Device):
 
 @dataclass(kw_only=True)
 class Fuse(Device):
-    """A fuse in its holder, from 1 to 2 (FU1).
+    """A fuse holder of one to three poles, with one fuse in each (FU1).
 
-    The labels are those of a breaker's first pole, and they are marked
-    unconfirmed for the same reason.
+    A row on three lines passes a holder with three poles:
+    `Fuse("FU1", poles=3, amps=10)`. `amps=` rates each fuse. The poles are
+    on 1-2, 3-4 and 5-6. The labels are those of a breaker, and they are
+    marked unconfirmed for the same reason.
     """
 
-    takes = {"amps": ("rating", "path")}
-    path = Through(*_POLES[0], symbol="fuse", protects="fuse", confirmed=False)
+    takes = {"amps": ("rating", "poles")}
+    poles: PartOption[Literal[1, 2, 3]] = PartOption(1)
+
+    def define(self) -> dict[str, Decl]:
+        parts = super().define()
+        poles: int = self.option("poles")
+        parts["poles"] = Through(*_POLES[:poles], symbol="fuse", protects="fuse", confirmed=False)
+        return parts
 
 
 @dataclass(kw_only=True)

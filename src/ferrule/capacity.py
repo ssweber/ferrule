@@ -208,7 +208,7 @@ class _Flow:
     row leaves it. Across an output of a group, the walk goes from its common
     pin to its far pin, whether a row or a `.pin()` places the output.
     `unpassed` maps a point to the poles on
-    it that no row passes, written "FU1.path: no row passes it".
+    it that no row passes, written "FU1.poles: no row passes it".
     """
 
     after: dict[int, set[int]]

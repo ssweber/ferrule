@@ -109,7 +109,7 @@ def option_error(tmp_path: Path, devices: str, types: str = "") -> Finding:
             Amps(12),
         ),
         ('Breaker("D1", poles=3, amps=12)', ("poles",), "rating", Amps(12)),
-        ('Fuse("D1", amps=12)', ("path",), "rating", Amps(12)),
+        ('Fuse("D1", amps=12)', ("poles",), "rating", Amps(12)),
         (
             'Transformer("D1", primary="480vac", secondary="24vac", va=12)',
             ("x1", "x2"),

@@ -308,7 +308,7 @@ text.xref{font-size:7px}
    </g>
   </g>
  </g>
- <g class="part" data-device="FU1" data-part="FU1.path">
+ <g class="part" data-device="FU1" data-part="FU1.poles">
   <g class="cell part" data-cell="1,1" data-device="FU1">
    <line class="symbol" x1="86.4" y1="93.6" x2="93.6" y2="93.6" />
    <line class="symbol" x1="108" y1="93.6" x2="115.2" y2="93.6" />

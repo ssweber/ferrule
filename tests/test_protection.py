@@ -5,6 +5,7 @@ The NEC numbers come from the data file nec.toml. Every draw and rating in these
 
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from texts import printed, without_ratings
 import ferrule
 from ferrule.built import BuiltCurrent, BuiltProject, BuiltProtection
 from ferrule.data import awg_order, protection_max, standard_ratings
+from ferrule.grid.page import package
 from ferrule.ids import PinId
 from ferrule.protection import covered_sizes, needed_gauge, standard_rating
 from ferrule.quantities import Unusable
@@ -195,7 +197,7 @@ def test_a_fuse_protects_each_point_after_it_and_carries_its_loads(tmp_path: Pat
     built = build(tmp_path, devices("amps=2"))
     assert fuse(built) == BuiltProtection(
         device="FU1",
-        part="path",
+        part="poles",
         rating=2.0,
         source=f"{tmp_path / 'panel.py'}:16",
         poles=(BuiltCurrent("2", 0.8, ("SV1.lamp", "SV2.lamp"), ()),),
@@ -273,7 +275,7 @@ def test_a_pole_that_no_row_passes_carries_nothing_and_protects_nothing(tmp_path
     sheet = 'with power(DC_24V, ret=DC_0V):\n    load(SV1)\nFU1.pin("1", DC_24V)'
     built = build(tmp_path, parts, sheet)
     guard = fuse(built)
-    assert guard.poles == (BuiltCurrent("2", 0.0, (), ("FU1.path: no row passes it",)),)
+    assert guard.poles == (BuiltCurrent("2", 0.0, (), ("FU1.poles: no row passes it",)),)
     assert guard.points == ()
 
 
@@ -338,10 +340,12 @@ def test_a_fuse_protects_what_a_feed_and_a_power_reach(tmp_path: Path) -> None:
 
 
 def test_a_row_that_passes_a_pole_from_2_to_1_protects_the_1_side(tmp_path: Path) -> None:
-    # The fuse's path is symmetric, so its .pin() decides which side is fed.
+    # The fuse's pole is symmetric, so its .pin() decides which side is fed.
     parts = (
         "class TwoWayFuse(Fuse):\n"
-        '    path = Through("1", "2", symbol="fuse", protects="fuse", symmetric=True)\n'
+        "    def define(self):\n"
+        '        pole = Through("1", "2", symbol="fuse", protects="fuse", symmetric=True)\n'
+        '        return {**super().define(), "poles": pole}\n'
         + devices().replace('Fuse("FU1")', 'TwoWayFuse("FU1", amps=2).pin("2", DC_24V)')
     )
     sheet = (
@@ -435,7 +439,9 @@ def test_a_protection_rating_in_horsepower_is_a_rating_value_error(tmp_path: Pat
     parts = devices() + '\nFU3 = Fuse("FU3")'
     sheet = FUSED + "\nwith power(DC_24V, ret=DC_0V):\n    with wire(FU3):\n        load(SV1)"
     types_line = (
-        'class HPFuse(Fuse):\n    path = Through("1L1", "2T1", protects="fuse", rating=HP(1))\n'
+        "class HPFuse(Fuse):\n    def define(self):\n"
+        '        pole = Through("1L1", "2T1", protects="fuse", rating=HP(1))\n'
+        '        return {**super().define(), "poles": pole}\n'
     )
     built = build(tmp_path, types_line + parts.replace('Fuse("FU3")', 'HPFuse("FU3")'), sheet)
     assert found(built, "rating-value") == [
@@ -598,3 +604,48 @@ def test_two_gauges_for_one_number_are_an_error_and_the_wire_has_none(tmp_path: 
         )
     ]
     assert gauges(built) == {}
+
+
+HOLDERS = """\
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Main"):
+    L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+    PE = Rail.earth("PE")
+    FU1 = Fuse("FU1", poles=2, amps=1)
+    FU2 = Fuse("FU2", poles=3, amps={amps})
+    T1 = Transformer("T1", primary="480vac", secondary="120vac", va=100).spare("X1", "X2")
+    M1 = Motor("M1", fla=4.8).pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2), wire(FU1): load(T1)
+    with power(L1, L2, L3), wire(FU2): load(M1)
+"""
+
+
+def holders(tmp_path: Path, amps: int) -> BuiltProject:
+    path = tmp_path / "panel.py"
+    path.write_text(HOLDERS.format(amps=amps), encoding="utf-8")
+    return ferrule.build(ferrule.record(path))
+
+
+@pytest.mark.parametrize(("amps", "over"), [(10, []), (3, ["protection-current"])])
+def test_each_pole_of_a_fuse_holder_carries_its_own_current(
+    tmp_path: Path, amps: int, over: list[str]
+) -> None:
+    built = holders(tmp_path, amps)
+    assert [f.code for f in built.findings if f.level != "info"] == over
+    small, large = fuse(built), fuse(built, "FU2")
+    # The transformer's secondary feeds nothing here, so its primary draws nothing.
+    assert [(p.part, p.amps) for p in small.poles] == [("2", 0.0), ("4", 0.0)]
+    assert [(p.part, p.amps) for p in large.poles] == [("2", 4.8), ("4", 4.8), ("6", 4.8)]
+
+
+def test_a_fuse_holder_has_one_tag_and_one_rating_and_no_line_between_its_poles(
+    tmp_path: Path,
+) -> None:
+    (page,) = package(holders(tmp_path, 10)).pages
+    texts = Counter(text.text for put in page.placed.puts for text in put.texts)
+    assert (texts["FU1"], texts["FU2"], texts["1 A"], texts["10 A"]) == (1, 1, 1, 1)
+    assert "link" not in {
+        getattr(shape, "role", None) for glyph in page.placed.glyphs for shape in glyph.shapes
+    }
