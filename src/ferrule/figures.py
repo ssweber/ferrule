@@ -506,9 +506,12 @@ def _figure(
     zone_w = _zone_room(wide, st)
 
     def name_of(pin: str) -> str | None:
-        """Return the text at the end of the stub of *pin*, or None for a pin with no name there."""
+        """Return the text at the end of the stub of *pin*, or None for a pin with no name there.
+
+        An earth mark has the name of its rail only when there are several earth rails.
+        """
         point = device.points[pin]
-        if point is None or is_earth(pin):
+        if point is None or (is_earth(pin) and len(earths) < 2):
             return None
         return goes.get(PinId(device.tag, pin)) or points[point].name or str(point)
 
@@ -524,9 +527,17 @@ def _figure(
     def label_w(listed: Sequence[str]) -> float:
         return max((fonts.text_width(pin, "pin", st) for pin in listed), default=0.0)
 
+    def beyond(pin: str) -> float:
+        """Return how far the name of *pin* stands past the end of its stub, for the earth mark there."""
+        return st.earth_extent[0] if is_earth(pin) else 0.0
+
     def name_w(listed: Sequence[str]) -> float:
         return max(
-            (fonts.text_width(name, "number", st) for pin in listed if (name := name_of(pin))),
+            (
+                beyond(pin) + fonts.text_width(name, "number", st)
+                for pin in listed
+                if (name := name_of(pin))
+            ),
             default=0.0,
         )
 
@@ -630,14 +641,12 @@ def _figure(
                     reach, half = st.earth_extent
                     outside.append((ex + dx * reach, y - half))
                     outside.append((ex + dx * reach, y + half))
-                else:
-                    name = name_of(pin)
-                    assert name is not None
-                    at = ex + dx * st.label_gap
+                if name := name_of(pin):
+                    at = ex + dx * (beyond(pin) + st.label_gap)
                     texts.append(
                         TextPlace(name, "number", at, y + st.types["number"].size / 3, anchor)
                     )
-                    outside.append((at + dx * name_room, y))
+                    outside.append((ex + dx * (st.label_gap + name_room), y))
                 if is_named(pin):
                     at = ex + dx * (st.label_gap + name_room + st.label_gap + st.text_gap)
                     terminal = replace(
@@ -671,9 +680,7 @@ def _figure(
                     at = ey + dy * (reach + st.label_gap)
                     outside.append((x - half, at))
                     outside.append((x + half, at))
-                else:
-                    name = name_of(pin)
-                    assert name is not None
+                if name := name_of(pin):
                     texts.append(TextPlace(name, "number", x, baseline(at, "number"), "middle"))
                     at += dy * (number + st.text_gap)
                     outside.append((x, at))
