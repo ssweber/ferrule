@@ -239,6 +239,18 @@ MEET |= {
         ),
         ["2 paths from P lead to TB1:4: FU1 / FU2"],
     ),
+    "a fuse pinned to the place": (
+        two('FU1 = Fuse("FU1").pin("1", P).pin("2", TB1[4])', FEED_R1),
+        ["2 paths from P lead to TB1:4: LS1 / LS2"],
+    ),
+    "a main pole and a switch": (
+        plain(
+            "with power(P, P, P):\n    with wire(M1) as (A, B, C): ...\n"
+            "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
+            f'M1 = Contactor("M1", aux="NO").spare("aux", "A1", "A2", "4T2", "6T3")\n{LS1}',
+        ),
+        ["2 paths from P lead to TB1:4: LS1 / M1.poles"],
+    ),
     "a fuse on one path": (
         plain(
             "with power(P):\n    with wire(FU1, LS1): feed(TB1[4])\n"
@@ -348,15 +360,29 @@ PLC = (
     + ", ".join(f'"{p}"' for p in ("C1", "C2", "0V", "V2", "C0", "24vdc", "ETH"))
     + ")"
 )
-# Two places pass alone. Together they would short LS1.
-TOGETHER = text(
-    "with power(P):\n    with wire(~STOP) as W: ...\n"
-    "with power(W):\n    with wire(START) as X: feed(TB1[4])\n"
-    "    with wire(M1.aux) as Y: feed(TB1[4])\n"
-    "with power(X):\n    with wire(LS1): feed(TB1[5])\n"
-    f"with power(Y): feed(TB1[5])\n{LOAD}with power(TB1[5]): load(R1)",
-    f"{LS1}\n{R1}",
-)
+# A wire leads past one part, so the rows stand and the part is `bypassed`, as at a load.
+PAST_A_PART = {
+    "no contact on a path": plain(
+        "with power(P):\n    with wire(LS3):\n"
+        "        with wire(LS1): feed(TB1[4])\n        with wire(TB1[3]) as X: ...\n"
+        "with power(X): feed(TB1[4])",
+        f"{LS1}\n{LS3}",
+    ),
+    "one path is part of the other": plain(
+        "with power(P):\n    with wire(LS3):\n        with wire(LS1) as X: feed(TB1[4])\n"
+        "with power(X):\n    with wire(LS2): feed(TB1[4])",
+        f"{LS1}\n{LS2}\n{LS3}",
+    ),
+    # Each of the two places alone has no fault. Together they short LS1.
+    "together": text(
+        "with power(P):\n    with wire(~STOP) as W: ...\n"
+        "with power(W):\n    with wire(START) as X: feed(TB1[4])\n"
+        "    with wire(M1.aux) as Y: feed(TB1[4])\n"
+        "with power(X):\n    with wire(LS1): feed(TB1[5])\n"
+        f"with power(Y): feed(TB1[5])\n{LOAD}with power(TB1[5]): load(R1)",
+        f"{LS1}\n{R1}",
+    ),
+}
 
 
 # Rows that do not lead back to one wire, or that would join two sensors for good.
@@ -377,25 +403,12 @@ JOINED = {
     ),
     "two starters on two rails": starters("N2"),
     "two starters on one bank and two rails": starters("N2", "TB1.A"),
-    "no contact on a path": plain(
-        "with power(P):\n    with wire(LS3):\n"
-        "        with wire(LS1): feed(TB1[4])\n        with wire(TB1[3]) as X: ...\n"
-        "with power(X): feed(TB1[4])",
-        f"{LS1}\n{LS3}",
-    ),
-    "one path is part of the other": plain(
-        "with power(P):\n    with wire(LS3):\n        with wire(LS1) as X: feed(TB1[4])\n"
-        "with power(X):\n    with wire(LS2): feed(TB1[4])",
-        f"{LS1}\n{LS2}\n{LS3}",
-    ),
     "another rail at the coil": plain(
         "with power(P):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])\n"
         "with power(N2):\n    with wire(LS3): load(R1)",
         f"{LS1}\n{LS2}\n{LS3}",
     ),
-    "together": TOGETHER,
     # A `.pin()` brings current that the rows do not show.
-    "a fuse pinned to the place": two('FU1 = Fuse("FU1").pin("1", P).pin("2", TB1[4])', FEED_R1),
     "a fuse pinned from another rail": two(
         'FU1 = Fuse("FU1").pin("1", N2).pin("2", TB1[4])', FEED_R1
     ),
@@ -406,11 +419,6 @@ JOINED = {
         "with power(TB1[4]):\n    with wire(LS3) as W: ...\n"
         "with power(W):\n    with wire(LS1): feed(TB1[4])\n    with wire(LS2): feed(TB1[4])",
         f"{LS1}\n{LS2}\n{LS3}",
-    ),
-    "a main pole and a switch": plain(
-        "with power(P, N1, N2):\n    with wire(M1) as (A, B, C): ...\n"
-        "with power(A): feed(TB1[4])\nwith power(P):\n    with wire(LS1): feed(TB1[4])",
-        f'M1 = Contactor("M1", aux="NO")\n{LS1}',
     ),
     # A row from TB1[4] through a switch to TB1[5] is not a jumper, because LS1 is between them.
     "an Or and a switch between the terminals of the place": or_starter(
@@ -430,6 +438,14 @@ def test_other_paths_are_an_error(tmp_path: Path, name: str) -> None:
     _, built = build_text(tmp_path, JOINED[name], "panel.py")
     assert "rows-joined" in {f.code for f in built.errors}
     assert "paths-meet" not in {f.code for f in built.findings}
+
+
+@pytest.mark.parametrize("name", PAST_A_PART)
+def test_a_wire_past_one_part_is_a_bypass(tmp_path: Path, name: str) -> None:
+    _, built = build_text(tmp_path, PAST_A_PART[name], "panel.py")
+    codes = {f.code for f in built.errors}
+    assert "bypassed" in codes
+    assert "rows-joined" not in codes
 
 
 # These are not in JOINED, because test_resolve.py would list the meeting at the `.pin()`.

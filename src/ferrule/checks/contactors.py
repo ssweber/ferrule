@@ -141,8 +141,8 @@ def kept_live(model: Model) -> list[Finding]:
 
     Fuses, breakers and overloads lead from its load side to a line of the
     supply that also feeds its line side. Neither way passes another
-    contactor. The way may pass a disconnect that stands ahead of the
-    contactor too, such as the main one.
+    contactor. The way may also pass any other closed part (`Side.closed`)
+    that stands ahead of the contactor too, such as the main disconnect.
 
     So a fuse around the second of two contactors in series gets no finding.
     The build can't tell the two from two contactors beside each other, when
@@ -150,15 +150,16 @@ def kept_live(model: Model) -> list[Finding]:
 
     A right drawing can have something else on the load side, so it gets no
     finding: a second supply, a battery, or a disconnect, with or without
-    fuses, that a person closes to bypass the contactor. The check also can't
-    tell such a disconnect from an isolator between the contactor and the
-    motor. So a fuse that lands behind the isolator gets no finding. A drive
-    has a check of its own (`output_fed`). A relay contact beside the
-    contactor gets the warning `contactors-both-on`.
+    fuses, that a person closes to bypass the contactor. A reactor that the
+    contactor bypasses, as in a reduced-voltage starter, gets none either. The
+    check also can't tell such a disconnect from an isolator between the
+    contactor and the motor. So a fuse that lands behind the isolator gets no
+    finding. A drive has a check of its own (`output_fed`). A relay contact
+    beside the contactor gets the warning `contactors-both-on`.
 
     The check reads only the connections that the resolver kept. The resolver
-    already drops rows that would do this at a terminal or at the line side
-    of a part, and reports them as `rows-joined` or `contact-twice`.
+    already drops rows that would do this at the line side of a part, and
+    reports them as `rows-joined` or `contact-twice`.
     """
     feeders = Feeders(model.project, model.collected)
     sides = feeders.sides
@@ -172,7 +173,7 @@ def kept_live(model: Model) -> list[Finding]:
         for a, b in _open_poles(model, pins):
             ahead = _lines(model, _walk(model, feeders.closed, a))
             passed = {sides[frozenset(pole)] for _, way in ahead.values() for pole in way}
-            stay = [x for x in feeders.closed if not x[2].by_hand or x[2] in passed]
+            stay = [x for x in feeders.closed if _always(x[2]) or x[2] in passed]
             for supply, (line, way) in _lines(model, _walk(model, stay, b)).items():
                 if supply in ahead and way:
                     # What also stands ahead of the contactor is not at fault.
@@ -228,7 +229,7 @@ def output_fed(model: Model) -> list[Finding]:
                 outputs.update({at[n]: (n, rec.tag, near) for n in pins if n in at})
     if not outputs:
         return []
-    stay = [x for x in feeders.closed if not x[2].by_hand]
+    stay = [x for x in feeders.closed if _always(x[2])]
     found = []
     for rec, pins in feeders.starters:
         met: list[tuple[str, int, str]] = []
@@ -254,6 +255,11 @@ def output_fed(model: Model) -> list[Finding]:
             )
         )
     return found
+
+
+def _always(side: Side) -> bool:
+    """Say whether *side* is a fuse, a breaker or an overload that no person uses as a switch."""
+    return side.carries and not side.by_hand
 
 
 def _open_poles(model: Model, pins: set[int]) -> list[Pole]:

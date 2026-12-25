@@ -418,8 +418,13 @@ def test_a_hand_contact_fed_from_another_point_adds_no_load(tmp_path: Path, feed
 def test_another_output_in_parallel_adds_no_load_from_its_common(
     tmp_path: Path, feeder: str
 ) -> None:
-    # CD1.a also feeds SV1. Its common sits on SV2's point, after FD1.
-    devices = f'{FED_ELSEWHERE}\n{feeder}\nCD1 = Card("CD1").spare("b", "c")'
+    # CD1.a also feeds SV1. Its common sits on SV2's point, after FD1. It is a relay output,
+    # because two transistor outputs may not be in parallel.
+    devices = (
+        f"{FED_ELSEWHERE}\n{feeder}\n"
+        'class RelayCard(Card):\n    a = Through("V", "A", symmetric=True)\n'
+        'CD1 = RelayCard("CD1").spare("b", "c")'
+    )
     sheet = (
         "with power(DC_24V, ret=DC_0V):\n"
         "    with wire(FD1) as F1: load(SV2)\n"

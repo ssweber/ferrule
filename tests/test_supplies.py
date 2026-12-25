@@ -353,7 +353,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
         panel(
             f"{LS1}\n{R1}\n{R2}",
             "with power(P, ret=P):\n    with wire(LS1): load(R1)\n"
-            "with power(P): load(R2)\nwith power(N1, ret=N2): load(R2)",
+            "with power(P): load(R2)\nwith power(P2, ret=N2): load(R2)",
         ),
         ["two-sources"],
     ),
@@ -376,7 +376,7 @@ SILENT: dict[str, tuple[str, list[str]]] = {
             "with power(P):\n    with wire(LS1): load(R1)\n"
             "with power(TB[1]):\n    with wire(LS3): load(R1)\n"
             "with power(P): feed(TB[1])\n"
-            "with power(N1):\n    with wire(LS2): feed(TB[1])\n"
+            "with power(N2):\n    with wire(LS2): feed(TB[1])\n"
             "R1.pin(Return, P)",
         ),
         ["rows-joined"],

@@ -194,7 +194,7 @@ SOURCES: dict[str, dict[int, tuple[str, str]]] = {
     },
     "a supply output and screws": {
         3: (
-            "    with power(L1, L2, L3): load(PWS1)\n    with power(L1, L2): feed(CB4)\n",
+            "    with power(L1, L2, L3): load(PWS1)\n    with power(L2, L3): feed(CB4)\n",
             'DC, CB4["2", "4"]',
         ),
     },
@@ -230,8 +230,8 @@ ITEMS: dict[str, dict[int, str]] = {
     "an off-page end": {1: "LS4", 3: "CB2"},
     "an off-page end after an or": {1: "Or(LS4, LS5)", 3: "Or(CB2, CB3)"},
     # The pins of pre-made cables in each position: the outputs of a prox on a cordset, and
-    # an output of a CPU on a ZIPLink.
-    "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], PX4.contact[2])"},
+    # an output of a CPU on a ZIPLink. LS4 keeps the two outputs from being wired in parallel.
+    "both outputs of a prox on a cordset": {1: "Or(PX4.contact[1], And(PX4.contact[2], LS4))"},
     "an output of a CPU on a ZIPLink": {1: "PLC1.y[1]"},
 }
 

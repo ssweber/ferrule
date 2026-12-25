@@ -874,6 +874,8 @@ MEET_PAST_TERMINALS = {
     "paths, a form C common": [["CR1:14", "LS2:14"]],
     "paths, two fuses": [["FU1:2", "FU2:2"]],
     "paths, a fuse on one path": [["LS1:14", "LS2:14"]],
+    "paths, a fuse pinned to the place": [["FU1:2", "LS1:14", "LS2:14"]],
+    "paths, a main pole and a switch": [["LS1:14", "M1:2T1"]],
     **{
         f"paths, {name}": [["LS1:14", "LS2:14"]]
         for name in (
@@ -1202,12 +1204,13 @@ def test_a_switch_bypassed_by_a_second_row(tmp_path: Path) -> None:
 
 
 def test_a_check_runs_alone_on_the_resolved_model(tmp_path: Path) -> None:
-    text = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_0V): load(R1)\n"
+    text = rows(2, 3) + "    with power(DC_24V): load(R1)\n    with power(DC_12V): load(R1)\n"
+    text = text.replace("with MAIN:\n", '(DC_12V,) = Rail.supply("DC_12V")\nwith MAIN:\n', 1)
     path = tmp_path / "panel.py"
     path.write_text(text, encoding="utf-8")
     project = ferrule.record(path)
     model = resolve(project, collect(project), read_lock(None))
-    assert [(f.code, f.where.line) for f in two_sources(model)] == [("two-sources", 18)]
+    assert [(f.code, f.where.line) for f in two_sources(model)] == [("two-sources", 19)]
     assert two_sources in REGISTRY
 
 
