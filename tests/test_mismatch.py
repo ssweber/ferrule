@@ -913,7 +913,7 @@ def test_a_part_that_is_drawn_once_of_two_times_is_not_called_undrawn(tmp_path: 
 
 def test_a_name_that_lost_its_line_is_said_to_have_none(tmp_path: Path) -> None:
     text = PANEL.replace("with wire(LS1): load(R1)", "with wire(LS1) as X1: load(R1)")
-    text += "    with power(X1):\n        with power(P, ret=N): load(R4)\n"
+    text += "    with power(X1, ret=N): load(R4)\n"
     text = text.replace("    R3 = ", '    R4 = ControlRelay("R4").spare("contact")\n    R3 = ')
     built = build_text(tmp_path, text, "panel.py")[1]
     (sheet,) = built.sheets
@@ -922,7 +922,7 @@ def test_a_name_that_lost_its_line_is_said_to_have_none(tmp_path: Path) -> None:
     (at,) = [
         at
         for at, cell in found.cells.items()
-        if cell.glyph is not None and found.glyphs[cell.glyph].text == "X1"
+        if cell.glyph is not None and found.glyphs[cell.glyph].text == "X1" and cell.sides == "W"
     ]
     said = _clauses(erased([found], [(0, at, "W")]), built, sheet)
     assert "no line leads to the name X1" in said

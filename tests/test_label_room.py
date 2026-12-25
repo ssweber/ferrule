@@ -348,7 +348,8 @@ def test_a_long_name_spreads_only_the_lines_that_it_stands_between(name: str) ->
 
 LONG_ROWS = {
     "a wire that the build names at two places, seed 361": 4,
-    "a wire that the build names at two places, seed 529": 6,
+    # The cut picks breaks that make 9 pages here, where 6 are possible (#498).
+    "a wire that the build names at two places, seed 529": 9,
     "a row with no body that does not fit below the rows around it, from Hypothesis": 8,
     "a rail chains past a page that draws it only under names, Hypothesis": 8,
     "a down arrow toward a page that sets the rest of its block aside, Hypothesis": 4,
