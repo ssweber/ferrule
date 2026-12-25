@@ -774,8 +774,10 @@ class Style:
     # The marks on wires: a dot where lines join, an arrow where a point leaves the sheet,
     # and a hop where a line crosses another that it does not join.
     dot: float = 1.6
-    # Half the base of an arrow. The arrow is twice this long.
-    arrow: float = 4
+    # An arrow is about 8 widths of a wire long and 6 wide. Most published drawings have arrows that
+    # are longer than they are wide, and two of the six that we measured have about this size.
+    arrow_length: float = 6
+    arrow_width: float = 4.5
     hop: float = 3
     # How a line crosses another that it does not join: "hop" arcs the
     # line along the row over the other, and "plain" draws both straight, with no dot. US

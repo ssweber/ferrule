@@ -635,7 +635,7 @@ def name_mark(
         if angle:
             side = _ACROSS[min(sides)]
     dx, dy = WAY[side]
-    a, gap = style.arrow, style.label_gap
+    length, half, gap = style.arrow_length, style.arrow_width / 2, style.label_gap
     shapes: list[Shape] = []
     # How far the marks reach from the ends of the lines toward the text.
     reach = 0.0
@@ -648,13 +648,13 @@ def name_mark(
     slide = (0.0, 0.0)
     for x, y in offsets:
         if mark == "arrow":
-            base = (x, y) if out else (x - ax * 2 * a, y - ay * 2 * a)
-            tip = (base[0] + ax * 2 * a, base[1] + ay * 2 * a)
+            base = (x, y) if out else (x - ax * length, y - ay * length)
+            tip = (base[0] + ax * length, base[1] + ay * length)
             shapes.append(
                 Polygon(
                     (
-                        (base[0] - ay * a, base[1] - ax * a),
-                        (base[0] + ay * a, base[1] + ax * a),
+                        (base[0] - ay * half, base[1] - ax * half),
+                        (base[0] + ay * half, base[1] + ax * half),
                         tip,
                     ),
                     "line",
@@ -662,10 +662,10 @@ def name_mark(
                 )
             )
             if (ax, ay) in ((dx, dy), (-dx, -dy)):
-                reach = 2 * a
+                reach = length
             else:
-                reach = a
-                way = a if out else -a
+                reach = half
+                way = length / 2 if out else -length / 2
                 slide = (ax * way, ay * way)
         elif mark == "return":
             r = style.sizes.terminal_radius

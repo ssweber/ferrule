@@ -733,13 +733,13 @@ def errors_of(pages: Package) -> list[Finding]:
 def test_a_comment_beside_a_plc_figure_adds_no_page(name: str) -> None:
     """The room for a figure follows the rows that draw the PLC, whatever numbers their pages get.
 
-    On an upright page two rows of the drawing are too long for a sheet, with
-    a comment and without one.
+    On an upright page one row of the drawing is too long for a sheet, with a
+    comment and without one.
     """
     bare = package(build(beside_a_card()), LETTER[name])
     assert len(bare.pages) == {"us": 9, "iec": 5}[name]
     own = [(f.where.line, f.problem) for f in errors_of(bare)]
-    assert [("comment()" in problem) for _, problem in own] == {"us": [], "iec": [False] * 2}[name]
+    assert [("comment()" in problem) for _, problem in own] == {"us": [], "iec": [False]}[name]
     for first, last in (("", "PLC1|50"), ("the guards", "PLC1|50"), ("", THREE_LINES)):
         pages = package(build(beside_a_card(first, last)), LETTER[name])
         assert len(pages.pages) == len(bare.pages)
