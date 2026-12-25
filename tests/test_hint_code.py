@@ -630,4 +630,4 @@ def test_a_stale_lock_entry_names_the_strip_with_the_longest_tag(tmp_path: Path)
     stale = [f for f in findings_of(tmp_path, text) if f.code == "lock-stale"]
     hints = {f.where.line: f.hint.split(" in the row")[0] for f in stale}
     assert (hints[2], hints[3]) == ("write second[1]", "write first[2]")
-    assert hints[4].startswith("if the row is gone, delete this entry to free terminal 3")
+    assert hints[4].startswith("if the row is gone, delete the entry with ferrule unlock ")

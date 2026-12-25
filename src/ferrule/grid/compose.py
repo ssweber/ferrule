@@ -1869,7 +1869,10 @@ class _Composer:
         as a line such as "WH spare". A lead is spare when no wire of the
         build ends at it (`BuiltCord.spares`) and the device has no pin on
         it, or a pin that is spare too. The line has no tag of the cordset,
-        because the molded connector says which sensor the lead is from.
+        because the molded connector says which sensor the lead is from. A
+        core that has only a number, such as that of an extension into a
+        strip box, prints as "cable core 2 spare". A bare "2 spare" would
+        read as pin 2 of the sensor.
         The build reports any other pin
         that has no wire, so its lead is not listed. A lead with a `note=`
         prints in the line of its note instead, such as "WH cut", and so
@@ -1903,7 +1906,9 @@ class _Composer:
         notes: dict[str, list[str]] = {}
         for tag, listed in spares.items():
             if listed and self.draw_spares:
-                notes[tag] = [f"{', '.join(listed)} spare"]
+                cores = "cable cores " if len(listed) > 1 else "cable core "
+                numbered = cores if all(each.isdecimal() for each in listed) else ""
+                notes[tag] = [f"{numbered}{', '.join(listed)} spare"]
         cables = {cable.tag for cable in self.built.cables}  # a capsule prints their notes
         for note in self.built.notes:
             if note.tag not in cables:

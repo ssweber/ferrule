@@ -433,10 +433,28 @@ def test_a_third_block_on_a_gcx_button_is_past_the_sheets_limit(tmp_path: Path) 
     (found,) = [f for f in built.findings if f.code == "stack-depth"]
     assert (found.level, found.frames[0].label, found.hint) == (
         "warning",
-        "ES1 has 4 contact blocks in one stack, and the maker allows 3",
+        "ES1 has 3 contact blocks in one stack, and it takes 2",
         "mount at most 2 contact blocks on ES1",
     )
     assert caret_text(found) == '"ES1"'
+
+
+@pytest.mark.parametrize(
+    ("count", "hint"),
+    [
+        (1, "mount a contact block on ES1 for one more contact, or end "),
+        (2, "use another part, or end "),
+    ],
+)
+def test_the_hint_for_a_contact_in_two_rows_mounts_no_block_on_a_full_stack(
+    tmp_path: Path, count: int, hint: str
+) -> None:
+    text = gcx(", ".join(["ECX1040()"] * count))
+    extra = '    R9 = ControlRelay("R9").spare("contact")\n    ES1 = '
+    text = text.replace("    ES1 = ", extra) + "        with wire(ES1.contact[2]): load(R9)\n"
+    _, built = build_all(tmp_path, text)
+    (found,) = [f for f in built.findings if f.code == "contact-twice"]
+    assert found.hint.startswith(hint)
 
 
 def test_the_package_of_an_illuminated_button_reports_nothing(tmp_path: Path) -> None:

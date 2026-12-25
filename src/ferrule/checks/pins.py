@@ -16,6 +16,7 @@ from ferrule.checks._common import (
     what_at,
 )
 from ferrule.checks.connectors import open_faces
+from ferrule.checks.devices import blocks_on
 from ferrule.checks.grounding import (
     ONE_FEED,
     ONE_LINE,
@@ -448,7 +449,8 @@ def _takes_a_block(host: DeviceRec) -> bool:
     A contact block goes on a face with no pins, such as the front of a
     contactor. Once a block is there, only a free face of the same kind takes
     another, because other faces take other things, such as a mechanical
-    interlock.
+    interlock. A stack as deep as the face allows (`Attach(stack=...)`) takes
+    no more.
     """
     free: set[str] = set()
     taken: set[str] = set()
@@ -462,7 +464,8 @@ def _takes_a_block(host: DeviceRec) -> bool:
                 free.add(face.kind)
             elif on.parts_on_host:
                 taken.add(face.kind)
-                stack.append(on)
+                if face.stack is None or len(blocks_on(rec, name)) < face.stack:
+                    stack.append(on)
     return bool(free & taken if taken else free)
 
 

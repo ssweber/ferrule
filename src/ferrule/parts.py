@@ -1111,6 +1111,10 @@ class Attach(Declared):
     number that is no pin of the plug. It doesn't when the plug's own
     numbers are positions, not labels, and one or more match.
 
+    `stack=` is how many contact blocks the maker allows on the socket, one on
+    the back of the other. The build warns about a deeper stack. A plug takes
+    no `stack=`.
+
     A `Sensor` with `connector=`, a
     `Cordset` and an `Extension` build these faces from their connector.
     """
@@ -1121,10 +1125,21 @@ class Attach(Declared):
         kind: str,
         plug: bool = False,
         numbers: Sequence[str] | None = None,
+        stack: int | None = None,
     ) -> None:
         self.pins: tuple[str, ...] = tuple(one_line(p) for p in pins)
         self.kind = kind
         self.plug = plug
+        if stack is not None and not counted(stack):
+            problem = f"stack={shown(stack)} is not a whole number above 0"
+            self._keep(Wrong(problem, "write how many blocks fit, such as stack=2", "stack="))
+            stack = None
+        elif stack is not None and plug:
+            problem = "stack= is on a plug, and only a socket takes contact blocks"
+            hint = "leave out stack= here, and write it on the socket that the blocks go on"
+            self._keep(Wrong(problem, hint, "stack="))
+            stack = None
+        self.stack = stack
         self.attr: str | None = None
         # What the call states in numbers=, and its place. Only `resolved()` knows the pins, so it
         # checks the numbers. A class body can run once for many drawings, so the recorder reports
@@ -1175,7 +1190,8 @@ class Attach(Declared):
     def __repr__(self) -> str:
         plug = ", plug=True" if self.plug else ""
         numbers = f", numbers={self.numbers!r}" if self.numbers is not None else ""
-        return f"Attach({', '.join(self.pins)}, kind={self.kind!r}{plug}{numbers})"
+        stack = f", stack={self.stack}" if self.stack is not None else ""
+        return f"Attach({', '.join(self.pins)}, kind={self.kind!r}{plug}{numbers}{stack})"
 
 
 class Connector(Declared):

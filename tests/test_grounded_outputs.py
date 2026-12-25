@@ -13,9 +13,11 @@ import pytest
 from crossed import cross
 from test_build import build_text, codes
 from test_resolve import reverse
+from texts import printed
 
 import ferrule
 from ferrule.findings import Finding
+from ferrule.grid.page import package
 
 HEAD = """\
 from ferrule import *
@@ -157,3 +159,104 @@ def test_a_0_v_pinned_to_a_live_circuit_is_an_error_when_a_row_starts_there(
     sheet = "".join(f"    {row}\n" for row in rows.splitlines())
     _, built = build_text(tmp_path, f'{HEAD}{devices}with Sheet("S"):\n{sheet}', "panel.py")
     assert "pin-two-points" in dict(codes(built))
+
+
+def two_supplies(ties: str, start: str, supply: str = POWER) -> str:
+    """Return a drawing of PS1, a *supply*, and PS2, with the *ties* and the rows of *start*.
+
+    LT1 is on PS1 and LT2 on PS2, and LS1 switches the relay R1 on the 120 V.
+    """
+    made = "".join(f"    {s} = {t.format(s)}\n" for s, t in (("PS1", supply), ("PS2", POWER)))
+    fed = "with power(L, ret=NN)" if supply == POWER else "with power(L, NN)"
+    rows = f"""\
+{fed}: load(PS1)
+with power(L, ret=NN): load(PS2)
+with power(L, ret=NN), wire(LS1): load(R1)
+with power(PS1["+"], ret=PS1["-"]): load(LT1)
+{start}
+with power(PS2["+"], ret=X1[1]): load(LT2)"""
+    sheet = "".join(f"    {row}\n" for row in rows.splitlines())
+    devices = (
+        f'{made}    LT2, LS1 = PilotLight("LT2"), LimitSwitch("LS1")\n'
+        '    R1 = ControlRelay("CR1").spare("contact")\n'
+    )
+    return f'{HEAD}{devices}{ties}\nwith Sheet("S"):\n{sheet}'
+
+
+# The tie of the two minus outputs, the row that starts at a minus, and the type of PS1.
+TIED = {
+    "a row from the tied minus": ('PS2.pin("-", PS1["-"])', 'with power(PS2["-"]): feed(X1[1])'),
+    "a row from the other minus": ('PS2.pin("-", PS1["-"])', 'with power(PS1["-"]): feed(X1[1])'),
+    "a row from each": (
+        'PS2.pin("-", PS1["-"])',
+        'with power(PS1["-"]): feed(X1[2])\nwith power(PS2["-"]): feed(X1[1])',
+    ),
+    "a name of the other minus": (
+        'COM = PS1.neg("COM")\nPS2.pin("-", COM)',
+        'with power(PS2["-"]): feed(X1[1])',
+    ),
+    "a name of the tied minus": (
+        'COM = PS2.neg("COM")\nPS2.pin("-", PS1["-"])',
+        "with power(COM): feed(X1[1])",
+    ),
+}
+
+
+@pytest.mark.parametrize("back", ['PS1["-"]', "X1[1]"])
+@pytest.mark.parametrize("name", TIED)
+def test_a_row_may_start_at_a_minus_that_is_tied_to_another(
+    tmp_path: Path, name: str, back: str
+) -> None:
+    """The two minus outputs are one point, and no page misses the wire between them."""
+    text = two_supplies(*TIED[name]).replace('ret=PS1["-"]', f"ret={back}")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert built.errors == []
+    assert "shared-minus" in dict(codes(built))
+    tied = [p for p in built.points if {"PS1:-", "PS2:-", "X1:1"} <= set(printed(p.pins))]
+    assert len(tied) == 1
+    assert [f for f in package(built).findings if f.code == "page-mismatch"] == []
+
+
+# The ties, with one to the coil of R1, and the pin that the error is about.
+LIVE_TIES = {
+    "the tied minus": ('PS2.pin("-", R1["A1"])\nPS2.pin("-", PS1["-"])', "PS2:-"),
+    "the other minus": ('PS1.pin("-", R1["A1"])\nPS2.pin("-", PS1["-"])', "PS2:-"),
+}
+
+
+@pytest.mark.parametrize("name", LIVE_TIES)
+def test_a_tied_minus_that_is_pinned_to_a_live_circuit_is_an_error(
+    tmp_path: Path, name: str
+) -> None:
+    ties, pin = LIVE_TIES[name]
+    start = 'with power(PS2["-"]), wire(X1[1]): feed(PE)'
+    _, built = build_text(tmp_path, two_supplies(ties, start), "panel.py")
+    said = [f.message for f in built.errors if f.code == "pin-two-points"]
+    assert said and all(message.startswith(pin) for message in said)
+
+
+@pytest.mark.parametrize(
+    ("pinned", "start", "code"),
+    [("-", "-", "pin-two-points"), ("-", "-2", "pin-two-points"), ("-2", "-", "linked-apart")],
+)
+def test_a_joined_minus_screw_pinned_to_a_live_circuit_is_an_error(
+    tmp_path: Path, pinned: str, start: str, code: str
+) -> None:
+    """Issue 265 has the case that is left: a `.pin()` on `-2` with a row from `-2` is an info."""
+    row = f'with power(PS1["{start}"]), wire(X1[1]): feed(PE)'
+    ties = f'PS1.pin("{pinned}", R1["A1"])\nPS2.pin("-", X1[1])'
+    text = two_supplies(ties, row, SHORTED["a joined - screw"][0])
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert code in [f.code for f in built.errors]
+
+
+@pytest.mark.parametrize(("pinned", "start"), [("-", "-"), ("-", "-2"), ("-2", "-")])
+def test_a_row_may_start_at_a_joined_minus_screw_of_a_grounded_supply(
+    tmp_path: Path, pinned: str, start: str
+) -> None:
+    """Issue 265 has the case that is left: a row from the -2 that is itself on PE."""
+    ties = f'PS1.pin("{pinned}", PE)\nPS2.pin("-", X1[1])'
+    row = f'with power(PS1["{start}"]): feed(X1[1])'
+    text = two_supplies(ties, row, SHORTED["a joined - screw"][0])
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert (built.errors, "earth-bond" in dict(codes(built))) == ([], True)

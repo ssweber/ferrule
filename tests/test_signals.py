@@ -339,6 +339,89 @@ def test_the_check_follows_the_build_through_a_terminal(tmp_path: Path) -> None:
     ]
 
 
+# A loop indicator, and the rows of a loop with something in series with the transmitter.
+METER = """\
+class Meter(Device):
+    loop = Through("+", "-")
+
+"""
+INDICATOR = 'PI1 = Meter("PI1")'
+# The devices and the row of each loop, and whether the check finds a wrong current and a wrong
+# voltage there. An indicator and a resistor are the same type of part, and a resistor can turn a
+# voltage into a current.
+SERIES = {
+    "an indicator before the card": (INDICATOR, "with wire(PT1, PI1):", True, False),
+    "an indicator before the transmitter": (INDICATOR, "with wire(PI1, PT1):", True, True),
+    "a fuse": ('FU1 = Fuse("FU1")', "with wire(PT1, FU1):", True, True),
+    "a breaker": ('CB1 = Breaker("CB1", poles=1)', "with wire(PT1, CB1):", True, True),
+    "a terminal": ('X1 = Strip("X1", T=Terminals(1))', "with wire(PT1, X1[1]):", True, True),
+    "a fuse and an indicator": (
+        f'{INDICATOR}\nFU1 = Fuse("FU1")',
+        "with wire(PT1, FU1, PI1):",
+        True,
+        False,
+    ),
+    # The contact may be open, so the check doesn't look past it.
+    "a contact": ('LS1 = LimitSwitch("LS1")', "with wire(PT1, LS1):", False, False),
+}
+WRONG_CURRENT = "PT1 is set to 0..24 mA, which runs outside the 0..20 mA that AI1.ch[1] reads"
+WRONG_VOLTAGE = "AI1.ch[1] reads 0..20 mA, and PT1 is set to 0..10 VDC"
+
+
+@pytest.mark.parametrize("name", SERIES)
+def test_the_check_looks_past_a_part_in_series(tmp_path: Path, name: str) -> None:
+    devices, wire, current, voltage = SERIES[name]
+    rows = f"with power(P):\n    {wire}  sense(AI1.ch[1])"
+    for text, expected in (
+        ("4..20ma", []),
+        ("0..24ma", [("warning", WRONG_CURRENT)] * current),
+        ("0..10vdc", [("error", WRONG_VOLTAGE)] * voltage),
+    ):
+        loop = drawing(f'PT1 = LoopTransmitter("PT1", signal="{text}")\n{devices}', rows)
+        built = build(tmp_path, loop.replace("MAIN = ", METER + "MAIN = ", 1))
+        assert [f for f in built.errors if f.code != "signal-mismatch"] == []
+        assert [m[:2] for m in mismatches(built)] == expected
+
+
+# The 0..10 VDC input reads the voltage over the resistor RS1, or the middle of a divider.
+RESISTORS = {
+    "a shunt behind an indicator": (
+        'PT1 = LoopTransmitter("PT1")\nPI1, RS1 = Meter("PI1"), Meter("RS1")\n'
+        'RS1.pin("+", AI3["CH2"]).pin("-", N)',
+        "with power(P), wire(PT1, PI1): sense(AI3.ch[2])",
+    ),
+    "a divider": (
+        'PT1 = Transmitter("PT1", signal="0..24vdc")' + POWERED + "\n"
+        'RS1, RS2 = Meter("RS1"), Meter("RS2")\nRS2.pin("+", AI3["CH2"]).pin("-", N)',
+        "with power(PT1.out), wire(RS1): sense(AI3.ch[2])",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", RESISTORS)
+def test_a_resistor_may_change_the_signal_of_a_voltage_input(tmp_path: Path, name: str) -> None:
+    devices, rows = RESISTORS[name]
+    text = drawing('AI3 = Card("AI3").spare("ch[1]")\n' + devices, rows)
+    text = text.replace('.spare("ch[2..4]")', '.spare("ch[1..4]")')
+    built = build(tmp_path, text.replace("MAIN = ", METER + "MAIN = ", 1))
+    assert (built.errors, mismatches(built)) == ([], [])
+
+
+def test_an_indicator_joins_no_loop_to_another_through_the_supply(tmp_path: Path) -> None:
+    """Both indicators are on P, and each loop has its own transmitter and input."""
+    devices = (
+        'PT1 = LoopTransmitter("PT1")\nPI1 = Meter("PI1")\nPI2 = Meter("PI2")\n'
+        'PT2 = Transmitter("PT2", signal="0..10vdc")' + POWERED + "\n"
+        'AI3 = Card("AI3").spare("ch[1]")'
+    )
+    rows = (
+        "with power(P), wire(PI1, PT1): sense(AI1.ch[1])\n"
+        "with power(PT2.out), wire(PI2): sense(AI3.ch[2])"
+    )
+    built = build(tmp_path, drawing(devices, rows).replace("MAIN = ", METER + "MAIN = ", 1))
+    assert (built.errors, mismatches(built)) == ([], [])
+
+
 # ── Narrowing on the class line ─────────────────────────────────────────
 
 

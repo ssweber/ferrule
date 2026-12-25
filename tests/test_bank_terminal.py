@@ -323,7 +323,10 @@ def test_an_entry_for_a_wire_that_a_row_now_names(tmp_path: Path) -> None:
     (warning,) = built.findings
     assert warning.code == "lock-stale"
     assert warning.frames[0].label == "a row names the terminal of this wire now"
-    assert warning.hint == "delete this entry, because the build no longer picks this terminal"
+    assert warning.hint == (
+        "the build no longer picks this terminal, so delete the entry with "
+        f'ferrule unlock "{built.file}" --table terminals "TB:A P"'
+    )
     assert picks(built) == {"TB:A R1:A1": 1, "TB:A R2:A1": 2, "TB:A R3:A1": 2}
 
 

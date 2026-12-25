@@ -21,6 +21,36 @@ def device_rules(model: Model) -> list[Finding]:
     return found
 
 
+def blocks_on(rec: DeviceRec, face: str) -> list[DeviceRec]:
+    """Return the contact blocks on the socket *face* of *rec*, each on the back of the one before."""
+    found: list[DeviceRec] = []
+    block = rec.partner(face)
+    while block is not None and block.parts_on_host:
+        found.append(block)
+        block = next((each for each in block.mounted if each.parts_on_host), None)
+    return found
+
+
+def stack_depth(model: Model) -> list[Finding]:
+    """Report each stack of contact blocks that is deeper than `Attach(stack=...)` allows."""
+    found = []
+    for rec in model.project.devices:
+        for name, face in rec.attach.items():
+            if face.stack is None or (count := len(blocks_on(rec, name))) <= face.stack:
+                continue
+            blocks = "block" if face.stack == 1 else "blocks"
+            label = f"{rec.tag} has {count} contact blocks in one stack, and it takes {face.stack}"
+            found.append(
+                finding(
+                    "stack-depth",
+                    site(rec.where, label, f'"{rec.tag}"'),
+                    hint=f"mount at most {face.stack} contact {blocks} on {rec.tag}",
+                    level="warning",
+                )
+            )
+    return found
+
+
 def unguarded(model: Model) -> list[Finding]:
     """Report each part flagged `guards=` that is not in series with what it guards.
 

@@ -811,7 +811,9 @@ def _note_rules(pages: Sequence[Grid], built: BuiltProject, draw_spares: bool) -
                 out.append(f"a wire ends at {landed} of {d.tag}, which have a note")
             wanted[f"{{}} {note.text}"] = set(note.cores)
         if rest := spare.difference(*wanted.values()) if draw_spares else set():
-            wanted["{} spare"] = rest
+            # A core with only a number says that it is of the cable, and not a pin of the sensor.
+            numbered = "cable core " if len(rest) == 1 else "cable cores "
+            wanted[f"{numbered if all(map(str.isdecimal, rest)) else ''}{{}} spare"] = rest
         notes = [n for page in pages for g in page.glyphs if g.device == d.tag for n in g.notes]
         left = list(notes)
         for form, leads in wanted.items() if d.tag in shown else ():

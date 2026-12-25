@@ -399,8 +399,8 @@ def test_a_lock_entry_on_a_marked_terminal_is_an_error(tmp_path: Path) -> None:
     path.write_text(spare('"6.1"', rows, R1N), encoding="utf-8")
     again = ferrule.build(ferrule.record(path))
     assert {f.code for f in again.findings} == {"lock-terminal"}
-    hint = ".spare() marks TB:6.1, so delete the entry to let the build pick"
-    assert {f.hint for f in again.findings} == {hint}
+    hint = ".spare() marks TB:6.1. To let the build pick another terminal, delete the entry with "
+    assert all(f.hint.startswith(hint) for f in again.findings)
 
 
 # ── mistakes in a marking ───────────────────────────────────────────────

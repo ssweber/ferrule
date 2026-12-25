@@ -29,6 +29,10 @@ a transformer does. The figure of a power supply prints the rail at that pin
 its wire. The user can write the wire as a row, and the page then draws it. So
 the wire gets an `earth-not-drawn` warning that gives the row.
 
+A `.pin()` can tie the minus outputs of two supplies. No line joins the two,
+but the figure of each supply prints the number of their point. So the wire
+gets no finding (`_numbered`).
+
 The build lists no sheet for a wire when only a `.pin()` asks for it and no
 row names a device pin at its ends. `off_sheets()` names these wires in one
 info for the package.
@@ -57,7 +61,7 @@ from ferrule.built import (
 from ferrule.findings import Finding, Where, finding
 from ferrule.grid.cells import Grid
 from ferrule.grid.nets import Fault, check_pages
-from ferrule.ids import NodeId, PinId, RailId, WireId, tag_of
+from ferrule.ids import NodeId, PinId, RailId, TerminalId, WireId, tag_of
 
 # How many faults a warning lists before it counts the others. One missing name can leave every
 # wire of its rail undrawn.
@@ -119,7 +123,12 @@ def mismatches(
     """
     if any(f.level == "error" for f in built.findings):
         return []
-    faults = [fault for fault in check_pages(pages, built, sheet) if _told(fault)]
+    shown = _numbered(built, pages)
+    faults = [
+        fault
+        for fault in check_pages(pages, built, sheet)
+        if _told(fault) and not (fault.kind == "undrawn" and fault.wire in shown)
+    ]
     left = _left_out(built, sheet, faults, undrawn or {})
     if faults and left:
         without = replace(built, wires=tuple(w for w in built.wires if w.id not in left))
@@ -144,6 +153,27 @@ def mismatches(
         wires = [wire for wire in built.wires if wire.id in left]
         found.append(_info(built, wires, f"{_sheet(pages)} does not draw"))
     return found
+
+
+def _numbered(built: BuiltProject, pages: Sequence[Grid]) -> set[WireId]:
+    """Return the wires of a `.pin()` that the figures of supplies draw by the number at an output.
+
+    `PS2.pin("-", PS1["-"])` asks for such a wire. Both figures print the
+    number of the point at their minus, so no line has to join the two. The
+    other end may be a terminal that *pages* draw, because the line at the
+    terminal has the number too.
+    """
+    figured = {d.tag for d in built.devices if d.drawn_as == "block" and d.sheet is not None}
+    outputs = {pin for pin in source_pins(built) if pin.tag in figured}
+    ports = [port for page in pages for cell in page.cells.values() for port in cell.ports]
+    places = {end for port in ports for end in (port.pin, *port.names)}
+    terminals = {end for end in places if isinstance(end, TerminalId)}
+    return {
+        wire.id
+        for wire in built.wires
+        if wire.sheet is None and not outputs.isdisjoint((wire.start, wire.end))
+        if {wire.start, wire.end} <= outputs | terminals
+    }
 
 
 def _left_out(
