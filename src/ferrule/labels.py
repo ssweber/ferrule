@@ -21,8 +21,8 @@ end of a line. The name goes by the sides that its own lines leave on, and
 the rule is the same on both pages. There are two exceptions, because a level
 name beside an upright line would push the lines about four gaps apart:
 
-- The name that a page cut adds at an upright line stands at the angle of a
-  wire number, which comes from the table (`Sides.number_angle`).
+- The name that a page cut adds at an upright line reads along the line, when
+  the table of the texts says so (`ferrule.style.TextLevel.along`).
 - The name at an arrow to another sheet stands under the arrow on an upright
   page (`Labels.arrow_over_text`).
 """
@@ -50,7 +50,7 @@ from ferrule.drawing import (
     stub_pin,
 )
 from ferrule.flow import LEVEL, UPRIGHT, WAY, Flow, Way
-from ferrule.scene import Anchor, Line, Side, Text
+from ferrule.scene import Anchor, Font, Line, Side, Text
 from ferrule.style import LabelStyle, Style
 
 STACK: Mapping[Names, tuple[tuple[SlotName, ...], tuple[SlotName, ...]]] = MappingProxyType(
@@ -80,10 +80,8 @@ class Sides:
     -1 is the side before the line: over a level line, and left of an
     upright one. 1 is the other side, and 0 is on the line itself.
 
-    `number` is the side of a wire number, and `number_angle` is the angle
-    that the number reads at. A name that a page cut adds past the end of
-    a line reads at that angle too. `pin` is the side of a pin's name outside
-    its symbol. Inside a box the name centers on the line. `marking` is
+    `number` is the side of a wire number. `pin` is the side of a pin's name
+    outside its symbol. Inside a box the name centers on the line. `marking` is
     the side of a terminal that its strip and its screw stand on, when
     they print as one text.
     """
@@ -91,7 +89,6 @@ class Sides:
     number: Way
     pin: Way
     marking: Way
-    number_angle: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -119,12 +116,15 @@ class Labels:
     between the pages. Each method is a rule that both pages share.
 
     - `sides(labels)` returns the side of its line that each text stands on.
+    - `up` is the angle of a text that reads along a line. A text along a
+      level line is level.
     - `stack_before` is True when all the texts of `STACK` stand before the
       first line of the symbol. On a level page it is False, and they
       stand over the symbol and under it.
     - `marking(along, across, style)` returns the x, the baseline and the
       anchor of the text of a slash whose middle is at (*along*, *across*).
       It is the marking of a cable's core, or the mark of a wire (`mark`).
+      The text reads at `angle("pin", style)`.
     - `lever(style)` returns where the word of a position stands beside the
       lever of a selector switch: on which side across the lines, and how
       far from its place along them.
@@ -154,6 +154,7 @@ class Labels:
 
     flow: Flow
     sides: Callable[[LabelStyle], Sides]
+    up: float
     stack_before: bool
     marking: Callable[[float, float, Style], tuple[float, float, Anchor]]
     lever: Callable[[Style], tuple[Way, float]]
@@ -164,6 +165,10 @@ class Labels:
     listed: Callable[[float, float, Style], tuple[float, float]]
     commented: Callable[[float, float], float]
     arrow_over_text: bool
+
+    def angle(self, role: Font, style: Style) -> float:
+        """Return the angle of a text of kind *role* that is about a line, or about a point on it."""
+        return self.up if style.types[role].along else 0.0
 
     def room(self, style: Style) -> float:
         """Return the least room that a symbol needs before its first line, across the lines, for its stack.
@@ -181,7 +186,7 @@ class Labels:
         the text starts there, level with the row. Under an upright row it
         is centered on the row.
         """
-        return _off(self.flow, (0, 0), (1, 0), (0, 0), style.types["note"].size)
+        return _off(self.flow, (0, 0), (1, 0), (0, 0), "note", style)
 
     def number(self, middle: float, across: float, text: str, style: Style) -> Text:
         """Return wire number *text* beside its line.
@@ -189,18 +194,11 @@ class Labels:
         *middle* is the middle of the line's run, counted along the lines,
         and *across* is where the line runs.
         """
-        sides = self.sides(style.labels)
-        gap = style.label_gap
-        if not sides.number_angle:
-            size = style.types["number"].size
-            x, y, anchor = _off(self.flow, (middle, across), (0, sides.number), (0, gap), size)
-            return Text(x, y, text, "number", anchor)
-        # A turned text has ink on both sides of its baseline, so it stands by its box.
-        box = fonts.text_box(0, 0, "", "number", "middle", style, sides.number_angle)
-        _, _, first, last = self.flow.spans(box)
-        base = gap - first if sides.number > 0 else -gap - last
-        x, y = self.flow.xy(middle, across + base)
-        return Text(x, y, text, "number", "middle", sides.number_angle)
+        way: tuple[Way, Way] = (0, self.sides(style.labels).number)
+        angle = self.angle("number", style)
+        at, gap = (middle, across), (0, _over("number", style))
+        x, y, anchor = _off(self.flow, at, way, gap, "number", style, angle)
+        return Text(x, y, text, "number", anchor, angle)
 
     def mark(
         self, along: float, across: float, text: str, style: Style, stub: bool = False
@@ -213,14 +211,16 @@ class Labels:
         stub's pins are not on.
         """
         half, rise = style.sizes.core_slash_half, style.sizes.core_slash_rise
+        angle = 0.0
         if stub:
             half, rise = rise, half
-            size = style.types["pin"].size
-            x, y, anchor = _off(self.flow, (along, across), (1, 0), (half + style.pin_gap, 0), size)
+            gap = (half + style.pin_gap, 0)
+            x, y, anchor = _off(self.flow, (along, across), (1, 0), gap, "pin", style)
         else:
             x, y, anchor = self.marking(along, across, style)
+            angle = self.angle("pin", style)
         drawn = slash(*self.flow.xy(along, across), *self.flow.xy(half, rise))
-        return drawn, Text(x, y, text, "pin", anchor)
+        return drawn, Text(x, y, text, "pin", anchor, angle)
 
     def slots(self, drawing: Drawing, style: Style) -> tuple[Slot, ...]:
         """Return the slot of each text that *drawing* prints when the sheet draws no stub."""
@@ -244,11 +244,12 @@ class Labels:
         pin = stub_pin(name, lead, style)
         ex, ey = stub_end(pin, style)
         gap = self.stub_gap(0, 0, style)
-        pins = self._slot("pin", self._at(pin.x, pin.y), (-1, 1), gap, style, name)
+        pins = self._slot("pin", self._at(pin.x, pin.y), (-1, 1), gap, style, name, about=False)
         end = mark = None
         foot = ey
         if name == "return":
-            end = self._slot("rail", self._at(ex, ey), (0, 1), (0, style.label_gap), style)
+            gap = (0, style.label_gap)
+            end = self._slot("rail", self._at(ex, ey), (0, 1), gap, style, about=False)
             foot = end.y + style.text_gap
         else:
             reach, half = style.earth_extent
@@ -295,12 +296,15 @@ class Labels:
                 # as one text on the side that the flow says.
                 _, _, first, last = self.flow.spans(drawing.box)
                 gap = (0, style.pin_gap)
-                strip = self._slot("strip", (middle, first), (0, -1), gap, style)
+                # The strip is a part, and the screw is a point on the line.
+                strip = self._slot("strip", (middle, first), (0, -1), gap, style, about=False)
                 screw = self._slot("screw", (middle, last), (0, 1), gap, style)
                 if style.labels.terminals == "split":
                     return [strip, screw]
-                one = strip if sides.marking < 0 else screw
-                return [replace(one, name="screw"), replace(one, name="strip", into="screw")]
+                one = screw
+                if sides.marking < 0:
+                    one = self._slot("screw", (middle, first), (0, -1), gap, style)
+                return [one, replace(one, name="strip", into="screw")]
             case "cable":
                 cores = [p for p in drawing.pins if p.name in ("in", "spare")]
                 spares = [p for p in cores if p.name == "spare"]
@@ -312,6 +316,7 @@ class Labels:
                         *self.marking(at, self.flow.across(p.x, p.y), style),
                         None,
                         p.line,
+                        angle=self.angle("pin", style),
                     )
                     for p in cores
                 ] + [
@@ -335,7 +340,8 @@ class Labels:
                 if line in (0, last)
                 else ((0, -1), (0.0, style.label_gap))
             )
-            slots.append(self._slot("position", self._at(x, y), way, off, style, None, line))
+            at = self._at(x, y)
+            slots.append(self._slot("position", at, way, off, style, None, line, about=False))
         return slots
 
     def _pins(self, drawing: Drawing, style: Style, inside: bool) -> list[Slot]:
@@ -430,16 +436,34 @@ class Labels:
         style: Style,
         pin: PinName | None = None,
         line: int = 0,
+        about: bool = True,
     ) -> Slot:
-        """Return slot *name* off the place *at*, as `_off` places its text."""
-        x, y, anchor = _off(self.flow, at, way, gap, style.types[FONTS[name]].size)
-        return Slot(name, x, y, anchor, pin, line)
+        """Return slot *name* off the place *at*, as `_off` places its text.
+
+        *about* is True for a text about a line of the page, or about a point
+        on it. Any other text is level.
+        """
+        angle = self.angle(FONTS[name], style) if about else 0.0
+        x, y, anchor = _off(self.flow, at, way, gap, FONTS[name], style, angle)
+        lift = 0.0
+        if not angle and self.flow.xy(*way)[1] < 0:
+            lift = max(0.0, style.pin_gap + _descent(FONTS[name], style) - self.flow.xy(*gap)[1])
+        return Slot(name, x, y, anchor, pin, line, angle=angle, lift=lift)
 
 
-def _descent(name: SlotName, style: Style) -> float:
-    """Return how far a text of slot *name* reaches under its baseline."""
-    low = fonts.text_box(0, 0, "", FONTS[name], style=style)
+def _descent(role: Font, style: Style) -> float:
+    """Return how far a text of kind *role* reaches under its baseline."""
+    low = fonts.text_box(0, 0, "", role, style=style)
     return low.y + low.h
+
+
+def _over(role: Font, style: Style) -> float:
+    """Return how far over a line, or over the ink of a symbol, the baseline of a text of kind *role* stands.
+
+    That is `Style.label_gap`, or more when the letters under the baseline
+    of a large text would leave less than the clear gap.
+    """
+    return max(style.label_gap, style.pin_gap + _descent(role, style))
 
 
 def _top(slot: Slot, style: Style) -> float:
@@ -452,16 +476,27 @@ def _off(
     at: tuple[float, float],
     way: tuple[Way, Way],
     gap: tuple[float, float],
-    size: float,
+    role: Font,
+    style: Style,
+    angle: float = 0.0,
 ) -> tuple[float, float, Anchor]:
-    """Return the x, the baseline and the anchor of a level text that stands off a place.
+    """Return the x, the baseline and the anchor of a text of kind *role* that stands off a place.
 
     *at* is the place, *way* is the way that the text stands from it, and
     *gap* is the space between them. Each counts along the lines and then
     across them. A text with 0 for a way has its middle at the place, that
-    way. *size* is the size of the text. Its middle is about a third of its
-    size above its baseline.
+    way. The middle of a text is about a third of its size above its baseline.
+
+    *angle* is 0 or `_UP`. A text at `_UP` reads back along the lines, from
+    the bottom of the page up. It has ink on both sides of its baseline, so
+    its box stands *gap* off a line beside it.
     """
+    size = style.types[role].size
+    if angle:
+        _, _, first, last = flow.spans(fonts.text_box(0, 0, "", role, "middle", style, angle))
+        base = {1: gap[1] - first, 0: size / 3, -1: -gap[1] - last}[way[1]]
+        ends: dict[Way, Anchor] = {1: "end", 0: "middle", -1: "start"}
+        return *flow.xy(at[0] + way[0] * gap[0], at[1] + base), ends[way[0]]
     x, y = flow.xy(at[0] + way[0] * gap[0], at[1] + way[1] * gap[1])
     dx, dy = flow.xy(*way)
     anchor: Anchor = "start" if dx > 0 else "end" if dx < 0 else "middle"
@@ -499,17 +534,18 @@ def _over_and_under(
     """Return the stack of a level symbol: the first group of `STACK` over its ink, and the second under it.
 
     Both are centered on the width of the symbol. The group over the ink
-    grows up, away from the ink. It stands `label_gap` over the ink, and
-    `text_gap` over the highest of *names* too. The top of the group under
-    the ink stands `label_gap` under it. `Symbol.cleared()` moves that group
-    down under the names of the pins that print (`Slot.clear`). The words
-    about the spring return of a selector switch stand beside its tag.
+    grows up, away from the ink. `_over()` says how far over the ink it
+    stands, and it stands `text_gap` over the highest of *names* too. The
+    top of the group under the ink stands `label_gap` under it.
+    `Symbol.cleared()` moves that group down under the names of the pins
+    that print (`Slot.clear`). The words about the spring return of a
+    selector switch stand beside its tag.
     """
     above, below = STACK[drawing.names]
     middle, box = drawing.width / 2, drawing.box
-    head = box.y - style.label_gap
+    head = box.y - max((_over(FONTS[name], style) for name in above), default=0.0)
     if above:
-        low = _descent(above[-1], style) + style.text_gap
+        low = _descent(FONTS[above[-1]], style) + style.text_gap
         head = min(head, *(_top(slot, style) - low for slot in names))
     over: list[Slot] = []
     for name in reversed(above):
@@ -569,8 +605,7 @@ def _upright_sides(labels: LabelStyle) -> Sides:
     """
     side: Way = -1 if labels.upright_pins == "left" else 1
     number: Way = 1 if side < 0 else -1
-    angle = _UP if labels.upright_numbers == "turned" else 0.0
-    return Sides(number=number, pin=side, marking=side, number_angle=angle)
+    return Sides(number=number, pin=side, marking=side)
 
 
 def _stack_before(
@@ -586,10 +621,12 @@ def _stack_before(
     """
     above, below = STACK[drawing.names]
     left, top = drawing.box.x - style.label_gap, drawing.box.y
+    clear: tuple[SlotName, ...]
     if drawing.names == "marking":
         marked = [slot.y + style.text_gap for slot in names if slot.anchor == "end"]
-        return _column((*above, *below), left, max([top, *marked]), "end", style)
-    clear: tuple[SlotName, ...] = ()
+        clear = ("screw",) if any(slot.angle and slot.x < drawing.box.x for slot in names) else ()
+        return _column((*above, *below), left, max([top, *marked]), "end", style, clear)
+    clear = ()
     if drawing.names not in ("inside", "card") and sides.pin < 0:
         clear = ("pin",)
     if drawing.stops:
@@ -598,10 +635,17 @@ def _stack_before(
 
 
 def _beside_line(along: float, across: float, style: Style) -> tuple[float, float, Anchor]:
-    """Return the place of the text of a slash on an upright line: beside the slash, on the side of the pin names."""
+    """Return the place of the text of a slash on an upright line, on the side of the pin names.
+
+    A level text stands beside the slash. A text that reads along the line
+    stands beside the line, just past the slash.
+    """
     side = _upright_sides(style.labels).pin
+    if style.types["pin"].along:
+        gap = (style.sizes.core_slash_half + style.pin_gap, style.pin_gap)
+        return _off(UPRIGHT, (along, across), (1, side), gap, "pin", style, _UP)
     gap = (0, style.sizes.core_slash_rise + style.pin_gap)
-    return _off(UPRIGHT, (along, across), (0, side), gap, style.types["pin"].size)
+    return _off(UPRIGHT, (along, across), (0, side), gap, "pin", style)
 
 
 # ── Names ──────────────────────────────────────────────────────────────
@@ -631,10 +675,10 @@ def name_slots(
         y = edge[1] + WAY[side][1] * style.label_gap
         name = Slot("rail", x, y, "start" if side == "top" else "end", angle=angle)
         return name, replace(name, name="refs", after="rail", beside=True)
-    gap = (style.label_gap, style.label_gap)
 
     def slot(name: SlotName, size: SlotName, after: SlotName | None = None) -> Slot:
-        x, y, anchor = _off(LEVEL, edge, WAY[side], gap, style.types[FONTS[size]].size)
+        over = _over(FONTS[size], style) if side == "top" else style.label_gap
+        x, y, anchor = _off(LEVEL, edge, WAY[side], (style.label_gap, over), FONTS[size], style)
         return Slot(name, x, y, anchor, grow="up" if side == "top" else "down", after=after)
 
     match side:
@@ -653,6 +697,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
         LEVEL: Labels(
             LEVEL,
             sides=_level_sides,
+            up=0.0,
             stack_before=False,
             marking=over_line,
             lever=lambda style: (0, style.pin_gap),
@@ -671,12 +716,13 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
         UPRIGHT: Labels(
             UPRIGHT,
             sides=_upright_sides,
+            up=_UP,
             stack_before=True,
             marking=_beside_line,
             # The words of the first and the last position stand over and under the word past
             # the tip, so each needs the room of a descender. They end where the lever does,
             # so that a long word stays off the contact.
-            lever=lambda style: (-1, style.pin_gap + _descent("position", style)),
+            lever=lambda style: (-1, style.pin_gap + _descent(FONTS["position"], style)),
             # The stub runs to the right, and the names stand over it. The name of a return
             # stands at the end of the stub, so they rise over the plugs and do not move past them.
             # The gap leaves room for a descender, so that no name touches the stub.
@@ -691,7 +737,7 @@ LABELS: Mapping[Flow, Labels] = MappingProxyType(
             # the edge keeps the names clear of the rings on it.
             card_gaps=lambda style: CardGaps(
                 ends=style.text_gap,
-                edge=style.sizes.terminal_radius + style.label_gap,
+                edge=style.sizes.terminal_radius + _over("pin", style),
                 between=style.text_gap,
                 even=False,
             ),

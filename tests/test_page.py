@@ -17,12 +17,12 @@ from typing import Any
 import page_drawings as pages
 import pytest
 import test_shapes as shapes
-from page_checks import cites, references_of
+from page_checks import cites, crowds, references_of
 from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
 from test_place import WAYS, permuted, picture
-from ways import directed
+from ways import directed, reading
 
 import ferrule
 import ferrule.grid.page
@@ -258,7 +258,7 @@ def test_every_page_of_tumbler_and_the_pump_draws_whole(
 TEXTS = {
     "us": PRESETS["us"],
     "iec": PRESETS["iec"],
-    "level numbers": replace(STYLE, labels=LabelStyle(upright_numbers="level")),
+    "level numbers": reading(STYLE, number=False, rail=False),
     "pins right": replace(STYLE, labels=LabelStyle(upright_pins="right")),
     "split": replace(STYLE, labels=LabelStyle(terminals="split")),
     "no look": Style(),
@@ -282,7 +282,7 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
         for page in found.pages:
             put = page.placed
             assert [each for each in overlaps(put) if not each.tight] == []
-            tight = [p for p in put.problems if p.kind == "crowded" and " stands on " in p.text]
+            tight = [p for p in put.problems if p.kind == "crowded" and crowds(p.text)]
             assert len(tight) == len(overlaps(put))
             # Each crowded place is a warning of the package, which names the page.
             crowded = [f for f in found.findings if f.code == "page-crowded"]
@@ -292,12 +292,12 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
             if flow == LEVEL:
                 assert not put.problems
             numbers = [t for each in put.puts for t in each.texts if t.role == "number"]
-            turns = flow == UPRIGHT and style.labels.upright_numbers == "turned"
+            turns = flow == UPRIGHT and style.types.number.along
             assert {t.angle for t in numbers} <= ({-90} if turns else {0})
             drawn = svg(draw(built, page))
             assert drawn.count("rotate(-90") >= len(numbers) * turns
             turned += len(numbers) * turns
-    assert (turned > 0) == (flow == UPRIGHT and style.labels.upright_numbers == "turned")
+    assert (turned > 0) == (flow == UPRIGHT and style.types.number.along)
 
 
 def test_the_border_of_a_page_is_the_border_of_the_frame(

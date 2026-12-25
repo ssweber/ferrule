@@ -154,6 +154,10 @@ class Slot:
     its references so, such as "CALL_HEAT 15 (8-06)", when it is an
     arrow or an end of a page cut, beside its line.
 
+    `lift` is how far up a text moves when a letter of it reaches under the
+    baseline (`ferrule.fonts.hangs`). A slot has one when it stands so close
+    over the ink of its symbol that such a letter would touch the ink.
+
     `angle` turns the text about its place, clockwise. On an upright page,
     the name and the references of a page cut read from the bottom up, at
     -90. "Past the end of the widest line" then counts
@@ -185,6 +189,7 @@ class Slot:
     clear: tuple[SlotName, ...] = ()
     beside: bool = False
     angle: float = 0.0
+    lift: float = 0.0
 
     @property
     def font(self) -> Font:

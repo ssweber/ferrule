@@ -106,7 +106,8 @@ their sizes, as any text that wraps does (`_wrap_comments`):
 
 A page with no comment has neither the column nor the band.
 
-`Style.labels` sets where three texts stand. On an upright page a wire
+`Style.labels` sets where three texts stand, and `Style.text` which of them
+read along their line. On an upright page a wire
 number is turned to read up its line, and it stands on the side of the
 line that the pin names are not on. A turned text is a `Text` with an
 angle, and `fonts.box()` returns its box on the page. The placement
@@ -220,7 +221,7 @@ from ferrule.grid.lists import Listed, Row, column_widths, lay_list
 from ferrule.grid.symbol import name_mark, over_text, roomy, spread, symbol
 from ferrule.labels import labels_of
 from ferrule.scene import Anchor as TextAnchor
-from ferrule.scene import Box, Line, Polyline, Rect, Shape, Text
+from ferrule.scene import Box, Line, Polyline, Rect, Shape, Text, struck
 from ferrule.style import Style
 
 # A placed page may reach this far past its room, in points, so that a sum of sizes that
@@ -398,7 +399,7 @@ class Placed:
 
 @dataclass(frozen=True)
 class Overlap:
-    """A text of a placed page that stands on another text, on a symbol or its stub, or on a line.
+    """A text of a placed page that stands on another text, on a symbol or its stub, or on a line, or too close to it.
 
     `over` is the other text, or None. `glyph` is the index of the glyph
     whose symbol or stub the text stands on, or None. When both are set,
@@ -408,7 +409,8 @@ class Overlap:
     `tight` says that the two stand at lines a fixed space apart, which
     grows only for a text that names one of the lines. `entry` is the
     index of the entry that prints `text`, and `other` the index of the
-    entry that prints `over`.
+    entry that prints `over`. `touches` is False when paper shows between the
+    two, but less of it than the clear gap (`ferrule.fonts.clear`).
     """
 
     text: Text
@@ -418,6 +420,7 @@ class Overlap:
     entry: int
     other: int | None = None
     wire: tuple[int, int] | None = None
+    touches: bool = True
 
 
 def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None) -> Placed:
@@ -534,12 +537,14 @@ class _Past(Exception):
 
 
 def overlaps(placed: Placed) -> list[Overlap]:
-    """Return each text of *placed* that stands on another text, on the ink of a symbol, or on a line.
+    """Return each text of *placed* that stands on another text, on the ink of a symbol or on a line, or too close to it.
+
+    A text needs the paper of `ferrule.fonts.clear()` to itself.
 
     The ink of another glyph is the box of its symbol, the box of its
     stub and the box of each picture of its contact list. A text can stand
     inside the box of its own symbol, such as the name of a pin of a PLC.
-    So only the strokes of that glyph (`ferrule.fonts.struck`) and the
+    So only the strokes of that glyph (`ferrule.scene.struck`) and the
     letters in it count for the text. The lines are those of `wires()` and the
     sides of the boxes around locations. A text may stand on none of them, not
     even on a line of its own glyph.
@@ -574,7 +579,11 @@ def overlaps(placed: Placed) -> list[Overlap]:
             for two in b
         )
 
-    texts = [(text, fonts.box(text, st), put.entry) for put in placed.puts for text in put.texts]
+    texts = [
+        (text, fonts.ink(text, st), fonts.clear(text, st), put.entry)
+        for put in placed.puts
+        for text in put.texts
+    ]
     inks = [(sym.box, index) for index, sym in enumerate(placed.glyphs)]
     own = {index: list(sym.shapes) for index, sym in enumerate(placed.glyphs)}
     # The letters that a symbol draws in its ink, such as the "M" of a motor.
@@ -582,44 +591,56 @@ def overlaps(placed: Placed) -> list[Overlap]:
         index: [(s, fonts.box(s, st)) for s in sym.shapes if isinstance(s, Text)]
         for index, sym in enumerate(placed.glyphs)
     }
+
+    def letter_in(glyph: int, by: Box) -> Text | None:
+        """Return the first letter in the ink of *glyph* that *by* meets, or None."""
+        return next((each for each, at in letters[glyph] if by.meets(at)), None)
+
     for put in placed.puts:
         entry = placed.entries[put.entry]
         if put.shapes and isinstance(entry.at, AtPort | AtWire | AtList):
             inks.append((symbols.ink(list(put.shapes), st), entry.at.glyph))
             own[entry.at.glyph] += put.shapes
     found: list[Overlap] = []
-    for (a, box, first), (b, other, second) in combinations(texts, 2):
-        if box.meets(other):
+    for (a, box, room, first), (b, other, _, second) in combinations(texts, 2):
+        if room.meets(other):
+            touches = box.meets(other)
             (glyph, one, single), (same, two, alone) = lines(first), lines(second)
             # Two texts of one glyph are apart only when each names a line of its own.
             apart = tight(one, two) and (glyph != same or (single and alone))
-            found.append(Overlap(a, b, None, apart, first, second))
+            found.append(Overlap(a, b, None, apart, first, second, touches=touches))
     drawn = wires(placed)
     for put in placed.puts:
         if isinstance(at := placed.entries[put.entry].at, AtBox):
             first = grid.glyphs[at.glyphs[0]]
             for side in _sides(symbols.ink(list(put.shapes), st)):
                 drawn.append((side, None, (first.track, first.column)))
-    for text, box, index in texts:
+    for text, box, room, index in texts:
         glyph, one, _ = lines(index)
-        struck: set[int] = set()
+        done: set[int] = set()
         for other, owner in inks:
-            if not box.meets(other):
+            if not room.meets(other):
                 continue
-            letter = next((each for each, at in letters[owner] if box.meets(at)), None)
             if owner != glyph:
                 apart = tight(one, frozenset(_tracks_of(grid.glyphs[owner])))
-                found.append(Overlap(text, letter, owner, apart, index))
-            elif owner not in struck and (letter or fonts.struck(text, own[owner], st)):
-                struck.add(owner)
-                found.append(Overlap(text, letter, owner, False, index))
+                touches = box.meets(other)
+                letter = letter_in(owner, box if touches else room)
+                found.append(Overlap(text, letter, owner, apart, index, touches=touches))
+            elif owner not in done:
+                touches = letter_in(owner, box) is not None or struck(own[owner], box)
+                letter = letter_in(owner, box if touches else room)
+                if touches or letter or struck(own[owner], room):
+                    done.add(owner)
+                    found.append(Overlap(text, letter, owner, False, index, touches=touches))
         # One overlap for a text, whatever number of lines it stands on.
-        at = next((at for line, _, at in drawn if box.meets(line)), None)
-        if at is not None:
+        near = [(line, at) for line, _, at in drawn if room.meets(line)]
+        if near:
+            touches = any(box.meets(line) for line, _ in near)
+            at = near[0][1]
             # A line of the text's own glyph is a fixed space from the line that the text names.
-            near = frozenset({at[0]})
-            apart = tight(one, near) or (near <= one and len(one) > 1)
-            found.append(Overlap(text, None, None, apart, index, wire=at))
+            line = frozenset({at[0]})
+            apart = tight(one, line) or (line <= one and len(one) > 1)
+            found.append(Overlap(text, None, None, apart, index, wire=at, touches=touches))
     return found
 
 
@@ -630,7 +651,8 @@ def _crowded(placed: Placed) -> list[Problem]:
         parts = [f'"{each.over.text}"'] if each.over is not None else []
         if each.glyph is not None:
             parts.append(f"the symbol of {placed.grid.glyphs[each.glyph].text}")
-        text = f'"{each.text.text}" stands on {" in ".join(parts) or "a line"}'
+        way = fonts.stands(each.touches)
+        text = f'"{each.text.text}" {way} {" in ".join(parts) or "a line"}'
         if each.tight:
             text += ": their lines are a fixed space apart"
         found.append(Problem("crowded", *_cell(placed, each.entry), text))
@@ -1408,7 +1430,9 @@ class _Placer:
             at, text = self.entries[i].at, self.entries[i].text
             if isinstance(at, AtSlot) and text:
                 slot = self._slot(at)
-                box = fonts.text_box(slot.x, slot.y, text, slot.font, slot.anchor, self.st)
+                box = fonts.text_box(
+                    slot.x, slot.y, text, slot.font, slot.anchor, self.st, slot.angle
+                )
                 boxes.setdefault(slot.name, []).append(box)
         return self.syms[index].cleared(boxes, self.st)
 
@@ -1547,8 +1571,11 @@ class _Placer:
         named = {slot.name: held for slot, held in lines.items()}
         for slot, held in lines.items():
             step = st.types[slot.font].size + st.text_gap
-            first = sym.baseline(slot, counts, st)
-            # How far the first line stands past the place of the slot, along the text.
+            first = sym.baseline(slot, counts, st) - slot.y
+            if any(fonts.hangs(text) for _, text in held):
+                first -= slot.lift
+            # `first` is how far the first line stands under the place of the slot, and `past` how
+            # far along the text it stands past that place.
             past = 0.0
             if slot.beside and slot.after in named:
                 # The slot stands past the end of the widest line of the slot that it follows.
@@ -1561,8 +1588,8 @@ class _Placer:
                 past = (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
             for k, (i, text) in enumerate(held):
                 down = -(len(held) - 1 - k) * step if slot.grow == "up" else k * step
-                dx, dy = fonts.turned(past, down, slot.angle)
-                one = self._text(i, slot.x + dx, first + dy, text, slot)
+                dx, dy = fonts.turned(past, first + down, slot.angle)
+                one = self._text(i, slot.x + dx, slot.y + dy, text, slot)
                 had = out.get(i)
                 if had is not None:
                     one = _Laid(
@@ -2045,7 +2072,7 @@ class _Placer:
         c1: float,
         every: list[list[tuple[float, float, float, float]]],
     ) -> float:
-        """Return how far the symbol before a run prints past its own pin, beside the wire number of the run.
+        """Return how far the symbol or the name before a run prints past its own pin, beside the wire number of the run.
 
         The run is the one into line *line* of glyph *index*. The number
         stands from *c0* to *c1* across the rows, from line 0 of that
@@ -2059,7 +2086,7 @@ class _Placer:
         if cell is None or cell.glyph is None:
             return 0.0
         before = self.grid.glyphs[cell.glyph]
-        if before.kind in NAME_KINDS:
+        if before.across:
             return 0.0
         # How far line 0 of the glyph after the run stands past line 0 of the one before it.
         shift = self._down(before.track, track) - self._down(glyph.track, track)
@@ -2091,6 +2118,8 @@ class _Placer:
                 if not (self._on_run(at) and isinstance(at, AtLead | AtWire)):
                     continue
                 a0, a1, c0, c1 = self.flow.spans(found.boxes[0])
+                if isinstance(at, AtLead):
+                    _, _, c0, c1 = self.flow.spans(fonts.clear(found.texts[0], st))
                 # A text of the glyph that reaches before its pin, beside the number.
                 over = max([0.0, *(-b0 for b0, _, d0, d1 in spans if d0 < c1 and c0 < d1)])
                 over = max(over, self._behind(index, at.line, c0, c1, every))
@@ -2322,7 +2351,8 @@ class _Placer:
                 kind: _Kind = "other" if line is None else "name"
                 if self._on_run(at):
                     kind = "number" if isinstance(at, AtLead) else "mark"
-                elif self.entries[each.entry].layer == "references":
+                elif self.entries[each.entry].layer == "references" and glyph.kind not in CUT_KINDS:
+                    # The reference at a page cut belongs to its line, as the name there does.
                     kind = "reference"
                 ends = (0, end) if line is None else (line, line)
                 boxes += [(box, *ends, kind) for box in each.boxes]

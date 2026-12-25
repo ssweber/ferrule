@@ -1511,8 +1511,8 @@ def test_a_bar_on_no_point_draws_as_a_package_that_checks_clean(items: str, n: i
     check_grid(text)
 
 
-# The row starts at the name that its header uses in an `Or` in an `Or`. The name's text stands on
-# a line, though the page has room to keep them apart.
+# The row starts at the name that its header uses in an `Or` in an `Or`. The name stands before the
+# run of line that has the wire number, and reaches past the start of the run.
 LONG_NAME_IN_NESTED_ORS = (
     "    with power(P, ret=N1):\n        with wire(LS1) as Z1_CALL_FOR_HEAT: load(R1)\n"
     "    with power(Z1_CALL_FOR_HEAT, ret=N1):\n"
@@ -1520,8 +1520,7 @@ LONG_NAME_IN_NESTED_ORS = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason="the text of a long name stands on a line")
-def test_a_long_name_in_nested_ors_stands_clear_of_every_line() -> None:
+def test_a_long_name_in_nested_ors_stands_clear_of_the_next_wire_number() -> None:
     check_grid(drawing(LONG_NAME_IN_NESTED_ORS))
 
 

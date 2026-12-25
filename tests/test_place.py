@@ -24,11 +24,12 @@ from typing import Any, cast, get_args
 import pytest
 import test_shapes as shapes
 from crossed import cross
+from page_checks import crowds
 from terminal_faults import assert_pages
 from test_build import build_text
 from test_cables import MISTAKE_DRAWINGS
 from test_grid import PUMP, SAMPLED_SHAPES, SHAPES, TUMBLER, flaws, ladders
-from ways import directed
+from ways import directed, reading
 
 import ferrule
 from ferrule import fonts, symbols
@@ -90,12 +91,12 @@ def texts(**settings: str) -> Style:
 
 
 SETTINGS: dict[str, Style] = {
-    "level numbers": texts(upright_numbers="level"),
+    "level numbers": reading(STYLE, number=False, rail=False),
     "pins right": texts(upright_pins="right"),
     "split": texts(terminals="split"),
     "both leads": texts(leads="both"),
-    "every other value": texts(
-        upright_numbers="level", upright_pins="right", terminals="split", leads="pin"
+    "every other value": reading(
+        texts(upright_pins="right", terminals="split", leads="pin"), number=False, rail=False
     ),
     "iec": PRESETS["iec"],
 }
@@ -282,7 +283,7 @@ def sound(found: Placed) -> None:
             assert box.x >= 0 and box.y >= 0, text
             assert box.x + box.w <= found.width and box.y + box.h <= found.height, text
     assert loose(found) == [], found.grid.label
-    crowded = [p for p in found.problems if p.kind == "crowded" and " stands on " in p.text]
+    crowded = [p for p in found.problems if p.kind == "crowded" and crowds(p.text)]
     assert len(crowded) == len(overlaps(found))
 
 
@@ -474,9 +475,10 @@ def test_the_upright_page_gives_a_level_number_room_from_the_line_beside_its_own
     built = ferrule.build(shapes._record(SHAPES["terminals and a supply, rows of three lines"]))
     for side in ("left", "right"):
         spread = []
-        for numbers in ("level", "turned"):
-            (found,) = pages(built, UPRIGHT, texts(upright_numbers=numbers, upright_pins=side))
-            assert overlaps(found) == [], (side, numbers)
+        for along in (False, True):
+            style = reading(texts(upright_pins=side), number=along)
+            (found,) = pages(built, UPRIGHT, style)
+            assert overlaps(found) == [], (side, along)
             at = [track.at for track in found.tracks]
             fixed = fixed_tracks(found.grid)
             spread.append(sum(at[t] - at[t - 1] for t in range(1, len(at)) if fixed[t]))
@@ -509,11 +511,14 @@ def test_a_part_right_under_another_of_its_group_is_a_problem(flow: Flow) -> Non
     """The build rejects a switch in a group of terminals. The page draws it on the line of its place.
 
     The parts of a group stand on lines next to each other, so the composer can't move the switch.
+    On an upright page, its tag then has less than the clear gap beside the terminals.
     """
     built = ferrule.build(shapes._record(MISTAKE_DRAWINGS["group, a device"]))
     (found,) = pages(built, flow)
+    close = '"LS1" stands too close to the symbol of TB: their lines are a fixed space apart'
     assert [p.text for p in found.problems if p.kind == "crowded"] == [
-        "LS1 starts right under another line of its row, so its labels have no room of their own"
+        "LS1 starts right under another line of its row, so its labels have no room of their own",
+        *([close] if flow == UPRIGHT else []),
     ]
 
 
@@ -656,7 +661,7 @@ def test_an_upright_part_with_its_pins_on_the_right_prints_its_number_on_the_lef
 def test_a_level_number_of_an_upright_line_stands_on_the_side_that_the_pins_are_not_on(
     tumbler, side: str
 ) -> None:
-    style = texts(upright_numbers="level", upright_pins=side)
+    style = reading(texts(upright_pins=side), number=False)
     found = sheet_of(tumbler, 8, UPRIGHT, style)
     index = next(i for i, g in enumerate(found.grid.glyphs) if g.text == "TS2")
     line = found.tracks[found.grid.glyphs[index].track].at
@@ -707,8 +712,8 @@ def test_a_level_split_terminal_prints_its_strip_over_it_and_its_screw_under_it(
 def test_the_presets_set_the_symbol_set_and_the_text_settings() -> None:
     us, iec = PRESETS["us"], PRESETS["iec"]
     assert us == STYLE
-    assert us.labels == LabelStyle("turned", "left", "joined")
-    assert (iec.symbol_set, iec.labels) == ("iec", LabelStyle("turned", "left", "split"))
+    assert us.labels == LabelStyle("left", "joined")
+    assert (iec.symbol_set, iec.labels) == ("iec", LabelStyle("left", "split"))
 
 
 # ── Turned text ───────────────────────────────────────────────────────
