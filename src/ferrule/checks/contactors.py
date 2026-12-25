@@ -154,9 +154,8 @@ def kept_live(model: Model) -> list[Finding]:
     contactor bypasses, as in a reduced-voltage starter, gets none either. The
     check also can't tell such a disconnect from an isolator between the
     contactor and the motor. So a fuse that lands behind the isolator gets no
-    finding. A drive
-    has a check of its own (`output_fed`). A relay contact beside the
-    contactor gets the warning `contactors-both-on`.
+    finding. A drive has a check of its own (`output_fed`). A relay contact
+    beside the contactor gets the warning `contactors-both-on`.
 
     The check reads only the connections that the resolver kept. The resolver
     already drops rows that would do this at the line side of a part, and
