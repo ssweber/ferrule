@@ -35,7 +35,8 @@ wire (`Model.wire_of`) carries the place that made it (`Connection.place`):
 - An end at an output of a device with no figure, such as X1 of a
   transformer, is also on the place of the load that draws the output. The
   page draws a line there from the output to the name of its point
-  (`ferrule.grid.outlets`).
+  (`ferrule.grid.outlets`). A wire from the output to an earth rail is not on
+  that place, because the line doesn't show the ground.
 
 So an earth pin, a Return pin that no part holds and a pin that only the
 figure of a block draws have no place on a sheet: no row names them, and
@@ -85,6 +86,9 @@ def wire_places(model: Model) -> list[Ends]:
             at_b = (here if picked or c.b_by is None else set()) | drawn.named(
                 c.b, c.b_as, False, c.place
             )
+            if col.earth.isdisjoint((c.a, c.b)):
+                at_a |= drawn.loaded(c.a)
+                at_b |= drawn.loaded(c.b)
             if col.same_place(c.a, ends.a) and col.same_place(c.b, ends.b):
                 a |= at_a
                 b |= at_b
@@ -155,15 +159,17 @@ class _Drawn:
         # is. The wires of an odd return end at none of its pins but are drawn with its one pin.
         return {place} | self.at(pins & {c.a, c.b} or pins)
 
+    def loaded(self, node: int) -> set[Place]:
+        """Return the place of the load that draws *node*, an output of a device with no figure, or nothing."""
+        return {self.outputs[node]} if node in self.outputs else set()
+
     def named(self, node: int, named: Place | None, screw: bool, by: Place | None) -> set[Place]:
-        """Return the places of an end that an `as` name, a screw that the file names or the load of an output puts there.
+        """Return the places of an end that an `as` name or a screw that the file names puts there.
 
         A screw is drawn by the rows that name its pin on the sheet of the place *by* that
         names the screw. A row of another sheet draws the pin with its own wires only.
         """
         found = {named} if named is not None else set()
-        if node in self.outputs:
-            found.add(self.outputs[node])
         if not screw:
             return found
         rows = self.at({node})

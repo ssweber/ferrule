@@ -139,8 +139,10 @@ reads the build through `ferrule.grid.started`:
   starts from.
 - For each output that a load's symbol draws and a wire lands on, such as X1
   of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
-  on a net with a name of its point. The point needs an arrow when a block of
-  another sheet starts from the output or returns to it.
+  on a net with a name of its point. The name is an arrow that cites the
+  output when another sheet draws the output (`Glyph.outlets`).
+- For each output that this sheet draws and another sheet has the symbol of, a
+  name or a symbol that cites the output.
 - A net that joins the Return pin of each load with a name of the pin's
   point.
 - For a Return pin with an odd return, such as
@@ -823,10 +825,17 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
         for k, _, cell in every
         if cell.token == "arrow" and cell.w is not None and not _cut(pages[k], cell)
         if not any(isinstance(name, PinId) for name in cell.w.names)
+        if cell.glyph is not None and not pages[k].glyphs[cell.glyph].outlets
     }
     found += [
         Fault("undrawn", f"the arrow of {point}", ends=(point,))
         for point in sorted(asked.away - arrows)
+    ]
+    # Another arrow can have the point of an output, so these compare the outputs.
+    cited = {(pin, g.kind == "arrow") for page in pages for g in page.glyphs for pin in g.outlets}
+    found += [
+        Fault("undrawn", f"the {'arrow' if arrow else 'name'} of {pin}", ends=(pin,))
+        for pin, arrow in sorted(asked.outlets ^ cited)
     ]
     carried = {(p.pin, p.wire) for _, _, cell in every if (p := cell.w) is not None}
     for pin, wires in sorted(asked.into.items()):
@@ -1133,9 +1142,10 @@ class _Asked:
     point. For a Return pin with an odd return, it holds the pin that the
     line leaves the last contact at, and `switched` counts the odd returns
     that end on that pin. `led` holds each output that the symbol of a load
-    draws and a wire lands on, with its point. `away` holds the points of
-    each `as` name and of each such output that a block of another sheet
-    starts from. `full` holds what each symbol of a
+    draws and a wire lands on, with its point. `outlets` holds each output that
+    a symbol of one sheet and a name or a symbol of another one draw, and
+    whether its arrow is on this sheet. `away` holds the points of each `as`
+    name that a block of another sheet starts from. `full` holds what each symbol of a
     full bank stands for: a wire that an item brings to the bank, or the
     `id()` of an item that brings none. `screws` holds each terminal and
     each core where a place of the sheet puts an end of a wire
@@ -1162,6 +1172,7 @@ class _Asked:
     returns: dict[NodeId, NodeId] = field(default_factory=dict)
     switched: dict[NodeId, int] = field(default_factory=dict)
     led: dict[NodeId, NodeId] = field(default_factory=dict)
+    outlets: set[tuple[NodeId, bool]] = field(default_factory=set)
     away: set[NodeId] = field(default_factory=set)
     full: dict[BankId, set[WireId | int]] = field(default_factory=dict)
     screws: set[NodeId] = field(default_factory=set)
@@ -1280,6 +1291,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
     headed: set[NodeId] = set()
     begun: set[BuiltPointRef] = set()
     outlets = Outlets(built)
+    found.outlets |= {(pin, False) for pin in outlets.used if outlets.elsewhere(sheet.number, pin)}
     # The Return pins on a cable that a load above ends at. What stands after such a pin is drawn once.
     cabled: set[NodeId] = set()
 
@@ -1353,7 +1365,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 for outlet in outlets.of(sheet.number, item.item):
                     if outlet.name is not None and outlet.at.point is not None:
                         found.led[outlet.at.pin] = outlet.at.point
-                        found.away.update([outlet.at.point] if outlet.away else [])
+                        found.outlets |= {(outlet.at.pin, True)} if outlet.away else set()
             case BuiltRow():
                 heads = item.items
                 headed.update(p for name in _uses(replace(item, body=())) for p in name.points)

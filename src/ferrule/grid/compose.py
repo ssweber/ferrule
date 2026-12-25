@@ -4224,10 +4224,11 @@ class _Composer:
 
     def _outlets(self, glyph: Glyph) -> tuple[NodeId, ...]:
         """Return each output that *glyph* cites the other end of (`Glyph.outlets`)."""
-        if glyph.outlets or glyph.across:
+        if glyph.outlets:
             return glyph.outlets
-        cells = [self.pen.glyphs[glyph.track + i, glyph.column] for i in range(glyph.lines)]
+        cells = [self.pen.glyphs[at] for at in cells_of(glyph)]
         pins = [pin for cell in cells for p in cell.ports for pin in (p.pin, *p.names)]
+        pins.append(glyph.output)
         found = [pin for pin in pins if self.outlets.elsewhere(self.sheet.number, pin)]
         return tuple(dict.fromkeys(found))
 
