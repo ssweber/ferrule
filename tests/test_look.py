@@ -417,6 +417,32 @@ def test_the_page_names_a_text_of_a_row_that_stands_on_a_text_of_a_figure(
     ]
 
 
+def test_page_check_distinguishes_blank_descent_from_real_text_collisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A font's empty descent is not ink, but the required clear gap still counts."""
+    role, level = ROWS["number large"]
+    style = STYLES["iec"]
+    style = looked(replace(style, text=replace(style.text, **{role: level})))
+    motor = drawn_with_rows()["motor"]
+    pages = package(motor, style)
+    page = pages.pages[0]
+    # The disputed pair is an upright wire number beside a level pin number.
+    number = Text(60, 60, "L1", "number", "middle", -90)
+    pin = Text(0, 0, "3", "pin")
+    first, other = fonts.ink(number, style), fonts.ink(pin, style)
+
+    for gap in (1.32 * style.clear_gap, 0.5 * style.clear_gap, -0.5 * style.clear_gap):
+        placed = replace(pin, x=first.x + first.w + gap - other.x, y=first.y - other.y)
+        scene = Scene(100, 100, (number, placed))
+        monkeypatch.setattr(page_checks, "draw", lambda *_, scene=scene: scene)
+        # All three pairs overlap their full font boxes, including the separated pair.
+        assert fonts.box(number, style).meets(fonts.box(placed, style))
+        assert fonts.ink(number, style).meets(fonts.ink(placed, style)) == (gap < 0)
+        found = page_checks.unsaid(motor, page, pages)
+        assert bool(found) == (gap < style.clear_gap), (gap, found)
+
+
 # ── Principle 1: one module on a ladder ───────────────────────────────
 
 

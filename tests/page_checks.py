@@ -1050,7 +1050,7 @@ def address_faults(built: BuiltProject, pages: Package) -> list[str]:
 
 
 def unsaid(built: BuiltProject, page: Page, pages: Package) -> list[str]:
-    """Return each two texts of *page* that stand on each other when no finding of the page names both.
+    """Return touching or too-close texts of *page* when no finding of the page names both.
 
     It reads each text that the page draws, in the rows and in the
     figures. It leaves out the border and the title block, which have
@@ -1065,16 +1065,25 @@ def unsaid(built: BuiltProject, page: Page, pages: Package) -> list[str]:
                 yield from texts(each)
 
     style = page.placed.style
-    drawn = [(t.text, fonts.box(t, style)) for item in draw(built, page).items for t in texts(item)]
+    # Full font boxes include empty descent below text with no hanging
+    # letters. Match the placer: measure ink and require the clear gap to
+    # every other text, including text outside the grid's placed entries.
+    drawn = [
+        (t.text, fonts.ink(t, style), fonts.clear(t, style))
+        for item in draw(built, page).items
+        for t in texts(item)
+    ]
     said = [
         f.problem
         for f in pages.findings
         if f.code == "page-crowded" and f.problem.startswith(f"on page {page.label}, ")
     ]
     return [
-        f"{a!r} stands on {b!r} on page {page.label}, and no finding names them"
-        for (a, one), (b, two) in combinations(drawn, 2)
-        if not _apart(one, two) and not any(f'"{a}"' in s and f'"{b}"' in s for s in said)
+        f"{a!r} {fonts.stands(not _apart(one, two))} {b!r} on page {page.label},"
+        " and no finding names them"
+        for (a, one, one_room), (b, two, two_room) in combinations(drawn, 2)
+        if (not _apart(one_room, two) or not _apart(two_room, one))
+        and not any(f'"{a}"' in s and f'"{b}"' in s for s in said)
     ]
 
 
