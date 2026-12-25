@@ -201,8 +201,7 @@ class Meet:
     """Rows that the build left out, because they would join two circuits.
 
     `rows` are the rows that land on one line side, one terminal or one pin
-    of a load. `circuits` has a number for each of them. Rows of the same
-    circuit have the same number. `others` are the circuits that reach the
+    of a load. `numbers` has one number for each row, which says its circuit. `others` are the circuits that reach the
     line side some other way. `outputs` lists the solid-state outputs that
     the rows would wire in parallel for good. `decided` is True when
     `Feeders` refused the rows, and False for rows on a line side. `past`
@@ -212,7 +211,7 @@ class Meet:
     """
 
     rows: tuple[Connection, ...]
-    circuits: tuple[int, ...]
+    numbers: tuple[int, ...]
     others: tuple[OtherStart, ...]
     outputs: tuple[Side, ...] = ()
     decided: bool = False
@@ -927,7 +926,7 @@ class _Resolver:
                 tuple(circuit.find(c.a) for c in landed),
                 tuple(OtherStart(circuit.find(n), n, at) for n, at in others),
             )
-            if len({*meet.circuits, *(other.circuit for other in meet.others)}) > 1:
+            if len({*meet.numbers, *(other.circuit for other in meet.others)}) > 1:
                 if self._from_starters(meet):
                     self.shared |= {id(c.element) for c in landed}
                 else:
@@ -1165,10 +1164,10 @@ class _Resolver:
         feeds = {id(el) for el in col.feeds}
         if len({c.b for c in rows}) > 1 or not all(id(c.element) in feeds for c in rows):
             return False
-        if any(other.circuit not in meet.circuits for other in meet.others):
+        if any(other.circuit not in meet.numbers for other in meet.others):
             return False
         lines = {c.b for c in col.connections if c.line and c.element is rows[0].element}
-        if len({*meet.circuits}) == len(rows) and all(map(self.feeders.starters_meet, lines)):
+        if len({*meet.numbers}) == len(rows) and all(map(self.feeders.starters_meet, lines)):
             return True
         fed = self.nodes[rows[0].b].device
         every = [*col.connections, *(ret.connection for ret in col.rets)]

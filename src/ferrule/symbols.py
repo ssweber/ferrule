@@ -347,7 +347,7 @@ def symbol(
 
     *nc* is True for the normally closed form of a contact or a switch. A
     name that the set does not list returns the set's symbol "box". The
-    lines of the symbol run the way that `Style.direction` says. *plugs* puts
+    lines of the symbol run the way that `Style.circuits` says. *plugs* puts
     a chevron at a pin for each molded plug that it goes through
     (`plugged()`). *through* is True for a part with a pin on the right of
     a line. Every symbol then has pin "out" on each line (`Entry.through`).

@@ -137,10 +137,10 @@ def test_every_reference_names_a_place_where_its_target_is_drawn(
 @pytest.mark.parametrize("border", ["both", "lines", "hundreds"])
 def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Border) -> None:
     """The error comes where the style is built, before any page."""
-    level = Style(direction=LEVEL, border=border)
+    level = Style(circuits=LEVEL, border=border)
     for build in (
-        lambda: Style(direction=UPRIGHT, border=border),
-        lambda: replace(level, direction=UPRIGHT),
+        lambda: Style(circuits=UPRIGHT, border=border),
+        lambda: replace(level, circuits=UPRIGHT),
         lambda: replace(PRESETS["iec"], border=border),
     ):
         with pytest.raises(ValueError, match='Write `border = "zones"`'):
@@ -150,10 +150,10 @@ def test_a_style_with_upright_pages_takes_no_border_with_line_numbers(border: Bo
 def test_the_direction_is_a_setting_beside_the_symbol_set() -> None:
     """A ladder with IEC symbols is a style too."""
     us, iec = PRESETS["us"], PRESETS["iec"]
-    assert (us.direction, us.symbol_set) == (LEVEL, "ansi")
-    assert (iec.direction, iec.symbol_set) == (UPRIGHT, "iec")
-    assert replace(iec, symbol_set="ansi").direction == UPRIGHT
-    assert replace(iec, direction=LEVEL).symbol_set == "iec"
+    assert (us.circuits, us.symbol_set) == (LEVEL, "ansi")
+    assert (iec.circuits, iec.symbol_set) == (UPRIGHT, "iec")
+    assert replace(iec, symbol_set="ansi").circuits == UPRIGHT
+    assert replace(iec, circuits=LEVEL).symbol_set == "iec"
 
 
 def test_a_reference_by_line_names_the_sheet_and_the_line() -> None:

@@ -569,7 +569,7 @@ def test_an_arrow_cites_fifteen_blocks_and_warns_of_more_on_a_level_page(style: 
     blocks = [f"    with power(A, ret=B): load(LT{n})\n" for n in range(1, 17)]
     assert_cited(pages(ONE, rows + "".join(blocks[:15]), style), style)
     found = package(build(drawing(ONE, rows + "".join(blocks))), style)
-    wide = ["row-too-wide"] if style.direction == LEVEL else []
+    wide = ["row-too-wide"] if style.circuits == LEVEL else []
     assert [finding.code for finding in found.findings] == wide
 
 

@@ -435,7 +435,7 @@ def test_principle_1_a_contact_gap_a_plate_a_coil_and_the_line_gap_are_1_2_3_and
     boxes = [s for s in coil.shapes if isinstance(s, Rect)]
     # An ANSI coil is a ring 3 modules across, and an IEC coil a box as long across the line.
     assert [r.r * 2 for r in rings] == pytest.approx([3 * m]) or [
-        style.direction.across(b.w, b.h) for b in boxes
+        style.circuits.across(b.w, b.h) for b in boxes
     ] == pytest.approx([3 * m])
 
 
@@ -457,7 +457,7 @@ def test_principle_2_no_symbol_on_one_line_is_taller_than_0_85_of_the_line_gap(n
     style = STYLES[name]
     for symbol, nc in _forms(style):
         box = symbols.symbol(symbol, 1, nc, style).box
-        high = style.direction.across(box.w, box.h)
+        high = style.circuits.across(box.w, box.h)
         if symbol == "motor":
             assert style.look is not None
             assert math.isclose(high, 6 * module(style.look) * style.pitch.unit)
@@ -606,7 +606,7 @@ def test_the_check_of_connected_lines_finds_a_wire_that_draws_dashed(
 
 def along(line: Line, style: Style) -> bool:
     """Return whether *line* runs the way of the lines of the pages of *style*."""
-    return style.direction.across(line.x2 - line.x1, line.y2 - line.y1) == 0
+    return style.circuits.across(line.x2 - line.x1, line.y2 - line.y1) == 0
 
 
 def slashes(sym: symbols.Symbol, style: Style) -> list[Line]:

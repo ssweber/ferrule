@@ -659,7 +659,7 @@ def _arrivals(model: Model, meet: Meet) -> list[_Arrival]:
             c.element if c.line and c.b not in col.terminals else None,
             _bridged(model, c),
         )
-        for circuit, c in zip(meet.circuits, meet.rows, strict=True)
+        for circuit, c in zip(meet.numbers, meet.rows, strict=True)
     ]
     for other in meet.others:
         c = _brings(model, other)
