@@ -48,6 +48,7 @@ from ferrule.built import (
     row_refs,
     windows_of,
 )
+from ferrule.grid.outlets import Outlets
 from ferrule.grid.screws import dashed, pins
 from ferrule.grid.started import started
 from ferrule.ids import NodeId, PinId, WireId, tag_of
@@ -71,8 +72,9 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
     `.pin()` joins to a pin or a terminal, such as "LS1-14 / 1", or to a rail
     that is not its own point, such as "PE / 120-N" at a grounded output. The
     third value holds each wire of such a device that no row draws. It is True
-    when the figures print the wire: the name of a rail, or the pin of another
-    figure. Otherwise an arrow has to draw it. A wire with no arrow keeps its
+    when the figures print the wire: the name of a rail, the pin of another
+    figure, or the pin of an output whose symbol has a line to the name of its
+    point, such as X1 of a transformer (`ferrule.grid.outlets`). Otherwise an arrow has to draw it. A wire with no arrow keeps its
     `wire-not-drawn` info.
     """
     built = started(built)
@@ -85,6 +87,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         if isinstance(pin, PinId) and pin.tag in free and wire.point is not None
     ]
     alone = {pin.tag for pin, _, wire, _ in ends if wire.sheet is None}
+    leaving = Outlets(built).leaving
     # The point of each pin, and what the pin goes to.
     goes: dict[NodeId, tuple[NodeId, list[str]]] = {}
     printed: dict[WireId, bool] = {}
@@ -119,6 +122,7 @@ def boxed(built: BuiltProject) -> tuple[BuiltProject, dict[NodeId, str], dict[Wi
         near = max(on, key=lambda row: far in row[3], default=None)
         tag = tag_of(far)
         by_figure = tag is None or point in rails or tag in (alone if near else figured)
+        by_figure |= near is None and wire.id in leaving
         printed[wire.id] = by_figure
         sheet = None if near is None or by_figure else near[0]
         places = (tuple(replace(place, sheet=sheet) for place in end) for end in wire.places)

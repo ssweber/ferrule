@@ -7,24 +7,29 @@ every style, and its pages pass the checks of `page_checks`.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
 import page_checks
 import pytest
 import test_shapes as shapes
+from crossed import cross
 from stamps import sheet_faults
 from test_grid import flaws
 from ways import WAYS
 
 import ferrule
 from ferrule import xref
-from ferrule.built import BuiltProject
+from ferrule.built import BuiltProject, BuiltSheet, source_pins
+from ferrule.flow import LEVEL
 from ferrule.grid import nets
-from ferrule.grid.cells import Glyph, Grid
+from ferrule.grid.cells import Glyph, Grid, cells_of
 from ferrule.grid.layers import AtSlot
+from ferrule.grid.mismatch import mismatches
 from ferrule.grid.page import Package, Page, package
 from ferrule.grid.sheet import composed
+from ferrule.grid.started import started
 from ferrule.ids import PinId
 from ferrule.style import Style
 
@@ -69,35 +74,85 @@ class Three(Device):
     load = Load("A", "B", "C", default=True)
 
 
-PE = Rail.earth("PE")
 L1, L2 = Rail.supply("L1", "L2", volts="480vac")
-HOT, N = Rail.supply("HOT", neutral="N", volts="120vac")
-with Location("Panel"):
-    T1 = DEVICE
-    LT1, LT2, LT3 = PilotLight("LT1"), PilotLight("LT2"), PilotLight("LT3")
-    T2 = Transformer("T2", primary="120vac", secondary="24vac")
-    FU1, S1 = Fuse("FU1", poles=2, amps=1), Pushbutton("S1", contacts="NO")
-    PX1, M1, M2 = Sensor("PX1"), Three("M1"), Two("M2")
 """
+RAILS = {
+    "PE": 'PE = Rail.earth("PE")',
+    "HOT": 'HOT, N = Rail.supply("HOT", neutral="N", volts="120vac")',
+}
+DEVICES = {
+    "T2": 'Transformer("T2", primary="120vac", secondary="24vac")',
+    "T3": 'Transformer("T3", primary="480vac", secondary="120vac")',
+    "FU1": 'Fuse("FU1", poles=2, amps=1)',
+    "S1": 'Pushbutton("S1", contacts="NO")',
+    "PX1": 'Sensor("PX1")',
+    "PS1": 'PowerSupply("PS1")',
+    "M1": 'Three("M1")',
+    "M2": 'Two("M2")',
+    "TB": 'Strip("TB", T=Terminals(2))',
+    "TC": 'Strip("TC", A=Bank(4), B=Bank(4))',
+} | {f"LT{n}": f'PilotLight("LT{n}")' for n in range(1, 17)}
 ONE = 'Transformer("T1", primary="480vac", secondary="120vac")'
 X1, X2 = PinId("T1", "X1"), PinId("T1", "X2")
 DRAWN = 'with Sheet("A"):\n    with power(L1, L2): load(T1)\n'
 
 
+def drawing(device: str, rows: str) -> str:
+    """Return a drawing file with *rows*, where T1 is *device*, that declares only what *rows* use."""
+    used = set(re.findall(r"\w+", rows))
+    if "N" in used:
+        used.add("HOT")
+    rails = [line for name, line in RAILS.items() if name in used]
+    devices = [f"    {name} = {made}" for name, made in DEVICES.items() if name in used]
+    return HEAD + "\n".join(
+        [*rails, 'with Location("Panel"):', f"    T1 = {device}", *devices, rows]
+    )
+
+
 def build(text: str, *errors: str) -> BuiltProject:
-    """Return the build of *text*. Its only errors are *errors* and the devices of `HEAD` that it doesn't use."""
+    """Return the build of *text*, whose errors are *errors*."""
     built = ferrule.build(shapes._record(text))
-    assert [f.code for f in built.errors if f.code != "device-unused"] == [*errors]
+    assert [f.code for f in built.errors] == [*errors]
     return built
 
 
+def assert_on_the_lines(built: BuiltProject, sheet: BuiltSheet, grid: Grid) -> None:
+    """Assert that the line of each output at a load of *sheet* carries the wires that leave there.
+
+    These are the wires of the output that the sheet doesn't draw whole. Any
+    other wire on the line ends at the output too.
+    """
+    built = started(built)
+    outputs = source_pins(built)
+    points = {wire.point for wire in built.wires}
+    for glyph in (each for each in grid.glyphs if each.kind == "end"):
+        for track, column in cells_of(glyph):
+            port = grid.cells[track, column].e
+            if port is None or port.pin not in outputs or port.point not in points:
+                continue
+            here = [
+                w for w in built.wires if port.pin in (w.start, w.end) and w.point == port.point
+            ]
+            while (link := grid.link((track, column), "E")) is not None:
+                on = {*link.wires}
+                assert {w.id for w in here if sheet.number not in w.sheets} <= on
+                assert on <= {w.id for w in here}
+                column += 1
+            assert grid.cells[track, column].token in ("name", "arrow")
+
+
 def pages(device: str, rows: str, style: Style, *errors: str) -> Package:
-    """Return the pages of a drawing where T1 is *device*, after each check of its sheets and pages."""
-    built = build(HEAD.replace("DEVICE", device) + rows, *errors)
+    """Return the pages of a drawing where T1 is *device*, after each check of its sheets and pages.
+
+    The pages have no finding. A build with an error gets no `page-mismatch`
+    warning, so `nets.check()` looks at each sheet too.
+    """
+    built = build(drawing(device, rows), *errors)
     grids = {sheet.number: composed(built, sheet, style) for sheet in built.sheets}
     for sheet in built.sheets:
         assert nets.check(grids[sheet.number], built, sheet) == []
         assert flaws(grids[sheet.number], built, sheet) == []
+        assert_on_the_lines(built, sheet, grids[sheet.number])
     assert sheet_faults(built, grids) == []
     found = package(built, style)
     assert found.findings == ()
@@ -250,7 +305,8 @@ def test_an_output_with_no_wire_keeps_its_lead_and_has_no_name(spare: str, style
 BLOCK = 'with Sheet("B"):\n    with power(T1["X1", "X2"]): load(T2)\n'
 LAST = 'with Sheet("C"):\n    with power(T2["X1"], ret=T2["X2"]): load(LT1)\n'
 OWN = '    with power(T1["X1"], ret=T1["X2"]): load(LT1)\n'
-THIRD = 'T3 = Transformer("T3", primary="480vac", secondary="120vac")'
+
+FED = 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]): '
 
 CITED = {
     "two transformers in series": (ONE, DRAWN + BLOCK + LAST),
@@ -263,7 +319,7 @@ CITED = {
         DRAWN + BLOCK.replace('T1["X1", "X2"]', "T1.secondary") + LAST,
     ),
     "a part with two outputs and an output beside it": (
-        f'Pair("T1")\n    {THIRD}',
+        'Pair("T1")',
         'T3.spare("X2")\n'
         + DRAWN
         + "    with power(L1, L2): load(T3)\n"
@@ -308,6 +364,12 @@ CITED = {
         + DRAWN
         + 'with Sheet("B"):\n    with power(T1["X1"]): load(LT1)\n',
     ),
+    "names with long texts": (
+        'Tapped("T1")',
+        'A, C, H = T1.x1("120VAC-CONTROL-HOT"), T1.x2("CONTROL-NEUTRAL"), T1.x3("240VAC-HEATERS")\n'
+        + DRAWN
+        + 'with Sheet("B"):\n    with power(A, ret=C): load(LT1)\n    with power(H, ret=C): load(LT2)\n',
+    ),
 }
 
 
@@ -319,6 +381,90 @@ def test_every_name_of_an_output_on_another_sheet_is_cited(
     found = pages(device, rows, style)
     assert [kind for kind, _ in names(found.pages[0])][:2] == ["arrow", "arrow"]
     assert_cited(found, style)
+
+
+STARTS = {
+    "a feed to a terminal that the sheet of the symbol starts from": (
+        DRAWN + '    with power(TB[1], ret=T1["X2"]): load(LT1)\n' + FED + "feed(TB[1])\n",
+        ["arrow", "point"],
+    ),
+    "a row through a terminal that the sheet of the symbol starts from": (
+        DRAWN
+        + '    with power(TB[1], ret=T1["X2"]): load(LT1)\n'
+        + 'with Sheet("B"):\n    with power(T1["X1"], ret=T1["X2"]), wire(TB[1]): load(LT2)\n',
+        ["arrow", "arrow"],
+    ),
+    "a feed from X2 to a terminal that the sheet of the symbol starts from": (
+        DRAWN
+        + '    with power(TB[1], ret=T1["X1"]): load(LT1)\n'
+        + 'with Sheet("B"):\n    with power(T1["X2"], ret=T1["X1"]): feed(TB[1])\n',
+        ["point", "arrow"],
+    ),
+    "a row from X2 through a terminal that the sheet of the symbol starts from": (
+        DRAWN
+        + '    with power(TB[1], ret=T1["X1"]): load(LT1)\n'
+        + 'with Sheet("B"):\n    with power(T1["X2"], ret=T1["X1"]), wire(TB[1]): load(LT2)\n',
+        ["arrow", "arrow"],
+    ),
+    "feeds to two terminals that the sheet of the symbol uses": (
+        DRAWN
+        + "    with power(TB[1], ret=TB[2]): load(LT1)\n"
+        + 'with Sheet("B"):\n    with power(T1["X1", "X2"]): feed(TB[1, 2])\n',
+        ["arrow", "arrow"],
+    ),
+    "a row through two terminals that the sheet of the symbol uses": (
+        DRAWN
+        + "    with power(TB[1], ret=TB[2]): load(LT1)\n"
+        + 'with Sheet("B"):\n    with power(T1["X1", "X2"]), wire(TB[1, 2]): load(M2)\n',
+        ["arrow", "arrow"],
+    ),
+    "the sheet of the feed before the sheet of the symbol": (
+        FED + "feed(TB[1])\n" + DRAWN + '    with power(TB[1], ret=T1["X2"]): load(LT1)\n',
+        ["arrow", "point"],
+    ),
+    "a terminal and more wires of the output": (
+        DRAWN
+        + '    with power(TB[1], ret=T1["X2"]): load(LT1)\n'
+        + FED
+        + "feed(TB[1])\n"
+        + 'with Sheet("C"):\n    with power(T1["X1"], ret=TB[2]): load(LT2)\n'
+        + '    with power(T1["X2"]): feed(TB[2])\n',
+        ["arrow", "arrow"],
+    ),
+    "a terminal that the sheet of the symbol starts from into a transformer": (
+        DRAWN
+        + "    with power(TB[1, 2]): load(T2)\n"
+        + 'with Sheet("B"):\n    with power(T1["X1", "X2"]): feed(TB[1, 2])\n'
+        + LAST,
+        ["arrow", "arrow"],
+    ),
+}
+"""The sheet of T1 starts a block from the terminal where another sheet ends a wire of the output.
+
+Each drawing comes with the kinds of the names of X1 and X2 at T1, from the top track down.
+"""
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(("rows", "kinds"), STARTS.values(), ids=STARTS)
+def test_a_terminal_of_an_output_can_be_on_the_sheet_of_the_symbol_too(
+    rows: str, kinds: list[str], style: Style
+) -> None:
+    """The sheet draws both ends of the wire, and only the other sheet draws the line between them."""
+    found = pages(ONE, rows, style)
+    assert [kind for page in found.pages for kind, _ in names(page)][:2] == kinds
+    assert_cited(found, style)
+
+
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_an_arrow_cites_fifteen_blocks_and_warns_of_more_on_a_level_page(style: Style) -> None:
+    """The references after an arrow stand on one line, so sixteen of them are too wide for the page."""
+    rows = 'A, B = T1.x1("120V"), T1.x2("0V")\n' + DRAWN + 'with Sheet("B"):\n'
+    blocks = [f"    with power(A, ret=B): load(LT{n})\n" for n in range(1, 17)]
+    assert_cited(pages(ONE, rows + "".join(blocks[:15]), style), style)
+    found = package(build(drawing(ONE, rows + "".join(blocks))), style)
+    wide = ["row-too-wide"] if style.direction == LEVEL else []
+    assert [finding.code for finding in found.findings] == wide
 
 
 PLAIN = {
@@ -346,7 +492,7 @@ PLAIN = {
         ["pin-two-points"],
     ),
     "the pins of a device with a figure": (
-        f'{ONE}\n    PS1 = PowerSupply("PS1")',
+        ONE,
         'PS1.pin("L", T1["X1"]).pin("N", T1["X2"]).pin(Earth, PE)\n'
         + DRAWN
         + 'with Sheet("B"):\n    with power(PS1["+"], ret=PS1["-"]): load(LT1)\n',
@@ -375,6 +521,67 @@ def test_an_output_that_no_name_of_another_sheet_can_cite_has_no_arrow(
         assert all(printed(page, index) for index, _ in ends(page))
 
 
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
+def test_a_pin_that_joins_an_output_to_a_terminal_leaves_no_fault(style: Style) -> None:
+    """The build doesn't accept the `.pin()` as a feed of the terminal, and the page draws its wire at X1."""
+    rows = 'T1.pin("X1", TB[1])\n' + DRAWN + '    with power(TB[1], ret=T1["X2"]): load(LT1)\n'
+    found = pages(ONE, rows, style, "not-fed")
+    assert names(found.pages[0]) == [("point", "1"), ("point", "2")]
+
+
+OTHERS = {
+    "a load": ('with power(T1["X1"], ret=T1["X2"]): load(LT2)', None),
+    "a feed to terminals": (
+        'with power(T1["X1", "X2"]): feed(TB[1, 2])',
+        "with power(TB[1], ret=TB[2]): load(LT1)",
+    ),
+    "a row through a terminal": (
+        'with power(T1["X1"], ret=T1["X2"]), wire(TB[1]): load(LT2)',
+        'with power(TB[1], ret=T1["X2"]): load(LT1)',
+    ),
+    "a bank": (
+        'with power(T1["X1"], ret=TC.B), wire(TC.A): load(LT2)\n    with power(T1["X2"]): feed(TC.B)',
+        "with power(TC.A, ret=TC.B): load(LT1)",
+    ),
+    "a supply name": (
+        "with power(A, ret=B): load(LT2)",
+        "with power(A, ret=B): load(LT1)",
+    ),
+    "a second transformer": (
+        'with power(T1["X1", "X2"]): load(T2)',
+        'with power(T2["X1"], ret=T2["X2"]): load(LT1)',
+    ),
+}
+"""A block of another sheet, and a block of the sheet of the symbol that starts where that one ends."""
+OWNS = {"no own block": 0, "an own block from its end": 1, "an own block from the output": 2}
+
+
+@pytest.mark.parametrize(
+    ("other", "own", "second", "before", "style"),
+    cross(OTHERS, OWNS, {"one": False, "two": True}, {"after": False, "before": True}, WAYS),
+)
+def test_each_wire_of_an_output_is_on_its_line(
+    other: tuple[str, str | None], own: int, second: bool, before: bool, style: Style
+) -> None:
+    """`pages()` holds the line of each output against the wires of the build, and allows no finding."""
+    out, start = other
+    block = [None, start, 'with power(T1["X1"], ret=T1["X2"]): load(LT3)'][own]
+    third = 'with Sheet("C"):\n    with power(T1["X1"], ret=T1["X2"]): load(LT4)\n'
+    first = DRAWN + (f"    {block}\n" if block else "")
+    rest = [f'with Sheet("B"):\n    {out}\n']
+    if second:
+        rest.append(third)
+    if "load(T2)" in out and own != 1:
+        rest.append('with Sheet("D"):\n    with power(T2["X1"], ret=T2["X2"]): load(LT5)\n')
+    rows = "".join([*rest, first] if before else [first, *rest])
+    if "power(A" in out:
+        # Each block starts from the name.
+        rows = rows.replace('T1["X1"]', "A").replace('T1["X2"]', "B")
+        rows = 'A, B = T1.x1("120V"), T1.x2("0V")\n' + rows
+    found = pages(ONE, rows, style)
+    assert_cited(found, style)
+
+
 @pytest.mark.parametrize("lost", ["", 'LT9 = PilotLight("LT9")\n'], ids=["clean", "error"])
 @pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 def test_a_grounded_output_that_a_load_draws_has_one_warning_for_its_ground(
@@ -393,19 +600,25 @@ def test_a_grounded_output_that_a_load_draws_has_one_warning_for_its_ground(
     assert "no sheet draws the wire from T1:X2 to PE" in warning.problem
 
 
+@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
 @pytest.mark.parametrize("at", [0, 2], ids=["the arrow", "the name on the other sheet"])
-def test_the_page_check_reports_a_lost_output_beside_an_arrow_of_the_same_point(at: int) -> None:
+def test_the_page_check_reports_a_lost_output_beside_an_arrow_of_the_same_point(
+    at: int, style: Style
+) -> None:
     """The arrow of the name FEED has the point of X1 too, so a check of the points finds no fault."""
-    device = ONE + '\n    TB = Strip("TB", T=Terminals(4))'
     rows = (
         DRAWN
         + '    with power(T1["X1"], ret=T1["X2"]):\n        with wire(TB[1]) as FEED: load(LT1)\n'
     )
     rows += 'with Sheet("B"):\n    with power(FEED, ret=T1["X2"]): load(LT2)\n'
     rows += 'with Sheet("C"):\n    with power(T1["X1"], ret=T1["X2"]): load(LT3)\n'
-    built = build(HEAD.replace("DEVICE", device) + rows)
+    built = build(drawing(ONE, rows))
+    found = package(built, style)
+    assert found.findings == ()
+    assert_cited(found, style)
     sheet = built.sheets[at]
-    grid = composed(built, sheet)
+    grid = composed(built, sheet, style)
+    assert_on_the_lines(built, sheet, grid)
     assert nets.check(grid, built, sheet) == []
     glyphs = tuple(replace(g, outlets=()) if X1 in g.outlets else g for g in grid.glyphs)
     assert glyphs != grid.glyphs
@@ -430,16 +643,39 @@ def without_one(grid: Grid) -> Grid:
     return replace(grid, glyphs=tuple(glyphs))
 
 
-@pytest.mark.parametrize(("at", "change", "pins"), [(0, swapped, {X1, X2}), (1, without_one, {X2})])
+@pytest.mark.parametrize(
+    ("at", "change", "pins", "said"),
+    [
+        (0, swapped, {X1, X2}, "the reference at the arrow of T1:X2 is wrong or missing"),
+        (1, without_one, {X2}, "the reference at the name of T1:X2 is wrong or missing"),
+    ],
+)
 def test_the_page_check_reports_a_name_that_cites_the_wrong_output(
-    at: int, change: Callable[[Grid], Grid], pins: set[PinId]
+    at: int, change: Callable[[Grid], Grid], pins: set[PinId], said: str
 ) -> None:
     """The sheet as a whole still cites each output, so only a check of each name finds the fault."""
     rows = DRAWN + BLOCK + '    with power(T1["X1"], ret=T1["X2"]): load(LT2)\n' + LAST
-    built = build(HEAD.replace("DEVICE", ONE) + rows)
+    built = build(drawing(ONE, rows))
     sheet = built.sheets[at]
     grid = composed(built, sheet)
     assert nets.check(grid, built, sheet) == []
     faults = nets.check(change(grid), built, sheet)
     assert {fault.kind for fault in faults} == {"misnamed"}
     assert {end for fault in faults for end in fault.ends} == pins
+    (warning,) = mismatches(built, sheet, [change(grid)])
+    assert said in warning.problem
+
+
+def test_the_page_check_reports_a_wire_that_is_not_on_the_line_of_its_output() -> None:
+    """The line and the arrow stand, and the other end of the wire is a terminal of the same sheet."""
+    built = build(drawing(ONE, next(iter(STARTS.values()))[0]))
+    sheet = built.sheets[0]
+    grid = composed(built, sheet)
+    cells = {
+        at: replace(cell, east=replace(cell.east, wires=()))
+        if cell.east is not None and cell.east.point == X1
+        else cell
+        for at, cell in grid.cells.items()
+    }
+    (fault,) = nets.check(replace(grid, cells=cells), built, sheet)
+    assert (fault.kind, fault.ends, str(fault.wire)) == ("undrawn", (X1,), "T1:X1>TB:1")

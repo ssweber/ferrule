@@ -172,6 +172,10 @@ class Outlets:
                     )
                 )
             self.outlets[tag] = tuple(found)
+        # Every wire of `Outlet.wires`.
+        self.leaving = {
+            wire for found in self.outlets.values() for outlet in found for wire in outlet.wires
+        }
 
     def of(self, sheet: int, item: BuiltItem) -> tuple[Outlet, ...]:
         """Return the outputs at the symbol of *item*, where a row of sheet number *sheet* ends."""

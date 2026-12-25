@@ -313,6 +313,7 @@ GRID = {
     "grid.branches": {"ferrule.boxes", "ferrule.built"},
     "grid.boxed": {
         "ferrule.built",
+        "ferrule.grid.outlets",
         "ferrule.grid.screws",
         "ferrule.grid.started",
         "ferrule.ids",

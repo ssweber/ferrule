@@ -358,7 +358,7 @@ class _Words:
             case "false":
                 return "a line runs to no pin"
             case "misnamed" if fault.text.startswith(("the name of ", "the arrow of ")):
-                return f"{fault.text} has a wrong reference, or none"
+                return f"the reference at {fault.text} is wrong or missing"
             case "misnamed":
                 return f"the line{at} is drawn for the wrong wire, or for none"
             case "unplaced":
