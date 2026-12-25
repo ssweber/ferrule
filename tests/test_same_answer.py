@@ -96,6 +96,10 @@ class Meter(Device):
     a = Through("1", "2")
     b = Through("3", "4")
     supply = Load("V", Return("0"), symbol="box")
+@dataclass(kw_only=True)
+class OwnCT(Device):
+    line = Window()
+    out = Source("X1", "X2", default=True)
 """
 # The state, the devices, and the two ways. A way is a source and the parts after it. A line of
 # the devices that starts with an `@` is a row.
@@ -736,18 +740,21 @@ def test_a_short_with_no_contact_in_it_is_an_error_wherever_it_runs(
 
 
 OL = 'OL1 = Overload("OL1").spare("trip", "3L2", "4T2", "5L3", "6T3")\n'
-# The devices, the rows, and the parts of the path.
+ON_CT = (
+    f'{OL}OL1.pin("1L1", CT1["X1"]).pin("2T1", CT1["X2"])\n'
+    'LT1 = PilotLight("LT1").pin(Return, N1)\n@with power(P), wire(CT1): load(LT1)\n'
+)
+# The devices with their rows, and what the check says.
 WARNED = {
     "a part of a user's own type, such as a resistor": (
         'PM1 = Meter("PM1").pin("1", P).pin("2", N1).pin({"V": P, "0": N1}).spare("3", "4")\n',
         ["PM1.a shorts P to N1 when it is closed, with no load between."],
     ),
     "the heaters of an overload on a current transformer": (
-        f'CT1 = CurrentTransformer("CT1", ratio="100:5")\n{OL}'
-        'OL1.pin("1L1", CT1["X1"]).pin("2T1", CT1["X2"])\nLT1 = PilotLight("LT1").pin(Return, N1)\n'
-        "@with power(P), wire(CT1): load(LT1)\n",
+        f'CT1 = CurrentTransformer("CT1", ratio="100:5")\n{ON_CT}',
         [],
     ),
+    "a current transformer of a user's own type": (f'CT1 = OwnCT("CT1")\n{ON_CT}', []),
 }
 
 

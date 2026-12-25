@@ -518,13 +518,14 @@ class Net:
         windings = {id(x.rec) for x in voltages(model).pairs.values() if x.voltage.ac}
         apart: dict[Source, set[int | str]] = {}
         for point, on in self.sources.items():
-            # The secondary of a current transformer is not a supply. It closes through a low
-            # impedance, such as the heaters of an overload.
+            # The secondary of a current transformer is not a supply, and it closes through a
+            # low impedance, such as the heaters of an overload. Nothing powers such a device
+            # but the wire through its window.
             devices = {
                 id(x)
                 for n in model.points[point].sources
                 if (x := col.nodes[n].device)
-                if all(kind != "ratio" for kind, _ in x.takes.values())
+                if {part.role for part in x.parts.values()} != {"Window", "Source"}
             }
             for source in on:
                 ac = source in self.lines and source.kind != "minus" or devices & windings

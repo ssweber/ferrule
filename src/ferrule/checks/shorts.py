@@ -58,6 +58,8 @@ def short_when_closed(model: Model) -> list[Finding]:
       looks at them or they have a mechanical interlock.
     - Contacts between the test outputs of a safety relay (`channels`).
     - Contacts between two supplies, such as two main breakers on one bus.
+    - The secondary of a current transformer, which closes through an overload
+      or a meter.
 
     Each state gets one finding, for the first two sides that it shorts. A
     state that closes all that an earlier one closes gets none.
