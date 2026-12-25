@@ -558,6 +558,33 @@ def rulings(
             if page.piece[0] == piece
         )
 
+    def pieces_around(group: Range, track: int) -> Iterable[tuple[int, int]]:
+        """Each piece around a possible cut between the boundaries of a larger level."""
+        level = bounds.get(track, deepest)
+        for larger in range(level):
+            first = max(
+                [
+                    group.track,
+                    *(t for t, v in bounds.items() if v <= larger and group.track < t < track),
+                ]
+            )
+            stop = min(
+                [
+                    group.stop,
+                    *(t for t, v in bounds.items() if v <= larger and track < t < group.stop),
+                ]
+            )
+            yield first, stop
+
+    def splits_a_piece_that_fits(track: int) -> bool:
+        """A later end is not allowed if it would split a block or piece that fits on one page."""
+        return any(
+            fits(group.track, group.stop)
+            or any(fits(first, stop) for first, stop in pieces_around(group, track))
+            for group in whole.ranges
+            if group.depth == 0 and group.track < track < group.stop
+        )
+
     spares = spare_tracks(whole, built)
     free = tied_pins(built)
     tied = {
@@ -606,19 +633,7 @@ def rulings(
             around = {group.stop, count}
             first, stop = group.track, group.stop
             # Each piece around the cut, between the boundaries of a larger level, does not fit.
-            for larger in range(level if level is not None else deepest):
-                first = max(
-                    [
-                        group.track,
-                        *(t for t, v in bounds.items() if v <= larger and group.track < t < track),
-                    ]
-                )
-                stop = min(
-                    [
-                        group.stop,
-                        *(t for t, v in bounds.items() if v <= larger and track < t < group.stop),
-                    ]
-                )
+            for first, stop in pieces_around(group, track):
                 assert not fits(first, stop), (
                     f"a page ends at track {track} inside the piece from track {first} up to"
                     f" {stop}, which fits on a page"
@@ -683,7 +698,9 @@ def rulings(
             | {count}
         )
         for stop in later:
-            assert not (top < track and fits(top, stop)), (
+            # Rule 2 still applies at the proposed later end: the next page may hold
+            # a boundary-delimited piece that fits, so it must not be split to fill this one.
+            assert not (top < track and fits(top, stop) and not splits_a_piece_that_fits(stop)), (
                 f"the page from track {top} up to {track} could run on to track {stop}"
             )
         if track in orphans:
@@ -1247,6 +1264,67 @@ def _changed(found: Sequence[Grid], k: int, at: tuple[int, int], cell: Cell) -> 
     cells = dict(found[k].cells)
     cells[at] = cell
     return [*found[:k], replace(found[k], cells=cells), *found[k + 1 :]]
+
+
+# Issue #512: a boundary inside a row separates two groups of the PLC.
+BANK_BOUNDARY = """\
+from ferrule.hardware.automationdirect import *
+from ferrule import *
+from ferrule.hardware.generic import *
+MAIN = Location("Main")
+with MAIN:
+    P, N1 = Rail.supply("P", neutral="N1", volts="24vdc")
+    P2, N2 = Rail.supply("P2", neutral="N2", volts="24vdc")
+with MAIN:
+    TB = Strip("TB", P=Bank(1), N=Bank(1))
+    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()
+    R1 = ControlRelay("R1").spare("contact")
+    R2 = ControlRelay("R2").spare("contact")
+    R3 = ControlRelay("R3").spare("contact")
+    R4 = ControlRelay("R4").spare("contact")
+    R5 = ControlRelay("R5").spare("contact")
+    R6 = ControlRelay("R6").spare("contact")
+    R7 = ControlRelay("R7").spare("contact")
+    R8 = ControlRelay("R8").spare("contact")
+    LS1 = LimitSwitch("LS1")
+    LS2 = LimitSwitch("LS2")
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+with Sheet("S"):
+    with power(TB.P, ret=N1):
+        load(R1)
+        load(R2)
+        with wire(LS1, LS2, LS3): load(R3)
+        sense(PLC1.x[1])
+        with wire(LS4):
+            load(R4)
+            sense(PLC1.x[2])
+            load(R5)
+            sense(PLC1.x[3])
+        load(R6)
+        with wire(LS5):
+            load(R7)
+            sense(PLC1.x[4])
+            sense(PLC1.x[5])
+            load(R8)
+        sense(PLC1.x[6])
+"""
+
+
+def test_a_piece_that_fits_on_its_own_keeps_the_earlier_boundary() -> None:
+    built, sheet = _text(BANK_BOUNDARY)
+    found = cut_clean(built, sheet, SMALL)
+    # The page from track 10 could end at 14, but this would split the whole piece
+    # from 12 to 15, which fits on one page (rule 2).
+    assert found.tracks[-2:] == (10, 12)
+    whole = composed(built, sheet, SMALL)
+    over = measure(built, SMALL)
+    assert all(not any(over(page)) for page in band(found, whole, built, len(found.tracks) - 1, 14))
+    tracks = (*found.tracks[:-1], 14)
+    later = replace(found, tracks=tracks, pages=splice(whole, built, tracks, found.columns))
+    with pytest.raises(AssertionError, match="inside the piece from track 12 up to 15"):
+        rulings(later, whole, built, over, SMALL)
 
 
 def test_a_fixed_set_of_blocks_from_a_bank_cuts_to_small_pages_that_check_clean() -> None:
