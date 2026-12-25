@@ -85,7 +85,7 @@ with machine:
     stop_valve = AirValve("SV1", "Box stop")
 ```
 
-When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on.
+When ferrule has no type for your part, write one. This valve has a coil between the pins marked 1 and 2, and `Return` marks the side that goes back to 0 V. `symbol=` picks the drawing. The type works like any other from then on. To let it accept `volts=` and `watts=`, see [Common circuits](circuits.md#a-solenoid-valve-and-a-load-of-your-own-type).
 
 ```python
 from ferrule.hardware.generic import Motor
@@ -484,5 +484,6 @@ ferrule never reuses a wire number, because a wire in the panel may still have t
 
 ## Next steps
 
+- [Common circuits](circuits.md): a control transformer, an emergency stop with a safety relay, and a solenoid valve.
 - [`examples/pump/pump.py`](../../examples/pump/pump.py): a small pump panel with a CLICK PLC.
 - [`examples/tumbler/tumbler.py`](../../examples/tumbler/tumbler.py): a real package of nine sheets.

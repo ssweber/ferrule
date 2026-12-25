@@ -1,7 +1,7 @@
 """The examples of the user docs run, and the docs show what ferrule prints and draws.
 
-The Python blocks of `docs/index.md` are one drawing file, and so are those of
-`concepts.md`. The quickstart has a drawing with one mistake in its first block and the
+The Python blocks of `docs/index.md` are one drawing file. So are those of `concepts.md`, and
+those of `circuits.md`. The quickstart has a drawing with one mistake in its first block and the
 corrected line in its second. `look.md` has one drawing, and each of its pictures is that
 drawing with the settings of the `ferrule.toml` block just above the picture.
 
@@ -29,6 +29,7 @@ INDEX = DOCS / "index.md"
 QUICKSTART = DOCS / "getting-started" / "quickstart.md"
 CONCEPTS = DOCS / "getting-started" / "concepts.md"
 LOOK = DOCS / "getting-started" / "look.md"
+CIRCUITS = DOCS / "getting-started" / "circuits.md"
 
 # Each picture: the page of the docs that shows it, the file that the build writes, and the
 # part of the page that the picture shows: its left, its top, its width and its height, in points.
@@ -43,6 +44,9 @@ PICTURES = {
     "concepts-oven.svg": (CONCEPTS, "conveyor.page-10.svg", "0 0 766 225"),
     "concepts-ground.svg": (CONCEPTS, "conveyor.page-11.svg", "0 0 766 235"),
     "concepts-pump.svg": (CONCEPTS, "conveyor.page-12.svg", "0 0 766 280"),
+    "circuits-transformer.svg": (CIRCUITS, "circuits.page-2.svg", "0 0 766 285"),
+    "circuits-estop.svg": (CIRCUITS, "circuits.page-3.svg", "0 0 766 445"),
+    "circuits-valve.svg": (CIRCUITS, "circuits.page-4.svg", "0 0 766 165"),
     "look-both.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-zones.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-lines.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
@@ -74,8 +78,13 @@ def drawing_of(page: Path) -> tuple[str, str]:
     """Return the file name and the text of the drawing that *page* ends up with."""
     if page == QUICKSTART:
         return "pump.py", corrected()
-    name = {INDEX: "horn.py", CONCEPTS: "conveyor.py", LOOK: "lamp.py"}[page]
-    return name, "\n".join(blocks(page, "python"))
+    names = {
+        INDEX: "horn.py",
+        CONCEPTS: "conveyor.py",
+        CIRCUITS: "circuits.py",
+        LOOK: "lamp.py",
+    }
+    return names[page], "\n".join(blocks(page, "python"))
 
 
 def settings_of(picture: str) -> str:
@@ -168,7 +177,9 @@ with Sheet("Power"):
     assert found.message.startswith("KM is rated 0.5 hp, and it switches M1, which counts as 5.774")
 
 
-@pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS], ids=lambda page: page.stem)
+@pytest.mark.parametrize(
+    "page", [INDEX, QUICKSTART, CONCEPTS, CIRCUITS], ids=lambda page: page.stem
+)
 def test_the_drawing_of_each_page_builds(
     page: Path,
     tmp_path: Path,
@@ -231,9 +242,11 @@ def test_the_concepts_page_says_which_wires_are_orange(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("page", [INDEX, QUICKSTART, CONCEPTS, LOOK], ids=lambda page: page.stem)
+@pytest.mark.parametrize(
+    "page", [INDEX, QUICKSTART, CONCEPTS, LOOK, CIRCUITS], ids=lambda page: page.stem
+)
 def test_each_link_to_a_file_works(page: Path) -> None:
-    links = re.findall(r"\]\(([^)#]+)\)", page.read_text("utf-8"))
+    links = re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", page.read_text("utf-8"))
     assert links
     for link in links:
         assert link.startswith("https://") or (page.parent / link).exists(), link
