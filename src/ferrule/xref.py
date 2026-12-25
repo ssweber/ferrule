@@ -336,7 +336,11 @@ class Moves:
 
 
 def matches(end: End, other: End) -> bool:
-    """Say whether *other* is at the other end of *end*: the other side, a shared output or none, a shared point and a shared break."""
+    """Say whether *other* is at the other end of *end*.
+
+    The two have different sides, and share a point and a break. If either
+    has an output, they share an output too.
+    """
     return (
         other.side != end.side
         and (bool(other.outlets & end.outlets) or not (other.outlets or end.outlets))

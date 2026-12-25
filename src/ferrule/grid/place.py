@@ -2354,8 +2354,8 @@ class _Placer:
                     kind = "number" if isinstance(at, AtLead) else "mark"
                 elif self.entries[each.entry].layer == "references":
                     # The reference at a page cut, or under an arrow, belongs to its line, as
-                    # the name there does. So does one from a symbol to its outputs, and a symbol
-                    # of two outputs has one for both of its lines.
+                    # the name there does. The reference from a symbol to its outputs belongs to
+                    # its line too. A symbol of two outputs has one reference for both lines.
                     if glyph.outlets:
                         kind = "name"
                     elif glyph.kind not in CUT_KINDS and index not in self.raised:

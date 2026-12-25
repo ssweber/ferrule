@@ -98,6 +98,17 @@ def _ring() -> _Page:
     return page
 
 
+def _pin_beside_a_name_that_lists_it() -> _Page:
+    """A part draws the start, a name lists it, and no cell draws the far end."""
+    page = _Page()
+    page.name(0, 0, "X1", S)
+    page.along(0, 0, 1, P)
+    page.glyph(0, 1, "part", "", Port(None, P), Port(S, P))
+    page.along(0, 1, 3, P)
+    page.name(0, 3, "X2")
+    return page
+
+
 def _tee_with_and_without_names() -> _Page:
     """A tee is 6 links from the start, or 1 link through the names, and the rest needs the names."""
     page = _Page()
@@ -118,6 +129,7 @@ def _tee_with_and_without_names() -> _Page:
         (_one_line, 2, ((0, 0, "E"), (0, 0, "E"))),
         (_one_line_from_a_tee, 2, ((0, 0, "E"), (0, 0, "E"))),
         (_ring, 8, ((0, 0, "ES"), (0, 0, "ES"))),
+        (_pin_beside_a_name_that_lists_it, 2, ((0, 1, "E"),)),
         (_tee_with_and_without_names, 3, ((0, 0, "E"), (3, 1, "W"))),
     ],
 )

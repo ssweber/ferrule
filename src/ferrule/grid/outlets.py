@@ -19,9 +19,14 @@ sheet has a wire of the output, and one of these is true:
 - A load has a Return pin that a `.pin()` puts on the output, with or without
   contacts before it.
 
-A sensor in a `wire()` header can have a Return pin on the output too. The page
-draws it as a stub, and no reference stands at a stub. So when only such stubs
-use the output on other sheets, the name of the output has no arrow.
+Two other uses don't count, because the page prints no reference there. When
+the other sheets use the output only in these ways, its name has no arrow:
+
+- A sensor in a `wire()` header can have a Return pin on the output. The page
+  draws the pin as a stub.
+- A `.pin()` can put a pin of a device with a figure on the output, such as L of
+  a power supply. The figure prints "T1-X1" and the name of the point. The
+  figures are placed only after the sheets are cut to pages.
 
 An output with no wire keeps its lead, with no line and no name after it.
 

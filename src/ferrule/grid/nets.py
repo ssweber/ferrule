@@ -61,7 +61,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
 - "misnamed": a port that names the wrong wire for its line. The build
   brings another wire into the pin of a W port, or the wire that a port
   lists has no end there. A W port that names no wire is "misnamed" too
-  when its line leads to the other end of a wire into the pin.
+  when its line leads to the other end of a wire into the pin. So is a name
+  or an arrow that cites the wrong output.
 - "join": a wire cell with four open sides. Where two lines cross, the
   cell is a crossing, so a reader never takes a crossing for a join.
 - "continued": an arrow where a line goes on to another page, or a name
@@ -140,9 +141,11 @@ reads the build through `ferrule.grid.started`:
 - For each output that a load's symbol draws and a wire lands on, such as X1
   of a transformer (`ferrule.grid.outlets`), a cell of the pin at the load,
   on a net with a name of its point. The name is an arrow that cites the
-  output when another sheet draws the output (`Glyph.outlets`).
+  output when another sheet draws the output (`Glyph.outlets`). The arrow
+  stands on the net of that output.
 - For each output that this sheet draws and another sheet has the symbol of, a
-  name or a symbol that cites the output.
+  name or a symbol that cites the output. Each name and each symbol cites
+  the outputs that it stands for, and no other.
 - A net that joins the Return pin of each load with a name of the pin's
   point.
 - For a Return pin with an odd return, such as
@@ -833,10 +836,27 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     ]
     # Another arrow can have the point of an output, so these compare the outputs.
     cited = {(pin, g.kind == "arrow") for page in pages for g in page.glyphs for pin in g.outlets}
+    lost = asked.outlets ^ cited
     found += [
         Fault("undrawn", f"the {'arrow' if arrow else 'name'} of {pin}", ends=(pin,))
-        for pin, arrow in sorted(asked.outlets ^ cited)
+        for pin, arrow in sorted(lost)
     ]
+    for page in pages:
+        for glyph in (each for each in page.glyphs if each.kind != "arrow"):
+            on = [p for at in cells_of(glyph) for p in page.cells[at].ports]
+            stands = [glyph.output, *(name for p in on for name in (p.pin, *p.names))]
+            due = {pin for pin in stands if pin is not None and (pin, False) in asked.outlets}
+            found += [
+                Fault(
+                    "misnamed",
+                    f"the name of {pin}",
+                    (glyph.track, glyph.column),
+                    page.label,
+                    ends=(pin,),
+                )
+                for pin in sorted(due ^ {*glyph.outlets})
+                if (pin, False) not in lost
+            ]
     carried = {(p.pin, p.wire) for _, _, cell in every if (p := cell.w) is not None}
     for pin, wires in sorted(asked.into.items()):
         found += [
@@ -884,6 +904,14 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
                     open_cells.setdefault(leaves.pin, []).append(fault)
         if _cut(pages[k], cell):
             continue
+        if cell.token == "arrow" and cell.glyph is not None:
+            net = of.get((k, (track, column, cell.sides)))
+            on = {p.pin for p in net.ports} if net is not None else set()
+            found += [
+                Fault("misnamed", f"the arrow of {pin}", (track, column), label, ends=(pin,))
+                for pin in pages[k].glyphs[cell.glyph].outlets
+                if pin not in on
+            ]
         for port, group in _sides(cell):
             net = of.get((k, (track, column, group))) if group is not None else None
             found += _ends(port, net, by_id, here, screws, (track, column), label)
@@ -1143,10 +1171,10 @@ class _Asked:
     line leaves the last contact at, and `switched` counts the odd returns
     that end on that pin. `led` holds each output that the symbol of a load
     draws and a wire lands on, with its point. `outlets` holds each output that
-    a symbol of one sheet and a name or a symbol of another one draw, and
-    whether its arrow is on this sheet. `away` holds the points of each `as`
-    name that a block of another sheet starts from. `full` holds what each symbol
-    of a full bank stands for: a wire that an item brings to the bank, or the
+    this sheet and another one both draw, one of them at the symbol of the
+    device. The flag says whether the symbol is on this sheet. `away` holds
+    the points of each `as` name that a block of another sheet starts from.
+    `full` holds what each symbol of a full bank stands for: a wire that an item brings to the bank, or the
     `id()` of an item that brings none. `screws` holds each terminal and
     each core where a place of the sheet puts an end of a wire
     (`BuiltWire.places`). It leaves out those of `by_name`, which holds each
