@@ -1687,15 +1687,16 @@ def test_an_arrow_at_a_name_points_right_or_down() -> None:
         assert isinstance(found, Polygon)
         return found.points
 
-    a = STYLE.arrow
-    assert arrow(("left",))[-1] == (2 * a, 0)
+    length, width = STYLE.arrow_length, STYLE.arrow_width
+    assert arrow(("left",))[-1] == (length, 0)
     assert arrow(("right",))[-1] == (0, 0)
-    assert arrow(("top",))[-1] == (0, 2 * a)
+    assert arrow(("top",))[-1] == (0, length)
     assert arrow(("bottom",))[-1] == (0, 0)
     for sides in (("left",), ("right",), ("top",), ("bottom",)):
         first, second, end = arrow(sides)
         middle = ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)
-        assert (end[0] - middle[0], end[1] - middle[1]) in ((2 * a, 0), (0, 2 * a))
+        assert (end[0] - middle[0], end[1] - middle[1]) in ((length, 0), (0, length))
+        assert math.dist(first, second) == width
 
 
 def test_a_name_of_three_lines_side_by_side_has_a_bracket() -> None:

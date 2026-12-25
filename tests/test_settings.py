@@ -342,13 +342,13 @@ WRONG = {
 def test_a_wrong_value_is_an_error_at_its_key_and_the_other_keys_apply(
     folder: Path, text: str, caret: str, words: str
 ) -> None:
-    found = read(folder, f'style = "us"\narrow = 7  # dot = 1\n\n{text}\n')
+    found = read(folder, f'style = "us"\narrow_length = 7  # dot = 1\n\n{text}\n')
     (fault,) = found.findings
     (frame,) = fault.frames
     assert (fault.code, fault.level, under(fault)) == ("config-value", "error", caret)
     assert fault.where.line == 4 + text.count("\n") - text.startswith(("[[", "[border]"))
     assert words in frame.label
-    assert found.style == replace(PRESETS["us"], arrow=7)
+    assert found.style == replace(PRESETS["us"], arrow_length=7)
 
 
 def test_the_hint_lists_the_values_that_a_key_can_have(folder: Path) -> None:
@@ -380,9 +380,7 @@ def test_an_unknown_key_is_a_warning_at_the_key_and_lists_the_keys_there(
 
 
 def test_each_mistake_has_a_finding_in_the_order_of_the_file(folder: Path) -> None:
-    text = (
-        'pitch.x = 1\nstyle = "ansi"\ndirection = "upright"\ndot = true\npitch.y = 1\narrow = 7\n'
-    )
+    text = 'pitch.x = 1\nstyle = "ansi"\ndirection = "upright"\ndot = true\npitch.y = 1\narrow_length = 7\n'
     found = read(folder, text)
     assert [(f.code, f.where.line) for f in found.findings] == [
         ("config-key", 1),
@@ -391,7 +389,7 @@ def test_each_mistake_has_a_finding_in_the_order_of_the_file(folder: Path) -> No
         ("config-value", 4),
         ("config-key", 5),
     ]
-    assert found.style == replace(PRESETS["us"], arrow=7)
+    assert found.style == replace(PRESETS["us"], arrow_length=7)
 
 
 def test_an_upright_page_takes_the_keys_that_make_room_for_it_in_any_order(folder: Path) -> None:
