@@ -4044,7 +4044,16 @@ class _Composer:
         (`_one_of_several`), and the others stay together. The line side of
         a breaker is on a rail too, but it is no output, so the lines run
         from the cells that draw it.
+
+        An output part of a transformer, such as `T1.x1`, starts one of
+        several lines of *block* as its pin `T1["X1"]` does. A symbol on
+        each line would print its texts over the line beside it.
         """
+        if self._is_part_of_several(source, block):
+            assert isinstance(source, BuiltPartRef)
+            pin = source.pins[0][0].pin
+            assert isinstance(pin, PinId)
+            return [replace(source, part=None, screw=pin.pin)]
         if isinstance(source, BuiltLines):
             split: list[BuiltItem] = []
             for named, run in groupby(
@@ -4063,6 +4072,21 @@ class _Composer:
         if not any(point is not None and point.origin == "rail" for point in points):
             return [source]
         return [replace(source, pins=(line,)) for line in source.pins]
+
+    def _is_part_of_several(self, source: BuiltItem, block: BuiltPower) -> bool:
+        """Say whether *source* is an output part with one pin and no name, on one of several lines of *block*.
+
+        The outputs of a block device start at names (`_one_of_several`).
+        """
+        return (
+            isinstance(source, BuiltPartRef)
+            and source.part is not None
+            and source.device not in self.blocks
+            and [len(line) for line in source.pins] == [1]
+            and source.pins[0][0].pin in self.outputs
+            and not self._is_output(source)
+            and sum(box(each, self.rails).lines for each in block.sources) > 1
+        )
 
     def _is_output(self, ref: BuiltRef) -> bool:
         """Say whether *ref* is an output of a supply that has a name, such as `PS1["+"]`."""

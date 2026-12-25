@@ -70,7 +70,7 @@ and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
 or a symbol with no room of its own, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
-each ground wire on a pin of a supply that no row draws, a `show-item`
+each ground wire on a pin of a supply that no row and no figure draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
 `comment-not-drawn` warning for each comment on a row that no page draws, a
 `look-principle` warning for each principle of the look that a size of
