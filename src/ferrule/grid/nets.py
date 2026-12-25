@@ -843,7 +843,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     ]
     for page in pages:
         for glyph in (each for each in page.glyphs if each.kind != "arrow"):
-            on = [p for at in cells_of(glyph) for p in page.cells[at].ports]
+            on = [p for at in cells_of(glyph) if at in page.cells for p in page.cells[at].ports]
             stands = [glyph.output, *(name for p in on for name in (p.pin, *p.names))]
             due = {pin for pin in stands if pin is not None and (pin, False) in asked.outlets}
             found += [
