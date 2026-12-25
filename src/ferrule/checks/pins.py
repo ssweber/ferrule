@@ -772,10 +772,11 @@ def _wire_past_parts(model: Model, at: list[Where], meets: list[tuple[Meet, Past
     for meet, past in meets:
         names = [*dict.fromkeys(side.text for side in past.parts)]
         parts += [name for name in names if name not in parts]
-        switch = "it switches" if len(names) == 1 else "they switch"
+        start, place = model.text(past.start), _meeting_place(model, [meet])
+        opens = "it opens" if len(names) == 1 else "they open"
         texts.append(
-            f"A wire connects {model.text(past.start)} to {_meeting_place(model, [meet])} "
-            f"around {joined(names)}, so {switch} nothing."
+            f"A wire connects {start} to {place} around {joined(names)}, "
+            f"so {place} stays on {start} when {opens}."
         )
     wires = "that wire" if len(texts) == 1 else "those wires"
     row = "branch" if all(c.row_or is not None for m, _ in meets for c in m.rows) else "row"

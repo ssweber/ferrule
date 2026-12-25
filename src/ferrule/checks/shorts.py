@@ -11,6 +11,7 @@ from ferrule.checks.contactors import never_both
 from ferrule.checks.signals import signal_of
 from ferrule.connect import Node, side_code, side_name
 from ferrule.currents import Link, Net, Sides, Source, either, narrow, net_in
+from ferrule.feeders import Side
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.hints import Code, Hint, spread
 from ferrule.movers import coil_of, throw_of
@@ -37,8 +38,11 @@ def short_when_closed(model: Model) -> list[Finding]:
 
     The potential of a source goes through a closed contact, switch or output
     as through a wire, and stops at a load. Fuses, breakers, disconnects and
-    parts that only pass current are closed (`feeders.Side.closed`). A message
-    names one only when closed parts alone short the supply. These get no
+    parts that only pass current are closed (`feeders.Side.closed`). When
+    closed parts alone short the supply, the finding is an error and names
+    them. `Feeders.refuses` refuses most of these shorts before their rows are
+    joined. This check finds the ones that it can't see, such as a short
+    through two places where rows meet, or through a `.pin()`. These get no
     warning:
 
     - Contacts that no position of one coil, lever or button closes together,
@@ -183,7 +187,10 @@ def _finding(
     way: list[Pole],
     coils: list[tuple[DeviceRec, str]],
 ) -> Finding:
-    """Return the warning that *way* shorts *ends* while *coils* are on."""
+    """Return the finding that *way* shorts *ends* while *coils* are on.
+
+    It is an error when no part of *way* opens in normal running.
+    """
     each = [_nodes(model, net, end) for end in ends]
     # The 0 V or the neutral comes last, as in "P to N".
     each.sort(key=lambda nodes: any(x.minus or x.rail and x.rail.neutral for x in nodes))
@@ -197,6 +204,7 @@ def _finding(
         codes[side_name(rec, name, nc)] = side_code(rec, name, nc)
         pins = [pin.name for pin in (*part.poles, *part.nc)[i]]
         sites.setdefault(_written(model, rec, name, pins), " to ".join(map(rec.pin_text, pins)))
+    fixed = all(Side(rec, name, nc=False).closed for rec, name, _ in way)
     short = f"closed together short {one} to {two}"
     if len(codes) == 1:
         short = f"shorts {one} to {two} when it is closed"
@@ -213,12 +221,15 @@ def _finding(
         )
     frames = (site(where, label) for where, label in sites.items())
     problem = f"{joined([*codes])} {short}, with no load between."
+    if fixed:
+        problem = f"{one} reaches {two} through {joined([*codes])}, with no load between."
     if unlisted := _unlisted(way):
         names = joined(sorted(unlisted, key=name_order))
         problem += f" The drawing does not show whether {names} close together."
         rest = "use a type that says what moves them, such as Selector"
         hint = Hint(hint, f". If they never close together, {rest}")
-    return finding("short-when-closed", *frames, problem=problem, hint=hint, level="warning")
+    level = "error" if fixed else "warning"
+    return finding("short-when-closed", *frames, problem=problem, hint=hint, level=level)
 
 
 def _written(model: Model, rec: DeviceRec, name: str, pins: list[str]) -> Where:

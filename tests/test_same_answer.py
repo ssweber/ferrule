@@ -384,36 +384,36 @@ PAST_PARTS = {
     "a coil": (
         LS,
         "with power(P), wire(LS1, LS2): load(R1)\nwith power(P): load(R1)\n",
-        "A wire connects P to R1:A1 around LS1 and LS2, so they switch nothing.",
+        "A wire connects P to R1:A1 around LS1 and LS2, so R1:A1 stays on P when they open.",
         "remove that wire, or the row through LS1 and LS2",
     ),
     "a terminal, beside two sensors": (
         PX + LS,
         "with power(P):\n    with wire(PX2, LS2): feed(TB[9])\n    with wire(PX1, LS1): feed(TB[9])\n"
         "    feed(TB[9])\nwith power(TB[9]): load(R1)\n",
-        "A wire connects P to TB:9 around PX1.contact[1] and LS1, so they switch nothing.",
+        "A wire connects P to TB:9 around PX1.contact[1] and LS1, so TB:9 stays on P when they open.",
         "remove that wire, or the row through PX1.contact[1] and LS1",
     ),
     "a name along the row": (
         LS,
         "with power(P):\n    with wire(LS1) as X: ...\nwith power(X):\n"
         "    with wire(LS2, LS3): load(R1)\n    load(R1)\n",
-        "A wire connects LS1:14 to R1:A1 around LS2 and LS3, so they switch nothing.",
+        "A wire connects LS1:14 to R1:A1 around LS2 and LS3, so R1:A1 stays on LS1:14 when they open.",
         "remove that wire, or the row through LS2 and LS3",
     ),
     "an Or": (
         LS,
         "with power(P), wire(LS1) as X: ...\n"
         "with power(P), wire(Or(And(X, TB[9]), And(X, LS2, LS3, TB[9]))): load(R1)\n",
-        "A wire connects LS1:14 to TB:9 around LS2 and LS3, so they switch nothing.",
+        "A wire connects LS1:14 to TB:9 around LS2 and LS3, so TB:9 stays on LS1:14 when they open.",
         "remove that wire, or the branch through LS2 and LS3",
     ),
     "three lines": (
         CB + 'M1 = Motor("M1").pin(Earth, PE)\n',
         "with power(L1, L2, L3), wire(CB1, CB2): load(M1)\nwith power(L1, L2, L3): load(M1)\n",
-        "A wire connects L1 to M1:T1 around CB1 and CB2, so they switch nothing. "
-        "A wire connects L2 to M1:T2 around CB1 and CB2, so they switch nothing. "
-        "A wire connects L3 to M1:T3 around CB1 and CB2, so they switch nothing.",
+        "A wire connects L1 to M1:T1 around CB1 and CB2, so M1:T1 stays on L1 when they open. "
+        "A wire connects L2 to M1:T2 around CB1 and CB2, so M1:T2 stays on L2 when they open. "
+        "A wire connects L3 to M1:T3 around CB1 and CB2, so M1:T3 stays on L3 when they open.",
         "remove those wires, or the row through CB1 and CB2",
     ),
     # The error is about the short, because it is the worse fault.
@@ -427,7 +427,7 @@ PAST_PARTS = {
     "two parts beside one": (
         LS,
         "with power(P), wire(LS1, Or(LS2, LS3)): load(R1)\nwith power(P): load(R1)\n",
-        "A wire connects P to R1:A1 around LS1 and LS2, so they switch nothing.",
+        "A wire connects P to R1:A1 around LS1 and LS2, so R1:A1 stays on P when they open.",
         "remove that wire, or the row through LS1 and LS2",
     ),
 }
@@ -706,3 +706,30 @@ def test_a_refused_or_still_has_a_page(tmp_path: Path, name: str) -> None:
     pages = package(built)
     assert pages.pages
     assert "page-mismatch" not in {f.code for f in pages.findings}
+
+
+# Each short passes two places where rows meet, or a `.pin()`, so no single place shows it.
+FIXED = {
+    "through a load and a terminal": (
+        FUSES + LS + 'R2 = ControlRelay("R2").pin(Return, N1).spare("contact")\n',
+        "with power(L2), wire(LS1) as Y: ...\nwith power(L1), wire(D1): feed(TB[9])\n"
+        "with power(Y): feed(TB[9])\nwith power(TB[9]): load(R1)\n"
+        "with power(L2), wire(D2): load(R2)\nwith power(Y): load(R2)\n",
+        "L1 reaches L2 through D1 and D2, with no load between.",
+    ),
+    "through a pin after a row": (
+        FUSES,
+        'with power(P), wire(D1) as A: load(R1)\nD2.pin("1", A).pin("2", N1)\n',
+        "P reaches N1 through D1 and D2, with no load between.",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", FIXED)
+def test_a_short_with_no_contact_in_it_is_an_error_wherever_it_runs(
+    tmp_path: Path, name: str
+) -> None:
+    devices, sheet, message = FIXED[name]
+    r1 = 'R1 = ControlRelay("R1").pin(Return, N1).spare("contact")\n'
+    built = build(tmp_path, r1 + devices, sheet)
+    assert [f.message for f in built.errors if f.code == "short-when-closed"] == [message]

@@ -70,7 +70,9 @@ def found(built: BuiltProject, code: str = CODE) -> list[Finding]:
 def said(built: BuiltProject) -> list[str]:
     """Return what each warning says before its last words, which are the same in all."""
     each = found(built)
-    assert all(f.level == "warning" and f.problem.endswith(NO_LOAD) for f in each)
+    assert all(f.problem.endswith(NO_LOAD) for f in each)
+    # Only a short with no contact in it is an error.
+    assert all((f.level == "error") == (" reaches " in f.problem) for f in each)
     return sorted(f.problem.removesuffix(NO_LOAD) for f in each)
 
 
@@ -118,7 +120,7 @@ SHORTS = {
     "a fuse alone": (
         'FU1 = Fuse("FU1").pin("1", P).pin("2", N)',
         "pass",
-        ["FU1 shorts P to N when it is closed"],
+        ["P reaches N through FU1"],
     ),
     "two lines of 480 VAC": (
         'LS1.pin("13", L1).pin("14", L2)',
@@ -134,7 +136,7 @@ SHORTS = {
         'M2 = Motor("M2")\nCB1, CB2 = Breaker("CB1", poles=3), Breaker("CB2", poles=3)',
         'CB2.pin({"1": L2, "3": L3, "5": L1, "2": CB1["2"], "4": CB1["4"], "6": CB1["6"]})\n'
         "with power(L1, L2, L3), wire(CB1): load(M2)",
-        ["CB1 and CB2 closed together short L1 to L2"],
+        ["L1 reaches L2 through CB1 and CB2"],
     ),
     "a switch before the relay that it follows": (
         f'{R1}\nR1.pin("13", LS3["14"]).pin("14", N)',
