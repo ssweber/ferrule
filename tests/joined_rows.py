@@ -1,9 +1,11 @@
 """Drawings with rows that end at one place, for `test_joined.py`, `test_shapes.py` and `test_grid.py`.
 
 `JOIN` holds the drawings whose rows the page joins, and `APART` those
-whose rows stay apart (`ferrule.grid.joined`). No drawing here has an
-error. Some have a warning, because two contactors feed one motor and
-nothing on the sheet keeps them from being on together.
+whose rows stay apart (`ferrule.grid.joined`). `INTERLOCKED` holds the
+drawings with a mechanical interlock on two contactors whose rows join
+(`ferrule.grid.links`). No drawing here has an error. Some have a warning,
+because two contactors feed one motor and nothing on the sheet keeps them
+from being on together.
 """
 
 from __future__ import annotations
@@ -151,5 +153,117 @@ def drawing(rows: str) -> str:
     return HEAD + "\n".join(used) + '\nwith Sheet("S"):\n' + body
 
 
+def interlocked(
+    text: str, one: str, two: str, says: tuple[str, str] | None = None, mounted: bool = True
+) -> str:
+    """Return the drawing *text* with a mechanical interlock on the contactors *one* and *two*.
+
+    *says* holds another description for each of the two, or "" for none. When
+    *mounted* is False, the drawing has no interlock and is the same otherwise.
+    """
+    for tag, said in zip((one, two), says or (None, None), strict=True):
+        words = r"\2" if said is None else said and f', "{said}"'
+        mount = ".mount(MI1)" if mounted else ""
+        text, n = re.subn(rf'(Contactor\("{tag}")(, "\w+")\)', rf"\1{words}){mount}", text)
+        assert n == 1, tag
+    interlock = 'with MAIN: MI1 = MechInterlock("MI1")\n' if mounted else ""
+    return text.replace(HEAD, HEAD + interlock, 1)
+
+
+_LONG = (
+    "Conveyor forward contactor for the infeed end",
+    "Conveyor reverse contactor for the infeed end",
+)
+# Descriptions of 7, 24 and 78 letters for the second contactor, when the first has none.
+ONE_DESCRIBED = {
+    f"an interlock with a description of {len(text)} letters on the second contactor": text
+    for text in (
+        "Reverse",
+        "Reverse contactor of the",
+        "Reverse contactor of the main conveyor at the infeed end of the packing line A",
+    )
+}
+_THREE = JOIN["three contactors, the second turned"]
+# The rows of each drawing with an interlock, the two contactors that it is on, and other
+# descriptions for them.
+INTERLOCKS: dict[str, tuple[str, tuple[str, str], tuple[str, str] | None]] = {
+    "an interlock on a pair that ends at terminals": (
+        JOIN["a pair that ends at terminals, turned at the terminals"],
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock on a pair that ends at the motor": (
+        JOIN["a pair that ends at the motor, turned at the source"],
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock on a pair with a comment on each row": (
+        JOIN["a pair with a comment on each row"],
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock on a pair with long descriptions": (
+        JOIN["a pair with an overload in each row"],
+        ("M1", "M2"),
+        _LONG,
+    ),
+    "an interlock on the first two of three contactors": (_THREE, ("M1", "M2"), None),
+    "an interlock on the last two of three contactors": (_THREE, ("M2", "M3"), None),
+    "an interlock on the contactors next to each other of an Or and a second row": (
+        JOIN["a pair with an Or in the first row"],
+        ("M2", "M3"),
+        _LONG,
+    ),
+    "an interlock before an Or in the first row": (
+        f"{FROM}:\n    with wire(M1, Or(X1, X2)): feed({ENDS})\n    with wire(M2): feed({TURNED})\n{ON}",
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock before an Or in the second row": (
+        f"{FROM}:\n    with wire(M1): feed({ENDS})\n    with wire(M2, Or(X1, X2)): feed({TURNED})\n{ON}",
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock after an Or in the first row": (
+        f"{FROM}:\n    with wire(Or(X1, X2), M1): feed({ENDS})\n    with wire(M2): feed({TURNED})\n{ON}",
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock after an Or in each row": (
+        f"{FROM}:\n    with wire(Or(X1, X2), M1): feed({ENDS})\n"
+        f"    with wire(Or(X3, X4), M2): feed({TURNED})\n{ON}",
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock before a soft starter with a bypass": (
+        f"{FROM}:\n    with wire(M1, Or(SS, M3)): feed({ENDS})\n    with wire(M2): feed({TURNED})\n{ON}",
+        ("M1", "M2"),
+        None,
+    ),
+    "an interlock whose line crosses the wires of an And in an Or": (
+        f"{FROM}:\n    with wire(M1, X1): feed({ENDS})\n"
+        f"    with wire(Or(X2, And(X3, M2))): feed({TURNED})\n{ON}",
+        ("M1", "M2"),
+        None,
+    ),
+    **{
+        name: (
+            JOIN["a pair that ends at terminals, turned at the terminals"],
+            ("M1", "M2"),
+            ("", text),
+        )
+        for name, text in ONE_DESCRIBED.items()
+    },
+    "an interlock on a bypass and the contactor after a soft starter": (
+        JOIN["a bypass around a soft starter"],
+        ("M2", "M3"),
+        None,
+    ),
+}
+
+
 JOINED_ROWS = {name: drawing(rows) for name, rows in (JOIN | APART).items()}
+INTERLOCKED = {
+    name: interlocked(drawing(rows), *pair, says) for name, (rows, pair, says) in INTERLOCKS.items()
+}
 PARTED_ROWS = {name: drawing(rows) for name, rows in PARTED.items()}

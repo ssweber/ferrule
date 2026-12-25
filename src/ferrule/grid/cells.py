@@ -330,6 +330,11 @@ class Glyph:
     `joins` is None on every other glyph. A page cut between the two makes
     it None, and the page then prints the name of the pin.
 
+    `interlocked` lists the index of each glyph further down that a mechanical
+    interlock links to this one. Both draw the poles of a device in a branch
+    of joined rows (`ferrule.grid.joined`), and no other device stands in
+    the way of the line. It is empty on every other glyph.
+
     `output` is the pin of the supply output that the name of a rail stands
     for, such as `PS1:-` for "PS1 / 0V". The names of its cell list that pin
     only when a wire lands on it. `output` is None on every other glyph.
@@ -361,6 +366,7 @@ class Glyph:
     cable: str | None = None
     notes: tuple[str, ...] = ()
     joins: int | None = None
+    interlocked: tuple[int, ...] = ()
     loop: int | None = None
     output: PinId | None = None
     outlets: tuple[NodeId, ...] = ()
@@ -448,12 +454,16 @@ class Range:
 
 @dataclass(frozen=True)
 class Problem:
-    """Something that the grid cannot show. `kind` is "collision" when two things need one cell."""
+    """Something that the grid cannot show. `kind` is "collision" when two things need one cell.
+
+    `hint` says how to fix it, when the usual hint of its finding does not fit.
+    """
 
     kind: str
     track: int
     column: int
     text: str
+    hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -571,12 +581,18 @@ def cells_of(glyph: Glyph) -> tuple[tuple[int, int], ...]:
 
 
 def renumbered(glyphs: Iterable[Glyph], moved: Mapping[int, int]) -> tuple[Glyph, ...]:
-    """Return *glyphs* with `Glyph.joins` in the numbers of *moved*, from the old index to the new.
+    """Return *glyphs* with each index in `joins` and `interlocked` changed to its new number in *moved*.
 
-    A glyph whose partner is not in *moved* joins none.
+    An index that is not in *moved* is left out.
     """
     return tuple(
-        glyph if glyph.joins is None else replace(glyph, joins=moved.get(glyph.joins))
+        glyph
+        if glyph.joins is None and not glyph.interlocked
+        else replace(
+            glyph,
+            joins=None if glyph.joins is None else moved.get(glyph.joins),
+            interlocked=tuple(moved[each] for each in glyph.interlocked if each in moved),
+        )
         for glyph in glyphs
     )
 

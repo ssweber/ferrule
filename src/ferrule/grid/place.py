@@ -37,6 +37,11 @@ the gap to a neighbor whose text wraps too. Steps 2 to 4 run once more
 with that room. A text that then stands on something goes back to the
 room of its own bands, and the steps run again.
 
+Last comes the mark of each mechanical interlock, between things that have
+their place (`ferrule.grid.links`). It moves nothing. A description that
+stands between the two contactors gets no free room beside its glyph, so it
+can take more lines.
+
 No page depends on the order of the glyphs or of the cells of the grid.
 The sizes grow in phases, and a phase reads only sizes that an earlier
 phase finished:
@@ -219,6 +224,7 @@ from ferrule.grid.layers import (
     Entry,
     OnGlyph,
 )
+from ferrule.grid.links import linked
 from ferrule.grid.lists import Listed, Row, column_widths, lay_list
 from ferrule.grid.symbol import name_mark, over_text, roomy, spread, symbol
 from ferrule.labels import labels_of
@@ -262,8 +268,8 @@ class Put:
     wrapped has one `Text` for each line. `shapes` holds what the entry
     draws beside text: a stub with its earth mark, the line from an earth
     pin to a ground row, the small contact before a reference, the picture
-    of a line of a contact list, the dashed line of a link, or the sides of
-    the box around a location.
+    of a line of a contact list, the dashed line of a link with its triangle,
+    or the sides of the box around a location.
     """
 
     entry: int
@@ -647,7 +653,10 @@ def overlaps(placed: Placed) -> list[Overlap]:
 
 
 def _crowded(placed: Placed) -> list[Problem]:
-    """Return a problem for each overlap of *placed*, which quotes the texts that the page prints."""
+    """Return a problem for each overlap of *placed*, which quotes the texts that the page prints.
+
+    A mechanical interlock whose mark has no room is a problem too (`ferrule.grid.links`).
+    """
     found: list[Problem] = []
     for each in overlaps(placed):
         parts = [f'"{each.over.text}"'] if each.over is not None else []
@@ -658,7 +667,43 @@ def _crowded(placed: Placed) -> list[Problem]:
         if each.tight:
             text += ": their lines are a fixed space apart"
         found.append(Problem("crowded", *_cell(placed, each.entry), text))
+    found += [
+        _unshown(placed, placed.entries[put.entry])
+        for put in placed.puts
+        if placed.entries[put.entry].layer == "links" and not put.shapes
+    ]
     return found
+
+
+def _unshown(placed: Placed, entry: Entry) -> Problem:
+    """Return the problem of a mechanical interlock whose mark, the link *entry*, has no room."""
+    cells = [at for at in (entry.at, entry.to) if isinstance(at, AtCell)]
+    ends = [placed.grid.cells[at.track, at.column].glyph for at in cells]
+    glyphs = {index: placed.grid.glyphs[index].text for index in ends if index is not None}
+    first, last = (placed.flow.spans(placed.glyphs[index].box) for index in glyphs)
+    # The description of one of the two stands between them.
+    between = [
+        glyphs[at.glyph]
+        for put in placed.puts
+        if placed.entries[put.entry].wrap and put.texts
+        if isinstance(at := placed.entries[put.entry].at, AtSlot) and at.glyph in glyphs
+        if first[2] < placed.flow.spans(_around(put.texts, placed.style))[2] < last[2]
+    ]
+    hint = "leave more room between the two, such as with shorter texts"
+    if between:
+        hint = f"shorten the description of {between[0]}, or leave it out"
+    text = (
+        f"the mechanical interlock of {' and '.join(glyphs.values())} is not shown, because the "
+        "texts between the two leave its line no room"
+    )
+    return Problem("crowded", cells[0].track, cells[0].column, text, hint)
+
+
+def _linked(placed: Placed) -> Placed:
+    """Return *placed* with the mark of each mechanical interlock on it."""
+    if not any(entry.layer == "links" for entry in placed.entries):
+        return placed
+    return linked(placed, [box for box, _, _ in wires(placed)])
 
 
 def _cell(placed: Placed, index: int) -> tuple[int, int]:
@@ -790,6 +835,8 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
             texts = tuple(replace(each, angle=text.angle) for each in texts)
         puts[k] = Put(put.entry, texts, shapes)
     done = replace(placed, entries=tuple(held), puts=tuple(puts))
+    # The new texts can be narrower, so they interrupt less of a link.
+    done = _linked(done)
     if not placed.problems:
         return done
     before = _crowded(placed)
@@ -2657,7 +2704,7 @@ class _Placer:
     # ── The page ───────────────────────────────────────────────────────
 
     def run(self) -> Placed:
-        found = self.sized()
+        found = _linked(self.sized())
         return replace(found, problems=(*self.problems, *_crowded(found)))
 
     def size(self, quick: bool = False) -> tuple[float, float]:
@@ -2840,7 +2887,8 @@ class _Placer:
         match at:
             case AtCell():
                 if entry.to is not None:
-                    return Put(index, (), (Line(x, y, *found.at(entry.to), "link"),))
+                    # `_linked()` draws the mark once everything else has its place.
+                    return Put(index)
                 return Put(index, (Text(x, y, entry.text, "note", "middle"),))
             case AtRoom():
                 # The notes end where the room ends, across the lines.
@@ -2870,10 +2918,14 @@ class _Placer:
         clear of the name of the next arrow too, which stands one line
         higher. Under that name, it would read as the text of that arrow. A
         text in the box of a location gets no more room, because the side of the
-        box would then run into what stands beside the box. The result holds only
-        the texts that get more room than their own bands give.
+        box would then run into what stands beside the box. A text that stands
+        between two contactors with a mechanical interlock gets no more room
+        either, when it belongs to the lower one. So it leaves room for the mark of
+        the interlock. The result holds only the texts that get more room than
+        their own bands give.
         """
         st, grid = self.st, self.grid
+        held = {index for glyph in grid.glyphs for index in glyph.interlocked}
         wrapped = [
             (put, at)
             for put in found.puts
@@ -2881,6 +2933,11 @@ class _Placer:
             and len(put.texts) >= 2
             and isinstance(at := self.entries[put.entry].at, AtSlot)
             and at.glyph not in self.box_of
+            and not (
+                at.glyph in held
+                and self.flow.spans(_around(put.texts, st))[2]
+                < self.flow.spans(found.glyphs[at.glyph].box)[2]
+            )
         ]
         if not wrapped:
             return {}

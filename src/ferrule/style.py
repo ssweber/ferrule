@@ -308,6 +308,10 @@ class SymbolSizes:
     transformer_radius: float = _units(7)
     transformer_overlap: float = _units(5)
 
+    # The mark of a mechanical interlock: an open triangle, point down, that reaches
+    # `interlock_half` to each side.
+    interlock_half: float = _units(4.5)
+
     # An earth mark: three bars across the end of a stub from an earth pin. The first bar
     # reaches `earth_half` to each side. Each bar after it is `earth_step` further on, and
     # shorter by `earth_step` at each end.
@@ -654,6 +658,7 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "coil_half_along": (1, "M"),
     "transformer_radius": (5 / 4, "M"),
     "transformer_overlap": (1, "M"),
+    "interlock_half": (3 / 4, "M"),
     "earth_half": (1, "M"),
     "earth_step": (1 / 3, "M"),
 }

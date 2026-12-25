@@ -44,7 +44,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
     """
     views = device_views(model)
     view_of = {id(rec): view for rec, view in zip(model.project.devices, views, strict=True)}
-    interlocks = _interlocks(model)
+    held = [{id(host) for host in hosts} for hosts in interlocks(model)]
     found: list[Finding] = []
     for pair in _pairs(model):
         (one, pins), (two, others) = sorted(pair, key=lambda c: (c[0].tag, _spot(c[0].where)))
@@ -58,7 +58,7 @@ def contactors_both_on(model: Model) -> list[Finding]:
                 missing.append(
                     f"an NC contact of {other.tag} in series with the {supply} of {host.tag}"
                 )
-        interlocked = any({id(one), id(two)} <= hosts for hosts in interlocks)
+        interlocked = any({id(one), id(two)} <= hosts for hosts in held)
         if not missing or (warned and interlocked):
             continue
         uses = [_use(model, one, pins), _use(model, two, others)]
@@ -77,18 +77,19 @@ def contactors_both_on(model: Model) -> list[Finding]:
 
 def never_both(model: Model) -> list[set[int]]:
     """Return the `id()`s of each set of devices that `contactors_both_on` or an interlock covers."""
-    return [{id(one[0]), id(two[0])} for one, two in _pairs(model)] + _interlocks(model)
+    pairs = [{id(one[0]), id(two[0])} for one, two in _pairs(model)]
+    return pairs + [{id(host) for host in hosts} for hosts in interlocks(model)]
 
 
-def _interlocks(model: Model) -> list[set[int]]:
-    """Return the `id()` of each host of each mechanical interlock.
+def interlocks(model: Model) -> list[tuple[DeviceRec, ...]]:
+    """Return the hosts of each mechanical interlock that is mounted on two devices or more.
 
-    A device with no pins that has a rule, mounted on both contactors, is one.
+    The type says that it is one, with `mech_interlock = True`.
     """
     return [
-        {id(host) for host in rec.hosts}
+        tuple(rec.hosts)
         for rec in model.project.devices
-        if rec.check is not None and not rec.pins and id(rec) in model.collected.fits
+        if rec.mech_interlock and len(rec.hosts) > 1 and id(rec) in model.collected.fits
     ]
 
 

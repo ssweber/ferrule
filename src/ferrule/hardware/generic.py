@@ -625,6 +625,7 @@ class MechInterlock(Device):
     with the series' kind.
     """
 
+    mech_interlock = True
     left = Attach(kind="mech-interlock", plug=True)
     right = Attach(kind="mech-interlock", plug=True)
 

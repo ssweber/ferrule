@@ -42,7 +42,9 @@ The layers:
   line from an earth pin to the ground row under its symbol is one too.
 - "comments": the text of each `comment()`, on the track of the first
   symbol of its row (`Cell.comments`).
-- "links": a dashed line between two cells. `layers()` returns none.
+- "links": the mark of a mechanical interlock, a dashed line with an open
+  triangle between the poles of two devices (`Glyph.interlocked`,
+  `ferrule.grid.links`). It hangs on a cell of each.
 - "locations": the box around each run of devices that are in one location
   outside the panel, and the name of the location (`ferrule.grid.locations`).
 
@@ -220,7 +222,7 @@ class Entry:
 
 
 def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
-    """Return the entries of the labels, pins, numbers, stubs, marks, comments and locations of *grid*."""
+    """Return the entries of the labels, pins, numbers, stubs, marks, comments, links and locations of *grid*."""
     under = Under(built, style)
     screws = Screws(built)
     earths = sum(rail.earth for rail in built.rails)
@@ -268,6 +270,11 @@ def layers(grid: Grid, built: BuiltProject, style: Style) -> tuple[Entry, ...]:
         for (track, _), cell in sorted(grid.cells.items(), key=lambda each: each[0])
         for text in cell.comments
         if text.strip()
+    ]
+    found += [
+        Entry("links", AtCell(*cells_of(glyph)[-1]), to=AtCell(*cells_of(grid.glyphs[other])[0]))
+        for glyph in grid.glyphs
+        for other in glyph.interlocked
     ]
     found += [Entry("locations", AtBox(area.glyphs), area.location) for area in areas(grid, built)]
     return tuple(found)

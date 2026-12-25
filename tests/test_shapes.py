@@ -32,7 +32,7 @@ from anchored import astray
 from crossed import HYPOTHESIS, covering
 from ground_rows import GROUND_ROWS
 from hypothesis import HealthCheck, given, settings
-from joined_rows import JOINED_ROWS
+from joined_rows import INTERLOCKED, JOINED_ROWS
 from once import (
     drawn_twice,
     pieces,
@@ -1206,7 +1206,8 @@ SHEETS = {
 def _cases() -> list[object]:
     cases: list[object] = []
     rows = {k: drawing(v) for k, v in (SHAPES | SHEETS).items()}
-    texts = {**generated(), **rows, **PINNED, **GROUND_ROWS, **WINDOWS, **JOINED_ROWS}
+    fixed = PINNED | GROUND_ROWS | WINDOWS | JOINED_ROWS | INTERLOCKED
+    texts = {**generated(), **rows, **fixed}
     for name, text in texts.items():
         marks = [] if usual(name) else [HYPOTHESIS]
         cases.append(pytest.param(text, id=name, marks=marks))

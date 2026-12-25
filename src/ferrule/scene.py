@@ -30,8 +30,10 @@ Stroke: TypeAlias = Literal["line", "symbol", "detail", "link", "location", "out
 
 - "line": the line of a wire, a rail or a drop between rows, and a dot where lines join.
 - "symbol": the outline of a symbol.
-- "detail": a mark around a line or across it: the solid capsule of a cable, and the slash of a core.
-- "link": the dashed link between the poles of one device, and the dashed capsule of a shielded cable.
+- "detail": a mark on a line: the solid capsule of a cable, the slash of a core, and the triangle of a
+  mechanical interlock.
+- "link": the dashed link between the poles of one device, or of two with a mechanical interlock, and
+  the dashed capsule of a shielded cable.
 - "location": the dash-dot box around the devices of a location outside the panel.
 - "outline": the outer frame of the sheet and the top of the title band.
 - "grid": the zone grid, the inner frame and the dividers of the title band.
