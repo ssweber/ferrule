@@ -74,10 +74,8 @@ each ground wire on a pin of a supply that no row draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
 `comment-not-drawn` warning for each comment on a row that no page draws, a
 `look-principle` warning for each principle of the look that a size of
-the style breaks (`ferrule.principles`), a `border-*` warning for each
-setting of `Style.border` that leaves a reader unable to follow a
-reference, a `title-crowded` warning for each page whose
-title band has a text wider than its cell, and the error
+the style breaks (`ferrule.principles`), a `title-crowded` warning for
+each page whose title band has a text wider than its cell, and the error
 `pages-not-settled` when the cuts of the sheets do not settle. The pages
 still draw.
 """
@@ -279,7 +277,6 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     findings += _comments_left(built, grids)
     findings += _marks_left(built, pages)
     findings += _principles(built, style)
-    findings += _borders(built, style)
     findings += _titles(built, pages, style)
     if not settled:
         # The last pass still changed these pages.
@@ -991,62 +988,6 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
                     "shorten the sheet's title, the project's name, or a title-block text of"
                     " `Project(...)`. The page draws either way"
                 ),
-                level="warning",
-            )
-        )
-    return found
-
-
-def _borders(built: BuiltProject, style: Style) -> list[Finding]:
-    """Return a warning for each setting of `style.border` that leaves a reader unable to follow a reference.
-
-    The pages still draw as the settings say. The
-    warnings point at the drawing file.
-    """
-    border = style.border
-    where = Where(built.file or "", 0)
-    found: list[Finding] = []
-    lines = border.rows == "lines" or border.rail_lines
-    if border.cites == "zone" and (border.columns != "numbers" or border.rows != "letters"):
-        found.append(
-            finding(
-                "border-without-zones",
-                where,
-                problem="the references name zones, and the border does not print them",
-                hint=(
-                    'set `Border.columns` to "numbers" and `Border.rows` to "letters",'
-                    ' or on level pages set `Border.cites` to "line"'
-                ),
-                level="warning",
-            )
-        )
-    if border.cites == "line" and not lines:
-        found.append(
-            finding(
-                "border-without-lines",
-                where,
-                problem="the references name lines, and the border prints no line numbers",
-                hint='set `Border.rail_lines` to True or `Border.rows` to "lines"',
-                level="warning",
-            )
-        )
-    if border.rows == "lines" and border.rail_lines:
-        found.append(
-            finding(
-                "border-lines-twice",
-                where,
-                problem="the line numbers print twice: in the border and beside the rail",
-                hint='set `Border.rail_lines` to False, or `Border.rows` to "letters"',
-                level="warning",
-            )
-        )
-    if border.line_every < 1:
-        found.append(
-            finding(
-                "border-line-every",
-                where,
-                problem=f"`Border.line_every` is {border.line_every}, and a count starts at 1",
-                hint="set `Border.line_every` to 1 or more. The border reads it as 1",
                 level="warning",
             )
         )

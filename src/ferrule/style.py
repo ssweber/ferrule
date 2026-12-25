@@ -351,44 +351,22 @@ class Pitch:
     comment: int = 24
 
 
-@dataclass(frozen=True)
-class Border:
-    """What the border prints, and what a reference names.
+Border = Literal["both", "zones", "lines", "hundreds"]
+"""What the border prints, and what a reference names.
 
-    The border's bands stand on all four edges. The bands across the top
-    and the bottom print `columns`: the zone columns as numbers or letters,
-    or nothing. The bands down the left and the right print `rows`: the zone
-    rows as letters, the line numbers, or nothing. With `rail_lines`, a
-    column inside the frame, left of the left rail, prints the line numbers
-    too. A line is a line of the grid (`Pitch.unit`). Line 1 is the first
-    grid line inside the frame. The numbers print from the top rail of the
-    page down to the title band, at each line that a reference can name and
-    at every `line_every`th line, with a tick at every line.
+- "both": zones on all four edges, and line numbers beside the left rail. A
+  reference names the sheet and the line, such as "(6-06)".
+- "zones": zones alone. A reference names the sheet and the zone, such as
+  "(6-B-3)".
+- "lines": a plain frame, and line numbers beside the left rail. A reference
+  names the sheet and the line.
+- "hundreds": the same as "lines", but each line number starts with the number
+  of its page. Line 6 of sheet 6 is "606", also in a reference
+  (`ferrule.xref.line_number`).
 
-    `cites` says what a reference names: "zone" for sheet-row-column, such
-    as "(6-B-3)", or "line" for the sheet and the line, such as "(6-06)".
-    No setting here moves anything that `ferrule.grid` places.
-
-    An upright page has no line numbers. So a `Style` whose pages are
-    upright raises `ValueError` for a border that is `numbered`.
-    """
-
-    columns: Literal["numbers", "letters"] | None = "numbers"
-    rows: Literal["letters", "lines"] | None = "letters"
-    rail_lines: bool = False
-    line_every: int = 5
-    cites: Literal["zone", "line"] = "zone"
-
-    @property
-    def numbered(self) -> bool:
-        """Whether the border prints line numbers or a reference names one."""
-        return self.cites == "line" or self.rows == "lines" or self.rail_lines
-
-
-# Zones on the border, and references by zone: the form of the IEC tools.
-IEC = Border()
-# Zones on the border, line numbers by the rail, and references by line.
-US = Border(rail_lines=True, cites="line")
+A line is a line of the grid (`Pitch.unit`). Line 1 is the first grid line
+inside the frame. The value moves nothing that `ferrule.grid` places.
+"""
 
 
 @dataclass(frozen=True)
@@ -679,12 +657,12 @@ class Style:
     """One drawing style: the way that its pages run, its symbols, and its sizes in points.
 
     Raise `ValueError` for a style whose pages are upright and whose
-    border prints line numbers or cites them (`Border.numbered`).
+    border has line numbers (`has_lines`).
     `check()` refuses the other styles that no page can be drawn in.
     """
 
     def __post_init__(self) -> None:
-        if self.border.numbered:
+        if self.has_lines:
             self.direction.check_line_numbers()
 
     def check(self) -> None:
@@ -717,10 +695,10 @@ class Style:
             raise ValueError(
                 "`pitch.figure_stub` has to be 2 or more, so that a jumper stands clear of the block"
             )
-        if not self.zone_rows and (self.border.rows == "letters" or self.border.cites == "zone"):
+        if self.has_zones and not self.zone_rows:
             raise ValueError(
                 "`zone_rows` has to have a letter for each zone row, because the border prints"
-                " the letters or a reference names one"
+                " the letters"
             )
         edge = self.margin + self.zone_band
         if self.page_width <= 2 * edge or self.page_height <= 2 * edge + self.title_height:
@@ -769,7 +747,7 @@ class Style:
     zone_rows: str = "ABCDEFGHIJK"
     zone_columns: int = 14
     # What the border's bands print, and what a reference names.
-    border: Border = US
+    border: Border = "both"
     # The title band, its columns and the inset of its text.
     title_height: float = 54
     title_split: float = 0.45
@@ -855,6 +833,16 @@ class Style:
     # with `look = "none"` still works, because `ferrule.settings` works them out from the look
     # of the preset.
     look: Look | None = None
+
+    @property
+    def has_zones(self) -> bool:
+        """Whether the border prints the zones."""
+        return self.border in ("both", "zones")
+
+    @property
+    def has_lines(self) -> bool:
+        """Whether line numbers stand beside the left rail, and a reference names a line."""
+        return self.border != "zones"
 
     @property
     def sizes(self) -> SymbolSizes:
@@ -1063,12 +1051,12 @@ def looked(style: Style, look: Look = Look()) -> Style:
 
 # The styles that ferrule ships, by name, each with the default `Look`.
 PRESETS: dict[str, Style] = {
-    "us": looked(Style(border=US)),
+    "us": looked(Style()),
     "iec": looked(
         Style(
             direction=UPRIGHT,
             foot=19,
-            border=IEC,
+            border="zones",
             symbol_set="iec",
             labels=LabelStyle(terminals="split"),
             crossing="plain",

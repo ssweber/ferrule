@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 import tomllib
 import types
 from collections.abc import Iterator
@@ -19,7 +20,7 @@ from ferrule.findings import Finding
 from ferrule.flow import FLOWS, LEVEL, UPRIGHT, Flow
 from ferrule.grid.page import draw, package
 from ferrule.settings import COUNTS, LONGEST, SIZES, _changed, _fields, _value
-from ferrule.style import IEC, PRESETS, WORKED_OUT, Look, Pen, Style, TextLevel, Type, looked
+from ferrule.style import PRESETS, WORKED_OUT, Look, Pen, Style, TextLevel, Type, looked
 from ferrule.svg import svg
 from ferrule.tomlkeys import KeyPath, keys
 
@@ -118,14 +119,12 @@ def test_every_field_of_the_style_can_be_set_from_the_file(folder: Path, name: s
     for path, kind, old in every_field(PRESETS[name]):
         for value in others(kind, old):
             text = f'style = "{name}"\n'
-            if path == ("direction",) or path[0] == "border":
-                # An upright page has no line numbers, so a level page takes every border, and
-                # a border with none of them takes both directions.
-                text += (
-                    "border = {rail_lines = false, cites = 'zone'}\n"
-                    if path == ("direction",)
-                    else "direction = 'level'\n"
-                )
+            # An upright page has no line numbers, so a level page takes every border, and the
+            # border "zones" takes both directions.
+            if path == ("direction",):
+                text += "border = 'zones'\n"
+            elif path == ("border",):
+                text += "direction = 'level'\n"
             found = read(folder, f"{text}{'.'.join(path)} = {written(value)}\n")
             assert found.findings == (), path
             held: Any = found.style
@@ -270,11 +269,6 @@ WRONG = {
     "a date": ("dot = 1979-05-27 07:32:00", "dot", "is not a number"),
     "no such choice": ('crossing = "jump"', "crossing", '\'jump\' is not "hop" or "plain"'),
     "no such direction": ('direction = "up"', "direction", '\'up\' is not "level" or "upright"'),
-    "a choice or none": (
-        'border.columns = "roman"',
-        "columns",
-        '\'roman\' is not "numbers", "letters" or "none"',
-    ),
     "bool for a count or none": (
         "foot = false",
         "foot",
@@ -282,14 +276,24 @@ WRONG = {
     ),
     "a short list": ("look.texts = [6, 7]", "texts", "this list is not a list of 3 values"),
     "a list with text": ('look.texts = [6, 7, "8"]', "texts", "this list is not a list of 3"),
-    "value for a table": ("border = 3", "border", "3 is not a table"),
+    "value for a table": ("labels = 3", "labels", "3 is not a table"),
     "text for a table or none": (
         'look = "big"',
         "look",
         "'big' is not a table",
     ),
     "table for a value": ("dot = {size = 1}", "dot", "a table is not a number"),
-    "list of tables for a table": ("[[border]]\nrows = 1", "border", "this list is not a table"),
+    "list of tables for a table": ("[[labels]]\nleads = 1", "labels", "this list is not a table"),
+    "a table for the border": (
+        '[border]\ncites = "zone"',
+        "border",
+        'a table is not "both", "zones", "lines" or "hundreds"',
+    ),
+    "a dotted key of the border": (
+        "border.rail_lines = false",
+        "border",
+        'a table is not "both", "zones", "lines" or "hundreds"',
+    ),
     "in a table": ('[text.pin]\nsize = "big"', "size", '\'big\' is not "small", "middle"'),
     "a dotted key": ('text.pin.size = "big"', "size", '\'big\' is not "small", "middle"'),
     "in an inline table": (
@@ -334,7 +338,7 @@ def test_a_wrong_value_is_an_error_at_its_key_and_the_other_keys_apply(
     (fault,) = found.findings
     (frame,) = fault.frames
     assert (fault.code, fault.level, under(fault)) == ("config-value", "error", caret)
-    assert fault.where.line == 4 + text.count("\n") - text.startswith("[[")
+    assert fault.where.line == 4 + text.count("\n") - text.startswith(("[[", "[border]"))
     assert words in frame.label
     assert found.style == replace(PRESETS["us"], arrow=7)
 
@@ -353,7 +357,7 @@ def test_the_hint_lists_the_values_that_a_key_can_have(folder: Path) -> None:
         ("[text.pin]\nsizes = 1", "sizes", 3, "`[text.pin]` has no key 'sizes'", "`size`, `bold`"),
         ("text.pin.sizes = 1", "sizes", 2, "`[text.pin]` has no key 'sizes'", "`size`, `bold`"),
         ("[text.pinn]\nsize = 1", "pinn", 2, "`[text]` has no key 'pinn'", "`tag`, `port`"),
-        ('border = {"a.b" = 1}', '"a.b"', 2, "`[border]` has no key 'a.b'", "`columns`, `rows`"),
+        ('labels = {"a.b" = 1}', '"a.b"', 2, "`[labels]` has no key 'a.b'", "`terminals`, `leads`"),
     ],
 )
 def test_an_unknown_key_is_a_warning_at_the_key_and_lists_the_keys_there(
@@ -383,23 +387,36 @@ def test_each_mistake_has_a_finding_in_the_order_of_the_file(folder: Path) -> No
 
 
 def test_an_upright_page_takes_the_keys_that_make_room_for_it_in_any_order(folder: Path) -> None:
-    text = 'style = "us"\ndirection = "upright"\n[border]\ncites = "zone"\nrail_lines = false\n'
+    text = 'style = "us"\ndirection = "upright"\nborder = "zones"\n'
     found = read(folder, text)
-    assert (found.findings, found.style.direction, found.style.border) == ((), UPRIGHT, IEC)
+    assert (found.findings, found.style.direction, found.style.border) == ((), UPRIGHT, "zones")
     # The same keys still make room when the style refuses another one.
     found = read(folder, f"{text}[text.pin]\nsize = 0\n")
-    assert [f.where.line for f in found.findings] == [7]
-    assert (found.style.direction, found.style.border) == (UPRIGHT, IEC)
+    assert [f.where.line for f in found.findings] == [5]
+    assert (found.style.direction, found.style.border) == (UPRIGHT, "zones")
 
 
 def test_the_style_takes_the_values_that_fit_and_says_why_it_refuses_the_rest(folder: Path) -> None:
-    found = read(folder, 'style = "us"\ndirection = "upright"\nborder.rail_lines = false\n')
+    found = read(folder, 'style = "us"\ndirection = "upright"\nborder = "lines"\n')
     (fault,) = found.findings
     assert (fault.where.line, under(fault)) == (2, "direction")
     assert "an upright page has no line numbers" in fault.hint
-    assert found.style == replace(
-        PRESETS["us"], border=replace(PRESETS["us"].border, rail_lines=False)
-    )
+    assert found.style == replace(PRESETS["us"], border="lines")
+
+
+@pytest.mark.parametrize("border", ["both", "lines", "hundreds"])
+@pytest.mark.parametrize("fix", ['border = "zones"', 'direction = "level"'])
+def test_the_hint_for_line_numbers_on_an_upright_page_works_in_the_file(
+    folder: Path, border: str, fix: str
+) -> None:
+    text = f'style = "iec"\nborder = "{border}"\n'
+    (fault,) = read(folder, text).findings
+    assert (fault.where.file, fault.where.line) == (str(folder / "ferrule.toml"), 2)
+    assert under(fault) == "border"
+    assert f"`{fix}`" in fault.hint
+    key = fix.split(" ")[0]
+    kept = "".join(line for line in text.splitlines(True) if not line.startswith(key))
+    assert read(folder, f"{kept}{fix}\n").findings == ()
 
 
 def test_a_number_of_thousands_of_digits_is_a_finding(folder: Path) -> None:
@@ -484,6 +501,7 @@ draw_spares = false
 crossing = "plain"
 label_gap = 4
 dot = "big"
+border = "hundreds"
 
 [labels]
 terminals = "split"
@@ -494,9 +512,6 @@ texts = [6.5, 7, 8]
 [text.pin]
 size = "middle"
 bold = true
-
-[border]
-columns = "letters"
 """,
     )
     assert [(f.code, f.where.line) for f in found.findings] == [("config-value", 5)]
@@ -510,7 +525,7 @@ columns = "letters"
     for page in pages.pages:
         text = svg(draw(built, page), found.style)
         assert "text.pin{font-size:7px;font-weight:bold}" in text
-        assert ">A</text>" in text
+        assert re.search(rf">{page.label}\d\d</text>", text)
 
 
 def odd(kind: Any, rng: random.Random) -> object:

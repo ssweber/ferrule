@@ -3,9 +3,7 @@
 ```toml
 style = "iec"
 draw_spares = false
-
-[border]
-columns = "letters"
+border = "hundreds"
 
 [text.pin]
 size = "large"
@@ -266,7 +264,7 @@ def _value(kind: Any, value: object) -> object:
 
 
 def _wanted(kind: Any) -> str:
-    """Return the values that *kind* allows, in words, such as `"zone" or "line"`."""
+    """Return the values that *kind* allows, in words, such as `"hop" or "plain"`."""
     words: list[str] = []
     for each in _options(kind):
         if each is types.NoneType:

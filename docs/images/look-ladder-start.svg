@@ -1,0 +1,556 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="790pt" height="226pt" viewBox="0 0 790 226" fill="none" stroke="black" stroke-linecap="butt" stroke-linejoin="miter" font-family="Helvetica, 'Nimbus Sans', 'Nimbus Sans L', 'TeX Gyre Heros', Arial, 'Liberation Sans', Arimo, sans-serif">
+ <style>
+text{fill:black;stroke:none}
+.fill{fill:black}
+.line{stroke-width:0.72;stroke-linecap:square}
+.symbol{stroke-width:0.72}
+.detail{stroke-width:0.48}
+.link{stroke-width:0.48;stroke-dasharray:2.7}
+.location{stroke-width:0.48;stroke-dasharray:8.1 1.8 1.08 1.8}
+.outline{stroke-width:1.08}
+.grid{stroke-width:0.48}
+text.tag{font-size:8px;font-weight:bold}
+text.port{font-size:8px}
+text.cable{font-size:7px}
+text.description{font-size:7px}
+text.pin{font-size:6px}
+text.number{font-size:7px}
+text.rail{font-size:7px}
+text.mark{font-size:8px}
+text.note{font-size:7px}
+text.zone{font-size:6px}
+text.title{font-size:10px;font-weight:bold}
+text.caption{font-size:6px}
+text.xref{font-size:7px}
+</style>
+ <rect x="0" y="0" width="1224" height="792" fill="white" stroke="none" />
+ <g class="border">
+  <rect class="outline" x="18" y="18" width="1188" height="756" />
+  <rect class="grid" x="32" y="32" width="1160" height="728" />
+  <text class="zone" x="60.43" y="27" text-anchor="middle">1</text>
+  <text class="zone" x="60.43" y="769" text-anchor="middle">1</text>
+  <line class="grid" x1="102.86" y1="18" x2="102.86" y2="32" />
+  <line class="grid" x1="102.86" y1="760" x2="102.86" y2="774" />
+  <text class="zone" x="145.29" y="27" text-anchor="middle">2</text>
+  <text class="zone" x="145.29" y="769" text-anchor="middle">2</text>
+  <line class="grid" x1="187.71" y1="18" x2="187.71" y2="32" />
+  <line class="grid" x1="187.71" y1="760" x2="187.71" y2="774" />
+  <text class="zone" x="230.14" y="27" text-anchor="middle">3</text>
+  <text class="zone" x="230.14" y="769" text-anchor="middle">3</text>
+  <line class="grid" x1="272.57" y1="18" x2="272.57" y2="32" />
+  <line class="grid" x1="272.57" y1="760" x2="272.57" y2="774" />
+  <text class="zone" x="315" y="27" text-anchor="middle">4</text>
+  <text class="zone" x="315" y="769" text-anchor="middle">4</text>
+  <line class="grid" x1="357.43" y1="18" x2="357.43" y2="32" />
+  <line class="grid" x1="357.43" y1="760" x2="357.43" y2="774" />
+  <text class="zone" x="399.86" y="27" text-anchor="middle">5</text>
+  <text class="zone" x="399.86" y="769" text-anchor="middle">5</text>
+  <line class="grid" x1="442.29" y1="18" x2="442.29" y2="32" />
+  <line class="grid" x1="442.29" y1="760" x2="442.29" y2="774" />
+  <text class="zone" x="484.71" y="27" text-anchor="middle">6</text>
+  <text class="zone" x="484.71" y="769" text-anchor="middle">6</text>
+  <line class="grid" x1="527.14" y1="18" x2="527.14" y2="32" />
+  <line class="grid" x1="527.14" y1="760" x2="527.14" y2="774" />
+  <text class="zone" x="569.57" y="27" text-anchor="middle">7</text>
+  <text class="zone" x="569.57" y="769" text-anchor="middle">7</text>
+  <line class="grid" x1="612" y1="18" x2="612" y2="32" />
+  <line class="grid" x1="612" y1="760" x2="612" y2="774" />
+  <text class="zone" x="654.43" y="27" text-anchor="middle">8</text>
+  <text class="zone" x="654.43" y="769" text-anchor="middle">8</text>
+  <line class="grid" x1="696.86" y1="18" x2="696.86" y2="32" />
+  <line class="grid" x1="696.86" y1="760" x2="696.86" y2="774" />
+  <text class="zone" x="739.29" y="27" text-anchor="middle">9</text>
+  <text class="zone" x="739.29" y="769" text-anchor="middle">9</text>
+  <line class="grid" x1="781.71" y1="18" x2="781.71" y2="32" />
+  <line class="grid" x1="781.71" y1="760" x2="781.71" y2="774" />
+  <text class="zone" x="824.14" y="27" text-anchor="middle">10</text>
+  <text class="zone" x="824.14" y="769" text-anchor="middle">10</text>
+  <line class="grid" x1="866.57" y1="18" x2="866.57" y2="32" />
+  <line class="grid" x1="866.57" y1="760" x2="866.57" y2="774" />
+  <text class="zone" x="909" y="27" text-anchor="middle">11</text>
+  <text class="zone" x="909" y="769" text-anchor="middle">11</text>
+  <line class="grid" x1="951.43" y1="18" x2="951.43" y2="32" />
+  <line class="grid" x1="951.43" y1="760" x2="951.43" y2="774" />
+  <text class="zone" x="993.86" y="27" text-anchor="middle">12</text>
+  <text class="zone" x="993.86" y="769" text-anchor="middle">12</text>
+  <line class="grid" x1="1036.29" y1="18" x2="1036.29" y2="32" />
+  <line class="grid" x1="1036.29" y1="760" x2="1036.29" y2="774" />
+  <text class="zone" x="1078.71" y="27" text-anchor="middle">13</text>
+  <text class="zone" x="1078.71" y="769" text-anchor="middle">13</text>
+  <line class="grid" x1="1121.14" y1="18" x2="1121.14" y2="32" />
+  <line class="grid" x1="1121.14" y1="760" x2="1121.14" y2="774" />
+  <text class="zone" x="1163.57" y="27" text-anchor="middle">14</text>
+  <text class="zone" x="1163.57" y="769" text-anchor="middle">14</text>
+  <text class="zone" x="25" y="54.36" text-anchor="middle">A</text>
+  <text class="zone" x="1199" y="54.36" text-anchor="middle">A</text>
+  <line class="grid" x1="18" y1="86.73" x2="32" y2="86.73" />
+  <line class="grid" x1="1192" y1="86.73" x2="1206" y2="86.73" />
+  <text class="zone" x="25" y="123.09" text-anchor="middle">B</text>
+  <text class="zone" x="1199" y="123.09" text-anchor="middle">B</text>
+  <line class="grid" x1="18" y1="155.45" x2="32" y2="155.45" />
+  <line class="grid" x1="1192" y1="155.45" x2="1206" y2="155.45" />
+  <text class="zone" x="25" y="191.82" text-anchor="middle">C</text>
+  <text class="zone" x="1199" y="191.82" text-anchor="middle">C</text>
+  <line class="grid" x1="18" y1="224.18" x2="32" y2="224.18" />
+  <line class="grid" x1="1192" y1="224.18" x2="1206" y2="224.18" />
+  <text class="zone" x="25" y="260.55" text-anchor="middle">D</text>
+  <text class="zone" x="1199" y="260.55" text-anchor="middle">D</text>
+  <line class="grid" x1="18" y1="292.91" x2="32" y2="292.91" />
+  <line class="grid" x1="1192" y1="292.91" x2="1206" y2="292.91" />
+  <text class="zone" x="25" y="329.27" text-anchor="middle">E</text>
+  <text class="zone" x="1199" y="329.27" text-anchor="middle">E</text>
+  <line class="grid" x1="18" y1="361.64" x2="32" y2="361.64" />
+  <line class="grid" x1="1192" y1="361.64" x2="1206" y2="361.64" />
+  <text class="zone" x="25" y="398" text-anchor="middle">F</text>
+  <text class="zone" x="1199" y="398" text-anchor="middle">F</text>
+  <line class="grid" x1="18" y1="430.36" x2="32" y2="430.36" />
+  <line class="grid" x1="1192" y1="430.36" x2="1206" y2="430.36" />
+  <text class="zone" x="25" y="466.73" text-anchor="middle">G</text>
+  <text class="zone" x="1199" y="466.73" text-anchor="middle">G</text>
+  <line class="grid" x1="18" y1="499.09" x2="32" y2="499.09" />
+  <line class="grid" x1="1192" y1="499.09" x2="1206" y2="499.09" />
+  <text class="zone" x="25" y="535.45" text-anchor="middle">H</text>
+  <text class="zone" x="1199" y="535.45" text-anchor="middle">H</text>
+  <line class="grid" x1="18" y1="567.82" x2="32" y2="567.82" />
+  <line class="grid" x1="1192" y1="567.82" x2="1206" y2="567.82" />
+  <text class="zone" x="25" y="604.18" text-anchor="middle">I</text>
+  <text class="zone" x="1199" y="604.18" text-anchor="middle">I</text>
+  <line class="grid" x1="18" y1="636.55" x2="32" y2="636.55" />
+  <line class="grid" x1="1192" y1="636.55" x2="1206" y2="636.55" />
+  <text class="zone" x="25" y="672.91" text-anchor="middle">J</text>
+  <text class="zone" x="1199" y="672.91" text-anchor="middle">J</text>
+  <line class="grid" x1="18" y1="705.27" x2="32" y2="705.27" />
+  <line class="grid" x1="1192" y1="705.27" x2="1206" y2="705.27" />
+  <text class="zone" x="25" y="741.64" text-anchor="middle">K</text>
+  <text class="zone" x="1199" y="741.64" text-anchor="middle">K</text>
+  <line class="grid" x1="46" y1="32" x2="46" y2="706" />
+  <line class="grid" x1="46" y1="43.2" x2="44" y2="43.2" />
+  <line class="grid" x1="46" y1="50.4" x2="44" y2="50.4" />
+  <line class="grid" x1="46" y1="57.6" x2="44" y2="57.6" />
+  <line class="grid" x1="46" y1="64.8" x2="44" y2="64.8" />
+  <text class="zone" x="39" y="66.8" text-anchor="middle">05</text>
+  <line class="grid" x1="46" y1="72" x2="44" y2="72" />
+  <line class="grid" x1="46" y1="79.2" x2="44" y2="79.2" />
+  <line class="grid" x1="46" y1="86.4" x2="44" y2="86.4" />
+  <line class="grid" x1="46" y1="93.6" x2="44" y2="93.6" />
+  <text class="zone" x="39" y="95.6" text-anchor="middle">09</text>
+  <line class="grid" x1="46" y1="100.8" x2="44" y2="100.8" />
+  <line class="grid" x1="46" y1="108" x2="44" y2="108" />
+  <line class="grid" x1="46" y1="115.2" x2="44" y2="115.2" />
+  <line class="grid" x1="46" y1="122.4" x2="44" y2="122.4" />
+  <line class="grid" x1="46" y1="129.6" x2="44" y2="129.6" />
+  <line class="grid" x1="46" y1="136.8" x2="44" y2="136.8" />
+  <text class="zone" x="39" y="138.8" text-anchor="middle">15</text>
+  <line class="grid" x1="46" y1="144" x2="44" y2="144" />
+  <line class="grid" x1="46" y1="151.2" x2="44" y2="151.2" />
+  <line class="grid" x1="46" y1="158.4" x2="44" y2="158.4" />
+  <line class="grid" x1="46" y1="165.6" x2="44" y2="165.6" />
+  <line class="grid" x1="46" y1="172.8" x2="44" y2="172.8" />
+  <text class="zone" x="39" y="174.8" text-anchor="middle">20</text>
+  <line class="grid" x1="46" y1="180" x2="44" y2="180" />
+  <line class="grid" x1="46" y1="187.2" x2="44" y2="187.2" />
+  <line class="grid" x1="46" y1="194.4" x2="44" y2="194.4" />
+  <text class="zone" x="39" y="196.4" text-anchor="middle">23</text>
+  <line class="grid" x1="46" y1="201.6" x2="44" y2="201.6" />
+  <line class="grid" x1="46" y1="208.8" x2="44" y2="208.8" />
+  <text class="zone" x="39" y="210.8" text-anchor="middle">25</text>
+  <line class="grid" x1="46" y1="216" x2="44" y2="216" />
+  <line class="grid" x1="46" y1="223.2" x2="44" y2="223.2" />
+  <line class="grid" x1="46" y1="230.4" x2="44" y2="230.4" />
+  <line class="grid" x1="46" y1="237.6" x2="44" y2="237.6" />
+  <line class="grid" x1="46" y1="244.8" x2="44" y2="244.8" />
+  <text class="zone" x="39" y="246.8" text-anchor="middle">30</text>
+  <line class="grid" x1="46" y1="252" x2="44" y2="252" />
+  <line class="grid" x1="46" y1="259.2" x2="44" y2="259.2" />
+  <line class="grid" x1="46" y1="266.4" x2="44" y2="266.4" />
+  <line class="grid" x1="46" y1="273.6" x2="44" y2="273.6" />
+  <line class="grid" x1="46" y1="280.8" x2="44" y2="280.8" />
+  <text class="zone" x="39" y="282.8" text-anchor="middle">35</text>
+  <line class="grid" x1="46" y1="288" x2="44" y2="288" />
+  <line class="grid" x1="46" y1="295.2" x2="44" y2="295.2" />
+  <line class="grid" x1="46" y1="302.4" x2="44" y2="302.4" />
+  <line class="grid" x1="46" y1="309.6" x2="44" y2="309.6" />
+  <line class="grid" x1="46" y1="316.8" x2="44" y2="316.8" />
+  <text class="zone" x="39" y="318.8" text-anchor="middle">40</text>
+  <line class="grid" x1="46" y1="324" x2="44" y2="324" />
+  <line class="grid" x1="46" y1="331.2" x2="44" y2="331.2" />
+  <line class="grid" x1="46" y1="338.4" x2="44" y2="338.4" />
+  <line class="grid" x1="46" y1="345.6" x2="44" y2="345.6" />
+  <line class="grid" x1="46" y1="352.8" x2="44" y2="352.8" />
+  <text class="zone" x="39" y="354.8" text-anchor="middle">45</text>
+  <line class="grid" x1="46" y1="360" x2="44" y2="360" />
+  <line class="grid" x1="46" y1="367.2" x2="44" y2="367.2" />
+  <line class="grid" x1="46" y1="374.4" x2="44" y2="374.4" />
+  <line class="grid" x1="46" y1="381.6" x2="44" y2="381.6" />
+  <line class="grid" x1="46" y1="388.8" x2="44" y2="388.8" />
+  <text class="zone" x="39" y="390.8" text-anchor="middle">50</text>
+  <line class="grid" x1="46" y1="396" x2="44" y2="396" />
+  <line class="grid" x1="46" y1="403.2" x2="44" y2="403.2" />
+  <line class="grid" x1="46" y1="410.4" x2="44" y2="410.4" />
+  <line class="grid" x1="46" y1="417.6" x2="44" y2="417.6" />
+  <line class="grid" x1="46" y1="424.8" x2="44" y2="424.8" />
+  <text class="zone" x="39" y="426.8" text-anchor="middle">55</text>
+  <line class="grid" x1="46" y1="432" x2="44" y2="432" />
+  <line class="grid" x1="46" y1="439.2" x2="44" y2="439.2" />
+  <line class="grid" x1="46" y1="446.4" x2="44" y2="446.4" />
+  <line class="grid" x1="46" y1="453.6" x2="44" y2="453.6" />
+  <line class="grid" x1="46" y1="460.8" x2="44" y2="460.8" />
+  <text class="zone" x="39" y="462.8" text-anchor="middle">60</text>
+  <line class="grid" x1="46" y1="468" x2="44" y2="468" />
+  <line class="grid" x1="46" y1="475.2" x2="44" y2="475.2" />
+  <line class="grid" x1="46" y1="482.4" x2="44" y2="482.4" />
+  <line class="grid" x1="46" y1="489.6" x2="44" y2="489.6" />
+  <line class="grid" x1="46" y1="496.8" x2="44" y2="496.8" />
+  <text class="zone" x="39" y="498.8" text-anchor="middle">65</text>
+  <line class="grid" x1="46" y1="504" x2="44" y2="504" />
+  <line class="grid" x1="46" y1="511.2" x2="44" y2="511.2" />
+  <line class="grid" x1="46" y1="518.4" x2="44" y2="518.4" />
+  <line class="grid" x1="46" y1="525.6" x2="44" y2="525.6" />
+  <line class="grid" x1="46" y1="532.8" x2="44" y2="532.8" />
+  <text class="zone" x="39" y="534.8" text-anchor="middle">70</text>
+  <line class="grid" x1="46" y1="540" x2="44" y2="540" />
+  <line class="grid" x1="46" y1="547.2" x2="44" y2="547.2" />
+  <line class="grid" x1="46" y1="554.4" x2="44" y2="554.4" />
+  <line class="grid" x1="46" y1="561.6" x2="44" y2="561.6" />
+  <line class="grid" x1="46" y1="568.8" x2="44" y2="568.8" />
+  <text class="zone" x="39" y="570.8" text-anchor="middle">75</text>
+  <line class="grid" x1="46" y1="576" x2="44" y2="576" />
+  <line class="grid" x1="46" y1="583.2" x2="44" y2="583.2" />
+  <line class="grid" x1="46" y1="590.4" x2="44" y2="590.4" />
+  <line class="grid" x1="46" y1="597.6" x2="44" y2="597.6" />
+  <line class="grid" x1="46" y1="604.8" x2="44" y2="604.8" />
+  <text class="zone" x="39" y="606.8" text-anchor="middle">80</text>
+  <line class="grid" x1="46" y1="612" x2="44" y2="612" />
+  <line class="grid" x1="46" y1="619.2" x2="44" y2="619.2" />
+  <line class="grid" x1="46" y1="626.4" x2="44" y2="626.4" />
+  <line class="grid" x1="46" y1="633.6" x2="44" y2="633.6" />
+  <line class="grid" x1="46" y1="640.8" x2="44" y2="640.8" />
+  <text class="zone" x="39" y="642.8" text-anchor="middle">85</text>
+  <line class="grid" x1="46" y1="648" x2="44" y2="648" />
+  <line class="grid" x1="46" y1="655.2" x2="44" y2="655.2" />
+  <line class="grid" x1="46" y1="662.4" x2="44" y2="662.4" />
+  <line class="grid" x1="46" y1="669.6" x2="44" y2="669.6" />
+  <line class="grid" x1="46" y1="676.8" x2="44" y2="676.8" />
+  <text class="zone" x="39" y="678.8" text-anchor="middle">90</text>
+  <line class="grid" x1="46" y1="684" x2="44" y2="684" />
+  <line class="grid" x1="46" y1="691.2" x2="44" y2="691.2" />
+  <line class="grid" x1="46" y1="698.4" x2="44" y2="698.4" />
+  <line class="outline" x1="32" y1="706" x2="1192" y2="706" />
+  <line class="grid" x1="554" y1="706" x2="554" y2="760" />
+  <line class="grid" x1="1072" y1="706" x2="1072" y2="760" />
+  <text class="caption" x="38" y="716">PROJECT</text>
+  <text class="title" x="38" y="736.33">lamp</text>
+  <text class="caption" x="560" y="716">TITLE</text>
+  <text class="title" x="560" y="736.33">Control</text>
+  <text class="caption" x="1078" y="716">SHEET</text>
+  <text class="title" x="1078" y="736.33">Sheet 2</text>
+ </g>
+ <g class="point" data-point="L">
+  <g class="wire" data-wire="L&gt;PB1:11">
+   <g class="cell name" data-cell="0,0">
+    <line class="line" x1="129.6" y1="64.8" x2="129.6" y2="57.96" />
+   </g>
+   <g class="cell wire" data-cell="1,0">
+    <line class="line" x1="129.6" y1="64.8" x2="129.6" y2="93.6" />
+    <line class="line" x1="136.8" y1="93.6" x2="129.6" y2="93.6" />
+    <line class="line" x1="129.6" y1="115.2" x2="129.6" y2="93.6" />
+    <circle class="line fill" cx="129.6" cy="93.6" r="1.44" />
+   </g>
+   <g class="cell part" data-cell="1,1" data-device="PB1">
+    <line class="line" x1="136.8" y1="93.6" x2="151.2" y2="93.6" />
+   </g>
+   <g class="layer numbers" data-glyph="1" data-device="PB1">
+    <text class="number" x="140.4" y="90.6" text-anchor="middle">L</text>
+   </g>
+  </g>
+  <g class="wire" data-wire="L&gt;CR1:23">
+   <g class="cell wire" data-cell="2,0">
+    <line class="line" x1="129.6" y1="115.2" x2="129.6" y2="136.8" />
+    <line class="line" x1="129.6" y1="172.8" x2="129.6" y2="136.8" />
+   </g>
+   <g class="cell wire" data-cell="3,0">
+    <line class="line" x1="129.6" y1="172.8" x2="129.6" y2="194.4" />
+    <line class="line" x1="136.8" y1="194.4" x2="129.6" y2="194.4" />
+   </g>
+   <g class="cell part" data-cell="3,1" data-device="CR1">
+    <line class="line" x1="136.8" y1="194.4" x2="151.2" y2="194.4" />
+   </g>
+   <g class="layer numbers" data-glyph="4" data-device="CR1">
+    <text class="number" x="140.4" y="191.4" text-anchor="middle">L</text>
+   </g>
+  </g>
+  <g class="layer labels" data-glyph="0">
+   <text class="rail" x="129.6" y="54.6" text-anchor="middle">L</text>
+  </g>
+ </g>
+ <g class="point" data-point="N">
+  <g class="wire" data-wire="N&gt;CR1:A2">
+   <g class="cell name" data-cell="0,7">
+    <line class="line" x1="619.2" y1="64.8" x2="619.2" y2="57.96" />
+   </g>
+   <g class="cell part" data-cell="1,5" data-device="CR1">
+    <line class="line" x1="612" y1="93.6" x2="597.6" y2="93.6" />
+   </g>
+   <g class="cell wire" data-cell="1,7">
+    <line class="line" x1="619.2" y1="64.8" x2="619.2" y2="93.6" />
+    <line class="line" x1="619.2" y1="115.2" x2="619.2" y2="93.6" />
+    <line class="line" x1="612" y1="93.6" x2="619.2" y2="93.6" />
+    <circle class="line fill" cx="619.2" cy="93.6" r="1.44" />
+   </g>
+  </g>
+  <g class="wire" data-wire="N&gt;PL1:X2">
+   <g class="cell wire" data-cell="2,7">
+    <line class="line" x1="619.2" y1="115.2" x2="619.2" y2="136.8" />
+    <line class="line" x1="619.2" y1="172.8" x2="619.2" y2="136.8" />
+   </g>
+   <g class="cell part" data-cell="3,5" data-device="PL1">
+    <line class="line" x1="612" y1="194.4" x2="597.6" y2="194.4" />
+   </g>
+   <g class="cell wire" data-cell="3,7">
+    <line class="line" x1="619.2" y1="172.8" x2="619.2" y2="194.4" />
+    <line class="line" x1="612" y1="194.4" x2="619.2" y2="194.4" />
+   </g>
+  </g>
+  <g class="layer labels" data-glyph="7">
+   <text class="rail" x="619.2" y="54.6" text-anchor="middle">N</text>
+  </g>
+ </g>
+ <g class="point" data-point="CR1:13">
+  <g class="wire" data-wire="PB1:12&gt;PB2:13">
+   <g class="cell part" data-cell="1,1" data-device="PB1">
+    <line class="line" x1="194.4" y1="93.6" x2="180" y2="93.6" />
+   </g>
+   <g class="cell wire" data-cell="1,2">
+    <line class="line" x1="208.8" y1="93.6" x2="201.6" y2="93.6" />
+    <line class="line" x1="201.6" y1="115.2" x2="201.6" y2="93.6" />
+    <line class="line" x1="194.4" y1="93.6" x2="201.6" y2="93.6" />
+    <circle class="line fill" cx="201.6" cy="93.6" r="1.44" />
+   </g>
+   <g class="cell part" data-cell="1,3" data-device="PB2">
+    <line class="line" x1="208.8" y1="93.6" x2="223.2" y2="93.6" />
+   </g>
+   <g class="layer numbers" data-glyph="2" data-device="PB2">
+    <text class="number" x="212.4" y="90.6" text-anchor="middle">1</text>
+   </g>
+  </g>
+  <g class="wire" data-wire="PB1:12&gt;CR1:13">
+   <g class="cell wire" data-cell="2,2">
+    <line class="line" x1="201.6" y1="115.2" x2="201.6" y2="136.8" />
+    <line class="line" x1="208.8" y1="136.8" x2="201.6" y2="136.8" />
+   </g>
+   <g class="cell part" data-cell="2,3" data-device="CR1">
+    <line class="line" x1="208.8" y1="136.8" x2="223.2" y2="136.8" />
+   </g>
+   <g class="layer numbers" data-glyph="3" data-device="CR1">
+    <text class="number" x="212.4" y="133.8" text-anchor="middle">1</text>
+   </g>
+  </g>
+ </g>
+ <g class="point" data-point="CR1:A1">
+  <g class="wire" data-wire="PB2:14&gt;CR1:A1">
+   <g class="cell part" data-cell="1,3" data-device="PB2">
+    <line class="line" x1="266.4" y1="93.6" x2="252" y2="93.6" />
+   </g>
+   <g class="cell wire" data-cell="1,4">
+    <line class="line" x1="280.8" y1="93.6" x2="273.6" y2="93.6" />
+    <line class="line" x1="273.6" y1="115.2" x2="273.6" y2="93.6" />
+    <line class="line" x1="266.4" y1="93.6" x2="273.6" y2="93.6" />
+    <circle class="line fill" cx="273.6" cy="93.6" r="1.44" />
+   </g>
+   <g class="cell part" data-cell="1,5" data-device="CR1">
+    <line class="line" x1="280.8" y1="93.6" x2="568.8" y2="93.6" />
+   </g>
+   <g class="layer numbers" data-glyph="5" data-device="CR1">
+    <text class="number" x="421.2" y="90.6" text-anchor="middle">2</text>
+   </g>
+  </g>
+  <g class="wire" data-wire="CR1:14&gt;PB2:14">
+   <g class="cell part" data-cell="2,3" data-device="CR1">
+    <line class="line" x1="266.4" y1="136.8" x2="252" y2="136.8" />
+   </g>
+   <g class="cell wire" data-cell="2,4">
+    <line class="line" x1="273.6" y1="115.2" x2="273.6" y2="136.8" />
+    <line class="line" x1="266.4" y1="136.8" x2="273.6" y2="136.8" />
+   </g>
+  </g>
+ </g>
+ <g class="point" data-point="CR1:24">
+  <g class="wire" data-wire="CR1:24&gt;PL1:X1">
+   <g class="cell part" data-cell="3,1" data-device="CR1">
+    <line class="line" x1="194.4" y1="194.4" x2="180" y2="194.4" />
+   </g>
+   <g class="cell wire" data-cell="3,2">
+    <line class="line" x1="208.8" y1="194.4" x2="201.6" y2="194.4" />
+    <line class="line" x1="194.4" y1="194.4" x2="201.6" y2="194.4" />
+   </g>
+   <g class="cell wire" data-cell="3,3">
+    <line class="line" x1="266.4" y1="194.4" x2="237.6" y2="194.4" />
+    <line class="line" x1="208.8" y1="194.4" x2="237.6" y2="194.4" />
+   </g>
+   <g class="cell wire" data-cell="3,4">
+    <line class="line" x1="280.8" y1="194.4" x2="273.6" y2="194.4" />
+    <line class="line" x1="266.4" y1="194.4" x2="273.6" y2="194.4" />
+   </g>
+   <g class="cell part" data-cell="3,5" data-device="PL1">
+    <line class="line" x1="280.8" y1="194.4" x2="568.8" y2="194.4" />
+   </g>
+   <g class="layer numbers" data-glyph="6" data-device="PL1">
+    <text class="number" x="374.4" y="191.4" text-anchor="middle">3</text>
+   </g>
+  </g>
+ </g>
+ <g class="part" data-device="PB1" data-part="PB1.contact[1]">
+  <g class="cell part" data-cell="1,1" data-device="PB1">
+   <line class="symbol" x1="151.2" y1="93.6" x2="156.6" y2="93.6" />
+   <line class="symbol" x1="174.6" y1="93.6" x2="180" y2="93.6" />
+   <circle class="symbol" cx="158.4" cy="93.6" r="1.8" />
+   <circle class="symbol" cx="172.8" cy="93.6" r="1.8" />
+   <line class="symbol" x1="156.6" y1="95.4" x2="174.6" y2="95.4" />
+   <line class="symbol" x1="165.6" y1="95.4" x2="165.6" y2="84.15" />
+  </g>
+  <g class="layer labels" data-glyph="1" data-device="PB1">
+   <text class="tag" x="165.6" y="81.15" text-anchor="middle">PB1</text>
+  </g>
+  <g class="layer pins" data-glyph="1" data-device="PB1">
+   <text class="pin" x="150.2" y="100.6" text-anchor="end">11</text>
+  </g>
+  <g class="layer pins" data-glyph="1" data-device="PB1">
+   <text class="pin" x="181" y="100.6">12</text>
+  </g>
+  <g class="layer labels" data-glyph="1" data-device="PB1">
+   <text class="description" x="165.6" y="108.87" text-anchor="middle">Stop</text>
+  </g>
+ </g>
+ <g class="part" data-device="PB2" data-part="PB2.contact[1]">
+  <g class="cell part" data-cell="1,3" data-device="PB2">
+   <line class="symbol" x1="223.2" y1="93.6" x2="228.6" y2="93.6" />
+   <line class="symbol" x1="246.6" y1="93.6" x2="252" y2="93.6" />
+   <circle class="symbol" cx="230.4" cy="93.6" r="1.8" />
+   <circle class="symbol" cx="244.8" cy="93.6" r="1.8" />
+   <line class="symbol" x1="228.6" y1="89.55" x2="246.6" y2="89.55" />
+   <line class="symbol" x1="237.6" y1="89.55" x2="237.6" y2="84.15" />
+  </g>
+  <g class="layer labels" data-glyph="2" data-device="PB2">
+   <text class="tag" x="237.6" y="81.15" text-anchor="middle">PB2</text>
+  </g>
+  <g class="layer pins" data-glyph="2" data-device="PB2">
+   <text class="pin" x="222.2" y="100.6" text-anchor="end">13</text>
+  </g>
+  <g class="layer pins" data-glyph="2" data-device="PB2">
+   <text class="pin" x="253" y="100.6">14</text>
+  </g>
+  <g class="layer labels" data-glyph="2" data-device="PB2">
+   <text class="description" x="237.6" y="108.87" text-anchor="middle">Start</text>
+  </g>
+ </g>
+ <g class="part" data-device="CR1" data-part="CR1.coil">
+  <g class="cell part" data-cell="1,5" data-device="CR1">
+   <line class="symbol" x1="568.8" y1="93.6" x2="575.1" y2="93.6" />
+   <line class="symbol" x1="591.3" y1="93.6" x2="597.6" y2="93.6" />
+   <circle class="symbol" cx="583.2" cy="93.6" r="8.1" />
+  </g>
+  <g class="layer labels" data-glyph="5" data-device="CR1">
+   <text class="tag" x="583.2" y="82.5" text-anchor="middle">CR1</text>
+  </g>
+  <g class="layer pins" data-glyph="5" data-device="CR1">
+   <text class="pin" x="567.8" y="100.6" text-anchor="end">A1</text>
+  </g>
+  <g class="layer pins" data-glyph="5" data-device="CR1">
+   <text class="pin" x="598.6" y="100.6">A2</text>
+  </g>
+  <g class="layer labels" data-glyph="5" data-device="CR1">
+   <text class="description" x="583.2" y="109.73" text-anchor="middle">Run</text>
+  </g>
+  <g class="layer references" data-glyph="5" data-device="CR1">
+   <line class="symbol" x1="638.07" y1="93.6" x2="645.09" y2="93.6" />
+   <line class="symbol" x1="648.33" y1="93.6" x2="655.35" y2="93.6" />
+   <line class="symbol" x1="645.09" y1="90.36" x2="645.09" y2="96.84" />
+   <line class="symbol" x1="648.33" y1="90.36" x2="648.33" y2="96.84" />
+   <text class="pin" x="636.07" y="95.6" text-anchor="end">13</text>
+   <text class="pin" x="657.35" y="95.6">14</text>
+   <text class="xref" x="667.02" y="95.93">(2-15)</text>
+  </g>
+  <g class="layer references" data-glyph="5" data-device="CR1">
+   <line class="symbol" x1="638.07" y1="104.6" x2="645.09" y2="104.6" />
+   <line class="symbol" x1="648.33" y1="104.6" x2="655.35" y2="104.6" />
+   <line class="symbol" x1="645.09" y1="101.36" x2="645.09" y2="107.84" />
+   <line class="symbol" x1="648.33" y1="101.36" x2="648.33" y2="107.84" />
+   <text class="pin" x="636.07" y="106.6" text-anchor="end">23</text>
+   <text class="pin" x="657.35" y="106.6">24</text>
+   <text class="xref" x="667.02" y="106.93">(2-23)</text>
+  </g>
+ </g>
+ <g class="part" data-device="CR1" data-part="CR1.contact[1]">
+  <g class="cell part" data-cell="2,3" data-device="CR1">
+   <line class="symbol" x1="223.2" y1="136.8" x2="234.9" y2="136.8" />
+   <line class="symbol" x1="240.3" y1="136.8" x2="252" y2="136.8" />
+   <line class="symbol" x1="234.9" y1="131.4" x2="234.9" y2="142.2" />
+   <line class="symbol" x1="240.3" y1="131.4" x2="240.3" y2="142.2" />
+  </g>
+  <g class="layer labels" data-glyph="3" data-device="CR1">
+   <text class="tag" x="237.6" y="128.4" text-anchor="middle">CR1</text>
+  </g>
+  <g class="layer pins" data-glyph="3" data-device="CR1">
+   <text class="pin" x="222.2" y="143.8" text-anchor="end">13</text>
+  </g>
+  <g class="layer pins" data-glyph="3" data-device="CR1">
+   <text class="pin" x="253" y="143.8">14</text>
+  </g>
+  <g class="layer labels" data-glyph="3" data-device="CR1">
+   <text class="description" x="237.6" y="152.07" text-anchor="middle">Run</text>
+  </g>
+  <g class="layer references" data-glyph="3" data-device="CR1">
+   <text class="xref" x="237.6" y="161.07" text-anchor="middle">(2-09)</text>
+  </g>
+ </g>
+ <g class="part" data-device="CR1" data-part="CR1.contact[2]">
+  <g class="cell part" data-cell="3,1" data-device="CR1">
+   <line class="symbol" x1="151.2" y1="194.4" x2="162.9" y2="194.4" />
+   <line class="symbol" x1="168.3" y1="194.4" x2="180" y2="194.4" />
+   <line class="symbol" x1="162.9" y1="189" x2="162.9" y2="199.8" />
+   <line class="symbol" x1="168.3" y1="189" x2="168.3" y2="199.8" />
+  </g>
+  <g class="layer labels" data-glyph="4" data-device="CR1">
+   <text class="tag" x="165.6" y="186" text-anchor="middle">CR1</text>
+  </g>
+  <g class="layer pins" data-glyph="4" data-device="CR1">
+   <text class="pin" x="150.2" y="201.4" text-anchor="end">23</text>
+  </g>
+  <g class="layer pins" data-glyph="4" data-device="CR1">
+   <text class="pin" x="181" y="201.4">24</text>
+  </g>
+  <g class="layer labels" data-glyph="4" data-device="CR1">
+   <text class="description" x="165.6" y="209.67" text-anchor="middle">Run</text>
+  </g>
+  <g class="layer references" data-glyph="4" data-device="CR1">
+   <text class="xref" x="165.6" y="218.67" text-anchor="middle">(2-09)</text>
+  </g>
+ </g>
+ <g class="part" data-device="PL1" data-part="PL1.lamp">
+  <g class="cell part" data-cell="3,5" data-device="PL1">
+   <line class="symbol" x1="568.8" y1="194.4" x2="576.9" y2="194.4" />
+   <line class="symbol" x1="589.5" y1="194.4" x2="597.6" y2="194.4" />
+   <circle class="symbol" cx="583.2" cy="194.4" r="6.3" />
+   <line class="symbol" x1="577.94" y1="189.14" x2="575.24" y2="186.44" />
+   <line class="symbol" x1="577.94" y1="199.66" x2="575.24" y2="202.36" />
+   <line class="symbol" x1="588.46" y1="189.14" x2="591.16" y2="186.44" />
+   <line class="symbol" x1="588.46" y1="199.66" x2="591.16" y2="202.36" />
+  </g>
+  <g class="layer labels" data-glyph="6" data-device="PL1">
+   <text class="tag" x="583.2" y="183.44" text-anchor="middle">PL1</text>
+  </g>
+  <g class="layer pins" data-glyph="6" data-device="PL1">
+   <text class="pin" x="567.8" y="201.4" text-anchor="end">X1</text>
+  </g>
+  <g class="layer pins" data-glyph="6" data-device="PL1">
+   <text class="pin" x="598.6" y="201.4">X2</text>
+  </g>
+  <g class="layer labels" data-glyph="6" data-device="PL1">
+   <text class="description" x="583.2" y="210.39" text-anchor="middle">Running</text>
+  </g>
+ </g>
+ <g class="layer comments" data-track="1">
+  <text class="note" x="57.6" y="95.93">Runs until Stop</text>
+ </g>
+</svg>
