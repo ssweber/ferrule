@@ -23,7 +23,7 @@ from test_build import TUMBLER
 from test_contact_list import LISTS, lines_of
 from test_contact_list import room_faults as list_faults
 from test_label_room import COMPOSED, build
-from ways import WAYS
+from ways import WAYS, sized
 
 import ferrule
 from ferrule import fonts
@@ -476,7 +476,7 @@ def test_the_comment_of_a_first_item_stands_on_the_page_of_that_item(
     """A cut goes through the line, and the item is on a page after the start of the line."""
     wide, high = SIZES[size]
     built = build(HEAD + SWITCHED + FIRST_ITEMS[name])
-    style = replace(WAYS[way], page_width=wide, page_height=high)
+    style = sized(WAYS[way], wide, high)
     pages = package(built, style)
     assert faults(built, pages, style) == []
     said = [(page, each) for page in pages.pages for each in printed(page)]
@@ -712,7 +712,7 @@ def test_an_error_that_the_comments_do_not_cause_keeps_its_own_words(way: str) -
     assert len(own) < len(errors)
 
 
-LETTER = {name: replace(PRESETS[name], page_width=612, page_height=792) for name in ("us", "iec")}
+LETTER = {name: sized(PRESETS[name], 612, 792) for name in ("us", "iec")}
 """The styles of the drawings of issue 410, on pages 8.5 inches wide and 11 inches high."""
 
 

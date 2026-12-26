@@ -19,6 +19,7 @@ import pytest
 from page_drawings import HORN, block, panel
 from test_build import TUMBLER
 from test_xref import named
+from ways import sized
 
 import ferrule
 from ferrule import xref
@@ -227,7 +228,7 @@ def test_a_line_whose_number_reaches_its_tick_has_no_tick() -> None:
 @pytest.mark.parametrize("option", ["both", "lines", "hundreds"])
 def test_a_line_past_99_has_its_number_in_the_margin(tmp_path: Path, option: Border) -> None:
     project = over(tmp_path, 4)
-    style = replace(styled(option), page_height=1600)
+    style = sized(styled(option), height=1600)
     found = package(project, style)
     assert any(line > 99 for line in found.page("4").lines)
     drawn = scenes(project, found, style)

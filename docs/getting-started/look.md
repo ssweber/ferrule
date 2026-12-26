@@ -1,6 +1,6 @@
 # The look of the pages
 
-`ferrule.toml` sets how the pages look. It stands beside your drawing file, as in the [Quickstart](quickstart.md#draw-the-panel). Write the settings of this page above any table, such as `[wire_colors]`. This page shows the borders that you can choose, which way the circuits run, and where a comment prints. Each picture is a part of the page of this small panel:
+`ferrule.toml` sets how the pages look. It stands beside your drawing file, as in the [Quickstart](quickstart.md#draw-the-panel). Write the settings of this page above any table, such as `[wire_colors]`. This page shows the paper and the borders that you can choose, which way the circuits run, and where a comment prints. Each picture is the page of this small panel, or a part of it:
 
 ```python
 from ferrule import *
@@ -19,6 +19,20 @@ with Sheet("Control"):
         with wire(~stop, Or(start, run.contact[1])):  load(run)
         with wire(run.contact[2]):                    load(lamp)
 ```
+
+## The paper
+
+`sheet_size` is the paper: `"11x17"`, `"letter"`, `"A3"` or `"A4"`. `sheet_layout` says which way it lies: `"landscape"` or `"portrait"`. Without these settings, the pages are 11x17 in landscape.
+
+```toml
+style = "us"
+sheet_size = "letter"
+sheet_layout = "portrait"
+```
+
+![A whole letter page in portrait, with the circuits in the upper part and the title band along the foot](../images/look-letter.svg)
+
+Symbols and texts have the same size on every paper. So less fits on a small one, and a sheet can take more pages. The two settings don't change [which way the circuits run](#which-way-the-circuits-run).
 
 ## The border
 
@@ -74,7 +88,7 @@ When sheet 2 needs a second page, that page is 2.1, and its line 9 is 2.109.
 
 ## Which way the circuits run
 
-`circuits` says which way the circuits run on the page. The sheet stays landscape either way.
+`circuits` says which way the circuits run on the page. It doesn't turn [the paper](#the-paper).
 
 ### `"horizontal"`
 

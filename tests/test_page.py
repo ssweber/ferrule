@@ -22,7 +22,7 @@ from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
 from test_place import WAYS, permuted, picture
-from ways import directed, reading
+from ways import directed, reading, sized
 
 import ferrule
 import ferrule.grid.page
@@ -704,7 +704,7 @@ def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
     style = directed(STYLE, flow)
     if pages == 2:
         # The sheet has no room for the second motor, so a cut makes the page of LS1 and LS2.
-        style = replace(style, **{flow.xy("page_width", "page_height")[1]: 270})
+        style = sized(style, **{flow.xy("width", "height")[1]: 270})
     drawn = package(built, style)
     assert len(drawn.pages) == pages
     found = [f for f in drawn.findings if f.code == "page-crowded"]

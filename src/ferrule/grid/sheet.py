@@ -21,14 +21,14 @@ from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.frame import Frame
 from ferrule.grid.cells import Grid
 from ferrule.grid.compose import grid
-from ferrule.grid.cut import Measure, Over
+from ferrule.grid.cut import Edge, Measure, Over
 from ferrule.grid.draw import draw
 from ferrule.grid.layers import layers
 from ferrule.grid.place import Placed, past, place, size
 from ferrule.grid.refs import Room, entries
 from ferrule.grid.symbol import prints, spreads, stubs
 from ferrule.scene import Scene
-from ferrule.style import STYLE, Style
+from ferrule.style import PAPERS, STYLE, Style
 
 
 def composed(
@@ -66,6 +66,15 @@ def placed(built: BuiltProject, sheet: BuiltSheet, style: Style) -> Placed:
     return place(found, layers(found, built, style), style)
 
 
+def edges(style: Style) -> tuple[Edge, Edge]:
+    """Return the side that something too wide for a page of *style* reaches past, and that of something too tall."""
+    longest = max(paper.width for paper in PAPERS.values())
+    return (
+        Edge("wider", larger=style.page_width < longest),
+        Edge("taller", larger=style.page_height < longest),
+    )
+
+
 def measure(
     built: BuiltProject,
     style: Style,
@@ -85,15 +94,16 @@ def measure(
 
     A quick question stops placing the page as soon as it is wider or
     taller than the frame (`ferrule.grid.place.size`). The answer then
-    says True on that side, and it can say False on the other side
+    says so on that side, and it can say None on the other side
     although the page reaches past the frame there too.
     """
-    frame = Frame(style)
+    frame, words = Frame(style), style.circuits.xy(*edges(style))
 
     def over(page: Grid, quick: bool = False) -> Over:
         found = layers(page, built, style) if room is None else entries(page, built, room, style)[0]
         rows = frame.room(taken(page) if taken else 0.0)
-        return Over(*past(size(page, found, style, rows, quick), rows, style))
+        along, across = past(size(page, found, style, rows, quick), rows, style)
+        return Over(words[0] if along else None, words[1] if across else None)
 
     return over
 

@@ -61,7 +61,7 @@ from test_build import build_text
 from test_grid import BANK_KNOBS, PUMP, SHAPES, TUMBLER, TURNED, ladders
 from test_place import WAYS, permuted, picture, sound
 from texts import printed
-from ways import directed
+from ways import directed, sized
 
 import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
@@ -70,6 +70,7 @@ from ferrule.grid.cells import CAPSULES, CUT_KINDS, Cell, Glyph, Grid, Port, Ran
 from ferrule.grid.compose import grid
 from ferrule.grid.cut import (
     Cut,
+    Edge,
     Measure,
     Over,
     _feet,
@@ -90,17 +91,20 @@ from ferrule.ids import NodeId, PinId
 from ferrule.style import PRESETS, STYLE, Style
 
 # A page that holds a few rows and a few symbols.
-SMALL = replace(STYLE, page_width=420, page_height=354)
+SMALL = sized(STYLE, width=420, height=354)
 SMALL_UPRIGHT = directed(SMALL, UPRIGHT)
 # A page as wide as the usual one, and so short that the deep drawing takes five of them.
-SHORT = replace(STYLE, page_height=600)
+SHORT = sized(STYLE, height=600)
 # A page that holds two or three rows.
-LOW = replace(STYLE, page_height=250)
+LOW = sized(STYLE, height=250)
 
 
 def counted(tall: int, wide: int) -> Measure:
     """Return a measure for which a page fits with up to *tall* tracks and *wide* columns."""
-    return lambda page, quick=False: Over(along=page.columns > wide, across=len(page.tracks) > tall)
+    return lambda page, quick=False: Over(
+        along=Edge("wider", larger=True) if page.columns > wide else None,
+        across=Edge("taller", larger=True) if len(page.tracks) > tall else None,
+    )
 
 
 # A page of 14 tracks and 12 columns, which holds two rows of three lines and three symbols.
@@ -663,7 +667,9 @@ def rulings(
                 if any(holder.track < t < holder.stop for t in bounds):
                     assert warning.problem.startswith(f"the rows of this {holder.kind}")
                 else:
-                    assert warning.problem.startswith(f"this {holder.kind} is taller")
+                    assert warning.problem.startswith(
+                        f"this {holder.kind} doesn't fit on one sheet"
+                    )
         else:
             level = -1
         if level is not None:
@@ -903,7 +909,7 @@ def test_a_cut_between_the_rows_of_a_span_gives_each_page_its_own_span(tumbler, 
     # with the ends of their box. The page has no box around a location, because that box takes
     # some of the room.
     tumbler = replace(tumbler, panels=())
-    low = replace(LOW, page_height=264)
+    low = sized(LOW, height=264)
     (sheet,) = [s for s in tumbler.sheets if s.number == 4]
     found = cut_clean(tumbler, sheet, directed(SMALL if flow == UPRIGHT else low, flow))
     outputs = [
@@ -1035,7 +1041,7 @@ def test_a_cut_under_a_name_of_several_points_leaves_it_whole() -> None:
 # On the short "us" page, upright, a row of PLC1's outputs at the top of a page drew no line
 # into V1, and the row below it drew V1. On the small page, a cut between two columns
 # made pages that the composer had not seen.
-SHORT_US = replace(PRESETS["us"], page_height=0.6 * PRESETS["us"].page_height)
+SHORT_US = sized(PRESETS["us"], height=0.6 * PRESETS["us"].page_height)
 BANKS = {
     "the outputs of a PLC on a short upright page": (
         bank(
@@ -1178,7 +1184,7 @@ def test_a_lower_output_fed_by_a_wire_of_its_own_keeps_its_shared_pin(flow: Flow
     # row. Both are conductors, so the pages draw both lines into V1. The small upright page
     # puts the two rows on two pages, and every other page holds both. It is a little taller
     # than SMALL, so that a whole upright row fits, with the terminals and the address of PLC1.
-    small = replace(SMALL, page_height=368)
+    small = sized(SMALL, height=368)
     text = bank("with wire(PLC1.y[1]): load(R1)\nwith wire(TB2[1], PLC1.y[2]): load(R2)\n")
     built = ferrule.build(shapes._record(text))
     (sheet,) = ladders(built)
@@ -1933,7 +1939,7 @@ def test_the_cut_ends_and_its_cuts_rise_at_any_size_of_page(name: str, tumbler) 
         ways = [counted(tall, wide) for tall in (0, 3, 7, 12, 20, 33) for wide in (200, 30, 6)]
         # The first page has no room above its title band, and the last is a strip.
         for wide, tall in [(1224, 54), (300, 250), (90, 792)]:
-            style = replace(STYLE, page_width=wide, page_height=tall)
+            style = sized(STYLE, width=wide, height=tall)
             ways += [measure(built, directed(style, flow)) for flow in (LEVEL, UPRIGHT)]
         for way in ways:
             over = kept(way)
@@ -2098,7 +2104,7 @@ def test_a_block_taller_than_a_page_with_no_boundary_breaks_between_rows_and_say
     assert lines[warning.where.line - 1].strip() == "with power(P, ret=N1):"
     goes = [f"from sheet {a.label} to sheet {b.label}" for a, b in pairwise(found.pages)]
     assert warning.problem == (
-        "this block is taller than a sheet, and it holds no nested power() block and no Group"
+        "this block doesn't fit on one sheet, and it holds no nested power() block and no Group"
         f" of a device to break at, so it goes on between two rows {_words(goes)}"
     )
     rows = [
@@ -2109,7 +2115,7 @@ def test_a_block_taller_than_a_page_with_no_boundary_breaks_between_rows_and_say
     at = ("line " if len(rows) == 1 else "lines ") + _words([str(row.line) for row in rows])
     assert warning.hint == (
         f"split the block into power() blocks at {at}, or nest its rows in power() blocks, so"
-        " that each piece fits on a sheet"
+        " that a page can end between two blocks"
     )
     coils = [_coils(page) for page in found.pages]
     assert sum(coils, []) == [f"R{n}" for n in range(1, 31)]
@@ -2318,7 +2324,7 @@ def test_the_warning_speaks_of_the_rows_between_boundaries_and_lists_every_page(
     assert warning.where is not None
     assert warning.where.line == block.line
     assert warning.problem.startswith("the rows of this block from line ")
-    assert ", between its boundaries, are taller than a sheet" in warning.problem
+    assert ", between its boundaries, don't fit on one sheet" in warning.problem
     bounds, _ = rule_breaks(whole)
     inside = [k for k, t in enumerate(found.tracks, start=1) if block.track < t and t not in bounds]
     assert len(inside) > 1
@@ -2362,7 +2368,7 @@ def _narrow(built: BuiltProject, sheet: BuiltSheet, tracks: tuple[int, ...], sto
     so the function tries one width after the other.
     """
     for width in range(400, 500):
-        style = replace(SMALL, page_width=width, page_height=400)
+        style = sized(SMALL, width=width, height=400)
         over, whole = measure(built, style), composed(built, sheet, style)
         ended = splice(whole, built, (*tracks, stop))[len(tracks)]
         if any(over(ended)) and not any(any(over(page)) for page in splice(whole, built, tracks)):
@@ -2411,8 +2417,8 @@ _SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
 _RULED_SIZES: dict[str, tuple[Style, Callable[[BuiltProject], Measure]]] = {
     "small": (SMALL, lambda built: measure(built, SMALL)),
     "small 400": (
-        replace(SMALL, page_height=400),
-        lambda built: measure(built, replace(SMALL, page_height=400)),
+        sized(SMALL, height=400),
+        lambda built: measure(built, sized(SMALL, height=400)),
     ),
 }
 
@@ -2492,7 +2498,7 @@ def test_a_block_that_fits_with_a_lone_core_and_no_free_pins_gets_no_warning() -
     built, sheet = _shape(ONE_CORE)
     # The author's rows fit on one page of this height. SMALL_UPRIGHT is lower, and there each
     # of them goes on to a second page.
-    style = replace(SMALL_UPRIGHT, page_height=396)
+    style = sized(SMALL_UPRIGHT, height=396)
     over = measure(built, style)
     whole = composed(built, sheet, style)
     assert not any(over(_without(whole, _free_tracks(whole, built))))
@@ -2552,12 +2558,22 @@ def test_an_or_taller_than_a_page_is_a_row_that_is_not_drawn() -> None:
     found = cut_clean(built, sheet)
     (finding,) = found.findings
     assert (finding.code, finding.level) == ("row-not-drawn", "error")
-    assert "taller than a sheet" in finding.problem
+    assert finding.problem.startswith("not all of this row fits on sheet ")
+    assert finding.hint.startswith("split the row into shorter rows")
     text = _breakers(12).splitlines()
     assert finding.where is not None
     assert "with wire(Or(CB1" in text[finding.where.line - 1]
     # The row is on one page whole.
     assert len(found.pages) == 1
+
+
+def test_no_hint_says_to_split_the_lines_of_one_symbol() -> None:
+    # The row is one breaker and one motor, each on three lines.
+    built, sheet = _text(pages.motors(1))
+    found = cut(composed(built, sheet), built, counted(2, 999))
+    errors = [f for f in found.findings if f.level == "error"]
+    assert errors
+    assert all(f.hint.startswith("choose a taller sheet") for f in errors)
 
 
 def test_an_or_that_fits_a_page_has_no_finding() -> None:
@@ -2592,7 +2608,9 @@ def test_a_page_too_wide_with_no_symbol_to_end_after_is_an_error(tmp_path: Path)
     wide = [f for f in found.findings if f.level == "error"]
     assert wide
     assert {f.code for f in wide} == {"row-too-wide"}
-    assert all("past the right edge" in f.problem for f in wide)
+    assert all("not all of the stretch fits on sheet " in f.problem for f in wide)
+    # A name in the row does not help, because the cut can already end a page after each symbol.
+    assert all("`as`" not in f.hint for f in wide)
     assert check_pages(found.pages, built, sheet) == []
 
 
@@ -2627,7 +2645,7 @@ def test_a_page_that_the_second_cut_of_the_tracks_makes_too_wide_ends_at_another
     built, sheet = _shape("a name of several points as a nested source")
     # An arrow prints its reference beside its name, so the page is wide enough for the
     # widest arrow and its reference, and narrow enough that the first cut ends at column 4.
-    style = replace(STYLE, page_width=315, page_height=250 + STYLE.row_clear)
+    style = sized(STYLE, width=315, height=250 + STYLE.row_clear)
     found = cut_clean(built, sheet, style)
     assert found.columns == (4, 8)
     assert "row-too-wide" not in {f.code for f in found.findings if f.level == "error"}

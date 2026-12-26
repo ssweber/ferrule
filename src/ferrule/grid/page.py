@@ -68,7 +68,8 @@ build and a `wire-not-drawn` info for each sheet that leaves out a wire
 that ferrule does not draw yet, and for the wires that no sheet asks for
 and no page draws (`ferrule.grid.mismatch`), a
 `page-crowded` warning for each place where the placement found a text
-or a symbol with no room of its own, an `earth-not-drawn` warning for
+or a symbol with no room of its own and for each figure that does not fit
+on its page, an `earth-not-drawn` warning for
 each earth `.pin()` of a device whose symbols have no earth pin and for
 each ground wire on a pin of a supply that no row and no figure draws, a `show-item`
 warning for each device in a `show=` that has no figure on the sheet, a
@@ -122,7 +123,7 @@ from ferrule.grid.refs import (
     figure_ref,
     room,
 )
-from ferrule.grid.sheet import composed, measure
+from ferrule.grid.sheet import composed, edges, measure
 from ferrule.grid.symbol import stubs
 from ferrule.ids import NodeId, PinId
 from ferrule.scene import Group, Item, Scene, Text
@@ -724,12 +725,16 @@ def _refer(
     )
 
 
+_FEWER = "move some of the rows, or of the devices in `show=`, to another sheet"
+
+
 def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
     """Return a warning for each place on *pages* where a text or a symbol has no room of its own.
 
     The warning points at the row, the block or the end whose tracks hold
     the place. For a place in the figure of a block device, or beside the
-    names and arrows that a page cut adds, it points at the sheet.
+    names and arrows that a page cut adds, it points at the sheet. Figures
+    that don't fit on the page have a warning too (`_unfit`).
     """
     sheets = {sheet.number: sheet for sheet in built.sheets}
     usual = "give the text room, such as with a shorter description or a row of its own"
@@ -748,10 +753,13 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
             rows = [text for put in page.placed.puts for text in put.texts]
             lines = inks(page.placed)
         for figure in page.figures:
+            wide, _ = edges(page.placed.style)
+            hint = wide.hint(_FEWER)
             places += [
-                (Where(sheet.file, sheet.line), f"in the figure of {figure.device}, {text}", "")
+                (Where(sheet.file, sheet.line), f"in the figure of {figure.device}, {text}", hint)
                 for text in figures.crowded(figure, page.placed.style, rows, lines)
             ]
+        places += [(Where(sheet.file, sheet.line), *each) for each in _unfit(page)]
         for where, text, hint in places:
             found.append(
                 finding(
@@ -763,6 +771,33 @@ def _crowded(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
                 )
             )
     return found
+
+
+def _unfit(page: Page) -> Iterator[tuple[str, str]]:
+    """Yield the problem and the hint for each figure of *page* that is too big, and for figures that are too many.
+
+    The columns of figures start at the right edge, so too many figures
+    reach the column of the line numbers.
+    """
+    style = page.placed.style
+    frame, (wide, tall) = Frame(style), edges(style)
+    rows, past = frame.rows, []
+    for figure in page.figures:
+        ink = figure.ink
+        if ink.y + ink.h > frame.title.y + 1e-9:
+            yield f"the figure of {figure.device} is too tall for the sheet", tall.hint()
+        elif ink.x < rows.x - 1e-9:
+            # A figure moves left onto the grid, by less than one unit.
+            if ink.w > rows.w - style.figure_edge - style.grid:
+                yield (
+                    f"the figure of {figure.device} is too wide for the sheet",
+                    wide.hint(f"shorten the description of {figure.device}"),
+                )
+            else:
+                past.append(figure.device)
+    if past:
+        problem = f"there are too many figures, so there is no room for {', '.join(past)}"
+        yield problem, wide.hint(_FEWER)
 
 
 def _shown_left(built: BuiltProject, pages: tuple[Page, ...]) -> list[Finding]:
@@ -994,6 +1029,7 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
     page's sheet. The page still draws, and the text runs over the line
     at the end of its cell.
     """
+    wide, _ = edges(style)
     sheets = {sheet.number: sheet for sheet in built.sheets}
     found: list[Finding] = []
     for page in pages:
@@ -1009,15 +1045,15 @@ def _titles(built: BuiltProject, pages: tuple[Page, ...], style: Style) -> list[
             continue
         sheet = sheets[page.number]
         names = ", ".join(cell.caption for cell in over)
+        hint = wide.hint(
+            f"shorten the text of {names}, or shorten or leave out title-block texts of `Project(...)`"
+        )
         found.append(
             finding(
                 "title-crowded",
                 Where(sheet.file, sheet.line),
                 problem=f"on page {page.label}, the title band has no room for the text of {names}",
-                hint=(
-                    "shorten the sheet's title, the project's name, or a title-block text of"
-                    " `Project(...)`. The page draws either way"
-                ),
+                hint=f"{hint}. The page draws either way",
                 level="warning",
             )
         )

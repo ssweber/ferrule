@@ -121,6 +121,39 @@ with Sheet("Two"):
 """
 
 
+def _blocks(count: int, pins: int, description: str) -> str:
+    """Return the start of a drawing with *count* block devices K1 and on, each with the outputs A1 to A*pins*."""
+    text = "from ferrule import *\nfrom ferrule.device import Device\n"
+    text += "from ferrule.hardware.generic import PilotLight\nfrom ferrule.parts import Through\n\n"
+    text += 'class Outputs(Device):\n    drawn_as = "block"\n'
+    text += "".join(f'    a{n} = Through("V", "A{n}")\n' for n in range(1, pins + 1))
+    text += '\nwith Location("Panel"):\n'
+    text += '    P, N = Rail.supply("24vdc", neutral="0vdc", volts="24vdc")\n'
+    return text + "".join(
+        f'    K{n} = Outputs("K{n}", "{description}").pin("V", P)\n' for n in range(1, count + 1)
+    )
+
+
+def outputs(count: int, description: str = "") -> str:
+    """Return a drawing of a block K1 with *count* outputs and a row from each to a pilot light.
+
+    With vertical circuits, each page draws the figure of K1, and the
+    reference beside it names every page.
+    """
+    text = _blocks(1, count, description)
+    text += "".join(f'    PL{n} = PilotLight("PL{n}")\n' for n in range(1, count + 1))
+    text += 'with Sheet("Lamps"):\n    with power(P, ret=N):\n'
+    return text + "".join(f"        with wire(K1.a{n}): load(PL{n})\n" for n in range(1, count + 1))
+
+
+def cards(*sheets: range, description: str = "") -> str:
+    """Return a drawing with a sheet of figures for each of *sheets*, which holds the numbers of its blocks."""
+    text = _blocks(sum(map(len, sheets)), 8, description)
+    for numbers in sheets:
+        text += f'with Sheet("Cards", show=[{", ".join(f"K{n}" for n in numbers)}]): ...\n'
+    return text
+
+
 def card(count: int) -> str:
     """Return a drawing of a block K1 whose groups run over pages and sheets.
 
