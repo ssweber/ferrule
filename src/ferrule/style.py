@@ -631,7 +631,8 @@ LOOK_SIZES: dict[str, tuple[float, Measure]] = {
     "fuse_half_height": (1 / 2, "M"),
     "fuse_bar": (1 / 3, "U"),
     "breaker_radius": (2, "M"),
-    "breaker_rise": (1 / 2, "M"),
+    # The arc ends more than a pen above the posts. At 1/2, it almost touched them.
+    "breaker_rise": (2 / 3, "M"),
     "loop_radius": (1 / 2, "M"),
     "terminal_radius": (1 / 2, "O"),
     "capsule_half": (2 / 3, "M"),

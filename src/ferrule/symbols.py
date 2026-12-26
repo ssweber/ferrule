@@ -796,19 +796,22 @@ def _bent(
 ) -> tuple[list[Shape], float]:
     """Return a ring of radius *r* centered on the lines, with a lead from the left of each line, and its center's y.
 
-    When the ring reaches each line within 60° above or below its middle,
+    When the ring reaches each line within 65° above or below its middle,
     each lead runs level to the ring. Otherwise each lead that is off the
     middle runs *pad* along its line and then bends to meet the ring. The
     outer leads meet the ring 60° above and 60° below its middle. The leads
     between them meet the ring in the order of the lines, at heights spread
-    evenly between those two. The leads of an IEC transformer bend the same
-    way. When *right* is True, the same leads run from the right of each
-    line too, mirrored.
+    evenly between those two. When *right* is True, the same leads run from
+    the right of each line too, mirrored. An IEC transformer bends its leads
+    the same way, but each one that would meet a ring past 60°.
     """
     c = w / 2
     cy = (ys[0] + ys[-1]) / 2
     reach = (ys[-1] - ys[0]) / 2
-    fit = min(1, r * math.sin(math.radians(60)) / reach) if reach else 1
+    # The ring of a motor reaches its outer lines at 63°. A bend to 60° there would be half a
+    # pen high, and it would look like a slip.
+    level = reach <= r * math.sin(math.radians(65))
+    fit = 1 if level else r * math.sin(math.radians(60)) / reach
     shapes: list[Shape] = []
     for y in ys:
         meet = y if fit == 1 else cy + (y - cy) * fit
