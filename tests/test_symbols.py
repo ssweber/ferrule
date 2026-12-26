@@ -2110,7 +2110,7 @@ def test_a_us_temperature_switch_is_a_contact_on_each_line_with_one_zigzag_under
 
 @pytest.mark.parametrize("symbol_set", SETS)
 @pytest.mark.parametrize("pole", [2, 3, 4])
-def test_with_the_look_a_motor_of_up_to_three_lines_keeps_six_modules_and_its_outer_leads_bend_in(
+def test_with_the_look_a_motor_of_up_to_three_lines_keeps_six_modules_and_no_lead_bends_by_less_than_a_pen(
     symbol_set: SymbolSet, pole: int
 ) -> None:
     # A page can spread the lines to 3 grid units or more, and the ring keeps its size there too.
@@ -2125,10 +2125,16 @@ def test_with_the_look_a_motor_of_up_to_three_lines_keeps_six_modules_and_its_ou
         leads = [s for s in sym.shapes if isinstance(s, Line | Polyline)]
         assert len(leads) == lines
         for lead in leads:
-            # Each lead ends on the ring, at most 60 degrees above or below its middle.
-            x, y = (lead.x2, lead.y2) if isinstance(lead, Line) else lead.points[-1]
+            # Each lead ends on the ring, at most 65 degrees above or below its middle. It runs
+            # straight, or it bends by more than a pen.
+            (_, start), (x, y) = (
+                ((lead.x1, lead.y1), (lead.x2, lead.y2))
+                if isinstance(lead, Line)
+                else (lead.points[0], lead.points[-1])
+            )
             assert same(math.hypot(x - ring.cx, y - ring.cy), ring.r)
-            assert abs(y - ring.cy) <= ring.r * math.sin(math.radians(60)) + 1e-9
+            assert abs(y - ring.cy) <= ring.r * math.sin(math.radians(65)) + 1e-9
+            assert same(y, start) or abs(y - start) > style.pens["symbol"].width
 
 
 @pytest.mark.parametrize("symbol_set", SETS)
@@ -2309,3 +2315,19 @@ def test_a_drawing_that_lists_the_pin_of_a_stub_says_how_to_add_the_stub() -> No
 def test_a_drawing_takes_only_a_text_with_the_anchor_middle() -> None:
     with pytest.raises(ValueError, match="the text 'M' of a symbol needs the anchor 'middle'"):
         finish([Text(0, 0, "M", "mark")], 28.8, [], STYLE)
+
+
+def test_the_arc_of_a_breaker_stands_a_pen_clear_of_its_posts() -> None:
+    style = looked("ansi")
+    shapes = symbols.symbol("breaker", style=style).shapes
+    (arc,) = [shape for shape in shapes if isinstance(shape, Arc)]
+    pen = style.pens["symbol"].width
+    for post in (shape for shape in shapes if isinstance(shape, Circle)):
+        ends = [math.radians(angle) for angle in (arc.start, arc.end)]
+        gap = min(
+            math.hypot(
+                arc.cx + arc.r * math.cos(a) - post.cx, arc.cy + arc.r * math.sin(a) - post.cy
+            )
+            for a in ends
+        )
+        assert gap - post.r - pen > pen
