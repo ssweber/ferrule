@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ferrule.flow import FOOT, LEVEL, UPRIGHT, Flow
-from ferrule.style import PRESETS, Style
+from ferrule.style import PRESETS, Paper, Style
 
 
 def directed(style: Style, flow: Flow) -> Style:
@@ -26,6 +26,15 @@ def directed(style: Style, flow: Flow) -> Style:
     border = style.border if flow == LEVEL else "zones"
     foot = style.foot if flow == style.circuits else FOOT[flow]
     return replace(style, circuits=flow, border=border, foot=foot)
+
+
+def sized(style: Style, width: float | None = None, height: float | None = None) -> Style:
+    """Return *style* on pages *width* points wide and *height* points high.
+
+    A side that is None keeps its length.
+    """
+    paper = Paper(width or style.page_width, height or style.page_height)
+    return replace(style, sheet_size=paper, sheet_layout="landscape")
 
 
 def reading(style: Style, **along: bool) -> Style:

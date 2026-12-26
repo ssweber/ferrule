@@ -19,7 +19,7 @@ from crossed import cross
 from return_shapes import RETURNS, drawing
 from test_cut import cut_clean
 from test_label_room import COMPOSED
-from ways import WAYS, reading
+from ways import WAYS, reading, sized
 
 import ferrule
 from ferrule import fonts
@@ -398,7 +398,7 @@ def test_a_further_rail_of_a_block_takes_a_lane_of_its_own() -> None:
     built = build(returning({1: "N1", 2: "N2", 3: "N1", 4: "N2"}))
     sizes = [
         size(found, layers(found, built, style), style)
-        for style in (replace(STYLE, foot=1000), replace(STYLE, foot=None, page_height=100))
+        for style in (replace(STYLE, foot=1000), sized(replace(STYLE, foot=None), height=100))
         for found in [composed(built, built.sheets[0], style)]
     ]
     assert along(STYLE, sizes[0]) - along(STYLE, sizes[1]) == pytest.approx(STYLE.lane)

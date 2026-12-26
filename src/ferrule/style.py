@@ -1,8 +1,9 @@
 """The sizes of the drawing style: sheet, border, rows, symbols, strokes and text.
 
 Every size that the ladder sheet, its symbols and its writers use is here, in
-points (1/72 inch). The sheet is ANSI B, landscape, and the zone grid has
-rows A to K and columns 1 to 14, as the Tumbler package has.
+points (1/72 inch). `Style.sheet_size` is the paper, and `Style.sheet_layout`
+says which way it lies. Every page has the same zone grid, with rows A to K and
+columns 1 to 14, as the Tumbler package has.
 
 A shape in a scene names a role, such as "line" or "tag", and no size. The
 style gives each stroke role its width and dash, and each text role its size
@@ -375,6 +376,28 @@ inside the frame. The value moves nothing that `ferrule.grid` places.
 
 
 @dataclass(frozen=True)
+class Paper:
+    """A size of paper: the width and the height of a landscape sheet, in points."""
+
+    width: float
+    height: float
+
+
+def _millimeters(length: float) -> float:
+    """Return a *length* in millimeters as points."""
+    return length * 72 / 25.4
+
+
+PAPERS: dict[str, Paper] = {
+    "11x17": Paper(17 * 72, 11 * 72),
+    "letter": Paper(11 * 72, 8.5 * 72),
+    "A3": Paper(_millimeters(420), _millimeters(297)),
+    "A4": Paper(_millimeters(297), _millimeters(210)),
+}
+"""Each size of paper that a file can name."""
+
+
+@dataclass(frozen=True)
 class LabelStyle:
     """Where the grid of `ferrule.grid` prints pin names and terminals, and wire numbers beside them.
 
@@ -724,9 +747,8 @@ class Style:
         edge = self.margin + self.zone_band
         if self.page_width <= 2 * edge or self.page_height <= 2 * edge + self.title_height:
             raise ValueError(
-                "the page has no room inside its border. `page_width` has to be more than twice"
-                " `margin` and `zone_band` together, and `page_height` more than that and"
-                " `title_height`"
+                "the page has no room inside its border. Choose a larger `sheet_size`, or make"
+                " `margin`, `zone_band` or `title_height` smaller"
             )
 
     def __hash__(self) -> int:
@@ -757,10 +779,10 @@ class Style:
     # such band, and the rows end halfway along the page or further.
     foot: int | None = None
 
-    # The sheet: ANSI B, 17 x 11 inches, landscape. No source asks for this size. A project
-    # can set another.
-    page_width: float = 17 * 72
-    page_height: float = 11 * 72
+    # The paper, and which way it lies. No source asks for 11 x 17 inches. Neither setting
+    # changes the way that the circuits run.
+    sheet_size: Paper = PAPERS["11x17"]
+    sheet_layout: Literal["landscape", "portrait"] = "landscape"
 
     # The border: an outer frame, a band for the zone labels, and the inner frame.
     margin: float = 18
@@ -856,6 +878,18 @@ class Style:
     # with `look = "none"` still works, because `ferrule.settings` works them out from the look
     # of the preset.
     look: Look | None = None
+
+    @property
+    def page_width(self) -> float:
+        """The width of a page, in points."""
+        paper = self.sheet_size
+        return paper.width if self.sheet_layout == "landscape" else paper.height
+
+    @property
+    def page_height(self) -> float:
+        """The height of a page, in points."""
+        paper = self.sheet_size
+        return paper.height if self.sheet_layout == "landscape" else paper.width
 
     @property
     def clear_gap(self) -> float:
@@ -1109,7 +1143,17 @@ PRESETS: dict[str, Style] = {
 STYLE = PRESETS["us"]
 
 # The types whose values a ferrule.toml writes as a name, such as `circuits = "vertical"`.
-NAMED: Mapping[type, Mapping[str, object]] = {Style: PRESETS, Flow: FLOWS}
+NAMED: Mapping[type, Mapping[str, object]] = {Style: PRESETS, Flow: FLOWS, Paper: PAPERS}
 
 # The fields that only `looked()` sets, and the field that a ferrule.toml sets in place of each.
 WORKED_OUT: Mapping[str, str] = {"pens": "line", "types": "text"}
+
+_PAPER = ('sheet_size = "letter"', 'sheet_layout = "portrait"')
+
+# Each key that a ferrule.toml can't have, and the settings to write in place of it. The hint of
+# the finding for the key names them. The settings for a page in points are examples.
+INSTEAD: Mapping[str, tuple[str, ...]] = {
+    **{name: (key,) for name, key in WORKED_OUT.items()},
+    "page_width": _PAPER,
+    "page_height": _PAPER,
+}

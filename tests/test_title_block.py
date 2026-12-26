@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -12,7 +12,7 @@ from ferrule.frame import TITLE_CAPTIONS, border, title_cells, title_overflow
 from ferrule.grid.page import package
 from ferrule.project import TitleBlock
 from ferrule.scene import Text
-from ferrule.style import STYLE
+from ferrule.style import PAPERS, STYLE
 
 PANEL = """\
 from ferrule import *
@@ -150,6 +150,24 @@ def test_a_title_band_too_full_for_the_title_is_a_warning_on_the_sheet(tmp_path:
     assert finding.level == "warning"
     assert finding.where.line == 8
     assert finding.problem == "on page 2, the title band has no room for the text of TITLE"
+
+
+def test_the_hint_for_a_full_title_band_says_what_makes_room(tmp_path: Path) -> None:
+    narrow = replace(STYLE, sheet_size=PAPERS["A4"], sheet_layout="portrait")
+    wider = "or choose a wider sheet with `sheet_size` or `sheet_layout` in ferrule.toml"
+
+    def hints(head: str, title: str = "Motors") -> list[str]:
+        found = package(built_from(tmp_path, head, title=title), narrow)
+        return [f.hint.partition(". ")[0] for f in found.findings if f.code == "title-crowded"]
+
+    fields = ("customer", "job", "drawing", "drawn_by", "date", "checked_by")
+    full = ", ".join(f'{key}="A1"' for key in fields)
+    # The fields leave no room for a short title, and a long title has none without fields.
+    told = f"shorten or leave out title-block texts of `Project(...)`, {wider}"
+    assert hints(f'Project("Line 3", {full})') == [f"shorten the text of TITLE, or {told}"]
+    assert hints('Project("Line 3", customer="A1", job="A1")') == []
+    long = "Controls of the line and of the guards around it, with the lamps and the horns"
+    assert hints('Project("Line 3")', long) == [f"shorten the text of TITLE, or {told}"]
 
 
 def test_a_title_band_that_fits_reports_nothing(tmp_path: Path) -> None:

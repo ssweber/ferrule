@@ -47,6 +47,7 @@ PICTURES = {
     "circuits-transformer.svg": (CIRCUITS, "circuits.page-2.svg", "0 0 766 285"),
     "circuits-estop.svg": (CIRCUITS, "circuits.page-3.svg", "0 0 766 445"),
     "circuits-valve.svg": (CIRCUITS, "circuits.page-4.svg", "0 0 766 165"),
+    "look-letter.svg": (LOOK, "lamp.page-2.svg", "0 0 612 792"),
     "look-both.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-zones.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
     "look-lines.svg": (LOOK, "lamp.page-2.svg", "0 0 790 226"),
@@ -124,7 +125,7 @@ def picture(folder: Path, name: str) -> str:
     _, page, crop = PICTURES[name]
     width, height = (int(n) for n in crop.split()[2:])
     text, count = re.subn(
-        r'width="17in" height="11in" viewBox="0 0 1224 792"',
+        r'width="[\d.]+in" height="[\d.]+in" viewBox="0 0 [\d.]+ [\d.]+"',
         f'width="{width}pt" height="{height}pt" viewBox="{crop}"',
         (folder / page).read_text(encoding="utf-8"),
     )

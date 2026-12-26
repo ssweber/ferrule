@@ -37,7 +37,7 @@ Use American spelling: color, gray, center, labeled.
 - Connect several pins with one dict: `.pin({...})`.
 - Declare incoming power with `Rail.supply(...)` and its `volts=`, with all the lines of one supply in one call. Declare earth with `Rail.earth(...)`.
 - Name a terminal `TB1[5]`, a bank `TB1.P`, or a run `TB1["5..7"]`.
-- Only six keys of `ferrule.toml` are for users: `style`, `circuits`, `border`, `comments`, `draw_spares` and the table `wire_colors`.
+- Only eight keys of `ferrule.toml` are for users: `style`, `sheet_size`, `sheet_layout`, `circuits`, `border`, `comments`, `draw_spares` and the table `wire_colors`.
 
 ## Examples and pictures
 

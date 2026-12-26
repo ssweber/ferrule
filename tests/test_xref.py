@@ -14,6 +14,7 @@ import pytest
 from page_checks import references_of, unnamed_references
 from refused import class_mistake
 from test_build import TUMBLER, build_text
+from ways import sized
 
 import ferrule
 from ferrule import fonts, xref
@@ -538,7 +539,7 @@ def test_an_arrow_at_a_page_break_names_only_the_other_side_of_its_break() -> No
         PRESETS["iec"],
         replace(PRESETS["us"], zone_rows=("A", "W", "I"), zone_columns=12),
         replace(PRESETS["us"], zone_rows=(), zone_columns=3),
-        replace(PRESETS["us"], page_height=100 * PRESETS["us"].page_height),
+        sized(PRESETS["us"], height=100 * PRESETS["us"].page_height),
     ],
     ids=["us", "iec", "odd-rows", "no-rows", "tall"],
 )

@@ -48,14 +48,14 @@ has the rest of the file's values.
 from __future__ import annotations
 
 import types
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields, is_dataclass, replace
 from functools import cache
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ferrule.colors import CIRCUITS, Color, NoColor, ShopColors, read_color
 from ferrule.data import nfpa_colors
-from ferrule.style import NAMED, WORKED_OUT, Look, Style, looked
+from ferrule.style import INSTEAD, NAMED, WORKED_OUT, Look, Style, looked
 from ferrule.tomlkeys import KeyPath
 
 _SHOP_COLOR = Color | None
@@ -175,8 +175,8 @@ def _read(
         if kind is None:
             where = f"`[{'.'.join(above)}]` has" if above else "ferrule reads"
             what = f"{where} no key {_shown(key)}"
-            instead = WORKED_OUT.get(key) if not above else None
-            faults.append(Fault("key", path, what, f"`{instead}`" if instead else _listed(allowed)))
+            instead = INSTEAD.get(key) if not above else None
+            faults.append(Fault("key", path, what, _listed(instead or allowed)))
             continue
         cls = _table_of(kind)
         if cls is not None and isinstance(value, dict):
@@ -199,10 +199,13 @@ def _read(
                     read = read_color(value)
                     assert isinstance(read, NoColor)
                     problem, allowed_here = read.problem, read.hint()
-                if above == (COLORS_KEY,) and (key == STYLE_KEY or key in _fields(Style)):
+                if above == (COLORS_KEY,) and (key in (STYLE_KEY, *_fields(Style), *INSTEAD)):
                     # TOML puts a line in the table that stands above it.
+                    move = f"`{key}` is a setting of the pages. Move its line"
+                    if key in INSTEAD:
+                        move = f"`{key}` is not a setting. Write {_listed(INSTEAD[key])} in place of it,"
                     allowed_here = (
-                        f"`{key}` is a setting of the pages. Move its line above"
+                        f"{move} above"
                         f" `[{COLORS_KEY}]` and the other tables of settings. In pyproject.toml, put"
                         " it under `[tool.ferrule]`"
                     )
@@ -322,7 +325,7 @@ def _quoted(value: object) -> str:
     return f'"{value}"' if isinstance(value, str) else str(value)
 
 
-def _listed(names: Mapping[str, Any]) -> str:
+def _listed(names: Iterable[str]) -> str:
     return ", ".join(f"`{name}`" for name in names)
 
 

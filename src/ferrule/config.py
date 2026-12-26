@@ -66,7 +66,7 @@ from ferrule.colors import ShopColors
 from ferrule.data import nfpa_colors
 from ferrule.findings import Finding, Where, finding, site
 from ferrule.settings import COLORS_KEY, Fault, applied
-from ferrule.style import STYLE, WORKED_OUT, Style
+from ferrule.style import INSTEAD, STYLE, Style
 from ferrule.tomlkeys import Key, KeyPath, keys
 
 # The preset that a project draws in when no file names one.
@@ -196,7 +196,7 @@ def _fault(fault: Fault, where: Where) -> Finding:
     match fault.kind:
         case "key":
             hint = f"remove the key, or write one of these: {fault.allowed}"
-            if len(fault.path) == 1 and fault.path[0] not in WORKED_OUT:
+            if len(fault.path) == 1 and fault.path[0] not in INSTEAD:
                 hint += ". The title-block data goes in `Project(...)` in the drawing file"
             return finding("config-key", site(where, fault.problem), hint=hint, level="warning")
         case "value":

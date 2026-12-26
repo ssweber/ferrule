@@ -223,16 +223,33 @@ if TYPE_CHECKING:
     from ferrule.ids import NodeId, WireId
 
 
-class Over(NamedTuple):
-    """Whether a page reaches past its frame along its rows, and whether it does across them.
+class Edge(NamedTuple):
+    """A side of the sheet that a page reaches past.
 
-    A quick answer of a `Measure` tells only whether the page fits. When
-    it says that the page does not fit, one side is True, and the other
-    side can be False although the page reaches past its frame there too.
+    `more` is "wider" or "taller", and `larger` says whether ferrule has a
+    sheet that is longer that way.
     """
 
-    along: bool
-    across: bool
+    more: str
+    larger: bool
+
+    def hint(self, way: str = "") -> str:
+        """Return *way* and the larger sheet as one hint."""
+        paper = f"choose a {self.more} sheet with `sheet_size` or `sheet_layout` in ferrule.toml"
+        found = [each for each in (way, paper if self.larger else "") if each]
+        return ", or ".join(found) or f"ferrule has no {self.more} sheet"
+
+
+class Over(NamedTuple):
+    """How a page reaches past its frame along its rows, and how it does across them. None says that it fits.
+
+    A quick answer of a `Measure` tells only whether the page fits. When
+    it says that the page does not fit, one side has an `Edge`, and the other
+    side can be None although the page reaches past its frame there too.
+    """
+
+    along: Edge | None
+    across: Edge | None
 
 
 class Measure(Protocol):
@@ -307,7 +324,11 @@ def cut(grid: Grid, built: BuiltProject, over: Measure) -> Cut:
             (f if (f.code, f.where) in own else _comments_blamed(f, page, grid, over), page)
             for f, page in errors
         ]
-    findings = (*(f for f, _ in errors), *_findings(grid, found, columns, free))
+    # A name in a row does not help when a part of the row fits on no page.
+    failed = {(f.code, f.where): f.hint for f, _ in errors}
+    rest = _findings(grid, found, columns, free)
+    rest = (f.hinted(failed[at]) if (at := (f.code, f.where)) in failed else f for f in rest)
+    findings = (*(f for f, _ in errors), *rest)
     return Cut(pages, findings, tuple(found.cuts), tuple(columns), tuple(found.refused))
 
 
@@ -354,10 +375,7 @@ def kept(over: Measure) -> Measure:
     return kept
 
 
-_NAME_A_POINT = (
-    "name a point in the row with `as`, and start a block from the name with power()."
-    " Each of the two then fits on a sheet"
-)
+_NAME_A_POINT = "name a point in the row with `as`, and start a block from the name with power()"
 
 
 def _errors(
@@ -378,19 +396,19 @@ def _errors(
             high.add(band)
             run = next((r for r in found.tall if top <= r.first < foot), Run(top, foot))
             first = labels[min(piece for piece in labels if piece[0] == band)]
-            errors.append((_too_tall(_range_of(grid, run), first), page))
+            errors.append((_too_tall(grid, run, first, across), page))
         if along:
             stretch = _furthest(grid, top, foot, left, right)
             if stretch is not None:
+                # No symbol can end the page, so a name in the row would not help.
                 error = finding(
                     "row-too-wide",
                     Where(stretch.file, stretch.line),
                     problem=(
                         "this row has a stretch with no symbol that a sheet can end"
-                        " after, and the stretch is too wide for a sheet, so it reaches"
-                        f" past the right edge of sheet {page.label}"
+                        f" after, and not all of the stretch fits on sheet {page.label}. {_BESIDE}"
                     ),
-                    hint=_NAME_A_POINT,
+                    hint=along.hint("make the texts of the row shorter"),
                 )
                 errors.append((error, page))
     return errors
@@ -409,7 +427,7 @@ def _findings(
     findings: list[Finding] = []
     if found.between:
         usable = {t for t, b in _breaks(grid).items() if b.boundary and not b.orphan}
-        held: dict[Range, list[tuple[Run, int, str, str]]] = {}
+        held: dict[Range, list[_Split]] = {}
         spared: dict[str, list[tuple[int, str, str]]] = {}
         spares = _spare_tracks(grid)
         added = free | spares.keys()
@@ -446,7 +464,7 @@ def _findings(
                 "row-too-wide",
                 Where(stretch.file, stretch.line),
                 problem=(
-                    f"this row is too wide for a sheet, so it goes on from sheet {here} to"
+                    f"this row is too long for the room on sheet {here}, so it goes on to"
                     f" sheet {there}"
                 ),
                 hint=_NAME_A_POINT,
@@ -520,28 +538,27 @@ def _comments_blamed(error: Finding, page: Grid, sheet: Grid, over: Measure) -> 
     )
 
 
-def _too_tall(stretch: Range, label: str) -> Finding:
-    """Return the error for the row or the block of *stretch*, which is taller than the page *label*."""
+_BESIDE = "Its references, and the figures of the sheet, take room too"
+
+
+def _too_tall(grid: Grid, run: Run, label: str, edge: Edge) -> Finding:
+    """Return the error for the row or the block of *run*, which is too long across its rows for page *label*."""
+    stretch = _range_of(grid, run)
     if stretch.kind == "row":
-        return finding(
-            "row-not-drawn",
-            Where(stretch.file, stretch.line),
-            problem=(
-                f"this row is taller than a sheet, so it reaches past the foot of sheet {label}"
-            ),
-            hint="split the row into shorter rows, so that each one fits on a sheet",
-        )
+        code, what, way = "row-not-drawn", "this row", "split the row into shorter rows"
+    else:
+        code = "block-too-tall"
+        what = "the rails of this block, with the first load below them,"
+        way = "split the sources, or the load below them, into several power() blocks"
+    tracks = range(stretch.track, min(stretch.stop, run.stop))
+    lines = [g.lines for g in grid.glyphs if g.track in tracks and not g.across]
+    # The lines of one symbol stay together.
+    whole = len(tracks) <= max(lines, default=1)
     return finding(
-        "block-too-tall",
+        code,
         Where(stretch.file, stretch.line),
-        problem=(
-            "the rails of this block, with the first load below them, are taller"
-            f" than a sheet, so they reach past the foot of sheet {label}"
-        ),
-        hint=(
-            "split the sources, or the load below them, into several power()"
-            " blocks, so that each one fits on a sheet"
-        ),
+        problem=f"not all of {what} fits on sheet {label}. {_BESIDE}",
+        hint=edge.hint("" if whole else way),
     )
 
 
@@ -650,9 +667,7 @@ def _spares_split(grid: Grid, tag: str, cuts: Sequence[tuple[int, str, str]]) ->
     )
 
 
-def _between(
-    grid: Grid, holder: Range, cuts: Sequence[tuple[Run, int, str, str]], usable: set[int]
-) -> Finding:
+def _between(grid: Grid, holder: Range, cuts: Sequence[_Split], usable: set[int]) -> Finding:
     """Return the warning for *holder*, the innermost block or row that holds each cut of *cuts* between rows.
 
     Each cut comes with the piece that it breaks and the pages on either
@@ -673,12 +688,12 @@ def _between(
             if span not in spans:
                 spans.append(span)
         problem = (
-            f"the rows of this {what} {_listed(spans)}, between its boundaries, are taller than"
-            f" a sheet and hold no {whole}, so they go on between two rows {goes}"
+            f"the rows of this {what} {_listed(spans)}, between its boundaries, don't fit"
+            f" on one sheet and hold no {whole}, so they go on between two rows {goes}"
         )
     else:
         problem = (
-            f"this {what} is taller than a sheet, and it holds no {whole}, so it goes on"
+            f"this {what} doesn't fit on one sheet, and it holds no {whole}, so it goes on"
             f" between two rows {goes}"
         )
     lines: list[int] = []
@@ -692,12 +707,12 @@ def _between(
     if holder.kind == "block":
         hint = (
             f"split the block into power() blocks at {at}, or nest its rows in power()"
-            " blocks, so that each piece fits on a sheet"
+            " blocks, so that a page can end between two blocks"
         )
     else:
         hint = (
             "name the point of this row with `as`, and start a power() block from the name at"
-            f" {at}, which takes the rows from there down, so that each piece fits on a sheet"
+            f" {at}, which takes the rows from there down, so that a page can end there"
         )
     return finding(
         "block-split-between-rows",
@@ -1066,6 +1081,9 @@ class Run(NamedTuple):
 
     first: int
     stop: int
+
+
+_Split = tuple[Run, int, str, str]
 
 
 @dataclass(frozen=True)

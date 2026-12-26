@@ -21,7 +21,18 @@ from ferrule.findings import Finding
 from ferrule.flow import FLOWS, UPRIGHT, Flow
 from ferrule.grid.page import draw, package
 from ferrule.settings import COUNTS, LONGEST, SIZES, _changed, _fields, _value
-from ferrule.style import PRESETS, WORKED_OUT, Look, Pen, Style, TextLevel, Type, looked
+from ferrule.style import (
+    PAPERS,
+    PRESETS,
+    WORKED_OUT,
+    Look,
+    Paper,
+    Pen,
+    Style,
+    TextLevel,
+    Type,
+    looked,
+)
 from ferrule.svg import svg
 from ferrule.tomlkeys import KeyPath, keys
 
@@ -62,7 +73,7 @@ def every_field(node: Any, above: KeyPath = ()) -> Iterator[tuple[KeyPath, Any, 
         if not above and each.name in WORKED_OUT:
             continue
         value = getattr(node, each.name)
-        if is_dataclass(value) and not isinstance(value, Flow):
+        if is_dataclass(value) and not isinstance(value, Flow | Paper):
             yield from every_field(value, (*above, each.name))
         else:
             yield (*above, each.name), hints[each.name], value
@@ -93,6 +104,8 @@ def others(kind: Any, value: object) -> list[object]:
             return [tuple(each + 0.5 for each in value)]
         case Flow():
             return [each for each in FLOWS.values() if each != value]
+        case Paper():
+            return [each for each in PAPERS.values() if each != value]
     raise AssertionError(f"say which other value a {kind} can have")
 
 
@@ -109,6 +122,8 @@ def written(value: object) -> str:
             return f"[{', '.join(map(str, value))}]"
         case Flow():
             return next(f'"{name}"' for name, each in FLOWS.items() if each == value)
+        case Paper():
+            return next(f'"{name}"' for name, each in PAPERS.items() if each == value)
         case _:
             return str(value)
 
@@ -285,6 +300,22 @@ WRONG = {
         "circuits",
         '\'up\' is not "horizontal" or "vertical"',
     ),
+    "no such paper": (
+        'sheet_size = "A5"',
+        "sheet_size",
+        '\'A5\' is not "11x17", "letter", "A3" or "A4"',
+    ),
+    "a number for the paper": ("sheet_size = 17", "sheet_size", '17 is not "11x17", "letter"'),
+    "a table for the paper": (
+        "sheet_size = {width = 100, height = 100}",
+        "sheet_size",
+        'a table is not "11x17", "letter"',
+    ),
+    "no such layout": (
+        'sheet_layout = "upright"',
+        "sheet_layout",
+        '\'upright\' is not "landscape" or "portrait"',
+    ),
     "bool for a count or none": (
         "foot = false",
         "foot",
@@ -332,7 +363,11 @@ WRONG = {
     "a long text for a text": (f'zone_rows = "{"x" * 201}"', "zone_rows", "(at most 200"),
     # Values that the style refuses itself.
     "a page as wide as its margins": ("margin = 612", "margin", "the style can't have 612 here"),
-    "a page with no height": ("page_height = 36", "page_height", "the style can't have 36 here"),
+    "a page as high as its title band": (
+        "title_height = 728",
+        "title_height",
+        "the style can't have 728 here",
+    ),
     "no zone rows": ('zone_rows = ""', "zone_rows", "the style can't have '' here"),
     "a size of zero": ("[text.pin]\nsize = 0", "size", "the style can't have 0 here"),
     "no strokes": ("look.strokes = 0", "strokes", "the style can't have 0 here"),
@@ -357,6 +392,42 @@ def test_a_wrong_value_is_an_error_at_its_key_and_the_other_keys_apply(
     assert fault.where.line == 4 + text.count("\n") - text.startswith(("[[", "[border]"))
     assert words in frame.label
     assert found.style == replace(PRESETS["us"], arrow_length=7)
+
+
+@pytest.mark.parametrize("key", ["page_width", "page_height"])
+def test_the_hint_for_a_page_in_points_names_the_settings_of_the_paper(
+    folder: Path, key: str
+) -> None:
+    found = read(folder, f'style = "us"\n{key} = 792\n')
+    (fault,) = found.findings
+    assert (fault.code, fault.where.line, under(fault)) == ("config-key", 2, key)
+    assert fault.hint == (
+        'remove the key, or write one of these: `sheet_size = "letter"`, `sheet_layout = "portrait"`'
+    )
+    assert found.style == PRESETS["us"]
+
+
+@pytest.mark.parametrize("key", ["page_width", "page_height"])
+def test_a_page_in_points_under_a_table_gets_the_settings_and_their_place(
+    folder: Path, key: str
+) -> None:
+    found = read(folder, f'style = "us"\n[wire_colors]\n{key} = 792\n')
+    (fault,) = found.findings
+    assert (fault.code, fault.where.line, under(fault)) == ("config-value", 3, key)
+    assert fault.hint.startswith(
+        f'`{key}` is not a setting. Write `sheet_size = "letter"`, `sheet_layout = "portrait"`'
+        " in place of it, above `[wire_colors]`"
+    )
+    # The hint works when it is typed in.
+    typed = 'style = "us"\nsheet_size = "letter"\nsheet_layout = "portrait"\n[wire_colors]\n'
+    fixed = read(folder, typed)
+    assert fixed.findings == ()
+    assert (fixed.style.page_width, fixed.style.page_height) == (612, 792)
+
+
+def test_the_hint_for_a_page_with_no_room_names_the_paper(folder: Path) -> None:
+    (fault,) = read(folder, 'style = "us"\nsheet_size = "A4"\ntitle_height = 560\n').findings
+    assert "Choose a larger `sheet_size`" in f"{fault.message} {fault.hint}"
 
 
 def test_the_hint_lists_the_values_that_a_key_can_have(folder: Path) -> None:
@@ -563,8 +634,8 @@ def odd(kind: Any, rng: random.Random) -> object:
         return rng.choice([0, *SIZES, 1, 10 ** rng.uniform(-1.3, 3.69)])
     if kind is str:
         return rng.choice(["", "A", "W" * LONGEST])
-    assert kind is Flow
-    return rng.choice(list(FLOWS.values()))
+    assert kind in (Flow, Paper)
+    return rng.choice(list((FLOWS if kind is Flow else PAPERS).values()))
 
 
 @pytest.mark.parametrize("seed", range(40))
