@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from itertools import dropwhile, zip_longest
 
 from ferrule.checks._common import joined
@@ -232,27 +232,43 @@ def or_jumpers(model: Model) -> Iterator[tuple[Or, object, list[int], dict[int, 
                 yield group, after, screws, away
 
 
+def chained_or(model: Model, hub: int, path: Iterable[int]) -> tuple[Or, object] | None:
+    """Return the outermost `Or` that joins a screw of *path* to *hub*, and the item after it, or None."""
+    wires = [c for c, _ in model.wire_of if c.b == hub and c.a in path]
+    joins = {id(c.joins) for c in wires if c.joins is not None}
+    return next(((group, after) for group, after in _ors(model) if id(group) in joins), None)
+
+
+def bank_for_each(model: Model, group: Or, after: object, ends: Iterable[int]) -> Hint | None:
+    """Return the fix that ends each branch of *group* at the bank that comes next, or None.
+
+    *after* is the item after the `Or`, and *ends* the far ends of the wires
+    that go on. Only a bank always has a terminal free for the wire of each
+    branch, so there is no code when a wire goes on to another place.
+    """
+    strips = {strip._rec.tag for strip in model.project.strips}
+    spots = after.places if isinstance(after, Lines) else [after]
+    if not all(isinstance(model.collected.nodes[end].id, BankId) for end in ends):
+        return None
+    if not all(isinstance(spot, Element) and spot.device.tag in strips for spot in spots):
+        return None
+    end = code_of(after)
+    return Hint("write ", _code(group, end), " in place of this Or and ", end)
+
+
 def or_jumpered(model: Model) -> list[Finding]:
     """Note each `Or` of `or_jumpers()`, with the code that runs a wire from each of its branches."""
     contacts = {end: el for el, _, end in model.collected.passes}
-    strips = {strip._rec.tag for strip in model.project.strips}
     found: list[Finding] = []
     for group, after, screws, away in or_jumpers(model):
         names = list(dict.fromkeys(contacts[screw].text for screw in screws))
         there = joined(sorted(set().union(*away.values())))
         here = contacts[screws[0]].device.location_name
         label = f"{joined(names)} are jumpered together in {here}, and share the wire to {there}"
-        spots = after.places if isinstance(after, Lines) else [after]
-        ends = [model.collected.nodes[end].id for end in away]
-        # Only a bank always has a terminal free for the wire of each branch.
-        if all(isinstance(end, BankId) for end in ends) and all(
-            isinstance(spot, Element) and spot.device.tag in strips for spot in spots
-        ):
-            end = code_of(after)
-            fix = Hint("write ", _code(group, end), " in place of this Or and ", end)
-        else:
-            each = " for each line" if len(screws) > len(names) else ""
-            fix = Hint(f"end each branch of this Or at a Bank in {there}{each}")
+        each = " for each line" if len(screws) > len(names) else ""
+        fix = bank_for_each(model, group, after, away) or Hint(
+            f"end each branch of this Or at a Bank in {there}{each}"
+        )
         hint = Hint("for a wire from each, ", fix)
         found.append(finding("or-jumpered", site(group.where, label), hint=hint, level="info"))
     return found

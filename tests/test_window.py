@@ -164,6 +164,40 @@ def test_the_name_of_a_switch_with_a_window_and_a_contact_needs_the_part(tmp_pat
     assert "no-default" in reported(build(tmp_path, text.format("CS1")))
 
 
+@pytest.mark.parametrize("verb", ["load", "feed"])
+def test_a_row_that_ends_on_the_name_of_a_sensor_says_where_the_line_goes(
+    tmp_path: Path, verb: str
+) -> None:
+    text = (
+        f'{HEAD}with MAIN: CT1 = CurrentTransformer("CT1"); LT1 = PilotLight("LT1"); '
+        'PM1 = Meter("PM1")\nwith Sheet("S"):\n'
+        "    with power(P, ret=N)ROW\n    with power(CT1): sense(PM1.current)\n"
+    )
+    built = build(tmp_path, text.replace("ROW", f": load(LT1); {verb}(CT1)"))
+    assert reported(built) == ["wrong-verb"]
+    (found,) = [f for f in built.findings if f.level != "info"]
+    place = "name it in the wire() header of the row whose line it measures, with "
+    assert found.hint == f"{place}wire(CT1), or start from it with power(CT1)"
+    assert reported(build(tmp_path, text.replace("ROW", ", wire(CT1): load(LT1)"))) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "verb", "codes"),
+    [
+        # sense() on a transformer starts from its secondary, and says nothing of its window.
+        ("CurrentTransformer", "sense", ["unconnected-window", "wrong-verb"]),
+        # The name of a switch means its contact.
+        ("CurrentSwitch", "load", ["unconnected-window", "wrong-verb"]),
+        ("CurrentSwitch", "sense", ["unconnected-window", "wrong-verb"]),
+    ],
+)
+def test_a_window_keeps_its_finding_when_no_hint_names_it(
+    tmp_path: Path, kind: str, verb: str, codes: list[str]
+) -> None:
+    text = f'{HEAD}with MAIN: X1 = {kind}("X1")\nwith Sheet("S"):\n    with power(P, ret=N): {verb}(X1)\n'
+    assert sorted(reported(build(tmp_path, text))) == codes
+
+
 TRANSDUCER = (
     f"{HEAD}with MAIN: CT3 = CurrentTransducer("
     '"CT3", "Valve current", ma=85, signal="4..20ma"); PM1 = Meter("PM1")\n'

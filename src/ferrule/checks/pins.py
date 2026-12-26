@@ -24,7 +24,7 @@ from ferrule.checks.grounding import (
     serves_only_earth,
     shorts_on_earth,
 )
-from ferrule.checks.headers import or_jumpers
+from ferrule.checks.headers import bank_for_each, chained_or, or_jumpers
 from ferrule.checks.strips import open_mates
 from ferrule.connect import Connection, groups, side_code, side_text
 from ferrule.feeders import Past
@@ -283,7 +283,9 @@ def chained(model: Model) -> list[Finding]:
 
     Together with the `or-jumpered` findings, which name the chains between the
     branches of an `Or`, these findings list every chain in the project.
-    Each one points at the row of the first wire that the chain moved.
+    Each one points at the row of the first wire that the chain moved. A chain
+    between the branches of an `Or` points at that `Or`, and its hint gives
+    each branch a wire of its own.
     """
     found = []
     jumpered = {screw for _, _, screws, _ in or_jumpers(model) for screw in screws}
@@ -293,7 +295,15 @@ def chained(model: Model) -> list[Finding]:
         start = model.collected.nodes[chain.hub if chain.feeder is None else chain.feeder]
         assert start.device is not None and start.pin is not None
         screw = Code("power(", start.device.screw_code(start.pin), ")")
-        if chain.feeder is None:
+        at = connection_at(chain.first.connection)
+        around = chained_or(model, chain.hub, chain.path) if chain.feeder is None else None
+        if around is not None:
+            group, after = around
+            at = group.where
+            on = [c.b for c, _ in model.wire_of if c.a == chain.hub]
+            fix = bank_for_each(model, group, after, on) or "end each branch of this Or at a Bank"
+            hint = Hint("if you'd rather not chain these wires, ", fix)
+        elif chain.feeder is None:
             hint = Hint(
                 "if you'd rather not chain these wires, put a terminal or a distribution "
                 "block before these devices, or start each wire at the screw with ",
@@ -311,7 +321,7 @@ def chained(model: Model) -> list[Finding]:
         found.append(
             finding(
                 "chained",
-                connection_at(chain.first.connection),
+                at,
                 problem=f"{model.text(chain.hub)} is chained to {path}.",
                 hint=hint,
                 level="info",

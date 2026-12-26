@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 from ferrule.declare import Rail
 from ferrule.details import Detail, Details, LineValues, Value
-from ferrule.device import contact_names
+from ferrule.device import contact_names, meant_load
 from ferrule.findings import Finding, Frame, Level, Where, count, finding, site
 from ferrule.grammar import And, Or, code_of, elements
 from ferrule.hints import Code, Hint, Words, code_list, spread
@@ -634,6 +634,9 @@ class _Collector:
         # whose header is being read.
         self.passes: list[tuple[WireBlock, Element, SheetBlock | None]] = []
         self.header: WireBlock | None = None
+        # For each Load that a `no-default` hint names (`_mean`): its input pins, and all of its
+        # pins that the finding covers.
+        self.meant: list[tuple[set[int], set[int]]] = []
         # `runs` maps each place in a header to it and the places written beside it.
         self.runs: dict[int, list[Element]] = {}
         # `row_or` is the number of the outermost `Or` being read, or None outside an `Or`.
@@ -796,6 +799,11 @@ class _Collector:
                 for a, b in zip(group, group[1:], strict=False):
                     self._connect("join", self.out.pin(rec, a), self.out.pin(rec, b), rec.where)
         self.out.unresolved |= covered
+        wired = {n for c in self.out.connections if c.kind != "mount" for n in (c.a, c.b)}
+        for ins, pins in self.meant:
+            # A load that another row connects is not the one that the mistake left open.
+            if not ins & wired:
+                self.out.unresolved |= pins
         # The end of the wire of a point that only a left-out statement uses connects
         # nothing that the build can tell.
         for point in project.left_out.points:
@@ -946,7 +954,8 @@ class _Collector:
         self.out.findings.append(finding(code, *sites, hint=hint, problem=problem, level=level))
 
     def _unresolved(self, nodes: Sequence[_Line]) -> None:
-        self.out.unresolved.update(n for n in nodes if n is not None)
+        """Mark *nodes*, and each screw that mounting joins to them, as covered by a finding."""
+        self.out.unresolved |= self._with_mounted(n for n in nodes if n is not None)
 
     # ── mounting and jumpers ────────────────────────────────────────────
 
@@ -1932,6 +1941,8 @@ class _Collector:
                 )
             self._land_one(el.where, "an earth rail", lines, rail, ground=el)
             return
+        if el.part is None and el.doubt is None and el.screw is None:
+            self._mean(ep, el, lines)
         rec = el.device
         if ep.verb == "feed" and el.earth is not None:
             self.out.used.add(id(rec))
@@ -2113,6 +2124,25 @@ class _Collector:
         if part is not None:
             self._unresolved([self.out.pin(el.device, name) for name in part.pin_names])
         return [None for _ in range(count)]
+
+    def _mean(self, ep: Endpoint, el: Element, lines: list[_Line]) -> None:
+        """Note the Load that the hint of `no-default` names for *el*, such as the coil in `feed(C1)`.
+
+        Its pins have no finding beside that one. They keep theirs when the
+        load takes another number of lines, and so does a Return pin when the
+        row has no `ret=`. A row that means the contact hides the open pins of
+        the coil too, until the row names the contact.
+        """
+        load = meant_load(el.device, el.relay)
+        if load is None:
+            return
+        owner, _, part = load
+        if len(part.ins) != len(lines) and not _any_dead(lines):
+            return
+        returned = self._ret_block(ep) is not None
+        pins = [p.name for p in part.pins if returned or p.function != "Return"]
+        ins, each = ({self.out.pin(owner, n) for n in names} for names in (part.ins, pins))
+        self.meant.append((self._with_mounted(ins), self._with_mounted(each)))
 
     def _bind(self, block: WireBlock, out: list[_Line]) -> None:
         points = block.points

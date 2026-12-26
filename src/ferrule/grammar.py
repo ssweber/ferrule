@@ -33,11 +33,13 @@ from ferrule.device import (
     contact_names,
     contact_sides,
     contacts_hint,
+    default_part,
     family_hint,
     family_members,
     is_point,
     leave_out,
     leave_out_lost,
+    meant_load,
     meant_sides,
     report_labels,
     report_untagged,
@@ -1154,7 +1156,7 @@ def _endpoint(verb: Literal["load", "sense", "feed"], items: tuple[Any, ...]) ->
         leave_out(project, items, verb)
         return
     elif not isinstance(item, Ref | Device | Strip):
-        _bad_item(project, verb, item, args[0].at or at)
+        _bad_item(project, verb, item, args[0].at or at, args[0].text)
         return
     else:
         element = _element(project, item, verb, at, args[0])
@@ -1215,7 +1217,7 @@ def _source(
         return item
     if isinstance(item, Ref | Device | Strip):
         return _element(project, item, "power", at, arg)
-    _bad_item(project, "power", item, arg.at or at)
+    _bad_item(project, "power", item, arg.at or at, arg.text)
     return None
 
 
@@ -1322,7 +1324,7 @@ def _header_item(
     if isinstance(item, Rail | Point):
         _point_in_header(project, item, arg.at or at, arg)
         return None
-    _bad_item(project, where_in, item, arg.at or at)
+    _bad_item(project, where_in, item, arg.at or at, arg.text)
     return None
 
 
@@ -1429,7 +1431,7 @@ def _report_named_windows(
 
 def _has_point(item: Any) -> bool:
     """Say whether a branch in *item* starts from a rail or a named point."""
-    inside = [*getattr(item, "branches", ()), *getattr(item, "items", ())]
+    inside = item.branches if isinstance(item, Or) else item.items if isinstance(item, And) else ()
     return isinstance(item, Rail | Point) or any(map(_has_point, inside))
 
 
@@ -1608,13 +1610,18 @@ _BAD_ITEM_FIX = {
 }
 
 
-def _bad_item(project: RecordedProject, verb: str, item: Any, at: Where) -> None:
+def _bad_item(
+    project: RecordedProject, verb: str, item: Any, at: Where, text: str | None = None
+) -> None:
     if isinstance(item, RefList):
         _bare_family(project, item, at)
         return
     hint: Words = _BAD_ITEM_FIX.get(verb, "name a device or one of its parts, such as wire(LS1)")
     if isinstance(item, Cable):
         hint = item._bare(verb, hint)
+    if isinstance(item, bool) and text and text.endswith(".nc"):
+        # `nc` is an attribute of each part, so the row gets its value.
+        hint = Hint("write ", Code("~", text.removesuffix(".nc")))
     label = "not a device or one of its parts"
     if isinstance(item, Rail) and item.is_earth:
         label = f"an earth rail, and only feed() ends on one, not {verb}()"
@@ -1833,12 +1840,18 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
         kind = "core" if isinstance(part, Core) else f"{part.role} part"
         if isinstance(part, Window):
             kind = "window"
+        lead: Words = ""
+        if element.bare and verb in ("load", "feed") and _window_in_wire(rec):
+            place = "name it in the wire() header of the row whose line it measures, with "
+            lead = Hint(place, Code("wire(", rec.code, ")"), ", or ")
+        if isinstance(part, Window) or lead:
             project.named.append(rec)
         project.report_named(
             _ROLE_CODE[verb],
             site(element.where, f"a {kind}, and {_VERB_TAKES[verb]}"),
-            hint=lambda: _role_fix(
-                part.role, _plain(element) if _on_block(element) else element.words
+            hint=lambda: Hint(
+                lead,
+                _role_fix(part.role, _plain(element) if _on_block(element) else element.words),
             ),
         )
     elif isinstance(part, Through):
@@ -1893,6 +1906,12 @@ def check_element(project: RecordedProject, element: Element, verb: Verb) -> Non
             site(element.where, "empty wire number"),
             hint='write one number per line, separated by commas, such as C1("L4,L5,L6")',
         )
+
+
+def _window_in_wire(rec: DeviceRec) -> bool:
+    """Say whether the bare name of *rec* means its window in a wire() header."""
+    name = default_part(rec, "wire")
+    return isinstance(name, str) and isinstance(rec.parts.get(name), Window)
 
 
 def _no_side_fix(element: Element) -> Hint:
@@ -2046,10 +2065,18 @@ def _no_default(rec: DeviceRec, verb: Verb, relay: Relay | None) -> Hint:
         # Rows name the parts of a block on its host.
         parts = [owner.part_code(key) for owner, key in (_owner(rec, n) for n in names)]
     listed = Hint("; its parts are ", spread(parts))
+    load = meant_load(rec, relay) if verb in ("feed", "sense") else None
+    lead: Words = ""
+    if load is not None:
+        owner, key, _ = load
+        bare = rec.code if relay is None else relay.code
+        name = bare if rec.named_on is None else owner.part_code(key)
+        lead = Hint("end the row with ", Code("load(", name, ")"), f" for its {key.split('[')[0]}")
     if not fitting:
-        return Hint(f"no part of it goes in {verb}()", listed)
+        return Hint(lead or f"no part of it goes in {verb}()", listed)
     owner, key = _owner(rec, fitting[0])
-    return Hint("name the part, such as ", owner.part_code(key), listed)
+    lead = Hint(lead, ", or ") if lead else ""
+    return Hint(lead, "name the part, such as ", owner.part_code(key), listed)
 
 
 def _in_location(project: RecordedProject, what: str, at: Where) -> None:
