@@ -959,7 +959,9 @@ class _Resolver:
         Terminals that a comb or a row joins are one place. The rows of a
         place stand when they bring one circuit, when only contactors and soft
         starters feed the place (`Feeders.starters_meet`), or when
-        `Feeders.refuses` finds nothing against them. A place that stands is
+        `Feeders.refuses` finds nothing against them, or when its rows from
+        different supplies are never closed together (an empty set in
+        `Feeders.clashes`). A place that stands is
         joined to its rows. That can make two other rows one circuit, so this
         repeats until nothing changes. The rows of every other place are left out, unless
         `Feeders.clashes` has it. So are rows that wire two outputs in parallel for good.
@@ -1030,7 +1032,7 @@ class _Resolver:
         stand = {
             at
             for at, rows in landed.items()
-            # No clash means that the contacts of the rows are never closed together.
+            # An empty set means that rows from different supplies are never closed together.
             if not self.feeders.refuses(rows, terminal=True)
             or self.feeders.clashes.get(rows[0].b) == set()
         }
