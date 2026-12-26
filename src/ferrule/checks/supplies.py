@@ -1,4 +1,4 @@
-"""The check for a load that has one supply on both sides."""
+"""The checks for a load with one supply on both sides, or one line on two of its three pins."""
 
 from __future__ import annotations
 
@@ -6,11 +6,14 @@ from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
 from ferrule.checks._common import connection_at, joined, shorted, target_at
+from ferrule.currents import net_in
 from ferrule.findings import Finding, Level, finding, site
 from ferrule.hints import Code, Hint, Words, spread
+from ferrule.opened import paths_in
 from ferrule.parts import Load, Part, Through, own_power
 from ferrule.project import DeviceRec, py_name
 from ferrule.resolve import Model, is_bond
+from ferrule.volts import spread as spread_over
 
 Nodes = tuple[int, ...]
 
@@ -88,7 +91,52 @@ def same_supply(model: Model) -> list[Finding]:
                 key = (rec.tag, places(tuple(pins)), len(pins), supply)
                 groups.setdefault(key, []).append(_Load(rec, name, pins, warned))
     found = [_found(model, loads, supply) for (_, _, _, supply), loads in groups.items()]
-    return found + _inputs(model, parts, loose, on, unsure)
+    said = {(id(load.rec), load.name) for loads in groups.values() for load in loads}
+    return found + _line_twice(model, said, unsure) + _inputs(model, parts, loose, on, unsure)
+
+
+def _line_twice(model: Model, said: Set[tuple[int, str]], unsure: set[int]) -> list[Finding]:
+    """Report each load on three AC lines that has two pins which only one line can reach.
+
+    No position of the contacts gives such a load its three lines. *said*
+    holds the loads that have a finding already. The check skips a load that
+    a short or a node of *unsure* can reach. It misses a line that is on two
+    pins in some positions only, such as behind one of two reversing contactors.
+    It is an error behind a terminal too. While the contacts on the way are
+    closed, another line that arrives there from off the drawing would short
+    the line that the pin has. A three-phase load that is strapped for one
+    phase on purpose gets the error as well.
+    """
+    at, closed, found = model.point_of, paths_in(model).closed, list[Finding]()
+    lines = {x for x in net_in(model).lines if x.kind != "minus"}
+    bad = (p for p in model.points if shorted(model, p) or not p.sources and unsure & {*p.nodes})
+    doubtful = spread_over(model, {p.index: frozenset({p.index}) for p in bad})
+    for rec in model.project.devices:
+        for name in (n for n, x in rec.parts.items() if _on_three_lines(x)):
+            pins = [model.collected.pin(rec, x) for x in rec.parts[name].pin_names]
+            doubt = unsure.intersection(pins) or doubtful.keys() & {at.get(pin) for pin in pins}
+            if (id(rec), name) in said or doubt:
+                continue
+            reached = [closed.get(at.get(pin, -1), frozenset()) & lines for pin in pins]
+            for line in lines:
+                twice = [pin for pin, on in zip(pins, reached, strict=True) if on == {line}]
+                if len(twice) > 1:
+                    load, supply = _Load(rec, name, twice, False), _supply_text(model, line.number)
+                    found.append(_found(model, [load], supply))
+    return found
+
+
+def _on_three_lines(part: Part) -> bool:
+    """Say whether *part* is a load whose three pins have the marks of three lines.
+
+    The marks are L1 L2 L3, T1 T2 T3, and U V W with or without a number.
+    Three pins alone don't say it: an actuator can have OPN, CLS and COM.
+    """
+    if not isinstance(part, Load) or any(pin.function for pin in part.pins):
+        return False
+    names = sorted(pin.name for pin in part.pins)
+    letters = sorted(name.strip("0123456789") for name in names)
+    return letters == ["U", "V", "W"] or names in (["L1", "L2", "L3"], ["T1", "T2", "T3"])
 
 
 def _inputs(
@@ -316,11 +364,12 @@ def _supplies(
 
 @dataclass(frozen=True)
 class _Load:
-    """A load part that has one supply on every pin it needs.
+    """A load part that has one supply on `pins`.
 
     `pins` are the nodes of the pins that it needs, with the Return pins
-    last. `warned` is True when a pin reaches a terminal or a core before
-    the supply.
+    last. For a load on three lines, they can be the two pins that share a
+    line. `warned` is True when a pin reaches a terminal or a core before the
+    supply.
     """
 
     rec: DeviceRec
@@ -368,14 +417,16 @@ def _found(model: Model, loads: Sequence[_Load], supply: str) -> Finding:
     text = joined(list(dict.fromkeys(load.text for load in loads)))
     codes = spread(list({load.text: load.code for load in loads}.values()), last=" and ")
     many = len(loads) > 1
-    if len(loads[0].pins) == 2:
+    pins = [str(model.collected.nodes[pin].pin) for pin in loads[0].pins]
+    if len(pins) == 2 and not _on_three_lines(loads[0].rec.parts[loads[0].name]):
         label = f"{text} {'have' if many else 'has'} {supply} on both sides"
         are, its = ("are", "their") if many else ("is", "its")
         hint: Words = Hint(
             f"change {change} so that ", codes, f" {are} between the two sides of {its} supply"
         )
     else:
-        label = f"{text} {'have' if many else 'has'} {supply} on every pin"
+        on = f"both {joined(pins)}" if len(pins) == 2 else "every pin"
+        label = f"{text} {'have' if many else 'has'} {supply} on {on}"
         hint = Hint(f"change {change} so that the pins of ", codes, " are on different lines")
     level: Level = "warning" if any(load.warned for load in loads) else "error"
     if level == "warning":
