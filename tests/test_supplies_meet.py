@@ -2,8 +2,9 @@
 
 Each place that `Feeders` refuses gets one finding, whatever the other places
 do. It is an error when wires alone join the supplies, and else a warning. The
-contacts of one device that are never closed together take that finding away,
-and no other finding of the place.
+contacts of one device that are never closed together take that finding away.
+`paths-meet` is also silent there, because the rows don't lead back to one wire.
+The place keeps its other findings.
 """
 
 from __future__ import annotations
