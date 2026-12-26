@@ -8,8 +8,10 @@ one part of the placement and check that the rules find the fault.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from itertools import pairwise
+from textwrap import indent
 from typing import Any, cast
 
 import page_checks
@@ -17,6 +19,8 @@ import pytest
 import test_shapes as shapes
 from anchored import astray
 from crossed import cross, usual
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from test_cable_drawing import DRAWINGS as CABLES
 from test_cable_drawing import GOOD, PANEL, PLUGS, WIRED
 from text_room import near_texts
@@ -26,7 +30,7 @@ import ferrule
 from ferrule import figures, fonts, labels, symbols
 from ferrule.built import BuiltProject
 from ferrule.flow import UPRIGHT
-from ferrule.grid.cells import CUT_KINDS, fixed_tracks
+from ferrule.grid.cells import CUT_KINDS, Grid, fixed_tracks
 from ferrule.grid.compose import _Composer
 from ferrule.grid.layers import AtSlot
 from ferrule.grid.page import Package, package
@@ -96,9 +100,13 @@ def faults(built: BuiltProject, pages: Package) -> list[str]:
 
 
 @pytest.mark.parametrize(("text", "name"), cross(COMPOSED, {n: n for n in STYLES}))
-def test_each_text_of_a_composed_drawing_has_room(text: str, name: str) -> None:
+def test_each_text_of_a_composed_drawing_has_room_and_each_part_keeps_its_poles_close(
+    text: str, name: str
+) -> None:
     built = build(text)
-    assert faults(built, package(built, STYLES[name])) == []
+    pages = package(built, STYLES[name])
+    assert faults(built, pages) == []
+    assert wide_poles(pages) == []
 
 
 # The two ends on rails of their own stand beside the second and the third branch of the `Or`.
@@ -167,11 +175,33 @@ def test_symbols_beside_a_part_of_three_lines_stand_clear_and_keep_its_lines_clo
             assert gaps(pages, tag) == gaps(plain, tag), tag
 
 
-def test_the_second_of_two_symbols_starts_after_the_last_line_of_the_part_beside_them() -> None:
-    """CB3 starts after the last line of A, beside B. No symbol starts between two lines there."""
-    (page,) = (p for p in package(out_of_step(), STYLES["iec"]).pages if p.placed.grid.cells)
-    tracks = {g.text: (g.track, g.track + g.lines - 1) for g in page.placed.grid.glyphs if g.device}
-    assert tracks["CB3"][0] == tracks["B"][0] == tracks["A"][1] + 1
+def beside_one_part(grid: Grid) -> list[str]:
+    """Return a sentence for each column that has two symbols of devices beside the lines of one part.
+
+    A box or a capsule that joins several rows (`Glyph.parts`) is one symbol.
+    """
+    found = []
+    parts = [g for g in grid.glyphs if g.device and not g.across and not g.parts]
+    for part in (g for g in parts if g.lines > 1):
+        tracks = range(part.track, part.track + part.lines)
+        columns: dict[int, list[str | None]] = {}
+        for g in parts:
+            if g.track < tracks.stop and tracks.start < g.track + g.lines:
+                columns.setdefault(g.column, []).append(g.device)
+        found += [f"{two} stand beside {part.device}" for two in columns.values() if len(two) > 1]
+    return found
+
+
+@pytest.mark.parametrize("name", WAYS)
+def test_the_second_of_two_symbols_starts_after_the_last_line_of_the_part_beside_them(
+    name: str,
+) -> None:
+    """A starts beside CB3, and B starts after the last line of CB3. No symbol starts between two lines."""
+    (placed,) = ladders(package(out_of_step(), WAYS[name]))
+    tracks = {g.text: (g.track, g.track + g.lines - 1) for g in placed.grid.glyphs if g.device}
+    assert tracks["A"] == tracks["CB3"]
+    assert tracks["B"][0] == tracks["CB3"][1] + 1
+    assert beside_one_part(placed.grid) == []
 
 
 # Four rows that start between two lines of CB2. What the page joins over them is one symbol.
@@ -249,7 +279,7 @@ JOINED: dict[str, tuple[str, str]] = {
 def test_what_the_page_joins_stays_one_symbol_beside_a_part_of_three_lines(
     kind: str, breakers: int, name: str
 ) -> None:
-    """The box of a PLC and the capsule of a cable never split. They start further down as a whole."""
+    """The box of a PLC and the capsule of a cable never split, and the page has room for each text of their rows."""
     declared, row = JOINED[kind]
     rows = "\n".join(" " * 20 + row.format(n=n) for n in range(1, 5))
     built = build(JOINED_ROWS.format(breakers=breakers, declared=declared, rows=rows))
@@ -259,45 +289,378 @@ def test_what_the_page_joins_stays_one_symbol_beside_a_part_of_three_lines(
     assert faults(built, pages) == []
     (page,) = (page for page in pages.pages if page.placed.grid.cells)
     glyphs = [g for g in page.placed.grid.glyphs if g.device in ("K1", "W1")]
-    assert [len(glyph.parts) for glyph in glyphs] == [4]
+    # A line with the part "" is empty: the row there starts further down.
+    assert [len([part for part in glyph.parts if part]) for glyph in glyphs] == [4]
+
+
+# The sheets of a feeder of two or three breakers, with each kind of row beside them. The breakers
+# stand in the `Or` themselves, or under names of three lines.
+FEEDER = """
+from ferrule import *
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("L1", "L2", "L3")
+P, N = Rail.supply("P", "N")
+PE = Rail.earth("PE")
+MAIN, FIELD = Location("Main"), Location("Field")
+def card(tag, *spares):
+    return C0_10DD2E_D(tag{said}).pin(
+        {{("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE}}
+    ).spare("Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH", *spares)
+def cables(*cores):
+    return [
+        Cable(f"AREA12-W{{n}}"{said}, cores=c, ends=(FIELD, MAIN)) for n, c in enumerate(cores, 1)
+    ]
+with MAIN:
+    CB = [Breaker(f"CB{{n}}"{said}, poles=3) for n in (1, 2, 3)]
+    DS1 = Disconnect("DS1"{said})
+    PL = [PilotLight(f"PL{{n}}"{said}) for n in (1, 2, 3)]
+    CR = [ControlRelay(f"CR{{n}}"{said}).spare("contact") for n in (1, 2, 3)]
+    M = [Contactor(f"M{{n}}"{said}).spare("coil") for n in (1, 2)]
+    TB = Strip("TB", T=Terminals(40))
+with FIELD:
+    JB = Strip("JB", T=Terminals(20))
+    MTR = [Motor(f"MTR{{n}}"{said}).pin(Earth, PE) for n in range(1, 7)]
+    LS = [LimitSwitch(f"LS{{n}}"{said}) for n in range(1, 12)]
+{declared}
+with Sheet("S"):
+{feeders}
+{rows}
+        load(MTR[0])
+"""
+FEEDERS = {
+    "two breakers": "    with power(L1, L2, L3), wire(Or(CB[0], CB[1]), DS1):",
+    "three breakers": "    with power(L1, L2, L3), wire(Or(*CB)), wire(DS1):",
+    "a breaker and two names": """\
+    with power(L1, L2, L3), wire(CB[1]) as T1: ...
+    with power(L1, L2, L3), wire(CB[2]) as T2: ...
+    with power(L1, L2, L3), wire(Or(CB[0], T1, T2)), wire(DS1):""",
+}
+# What each kind of row declares, and the rows. No two kinds use a device in common.
+BESIDE: dict[str, tuple[str, str]] = {
+    "motors on the feeder": (
+        "",
+        "with wire(M[0]): load(MTR[1])\nwith wire(M[1]): load(MTR[2])",
+    ),
+    "motors on rails of their own": (
+        "",
+        "with power(L1, L2, L3):\n    load(MTR[3])\n    load(MTR[4])\nload(MTR[5])",
+    ),
+    "lamps": ("", "with power(P, ret=N):\n    for lamp in PL: load(lamp)"),
+    "switches and relays": (
+        "",
+        "with power(P, ret=N):\n"
+        "    for switch, relay in zip(LS[8:], CR):\n        with wire(switch): load(relay)",
+    ),
+    "rows of a PLC": (
+        'with MAIN: K1 = card("K1")',
+        "with power(P):\n"
+        "    for n, switch in enumerate(LS[:8], 1):\n        with wire(switch): sense(K1.x[n])",
+    ),
+    "six terminals": ("", "with power(P):\n    for n in range(1, 7): feed(TB[n])"),
+    "terminals and two PLCs": (
+        'with MAIN: K2, K3 = card("K2"), card("K3")',
+        "with power(P):\n    with wire(TB[7]): sense(K2.x[1])\n"
+        "    for n in (1, 2, 3):\n        with wire(TB[7 + n]): sense(K3.x[n])",
+    ),
+}
+
+
+def cabled(*cores: int) -> tuple[str, str]:
+    """Return the entry of `BESIDE` for cables of so many *cores* under each other, into one PLC."""
+    rows = [(k, core) for k, n in enumerate(cores) for core in range(1, n + 1)]
+    lines = [
+        f"    with wire(JB[{i}], W[{k}][{core}], TB[{i + 10}]): sense(K4.x[{i}])"
+        for i, (k, core) in enumerate(rows, 1)
+    ]
+    return (
+        f'W = cables({", ".join(map(str, cores))})\nwith MAIN: K4 = card("K4")',
+        "\n".join(["with power(P):", *lines]),
+    )
+
+
+CORES = [(3, 3), (4, 2), (2, 4), (4, 4), (3, 2), (2, 2, 2), (1, 1, 1, 1)]
+BESIDE |= {f"cables of {' and '.join(map(str, cores))} cores": cabled(*cores) for cores in CORES}
+
+
+def feeder(kinds: Sequence[str], feeders: str, count: int = 0) -> BuiltProject:
+    """Return the build of `FEEDER` with the rows of *kinds*, and *count* words in each description."""
+    return build(
+        FEEDER.format(
+            said=f', "{" ".join(WORDS[:count])}"' if count else "",
+            feeders=FEEDERS[feeders],
+            declared="\n".join(BESIDE[kind][0] for kind in kinds),
+            rows=indent("\n".join(BESIDE[kind][1] for kind in kinds), " " * 8),
+        )
+    )
+
+
+def wide_poles(pages: Package) -> list[str]:
+    """Return a sentence for each part whose poles stand further apart than twice the plain gap."""
+    return [
+        f"the poles of {g.device} stand {gap:g} points apart"
+        for placed in ladders(pages)
+        for g in placed.grid.glyphs
+        if g.device and not g.parts and not g.across
+        for t in range(g.track + 1, g.track + g.lines)
+        if (gap := placed.tracks[t].at - placed.tracks[t - 1].at) > 2 * placed.style.line_gap + 1e-6
+    ]
+
+
+@pytest.mark.parametrize(
+    ("beside", "feeders", "count", "name"),
+    cross(
+        {name: name for name in BESIDE},
+        {name: name for name in FEEDERS},
+        {f"{n} words": n for n in (0, 2, 4, 6, 10)},
+        {name: name for name in WAYS},
+    ),
+)
+def test_no_two_poles_stand_further_apart_than_twice_the_plain_gap(
+    beside: str, feeders: str, count: int, name: str
+) -> None:
+    """A long text moves the rows beside a breaker, and not its poles, whatever the rows draw."""
+    built = feeder([beside], feeders, count)
+    pages = package(built, WAYS[name])
+    assert faults(built, pages) == []
+    assert "page-crowded" not in {f.code for f in pages.findings}
+    assert [each for placed in ladders(pages) for each in beside_one_part(placed.grid)] == []
+    assert wide_poles(pages) == []
+
+
+@settings(max_examples=60, deadline=None, suppress_health_check=shapes.SLOW)
+@given(
+    kinds=st.lists(st.sampled_from([*BESIDE]), min_size=1, max_size=4, unique=True).filter(
+        lambda kinds: sum(kind.startswith("cables") for kind in kinds) < 2
+    ),
+    feeders=st.sampled_from([*FEEDERS]),
+    count=st.integers(0, 10),
+    name=st.sampled_from([*WAYS]),
+)
+def test_no_mix_of_rows_spreads_the_poles_beside_them(
+    kinds: list[str], feeders: str, count: int, name: str
+) -> None:
+    built = feeder(kinds, feeders, count)
+    pages = package(built, WAYS[name])
+    assert faults(built, pages) == []
+    assert wide_poles(pages) == []
+
+
+@pytest.mark.parametrize(
+    ("beside", "count", "name"),
+    cross(
+        {name: name for name in BESIDE},
+        {f"{n} words": n for n in (0, 4)},
+        {name: name for name in WAYS},
+    ),
+)
+def test_wider_gaps_part_the_texts_where_the_grid_leaves_no_room(
+    beside: str, count: int, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without the rule of the grid, each row starts right under the last one, and the gaps make all the room.
+
+    The tag of a cable then stands close under a cable of several cores,
+    whichever of the two has more cores.
+    """
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
+    pages = package(feeder([beside], "three breakers", count), WAYS[name])
+    assert [each for placed in ladders(pages) for each in overlaps(placed) if each.lacks] == []
+    if beside.startswith("cables"):
+        assert [each for placed in ladders(pages) for each in overlaps(placed)] == []
+
+
+# The three drawings of issue 449, and the one of issue 533.
+CROWDED = {
+    "a tag on a switch, beside a motor of the same row, issue 449": """
+P, N = Rail.supply("P", "N")
+PE = Rail.earth("PE")
+with Location("Main") as MAIN:
+    TB = Strip("TB", T=Terminals(4))
+    LS1 = LimitSwitch("LS1")
+    M1 = Motor("M1").pin(Earth, PE)
+    PL1 = PilotLight("PL1")
+with Location("Field") as FIELD:
+    PS1, PS2, PS3, PS4 = [LimitSwitch(f"PS{n}") for n in (1, 2, 3, 4)]
+W1 = Cable("W1", cores=4, ends=(MAIN, FIELD))
+with Sheet("S"):
+    with power(P, ret=N):
+        with wire(Or(*(And(TB[n], W1[n], PS) for n, PS in enumerate((PS1, PS2, PS3, PS4), 1)))):
+            with wire(LS1):
+                with power(L1, L2, L3): load(M1)
+                load(PL1)
+""",
+    "a rail name on another rail name, issue 449": """
+P, N = Rail.supply("P", "N")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1, CB2, CB3, CB4 = [Breaker(f"CB{n}", poles=3) for n in (1, 2, 3, 4)]
+    PL1 = PilotLight("PL1")
+    M1 = Motor("M1").pin(Earth, PE)
+    M2 = Motor("M2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(Or(CB1, CB2, CB3)):
+            with wire(CB4):
+                with power(P, ret=N):
+                    load(PL1)
+                    with power(L1, L2, L3): load(M1)
+                load(M2)
+""",
+    "a long description of a motor by its earth name, issue 449": """
+EARTH2 = Rail.earth("EARTH2")
+with Location("Main"):
+    CB1 = Breaker("CB1", poles=3)
+    M1 = Motor("A", "Main circulation fan, east wall of the old boiler house,").pin(Earth, EARTH2)
+with Sheet("S"):
+    with power(L1, L2, L3), wire(CB1): load(M1)
+""",
+    "a long rail name on a line, issue 533": """
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1, CB2, CB3, CB8, CB9 = [Breaker(f"CB{n}", poles=3) for n in (1, 2, 3, 8, 9)]
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as FEEDER_1: ...
+        with wire(CB2) as F2: ...
+        with wire(CB3) as FEEDER_3: ...
+        with wire(Or(CB8, F2, FEEDER_1, FEEDER_3)):
+            with wire(CB9):
+                with power(L1, L2, L3): load(MTR1)
+                with power(L1, L2, L3): load(MTR2)
+""",
+}
 
 
 @pytest.mark.parametrize("name", WAYS)
-def test_a_capsule_in_the_row_of_the_part_beside_it_stays_and_the_page_says_so(name: str) -> None:
-    """The motor would move along with the capsule. So nothing moves, and the walk ends."""
-    branches = ", ".join(f"And(TB[{n}], W1[{n}], PS{n})" for n in range(1, 5))
-    switches = "".join(f'    PS{n} = LimitSwitch("PS{n}")\n' for n in range(1, 5))
+@pytest.mark.parametrize("drawing", CROWDED)
+def test_no_text_stands_on_anything_that_a_wider_gap_parts(drawing: str, name: str) -> None:
+    long = "480V-" if "533" in drawing else ""
+    rails = ", ".join(f'"{long}L{n}"' for n in (1, 2, 3))
     built = build(
         "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
-        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\n'
-        'P, N = Rail.supply("P", "N")\n'
-        'PE = Rail.earth("PE")\n'
-        'with Location("Main") as MAIN:\n'
-        '    TB = Strip("TB", T=Terminals(4))\n'
-        '    LS1 = LimitSwitch("LS1")\n'
-        '    M1 = Motor("M1").pin(Earth, PE)\n'
-        '    PL1 = PilotLight("PL1")\n'
-        f'with Location("Field") as FIELD:\n{switches}'
-        'W1 = Cable("W1", cores=4, ends=(MAIN, FIELD))\n'
-        'with Sheet("S"):\n'
-        "    with power(P, ret=N):\n"
-        f"        with wire(Or({branches})):\n"
-        "            with wire(LS1):\n"
-        "                with power(L1, L2, L3): load(M1)\n"
-        "                load(PL1)\n"
+        f"L1, L2, L3 = Rail.supply({rails})\n{CROWDED[drawing]}"
     )
+    pages = package(built, WAYS[name])
+    assert [f.concise() for f in pages.findings if f.code == "page-crowded"] == []
+    assert faults(built, pages) == []
+    # The cores of a cable stay in one capsule.
+    glyphs = [g for page in pages.pages for g in page.placed.grid.glyphs if g.device == "W1"]
+    cores = [len([part for part in glyph.parts if part]) for glyph in glyphs]
+    assert cores == ([4] if "W1" in CROWDED[drawing] else [])
+
+
+@pytest.mark.parametrize("name", WAYS)
+@pytest.mark.parametrize(("breakers", "most"), [(3, 1), (5, 2), (8, 2)])
+def test_a_plc_beside_many_breakers_is_drawn_on_few_pages_issue_450(
+    breakers: int, most: int, name: str
+) -> None:
+    """The eight rows of the PLC stand beside the breakers, so the sheet takes *most* pages at most."""
+    rows = "\n".join(" " * 20 + f"with wire(LS[{n - 1}]): sense(K1.x[{n}])" for n in range(1, 9))
+    declared = """\
+    LS = [LimitSwitch(f"LS{n}") for n in range(1, 9)]
+    K1 = C0_10DD2E_D("K1").pin(
+        {("C1", "C2", "C0", "0V"): N, ("V1", "V2", "24vdc"): P, Earth: PE}
+    ).spare("Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "ETH")
+"""
+    text = JOINED_ROWS.format(breakers=breakers, declared=declared, rows=rows)
+    built = build(text.replace(', "Utility"', ""))
     assert built.errors == []
     pages = package(built, WAYS[name])
-    assert {f.code for f in pages.findings} == {"page-crowded"}
-    glyphs = [g for page in pages.pages for g in page.placed.grid.glyphs if g.device == "W1"]
-    assert [len(glyph.parts) for glyph in glyphs] == [4]
+    codes = {f.code for f in pages.findings}
+    assert codes.isdisjoint({"row-not-drawn", "page-crowded", "block-split-between-rows"}), codes
+    assert faults(built, pages) == []
+    assert len(ladders(pages)) <= most
+
+
+# In the first sheet, the lamps on page 2.1 wrap in a narrower column than the breakers on page 2.
+# In the second one, the tag of MTR2 reaches the earth name of the motor above it.
+CUT = {
+    "a wider column on the other page": """
+with Location("Main"):
+    F = [Breaker(f"CB{n}", poles=3) for n in (1, 2)]
+    DS1 = Disconnect("DS1")
+    PL = [PilotLight(f"PL{n}", "circulation fan east wall boiler house") for n in (1, 2)]
+    CB = [Breaker(f"CB{n}", poles=3) for n in range(11, 16)]
+    M = [Contactor(f"M{n}").spare("coil") for n in range(1, 6)]
+    MTR = [
+        Motor(f"MTR{n}", "Main circulation fan east wall boiler").pin(Earth, PE)
+        for n in range(1, 6)
+    ]
+    MTR9 = Motor("MTR9").pin(Earth, PE)
+with Sheet("S"):
+    for breaker, contactor, motor in zip(CB, M, MTR):
+        with power(L1, L2, L3), wire(breaker, contactor): load(motor)
+    with power(L1, L2, L3), wire(Or(*F), DS1):
+        with power(P, ret=N):
+            load(PL[0])
+            load(PL[1])
+        load(MTR9)
+""",
+    "motors under each other on the second page": """
+with Location("Main"):
+    CB1, CB2, CB3, CB4, CB5, CB6, CB7 = [Breaker(f"CB{n}", poles=3) for n in range(1, 8)]
+    MTR1, MTR2, MTR3 = [Motor(f"MTR{n}").pin(Earth, PE) for n in (1, 2, 3)]
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as T1: ...
+    with power(L1, L2, L3):
+        with wire(CB3) as T2: ...
+    with power(T1):
+        with wire(Or(And(CB2, Or(T1, T2, T1)), T1), CB4, CB5) as Z1:
+            with wire(CB6, CB7):
+                with power(Z1): load(MTR1)
+                load(MTR2)
+            load(MTR3)
+""",
+}
+
+
+def two_pages(name: str) -> BuiltProject:
+    """Return the build of a sheet of `CUT`."""
+    return build(
+        "from ferrule import *\nfrom ferrule.hardware.generic import *\n"
+        'L1, L2, L3 = Rail.supply("L1", "L2", "L3")\nP, N = Rail.supply("P", "N")\n'
+        f'PE = Rail.earth("PE")\n{CUT[name]}'
+    )
+
+
+def ladders(pages: Package) -> list[Placed]:
+    """Return each page that draws rows."""
+    return [page.placed for page in pages.pages if page.placed.grid.cells]
+
+
+@pytest.mark.parametrize("name", WAYS)
+@pytest.mark.parametrize("drawing", CUT)
+def test_each_page_of_a_cut_has_the_gaps_that_its_own_texts_need(drawing: str, name: str) -> None:
+    built = two_pages(drawing)
+    pages = package(built, WAYS[name])
+    assert [overlaps(placed) for placed in ladders(pages)] == [[]] * len(ladders(pages))
+    assert faults(built, pages) == []
+    # The cut measured each page with the same gaps, so each one fits its paper.
+    assert "page-too-large" not in {f.code for f in pages.findings}
+
+
+def test_a_page_after_a_cut_widens_its_own_gaps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gaps of the whole sheet leave texts on each other on page 2.1, and the rounds there part them.
+
+    The rule of the grid keeps the motors of this sheet clear without the
+    rounds, so the test turns it off.
+    """
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
+    built = two_pages("motors under each other on the second page")
+    assert [bool(overlaps(put)) for put in ladders(package(built, STYLES["iec"]))] == [False, False]
+    monkeypatch.setattr(_Placer, "lacks", lambda *_: {})
+    assert [bool(overlaps(put)) for put in ladders(package(built, STYLES["iec"]))] == [False, True]
 
 
 def test_the_page_names_the_letter_of_a_symbol_that_a_text_stands_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The name of an earth wire stands on the next motor when the two meet."""
-    monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
+    """The name of an earth wire stands on the next motor when the gap between the two stays as it is."""
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
+    monkeypatch.setattr(_Placer, "lacks", lambda *_: {})
     built = out_of_step()
     pages = package(built, STYLES["iec"])
     said = [f.problem for f in pages.findings if f.code == "page-crowded"]
@@ -447,7 +810,7 @@ def plain(self: _Placer, index: int) -> Style:
 
 
 def test_the_page_names_two_pin_names_that_have_no_room(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The two names of one line of a level box are no fixed space apart, and the page names them too."""
+    """The two names of one line of a level box stand on each other, and the page names both."""
     built = build(LONG_NAMES)
     monkeypatch.setattr(_Placer, "_look", plain)
     pages = package(built, STYLES["us"])
@@ -552,6 +915,7 @@ def test_the_rules_find_a_placement_that_gives_no_room(
     match part:
         case "the gaps":
             monkeypatch.setattr(_Placer, "_gaps", flat)
+            monkeypatch.setattr(_Placer, "lacks", lambda *_: {})
         case "the boxes":
             monkeypatch.setattr(_Placer, "_look", plain)
         case _:

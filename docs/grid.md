@@ -30,10 +30,10 @@ print(dump(page.placed.grid))
 | join | `grid.joined.rows_joined(built, number)` | the build with one row for the rows of a sheet that end at one place, such as two contactors at one motor. Compose and the check read this build |
 | compose | `grid.compose.grid(built, sheet)` | a `Grid` of the whole sheet: cells on tracks and columns |
 | check | `grid.nets.check(grid, built, sheet)`, `check_pages(pages, built, sheet)` | faults, such as a short, a wire that is not drawn, a loose side or a false line |
-| pitch | `grid.place.pitched(grid, entries, style)` | the same `Grid`, with the gap before each track that stands close under another, measured once on the whole sheet |
+| pitch | `grid.place.pitched(grid, entries, style)` | the same `Grid`, with the gap before each track that stands close under another, measured once on the whole sheet. No page has a smaller gap there |
 | cut | `grid.cut.cut(grid, built, over)` | the pages that fit, each a `Grid` |
 | layers | `grid.layers.layers(grid, built, style)` | the texts and the stubs of a page, each on an anchor |
-| place | `grid.place.place(grid, entries, style)` | a `Placed`: a place for each column, track and layer entry |
+| place | `grid.place.place(grid, entries, style)` | a `Placed`: a place for each column, track and layer entry. The placement widens the gap between two close lines until `overlaps()` finds nothing on the page that a wider gap can part. The cut measures its pages with the same placement |
 | draw | `grid.draw.draw(placed, built)` | a `Scene` of the rows of a page |
 | page | `grid.page.package(built, style)`, `grid.page.draw(built, page)` | the pages, with the border, the figures and the references |
 

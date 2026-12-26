@@ -303,7 +303,7 @@ def test_each_device_outside_the_panel_stands_in_the_box_of_its_own_location(
     found = package(built, WAYS[way])
     assert page_checks.location_faults(built, found, WAYS[way]) == []
     for page in found.pages:
-        assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+        assert overlaps(page.placed) == [], page.label
     assert len(calls) == len(found.pages)
     assert [each for call in calls for each in narrowed(call)] == []
 
@@ -366,7 +366,7 @@ def test_no_wire_number_stands_on_the_side_of_a_box_with_a_wide_text(text: str, 
     found = package(built, WAYS[way])
     assert every_box(found)
     assert page_checks.package_faults(built, found, WAYS[way]) == []
-    assert [each for page in found.pages for each in overlaps(page.placed) if not each.tight] == []
+    assert [each for page in found.pages for each in overlaps(page.placed)] == []
 
 
 @pytest.mark.parametrize("way", WAYS)

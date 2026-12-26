@@ -284,15 +284,17 @@ class Glyph:
     every other kind.
 
     `parts` is empty unless the glyph is a span: the parts of one block
-    device on tracks that follow each other, drawn as one box.
+    device on tracks under each other, drawn as one box.
     It then holds the part of each line, and `part` is the first
     of them. A part of several lines, such as a channel with two pins that
     a row uses, stands there once for each of its lines. The line of a free
-    pin holds a part only when the pin is the last one of the part.
+    pin holds a part only when the pin is the last one of the part. A line
+    with the part "" and no pin is empty. It stands on a track that no row
+    of the device takes, beside a part of several lines.
     The tracks of a span are rows, each as tall as its row needs.
 
     A span whose symbol is in `CAPSULES` is the capsule of a cable over a
-    run of its cores, in one column on tracks that follow each other.
+    run of its cores, in one column. It can have empty lines too.
     Its kind is "core", "derived" or "end", and it may
     have one line. Its last lines can be spare cores, cores that no wire
     of the build ends at. `spares` holds the marking of each, in the order
@@ -415,8 +417,9 @@ class Track:
     `pitch` is the least distance in points from the track to the track
     before it. `ferrule.grid.place.pitched` sets it from the texts of the
     whole sheet, for a "close" track and for one at a fixed space under
-    another (`fixed_tracks`). Each page that a cut makes of the track
-    keeps it. It is 0 before that, and for every other track.
+    another (`fixed_tracks`). It is 0 before that, and for every other
+    track. Each page that a cut makes of the track keeps it or widens it
+    (`ferrule.grid.place.place`).
     """
 
     kind: TrackKind
@@ -625,9 +628,8 @@ def fixed_tracks(grid: Grid) -> list[bool]:
     """Say of each track whether its line stands at a fixed space under the line of the track before.
 
     The space is `Style.line_gap`, or more when the texts of the two lines
-    need it. No text of a whole symbol, such as a tag, makes it wider. So the
-    composer moves a row or a branch further down when its symbol would meet
-    another one at such a space (`ferrule.grid.compose`).
+    need it. A text of a whole symbol, such as a tag, makes it wider only
+    where the text would meet something else (`ferrule.grid.place.place`).
 
     That holds for a track of kind "line", and for each line of a glyph
     after its first. The lines of a span are rows, each as tall as its row

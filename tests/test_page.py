@@ -17,7 +17,7 @@ from typing import Any
 import page_drawings as pages
 import pytest
 import test_shapes as shapes
-from page_checks import cites, crowds, references_of
+from page_checks import cites, references_of
 from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
@@ -33,7 +33,7 @@ from ferrule.grid.cells import CUT_KINDS, NAME_KINDS, Grid, cells_of, parts_of
 from ferrule.grid.compose import _Composer
 from ferrule.grid.layers import AtComment, AtSlot, Entry
 from ferrule.grid.page import Package, draw, package
-from ferrule.grid.place import Placed, overlaps, place, reworded
+from ferrule.grid.place import Placed, _Placer, overlaps, place, reworded
 from ferrule.grid.sheet import composed, placed
 from ferrule.ids import NodeId
 from ferrule.ladder import ladder_sheet
@@ -284,9 +284,7 @@ def test_every_page_draws_with_each_preset_and_each_text_setting(
         ]
         for page in found.pages:
             put = page.placed
-            assert [each for each in overlaps(put) if not each.tight] == []
-            tight = [p for p in put.problems if p.kind == "crowded" and crowds(p.text)]
-            assert len(tight) == len(overlaps(put))
+            assert overlaps(put) == []
             # Each crowded place is a warning of the package, which names the page.
             crowded = [f for f in found.findings if f.code == "page-crowded"]
             said = [f for f in crowded if f.problem.startswith(f"on page {page.label}, ")]
@@ -697,9 +695,9 @@ def test_every_shape_is_a_package() -> None:
 def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
     flow: Flow, pages: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # With `_meets` turned off, LS2 starts under LS1 on the second line of CB1, where its tag has
-    # no room.
-    monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
+    # LS2 starts under LS1 on the second line of CB1, where its tag has no room.
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
+    monkeypatch.setattr(_Placer, "lacks", lambda *_: {})
     built = ferrule.build(shapes._record(SHAPES["one-line or after a three-line part"]))
     style = directed(STYLE, flow)
     if pages == 2:
@@ -710,7 +708,6 @@ def test_a_crowded_place_is_a_warning_at_the_row_that_holds_it(
     found = [f for f in drawn.findings if f.code == "page-crowded"]
     assert {f.level for f in found} == {"warning"}
     assert all(f.problem.startswith("on page 2, ") for f in found)
-    assert any("LS2 starts right under another line of its row" in f.problem for f in found)
     assert any('"LS2" stands on ' in f.problem for f in found)
     # The line of the drawing that holds "with wire(CB1, Or(LS1, LS2))".
     assert {f.where.line for f in found} == {16}
@@ -720,8 +717,9 @@ def test_a_crowded_reference_is_quoted_as_the_page_prints_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The finding is made from the final text, and not from the stand-in that kept its room."""
-    # With `_meets` turned off, the terminal X1 1 stands close under the reference of a breaker.
-    monkeypatch.setattr(_Composer, "_meets", lambda *_: {})
+    # The terminal X1 1 stands close under the reference of a breaker.
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
+    monkeypatch.setattr(_Placer, "lacks", lambda *_: {})
     crowded = "a one-line branch and a name beside a breaker of three poles, issue 235"
     drawn = package(ferrule.build(shapes._record(SHAPES[crowded])), PRESETS["us"])
     (said,) = [f.problem for f in drawn.findings if f.code == "page-crowded" and "(" in f.problem]
