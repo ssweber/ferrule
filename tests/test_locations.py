@@ -29,13 +29,22 @@ from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
 from ferrule.grid import page as page_module
 from ferrule.grid.cells import Grid
-from ferrule.grid.layers import AtBox, Entry, OnGlyph
+from ferrule.grid.layers import (
+    AtBox,
+    AtComment,
+    AtLead,
+    AtList,
+    AtRoom,
+    AtWire,
+    Entry,
+    OnGlyph,
+)
 from ferrule.grid.locations import areas
 from ferrule.grid.page import Package, Page, draw, package
 from ferrule.grid.place import Placed, Put, _Placer, overlaps, place
 from ferrule.scene import Box, Polyline, Scene, Text
 from ferrule.strokes import dashes
-from ferrule.style import PRESETS, STYLE, Pen, Style
+from ferrule.style import PAPERS, PRESETS, STYLE, Pen, Style
 from ferrule.svg import svg
 
 # What `package()` gives `place()` for a page: its grid, its entries, the style and the room.
@@ -247,20 +256,21 @@ def wraps(placed: Placed) -> dict[tuple[object, str], list[str]]:
 
 
 def narrowed(call: PlaceCall) -> list[str]:
-    """Return each text in a box of a page that prints more lines than on the same page without the boxes.
+    """Return each text of a symbol that prints more lines than on the same page without the boxes.
 
-    *call* is the call that placed the page. Its references are stand-ins,
-    which can be wider than the texts that the page prints in the end.
+    The comments don't count. A comment takes the room that the columns
+    leave, and a box is part of a column. *call* is the call that placed the
+    page. Its references are stand-ins, which can be wider than the texts that
+    the page prints in the end.
     """
     grid, given, style, room = call
     placed = place(grid, given, style, room)
-    held = {i for entry in placed.entries if isinstance(entry.at, AtBox) for i in entry.at.glyphs}
     entries = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
     bare = wraps(place(grid, entries, style, room))
     return [
-        f"{text!r} prints {lines} in a box, and {bare[at, text]} without it"
+        f"{text!r} prints {lines} with the boxes, and {bare[at, text]} without them"
         for (at, text), lines in wraps(placed).items()
-        if isinstance(at, OnGlyph) and at.glyph in held and len(lines) > len(bare[at, text])
+        if isinstance(at, OnGlyph) and len(lines) > len(bare[at, text])
     ]
 
 
@@ -337,6 +347,141 @@ with Sheet("One"):
     right = max(box.x + box.w for box in ink)
     assert frame.x + frame.w - right == pytest.approx(style.line_clear)
     assert page_checks.package_faults(built, found, style) == []
+
+
+def test_a_box_does_not_narrow_a_description_outside_it(calls: list[PlaceCall]) -> None:
+    built = scattered(
+        build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").spare("contact")
+    R6 = ControlRelay("R6").spare("contact")
+with Sheet("S"):
+    with power(P):
+        with wire(LS3) as X1: ...
+    with power(X1, ret=N):
+        with wire(Or(LS4, LS5)): load(R5)
+        load(R6)
+"""),
+        "one inside",
+    )
+    found = package(built, WAYS["iec"])
+    (page,) = found.pages
+    held = {i for e in page.placed.entries if isinstance(e.at, AtBox) for i in e.at.glyphs}
+    outside = [
+        lines
+        for (at, text), lines in wraps(page.placed).items()
+        if isinstance(at, OnGlyph) and at.glyph not in held and text == "Guard door closed"
+    ]
+    assert held
+    assert outside
+    assert all(lines == ["Guard door closed"] for lines in outside)
+    assert [each for call in calls for each in narrowed(call)] == []
+    assert page_checks.package_faults(built, found, WAYS["iec"]) == []
+
+
+def test_a_side_of_a_box_leaves_the_room_of_a_text_on_a_full_level_page(
+    calls: list[PlaceCall],
+) -> None:
+    built = build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    LS1, LS3, LS4 = [LimitSwitch(f"LS{n}", "Belt") for n in (1, 3, 4)]
+    R1 = ControlRelay("R1", "Infeed belt runs in the reverse direction").spare("contact")
+with Location("Conveyor drive end"):
+    LS2 = LimitSwitch("LS2", "Belt")
+with Sheet("One"):
+    with power(P, ret=N), wire(LS1, LS2, LS3, LS4): load(R1)
+""")
+    style = replace(WAYS["us"], sheet_size=PAPERS["letter"])
+    found = package(built, style)
+    (page,) = found.pages
+    (lines,) = [each for (_, text), each in wraps(page.placed).items() if text.startswith("Infeed")]
+    assert lines == ["Infeed belt runs in the", "reverse direction"]
+    assert [each for call in calls for each in narrowed(call)] == []
+    assert page_checks.package_faults(built, found, style) == []
+
+
+def test_a_text_wraps_when_a_box_moves_a_wire_number_beside_it(calls: list[PlaceCall]) -> None:
+    built = build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    S8, S12 = [Pushbutton(f"S{n}", contacts="NC") for n in (8, 12)]
+    S13, S16 = [LimitSwitch(f"S{n}") for n in (13, 16)]
+    S17 = Pushbutton("S17", "Tank level is high", contacts="NO")
+    R2, R4, R6 = [ControlRelay(f"R{n}") for n in (2, 4, 6)]
+with Location("Field"):
+    S7 = LimitSwitch("S7")
+    S11, S14, S15 = [Pushbutton(f"S{n}", contacts="NO") for n in (11, 14, 15)]
+    S22 = Pushbutton("S22", contacts="NC")
+    R1, R3 = [PilotLight(f"R{n}", color="green") for n in (1, 3)]
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(Or(S7, ~S8)): load(R1)
+        with wire(R2, S11, ~S12, S13): load(R3)
+        comment("Runs the pump when the guard door is closed and the tank is not empty.")
+        with wire(R2, S14, S15, S16, S17): load(R4)
+        with wire(~S22): load(R6)
+""")
+    found = package(built, replace(WAYS["iec"], comments="start"))
+    (page,) = found.pages
+    assert "page-crowded" not in [each.code for each in found.findings]
+    (call,) = calls
+    # Without the boxes, the number stands elsewhere, and the text has room on one line.
+    assert narrowed(call) == [
+        "'Tank level is high' prints ['Tank level is', 'high'] with the boxes, "
+        "and ['Tank level is high'] without them"
+    ]
+    assert overlaps(page.placed) == []
+
+
+@pytest.mark.parametrize("way", STYLES)
+def test_a_text_with_a_kept_width_stands_on_nothing(way: str, calls: list[PlaceCall]) -> None:
+    built = build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    LS1, LS2, LS3, LS4 = [LimitSwitch(f"LS{n}", "Tank level is high") for n in (1, 2, 3, 4)]
+    R1 = ControlRelay("R1", "Pump number one starter main breaker")
+    R2 = ControlRelay("R2", "Infeed belt runs in the reverse direction")
+with Location("Field"):
+    PB1 = Pushbutton("PB1", "Start", contacts="NO")
+with Sheet("One"):
+    with power(P, ret=N):
+        comment("Runs the pump when the guard door is closed and the tank is not empty.")
+        with wire(LS1("20", color="VIO"), PB1, LS2("21", color="VIO")): load(R1)
+        comment("The belt stops at the end of the shift.")
+        with wire(R1, Or(LS3("22", color="VIO"), R2), LS4): load(R2)
+""")
+    package(built, STYLES[way])
+    kinds = set()
+    for grid, entries, style, room in calls:
+        track = len(grid.tracks) - 1
+        entries = (*entries, Entry("labels", AtRoom(track), "A note under the rows"))
+        placer = _Placer(grid, entries, style, room)
+        placer.sized()
+        # Every text outside the box wants far more room than there is beside its symbol.
+        outside = [
+            index
+            for index in placer.kept
+            if isinstance(at := entries[index].at, OnGlyph) and at.glyph not in placer.box_of
+        ]
+        assert outside
+        placer.kept |= dict.fromkeys(outside, 1000.0)
+        page = placer._settled(quick=False)
+        assert overlaps(page) == []
+        kinds |= {type(entries[put.entry].at) for put in page.puts if put.texts}
+    assert {AtLead, AtWire, AtList, AtComment, AtRoom, AtBox} <= kinds
 
 
 @pytest.mark.parametrize(
@@ -419,16 +564,20 @@ def test_the_check_finds_a_box_with_no_name_or_with_the_text_of_another_symbol()
 
 
 @pytest.mark.parametrize(
-    ("way", "step"),
+    ("way", "step", "parted"),
     [
         # A name is wide along the lines of a level page, and across those of an upright one.
-        ("us", "_fit_boxes_along"),
-        ("iec-level", "_fit_boxes_along"),
-        *((way, "_fit_boxes_across") for way in STYLES),
+        # `_part` grows those bands too, for the sides and for the texts. So a side there lacks
+        # room only when both steps leave it out. The other bands have the one step alone.
+        ("us", "_fit_boxes_along", False),
+        ("iec-level", "_fit_boxes_along", False),
+        ("iec", "_fit_boxes_across", False),
+        ("us", "_fit_boxes_across", True),
+        ("iec-level", "_fit_boxes_across", True),
     ],
 )
 def test_the_check_finds_a_side_with_no_room(
-    way: str, step: str, monkeypatch: pytest.MonkeyPatch
+    way: str, step: str, parted: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def still(self: _Placer, laid: Any) -> None:
         sizes = [list(each) for each in (self.before, self.after, self.above, self.below)]
@@ -437,6 +586,8 @@ def test_the_check_finds_a_side_with_no_room(
 
     real = getattr(_Placer, step)
     monkeypatch.setattr(_Placer, step, still)
+    if not parted:
+        monkeypatch.setattr(_Placer, "_part", lambda self, columns: None)
     # In these drawings, symbols of two locations stand one over the other.
     ids = ("a terminal group, an or, later, 1 lines", "two prox on one return core")
     stacked = [scattered(build(c.values[0])) for c in COMPOSED if c.id in ids]
