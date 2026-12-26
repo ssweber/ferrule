@@ -372,11 +372,11 @@ SILENT: dict[str, tuple[str, list[str]]] = {
     # Two rows that land on TB[1] are left out. Without them, R1 reaches P only.
     "another finding: left-out rows on a terminal": (
         panel(
-            f"{TB}\n{LS1}\n{LS2}\n{LS3}\n{R1}",
+            f"{TB}\n{LS1}\n{LS3}\n{R1}",
             "with power(P):\n    with wire(LS1): load(R1)\n"
             "with power(TB[1]):\n    with wire(LS3): load(R1)\n"
             "with power(P): feed(TB[1])\n"
-            "with power(N2):\n    with wire(LS2): feed(TB[1])\n"
+            "with power(N2): feed(TB[1])\n"
             "R1.pin(Return, P)",
         ),
         ["rows-joined"],

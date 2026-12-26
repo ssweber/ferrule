@@ -650,9 +650,9 @@ class Contact(Through):
     the NO and the NC contact of one relay, get no finding. An output that
     the type's `moves` lists is that of a solid-state relay, and it counts as
     a contact where rows meet. Rows from contacts, or from contacts and one
-    transistor output, may meet. At a terminal they must come from one
-    supply. When they also lead back to one wire there, they get the warning
-    `paths-meet`.
+    transistor output, may meet. At a terminal, they get a warning when they
+    can join two supplies (`supplies-meet`), or when they lead back to one wire
+    (`paths-meet`).
 
     `until_mounted=True` marks a contact that the device has only while no
     block is mounted whose parts join the contact's family. An e-stop's

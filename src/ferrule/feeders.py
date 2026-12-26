@@ -24,8 +24,8 @@ The output of a solid-state relay counts as a contact.
 
 Two rules hold only at a terminal, a bank or a core:
 
-- Rows from two supplies are an error, also with a contact in each row. The
-  same goes for two loop transmitters.
+- Rows from two supplies are an error when wires alone join the two. Else
+  the rows stand (`supplies-meet`). Two loop transmitters are an error.
 - Rows from starters may meet when there are two or more, and nothing else
   that is wired there could feed the place. The starters may then come from
   two supplies. A starter is a contactor or a soft starter
@@ -233,7 +233,7 @@ def _protects(rec: DeviceRec, name: str) -> bool:
     return isinstance(part, Through) and (part.protects is not None or trips(rec, name))
 
 
-def _supply(source: Node) -> Hashable:
+def supply_of(source: Node) -> Hashable:
     """Return what is equal for two sources of one supply, such as two lines or a plus and a minus.
 
     The outputs of one device count as one supply. The test outputs of a
@@ -260,10 +260,13 @@ class Feeders:
     in the order of their names, each pole both ways round. `upstream` adds the
     main poles of the starters to `closed`, each from its load pin to its line
     pin. `starters` lists each contactor and soft starter with the load pins
-    of its main poles.
+    of its main poles. `clashes` has each terminal where `refuses()` found that
+    parts, and not wires alone, join two supplies, with the sources that can
+    meet there.
     """
 
     def __init__(self, project: RecordedProject, col: Collected) -> None:
+        self.clashes: dict[int, set[int]] = {}
         self.sides: dict[frozenset[int], Side] = {}
         for rec in project.devices:
             for name, part in rec.parts.items():
@@ -291,7 +294,7 @@ class Feeders:
         for a, b, side in poles:
             if not side.carries:
                 for start, end, forward in ((a, b, True), (b, a, False)):
-                    feed = _Feed(self._run(start), side, forward)
+                    feed = _Feed(self._run(start), side, forward, self._bit.get((a, b), 0))
                     self._opens.setdefault(self._run(end), []).append(feed)
 
     def _read_conductors(self, col: Collected, poles: list[tuple[int, int, Side]]) -> None:
@@ -316,7 +319,7 @@ class Feeders:
         for n in sources:
             on = self._sources.setdefault(self._node(n), {})
             if col.nodes[n].source:
-                on[n] = _supply(col.nodes[n])
+                on[n] = supply_of(col.nodes[n])
         # Where a row lands, the resolver keeps the row and not the `.pin()`.
         out = {b for _, b in col.poles} | {n.index for n in col.nodes if n.source}
         landed = {self._node(b) for _, b in rows}
@@ -330,7 +333,7 @@ class Feeders:
         contacts.sort(key=lambda p: (name_order(p[2].text), col.nodes[p[0]].key))
         self._contacts = [side for _, _, side in contacts]
         self._throws = [throw_of(side.rec, side.name, side.nc)[:2] for side in self._contacts]
-        bits = {(a, b): 1 << i for i, (a, b, _) in enumerate(contacts)}
+        self._bit = {(a, b): 1 << i for i, (a, b, _) in enumerate(contacts)}
         self._into: dict[int, list[_Feed]] = {}
         # The nodes that a conductor leads to from each node.
         self._after: dict[int, list[int]] = {}
@@ -343,7 +346,7 @@ class Feeders:
         for start, end in [*rows, *pinned, *((b, a) for a, b in pinned)]:
             self._add(end, _Feed(self._node(start)))
         for a, b, side in poles:
-            bit = bits.get((a, b), 0)
+            bit = self._bit.get((a, b), 0)
             feed = _Feed(self._node(a), side, bit=bit)
             self._add(b, feed)
             if b in ends:
@@ -391,11 +394,13 @@ class Feeders:
         starters that feed the point. The two are a pair, such as a reversing
         pair, and `contactors-both-on` is the finding about them. The first
         round finds these points, and the second one follows the starters that
-        feed any other point.
+        feed any other point. The search skips a way whose contacts are never
+        closed together.
         """
         paired = {place}
         for second in (False, True):
             walk = [place]
+            needs = {place: 0}  # The contacts that are on every way to a point.
             for at in walk:
                 for feed in self._opens.get(at, []):
                     if feed.starter is not None and feed.forward:
@@ -403,9 +408,12 @@ class Feeders:
                             continue
                     elif feed.starter is not None and not second:
                         paired.add(feed.start)
+                    if not self._can_close(way := needs[at] | feed.bit):
+                        continue
                     if feed.start in self._live:
                         return True
-                    if feed.start not in walk:
+                    if (less := way & needs.get(feed.start, -1)) != needs.get(feed.start):
+                        needs[feed.start] = less
                         walk.append(feed.start)
         return False
 
@@ -486,27 +494,39 @@ class Feeders:
             return False
         # A wire of an `Or` can put the start of a row on the place itself.
         feeds = [feed for feed in feeds if feed.start != place]
-        others = self._beside(place) if terminal else []
+        others = [*self._beside(place), _Feed(place)] if terminal else []
         if self._shorts([*feeds, *others], place) or self.past_parts(rows):
             return True
         if not terminal or self.starters_meet(rows[0].b):
             return False
-        # Whether other rows of starters may meet is an open question (#420). Until then
-        # they don't, not even through two contacts that are never closed together. Rows from
-        # one pole, such as two fuses after it, start at one point.
+        ways = [self._back(feed, place) for feed in feeds]
+        sides = [self._sides(way) for way in [*ways, *(self._back(x, place) for x in others)]]
+        every = [{*x.values()} for i, x in enumerate(sides) if x or i < len(feeds)]
+        if any(each != every[0] for each in every):
+            wired = [self._back(x, place, lambda _: False) for x in [*feeds, *others]]
+            if all(every) and len({*self._sides(set().union(*wired)).values()}) < 2:
+                needs = [self._needs(x, place) for x in [*feeds, *others]]
+                self.clashes[rows[0].b] = {
+                    n
+                    for (one, a), (two, b) in combinations(zip(sides, needs, strict=True), 2)
+                    if one and two and {*one.values()} != {*two.values()} and self._can_close(a | b)
+                    for n in (*one, *two)
+                }
+            return True
+        # Rows from one pole, such as two fuses after it, start at one point.
         poles = [self._starter_poles(feed, place) for feed in feeds]
         if all(poles) and not set.intersection(*poles):
-            return True
-        ways = [self._back(feed, place) for feed in feeds]
-        supplies = [{*self._sides(way).values()} for way in ways]
-        beside = [{*self._sides(self._back(feed, place)).values()} for feed in others]
-        beside.append({*self._sides([place]).values()})
-        every = [*supplies, *filter(None, beside)]
-        if any(each != every[0] for each in every):
             return True
         # Rows that no source reaches must have a point in common that isn't fed from this place.
         common = set.intersection(*ways) if ways else {place}
         return not every[0] and (not common or any(place in way for way in ways))
+
+    def _needs(self, feed: _Feed, *seen: int) -> int:
+        """Return a bit for each contact on the way through *feed*, back to where ways join."""
+        into = [x for x in self._into.get(feed.start, []) if x.start not in seen]
+        if len(into) != 1 or feed.start in self._sources:
+            return feed.bit
+        return feed.bit | self._needs(into[0], feed.start, *seen)
 
     def _shorts(self, feeds: Iterable[_Feed], place: int) -> bool:
         """Say whether *feeds* bring two sides of one supply to *place* through `closed` parts."""

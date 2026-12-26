@@ -921,9 +921,9 @@ def test_rows_with_two_points_on_one_line_side(tmp_path: Path, text: str, pin: s
     assert [f.code for f in built.findings] == ["rows-joined"]
     joined = built.findings[0]
     assert joined.level == "error"
-    assert joined.problem == (
-        f"These lines come from different points, and {pin} would connect them."
-    )
+    # The message names two supplies, and two circuits of one supply have no name.
+    points = "N2 and P" if text == JOINED["two rails"][0] else "different points"
+    assert joined.problem == f"These lines come from {points}, and {pin} would connect them."
     assert joined.hint == (
         "start these lines from one point, or use a part with a line side of its own"
     )

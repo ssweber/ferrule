@@ -250,16 +250,16 @@ def test_two_rets_to_one_bank_wire_the_terminal_that_comes_first_on_the_strip(
 
 
 @pytest.mark.parametrize(
-    "feeds",
+    ("feeds", "points"),
     [
         # P comes to TB[1], and N1 to the whole bank.
-        "with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n",
+        ("with power(P): feed(TB[1])\nwith power(N1): feed(TB.A)\n", "different points"),
         # P comes to TB[1] and N2 to TB[3], and no row names the bank whole.
-        "with power(P): feed(TB[1])\nwith power(N2): feed(TB[3])\n",
+        ("with power(P): feed(TB[1])\nwith power(N2): feed(TB[3])\n", "N2 and P"),
     ],
 )
 def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(
-    tmp_path: Path, feeds: str
+    tmp_path: Path, feeds: str, points: str
 ) -> None:
     # The message names the bank once, and none of its terminals.
     text = panel(
@@ -268,9 +268,7 @@ def test_rows_that_meet_on_a_bank_and_on_its_terminal_name_the_bank(
     )
     _, built = build_any(tmp_path, text)
     (finding,) = [f for f in built.findings if f.code == "rows-joined"]
-    assert finding.message == (
-        "These lines come from different points, and TB:A would connect them."
-    )
+    assert finding.message == f"These lines come from {points}, and TB:A would connect them."
 
 
 def test_two_combs_on_one_place(tmp_path: Path) -> None:

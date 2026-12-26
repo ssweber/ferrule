@@ -325,12 +325,12 @@ def test_another_circuit_on_a_terminal_in_an_or(tmp_path: Path, branches: tuple[
     assert "rows-joined" not in {f.code for f in built.errors}
     (meet,) = [f for f in built.findings if f.code == "paths-meet"]
     assert "3 paths from P lead to TB:4" in meet.message
-    # From another rail, the row is an error.
+    # From another rail, the row only gets the warning of its contact.
     after = after.replace("power(P)", "power(N2)")
     _, built = build_text(tmp_path, or_row(*branches, more=LS2, after=after), "panel.py")
-    (joined,) = built.errors
-    assert joined.code == "rows-joined"
-    assert "TB:4 would connect them" in joined.message
+    assert built.errors == []
+    (meet,) = [f for f in built.findings if f.code == "supplies-meet"]
+    assert meet.message == "These lines come from N2 and P, and TB:4 can connect them."
 
 
 # Two starters. Each writes the branches of its Or, and some have a row or two more.
@@ -370,7 +370,7 @@ def test_two_starters_on_one_terminal(tmp_path: Path, name: str, rail: str, flip
     text = panel("\n".join(devices), rows + more).replace("~STOP", "STOP")
     _, built = build_text(tmp_path, text, "panel.py")
     if rail == "N2":
-        assert "rows-joined" in {f.code for f in built.errors}
+        assert [f.code for f in built.findings] == ["supplies-meet"]
         return
     # The starters share the rail. The warning names the paths of both, with their stop buttons.
     (meet,) = built.findings
@@ -456,11 +456,14 @@ SHARED_TEXTS = {
 def test_the_wires_of_an_or_are_no_proof_of_one_circuit(tmp_path: Path, text: str) -> None:
     _, built = build_text(tmp_path, text, "panel.py")
     two_rails = "power(N2)" in text
-    code, other = ("rows-joined", "paths-meet") if two_rails else ("paths-meet", "rows-joined")
-    assert other not in {f.code for f in built.findings}
-    joined = [f for f in built.findings if f.code == code]
-    assert joined
-    assert all("TB:5" in f.message or "TB:B" in f.message for f in joined)
+    code, other = ("supplies-meet", "paths-meet")[:: 1 if two_rails else -1]
+    assert not {other, "rows-joined"} & {f.code for f in built.findings}
+    met = [f.message for f in built.findings if f.code == code]
+    assert met
+    if two_rails:
+        assert all(m.startswith("These lines come from N2 and P, and TB:") for m in met)
+    else:
+        assert all("TB:5" in message or "TB:B" in message for message in met)
 
 
 # The Or joins Y to B, and the one row on TB[4] passes. So the rows on TB[2] are one circuit.
@@ -483,9 +486,11 @@ def test_an_or_wire_counts_once_its_terminal_passes(tmp_path: Path) -> None:
 def test_an_or_wire_never_counts_if_its_terminal_fails(tmp_path: Path) -> None:
     rows = f"{PASSED_ROWS}\nwith power(N2): feed(TB[4])"
     _, built = build_text(tmp_path, panel(PASSED_DEVICES, rows), "panel.py")
-    joined = [f.message for f in built.errors if f.code == "rows-joined"]
-    assert any("TB:4" in m for m in joined)
-    assert any("TB:2" in m for m in joined)
+    (joined,) = [f.message for f in built.errors if f.code == "rows-joined"]
+    assert "TB:4" in joined
+    # The rows on TB[2] stand. Y brings N2 there through LS3 alone.
+    (met,) = [f.message for f in built.findings if f.code == "supplies-meet"]
+    assert met == "These lines come from N2 and P, and TB:2 can connect them."
 
 
 def test_a_wire_across_a_contact_in_an_or_is_a_bypass(tmp_path: Path) -> None:
@@ -506,10 +511,8 @@ def test_a_strip_without_a_list_is_as_before(tmp_path: Path) -> None:
 # Two rows bring different circuits to one place. The last item names the terminals of the place.
 TWO_CIRCUITS = {
     "one terminal": (
-        f"{TB}\n{LS1}\n{LS2}\n{R1N}",
-        "with power(P):\n    with wire(LS1): feed(TB[1])\n"
-        "with power(N2):\n    with wire(LS2): feed(TB[1])\n"
-        "with power(TB[1]): load(R1)",
+        f"{TB}\n{R1N}",
+        "with power(P): feed(TB[1])\nwith power(N2): feed(TB[1])\nwith power(TB[1]): load(R1)",
         "TB:1",
     ),
     "one bank": (
@@ -550,9 +553,7 @@ def test_two_circuits_on_one_place(tmp_path: Path, name: str) -> None:
     (joined,) = [f for f in built.findings if f.level == "error"]
     pins = TWO_CIRCUITS[name][2]
     assert joined.code == "rows-joined"
-    assert joined.problem == (
-        f"These lines come from different points, and {pins} would connect them."
-    )
+    assert joined.problem == f"These lines come from N2 and P, and {pins} would connect them."
     assert len(joined.frames) == 2
     # The build leaves the rows out, so no point has two rails.
     assert all(len(p.rails) < 2 for p in built.points)

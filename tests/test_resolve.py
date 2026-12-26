@@ -116,6 +116,7 @@ from test_nesting import ORDER_CASES as NESTING_CASES
 from test_paths_meet import JOINED as PATHS_JOINED
 from test_paths_meet import MEET_TEXTS as PATHS_MEET
 from test_paths_meet import ONE_OR as PATHS_ONE_OR
+from test_paths_meet import TWO_SUPPLIES as PATHS_TWO_SUPPLIES
 from test_ret import BASIC as RET_BASIC
 from test_ret import JUMPERED as RET_JUMPERED
 from test_ret import NAMED as RET_NAMED
@@ -534,6 +535,7 @@ ORDERS = {
     **{f"strip, {name} in error": text for name, text in STRIP_MISTAKES.items()},
     **{f"paths, {name}": text for name, text in PATHS_MEET.items()},
     **{f"paths, {name} in error": text for name, text in PATHS_JOINED.items()},
+    **{f"supplies, {name}": text for name, text in PATHS_TWO_SUPPLIES.items()},
     **{f"one Or, {name}": text for name, text in PATHS_ONE_OR.items()},
     **{f"terminals, {name}": text for name, text in TERMINALS_GOOD.items()},
     **{f"banks, {name}": text for name, text in BANKS_GOOD.items()},
@@ -837,18 +839,17 @@ MEET_PAST_TERMINALS = {
         f"strip, or, {name}": [["LS2:14", "M1:14", "START:14"]]
         for name in ("nested", "nested in an And", "three ends")
     },
-    # On two rails these are errors. The build leaves out the rows on the shared terminal,
-    # and the wires of the Ors still meet there. On one rail the paths meet.
+    # On two rails, contacts join two supplies. On one rail the paths meet.
     **{
         f"strip, or wires, {name}, {rails}": [["LS1:14", end]]
         for name, end in (
             ("terminals only", "LS2:14"),
             ("terminals and a bank only", "LS2:14"),
             ("branches that start at a point", "LS2:14"),
-            ("contacts in one", "LS4:14"),
         )
         for rails in ("two rails", "one rail")
     },
+    "strip, or wires, contacts in one, two rails": [["LS1:14", "LS3:14", "LS4:14"]],
     "strip, or wires, contacts in one, one rail": [["LS1:14", "LS3:14", "LS4:14"]],
     **{
         f"strip, or meets, {name}": [["M1:14", "START:14"]]
@@ -891,6 +892,20 @@ MEET_PAST_TERMINALS = {
         f"paths, {name}": [["START2:14", "START:14", "TEST:14"]]
         for name in ("another row's Or", "another row's Or through a terminal")
     },
+    # Contacts join two supplies here.
+    **{
+        f"supplies, {name}": [["LS1:14", "LS2:14"]]
+        for name in ("two rails", "branches of an Or from two rails")
+    },
+    **{
+        f"supplies, {name}": [["C1:14", "C2:14", "START1:14", "START2:14"]]
+        for name in ("two starters on two rails", "two starters on one bank and two rails")
+    },
+    **{
+        f"supplies, {name}": [["LS1:14", "LS2:14", "LS3:14"]]
+        for name in ("another rail at the coil", "a switch pinned to the place")
+    },
+    "supplies, a fuse pinned from another rail": [["FU1:2", "LS1:14", "LS2:14"]],
     # The branches of one Or meet here. They get no warning, but their places still join points.
     **{
         f"one Or, {name}": [["M1:14", "START:14"]]
