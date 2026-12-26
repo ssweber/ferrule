@@ -9,10 +9,32 @@ A row can also name one terminal of a bank, such as `TB2[3]`. That wire
 gets no pick. The code counts it on its terminal before it reads the lock
 and makes new picks.
 
-New picks go left to right, in source order. The lock keeps each pick, keyed
-by the bank and the other end of the wire: `TB2:P LS1:13`. If several
-ends print the same key, each takes a place, and the lock saves none of
-those picks.
+A field wire leaves the location of the strip, or ends at a cable core. Every
+other wire is a panel wire, also one to a rail outside every `Location` block.
+
+The build picks by line. A line is a wire that arrives at a written name, as in
+`wire(LS1, TB2.P, LS2)`, with the wires that leave from that name. When several
+field wires leave, only the first is in the line. Every other wire is a line of
+its own, such as each one from `power(TB2.P)`. The lines go in this order, and
+otherwise in source order:
+
+1. Wires that join two banks. They can't move to another bank.
+2. Lines that a join or the lock began.
+3. Lines with a field wire.
+4. The panel wires of 2 and 3 that find no room beside their line.
+5. The other lines.
+
+In a line, the panel wires that leave go last.
+
+A line goes to the first terminal of its bank with room for all of it, or else
+with the most room. A line with a field wire avoids a terminal that already has
+a field wire, while another one has as much room. When a bank is full, its wires
+go to a bank that is joined to it. With `wires=1`, no wires can share a terminal,
+so each one is a line of its own and none counts as a field wire.
+
+The lock keeps each pick, keyed by the bank and the other end of the wire:
+`TB2:P LS1:13`. If several ends print the same key, each takes a place, and
+the lock saves none of those picks.
 
 The build never picks a terminal that an entry names, even when the entry
 matches nothing in the drawing. A finding reports such an entry. An entry
@@ -25,17 +47,19 @@ does not show.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from ferrule.connect import groups
-from ferrule.ids import BankId, TerminalId
+from ferrule.ids import BankId, CoreId, TerminalId
 from ferrule.project import DeviceRec
 
 if TYPE_CHECKING:
     from ferrule.resolve import Model, ModelWire
     from ferrule.strips import BankRec
+
+Origin = Literal["derived", "lock", "unkeyed"]
 
 
 @dataclass(frozen=True)
@@ -45,7 +69,7 @@ class Pick:
     strip: DeviceRec
     number: int | str
     key: str
-    origin: Literal["derived", "lock", "unkeyed"]
+    origin: Origin
 
     @property
     def id(self) -> TerminalId:
@@ -203,6 +227,7 @@ def _banks(
     col, picks, lock = model.collected, model.picks, model.lock
     marks = [mark for bank in listed for mark in bank.marks]
     room: dict[int, float] = {}
+    fielded: set[int] = set()  # The places that have a field wire.
     places_of: dict[int, tuple[int, ...]] = {}
     for bank in listed:
         places = range(len(room), len(room) + len(bank.marks))
@@ -223,9 +248,17 @@ def _banks(
             picks.no_comb.append((rec, bank))
     # Each wire end on a bank, with the terminals that it may land on.
     lands: dict[tuple[ModelWire, int], tuple[int, ...]] = {}
-    joins: list[tuple[ModelWire, int]] = []
+    joins: set[tuple[ModelWire, int]] = set()
+    from_field: set[tuple[ModelWire, int]] = set()
     # The wires on each terminal that a row names, by its node.
     named: dict[int, list[ModelWire]] = {}
+    # The names that a wire arrives at, and the first field wire that leaves from each of them.
+    names = {wire.connection.b_by for wire in model.wires} - {None}
+    first: dict[object, tuple[ModelWire, int]] = {}
+    # The panel wires that leave from such a name.
+    panel_leaves: set[tuple[ModelWire, int]] = set()
+    # The line of each wire end: such a name, or else the end alone.
+    line_of: dict[tuple[ModelWire, int], object] = {}
     # The keys that the lock may still hold from before a row named the terminal.
     old: list[str] = []
     for wire in model.wires:
@@ -238,12 +271,27 @@ def _banks(
                 named.setdefault(at, []).append(wire)
                 old += [f"{model.text(bank)} {model.text(n)}" for n in (far, beside)]
                 continue
+            end = wire, bank
             others = [b for b in places_of if b != bank and joined(b) == joined(bank)]
             if beside in others:
                 # A wire that joins two banks stays on both of them.
-                joins.append((wire, bank))
+                joins.add(end)
                 others = []
-            lands[wire, bank] = sum((places_of[b] for b in others), places_of[bank])
+            lands[end] = sum((places_of[b] for b in others), places_of[bank])
+            line_of[end] = end
+            if of_node[bank].wires == 1:
+                continue
+            if _in_field(model, wire, bank):
+                from_field.add(end)
+            by = c.a_by if at == c.a else c.b_by
+            if by not in names:
+                continue
+            line_of[end] = by
+            if at == c.a and c.kind != "or":
+                if end not in from_field:
+                    panel_leaves.add(end)
+                elif first.setdefault(by, end) != end:
+                    line_of[end] = end
     # If a wire that the build picks a terminal for has the same key, the entry is that wire's.
     picks.named += [key for key in dict.fromkeys(old) if key in picks.stale]
     for node, wires in named.items():
@@ -256,12 +304,24 @@ def _banks(
             took = min(left, max(room[n], 0))
             room[n] -= took
             left -= int(took)
+        if any(_in_field(model, wire, node) for wire in wires):
+            fielded.update(places)
         if left:
             combs_on = tuple(combed[n] for n in places)
             picks.full.append(Full(rec, of_node[bank], at, tuple(wires), combs_on, int(have)))
     for place, mark in enumerate(marks):
         if TerminalId(rec.tag, str(mark)) in spares:
             room[place] = min(room[place], 0)
+    # The places that each line has.
+    spots = defaultdict[object, set[int]](set)
+
+    def put(end: tuple[ModelWire, int], place: int, origin: Origin) -> None:
+        room[place] -= 1
+        spots[line_of[end]].add(place)
+        if end in from_field:
+            fielded.add(place)
+        picks.banks[end] = Pick(rec, marks[place], keys[end], origin)
+
     locked = [(node, entry) for node in places_of for entry in entries[node]]
     for bank, entry in locked:
         key, text, wire = entry.key, entry.number, entry.wire
@@ -269,26 +329,58 @@ def _banks(
             continue
         allowed = lands[wire, bank] if wire is not None else tuple(room)
         place = next((n for n in allowed if str(marks[n]) == text and room[n] > 0), None)
-        if place is not None:
+        if place is not None and wire is not None:
+            put((wire, bank), place, "lock")
+        elif place is not None:
             room[place] -= 1
-            if wire is not None:
-                picks.banks[wire, bank] = Pick(rec, marks[place], key, "lock")
         elif wire is not None and TerminalId(rec.tag, text) in spares:
             picks.marked[key] = f"{rec.tag}:{text}"
         elif wire is not None:
             picks.wrong_banks.append(key)
-    # `joins` goes first, because those wires have only one bank to land on.
-    for wire, bank in dict.fromkeys([*joins, *lands]):
-        key = keys[wire, bank]
-        ambiguous = key in picks.ambiguous
-        if not ambiguous and key in lock.terminals:
-            continue
-        allowed = lands[wire, bank]
-        place = next((n for n in allowed if room[n] > 0), None)
+
+    # The wires of each line that have no terminal yet.
+    lines: defaultdict[object, list[tuple[ModelWire, int]]] = defaultdict(list)
+    for end in lands:
+        if keys[end] in picks.ambiguous or keys[end] not in lock.terminals:
+            lines[line_of[end]].append(end)
+
+    def turn(end: tuple[ModelWire, int]) -> tuple[bool, int]:
+        line = lines[line_of[end]]
+        begun = spots[line_of[end]] or not joins.isdisjoint(line)
+        return end not in joins, 0 if begun else 1 + from_field.isdisjoint(line)
+
+    def settle(end: tuple[ModelWire, int]) -> None:
+        wire, bank = end
+        near, own, left = spots[line_of[end]], places_of[bank], lines[line_of[end]]
+        taken = set() if from_field.isdisjoint(left) else fielded
+        place = min(
+            (n for n in lands[end] if room[n] > 0),
+            key=lambda n: (n not in near, n not in own, -min(room[n], len(left)), n in taken),
+            default=None,
+        )
+        left.remove(end)
         if place is None:
             picks.no_room.setdefault(bank, []).append(wire)
         else:
-            room[place] -= 1
-            picks.banks[wire, bank] = Pick(
-                rec, marks[place], key, "unkeyed" if ambiguous else "derived"
-            )
+            put(end, place, "unkeyed" if keys[end] in picks.ambiguous else "derived")
+
+    # The panel wires go last in their line, so the first field wire is on its terminal.
+    by_line = (sorted(line, key=panel_leaves.__contains__) for line in lines.values())
+    turns = {end: turn(end) for line in by_line for end in line}
+    order = sorted(turns, key=turns.__getitem__)
+    late: list[tuple[ModelWire, int]] = []
+    for end in (end for end in order if turns[end][1] < 2):
+        near = spots[line_of[end]]
+        if end in from_field or end in joins or not near or any(room[n] > 0 for n in near):
+            settle(end)
+        else:
+            late.append(end)
+    for end in [*late, *(end for end in order if turns[end][1] == 2)]:
+        settle(end)
+
+
+def _in_field(model: Model, wire: ModelWire, at: int) -> bool:
+    """Say whether *wire* is a field wire at its end *at*, a terminal or a bank."""
+    c, nodes = wire.connection, model.collected.nodes
+    far = nodes[c.b if c.a == at else c.a]
+    return isinstance(far.id, CoreId) or far.location not in ("", nodes[at].location)

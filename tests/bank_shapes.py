@@ -994,10 +994,37 @@ WRONG = {
     ),
 }
 
+
+def _from_field(row: str) -> str:
+    """Return a drawing of *row* on a bank of four terminals, with each limit switch in the field."""
+    text = _drawing(_FOUR, _sheets(f"P > N / {row}"))
+    switches = [line for line in text.splitlines() if re.match(r" +LS\d+ = ", line)]
+    kept = [line for line in text.splitlines() if line not in switches]
+    at = kept.index('with Sheet("A"):')
+    return "\n".join([*kept[:at], 'with Location("Field"):', *switches, *kept[at:]]) + "\n"
+
+
+# A branch of an `Or` ends at the bank. The wire that joins it to the others also comes from the
+# field, and it lands on the terminal of the branch, so the page draws that terminal once.
+FROM_FIELD = {
+    f"bank, an Or from the field, {name}": _from_field(f"with wire(Or({branches})): load(R1)")
+    for name, branches in {
+        "whose first branch ends at the bank": "And(LS1, TB.A), LS2",
+        "whose last branch ends at the bank": "LS2, And(LS1, TB.A)",
+        "whose first of three branches ends at the bank": "And(LS1, TB.A), LS2, LS3",
+        "whose second of three branches ends at the bank": "LS2, And(LS1, TB.A), LS3",
+        "whose branches both end at the bank": "And(LS1, TB.A), And(LS2, TB.A)",
+        "whose two of three branches end at the bank": "And(LS1, TB.A), And(LS2, TB.A), LS3",
+    }.items()
+}
 BANKS = {
     f"bank, {name}": _drawing(strip, _sheets(*bodies))
     for name, (strip, bodies) in _DRAWINGS.items()
-} | {"bank, a box of terminals in the field": _FIELD_BOX, "bank, two screws of one supply": _SUPPLY}
+} | FROM_FIELD
+BANKS |= {
+    "bank, a box of terminals in the field": _FIELD_BOX,
+    "bank, two screws of one supply": _SUPPLY,
+}
 
 
 def _combs() -> dict[str, str]:

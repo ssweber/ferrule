@@ -15,6 +15,7 @@ To change a ruling, ask Sam, and change the line here in the same pull request.
 - **A `.pin()` never says which core or terminal its wire passes through.** One row feeds the shared core, and each device names the core.
 - **The build never picks a cable core.** A row names it.
 - **A row names a terminal or a bank, never a whole strip.** The build picks a terminal only inside a bank.
+- **One written name in a row is one terminal.** The wire that arrives at `TB.A` and the wires that leave from it share the terminal while it has room, also at an `Or`. While the wires fit, the page draws the name once, where the row writes it. When several field wires leave from one name, as in `power(TB.P)`, each gets a terminal of its own while the bank has a free one. The first of them shares the terminal of the wire that arrives, if there is one.
 - **`power()` never starts at a switch in the middle of another row.** Name the point with `as`.
 - **An earth rail is declared.** The build never works it out from the pins on it, because one wrong pin could then make a supply rail look like earth.
 - **A ground line that passes a terminal or a core is a row of its own**, from the earth rail to the pin: `with power(PE), wire(X1.PE, W1.GNYE): feed(M1.earth)`. Never write it as a fourth line in the `power()` of the phases, or as an `And` in the `.pin()`. `.pin(Earth, PE)` is for a ground wire straight to the bar. A row that grounds a line of a supply ends with `feed(PE)`.

@@ -248,17 +248,19 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
             "0.2 end 0": "draw TB:3",
         },
     ),
-    # The wire from P comes in at TB:1, and the wire to LS3 leaves TB:2.
+    # Each terminal has room for one more wire. So the wire from P comes in at TB:1, and the wire
+    # to LS3 leaves TB:2.
     "a bank that the row goes on from at another terminal is the end of a line": (
-        "A=Bank(6)",
+        "A=Bank(2)",
         "TB[2] > N / with wire(TB.A, LS1): load(R1) / load(R2)"
         " / P > N / with wire(Or(LS2, And(TB.A, LS3))): load(R3)",
         {"0.0 header 0.0": "draw TB:1", "1.0 header 0.1.0.0": "again TB:1"},
     ),
-    # The wire to LS2 leaves TB:2, and the wire to LS1 leaves TB:1 through the branch.
-    "a row goes on from the terminal of its bank when a branch names it again": (
-        "A=Bank(6)",
-        "P > N / with wire(TB.A, Or(And(TB.A, LS1), LS2)): load(R1)",
+    # Each terminal has room for one more wire. So the wire from P comes in at TB:1, and the wire
+    # to LS2 leaves TB:2. The wire to LS1 leaves TB:1 through the branch.
+    "a row goes on from another terminal of its bank than the branch names": (
+        "A=Bank(2)",
+        "P > N / with wire(TB.A, Or(And(TB[1], LS1), LS2)): load(R1) / TB[2] > N / load(R2)",
         {"0.0 header 0.0": "draw TB:1", "0.0 header 1.0.0.0": "other TB:1"},
     ),
     # Question (c) of #304 asks how the page shows it.
@@ -302,11 +304,12 @@ CASES: dict[str, tuple[str, str, dict[str, str]]] = {
             "0.1.0.0 end 1.0": "draw TB:4",
         },
     ),
+    # TB:4 and TB:5 have room for one more wire each when the wire from P comes in.
     "the branch that goes on from a terminal draws it for the branch that brings its wire": (
-        "A=Bank(2), J=Comb(), B=Bank(4)",
+        "A=Bank(2), J=Comb(), B=Bank(3)",
         "P > N / with wire(TB.A, LS1): load(R1) / with wire(TB.A, LS2): load(R2)"
         " / with wire(TB.A, LS3): load(R3)"
-        " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4)",
+        " / with wire(Or(And(TB.A, LS4), And(TB.B, LS5))): load(R4) / TB[5] > N / load(R5)",
         {
             "0.0 header 0.0": "draw TB:1",
             "0.1 header 0.0": "draw TB:2",
