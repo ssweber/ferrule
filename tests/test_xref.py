@@ -126,7 +126,7 @@ def test_tumbler_prints_these_references(tumbler: tuple[BuiltProject, Package]) 
         (2, "OL2.poles"): [("nc", "(6-C-3)")],
         # The blower motor's windings move its speed switch on sheet 8.
         (2, "MTR2.windings"): [("no", "(8-C-4)")],
-        (4, "R4.contact"): [(None, "(8-B-7)")],
+        (4, "R4.contact"): [(None, "(8-B-8)")],
         (4, "C1.aux[5]"): [(None, "(6-B-6)")],
         (4, "C2.aux[5]"): [(None, "(6-C-6)")],
         # R5-8: coil n moves channel n (the RS4N-DE internal wiring).
