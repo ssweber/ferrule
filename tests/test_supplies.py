@@ -3,10 +3,15 @@
 `REPORTED` lists the drawings that have the error, and `WARNED` lists those
 that have the warning. `SILENT` lists the drawings that have neither. Each one
 is also built with its rows in other orders.
+
+A load on three lines that has one of them on two pins is an error too. `BETWEEN`
+lists what the tests put between the lines and the load, and `RIGHT` lists the
+drawings that have no such finding.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -17,6 +22,7 @@ from test_ret import LS1, R1, R2, panel
 from texts import without_ratings
 
 import ferrule
+from ferrule.built import BuiltProject
 
 LS2, LS3 = LS1.replace("LS1", "LS2"), LS1.replace("LS1", "LS3")
 R3 = R1.replace("R1", "R3")
@@ -585,3 +591,267 @@ def test_the_order_of_rows_changes_no_input_finding(tmp_path: Path, name: str) -
     for seed in range(3):
         got = ferrule.build(shuffle(ferrule.record(path), seed)).findings
         assert sorted(f.message for f in got if f.code == "same-supply") == want
+
+
+# ── one line on two pins of a load on three lines ───────────────────────
+
+THREE_LINES = """\
+from ferrule import *
+from ferrule.device import Device
+from ferrule.hardware.generic import *
+from ferrule.parts import Load, Through, Transform
+
+class Heater(Device):
+    element = Load("1", "2", symbol="box", default=True)
+
+class SixLead(Device):
+    windings = Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")
+
+class NineLead(Device):
+    windings = Load(*(f"T{n}" for n in range(1, 10)), symbol="motor")
+
+class TwoWindings(Device):
+    one = Load("1U", "1V", "1W", symbol="motor")
+    two = Load("2U", "2V", "2W", symbol="motor")
+
+class BrakeMotor(Motor):
+    brake = Load("B1", "B2", symbol="box")
+
+class OnePhase(Drive):
+    west = "R/L1 S/L2 PE"
+    input = Transform("R/L1", "S/L2", default=True)
+
+class Reactor(Device):
+    coils = Through(("1", "2"), ("3", "4"), ("5", "6"), symbol="box", default=True)
+
+L1, L2, L3 = Rail.supply("L1", "L2", "L3", volts="480vac")
+G1, G2, G3 = Rail.supply("G1", "G2", "G3", volts="480vac")
+PE = Rail.earth("PE")
+"""
+M1 = 'M1 = Motor("M1").pin(Earth, PE)'
+# What stands between the lines and the load: the devices, and what a row passes.
+BETWEEN = {
+    "a wire": ("", ""),
+    "a breaker": ('CB1 = Breaker("CB1", poles=3)', "CB1"),
+    "a contactor and an overload": (
+        'K1 = Contactor("K1").spare("coil")\nOL1 = Overload("OL1").spare("trip")',
+        "K1, OL1",
+    ),
+    "a fuse": ('FU1 = Fuse("FU1", poles=3)', "FU1"),
+    "terminals": ('TB = Strip("TB", T=Terminals(3))', 'TB["1..3"]'),
+    "a soft starter": (
+        'SS = SoftStarter("SS").spare("control", "start", "run")',
+        "SS.poles",
+    ),
+    "a reactor": ('LR1 = Reactor("LR1")', "LR1"),
+}
+
+
+def contactors(*tags: str) -> str:
+    return "\n".join(f'{tag} = Contactor("{tag}").spare("coil")' for tag in tags) + "\n"
+
+
+def on_lines(between: str, devices: str, rows: str) -> str:
+    """Return a drawing with *rows*, where a, b and c are L1, L2 and L3 past *between*."""
+    parts, passed = BETWEEN[between]
+    if passed:
+        rows = f"with power(L1, L2, L3), wire({passed}) as (a, b, c): ...\n{rows}"
+    else:
+        rows = re.sub(r"\b[abc]\b", lambda x: f"L{'abc'.index(x[0]) + 1}", rows)
+    lines = ['with Location("Main"):', *(f"    {x}" for x in f"{parts}\n{devices}".splitlines())]
+    lines += ['with Sheet("S"):', *(f"    {x}" for x in rows.splitlines())]
+    return THREE_LINES + "\n".join(lines) + "\n"
+
+
+def wrong(built: BuiltProject) -> list[tuple[str, str, str]]:
+    """Return the code, the level and the message of each error and warning."""
+    return [(f.code, f.level, f.message) for f in built.findings if f.level != "info"]
+
+
+@pytest.mark.parametrize("between", BETWEEN)
+@pytest.mark.parametrize(
+    ("lines", "pins"),
+    [
+        ("L1, L2, L1", "L1 on both T1 and T3"),
+        ("L2, L2, L3", "L2 on both T1 and T2"),
+        ("L1, L1, L1", "L1 on every pin"),
+    ],
+)
+def test_a_line_on_two_pins_of_a_motor_is_one_error(
+    tmp_path: Path, between: str, lines: str, pins: str
+) -> None:
+    parts, passed = BETWEEN[between]
+    wire = f", wire({passed})" if passed else ""
+    text = on_lines("a wire", f"{parts}\n{M1}", f"with power({lines}){wire}: load(M1)")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert wrong(built) == [("same-supply", "error", f"M1 has {pins}")]
+    (found,) = [f for f in built.findings if f.code == "same-supply"]
+    assert found.hint.startswith("change power() so that the pins of M1 are on different lines")
+    assert caret_text(found) == "M1"
+
+
+REVERSING = (
+    contactors("KF", "KR") + M1,
+    "with power(a, b, c), wire(KF): load(M1)\nwith power(c, b, a), wire(KR): load(M1)",
+)
+# Each drawing has a load that three lines, or fewer on purpose, feed in the right way.
+RIGHT = {
+    "a motor": (M1, "with power(a, b, c): load(M1)"),
+    "a heater on each two lines": (
+        "\n".join(f'H{n} = Heater("H{n}")' for n in (1, 2, 3)),
+        "with power(a, b): load(H1)\nwith power(b, c): load(H2)\nwith power(c, a): load(H3)",
+    ),
+    "six leads in star": (
+        'M1 = SixLead("M1")',
+        'M1.pin({"U1": a, "V1": b, "W1": c, "U2": M1["V2"], "V2": M1["W2"]})',
+    ),
+    "six leads in delta": (
+        'M1 = SixLead("M1")',
+        'M1.pin({"U1": a, "V1": b, "W1": c, "U2": b, "V2": c, "W2": a})',
+    ),
+    "six leads in star-delta": (
+        contactors("KM", "KD", "KS") + 'M1 = SixLead("M1")',
+        "with power(a, b, c), wire(KM) as (u1, v1, w1): ...\n"
+        "with power(b, c, a), wire(KD) as (u2, v2, w2): ...\n"
+        "with power(u2, v2, w2): feed(KS.poles)\n"
+        'KS.pin("2T1", KS["4T2"]).pin("4T2", KS["6T3"])\n'
+        'M1.pin({"U1": u1, "V1": v1, "W1": w1, "U2": u2, "V2": v2, "W2": w2})',
+    ),
+    "nine leads in parallel stars": (
+        'M1 = NineLead("M1")',
+        'M1.pin({("T1", "T7"): a, ("T2", "T8"): b, ("T3", "T9"): c})\n'
+        'M1.pin("T4", M1["T5"]).pin("T5", M1["T6"])',
+    ),
+    "a part-winding motor": (
+        contactors("KA", "KB") + 'M1 = TwoWindings("M1")',
+        "with power(a, b, c), wire(KA): load(M1.one)\nwith power(a, b, c), wire(KB): load(M1.two)",
+    ),
+    "a reversing pair": REVERSING,
+    "a two-speed motor with one winding": (
+        contactors("KL", "KH", "KS") + 'M1 = TwoWindings("M1")',
+        "with power(a, b, c), wire(KL) as (u1, v1, w1): load(M1.one)\n"
+        "with power(a, b, c), wire(KH): load(M1.two)\n"
+        "with power(u1, v1, w1): feed(KS.poles)\n"
+        'KS.pin("2T1", KS["4T2"]).pin("4T2", KS["6T3"])',
+    ),
+    "a brake in the box of a motor": (
+        'M1 = BrakeMotor("M1").pin(Earth, PE)',
+        "with power(a, b, c): load(M1)\nwith power(a, b): load(M1.brake)",
+    ),
+    "either of two supplies": (
+        contactors("KL", "KG") + M1,
+        "with power(a, b, c), wire(KL): load(M1)\nwith power(G1, G2, G3), wire(KG): load(M1)",
+    ),
+    "a drive whose type takes two lines": (
+        'D1 = OnePhase("D1").pin(Earth, PE).spare("output")\nH1 = Heater("H1")',
+        "with power(a, b): load(D1)\nwith power(b, c): load(H1)",
+    ),
+    "a drive with its third line unused": (
+        'D1 = Drive("D1").pin(Earth, PE).spare("output", "T/L3")\nH1 = Heater("H1")',
+        'D1.pin({"R/L1": a, "S/L2": b})\nwith power(b, c): load(H1)',
+    ),
+}
+
+
+@pytest.mark.parametrize("between", ["a wire", "a breaker", "a contactor and an overload"])
+@pytest.mark.parametrize("name", RIGHT)
+def test_a_load_with_the_lines_that_it_needs_has_no_finding(
+    tmp_path: Path, name: str, between: str
+) -> None:
+    _, built = build_text(tmp_path, on_lines(between, *RIGHT[name]), "panel.py")
+    # Two contactors on one motor have a warning, a star point with no source an error, and a
+    # device that no row names a warning.
+    others = {"contactors-both-on", "not-fed", "block-sheet"}
+    assert {code for code, *_ in wrong(built)} <= others
+
+
+def test_a_line_on_two_pins_behind_each_contactor_is_an_error(tmp_path: Path) -> None:
+    devices, rows = REVERSING
+    text = on_lines("a wire", devices, rows).replace("L3)", "L1)").replace("(L3,", "(L1,")
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [x for x in wrong(built) if x[0] == "same-supply"] == [
+        ("same-supply", "error", "M1 has L1 on both T1 and T3")
+    ]
+
+
+def test_an_output_of_a_drive_on_two_pins_of_a_motor_is_an_error(tmp_path: Path) -> None:
+    devices = f'D1 = Drive("D1").pin(Earth, PE).spare("W/T3")\n{M1}'
+    rows = 'with power(a, b, c): load(D1)\nwith power(*(D1[x] for x in ("U/T1", "V/T2", "U/T1"))): load(M1)'
+    _, built = build_text(tmp_path, on_lines("a wire", devices, rows), "panel.py")
+    assert wrong(built) == [("same-supply", "error", "M1 has D1:U/T1 on both T1 and T3")]
+
+
+def test_two_pins_on_a_minus_are_no_line_twice(tmp_path: Path) -> None:
+    text = types(
+        panel('V1 = Valve("V1")', "with power(P, N1, N1): load(V1)"),
+        'coil = Load("T1", "T2", "T3", symbol="valve")',
+    )
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert wrong(built) == []
+
+
+# Loads with three pins that need fewer than three lines: the names of the pins, and the row.
+COMMON = {
+    "an actuator with open, close and a common": ('"OPN", "CLS", "COM"', "L1, L1, L2"),
+    "two coils and a common": ('"A", "B", "COM"', "L1, L1, L2"),
+    "a push-to-test lamp": ('"X1", "X2", "T"', "L1, L2, L1"),
+    "a heater with two stages": ('"H1", "H2", "C"', "L1, L1, L2"),
+    "a motor with a run and a start lead": ('"L", "S", "N"', "L1, L1, L2"),
+    "a delta heater on two lines": ('"1", "2", "3"', "L1, L2, L2"),
+}
+
+
+@pytest.mark.parametrize("name", COMMON)
+def test_three_pins_without_the_marks_of_three_lines_have_no_finding(
+    tmp_path: Path, name: str
+) -> None:
+    pins, lines = COMMON[name]
+    text = on_lines("a wire", 'X1 = Common("X1")', f"with power({lines}): load(X1)")
+    kind = f'class Common(Device):\n    load = Load({pins}, symbol="box", default=True)\n\nL1, L2'
+    _, built = build_text(tmp_path, text.replace("L1, L2", kind, 1), "panel.py")
+    assert wrong(built) == []
+
+
+@pytest.mark.parametrize("names", ["T1 T2 T3", "L1 L2 L3", "U V W", "U1 V1 W1", "1U 1V 1W"])
+def test_the_marks_of_three_lines_need_all_three(tmp_path: Path, names: str) -> None:
+    pins = ", ".join(f'"{x}"' for x in names.split())
+    text = on_lines("a wire", 'X1 = Marked("X1")', "with power(L1, L2, L2): load(X1)")
+    kind = f'class Marked(Device):\n    load = Load({pins}, symbol="box", default=True)\n\nL1, L2'
+    _, built = build_text(tmp_path, text.replace("L1, L2", kind, 1), "panel.py")
+    _, two, three = names.split()
+    assert wrong(built) == [("same-supply", "error", f"X1 has L2 on both {two} and {three}")]
+
+
+@pytest.mark.parametrize("between", BETWEEN)
+def test_the_order_of_rows_changes_no_finding_of_a_line_twice(tmp_path: Path, between: str) -> None:
+    rows = "with power(a, b, a): load(M1)"
+    path, built = build_text(tmp_path, on_lines(between, M1, rows), "panel.py")
+    want = [("same-supply", "error", "M1 has L1 on both T1 and T3")]
+    assert [x for x in wrong(built) if x[0] == "same-supply"] == want
+    for project in [reverse(ferrule.record(path)), shuffle(ferrule.record(path), 1)]:
+        assert [x for x in wrong(ferrule.build(project)) if x[0] == "same-supply"] == want
+
+
+def test_a_load_beside_a_motor_on_one_line_hides_nothing(tmp_path: Path) -> None:
+    devices = f'CB1 = Breaker("CB1", poles=3)\nH1 = Heater("H1")\n{M1}'
+    rows = "with power(a, a, a), wire(CB1) as (x, y, z): load(M1)\nwith power(x, b): load(H1)"
+    _, built = build_text(tmp_path, on_lines("a wire", devices, rows), "panel.py")
+    assert wrong(built) == [("same-supply", "error", "M1 has L1 on every pin")]
+
+
+@pytest.mark.parametrize(
+    ("wrong_wire", "code"),
+    [
+        ('KM.pin("5L3", L1)', "pin-two-points"),
+        # The build leaves out the row, because the fuse would be a second way past KM.
+        ('FU1.pin({"1": L1, "2": M1["T3"]})', "rows-joined"),
+    ],
+)
+def test_another_mistake_on_the_way_to_a_motor_has_the_only_finding(
+    tmp_path: Path, wrong_wire: str, code: str
+) -> None:
+    fuse = 'FU1 = Fuse("FU1")\n' if "FU1" in wrong_wire else ""
+    rows = f"with power(a, b, c), wire(KM): load(M1)\n{wrong_wire}"
+    text = on_lines("a breaker", f"{fuse}{contactors('KM')}{M1}", rows)
+    _, built = build_text(tmp_path, text, "panel.py")
+    assert [x[0] for x in wrong(built)] == [code]

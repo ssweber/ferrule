@@ -783,6 +783,10 @@ class Load(_Ends):
     are the always-connected side: `Load("A1", Return("A2"))`. The row's power
     block connects them with `ret=`, or you connect them with `.pin()`.
 
+    A load with the marks of three lines needs all three: L1 L2 L3, T1 T2 T3,
+    or U V W with or without a number. One AC line on two of them is a
+    `same-supply` error.
+
     When both ends of each winding of a motor are on leads of their own,
     write each winding as a pair, its start first:
     `Load(("U1", "U2"), ("V1", "V2"), ("W1", "W2"), symbol="motor")`. Its
