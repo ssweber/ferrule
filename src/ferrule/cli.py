@@ -1,4 +1,8 @@
-"""The `ferrule` command: `ferrule check FILE`, `ferrule build FILE` and `ferrule unlock FILE POINT`.
+"""The `ferrule` command: `ferrule init`, `check FILE`, `build FILE` and `unlock FILE POINT`.
+
+`init` asks a few questions and writes `ferrule.toml` and a first drawing in
+the current folder (`ferrule.init`). Its exit code is 0 when it wrote its
+files, and 1 otherwise.
 
 `unlock` deletes one entry of `ferrule.lock` (`ferrule.unlock`), and writes no
 other file. Its exit code is 0 when it deleted the entry, 1 when it changed
@@ -71,6 +75,7 @@ from ferrule.cover import Cover, covers
 from ferrule.fieldlist import field_list_csv
 from ferrule.findings import Finding, Where, count, finding, shown
 from ferrule.grid.page import Package, draw, package
+from ferrule.init import start
 from ferrule.iolist import io_list_csv
 from ferrule.lock import (
     LockChanged,
@@ -96,13 +101,15 @@ from ferrule.wirelist import wire_list_csv
 def main(argv: list[str] | None = None) -> int:
     """Run the `ferrule` command with *argv* and return its exit code."""
     args = _parser().parse_args(_dash_last(sys.argv[1:] if argv is None else argv))
-    file: Path = args.file
     # A finding prints a line of the drawing file, which may hold any character,
     # such as an ohm sign in a comment. A pipe on Windows encodes as cp1252, so a
     # character it lacks is escaped rather than stopping the command.
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(errors="backslashreplace")
+    if args.command == "init":
+        return start()
+    file: Path = args.file
     if not file.is_file():
         print(f"ferrule: {file} is not a file.", file=sys.stderr)
         return 2
@@ -241,10 +248,15 @@ def _seen(char: str) -> str:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ferrule",
-        description="Check or build a control panel described in a ferrule drawing file, "
-        "or free an entry of its lock.",
+        description="Start a project, check or build a control panel described in a ferrule "
+        "drawing file, or free an entry of its lock.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    text = (
+        "Start a project in this folder. Asks a few questions, then writes ferrule.toml and a "
+        "first drawing that builds. Never writes over a file."
+    )
+    commands.add_parser("init", help=text, description=text)
     for name, text in (
         ("check", "Run the build and report the findings. Writes no file."),
         (

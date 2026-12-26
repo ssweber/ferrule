@@ -14,6 +14,7 @@ After a change that moves something on these pages on purpose, write the picture
 
 from __future__ import annotations
 
+import io
 import re
 import tempfile
 from pathlib import Path
@@ -133,19 +134,40 @@ def picture(folder: Path, name: str) -> str:
     return re.sub(r"\s*<a href=.*?</a>", "", text, flags=re.S)
 
 
-def test_the_quickstart_shows_what_check_prints(
+def test_the_steps_of_the_quickstart_work_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    page = QUICKSTART.read_text("utf-8")
+    steps = [step.split()[1:] for step in blocks(QUICKSTART, "bash") if step.startswith("ferrule")]
+    first, second, check, build = steps
+    assert "Type `Pump` as the name of the package, and press Enter at each other question." in page
+    monkeypatch.setattr("sys.stdin", io.StringIO("Pump\n" + 5 * "\n"))
+    assert main(first) == 0
+    assert capsys.readouterr().out.endswith(f"\n    ferrule {' '.join(second)}\n")
+    comment, *lines = (tmp_path / "ferrule.toml").read_text("utf-8").splitlines(keepends=True)
+    assert ["".join(lines)] == blocks(QUICKSTART, "toml")
+    # The comment links to a page of these docs.
+    assert comment.startswith("# ") and comment.endswith("/main/docs/getting-started/look.md\n")
+
+    # The first drawing has a cover and one page.
+    assert main(second) == 0
+    assert capsys.readouterr().out.startswith("0 errors, 0 warnings.\n")
+    assert {path.name for path in tmp_path.glob("*.svg")} == {"pump.page-1.svg", "pump.page-2.svg"}
+
+    assert "Delete `ferrule.lock`" in page
+    (tmp_path / "ferrule.lock").unlink()
     before, after = blocks(QUICKSTART, "text")
-
-    save(tmp_path, "pump.py", blocks(QUICKSTART, "python")[0])
-    assert main(["check", "pump.py"]) == 1
+    (tmp_path / "pump.py").write_text(blocks(QUICKSTART, "python")[0], encoding="utf-8")
+    assert main(check) == 1
     assert capsys.readouterr().out == before
-
-    save(tmp_path, "pump.py", corrected())
-    assert main(["check", "pump.py"]) == 0
+    (tmp_path / "pump.py").write_text(corrected(), encoding="utf-8")
+    assert main(check) == 0
     assert capsys.readouterr().out.splitlines()[-1] == after.strip()
+
+    assert main(build) == 0
+    drawn = "quickstart-control.svg"
+    assert picture(tmp_path, drawn) == (DOCS / "images" / drawn).read_text(encoding="utf-8")
 
 
 def test_the_concepts_page_shows_what_print_shows(
