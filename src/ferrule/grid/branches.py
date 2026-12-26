@@ -40,7 +40,7 @@ loop misses (`ferrule.grid.nets`, "misplaced").
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -144,14 +144,12 @@ def opened(
     screws: Screws,
     fars: Fars,
     table: Claims,
-    rails: Mapping[str, NodeId],
     points: Collection[NodeId | None] = (),
 ) -> Body:
     """Return *item* with each terminal at the end of a header in the item of the body that uses it.
 
     A header with an `as` name keeps its terminal, because the row goes on
-    from there to the name. *rails* maps the name of each rail to the id of
-    its point, and *points* holds the points of the line into *item*. A
+    from there to the name. *points* holds the points of the line into *item*. A
     build with an error can lack that line, and the terminal is on another
     point then. It stays, because the rows of the body start at its symbol.
 
@@ -165,10 +163,10 @@ def opened(
         item = replace(item, items=tuple(_handed(each, table) for each in item.items))
     if isinstance(item, BuiltRow) and not item.points:
         while item.items:
-            place = box(item.items[-1], rails)
-            k = _user(place, item.body, screws, fars, table, rails)
+            place = box(item.items[-1], screws.rails)
+            k = _user(place, item.body, screws, fars, table)
             named = [pin.pin for pin in _pins_into(part_refs(item.items[-1]))]
-            into = _outs(item.items[:-1], rails) if len(item.items) > 1 else points
+            into = screws.outs(item.items[:-1]) if len(item.items) > 1 else points
             if k is None or not set(place.ins) <= set(into):
                 break
             if _ties(named, item.body, screws.tied):
@@ -177,10 +175,10 @@ def opened(
             body = (*item.body[:k], led, *item.body[k + 1 :])
             item = replace(item, items=item.items[:-1], body=body)
     if isinstance(item, BuiltPower):
-        points = [point for source in item.sources for point in _outs([source], rails)]
+        points = [point for source in item.sources for point in screws.outs([source])]
     elif item.items:
-        points = _outs(item.items, rails)
-    body = tuple(opened(each, screws, fars, table, rails, points) for each in item.body)
+        points = screws.outs(item.items)
+    body = tuple(opened(each, screws, fars, table, points) for each in item.body)
     return replace(item, body=body)
 
 
@@ -217,14 +215,6 @@ def _entered_at(branch: BuiltItem, pin: BuiltPinAt | None) -> BuiltItem:
         return replace(branch, items=(*first, *branch.items[1:]))
     assert isinstance(branch, BuiltPartRef | BuiltBankRef) and pin is not None
     return replace(branch, pins=((pin, *branch.pins[0][1:]),))
-
-
-def _outs(items: Sequence[BuiltItem], rails: Mapping[str, NodeId]) -> tuple[NodeId | None, ...]:
-    """Return the points of the lines that leave the last of *items*."""
-    found = header(items, rails)
-    while found.kind == "series" and found.boxes:
-        found = found.boxes[-1]
-    return found.outs
 
 
 def _ties(
@@ -273,7 +263,6 @@ def _user(
     screws: Screws,
     fars: Fars,
     table: Claims,
-    rails: Mapping[str, NodeId],
 ) -> int | None:
     """Return the item of *body* that takes the terminals of *place*, which ends the header above it, or None."""
 
@@ -283,11 +272,11 @@ def _user(
             case BuiltPower():
                 return []
             case BuiltEnd():
-                return _firsts(box(item.item, rails), line)
+                return _firsts(box(item.item, screws.rails), line)
             case BuiltRow() if not cutting(item.items):
                 return [pin for each in item.body for pin in firsts(each, line)]
             case BuiltRow():
-                found = branched(header(item.items, rails), screws, fars, table)
+                found = branched(header(item.items, screws.rails), screws, fars, table)
                 return _firsts(found, line)
 
     order = [k for k, item in enumerate(body) if not isinstance(item, BuiltPower)]

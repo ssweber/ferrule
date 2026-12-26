@@ -1008,11 +1008,24 @@ FIRST_SYMBOLS = {
         comment("load")
         load(R1)
 """,
-        {"feed": "TB:1", "load": "R1:A1"},
+        {"feed": "TB:1", "load": "TB:1"},
     ),
-    # The only row of the first block starts at TB:2 in the block below, so the page leaves out the
+    # The only row of the first block starts at TB:3 in the block below, so the page leaves out the
     # name of the first block.
     "a block whose name the page leaves out": (
+        """\
+    with power(P, ret=N): feed(TB[2])
+with Sheet("Two"):
+    comment("block")
+    with power(TB[3], ret=N):
+        with wire(TB[3], LS1): load(R1)
+    with power(P, ret=N):
+        with wire(TB[3]): load(R2)
+""",
+        {"block": "LS1:13"},
+    ),
+    # A block that starts at the bank has its name there, and draws TB:3 too.
+    "a block from a bank with a terminal that the block below draws": (
         """\
     with power(P, ret=N): feed(TB[2])
 with Sheet("Two"):
@@ -1022,7 +1035,7 @@ with Sheet("Two"):
     with power(P, ret=N):
         with wire(TB[3]): load(R2)
 """,
-        {"block": "LS1:13"},
+        {"block": "TB / P"},
     ),
     # The line of the outer row starts at the name TB-4, and only the inner row joins it.
     "a row in a row that starts at a name": (

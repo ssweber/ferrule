@@ -45,6 +45,7 @@ bug in the composer.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -184,16 +185,16 @@ class Pen:
         self.glyphs[track, column] = cell
 
     def find(
-        self, pin: NodeId, column: int | None = None
+        self, pin: NodeId, among: Callable[[tuple[int, int]], bool] = lambda at: True
     ) -> tuple[int, int, Literal["W", "E"]] | None:
         """Return the topmost cell that draws *pin*, and the side of the cell that the pin is on.
 
         The value is the cell's track, its column and "W" or "E". A screw
-        is one net, and its side is "E". With *column*, only the cells of
-        that column count. The value is None when no cell draws the pin.
+        is one net, and its side is "E". Only the cells that *among* accepts
+        count. The value is None when no such cell draws the pin.
         """
         for (track, at), cell in sorted(self.glyphs.items()):
-            if column is not None and at != column:
+            if not among((track, at)):
                 continue
             if cell.token == "part" and cell.e is not None and cell.e.pin == pin:
                 return track, at, "E"

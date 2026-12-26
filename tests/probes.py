@@ -161,15 +161,15 @@ SHOWN = {
         panel(f"{_BANK}\n{_R1}\n{_R2}", _BANK_RET),
         ["TB-4 / N1", "TB-5"],
     ),
-    # The build lands R1 on TB-1 and the nested block's R2 on TB-2. The bar TB-1 to TB-2 is the
-    # trunk, so the rail names TB-1, and the nested block's line draws TB-2.
+    # The build lands R1 on TB-1 and the nested block's R2 on TB-2. Both rows leave the rail of the
+    # bank, and each passes its own terminal.
     "screws, a nested block from a bank": (
         panel(
             f"{_BANK}\n{_R1}\n{_R2}",
             "with power(P): feed(TB.P)\nwith power(TB.P, ret=N1):\n    load(R1)\n"
             "    with power(TB.P, ret=N2):\n        load(R2)",
         ),
-        ["TB-1 / P", "TB-2"],
+        ["TB / P", "TB-1", "TB-2"],
     ),
     # The nested block's line comes from the rail P, and the build lands R2 on TB-1. The feed
     # prints TB-1 once, and R2's line prints it again.

@@ -106,6 +106,17 @@ _COMB = "A=Bank(3), J=Comb(), B=Bank(3)"
 _TWO = "A=Bank(4), B=Bank(4)"
 _LOOSE = "T=Terminals(6, wires=6)"
 _DRAWINGS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "two blocks that share its terminal": (
+        "A=Bank(1, wires=6)",
+        ("P > N / feed(TB.A) / TB.A > N / load(R1) / load(R2) / TB.A > N / load(R3)",),
+    ),
+    "a row from the rail through the terminal that two rows of the bank share": (
+        "A=Bank(1, wires=6)",
+        (
+            "P > N / with wire(TB[1], LS1): load(R1)"
+            " / TB.A > N / with wire(LS2): load(R2) / with wire(LS3): load(R3)",
+        ),
+    ),
     "two sheets": (
         _FOUR,
         ("P > N / with wire(TB.A, LS1): load(R1)", "P > N / with wire(TB.A, LS2): load(R2)"),
@@ -997,7 +1008,11 @@ WRONG = {
 
 def _from_field(row: str) -> str:
     """Return a drawing of *row* on a bank of four terminals, with each limit switch in the field."""
-    text = _drawing(_FOUR, _sheets(f"P > N / {row}"))
+    return _in_field(_drawing(_FOUR, _sheets(f"P > N / {row}")))
+
+
+def _in_field(text: str) -> str:
+    """Return the drawing *text* with each limit switch in the field."""
     switches = [line for line in text.splitlines() if re.match(r" +LS\d+ = ", line)]
     kept = [line for line in text.splitlines() if line not in switches]
     at = kept.index('with Sheet("A"):')
@@ -1017,10 +1032,133 @@ FROM_FIELD = {
         "whose two of three branches end at the bank": "And(LS1, TB.A), And(LS2, TB.A), LS3",
     }.items()
 }
+_SWITCHES = "TB.A > N / " + " / ".join(f"with wire(LS{n}): load(R{n})" for n in range(1, 5))
+_FED = "P > N / feed(TB.A)"
+_THROUGH = "P > N / with wire(LS9): feed(TB.A)"
+_ONE_EACH = ["TB-1", "TB-2", "TB-3", "TB-4"]
+# Four switches in the field, on a block from a bank (#425). The page of the block is the same
+# wherever the feed of the bank stands. Each drawing comes with the symbol that each row
+# passes. The last row of the full bank splits off after the symbol of the row above it.
+SWITCHES: dict[str, tuple[str, list[str]]] = {
+    f"bank, four switches, {name}": (_in_field(_drawing(strip, _sheets(*bodies))), terminals)
+    for name, (strip, bodies, terminals) in {
+        "the feed above": (_SIX, (f"{_FED} / {_SWITCHES}",), _ONE_EACH),
+        "the feed below": (_SIX, (f"{_SWITCHES} / {_FED}",), _ONE_EACH),
+        "the feed on another sheet": (_SIX, (_FED, _SWITCHES), _ONE_EACH),
+        # LS9 and LS8 are in the field too, so the wire of each one has a terminal of its own.
+        "a feed through a switch": (
+            _SIX,
+            (f"{_THROUGH} / {_SWITCHES}",),
+            ["TB-2", "TB-3", "TB-4", "TB-5"],
+        ),
+        "two feeds": (
+            _SIX,
+            (f"{_THROUGH} / with wire(LS8): feed(TB.A) / {_SWITCHES}",),
+            ["TB-3", "TB-4", "TB-5", "TB-6"],
+        ),
+        "a comb": (
+            "A=Bank(2), J=Comb(), B=Bank(4)",
+            (f"{_FED} / {_SWITCHES.replace('TB.A', 'TB.B')}",),
+            ["TB-3", "TB-4", "TB-5", "TB-6"],
+        ),
+        "a full bank": (
+            "A=Bank(3, wires=1)",
+            (f"{_FED} / {_SWITCHES}",),
+            ["TB-2", "TB-3", "TB:A", ""],
+        ),
+    }.items()
+}
+_CARD_PINS = (
+    "C1 X1 X2 X3 X4 C2 X5 X6 X7 X8 V1 Y1 Y2 Y3 Y4 V2 Y5 Y6 C0 24vdc 0V ETH"  # C0-10DD2E-D
+).split()
+
+
+def _card(rows: str, module: str = "") -> str:
+    """Return a drawing of *rows* on a fed bank of six terminals, with the PLC that they use.
+
+    *module* declares the ZIPLink module that the PLC is on.
+    """
+    used = {f"{kind.upper()}{n}" for kind, n in re.findall(r"PLC1\.([xy])\[(\d)\]", rows)}
+    used |= {"V1"} if any(pin[0] == "Y" for pin in used) else set()
+    fed = '.pin("C1", N)' if any(pin[0] == "X" for pin in used) else ""
+    used |= {"C1"} if fed else set()
+    spare = ", ".join(f'"{pin}"' for pin in _CARD_PINS if pin not in used)
+    text = _drawing(_SIX, _sheets(f"P > N / feed(TB.A) / TB.A > N / {rows}"))
+    kit, supply = "from ferrule.hardware.generic import *\n", 'P, N = Rail.supply("P", "N")\n'
+    strip = '    TB = Strip("TB"'
+    assert text.count(kit) == text.count(supply) == text.count(strip) == 1
+    text = text.replace(kit, f"from ferrule.hardware.automationdirect import *\n{kit}")
+    text = text.replace(supply, f'{supply}PE = Rail.earth("PE")\n')
+    card = f'    PLC1 = C0_10DD2E_D("PLC1").pin(Earth, PE){fed}.spare({spare})\n{module}'
+    return text.replace(strip, card + strip)
+
+
+_OUTPUTS = " / ".join(f"with wire(PLC1.y[{n}]): load(R{n})" for n in range(1, 5))
+_INPUTS = " / ".join(f"with wire(LS{n}): sense(PLC1.x[{n}])" for n in range(1, 5))
+_ZIPLINK = '    ZL1 = ZL_RTB20("ZL1").mount([ZL_C0_CBL20(), PLC1])\n'
+_X = tuple(f"x[{n}]" for n in range(1, 5))
+_Y = tuple(f"y[{n}]" for n in range(1, 5))
+# The points of one PLC on a bank. The outputs share the wire into V1, so only the first one
+# passes a terminal. Each drawing comes with the parts of each box of the PLC.
+CARDS: dict[str, tuple[str, list[tuple[str, ...]]]] = {
+    f"bank, {name}": (_card(rows, module), boxes)
+    for name, (rows, module, boxes) in {
+        "the outputs of a PLC": (_OUTPUTS, "", [_Y]),
+        "a switch and the outputs of a PLC": (
+            f"with wire(LS9): load(R9) / {_OUTPUTS}",
+            "",
+            [_Y],
+        ),
+        "the outputs of a PLC on a ZIPLink": (
+            _OUTPUTS,
+            _ZIPLINK,
+            [_Y],
+        ),
+        "the inputs of a PLC": (_INPUTS, "", [_X]),
+        "the inputs and the outputs of a PLC": (
+            f"{_INPUTS} / {_OUTPUTS}",
+            "",
+            [_X, _Y],
+        ),
+        "an output of a PLC with two loads": (
+            _OUTPUTS.replace(": load(R1)", ": /     load(R1) /     load(R5)"),
+            "",
+            [_Y[:1], _Y[1:]],
+        ),
+        "an output of a PLC with an Or": (
+            _OUTPUTS.replace("y[1])", "y[1], Or(LS1, LS2))"),
+            "",
+            [_Y[:1], _Y[1:]],
+        ),
+        "a switch between two outputs of a PLC": (
+            _OUTPUTS.replace(" / ", " / with wire(LS9): load(R9) / ", 1),
+            "",
+            [_Y[:1], _Y[1:]],
+        ),
+        "an output of a PLC in a block inside the block of the others": (
+            _OUTPUTS.replace(
+                "with wire(PLC1.y[2])", "with power(TB.A): /     with wire(PLC1.y[2])"
+            ),
+            "",
+            [_Y],
+        ),
+        "the outputs of a PLC in two blocks": (
+            _OUTPUTS.replace(" / ", " / TB.A > N / ", 1),
+            "",
+            [_Y[:1], _Y[1:]],
+        ),
+    }.items()
+}
+# The line of the second output starts at TB:3, and TB:3 stands right of the first output. So
+# the second output always stands right of the first one. The build reports that the rows join.
+CHASING = _card(
+    "with wire(PLC1.y[1], TB[3]): load(R1) / with wire(TB[3], PLC1.y[5]): load(R2)"
+).replace('"V2", ', "")
 BANKS = {
     f"bank, {name}": _drawing(strip, _sheets(*bodies))
     for name, (strip, bodies) in _DRAWINGS.items()
 } | FROM_FIELD
+BANKS |= {name: text for name, (text, _) in (SWITCHES | CARDS).items()}
 BANKS |= {
     "bank, a box of terminals in the field": _FIELD_BOX,
     "bank, two screws of one supply": _SUPPLY,

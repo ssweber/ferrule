@@ -848,14 +848,14 @@ def test_a_loop_stands_around_each_line_that_passes_and_the_line_is_not_cut(
 ORDER = {
     "a window before the breaker": ["CT2 CB3 MTR1"],
     "a window between two parts": ["CB3 CT2 OL1 MTR1"],
-    "rows from a bank": ["TB3:2 CT1 CB1 LT2", "CT1 LT1"],
-    "rows from a bank through a window alone": ["CT1 CB1 LT1", "TB3:2 CT1 LT2"],
+    "rows from a bank": ["TB3:2 CT1 CB1 LT2", "TB3:1 CT1 LT1"],
+    "rows from a bank through a window alone": ["TB3:1 CT1 CB1 LT1", "TB3:2 CT1 LT2"],
     "a bank in the header": ["CB1 CT1 TB3:1 LT1"],
-    "branches from a bank": ["CT1 CR1 LT1", "TB3:2 CT1 CR1"],
+    "branches from a bank": ["TB3:1 CT1 CR1 LT1", "TB3:2 CT1 CR1"],
     "a bank and an Or": ["CB1 TB3:1 CT1 CR1 LT1", "TB3:2 CT1 CR1"],
     "a branch that starts at a bank": ["TB3:1 CT1 CR1"],
     "a bank and three rows": ["TB3:1 CT1 CR1 LT1", "TB3:2 CT1 CR1 LT2", "CT1 CR1 CR1"],
-    "two loads from a bank": ["CT1 LT1", "TB3:2 CT1 LT2"],
+    "two loads from a bank": ["TB3:1 CT1 LT1", "TB3:2 CT1 LT2"],
     "a window before a contact and a branch from a bank": ["CT1 CR1 LT1"],
     "a bank and a row through a window": ["TB3:1 CT1 CR1 LT1"],
 }

@@ -89,7 +89,7 @@ BANK_COUNTS = {
     200: (1, 0, "f4defeb5"),
     250: (1, 0, "cf8d24d5"),
     300: (1, 2, "f6a22c3a"),
-    350: (2, 0, "0f206386"),
+    350: (3, 0, "cd92d30d"),
     400: (1, 0, "ca2002fc"),
     450: (0, 0, "e3b0c442"),
     500: (2, 0, "0fb0db31"),
@@ -101,7 +101,7 @@ BANK_COUNTS = {
     800: (1, 0, "61f12685"),
     850: (1, 1, "b0275d23"),
     900: (0, 0, "e3b0c442"),
-    950: (3, 0, "8c67db00"),
+    950: (3, 0, "92acddb1"),
 }
 
 # The faults of `random_ahead()`, by the seed.
@@ -117,26 +117,26 @@ AHEAD_FAULTS: dict[int, list[Known]] = {
 # go through the same two terminals in opposite directions. The page then draws the wire between
 # the two twice (question (c) of #304).
 SHEET_COUNTS: dict[int, tuple[dict[str, int], str]] = {
-    0: ({"barless": 3, "twice": 31, "unlisted": 5}, "5932bdf4"),
+    0: ({"barless": 3, "twice": 31, "unlisted": 6}, "9088574d"),
     50: ({"barless": 2, "twice": 32, "unlisted": 13}, "a42d836c"),
     100: ({"barless": 1, "twice": 17, "unlisted": 2}, "f98a6cfc"),
-    150: ({"barless": 2, "twice": 32, "unlisted": 8}, "984584ec"),
-    200: ({"barless": 2, "twice": 14, "unlisted": 4}, "73fda658"),
-    250: ({"twice": 26, "unlisted": 12}, "6ea437d5"),
-    300: ({"twice": 41, "unlisted": 8}, "75b19471"),
-    350: ({"barless": 1, "twice": 27, "unlisted": 8}, "b9582563"),
-    400: ({"twice": 11, "unlisted": 3}, "ed34f305"),
-    450: ({"barless": 1, "twice": 34, "unlisted": 14}, "7b9a2ea5"),
+    150: ({"barless": 2, "twice": 31, "unlisted": 8}, "1e9545ee"),
+    200: ({"barless": 2, "twice": 13, "unlisted": 4}, "e25f8c44"),
+    250: ({"twice": 25, "unlisted": 12}, "5f7c545d"),
+    300: ({"twice": 38, "unlisted": 8}, "df4e0883"),
+    350: ({"barless": 1, "twice": 26, "unlisted": 8}, "935f0756"),
+    400: ({"twice": 12, "unlisted": 3}, "c4e00ac8"),
+    450: ({"barless": 1, "twice": 33, "unlisted": 14}, "2e670f21"),
     500: ({"barless": 1, "twice": 21, "unlisted": 12}, "8334251c"),
-    550: ({"barless": 5, "twice": 24, "unlisted": 4}, "ceed73dd"),
-    600: ({"barless": 2, "twice": 36, "unlisted": 10}, "d0044f7a"),
+    550: ({"barless": 5, "twice": 22, "unlisted": 4}, "e2826196"),
+    600: ({"barless": 2, "twice": 35, "unlisted": 10}, "090b489f"),
     650: ({"barless": 1, "twice": 21, "unlisted": 6}, "746fec88"),
     700: ({"barless": 1, "twice": 12, "unlisted": 2}, "64b400b5"),
-    750: ({"barless": 1, "twice": 38, "unlisted": 12}, "937b7447"),
-    800: ({"twice": 12, "unlisted": 6}, "f6f0c6f0"),
-    850: ({"barless": 5, "twice": 26, "unlisted": 6}, "281cfa73"),
-    900: ({"barless": 4, "twice": 23, "unlisted": 8}, "9e003e64"),
-    950: ({"twice": 29, "unlisted": 6}, "f4cdab65"),
+    750: ({"barless": 1, "twice": 38, "unlisted": 12}, "e79b56f7"),
+    800: ({"twice": 11, "unlisted": 6}, "712f9541"),
+    850: ({"barless": 5, "twice": 25, "unlisted": 6}, "a4f93389"),
+    900: ({"barless": 4, "twice": 21, "unlisted": 8}, "5042fa8a"),
+    950: ({"twice": 28, "unlisted": 6}, "acf4bd93"),
 }
 
 
