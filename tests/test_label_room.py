@@ -57,6 +57,28 @@ with Sheet("One"):
         with wire(K1.b): load(R2)
 """
 
+# A single rail name of a nested block stands beside lines of another row (#533).
+ONE_RAIL_NAME = """
+from ferrule import *
+from ferrule.hardware.generic import *
+L1, L2, L3 = Rail.supply("480V-L1", "480V-L2", "480V-L3")
+PE = Rail.earth("PE")
+with Location("Main"):
+    CB1, CB2, CB3, CB8, CB9 = [Breaker(f"CB{n}", poles=3) for n in (1, 2, 3, 8, 9)]
+    MTR1 = Motor("MTR1").pin(Earth, PE)
+    MTR2 = Motor("MTR2").pin(Earth, PE)
+with Sheet("S"):
+    with power(L1, L2, L3):
+        with wire(CB1) as FEEDER_1: ...
+        with wire(CB2) as F2: ...
+        with wire(CB3) as FEEDER_3: ...
+        with wire(Or(CB8, F2, FEEDER_1, FEEDER_3)):
+            with wire(CB9):
+                with power(L1, L2, L3): load(MTR1)
+                with power(L1, L2, L3): load(MTR2)
+"""
+
+
 SPARES = "two of four cores, and two spares"
 LONG_SPARE = "a spare core with a long marking"
 
@@ -99,6 +121,14 @@ def faults(built: BuiltProject, pages: Package) -> list[str]:
 def test_each_text_of_a_composed_drawing_has_room(text: str, name: str) -> None:
     built = build(text)
     assert faults(built, package(built, STYLES[name])) == []
+
+
+@pytest.mark.parametrize("name", STYLES)
+def test_a_single_rail_name_stands_clear_of_lines(name: str) -> None:
+    built = build(ONE_RAIL_NAME)
+    pages = package(built, STYLES[name])
+    assert faults(built, pages) == []
+    assert [f.problem for f in pages.findings if f.code == "page-crowded"] == []
 
 
 # The two ends on rails of their own stand beside the second and the third branch of the `Or`.

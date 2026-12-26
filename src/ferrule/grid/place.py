@@ -2557,13 +2557,24 @@ class _Placer:
         point on one line and its references. So do the references from a symbol
         of one line to its output (`Glyph.outlets`).
         """
-        if not isinstance(at, OnGlyph) or self.grid.glyphs[at.glyph].across:
+        if not isinstance(at, OnGlyph):
+            return None
+        glyph = self.grid.glyphs[at.glyph]
+        if glyph.across:
+            # A rail name over one lane needs room from the lines beside its track,
+            # unlike a name shared across several lanes.
+            if (
+                isinstance(at, AtSlot)
+                and at.name == "rail"
+                and glyph.kind == "rail"
+                and glyph.lines == 1
+            ):
+                return 0
             return None
         if isinstance(at, AtLead) or (isinstance(at, AtWire) and at.pin in ("in", "out")):
             return at.line
         if not isinstance(at, AtSlot):
             return None
-        glyph = self.grid.glyphs[at.glyph]
         if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
             return at.line
         own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
