@@ -37,10 +37,12 @@ the gap to a neighbor whose text wraps too. Steps 2 to 4 run once more
 with that room. A text that then stands on something goes back to the
 room of its own bands, and the steps run again.
 
-A page with a box around a location is placed twice, first without its
-boxes (`_Placer._unboxed`). In the second run, step 1 gives each text in a
-box the width that it took in the first. So a box never makes its texts
-narrower, and the side of a box has room past the text.
+The steps settle the width of each text before a box around a location gets
+its sides. A page with such a box goes through the steps without its boxes
+first, and each text keeps the width that it has then. Then the steps run with
+the boxes. In step 1, the bands grow until no side takes the room of a text
+(`_Placer._part`). So a box never makes a text narrower, in the box or beside
+it. A text can still get wider there, when the boxes leave more free room.
 
 Last comes the mark of each mechanical interlock, between things that have
 their place (`ferrule.grid.links`). It moves nothing. A description that
@@ -56,6 +58,8 @@ phase finished:
 - The columns, from symbols and texts. A glyph in one column reads no
   size. A glyph over several columns reads the sizes of its columns, so
   those glyphs come last, from left to right.
+- The bands beside a box around a location, from the first band to the last
+  (`_Placer._part`).
 - The columns, from wire numbers. A run reads the sizes of the columns to
   its left, so the columns come from left to right. A column grows once,
   by the most that any run into it lacks.
@@ -192,7 +196,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
 from itertools import accumulate, pairwise
 from typing import Literal, assert_never
 
@@ -487,7 +490,9 @@ def size(
     and the tracks is a `max()` or adds an amount that is not negative. Each
     round of `_spaced()` starts with gaps that are no narrower.
     The loop over the free room sets them back only to the sizes that
-    they have after the last check. The corner of the page sums the same
+    they have after the last check. The sizes start again once for the boxes
+    around locations (`_Placer.sized`), and a page with its boxes is no
+    smaller than the same page without them. The corner of the page sums the same
     sizes in the same order, and a sum of floats does not shrink when a
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
@@ -1098,6 +1103,10 @@ class _Placer:
         self.of: dict[int, list[int]] = {}
         # The width that a text which wrapped may take, by the index of its entry.
         self.wide: dict[int, float] = {}
+        # The page without its boxes, and the width that each text which may wrap takes there.
+        # A page has both before the sides of its boxes get their places (`sized`).
+        self.bare: Placed | None = None
+        self.kept: dict[int, float] = {}
         # The box around each glyph that has one. `along` and `across` hold where the two
         # sides of each box stand, by the index of its entry. The sides along the lines count
         # from the start of the body of the first column and of the last one. The sides across
@@ -1306,7 +1315,7 @@ class _Placer:
         # slot has no pin.
         longest: dict[symbols.PinName | None, float] = {}
         stub = st.earth_stub
-        for each in self._lay_glyph(index, self.of[index], wrapped=False, boxed=False):
+        for each in self._lay_glyph(index, self.of[index], wrapped=False):
             at = self.entries[each.entry].at
             if isinstance(at, AtWire) and (pin := sym.pin(at.pin, at.line)) is not None:
                 if at.pin in ("earth", "return"):
@@ -1373,11 +1382,7 @@ class _Placer:
         if asked:
             at = {*asked, *(t - 1 for t in asked)}
             near = [i for i, glyph in enumerate(glyphs) if not at.isdisjoint(_tracks_of(glyph))]
-            laid = {
-                i: self._lay_glyph(i, self.of[i], wrapped=False, boxed=False)
-                for i in near
-                if i in self.of
-            }
+            laid = {i: self._lay_glyph(i, self.of[i], wrapped=False) for i in near if i in self.of}
             things = self._things(laid, near)
             for t in asked:
                 need = max(self._apart(things, t), self._side_between(things, t))
@@ -1649,15 +1654,13 @@ class _Placer:
         With *wrapped*, a text that may wrap breaks where it would leave
         its room. Without it, each word of a text outside a box is a line,
         which is the least room that the text can take. A text in the box of
-        a location is never narrower than on the page without the boxes
-        (`_unboxed`).
+        a location keeps the width that it has on the page without the boxes
+        (`sized`), because the sides of the box stand past it.
         """
         return {index: self._lay_glyph(index, found, wrapped) for index, found in self.of.items()}
 
-    def _lay_glyph(
-        self, index: int, found: list[int], wrapped: bool, boxed: bool = True
-    ) -> list[_Laid]:
-        """Lay out the texts of one glyph, as `_lay()` does. Without *boxed*, a box widens no text."""
+    def _lay_glyph(self, index: int, found: list[int], wrapped: bool) -> list[_Laid]:
+        """Lay out the texts of one glyph, as `_lay()` does."""
         st = self.st
         sym = self.syms[index]
         slots = sym.slots_at(self.stubs.get(index))
@@ -1695,9 +1698,9 @@ class _Placer:
                 if slot.name in joined:
                     text = f"{joined[slot.name]}-{text}"
                 if entry.wrap:
-                    width = self._unboxed.get(i, 0.0) if boxed else 0.0
+                    width = self.kept.get(i, 0.0) if index in self.box_of else 0.0
                     if wrapped:
-                        width = max(width, self._room(index, slot), self.wide.get(i, 0.0))
+                        width = max(self._room(i, index, slot), self.wide.get(i, 0.0))
                     lines.setdefault(slot, []).extend(
                         (i, t) for t in fonts.wrapped(text, slot.font, width, st)
                     )
@@ -1847,19 +1850,18 @@ class _Placer:
         texts, shapes, box = _marked(mark, x, y, text, font, anchor, self.st)
         return _Laid(index, texts, shapes, (box,))
 
-    def _room(self, index: int, slot: symbols.Slot) -> float:
-        """Return the width that a text at *slot* of glyph *index* may take in the bands of its glyph.
+    def _room(self, entry: int, index: int, slot: symbols.Slot) -> float:
+        """Return the width that the text of entry *entry*, at *slot* of glyph *index*, has without any free room.
 
-        The text keeps half of `Style.label_gap` from each end of the
-        room of its glyph, so that two texts stay one gap apart. It keeps
-        `Style.line_clear` from the sides of the box around its glyph.
+        On the page without the boxes, that is the room in the bands of its
+        glyph. The text keeps half of `Style.label_gap` from each end of that
+        room, so that two texts stay one gap apart. With the boxes, it is
+        the width that the text already has.
         """
+        if self.bare is not None:
+            return self.kept[entry]
         (before, after), _ = self.flow.xy(self._reach(index), self._span(index))
         before, after = before - self.st.label_gap / 2, after - self.st.label_gap / 2
-        if index in self.box_of:
-            first, last = self._sides_beside(index)
-            before = min(before, first - self.st.line_clear)
-            after = min(after, last - self.st.line_clear)
         left, right = slot.x + before, after - slot.x
         return {"start": right, "end": left, "middle": 2 * min(left, right)}[slot.anchor]
 
@@ -1949,6 +1951,7 @@ class _Placer:
         """
         self._raise_arrows(laid)
         self._fit_columns(laid)
+        self._part(columns=True)
         self._fit_numbers(laid)
         self._wrap_comments()
         self._stretch()
@@ -1962,6 +1965,7 @@ class _Placer:
     def _size_tracks(self, laid: dict[int, list[_Laid]]) -> None:
         """Grow the tracks until everything that stands in them fits."""
         self._fit_tracks(laid)
+        self._part(columns=False)
         lists = []
         for index, row in self.rows.items():
             at = self.entries[index].at
@@ -2015,26 +2019,6 @@ class _Placer:
             name.w + 2 * st.line_clear,
             name.h + 2 * st.text_gap - st.line_clear,
         )
-
-    @cached_property
-    def _unboxed(self) -> dict[int, float]:
-        """The width that each text in a box takes on the page without the boxes, by the index of its entry.
-
-        It places that page to the end. So it is worked out only when a
-        text of this page needs it. A page that is too large before that
-        needs none.
-        """
-        if not self.boxes:
-            return {}
-        kept = [i for i, entry in enumerate(self.entries) if not isinstance(entry.at, AtBox)]
-        entries = tuple(self.entries[i] for i in kept)
-        page = _Placer(self.grid, entries, self.st, self.room, self.beside).sized()
-        return {
-            kept[put.entry]: max(fonts.text_width(t.text, t.role, self.st) for t in put.texts)
-            for put in page.puts
-            if put.texts and entries[put.entry].wrap
-            if isinstance(at := entries[put.entry].at, AtSlot) and at.glyph in self.box_of
-        }
 
     def _first_sides(
         self, box: _Boxed, laid: dict[int, list[_Laid]], numbers: bool
@@ -2126,24 +2110,66 @@ class _Placer:
                 need = end - self._down(last, bottom)
                 self.below[bottom] = max(self.below[bottom], self._snap(need))
 
-    def _sides_beside(self, index: int) -> tuple[float, float]:
-        """Return how far the sides of its box stand before the first pin of glyph *index* and after it.
+    def _part(self, columns: bool) -> None:
+        """Grow the columns, or the tracks, until no side of a box takes the room of a text.
 
-        These are the two sides that a line of text runs between. They have
-        their places before any text wraps, and the other two can still lack theirs.
+        Only the bands that stand side by side need this, because the texts
+        have their width from those. A thing is a symbol with its texts, a box
+        or a line across the rows. A side keeps `Style.line_clear` to the things
+        beside its box. Two other things keep `Style.label_gap`, or the space
+        that they have without the boxes when that is less. Where a thing
+        stands too close to one before it, the first band of the thing grows. The
+        bands come in order, so each reads the last sizes of those before it.
         """
-        glyph, box, off = self.grid.glyphs[index], self.box_of[index], self.off[index]
-        a0, a1 = self.along.get(box.entry, (0.0, 0.0))
-        c0, c1 = self.across.get(box.entry, (0.0, 0.0))
-        along = (
-            self._between(box.columns[0], glyph.column) + off - a0,
-            self._between(glyph.column, box.columns[-1]) - off + a1,
-        )
-        across = (
-            self._between_tracks(box.tracks[0], glyph.track) - c0,
-            self._between_tracks(glyph.track, box.tracks[-1]) + c1,
-        )
-        return self.flow.xy(along, across)[0]
+        bare = self.bare
+        if bare is None or columns != self.flow.xy(True, False)[0]:
+            return
+        st, now = self.st, self._bands()
+        old, bands = (bare.columns, now[0]) if columns else (bare.tracks, now[1])
+        lead, sides = (self.before, self.along) if columns else (self.above, self.across)
+        # How far each band stands past its place on the page without the boxes.
+        moved = [band.at - was.at for band, was in zip(bands, old, strict=True)]
+
+        def group(rows: range) -> range:
+            """Return *rows* with every track that stands a fixed space from one of them."""
+            return range(self._ends(rows[0])[0], self._ends(rows[-1])[1] + 1)
+
+        held = [[sym.box] for sym in bare.glyphs]
+        for put in bare.puts:
+            at = self.entries[put.entry].at
+            if put.texts and isinstance(at, OnGlyph) and not self._on_run(at):
+                held[at.glyph].append(_around(put.texts, st))
+        # Where each thing starts and ends on that page, its columns, its tracks, and whether
+        # it is a box.
+        things: list[tuple[float, float, range, range, bool]] = []
+        for glyph, inks in zip(self.grid.glyphs, held, strict=True):
+            a0, a1, c0, c1 = self.flow.spans(_whole(inks))
+            span = (a0, a1) if columns else (c0, c1)
+            things.append((*span, _columns_of(glyph), group(_tracks_of(glyph)), False))
+        for box in self.boxes:
+            own, (start, end) = box.columns if columns else box.tracks, sides[box.entry]
+            span = old[own[0]].at + start, old[own[-1]].at + end
+            things.append((*span, box.columns, group(box.tracks), True))
+        if columns:
+            for (track, column), cell in self.grid.cells.items():
+                if {"N", "S"} & {*cell.sides}:
+                    mid, rows = old[column].mid, group(range(track, track + 1))
+                    things.append((mid, mid, range(column, column + 1), rows, False))
+        else:
+            things = [(lo, hi, rows, cols, side) for lo, hi, cols, rows, side in things]
+        for band in range(len(old)):
+            if not columns and self.close[band]:
+                continue
+            short = 0.0
+            for lo, _, _, beside, side in (each for each in things if each[2][0] == band):
+                for _, hi, before, others, other in things:
+                    if before[-1] < band and beside[0] <= others[-1] and others[0] <= beside[-1]:
+                        space = lo - hi
+                        need = st.line_clear if side or other else min(space, st.label_gap)
+                        short = max(short, need - space - moved[band] + moved[before[-1]])
+            if (wider := self._snap(short)) > 0:
+                lead[band] += wider
+                moved[band:] = [each + wider for each in moved[band:]]
 
     def _side_between(self, things: dict[int, list[_Thing]], track: int) -> float:
         """Return the least space between *track* and the line before it that the side of a box there needs.
@@ -2871,6 +2897,25 @@ class _Placer:
             if glyph.kind not in NAME_KINDS and not self.fixed[t] and not self.close[t]:
                 self.above[t] = max(self.above[t], self.labels.room(st))
         self._past(quick)
+        start = [list(a) for a in (self.before, self.body, self.after, self.above, self.below)]
+        notes, depth, boxes = self.notes, self.depth, self.boxes
+        self.boxes = []
+        found = self._settled(quick)
+        if boxes:
+            # Each text has its width, so the sides of the boxes can take their places.
+            self.boxes, self.bare, self.wide = boxes, found, {}
+            self.kept = {
+                put.entry: max(fonts.text_width(t.text, t.role, st) for t in put.texts)
+                for put in found.puts
+                if put.texts and self.entries[put.entry].wrap
+            }
+            self.before, self.body, self.after, self.above, self.below = start
+            self.notes, self.depth = notes, depth
+            found = self._settled(quick)
+        return found
+
+    def _settled(self, quick: bool) -> Placed:
+        """Size the bands, wrap each text and give it the free room beside it, and return the page."""
         # Each text wraps to the bands that stand side by side, so their sizes come first.
         beside, _ = self.flow.xy(self._size_columns, self._size_tracks)
         beside(self._lay(wrapped=False))
@@ -2990,7 +3035,8 @@ class _Placer:
         for box in self.boxes:
             puts[box.entry] = self._frame(found, box)
         for index, entry in enumerate(self.entries):
-            if index not in puts:
+            # `sized()` places the page without its boxes first, and `boxes` is empty then.
+            if index not in puts and (self.boxes or not isinstance(entry.at, AtBox)):
                 puts[index] = self._put(found, index, entry)
         right, bottom = self._corner(columns, tracks)
         for put in puts.values():
@@ -3051,14 +3097,12 @@ class _Placer:
         middle of the gap between the bands of the two glyphs. The text under
         an arrow may reach past the last band into the free paper. It stays
         clear of the name of the next arrow too, which stands one line
-        higher. Under that name, it would read as the text of that arrow. A
-        text in the box of a location gets no more room, because the side of the
-        box would then run into what stands beside the box. It has the width from
-        the page without the boxes (`_unboxed`). A text that stands
-        between two contactors with a mechanical interlock gets no more room
-        either, when it belongs to the lower one. So it leaves room for the mark of
-        the interlock. The result holds only the texts that get more room than
-        their own bands give.
+        higher. Under that name, it would read as the text of that arrow. The
+        sides of a box count as lines, for the texts in the box and for those
+        beside it. A text that stands between two contactors with a mechanical
+        interlock gets no more room when it belongs to the lower one. So it
+        leaves room for the mark of the interlock. The result holds only the
+        texts that get more room than `_room()` returns.
         """
         st, grid = self.st, self.grid
         held = {index for glyph in grid.glyphs for index in glyph.interlocked}
@@ -3068,7 +3112,6 @@ class _Placer:
             if self.entries[put.entry].wrap
             and len(put.texts) >= 2
             and isinstance(at := self.entries[put.entry].at, AtSlot)
-            and at.glyph not in self.box_of
             and not (
                 at.glyph in held
                 and self.flow.spans(_around(put.texts, st))[2]
@@ -3099,7 +3142,9 @@ class _Placer:
             if put.texts:
                 things.append((_around(put.texts, st), put.entry))
             if put.shapes:
-                things.append((symbols.ink(list(put.shapes), st), put.entry))
+                ink = symbols.ink(list(put.shapes), st)
+                boxed = isinstance(self.entries[put.entry].at, AtBox)
+                things += [(each, put.entry) for each in (_sides(ink) if boxed else [ink])]
         wide: dict[int, float] = {}
         for put, at in wrapped:
             block = _around(put.texts, st)
@@ -3138,6 +3183,6 @@ class _Placer:
             text = put.texts[0]
             before, after = text.x - left - st.label_gap, right - text.x - st.label_gap
             room = {"start": after, "end": before, "middle": 2 * min(before, after)}[text.anchor]
-            if room > self._room(at.glyph, self._slot(at)) + 0.01:
+            if room > self._room(put.entry, at.glyph, self._slot(at)) + 0.01:
                 wide[put.entry] = room
         return wide
