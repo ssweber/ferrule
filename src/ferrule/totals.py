@@ -2,8 +2,9 @@
 
 A supply output pair is the two parts of a device that its stated voltage
 is between (`volts.supply_pairs()`). A load counts on a pair when the voltage
-across the load comes from that pair alone (`Across.pairs`). Every load
-counts as on at once, because ferrule knows no duty cycle. A total uses the
+across the load comes from that pair alone (`Across.pairs`). The total
+is the largest one that one position of the contacts gives, because ferrule
+knows no duty cycle (`currents.most_at_once()`). A total uses the
 voltage that the supply states, so a swing of the supply changes no total.
 An output with three lines, such as a drive's, is no pair. rated.py works
 out the current of each of its lines.
@@ -41,6 +42,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from ferrule.capacity import LeftOut, Why, in_order, left_out, load_text
+from ferrule.currents import most_at_once
 from ferrule.parts import Transform
 from ferrule.project import name_order
 from ferrule.quantities import VA, Unusable, Value
@@ -181,7 +183,12 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
             None,
         )
         limit = None if rating is None else normalize(rating.quantity, unit[key], pair.voltage)
-        loads = sorted(counted[key], key=lambda x: load_text(x[0]))
+        shares = dict(sorted(counted[key], key=lambda x: load_text(x[0])))
+        node = model.collected.pin(pair.rec, pair.rec.parts[pair.parts[0]].pin_names[0])
+        point = model.point_of.get(node, -1)
+        on = most_at_once(model, shares, point=point)
+        loads = [(x, shares[x]) for x in on]
+        listed[key] += [left_out(x, "apart") for x in shares.keys() - {*on}]
         total = sum((share for _, share in loads), 0.0)
         totals.append(
             SupplyTotal(
@@ -192,7 +199,7 @@ def _supply_totals(model: Model) -> list[SupplyTotal]:
                 total=total,
                 counted=tuple({load_text(load): load for load, _ in loads}.values()),
                 left=tuple(in_order(listed[key])),
-                inrush=_inrush(pair, total, loads),
+                inrush=_inrush(pair, sum(shares.values()), [*shares.items()]),
             )
         )
     return totals

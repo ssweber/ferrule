@@ -47,8 +47,8 @@ add up. Otherwise it takes the largest sum:
   neutral. An output of a device, such as a center tap, may be a neutral.
 - Returning loads never add to the loads that the walk reaches.
 
-The build takes two loads on the two throws of one changeover contact as on
-together, as the walk does.
+Two loads on the two throws of one changeover contact never add up
+(`currents.most_at_once()`).
 """
 
 from __future__ import annotations
@@ -178,19 +178,25 @@ def current_of(model: Model, name: str | None, poles: Collection[Pole], seen: se
     It is the largest of `Carried.sums`. The loads of the other sums are
     listed as not counted, and so is each returning load that is in none.
     """
+    # currents.py imports the paths from this module.
+    from ferrule.currents import most_at_once
+
     _, unseen = paths_in(model).downstream.fed(seen)
     found = carried_by(model, poles, seen)
     fed = {id(x) for x in found.fed}
     returning = {id(x): x for x in found.off if id(x) not in fed}
-    each = [carried(name, list(loads), []) for loads in found.sums]
-    most = max(each, key=lambda x: x.amps)
-    counted = {id(x) for x in most.counted}
+    each = []
+    for loads in found.sums:
+        shares = {x: x.amps if isinstance(x.amps, int | float) else 0.0 for x in loads}
+        each.append((loads, carried(name, most_at_once(model, shares, poles), [])))
+    loads, most = max(each, key=lambda x: x[1].amps)
+    same, counted = {id(x) for x in loads}, {id(x) for x in most.counted}
     whole = carried(name, [*found.fed, *returning.values()], [])
-    why = "the build can't tell how much of its current adds to this sum"
-    left = [left_out(x, "not added", why) for x in whole.counted if id(x) not in counted]
+    rest = [x for x in whole.counted if id(x) not in counted]
+    left = [left_out(x, "apart" if id(x) in same else "not added") for x in rest]
     unseen = [x for x in unseen if id(x.load) not in returning]
     left = (*whole.left, *left, *unseen)
-    return Current(name, most.amps, most.counted, left, returns=most is not each[0])
+    return Current(name, most.amps, most.counted, left, returns=loads is not found.fed)
 
 
 def carried_by(model: Model, poles: Collection[Pole], seen: set[int] | None = None) -> Carried:
