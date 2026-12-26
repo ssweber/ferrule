@@ -634,7 +634,8 @@ class _Collector:
         # whose header is being read.
         self.passes: list[tuple[WireBlock, Element, SheetBlock | None]] = []
         self.header: WireBlock | None = None
-        # The inputs and the pins of each Load that a finding says to end a row on (`_mean`).
+        # For each Load that a `no-default` hint names (`_mean`): its input pins, and all of its
+        # pins that the finding covers.
         self.meant: list[tuple[set[int], set[int]]] = []
         # `runs` maps each place in a header to it and the places written beside it.
         self.runs: dict[int, list[Element]] = {}
