@@ -26,14 +26,19 @@ from ways import STYLES, WAYS
 import ferrule
 import ferrule.grid.layers
 from ferrule.built import BuiltProject
-from ferrule.grid.layers import AtBox
+from ferrule.grid import page as page_module
+from ferrule.grid.cells import Grid
+from ferrule.grid.layers import AtBox, Entry, OnGlyph
 from ferrule.grid.locations import areas
 from ferrule.grid.page import Package, Page, draw, package
-from ferrule.grid.place import Put, _Placer, overlaps
-from ferrule.scene import Polyline, Scene, Text
+from ferrule.grid.place import Placed, Put, _Placer, overlaps, place
+from ferrule.scene import Box, Polyline, Scene, Text
 from ferrule.strokes import dashes
-from ferrule.style import PRESETS, STYLE, Pen
+from ferrule.style import PRESETS, STYLE, Pen, Style
 from ferrule.svg import svg
+
+# What `package()` gives `place()` for a page: its grid, its entries, the style and the room.
+PlaceCall = tuple[Grid, tuple[Entry, ...], Style, Box | None]
 
 # Runs of one location, of two locations in one row, and a stack of rows. The name of
 # the field location is wider than most symbols.
@@ -187,6 +192,27 @@ with Sheet("One"):
 """,
 }
 
+# Field switches with descriptions: two in one row, and one in each of the next two rows.
+SWITCHES = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1 = ControlRelay("R1", "Guards closed").spare("contact")
+    R2 = ControlRelay("R2", "Pump permit").spare("contact")
+    R3 = ControlRelay("R3", "Conveyor permit").spare("contact")
+with Location("Field"):
+    LS1 = LimitSwitch("LS1", "Guard door closed")
+    LS2 = LimitSwitch("LS2", "Rear door closed")
+    LS3 = LimitSwitch("LS3", "Pump number one starter main breaker")
+    LS4 = LimitSwitch("LS4", "Infeed belt runs")
+with Sheet("One"):
+    with power(P, ret=N):
+        with wire(LS1, LS2): load(R1)
+        with wire(LS3): load(R2)
+        with wire(LS4): load(R3)
+"""
+
 RAILS = """
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -209,6 +235,47 @@ def every_box(found: Package) -> list[tuple[str, list[str]]]:
     return [each for page in found.pages for each in boxes(page)]
 
 
+def wraps(placed: Placed) -> dict[tuple[object, str], list[str]]:
+    """Return the lines of each text of *placed* that may wrap, by its anchor and its words."""
+    return {
+        (entry.at, entry.text): [text.text for text in put.texts]
+        for put in placed.puts
+        for entry in [placed.entries[put.entry]]
+        if entry.wrap
+    }
+
+
+def narrowed(call: PlaceCall) -> list[str]:
+    """Return each text in a box of a page that prints more lines than on the same page without the boxes.
+
+    *call* is the call that placed the page. Its references are stand-ins,
+    which can be wider than the texts that the page prints in the end.
+    """
+    grid, given, style, room = call
+    placed = place(grid, given, style, room)
+    held = {i for entry in placed.entries if isinstance(entry.at, AtBox) for i in entry.at.glyphs}
+    entries = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
+    bare = wraps(place(grid, entries, style, room))
+    return [
+        f"{text!r} prints {lines} in a box, and {bare[at, text]} without it"
+        for (at, text), lines in wraps(placed).items()
+        if isinstance(at, OnGlyph) and at.glyph in held and len(lines) > len(bare[at, text])
+    ]
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[PlaceCall]:
+    """Return the list that gets each call with which `package()` places a page."""
+    made: list[PlaceCall] = []
+
+    def kept(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None) -> Placed:
+        made.append((grid, entries, style, room))
+        return place(grid, entries, style, room)
+
+    monkeypatch.setattr(page_module, "place", kept)
+    return made
+
+
 def scattered(built: BuiltProject, spread: str = "mixed") -> BuiltProject:
     """Return *built* with its devices and its strips spread over locations as `SPREADS` says.
 
@@ -229,13 +296,35 @@ def scattered(built: BuiltProject, spread: str = "mixed") -> BuiltProject:
     ("text", "way", "spread"), cross(COMPOSED, {n: n for n in WAYS}, {n: n for n in SPREADS})
 )
 def test_each_device_outside_the_panel_stands_in_the_box_of_its_own_location(
-    text: str, way: str, spread: str
+    text: str, way: str, spread: str, calls: list[PlaceCall]
 ) -> None:
     built = scattered(build(text), spread)
     found = package(built, WAYS[way])
     assert page_checks.location_faults(built, found, WAYS[way]) == []
     for page in found.pages:
         assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+    assert len(calls) == len(found.pages)
+    assert [each for call in calls for each in narrowed(call)] == []
+
+
+@pytest.mark.parametrize(
+    ("way", "lines"),
+    [
+        ("us", [["Guard door", "closed"], ["Pump number one starter", "main breaker"]]),
+        ("iec", [["Guard door closed"], ["Pump number", "one starter", "main breaker"]]),
+    ],
+)
+def test_a_description_in_a_box_prints_the_lines_that_it_has_without_the_box(
+    way: str, lines: list[list[str]], calls: list[PlaceCall]
+) -> None:
+    built = build(SWITCHES)
+    found = package(built, WAYS[way])
+    (page,) = found.pages
+    assert boxes(page)
+    printed = {text: held for (_, text), held in wraps(page.placed).items()}
+    assert [printed["Guard door closed"], printed["Pump number one starter main breaker"]] == lines
+    assert [each for call in calls for each in narrowed(call)] == []
+    assert page_checks.package_faults(built, found, WAYS[way]) == []
 
 
 @pytest.mark.parametrize("way", WAYS)
