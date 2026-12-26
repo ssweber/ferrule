@@ -374,6 +374,7 @@ def built_project(model: Model, colored: Sequence[WireColor]) -> BuiltProject:
         file=project.file,
         highest_used=model.highest_used,
         title_block=project.title_block.stated(),
+        declared_at=project.declared_at,
         points=points,
         wires=wires,
         bonds=[BuiltBond(model.points[b.other].id, model.points[b.earth].id) for b in model.bonds],

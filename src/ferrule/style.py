@@ -111,6 +111,7 @@ class Types(_ByRole[Font, Type]):
     note: Type = Type(7)
     zone: Type = Type(6)
     title: Type = Type(12, bold=True)
+    package: Type = Type(24, bold=True)
     caption: Type = Type(7)
     xref: Type = Type(6.5)
 
@@ -573,6 +574,7 @@ class TextLevels(_ByRole[Font, TextLevel]):
     note: TextLevel = TextLevel("middle")
     zone: TextLevel = TextLevel("small")
     title: TextLevel = TextLevel("title", bold=True)
+    package: TextLevel = TextLevel(24, bold=True)
     caption: TextLevel = TextLevel("small")
     xref: TextLevel = TextLevel("middle")
     gap: float = 1 / 6

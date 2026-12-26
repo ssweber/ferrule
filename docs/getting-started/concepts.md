@@ -460,6 +460,7 @@ M1  Contactor
 | File | What is in it |
 |------|---------------|
 | `conveyor.package.pdf` | all the pages, to print or to send |
+| `conveyor.page-1.svg` | the cover |
 | `conveyor.page-2.svg` | one page for each sheet: `page-2` to `page-11` |
 | `conveyor.wires.csv` | every wire, from pin to pin, with its color, gauge and kind |
 | `conveyor.field.csv` | each end of the wires between locations |
@@ -481,6 +482,12 @@ Name it as the drawing prints it: a wire number, a pin such as `CR1:A1`, or a te
 ferrule never reuses a wire number, because a wire in the panel may still have that marker. That holds for a number that you freed or edited, and for a number that a row no longer writes. The line `highest_used` in the lock holds the highest number so far, and the next new number is higher. If you typed 5000 for 50 by mistake, correct the row and delete each entry above 5000. Then change that line to the highest number that was right.
 
 `ferrule.toml` sets how the pages look, and your [wire colors](#wire-colors). `style` is `"us"` or `"iec"`. `draw_spares = false` leaves the spare wires of cables off the pages. [The look of the pages](look.md) shows the borders that you can choose, which way the circuits run, and where comments print.
+
+## The cover
+
+`Project("Conveyor")` gives the package a cover, as sheet 1. It prints the name of the package and a table with the number and the title of each page. A drawing without `Project(...)` has no cover.
+
+These keywords of `Project(...)` add a line to the cover: `description`, `company`, `customer`, `job`, `drawing`, `drawn_by`, `date` and `checked_by`. Each is text, such as `job="1042"`. The title band of every other page prints them too, except the description and the company.
 
 ## Next steps
 

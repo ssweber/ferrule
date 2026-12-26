@@ -133,9 +133,11 @@ def test_with_the_look_a_wire_ends_square_and_every_other_line_butt(name: str) -
 SIZES: tuple[Size, ...] = ("small", "middle", "large", "title")
 
 # Each row of the table of texts with another of the four sizes, and with its boldness turned over.
+# The row "package" is left out, because only the cover prints it (`test_cover.py`).
 ROWS: dict[str, tuple[Font, TextLevel]] = {
     f"{role} {level.size}{' bold' if level.bold else ''}": (role, level)
     for role, row in TextLevels().items()
+    if role != "package"
     for level in (
         *(replace(row, size=size) for size in SIZES if size != row.size),
         replace(row, bold=not row.bold),
@@ -365,8 +367,8 @@ def test_one_row_of_the_table_changes_the_look_of_one_kind_of_text(
         types=replace(before.types, **{role: Type(size, level.bold, level.along)}),
     )
     found, roles = faults(style)
-    # The drawings print every kind of text.
-    assert roles == {role for role, _ in TextLevels().items()}
+    # The drawings print every kind of text but the name on the cover.
+    assert roles == {role for role, _ in TextLevels().items()} - {"package"}
     added = {
         each: dict(new)
         for each, faults_of in found.items()
