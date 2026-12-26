@@ -347,17 +347,30 @@ def test_two_motors_with_one_soft_starter_inside_both_deltas_are_an_error(tmp_pa
     ]
 
 
-def test_a_note_names_a_motor_once_when_a_pole_feeds_one_winding_or_two(tmp_path: Path) -> None:
+REVERSE = "with power(L2, L1, L3):\n    with wire(F1, K2) as (u1, v1, w1): ...\n"
+
+
+@pytest.mark.parametrize(
+    ("beside", "doubt"),
+    [
+        # K1 and K2 together would short L1 and L2. So only F1 feeds M1 while K2 is closed.
+        ('K1.pin({"1L1": L1, "2T1": u1, "3L2": L2, "4T2": v1, "5L3": L3, "6T3": w1})\n', ""),
+        # K1 can feed W1 from L3 while K2 is closed.
+        (
+            'K1.pin({"5L3": L3, "6T3": w1}).spare("1L1", "2T1", "3L2", "4T2")\n',
+            " M1 keeps a supply when a pole of F1 opens, so the build can't tell what F1 carries.",
+        ),
+    ],
+    ids=["a reversing contactor", "a contactor on one line"],
+)
+def test_a_note_names_a_motor_once_when_a_pole_feeds_one_winding_or_two(
+    tmp_path: Path, beside: str, doubt: str
+) -> None:
     devices = 'F1 = Breaker("F1", poles=3)\n' + PAIR + 'M1 = SixLead("M1", hp=10, fla=14)\n'
-    rows = (
-        "with power(L1, L2, L3):\n    with wire(K1) as (u1, v1, w1): ...\n"
-        "with power(L2, L1, L3):\n    with wire(F1): feed(K2.poles)\n"
-        'K2.pin({"2T1": u1, "4T2": v1, "6T3": w1})\n'
-        'M1.pin({"U1": u1, "V1": v1, "W1": w1, "U2": L2, "V2": L3, "W2": L1})\n'
-    )
-    assert said(build(tmp_path, devices, rows)) == [
-        "info: F1 states no rating. M1 keeps a supply when a pole of F1 opens, so the build can't "
-        "tell whether F1 carries M1."
+    ends = 'M1.pin({"U1": u1, "V1": v1, "W1": w1, "U2": L2, "V2": L3, "W2": L1})\n'
+    assert said(build(tmp_path, devices, REVERSE + beside + ends)) == [
+        f"info: F1 states no rating. It feeds M1.{doubt} M1's full-load current is 14 A in NEC "
+        "Table 430.250. The build sizes no breaker or fuse for a motor."
     ]
 
 

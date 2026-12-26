@@ -74,9 +74,13 @@ The *sure* current is that of loads that need the same contacts closed and
 are in phase. The build closes every fuse, and the contacts on a path to the
 loads. When the main breakers of two supplies are on one bus, it closes only
 that of the supply that feeds the pole. It tries up to 64 sets of contacts
-for each load. Nothing may be shorted. No second path may lead from the
-source to the loads, not even past an open contact. So a fuse beside another
-fuse, or beside a contact, has no sure current.
+for each load. Nothing may be shorted. No second path may lead to the loads
+from the source, or on DC from another supply, not even past an open contact.
+So a fuse beside another fuse, or beside a contact, has no sure current. A
+path that can't close while the pole feeds the load is no second path. So the
+fuse on one side of a changeover contact has a sure current. The build knows
+only the contacts that every way back from the load needs. When a contact moves
+the way back to another supply, a true error can become a warning.
 
 In a neutral, the loads of another line may take some of the current away.
 The build counts them as on, unless a contact, a fuse or a breaker that the
@@ -922,12 +926,9 @@ class _Feed:
     @cached_property
     def past(self) -> dict[int, Sides]:
         """The points that a path from `starts` reaches, as `_needs()` returns them."""
-        return _needs(self._from(self.starts))
-
-    def _from(self, starts: Iterable[int]) -> Iterator[tuple[int, Sides | None, Sides]]:
-        """Walk from *starts*, past the pole, while the source feeds the pole."""
-        return self.net.walk(
-            starts, self.sides, self.source, self.pole, self._ends, ties=self._ties
+        net, sides = self.net, self.sides
+        return _needs(
+            net.walk(self.starts, sides, self.source, self.pole, self._ends, ties=self._ties)
         )
 
     @cached_property
@@ -975,10 +976,23 @@ class _Feed:
         """What counts for each load with a lead behind the pole, and what `_ways()` returns for it."""
         return dict(self._counted.values())
 
-    def _reach(self, leads: Iterable[int]) -> set[int]:
-        """Return the points where a second path to one of *leads*, past the pole, may start."""
-        near = [x for x in leads if x in self._beside]
-        return {x for x, *_ in self._from(near) if self._ends(x)}
+    def _reach(self, taker: Taker, leads: Iterable[int]) -> set[int]:
+        """Return the points where a second path to one of *leads*, past the pole, may start.
+
+        *leads* are some of those of *taker*. The contacts let the load be on
+        at the same time (`needs`). At a lead behind the pole, they also let
+        the pole feed that lead.
+        """
+        found: set[int] = set()
+        for lead in (x for x in leads if x in self._beside):
+            need, ties = self.sides, self._ties
+            if lead in self.past:
+                need, ties = self.past[lead], (*ties, (frozenset(self.starts), lead, self.pole))
+            for side in self.needs.get(_key(taker.load), ()):
+                need = narrow(need, side) or need
+            steps = self.net.walk([lead], need, self.source, self.pole, self._ends, ties=ties)
+            found |= {x for x, *_ in steps if self._ends(x)}
+        return found
 
     @cached_property
     def _beside(self) -> set[int]:
@@ -997,21 +1011,34 @@ class _Feed:
 
     def _others(self, taker: Taker) -> set[int]:
         """Return the points where a second path to the leads of *taker* behind the pole may start."""
-        return self._reach(x for x in taker.leads if x in self.past)
+        return self._reach(taker, (x for x in taker.leads if x in self.past))
 
     def _bypassed(self, taker: Taker) -> bool:
         """Say whether a second path takes some of the current of *taker*.
 
         An error needs every ampere of it to go through this pole. So the
         current of such a load is never sure, not even when the second path
-        has an open contact. For a pole, only a path from the same source
-        counts, and it counts at each lead. For a line of an output, a path
-        from any source does, at a lead that the line reaches.
+        has an open contact. A path from the same source counts at each lead.
+        At a lead behind the pole, a path from another source counts on DC,
+        because two DC supplies may be in parallel. It counts also when that
+        supply has a minus of its own, which contacts may join to this one.
+        A supply that is not known as DC counts as AC. For a line of an
+        output, a path from another source always counts.
         """
-        if self.pole is None:
-            return bool(self._others(taker))
-        ends = self._reach(taker.leads)
+        if self.pole is None or self._on_dc({taker: self.takers[taker]}):
+            if self._others(taker):
+                return True
+        ends = self._reach(taker, taker.leads)
         return any(x == self.near or self.source in self.net.sources[x] for x in ends)
+
+    def _on_dc(self, on: Mapping[Taker, set[frozenset[Source]]]) -> bool:
+        """Say whether the loads of *on*, each with what `_ways()` returns for it, are on DC.
+
+        A supply with a minus output is DC, also when it states no voltage.
+        """
+        volts = [x.voltage for taker in on for x in taker.load.each]
+        ends = {self.source, *(x for ways in on.values() for way in ways for x in way)}
+        return any(x.kind == "minus" for x in ends) or bool(volts) and all(x.dc for x in volts)
 
     def _surely(self, point: int, places: Places) -> Set[Source]:
         """Return the sources that are surely on *point* while the pole carries current."""
@@ -1291,12 +1318,8 @@ class _Feed:
         if total.angles == "known":
             return "angles", total.loads
         if total.angles == "unknown":
-            # A current on DC has no angle, and the sum is the plain one there too. A supply with a
-            # minus output is DC, also when it states no voltage.
-            volts = [x.voltage for load in total.loads for x in load.each]
-            ends = {self.source, *(x for ways in on.values() for way in ways for x in way)}
-            dc = any(x.kind == "minus" for x in ends) or bool(volts) and all(x.dc for x in volts)
-            return "together" if dc else "unknown angles", total.loads
+            # A current on DC has no angle, and the sum is the plain one there too.
+            return "together" if self._on_dc(on) else "unknown angles", total.loads
         many = any(len(way) > 1 for ways in on.values() for way in ways)
         line = self.source in self.net.lines and not any(x.mixed for x in total.loads)
         return "voltages" if len(on) == 1 and many and not line else "together", total.loads

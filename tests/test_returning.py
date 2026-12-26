@@ -222,6 +222,71 @@ DRAWINGS: dict[str, tuple[str, str, list[tuple[str, str]]]] = {
         BACK.format("N").replace("F1", "Or(F1, LS2)") + "with power(H, ret=BACK): load(V1)",
         [("warning", "F1 may carry 5 A for V1, over its rating of 0.5 A")],
     ),
+    "a contact to another supply beside the fuse": (
+        # With LS1 closed, PWS2 feeds V1 too.
+        FUSED + 'V1 = Lamp("V1", fla=5)',
+        "with power(P):\n    with wire(F1) as X: ...\nLS1.pin({'13': Q, '14': X})\n"
+        "with power(X, ret=M): load(V1)",
+        [("warning", "F1 may carry 5 A for V1, over its rating of 0.5 A")],
+    ),
+    "a contact between two fuses of one supply": (
+        # With LS1 closed, the two fuses share the 5 A.
+        FUSED + 'F2 = Fuse("F2", amps=0.5)\nV1 = Lamp("V1", fla=5)',
+        "with power(P):\n    with wire(F1) as X: ...\nwith power(P):\n    with wire(F2) as Y: ...\n"
+        "LS1.pin({'13': Y, '14': X})\nwith power(X, ret=M): load(V1)",
+        [
+            ("warning", "F1 may carry 5 A for V1, over its rating of 0.5 A"),
+            ("warning", "F2 may carry 5 A for V1, over its rating of 0.5 A"),
+        ],
+    ),
+    "a load on the fuse, and one that changes over to another supply": (
+        # LS3 is never on both supplies, so no path leads from Q to V1. The 5 A of V1 are sure, and
+        # the 0.1 A of V2 depend on LS3.
+        FUSED + 'LS3 = FloatSwitch("LS3")\nF2 = Fuse("F2", amps=5)\n'
+        'V1 = Lamp("V1", fla=5)\nV2 = Lamp("V2", fla=0.1)',
+        "with power(P):\n    with wire(F1) as X: ...\nwith power(Q):\n    with wire(F2) as Y: ...\n"
+        "LS3.pin({'1': TB[1], '2': X, '4': Y})\n"
+        "with power(X, ret=M): load(V1)\nwith power(TB[1], ret=M): load(V2)",
+        [("error", "F1 may carry 5.1 A for V1 and V2, over its rating of 0.5 A")],
+    ),
+    "a load on a changeover contact between two supplies": (
+        # In one position of LS3, F1 carries the whole 5 A.
+        FUSED + 'LS3 = FloatSwitch("LS3")\nV1 = Lamp("V1", fla=5)',
+        "with power(P):\n    with wire(F1) as X: ...\n"
+        "LS3.pin({'1': TB[1], '2': X, '4': Q})\nwith power(TB[1], ret=M): load(V1)",
+        [("error", "F1 carries 5 A for V1, over its rating of 0.5 A")],
+    ),
+    "a load on a changeover contact between a supply and an output of another one": (
+        # In one position of LS3, F1 carries the whole 5 A.
+        FUSED + 'LS3 = FloatSwitch("LS3")\nCD1 = Card("CD1").spare("B")\nV1 = Lamp("V1", fla=5)',
+        "with power(P):\n    with wire(F1) as X: ...\nCD1.pin({'V': Q, 'A': TB[2]})\n"
+        "LS3.pin({'1': TB[1], '2': X, '4': TB[2]})\nwith power(TB[1], ret=M): load(V1)",
+        [("error", "F1 carries 5 A for V1, over its rating of 0.5 A")],
+    ),
+    "a load on a changeover contact between a fuse and the same supply": (
+        # In one position of LS3, F1 carries the whole 5 A.
+        FUSED + 'LS3 = FloatSwitch("LS3")\nV1 = Lamp("V1", fla=5)',
+        "with power(P):\n    with wire(F1) as X: ...\n"
+        "LS3.pin({'1': TB[1], '2': X, '4': P})\nwith power(TB[1], ret=M): load(V1)",
+        [("error", "F1 carries 5 A for V1, over its rating of 0.5 A")],
+    ),
+    "a load whose way back opens the contact to another supply": (
+        # V1 is on only in HAND, and there Q is off X. So F1 carries the whole 5 A.
+        FUSED + 'SS1 = Selector("SS1", positions="HAND OFF AUTO", contacts="HAND AUTO")\n'
+        'V1 = Lamp("V1", fla=5)',
+        "with power(P):\n    with wire(F1) as X: ...\n"
+        "SS1.pin({'13': M, '14': TB[2], '23': Q, '24': X})\n"
+        "with power(X, ret=TB[2]): load(V1)",
+        [("error", "F1 carries 5 A for V1, over its rating of 0.5 A")],
+    ),
+    "a load that two contacts change over between two transformers": (
+        # Nothing states a voltage or a minus here, so the supplies may be AC. With both contacts
+        # closed, they would then be a short.
+        FUSED + 'T2 = Transformer3("T2")\nV1 = Lamp("V1", fla=5)',
+        "with power(T1.y1):\n    with wire(F1, LS1): feed(TB[1])\n"
+        "LS2.pin({'13': T2.y1, '14': TB[1]})\nwith power(TB[1], ret=T1.y3): load(V1)",
+        [("error", "F1 carries 5 A for V1, over its rating of 0.5 A")],
+    ),
     "two loads that are never on together": (
         # Y is on P or on M. V1 is on only in the first state, and V2 only in the second one.
         TWO + '\nF9 = Fuse("F9", amps=5)',
@@ -471,12 +536,15 @@ class Circuit:
     a row runs from the first point, from the second one, or whether only
     pins connect the part. The first letter of a tag is in `KINDS`. `card`
     holds the points of V, A and B of a card, or None. Each of `loads` holds
-    the points of its two or three pins, its amps and its horsepower.
+    the points of its two or three pins, its amps and its horsepower. `throw`
+    holds the points of the common, the NC side and the NO side of a
+    changeover contact, or None.
     """
 
     parts: tuple[tuple[str, str, str, str], ...]
     card: tuple[str, str, str] | None
     loads: tuple[tuple[tuple[str, ...], float, int], ...]
+    throw: tuple[str, str, str] | None = None
 
     def text(self) -> str:
         devices: list[str] = []
@@ -496,6 +564,10 @@ class Circuit:
             devices.append('CD1 = Card("CD1")')
             v, a, b = self.card
             rows.append(f'CD1.pin({{"V": {v}, "A": {a}, "B": {b}}})')
+        if self.throw is not None:
+            devices.append('LS1 = FloatSwitch("LS1")')
+            common, nc, no = self.throw
+            rows.append(f'LS1.pin({{"1": {common}, "2": {nc}, "4": {no}}})')
         for i, (ends, fla, hp) in enumerate(self.loads, 1):
             kind = "Lamp" if len(ends) == 2 else "Heater"
             devices.append(f'V{i} = {kind}("V{i}", fla={fla}, hp={hp})')
@@ -514,11 +586,18 @@ def circuits(draw: st.DrawFn) -> Circuit:
     pairs = [(a, b) for a in points for b in points if a != b and not {a, b} <= {*sources}]
     # Most loads have an end on one point, so that a pole often carries more than one.
     hub = draw(st.sampled_from(INNER))
-    # In half of the circuits, only one fuse or contactor leads to that point. So it surely
-    # carries those loads, unless an output of the card is there too.
+    throw = None
+    if draw(st.booleans()):
+        nc, no, *_ = draw(st.permutations([x for x in points if x != hub]))
+        throw = (hub, nc, no)
+    # In half of the circuits, only one fuse or contactor leads to that point, or only the
+    # changeover contact. So it surely carries those loads, unless an output of the card is there
+    # too.
     first = []
     if draw(st.booleans()):
-        first = [(draw(st.sampled_from(["F0", "C0"])), draw(st.sampled_from(sources)), hub, "row")]
+        if throw is None:
+            tag = draw(st.sampled_from(["F0", "C0"]))
+            first = [(tag, draw(st.sampled_from(sources)), hub, "row")]
         pairs = [x for x in pairs if hub not in x]
     count = draw(st.integers(3, 6)) - 2 * len(first)
     parts = tuple(first) + tuple(
@@ -548,7 +627,12 @@ def circuits(draw: st.DrawFn) -> Circuit:
         )
         for _ in range(draw(st.integers(2, 3)))
     )
-    return Circuit(parts, card, loads)
+    return Circuit(parts, card, loads, throw)
+
+
+def shorts(on: set[str]) -> bool:
+    """Say whether the sources of *on* are a short when they are on one point."""
+    return any(len(supply & on) > 1 for supply in SUPPLIES)
 
 
 @dataclass
@@ -560,24 +644,32 @@ class Trial:
     without it in some state. `states` holds, for each state, the loads
     that it carries, in groups whose currents add up. `flow` is the largest
     current through the part, without the states in which the trial can't
-    tell the current of a load. `through` holds the sources that each load
-    gets through the part, and `beside` those that reach it without the part.
+    tell the current of a load. `fed` holds each source that feeds a load
+    through the part in some state. `back` holds the other sources that
+    the other ends of the load reach while the part feeds one end, also when
+    the load is off. `split` holds the sources of `fed` that
+    feed a load through the part in a state in which it has a second path:
+    a source also reaches the same end without the part, or the same source
+    reaches another end. `held` is True for a fuse that shorts nothing when
+    every fuse is closed.
     """
 
     ever: set[str] = field(default_factory=set)
     stay: set[str] = field(default_factory=set)
     states: list[dict[str, set[str]]] = field(default_factory=list)
     flow: float = 0.0
-    through: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
-    beside: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    fed: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    split: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    back: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    held: bool = False
 
     @property
     def sure(self) -> set[str]:
         return self.ever - self.stay
 
     def one_path(self, loads: set[str]) -> bool:
-        """Say whether one source feeds all *loads* through the part and reaches none without it."""
-        return bool(set.intersection(*(self.through[x] - self.beside[x] for x in loads)))
+        """Say whether one source feeds all *loads* through the part, and never with a second path."""
+        return bool(set.intersection(*(self.fed[x] - self.split[x] for x in loads)))
 
     def most(self, each: dict[str, float]) -> float:
         """Return the largest sum of *each* over the sure loads that one state adds up."""
@@ -603,6 +695,8 @@ def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[st
     if circuit.card is not None:
         poles |= {x: (at["CD1:V"], at[f"CD1:{x.upper()}"]) for x in "ab"}
         cuts |= {"a": {"a"}, "b": {"b"}, "V": {"a", "b"}}
+    if circuit.throw is not None:
+        poles |= {x: (at["LS1:1"], at[f"LS1:{pin}"]) for x, pin in (("nc", "2"), ("no", "4"))}
     ends = {
         f"V{i}": [at[f"V{i}:{n}"] for n in range(1, len(points) + 1)]
         for i, (points, _, _) in enumerate(circuit.loads, 1)
@@ -623,9 +717,6 @@ def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[st
         for point, name in sources.items():
             reached[top(point)].add(name)
         return top, reached
-
-    def shorts(on: set[str]) -> bool:
-        return any(len(supply & on) > 1 for supply in SUPPLIES)
 
     def reach(closed: set[str]) -> dict[int, frozenset[str]] | None:
         """Return the sources that each end of a load reaches, or None when two are shorted."""
@@ -654,25 +745,44 @@ def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[st
         away = POTENTIALS[near] - sum(POTENTIALS[x] for x in on) / len(on)
         return amps[load] * away / abs(away)
 
+    def feeds(found: Trial, pole: tuple[int, int], closed: set[str], running: list[str]) -> None:
+        """Fill `fed`, `back` and `split` of *found* for one state, in which the loads *running* are on.
+
+        *closed* leaves out the pole.
+        """
+        top, on = join(closed)
+        for near, far in (pole, pole[::-1]):
+            sources = on[top(near)]
+            for load, own in ends.items():
+                if any(top(end) == top(far) for end in own):
+                    beside = {x for end in own if top(end) != top(far) for x in on[top(end)]}
+                    found.back[load] |= beside - sources
+                    if load in running:
+                        found.fed[load] |= sources
+                        found.split[load] |= sources if on[top(far)] else sources & beside
+
     fuses = {x for x in poles if x[0] == "F"}
     top, on = join(fuses)
     held = {x for x in fuses if not shorts(on[top(poles[x][0])])} if fused else set()
     states: list[tuple[set[str], dict[int, frozenset[str]]]] = []
     for count in range(len(poles) + 1):
         for some in itertools.combinations(poles, count):
-            reached = reach({*some}) if held <= {*some} else None
+            # The changeover contact is always in one of its two positions.
+            placed = circuit.throw is None or len({"nc", "no"} & {*some}) == 1
+            reached = reach({*some}) if placed and held <= {*some} else None
             if reached is not None:
                 states.append(({*some}, reached))
     # A load is on when it has as many lines as in the best state, and never on one line alone.
-    need = {x: max(2, *(len(lines(reached, x)) for _, reached in states)) for x in ends}
-    found = {tag: Trial() for tag in cuts}
+    need = {x: max([2, *(len(lines(reached, x)) for _, reached in states)]) for x in ends}
+    found = {tag: Trial(held=tag in held) for tag in cuts}
     for closed, reached in states:
         running = [x for x in ends if len(lines(reached, x)) == need[x]]
         for tag, cut in cuts.items():
             without = reach(closed - cut)
             assert without is not None
-            for load, own in ends.items():
-                found[tag].beside[load].update(*(without[end] for end in own))
+            if len(cut) == 1 and cut <= closed:
+                (pole,) = cut
+                feeds(found[tag], poles[pole], closed - cut, running)
             groups: dict[str, set[str]] = defaultdict(set)
             each: list[complex | None] = []
             for load in running:
@@ -682,7 +792,6 @@ def trial(built: BuiltProject, circuit: Circuit, fused: bool = False) -> dict[st
                 if not off:
                     continue
                 found[tag].ever.add(load)
-                found[tag].through[load].update(*(reached[end] for end in off))
                 each.append(current(reached, load, off[0]))
                 # On a hot line and on DC, all currents add up. On a neutral, or on an output
                 # that may be one, only those of the loads that one line feeds do.
@@ -708,7 +817,10 @@ def agrees(circuit: Circuit) -> None:
 
     Ask too that the current of a fuse is never below the one that `trial()`
     finds. An error on a fuse may name only loads that no second path leads
-    to from the same source.
+    to, from the same source or from another supply. On DC, a fuse gets an
+    error for each load that alone is over its rating and that has no second
+    path. The build promises that only while the fuses alone short nothing,
+    and for a load with one way back.
     """
     text = circuit.text()
     built = build(text)
@@ -740,14 +852,23 @@ def agrees(circuit: Circuit) -> None:
         note = f"{pole}\n{one}\n{text.removeprefix(HEAD.rstrip())}"
         # The build rounds a current to a microampere.
         assert one.flow <= pole.amps + 1e-6, note
+        errors = 0
         for each in built.findings:
             if each.code != "protection-current" or guard.device not in each.message.split():
                 continue
-            current = pole.amps
-            sure = {x.split(".")[0] for x in pole.counted}
-            if alone := re.search(r"carries (\S+) A for (.*) alone", each.hint):
-                current, sure = float(alone[1]), {*re.findall(r"V\d", alone[2])}
+            # The loads of the sure current may differ from those that `pole` counts.
+            told = re.search(r"carries (\S+) A for (.*) alone", each.hint) or re.search(
+                r"carr(?:y|ies) (\S+) A for (.*), ", each.message
+            )
+            assert told is not None, note
+            current, sure = float(told[1]), {*re.findall(r"V\d", told[2])}
             assert each.level == "warning" or one.one_path(sure) and over(current, RATED), note
+            errors += each.level == "error"
+        if all(tried_closed[x.device].held for x in built.protections):
+            for load in one.ever:
+                dc = one.fed[load] <= {"P", "Q", "M"} and len(one.back[load]) == 1
+                if dc and one.one_path({load}):
+                    assert errors or not over(amps[load], RATED), note
     for tag in (x for x, *_ in circuit.parts if x[0] == "C"):
         one = tried[tag]
         now, was = ({x for x in said(y) if x[1].startswith(f"{tag} ")} for y in (built, walked))
@@ -763,6 +884,37 @@ BOUNDED = 60
 # How many circuits `make test-hypothesis` tries, in SHARDS tests that the workers share.
 MANY = 3000
 SHARDS = 12
+
+
+def test_an_output_of_another_supply_beside_a_fuse_leaves_no_sure_current() -> None:
+    # With both outputs off, F1 carries the 0.7 A of V2. With A on, PWS2 feeds V2 too. With B on
+    # as well, P reaches V2 through F2 or F3, and past the common of the card.
+    circuit = Circuit(
+        parts=(
+            ("F1", "P", "TB[1]", "row"),
+            ("F2", "P", "TB[2]", "row"),
+            ("F3", "P", "TB[2]", "row"),
+        ),
+        card=("Q", "TB[1]", "TB[2]"),
+        loads=((("TB[1]", "P"), 0.2, 1), (("TB[1]", "M"), 0.7, 1)),
+    )
+    agrees(circuit)
+    found = [x for x in said(build(circuit.text())) if x[1].startswith("F")]
+    assert found == [("warning", "F1 may carry 0.7 A for V2, over its rating of 0.5 A")]
+
+
+def test_a_load_whose_way_back_moves_to_another_supply_gets_a_warning() -> None:
+    # F1 carries the whole 0.7 A of V1 while LS1 is on M. With LS1 on Q, C1 leads from Q to V1. The
+    # build doesn't compare the two ways back, so it warns (the docstring of `ferrule.currents`).
+    circuit = Circuit(
+        parts=(("F1", "P", "TB[2]", "row"), ("C1", "TB[1]", "TB[2]", "pins")),
+        card=None,
+        loads=((("TB[2]", "TB[1]"), 0.7, 1),),
+        throw=("TB[1]", "M", "Q"),
+    )
+    agrees(circuit)
+    found = [x for x in said(build(circuit.text())) if x[1].startswith("F")]
+    assert found == [("warning", "F1 may carry 0.7 A for V1, over its rating of 0.5 A")]
 
 
 def test_a_fixed_set_of_circuits_agrees_with_a_trial_of_every_state() -> None:
