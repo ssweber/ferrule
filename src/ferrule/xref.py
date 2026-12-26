@@ -35,17 +35,18 @@ numbers, the reference names the line instead. These are the references:
 - Beside the arrow under a rail that a page break splits, and after the
   rail's name on the next page, the zone of the arrow at the other side of
   the break.
-- Under a box of a device drawn as a block, one line with a small box and
-  the zone of the part's first pin on each figure of the device that
-  draws one of the part's pins, in the order of the pages (`XRef.figure`).
+- Under a box of a device drawn as a block, a small box and the zone of
+  the part's first pin on the figure of the device, for each page whose
+  rows draw that part (`XRef.figure`). The other figures of the device
+  draw the part for the sake of other rows, so no reference names them.
   A part that prints one of the lines above prints no such line. A list
   counts only when one of its contacts is in use, so a coil whose contacts
   are all free prints this line.
 - At each terminal of a figure, the zone of the first row on the
   figure's own page that draws the pin, or else of the first row in the
   package that draws it. After the name of a rail on a
-  supply output of a block, the zone of the output's terminal on each
-  figure that draws it.
+  supply output of a block, the zone of the output's terminal on the
+  figure of the same page, or else on the first figure that draws it.
 
 Each reference is worked out from where the pages placed what it names,
 so it cannot go stale, and it names a place where the thing is drawn. A
@@ -58,6 +59,8 @@ This module places nothing. `ferrule.grid.page` tells it where each part
 and each arrow is drawn. Before `ferrule.grid.page` places a page, it asks
 how many lines and references to leave room for, counted from what the
 rows name. So no position on a page depends on the text of a reference.
+A list of references that has no room on its line takes more lines
+(`ferrule.fonts.narrowest`).
 """
 
 from __future__ import annotations
@@ -106,8 +109,8 @@ class XRef:
     `contact` is "no" or "nc" for the small contact that a line under a
     coil starts with, and None for a line with no contact. `figure` is True
     for the line under a part of a device drawn as a block. The line starts
-    with a small box, and its zones say where each figure of the device
-    draws the part's first pin.
+    with a small box, and its zones say where the figures of the device
+    draw the part's first pin.
     """
 
     text: str
@@ -431,13 +434,11 @@ def _widest_line(last: int, style: Style) -> tuple[str, ...]:
     return _WIDEST_LINE[key]
 
 
-def room(n: int, wide: float, style: Style = STYLE) -> float:
-    """Return the width of *n* references on one line, where one may read "(not drawn)".
+def stand_in(count: int, widest: str, style: Style = STYLE) -> str:
+    """Return a text that is as wide as any list of *count* references, where one may read "(not drawn)".
 
-    *wide* is the width of the widest reference.
+    *widest* is the widest reference to a place (`widest_text`). The stand-in takes at least as
+    many lines as the list does when both break at one width (`ferrule.fonts.wrapped`).
     """
-    if n <= 0:
-        return 0.0
-    space = fonts.space("xref", style)
-    one = max(wide, fonts.text_width(NOT_DRAWN, "xref", style))
-    return (n - 1) * (wide + space) + one
+    one = max(widest, NOT_DRAWN, key=lambda text: fonts.text_width(text, "xref", style))
+    return " ".join([widest] * (count - 1) + [one])

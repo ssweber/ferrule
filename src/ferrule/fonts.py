@@ -25,6 +25,7 @@ Without the extents, a font takes `_PLAIN_EXTENTS`. Without the stems,
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from dataclasses import replace
 from functools import cache, lru_cache
@@ -152,14 +153,42 @@ def text_width(text: str, role: Font, style: Style = STYLE) -> float:
     return sum(advance(char, kind.bold) for char in printed(text)) * kind.size / 1000
 
 
+# The space after a reference where a list of references may break.
+_AFTER_REFERENCE = re.compile(r"(?<=\)) (?=\()|(?<=\),) ")
+
+# The shape of a list of references in the least room (`narrowest`). A short list has one reference
+# on a line, as the reference drawings do. With one on a line, 100 references would be taller than
+# most pages. So a long list has more on a line, up to a limit.
+_DOWN = 8
+_ACROSS = 4
+
+
+def references(text: str) -> list[str]:
+    """Return the pieces between which a list of references may break."""
+    return _AFTER_REFERENCE.split(text)
+
+
+def narrowest(refs: str, style: Style = STYLE) -> float:
+    """Return the least width that a page leaves for the list of references *refs*.
+
+    A list of up to `_DOWN` references then has one on each line. A longer list has more on a
+    line, and never more than `_ACROSS`. So the width has a limit, whatever the length of the list.
+    """
+    listed = references(refs)
+    across = min(math.ceil(len(listed) / _DOWN), _ACROSS)
+    # The last one can read "(not drawn)", which can be the widest (`ferrule.xref.stand_in`).
+    return text_width(" ".join(listed[-across:]), "xref", style)
+
+
 def wrapped(text: str, role: Font, width: float, style: Style = STYLE) -> tuple[str, ...]:
     """Return *text* as lines no wider than *width*. A word that is wider has a line of its own.
 
-    References break only between two of them, so "(not drawn)" stays on one line.
+    A text in the role "xref" breaks only after a reference or after the comma behind one. So
+    "(not drawn)" stays on one line, and so do a name and the reference that follows it.
     """
     lines: list[str] = []
     line = ""
-    words = text.replace(") (", ")\n(").split("\n") if role == "xref" else text.split()
+    words = references(text) if role == "xref" else text.split()
     for word in words:
         longer = f"{line} {word}" if line else word
         if line and text_width(longer, role, style) > width:

@@ -17,7 +17,7 @@ from typing import Any
 import page_drawings as pages
 import pytest
 import test_shapes as shapes
-from page_checks import cites, references_of
+from page_checks import cites, drawn_keys, part_keys, references_of
 from test_build import build_text
 from test_cut import DRAWINGS, sweep
 from test_grid import PUMP, SHAPES, TUMBLER, ladders
@@ -91,8 +91,8 @@ def test_each_box_of_a_block_device_names_its_figure(
 ) -> None:
     """Each screw cell of a block device has a figure on its page.
 
-    A box whose reference names its figure lists the page of each figure
-    that draws one of its pins, once each and in the order of the pages.
+    A box whose reference names its figure lists each page whose rows draw
+    one of its parts, once each and in the order of the pages.
     """
     blocks = {device.tag for device in tumbler.devices if device.drawn_as == "block"}
     devices = figures.blocks(tumbler)
@@ -102,6 +102,7 @@ def test_each_box_of_a_block_device_names_its_figure(
         for figure in page.figures:
             for terminal in figure.terminals:
                 home.setdefault((figure.device, terminal.pin), set()).add(page.label)
+    by_rows = drawn_keys(tumbler_pages, devices)
     count = 0
     for page in tumbler_pages.pages:
         grid = page.placed.grid
@@ -116,18 +117,17 @@ def test_each_box_of_a_block_device_names_its_figure(
             if glyph.device not in blocks or glyph.kind in NAME_KINDS:
                 continue
             count += len(parts_of(glyph))
-            pins = [
-                key
-                for at in cells_of(glyph)
-                for port in grid.cells[at].ports
-                if port.pin is not None and (key := figures.block_pin(devices, port.pin))
-            ]
-            pages = set().union(*(home.get(key, set()) for key in pins))
-            assert page.label in pages, f"{glyph.text} of page {page.label} has no figure there"
+            parts = part_keys(grid, glyph, devices)
+            for keys in parts:
+                homes = [home.get(key, set()) for key in keys]
+                assert all(page.label in pages for pages in homes), glyph.text
+            assert parts, f"{glyph.text} of page {page.label} has no figure there"
             entry = refs.get(index)
             if entry is not None:
                 cited = [word.strip("()").split("-")[0] for word in cites(entry.text)]
-                assert cited == [label for label in order if label in pages], entry.text
+                assert cited == [
+                    label for label in order if any(keys <= by_rows[label] for keys in parts)
+                ], entry.text
     assert count > 20
 
 
@@ -474,8 +474,8 @@ def test_each_reference_fits_its_stand_in_and_each_text_stays_in_the_frame(
 
     The test records the entries that `package()` places each page with.
     It compares each reference that the page prints with the stand-in at
-    the same index. A reference to a pin of a block lists each figure that
-    draws the pin, so its stand-in needs room for each.
+    the same index. A reference beside a part of a block lists the figure on
+    each page whose rows draw the part, so its stand-in needs room for each.
 
     A text of the rows may reach past the border only on a page that an
     error of the package reports.
@@ -742,21 +742,6 @@ def test_each_sheet_of_tumbler_is_one_page_in_each_preset(
     assert [page.label for page in found.pages] == [str(sheet.number) for sheet in tumbler.sheets]
 
 
-def test_pages_that_do_not_settle_draw_with_an_error(
-    tumbler: BuiltProject, tumbler_pages: Package, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The first pass finds that a figure of R5-8 stands on two pages, so one pass cannot settle it.
-    assert "pages-not-settled" not in {f.code for f in tumbler_pages.findings}
-    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
-    found = package(tumbler)
-    (error,) = [f for f in found.findings if f.level == "error"]
-    assert error.code == "pages-not-settled"
-    where = error.frames[0].where
-    assert (where.file, where.line) in {(s.file, s.line) for s in tumbler.sheets}
-    assert where.line > 0
-    assert [page.label for page in found.pages] == [page.label for page in tumbler_pages.pages]
-
-
 # The first sheet is one page, so one pass settles it. The rows of the second sheet need two
 # pages, and the number of the second page is wider than the first pass counted.
 SETTLES_SECOND = """from ferrule import *
@@ -777,13 +762,16 @@ with Sheet("PLC"):
 """ + "".join(f"        load(L[{n}])\n" for n in range(1, 31))
 
 
-def test_pages_that_do_not_settle_point_at_the_first_sheet_that_still_changed(
+def test_pages_that_do_not_settle_draw_with_an_error_at_the_first_sheet_that_still_changed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     built = build_text(tmp_path, SETTLES_SECOND, "panel.py")[1]
-    assert "pages-not-settled" not in {f.code for f in package(built).findings}
+    settled = package(built)
+    assert "pages-not-settled" not in {f.code for f in settled.findings}
     monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
-    (error,) = [f for f in package(built).findings if f.level == "error"]
+    found = package(built)
+    assert [page.label for page in found.pages] == [page.label for page in settled.pages]
+    (error,) = [f for f in found.findings if f.level == "error"]
     assert error.code == "pages-not-settled"
     first, second = built.sheets
     where = error.frames[0].where

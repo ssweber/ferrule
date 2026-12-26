@@ -277,11 +277,15 @@ def test_a_reference_that_is_not_drawn_stays_on_one_line() -> None:
 
 
 @pytest.mark.parametrize("way", ["us", "iec-level"])
-def test_the_references_of_an_arrow_on_a_level_page_stand_on_one_line(way: str) -> None:
-    page = drawn(goes_on(ROWS["between two loads"], 8, LONG), STYLES[way]).pages[0].placed
-    ((name, (refs,)),) = arrows(page).values()
-    assert name.y == refs.y
-    assert len(cites(refs.text)) == 8
+def test_the_references_of_an_arrow_on_a_level_page_stand_after_its_name(way: str) -> None:
+    """They stand on one line, or one under the other where the rail of the loads ends their room."""
+    for rows, count in (("alone", 1), ("between two loads", 8)):
+        page = drawn(goes_on(ROWS[rows], 8, LONG), STYLES[way]).pages[0].placed
+        ((name, refs),) = arrows(page).values()
+        assert len(refs) == count
+        assert name.y == refs[0].y
+        assert len({text.x for text in refs}) == 1
+        assert sheets_named(refs) == list(range(3, 11))
 
 
 def test_a_text_on_the_first_or_the_last_line_stays_in_the_frame() -> None:

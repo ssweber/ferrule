@@ -928,6 +928,34 @@ def test_the_rules_find_a_placement_that_gives_no_room(
         forget()
 
 
+TWO_SHEETS = """
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    L1, L2 = Rail.supply("L1", "L2", volts="480vac")
+    T1 = Transformer("T1", "Field control power", primary="480vac", secondary="120vac")
+    X, Y = T1.x1("120V"), T1.x2("0V")
+    LT1, LT2 = PilotLight("LT1"), PilotLight("LT2")
+with Sheet("Power"):
+    with power(L1, L2): load(T1)
+with Sheet("Running"):
+    with power(X, ret=Y): load(LT1)
+with Sheet("Stopped"):
+    with power(X, ret=Y): load(LT2)
+"""
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_description_takes_the_room_that_the_lists_beside_it_leave(way: str) -> None:
+    """The names X1 and X2 of T1 have a list of two references each, which first stand in two lines."""
+    texts = [
+        [text.text for text in put.texts]
+        for page in package(build(TWO_SHEETS), WAYS[way]).pages
+        for put in page.placed.puts
+    ]
+    assert ["Field control power"] in texts
+
+
 def forget() -> None:
     """Drop the symbols that were drawn with other rules for the labels."""
     symbols.symbol.cache_clear()

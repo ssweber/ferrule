@@ -10,8 +10,9 @@ the rows draw the contact:
    61 --|/-- 62
 ```
 
-The lines read from left to right on every page. The columns of the lists
-of one page are equally wide, so the lists of a level page stand in line
+A list of references that is wider than `Style.comment_width` takes more
+lines, one under the other. The lines read from left to right on every page.
+The columns of the lists of one page are equally wide, so the lists of a level page stand in line
 under each other.
 
 `lay_list()` returns each line with its place, from the end of the line that
@@ -49,8 +50,8 @@ class Widths:
 class Row:
     """One line of a list: its texts, the shapes of its picture and the box of them all.
 
-    The references are the last of `texts`, in the role "xref". A contact
-    with no reference has no such text.
+    The references are the last of `texts`, in the role "xref", with one
+    text for each line of them. A contact with no reference has no such text.
 
     The text of a `comment()` is a `Row` too (`ferrule.grid.comments`). It
     has a `Text` for each of its lines and no shapes.
@@ -119,7 +120,9 @@ def _line(contact: Moved, text: str, wide: Widths, style: Style) -> Row:
         Text(end, pin, last, "pin"),
     ]
     if text:
-        texts.append(Text(end + wide.last + style.label_gap, ref, text, "xref"))
+        at, step = end + wide.last + style.label_gap, style.types["xref"].size + gap
+        lines = fonts.wrapped(text, "xref", style.comment_width, style)
+        texts += [Text(at, ref + k * step, line, "xref") for k, line in enumerate(lines)]
     shapes = tuple(symbols.move(shape, start, 0) for shape in drawn.shapes)
     boxes = [fonts.box(each, style) for each in texts]
     boxes.append(symbols.ink(list(shapes), style))

@@ -20,6 +20,7 @@ from test_build import TUMBLER, build_text
 from ways import WAYS, directed
 
 import ferrule
+import ferrule.grid.page
 import ferrule.hardware.automationdirect as automationdirect
 import ferrule.hardware.generic as generic
 from ferrule.board import Short
@@ -472,12 +473,12 @@ def test_show_places_one_group_of_a_block_and_each_figure_names_the_rest(tmp_pat
     assert second.note.text == f"rest: C1..X8 {c1[0]}, C0..ETH {c0[0]}"
     # The rows of sheet 4 draw the outputs.
     assert on_sheet(second, "6") == []
-    # The span of the outputs on sheet 4 has its pins on both figures, so its reference lists
-    # both. The span of the inputs lists the figure on sheet 4 alone.
+    # The pins of the outputs are on both figures. No row of sheet 6 draws them, so the figure
+    # there says nothing more, and each span on sheet 4 lists only the figure beside it.
     said = dict((pins[0], text) for pins, text in box_references(found.page("4"), "PLC1"))
-    assert said["PLC1:V1"] == " ".join(cites_of(found, "PLC1", "V1"))
     assert len(cites_of(found, "PLC1", "V1")) == 2
-    assert said["PLC1:X1"] == " ".join(cites_of(found, "PLC1", "X1"))
+    assert said["PLC1:V1"] == cites_of(found, "PLC1", "V1")[0]
+    assert said["PLC1:X1"] == cites_of(found, "PLC1", "X1")[0]
     assert len(cites_of(found, "PLC1", "X1")) == 1
 
 
@@ -493,11 +494,51 @@ def test_show_places_a_whole_block_on_a_sheet_whose_rows_do_not_draw_it(tmp_path
     assert zone is not None and zone.text == "(4-B-7)"
     own = figure(found, "4", "PLC1")
     assert [(run.first, run.last) for run in own.rest] == [("C0", "ETH")]
-    # Each box on sheet 4 lists the figure on its own page and the one on sheet 6.
+    # Each box on sheet 4 names the figure on its own page. The note there names sheet 6.
     for pins, text in box_references(found.page("4"), "PLC1"):
-        pin = pins[0].partition(":")[2]
-        assert text == " ".join(cites_of(found, "PLC1", pin))
-        assert [word[1] for word in page_checks.cites(text)] == ["4", "6"]
+        assert text == cites_of(found, "PLC1", pins[0].partition(":")[2])[0]
+        assert text.startswith("(4-")
+
+
+# Two sheets read input X1. One box of the PLC on sheet 1 draws X1 to X3, and sheet 2 draws X1 alone.
+INPUT_TWICE = """from ferrule import *
+from ferrule.hardware.automationdirect import C0_10DD2E_D
+from ferrule.hardware.generic import *
+
+P, N = Rail.supply("24vdc", "0vdc")
+with Location("Panel"):
+    PLC1 = C0_10DD2E_D("PLC1", "PLC").spare()
+    LS1 = LimitSwitch("LS1", "Guard closed")
+    LS2 = LimitSwitch("LS2", "Belt running")
+    LS3 = LimitSwitch("LS3", "Oil level")
+    LS4 = LimitSwitch("LS4", "Guard closed, rear")
+with Sheet("Front"):
+    with power(P):
+        with wire(LS1): sense(PLC1.x[1])
+        with wire(LS2): sense(PLC1.x[2])
+        with wire(LS3): sense(PLC1.x[3])
+with Sheet("Rear"):
+    with power(P):
+        with wire(LS4): sense(PLC1.x[1])
+"""
+
+
+def test_a_box_of_several_inputs_names_each_page_that_draws_one_of_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = build_text(tmp_path, INPUT_TWICE, "panel.py")[1]
+    found = package(built, ZONES)
+    assert page_checks.package_faults(built, found, ZONES) == []
+    front, rear = (page.label for page in found.pages)
+    # X1 leads to the other sheet from both boxes. X2 and X3 are on no other sheet.
+    x1 = cites_of(found, "PLC1", "X1")
+    assert len(x1) == 2
+    boxes = {label: box_references(found.page(label), "PLC1") for label in (front, rear)}
+    assert [(len(pins), text) for pins, text in boxes[front]] == [(3, " ".join(x1))]
+    assert [(len(pins), text) for pins, text in boxes[rear]] == [(1, " ".join(x1))]
+    # The room for the second reference takes a second pass.
+    monkeypatch.setattr(ferrule.grid.page, "_PASSES", 1)
+    assert "pages-not-settled" in {f.code for f in package(built, ZONES).findings}
 
 
 def record_shown(tmp_path: Path, show: str) -> ferrule.RecordedProject:
@@ -681,11 +722,11 @@ def test_each_page_that_draws_a_group_of_a_block_draws_a_figure_of_it(tmp_path: 
     assert on_sheet(two, "3") == ["V", "B", "W", "C"]
     assert one.note is not None and two.note is None
     assert one.note.text == f"rest: W..C {cites_of(found, 'K1', 'W')[0]}"
-    # Both figures draw V, so the box on each sheet lists both, in the order of the pages.
-    both = " ".join(cites_of(found, "K1", "V"))
-    assert [text for _, text in box_references(found.page("2"), "K1")] == [both]
-    assert [text for _, text in box_references(found.page("3"), "K1")] == [both]
-    # The cut made room for both references, so no text stands on another.
+    # Both figures draw V. The box on sheet 2 is A and the one on sheet 3 is B, so each names
+    # only the figure on its own page, which says where the other one is.
+    for label, own in zip(("2", "3"), cites_of(found, "K1", "V"), strict=True):
+        assert [text for _, text in box_references(found.page(label), "K1")] == [own]
+    # No text stands on another.
     assert found.findings == ()
     # Rows on both sheets draw V, so the zone at V on each figure names a row on its own page.
     # Only sheet 2 draws A, so the zone at A on sheet 3 names that row.
@@ -708,11 +749,11 @@ def test_a_group_that_runs_over_pages_has_a_figure_on_each(tmp_path: Path, flow:
         "2.1": ["K1"],
         "3": ["K1"],
     }
-    # The row from C1 ends page 2.1, so the box there lists the figures of V on pages 2 and 2.1
-    # and the figure of C1 on page 3. Its reference lists all three.
-    texts = [text for _, text in box_references(found.page("2.1"), "K1")]
-    pages = [[word.strip("()").split("-")[0] for word in page_checks.cites(t)] for t in texts]
-    assert ["2", "2.1", "3"] in pages, texts
+    # No part of K1 is on two pages, so each box names only the figure on its own page.
+    for page in found.pages:
+        texts = [text for _, text in box_references(page, "K1")]
+        assert texts
+        assert {word.strip("()").split("-")[0] for word in " ".join(texts).split()} == {page.label}
 
 
 def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path) -> None:
@@ -728,9 +769,12 @@ def test_the_room_for_a_reference_counts_the_figures_of_its_pins(tmp_path: Path)
         ]
 
     assert stand_ins({}) == [1]
-    assert stand_ins(
-        {PinId("K1", "V"): frozenset({"2", "3"}), PinId("K1", "A"): frozenset({"2"})}
-    ) == [2]
+    # The box on sheet 2 is A, from V. Only the pages whose rows draw both of its pins count.
+    v, a = PinId("K1", "V"), PinId("K1", "A")
+    both, one = frozenset({"2", "3"}), frozenset({"2"})
+    assert stand_ins({v: both, a: one}) == [1]
+    assert stand_ins({v: both}) == [1]
+    assert stand_ins({v: both, a: both}) == [2]
 
 
 def test_a_block_that_no_row_uses_has_a_figure_only_where_show_lists_it(tmp_path: Path) -> None:

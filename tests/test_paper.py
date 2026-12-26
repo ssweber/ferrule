@@ -13,7 +13,7 @@ from typing import Literal
 import page_drawings as drawings
 import pytest
 from crossed import cross
-from page_checks import package_faults
+from page_checks import cites, package_faults
 from pypdf import PdfReader
 from test_grid import PUMP, TUMBLER
 from test_shapes import _record
@@ -60,11 +60,12 @@ FEWER = f"move some of the rows, or of the devices in `show=`, to another sheet,
 def no_room(name: str, way: str, size: str, layout: Layout) -> bool:
     """Say whether a sheet of the drawing *name* gets a page for each row there, with an error for the row.
 
-    The figure of a block stands on each page, and the reference beside it
-    names every page, so it takes the width of the rows (#543).
+    Two pages of sheet 4 of Tumbler hold one row each, between the figures
+    of PLC1 and R5-8 and the edge. The row ends in a name with a reference
+    on either side of its line. Letter paper is 17 points wider than A4, and
+    it has room for both.
     """
-    narrow = size in ("letter", "A4") and layout == "portrait"
-    return name in ("tumbler", "eight outputs") and way in UPRIGHT and narrow
+    return (name, size, layout) == ("tumbler", "A4", "portrait") and way in UPRIGHT
 
 
 def on(style: Style, size: str, layout: Layout) -> Style:
@@ -204,13 +205,27 @@ def test_too_many_figures_on_a_sheet_are_one_warning() -> None:
 
 @pytest.mark.parametrize("way", UPRIGHT)
 def test_the_hint_for_a_row_that_does_not_fit_beside_the_figures_works(way: str) -> None:
-    """The row is one contact and one light, so no hint says to split it."""
-    # The reference beside the contact of 12 outputs is wider than a sheet, with no figure at all.
-    text = drawings.outputs(12)
-    found = drawn(text, on(WAYS[way], "letter", "portrait")).findings
+    """The row is one contact and one coil, so no hint says to split it."""
+    built = built_of("tumbler")
+    found = package(built, on(WAYS[way], "A4", "portrait")).findings
     assert {f.hint for f in found if f.level == "error"} == {WIDER}
-    wider = drawn(text, on(WAYS[way], "letter", "landscape")).findings
-    assert [(f.code, f.level) for f in wider] == [("block-split-between-rows", "warning")]
+    wider = package(built, on(WAYS[way], "A4", "landscape")).findings
+    assert not [f for f in wider if f.level == "error"]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS.values())
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize("way", ["us", "iec"])
+def test_a_block_with_many_outputs_draws_on_each_paper(way: str, size: str, layout: Layout) -> None:
+    """Each page draws the figure of the block, and each box names only the one on its page (#543)."""
+    found = drawn(drawings.outputs(20), on(WAYS[way], size, layout))
+    assert not [f for f in found.findings if f.level == "error" or f.code == "page-crowded"]
+    # Each page but the last holds two rows or more.
+    assert len(found.pages) <= 10
+    for page in found.pages:
+        texts = [entry.text for entry in page.placed.entries if entry.mark == "figure"]
+        assert texts and all(cites(text) == [text] for text in texts)
+        assert {text[1:].split("-")[0] for text in texts} == {page.label}
 
 
 @pytest.mark.parametrize(

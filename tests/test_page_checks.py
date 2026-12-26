@@ -28,8 +28,9 @@ from test_shapes import SHAPES as COMPOSED
 from test_shapes import _record, check_grid, drawing
 
 import ferrule
+from ferrule import xref
 from ferrule.built import BuiltProject
-from ferrule.figures import FigurePlace, JumperPlace, TextPlace
+from ferrule.figures import FigurePlace, JumperPlace, TextPlace, spot
 from ferrule.grid.cells import CUT_KINDS
 from ferrule.grid.layers import AtList, AtSlot, Entry
 from ferrule.grid.page import Package, Page, package
@@ -359,21 +360,18 @@ def two_sheets(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject, 
     return built, package(built)
 
 
-def test_a_box_whose_reference_leaves_out_a_figure_of_its_pins_is_reported(
+def test_a_box_that_names_the_figure_on_another_page_is_reported(
     two_sheets: tuple[BuiltProject, Package],
 ) -> None:
     built, found = two_sheets
     assert page_checks.figure_faults(built, found) == []
-    (entry,) = (
-        e for e in found.page("2").placed.entries if e.layer == "references" and e.mark == "figure"
-    )
-    first = page_checks.cites(entry.text)[0]
+    (entry,) = (e for e in found.page("3").placed.entries if e.mark == "figure")
 
     def change(page: Page) -> Page:
-        return patched_entry(page, lambda e: e.mark == "figure", first)
+        return patched_entry(page, lambda e: e.mark == "figure", entry.text)
 
     faults = page_checks.figure_faults(built, patched_page(found, "2", change))
-    assert any("and the figures on pages 2, 3 draw its pins" in f for f in faults)
+    assert any("and the rows of pages 2 draw its pins" in f for f in faults)
 
 
 def test_a_rest_note_that_leaves_out_a_figure_is_reported(
@@ -415,17 +413,21 @@ def two_supplies(tmp_path_factory: pytest.TempPathFactory) -> tuple[BuiltProject
     return built, package(built)
 
 
-@pytest.mark.parametrize("pick", ["first", "last", "both reversed"])
-def test_a_rail_whose_reference_leaves_out_or_reorders_a_figure_is_reported(
+@pytest.mark.parametrize("pick", ["second", "both"])
+def test_a_rail_whose_reference_names_another_figure_is_reported(
     two_supplies: tuple[BuiltProject, Package], pick: str
 ) -> None:
     built, found = two_supplies
     assert page_checks.figure_faults(built, found) == []
     pick_rail = references_of_kind(found.page("4"), {"rail"})
     (entry, *_) = (e for e in found.page("4").placed.entries if pick_rail(e))
-    words = page_checks.cites(entry.text)
-    assert [word[1] for word in words] == ["2", "6"]
-    text = {"first": words[0], "last": words[1], "both reversed": f"{words[1]} {words[0]}"}[pick]
+    assert page_checks.cites(entry.text) == [entry.text] and entry.text.startswith("(2-")
+    # Sheet 6 draws the same terminal on a figure of its own.
+    (first,) = (figure for figure in found.page("2").figures if figure.device == "PWS1")
+    (second,) = (figure for figure in found.page("6").figures if figure.device == "PWS1")
+    (pin, *_) = (t.pin for t in first.terminals if xref.cite(spot("2", t)) == entry.text)
+    (other, *_) = (xref.cite(spot("6", t)) for t in second.terminals if t.pin == pin)
+    text = {"second": other, "both": f"{entry.text} {other}"}[pick]
 
     def change(page: Page) -> Page:
         return patched_entry(page, references_of_kind(page, {"rail"}), text)

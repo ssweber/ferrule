@@ -554,3 +554,22 @@ def test_widest_equals_the_widest_of_every_reference(style: Style) -> None:
         for c in range(1, style.zone_columns + 1)
     ] + [f"({s}-{n:02d})" for s in sheets for n in range(1, xref.line(style.page_height, style))]
     assert xref.widest(sheets, style) == max(fonts.text_width(t, "xref", style) for t in every)
+
+
+def test_the_least_width_of_a_list_has_a_limit() -> None:
+    """A short list has one reference on each line, and no list has more than four."""
+    one = xref.widest_text(["4.10"])
+
+    def across(count: int) -> int:
+        text = xref.stand_in(count, one)
+        lines = fonts.wrapped(text, "xref", fonts.narrowest(text) + 0.01)
+        assert " ".join(lines) == text
+        return max(len(fonts.references(line)) for line in lines)
+
+    assert [across(count) for count in (1, 8, 9, 25, 40, 400)] == [1, 1, 2, 4, 4, 4]
+
+
+def test_a_list_of_references_breaks_only_after_a_reference() -> None:
+    assert fonts.wrapped("(2-05) (not drawn)", "xref", 1.0) == ("(2-05)", "(not drawn)")
+    text = "rest: C1..X8 (4-A-11), C0..ETH (4-A-13)"
+    assert fonts.wrapped(text, "xref", 1.0) == ("rest: C1..X8 (4-A-11),", "C0..ETH (4-A-13)")

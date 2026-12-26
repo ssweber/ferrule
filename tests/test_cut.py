@@ -2040,7 +2040,7 @@ PAGE_CASES = {
         _RET + f"        with wire(Or({', '.join(f'LS{n}' for n in range(1, 10))})): load(R1)\n"
     ),
     "the guards of Tumbler and 14 more": pages.tumbler_guards(14),
-    # A reference under a box of a block lists each figure that draws its pins.
+    # A reference beside a part of a block lists the figure on each page whose rows draw the part.
     "a block on two sheets": pages.TWO_SHEETS,
     "a block whose groups run over pages and sheets": pages.card(20),
     # A cable's capsule splits where a page ends, and its spares stand on the last page.

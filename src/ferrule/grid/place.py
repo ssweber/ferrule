@@ -126,6 +126,11 @@ their sizes, as any text that wraps does (`_wrap_comments`):
 
 A page with no comment has neither the column nor the band.
 
+A list of references breaks into lines too, between two references. The
+bands leave it the width of `ferrule.fonts.narrowest()`, which has a limit
+for a list of any length. The list then uses the free room beside its glyph, up
+to the end of the paper, so a list that has room stays on one line.
+
 `Style.labels` sets where three texts stand, and `Style.text` which of them
 read along their line. On an upright page a wire
 number is turned to read up its line, and it stands on the side of the
@@ -858,7 +863,8 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
     band changes its size. A turned text stays turned. The new text of a
     stand-in that may wrap breaks into lines no wider than the widest line of
     the stand-in. Raise `ValueError` for any other stand-in that printed
-    more than one line, and for a mark on a turned text.
+    more than one line, and for a mark on a turned text. Raise
+    `AssertionError` for a new text that needs more lines than the stand-in.
 
     The problems of the page quote the new texts. A new text is no wider
     than its stand-in, so a page with no problem gets none. A stand-in can
@@ -876,40 +882,35 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
         if new.at != old.at:
             raise ValueError(f"{new.at}: the entry hangs on another anchor than {old.at}")
         held[put.entry] = new = replace(new, wrap=old.wrap)
-        if not put.texts:
+        # The pins and the picture of a line of a contact list stay.
+        kept = [t for t in put.texts if old.contact is not None and t.role != "xref"]
+        shapes = [] if old.contact is None else [*put.shapes]
+        stood = put.texts[len(kept) :]
+        if not stood:
             continue
-        if new.wrap:
-            wide = max(fonts.text_width(t.text, t.role, st) for t in put.texts) + _SLACK
-            lines = fonts.wrapped(new.text, put.texts[0].role, wide, st) if new.text else ()
-            if len(lines) > len(put.texts):
-                raise AssertionError(f"{new.text} takes more lines than the {len(put.texts)} kept")
-            pairs = zip(put.texts, lines, strict=False)
-            puts[k] = replace(put, texts=tuple(replace(t, text=line) for t, line in pairs))
-            continue
-        if old.contact is not None:
-            texts = tuple(replace(t, text=new.text) if t.role == "xref" else t for t in put.texts)
-            puts[k] = replace(put, texts=tuple(t for t in texts if t.text))
-            continue
-        if len(put.texts) != 1:
+        if len(stood) > 1 and not old.wrap:
             raise ValueError(f"{old.at}: only an entry of one line can get another text")
-        (text,) = put.texts
-        x, anchor = text.x, text.anchor
-        if old.mark is not None:
-            # The mark and the text are one block, which the slot aligns.
-            anchor = placed.slot(old.at).anchor if isinstance(old.at, AtSlot) else "start"
-            wide = _mark_width(old.mark, st)
-            whole = wide + st.text_gap + fonts.text_width(text.text, text.role, st)
-            left = text.x - wide - st.text_gap
-            x = {"start": left, "middle": left + whole / 2, "end": left + whole}[anchor]
-        if not new.text:
-            puts[k] = Put(put.entry)
-            continue
-        texts, shapes, _ = _marked(new.mark, x, text.y, new.text, text.role, anchor, st)
-        if text.angle:
-            if old.mark is not None or new.mark is not None:
-                raise ValueError(f"{old.at}: a turned text takes no mark")
-            texts = tuple(replace(each, angle=text.angle) for each in texts)
-        puts[k] = Put(put.entry, texts, shapes)
+        if new.mark is not None and stood[0].angle:
+            raise ValueError(f"{old.at}: a turned text takes no mark")
+        lines = (new.text,) if new.text else ()
+        if new.wrap and new.text:
+            wide = max(fonts.text_width(t.text, t.role, st) for t in stood) + _SLACK
+            lines = fonts.wrapped(new.text, stood[0].role, wide, st)
+        if len(lines) > len(stood):
+            raise AssertionError(f"{new.text} takes more lines than the {len(stood)} kept")
+        for text, line in zip(stood, lines, strict=False):
+            x, anchor = text.x, text.anchor
+            if old.mark is not None:
+                # The mark and the text are one block, which the slot aligns.
+                anchor = placed.slot(old.at).anchor if isinstance(old.at, AtSlot) else "start"
+                wide = _mark_width(old.mark, st)
+                whole = wide + st.text_gap + fonts.text_width(text.text, text.role, st)
+                left = text.x - wide - st.text_gap
+                x = {"start": left, "middle": left + whole / 2, "end": left + whole}[anchor]
+            texts, marks, _ = _marked(new.mark, x, text.y, line, text.role, anchor, st)
+            kept += [replace(each, angle=text.angle) for each in texts]
+            shapes += marks
+        puts[k] = Put(put.entry, tuple(kept), tuple(shapes))
     done = replace(placed, entries=tuple(held), puts=tuple(puts))
     # The new texts can be narrower, so they interrupt less of a link.
     done = _linked(done)
@@ -918,6 +919,11 @@ def reworded(placed: Placed, entries: Mapping[int, Entry]) -> Placed:
     before = _crowded(placed)
     others = [problem for problem in placed.problems if problem not in before]
     return replace(done, problems=(*others, *_crowded(done)))
+
+
+def _mark_room(mark: str | None, style: Style) -> float:
+    """Return how far before a text its *mark* starts, or 0 for a text with no mark."""
+    return 0.0 if mark is None else _mark_width(mark, style) + style.text_gap
 
 
 def _mark_width(mark: str, style: Style) -> float:
@@ -1093,18 +1099,11 @@ class _Placer:
         self.labels = labels_of(style)
         st = style
         self.problems: list[Problem] = []
-        # Each arrow that stands over its text. The references there may break into lines.
+        # Each arrow that stands over its text.
         self.raised = frozenset(
             i for i, glyph in enumerate(grid.glyphs) if over_text(glyph, self._faces(glyph), st)
         )
-        entries = self.entries = tuple(
-            replace(each, wrap=True)
-            if isinstance(each.at, AtSlot)
-            and each.at.name == "refs"
-            and each.at.glyph in self.raised
-            else each
-            for each in entries
-        )
+        self.entries = entries
         # The stub that each glyph draws, by the glyph's index.
         self.stubs: dict[int, symbols.StubName] = {}
         # The entries of each glyph that hang on a slot, a port or a lead of the glyph.
@@ -1393,7 +1392,11 @@ class _Placer:
         if asked:
             at = {*asked, *(t - 1 for t in asked)}
             near = [i for i, glyph in enumerate(glyphs) if not at.isdisjoint(_tracks_of(glyph))]
-            laid = {i: self._lay_glyph(i, self.of[i], wrapped=False) for i in near if i in self.of}
+            laid = {
+                i: self._lay_glyph(i, self.of[i], wrapped=False, flat=True)
+                for i in near
+                if i in self.of
+            }
             things = self._things(laid, near)
             for t in asked:
                 need = max(self._apart(things, t), self._side_between(things, t))
@@ -1671,8 +1674,14 @@ class _Placer:
         """
         return {index: self._lay_glyph(index, found, wrapped) for index, found in self.of.items()}
 
-    def _lay_glyph(self, index: int, found: list[int], wrapped: bool) -> list[_Laid]:
-        """Lay out the texts of one glyph, as `_lay()` does."""
+    def _lay_glyph(
+        self, index: int, found: list[int], wrapped: bool, flat: bool = False
+    ) -> list[_Laid]:
+        """Lay out the texts of one glyph, as `_lay()` does.
+
+        With *flat*, a list of references on a level page stays on one line.
+        That is the least room that it can take across the lines.
+        """
         st = self.st
         sym = self.syms[index]
         slots = sym.slots_at(self.stubs.get(index))
@@ -1703,16 +1712,23 @@ class _Placer:
             else:
                 texts.setdefault(slot, []).append(i)
         lines: dict[symbols.Slot, list[tuple[int, str]]] = {}
-        for slot, held in texts.items():
+        # How far past the place of each slot its texts start. A text beside another one starts past
+        # the end of that one, so the other one comes first.
+        starts: dict[symbols.Slot, float] = {}
+        for slot, held in sorted(texts.items(), key=lambda each: each[0].beside):
+            starts[slot] = self._start(sym, slot, lines)
             for i in held:
                 entry = self.entries[i]
                 text = entry.text
                 if slot.name in joined:
                     text = f"{joined[slot.name]}-{text}"
                 if entry.wrap:
-                    width = self.kept.get(i, 0.0) if index in self.box_of else 0.0
+                    least = self._least(i)
+                    width = max(least, self.kept.get(i, 0.0) if index in self.box_of else 0.0)
+                    if least and flat:
+                        width = max(width, self.flow.along(math.inf, 0.0))
                     if wrapped:
-                        width = self._room(i, index, slot)
+                        width = self._room(i, index, slot, starts[slot])
                     lines.setdefault(slot, []).extend(
                         (i, t) for t in fonts.wrapped(text, slot.font, width, st)
                     )
@@ -1721,24 +1737,14 @@ class _Placer:
         counts: dict[symbols.SlotName, int] = {}
         for slot, held in lines.items():
             counts[slot.name] = counts.get(slot.name, 0) + len(held)
-        named = {slot.name: held for slot, held in lines.items()}
         for slot, held in lines.items():
             step = st.types[slot.font].size + st.text_gap
             first = sym.baseline(slot, counts, st) - slot.y
             if any(fonts.hangs(text) for _, text in held):
                 first -= slot.lift
             # `first` is how far the first line stands under the place of the slot, and `past` how
-            # far along the text it stands past that place.
-            past = 0.0
-            if slot.beside and slot.after in named:
-                # The slot stands past the end of the widest line of the slot that it follows.
-                font = symbols.FONTS[slot.after]
-                wide = max(fonts.text_width(text, font, st) for _, text in named[slot.after])
-                other = sym.slot(slot.after)
-                if other is not None and other.anchor == "middle":
-                    # Half of the widest line is on the other side of its place.
-                    wide /= 2
-                past = (wide + st.label_gap) * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
+            # far right of that place it stands.
+            past = starts[slot] * {"start": 1, "end": -1, "middle": 0}[slot.anchor]
             for k, (i, text) in enumerate(held):
                 down = -(len(held) - 1 - k) * step if slot.grow == "up" else k * step
                 dx, dy = fonts.turned(past, first + down, slot.angle)
@@ -1760,6 +1766,28 @@ class _Placer:
         for each in self._marks(index, found, list(out.values())):
             out[each.entry] = each
         return [out[i] for i in found if i in out]
+
+    def _start(
+        self,
+        sym: symbols.Symbol,
+        slot: symbols.Slot,
+        lines: Mapping[symbols.Slot, list[tuple[int, str]]],
+    ) -> float:
+        """Return how far past the place of *slot* its text starts, when it stands beside the text of another slot.
+
+        That is past the end of the widest line of the other slot. *lines* holds the lines of the
+        slots of *sym* that are laid out.
+        """
+        others = [held for each, held in lines.items() if each.name == slot.after]
+        if not slot.beside or slot.after is None or not others:
+            return 0.0
+        font = symbols.FONTS[slot.after]
+        wide = max(fonts.text_width(text, font, self.st) for _, text in others[-1])
+        other = sym.slot(slot.after)
+        if other is not None and other.anchor == "middle":
+            # Half of the widest line is on the other side of its place.
+            wide /= 2
+        return wide + self.st.label_gap
 
     def _marks(self, index: int, found: list[int], laid: list[_Laid]) -> list[_Laid]:
         """Return the slash and the words of each mark of glyph *index*. *laid* holds its other entries.
@@ -1862,10 +1890,16 @@ class _Placer:
         texts, shapes, box = _marked(mark, x, y, text, font, anchor, self.st)
         return _Laid(index, texts, shapes, (box,))
 
-    def _room(self, entry: int, index: int, slot: symbols.Slot) -> float:
+    def _least(self, entry: int) -> float:
+        """Return the width that the bands always leave for the text of entry *entry*."""
+        each = self.entries[entry]
+        return fonts.narrowest(each.text, self.st) if each.layer == "references" else 0.0
+
+    def _room(self, entry: int, index: int, slot: symbols.Slot, start: float = 0.0) -> float:
         """Return the width that the text of entry *entry*, at *slot* of glyph *index*, may take.
 
-        It is the width in `wide`. A text with no width there has the room in
+        *start* is how far past the slot the text starts (`_start`). The width
+        is the one in `wide`, and never less than `_least()`. A text with no width there has the room in
         the bands of its glyph. It keeps half of `Style.label_gap` from each
         end of that room, so that two texts stay one gap apart. With the
         boxes, that room is no wider than the text is without them, because
@@ -1876,7 +1910,9 @@ class _Placer:
         before, after = before - self.st.label_gap / 2, after - self.st.label_gap / 2
         left, right = slot.x + before, after - slot.x
         room = {"start": right, "end": left, "middle": 2 * min(left, right)}[slot.anchor]
-        return max(min(room, self.kept.get(entry, room)), self.wide.get(entry, 0.0))
+        room -= start + _mark_room(self.entries[entry].mark, self.st)
+        room = min(room, self.kept.get(entry, room))
+        return max(room, self.wide.get(entry, 0.0), self._least(entry))
 
     def _lead(self, index: int, line: int, text: str = "") -> Text:
         """Return wire number *text* of the line into line *line* of glyph *index*, at its place.
@@ -2938,7 +2974,8 @@ class _Placer:
         wire number, a mark or a comment, it loses the width, and the page is
         placed again. The free room goes first. A text with no width left has
         the room in the bands of its glyph, where nothing else stands. The free
-        room is worked out once, so such a text gets none of it later.
+        room is worked out twice, because a text that takes fewer lines with it
+        leaves more room to the texts beside it.
         """
         # Each text wraps to the bands that stand side by side, so their sizes come first.
         beside, _ = self.flow.xy(self._size_columns, self._size_tracks)
@@ -2949,11 +2986,18 @@ class _Placer:
             back()
             self.wide = {entry: width for held in rooms for entry, width in held.items()}
             found = self._rest()
-            if len(rooms) == 1 and (free := self._free(found)):
+            if len(rooms) < 3 and (free := self._free(found)):
                 rooms.append(free)
                 continue
-            over = overlaps(found) if self.wide else []
-            bad = {entry for each in over for entry in (each.entry, each.other)}
+            # A list of references keeps its room when a wider gap between the two lines would
+            # clear the overlap (`_spaced`).
+            bad = {
+                entry
+                for each in (overlaps(found) if self.wide else [])
+                for entry in (each.entry, each.other)
+                if entry in self.wide
+                and not (each.lacks and self.entries[entry].layer == "references")
+            }
             last = next((held for held in reversed(rooms) if held.keys() & bad), None)
             if last is None:
                 return found
@@ -3113,16 +3157,16 @@ class _Placer:
         each side that stands beside its lines, less `Style.label_gap`. A
         text of another symbol counts when it stands that close over or under
         them too. Toward a glyph whose text wraps too, it may reach to the
-        middle of the gap between the bands of the two glyphs. The text under
-        an arrow may reach past the last band into the free paper. It stays
-        clear of the name of the next arrow too, which stands one line
-        higher. Under that name, it would read as the text of that arrow. The
-        sides of a box count as lines, for the texts in the box and for those
-        beside it. A text that stands between two contactors with a mechanical
-        interlock gets no more room when it belongs to the lower one. So it
-        leaves room for the mark of the interlock. The result holds only the
-        texts that get more room than `_room()` returns, and that break into
-        other lines there.
+        middle of the gap between the bands of the two glyphs. A list of
+        references may reach past the last band into the free paper. A list
+        under an arrow stays clear of the name of the next arrow too, which
+        stands one line higher. Under that name, it would read as the text of
+        that arrow. The sides of a box count as lines, for the texts in the box
+        and for those beside it. A text that stands between two contactors with
+        a mechanical interlock gets no more room when it belongs to the lower
+        one. So it leaves room for the mark of the interlock. The result holds
+        only the texts that get more room than `_room()` returns, and that break
+        into other lines there.
         """
         st, grid = self.st, self.grid
         held = {index for glyph in grid.glyphs for index in glyph.interlocked}
@@ -3170,7 +3214,7 @@ class _Placer:
             block = _around(put.texts, st)
             mine = own(at.glyph)
             left, right = bands[0].start, bands[-1].end
-            if at.glyph in self.raised:
+            if at.name == "refs":
                 right = max(right, self.room.x + self.room.w)
             for box, index in things:
                 other = None if index is None else self.entries[index]
@@ -3200,11 +3244,14 @@ class _Placer:
                     left = max(left, box.x + box.w)
                 elif box.x >= block.x + block.w - 0.01:
                     right = min(right, box.x)
-            text = put.texts[0]
-            before, after = text.x - left - st.label_gap, right - text.x - st.label_gap
-            room = {"start": after, "end": before, "middle": 2 * min(before, after)}[text.anchor]
-            if room > self._room(put.entry, at.glyph, self._slot(at)) + 0.01:
-                lines = fonts.wrapped(self.entries[put.entry].text, text.role, room, st)
+            # A mark and its text are one block, which the slot aligns.
+            slot, mark = found.slot(at), _mark_room(self.entries[put.entry].mark, st)
+            x = slot.x if mark else put.texts[0].x
+            before, after = x - left - st.label_gap, right - x - st.label_gap
+            room = {"start": after, "end": before, "middle": 2 * min(before, after)}[slot.anchor]
+            room -= mark
+            if room > self._room(put.entry, at.glyph, self._slot(at), abs(x - slot.x)) + 0.01:
+                lines = fonts.wrapped(self.entries[put.entry].text, slot.font, room, st)
                 if lines != tuple(each.text for each in put.texts):
                     wide[put.entry] = room
         return wide

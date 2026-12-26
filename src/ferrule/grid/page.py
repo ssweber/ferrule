@@ -22,22 +22,22 @@ one page. A sheet with no rows is a page with its border and its figures.
 Steps 2 and 3 depend on each other. The figures of a page take width that
 its rows cannot use, and the pins that the rows of a page draw say which
 figures stand on it. The pages also say how wide the widest reference is,
-because it prints the longest page number. A reference to a pin on a
-figure lists every figure that draws the pin, and the
-figures say how many that is. So `package()` repeats steps 2 and 3. For each
+because it prints the longest page number. The reference beside a part of a
+block names the figure on each page whose rows draw that part, and the
+pages say how many that is. So `package()` repeats steps 2 and 3. For each
 page that the cut tries, it places the figures that this page would have if
 the other pages were those of the pass before (`_Beside`). In the first pass,
-each sheet is one page, a reference has room for one figure, and the page
+each sheet is one page, a reference has room for one page, and the page
 numbers are those of the sheets. `package()` stops when no page has
 figures wider than the cut left room for, no page number is longer than
-the cut counted, and no pin is on more figures than the cut counted.
+the cut counted, and no part of a block is on more pages than the cut counted.
 
 A figure can turn out wider than the cut left room for, because the other
 pages changed. The next pass then keeps that width for the page with the same
 number and the same pins. Those widths, the width of the widest reference and
-the pages counted for each pin's figures only grow from one pass to the next,
+the pages counted for each pin only grow from one pass to the next,
 so the passes end. A reference can
-keep room for a figure that an earlier pass drew and a later pass did
+keep room for a page that an earlier pass had and a later pass did
 not. That room stays blank.
 
 Where things stand on a page:
@@ -124,6 +124,8 @@ from ferrule.grid.refs import (
     end,
     entries,
     figure_ref,
+    pages_with,
+    part_pins,
     room,
 )
 from ferrule.grid.sheet import composed, edges, measure
@@ -203,7 +205,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     ends. When a cut would go through joined rows, or a row fits on no
     page, the sheet is composed again with its rows apart (`_parted`).
     The sheets are cut again while a figure needs
-    more room, a page number gets longer or a pin is on more figures than
+    more room, a page number gets longer or a pin is on more pages than
     its references made room for. When that does not settle,
     the package keeps the last pages and reports `pages-not-settled`.
     """
@@ -214,10 +216,10 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     rows = {str(number): _drawn(built, number, grid) for number, grid in grids.items()}
     # The width of the figures that a pass found wider than the cut left room for.
     grown: dict[_Key, float] = {}
-    figured: dict[PinId, frozenset[str]] = {}
+    drawn_on: dict[PinId, frozenset[str]] = {}
     settled = False
     for _ in range(_PASSES):
-        held = room(built, list(grids.values()), labels, style, figured)
+        held = room(built, list(grids.values()), labels, style, drawn_on)
         # No page has a smaller pitch than the whole sheet.
         spaced = {
             number: pitched(grid, entries(grid, built, held, style)[0], style)
@@ -247,18 +249,18 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
                 grown[grid.label, rows[grid.label]] = wide
                 wider.append(grid.label)
         longer = _labels(cuts) - labels
-        # A reference names the figures of a pin. A box's own page draws a figure of each of
-        # its pins, so a reference needs more room only when a pin is on a second figure.
+        # One of the pages is the box's own, so its reference needs more room only when a pin is
+        # on a second page.
         more = {
             pin: both
-            for pin, pages in _figured(drawn).items()
-            if len(both := pages | figured.get(pin, frozenset())) > 1 and both != figured.get(pin)
+            for pin, pages in _drawn_on(rows, drawn).items()
+            if len(both := pages | drawn_on.get(pin, frozenset())) > 1 and both != drawn_on.get(pin)
         }
         if not wider and not more and not _wider(labels | longer, labels, style):
             settled = True
             break
         labels |= longer
-        figured |= more
+        drawn_on |= more
     placed = [
         (
             number,
@@ -272,7 +274,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
         for number, found in cuts.items()
         for grid in found.pages
     ]
-    pages = _refer(built, placed, drawn, held, style)
+    pages = _refer(built, placed, drawn, _drawn_on(rows, drawn), held, style)
     findings = [f for found in cuts.values() for f in found.findings]
     undrawn = undrawn_ends(
         built,
@@ -377,7 +379,7 @@ def _links(page: Page) -> list[Group]:
         for text in put.texts
     ]
     for figure in page.figures:
-        named = [figure.note, *(terminal.zone for terminal in figure.terminals)]
+        named = [*figure.noted(style), *(terminal.zone for terminal in figure.terminals)]
         texts += [Text(t.x, t.y, t.text, t.role, t.anchor) for t in named if t is not None]
     return [
         Group(("reference",), (), box=fonts.piece_box(text, *each.span(), style), href=label)
@@ -469,9 +471,9 @@ def _figures(
     pins = {label: page.pins for label, page in pages.items()}
     named = {label: page.named for label, page in pages.items()}
     rows = Frame(style).rows
-    wide = fonts.text_width(held.widest, "xref", style)
     arrows = {pin for page in pages.values() for pin in page.arrows}
-    drawn = figures.place(built, order, pins, named, goes, arrows, wide, (rows.x, rows.y), style)
+    origin = (rows.x, rows.y)
+    drawn = figures.place(built, order, pins, named, goes, arrows, held.widest, origin, style)
     for found in drawn.values():
         # A jumper on the stub of a pin of another point is a bug in ferrule, so this raises.
         figures.board(found, style)
@@ -523,13 +525,20 @@ class _Beside:
         return max(self.found[key], self.grown.get(key, 0.0))
 
 
-def _figured(drawn: Mapping[str, tuple[FigurePlace, ...]]) -> dict[PinId, frozenset[str]]:
-    """Return the pages whose figures in *drawn* draw each pin, by the pin's id, such as PLC1:X1."""
+def _drawn_on(
+    rows: Mapping[str, _Drawn], drawn: Mapping[str, tuple[FigurePlace, ...]]
+) -> dict[PinId, frozenset[str]]:
+    """Return the pages whose rows draw each pin of the figures in *drawn*, by the pin's id, such as PLC1:X1.
+
+    *rows* holds what the rows of each page draw.
+    """
     found: dict[PinId, set[str]] = {}
     for label, placed in drawn.items():
+        here = set(rows[label].pins)
         for figure in placed:
             for terminal in figure.terminals:
-                found.setdefault(PinId(figure.device, terminal.pin), set()).add(label)
+                if (pin := PinId(figure.device, terminal.pin)) in here:
+                    found.setdefault(pin, set()).add(label)
     return {pin: frozenset(pages) for pin, pages in found.items()}
 
 
@@ -537,10 +546,14 @@ def _refer(
     built: BuiltProject,
     placed: list[tuple[int, Placed]],
     drawn: Mapping[str, tuple[FigurePlace, ...]],
+    drawn_on: Mapping[PinId, frozenset[str]],
     held: Room,
     style: Style,
 ) -> tuple[Page, ...]:
-    """Return the pages of *placed* with the text of each reference, and the figures with their zones."""
+    """Return the pages of *placed* with the text of each reference, and the figures with their zones.
+
+    *drawn_on* holds the pages whose rows draw each pin of a figure (`_drawn_on`).
+    """
     devices = figures.blocks(built)
     # Where the pages draw each part, each pin of a block and each arrow, and where a figure
     # draws each pin.
@@ -551,9 +564,9 @@ def _refer(
     # The first symbol of each device, and the first one that has an earth pin.
     firsts: dict[str, xref.Spot] = {}
     earthed: dict[str, xref.Spot] = {}
-    rank = {put.grid.label: k for k, (_, put) in enumerate(placed)}
-    # The place of each pin on each figure that draws it, in the order of the pages.
-    on_figure: dict[tuple[str, str], list[xref.Spot]] = {}
+    # The place of each pin on each figure that draws it, by the number of the page and in the
+    # order of the pages.
+    on_figure: dict[tuple[str, str], dict[str, xref.Spot]] = {}
     for _, put in placed:
         grid = put.grid
         label = grid.label
@@ -598,24 +611,32 @@ def _refer(
                 ends.append(found)
         for figure in drawn.get(label, ()):
             for terminal in figure.terminals:
-                spot = figures.spot(label, terminal)
-                on_figure.setdefault((figure.device, terminal.pin), []).append(spot)
+                key = (figure.device, terminal.pin)
+                on_figure.setdefault(key, {})[label] = figures.spot(label, terminal)
     # Each place that a reference names. The border numbers the lines of these places.
     seen: set[xref.Spot] = set()
 
-    def on(keys: list[tuple[str, str]]) -> str:
-        """Return the reference to each figure that draws a pin of *keys*, at the first of them on it.
+    def figures_of(parts: list[list[PinId]]) -> str:
+        """Return the reference to the figure on each page whose rows draw one of *parts*, each as its pins.
 
-        The figures are in the order of the pages.
+        The rest of the figures of the device are copies for other parts. The figure beside the
+        rows names a row or the figure of each of those, so the list leaves them out.
+        `Room.on_pages` counts the pages.
         """
-        first: dict[str, xref.Spot] = {}
-        for key in keys:
-            for spot in on_figure.get(key, ()):
-                first.setdefault(spot.sheet, spot)
-        if not first:
+        spots: dict[str, xref.Spot] = {}
+        for pins in parts:
+            places = on_figure.get((pins[0].tag, pins[0].pin), {})
+            for label in pages_with(drawn_on, pins):
+                spots.setdefault(label, places[label])
+        cited = [xref.cite(spots[label], style, seen) for label in drawn if label in spots]
+        return " ".join(cited) or xref.NOT_DRAWN
+
+    def terminal_of(label: str, key: tuple[str, str]) -> str:
+        """Return the reference to the terminal of *key* on a figure of page *label*, or else on the first figure."""
+        spots = on_figure.get(key)
+        if not spots:
             return xref.NOT_DRAWN
-        spots = sorted(first.values(), key=lambda spot: rank[spot.sheet])
-        return " ".join(xref.cite(spot, style, seen) for spot in spots)
+        return xref.cite(spots.get(label) or next(iter(spots.values())), style, seen)
 
     def text(put: Placed, cite: Cite, under: dict[int, tuple[xref.XRef, ...]]) -> Entry | None:
         """Return the entry that *cite* stands for on *put*, or None for an entry that prints nothing."""
@@ -634,13 +655,8 @@ def _refer(
                 ref = lines[cite.line]
                 return Entry("references", at, ref.text, mark=ref.contact)
             case "figure":
-                pins = [
-                    key
-                    for cell in cells_of(glyph)
-                    for port in grid.cells[cell].ports
-                    if port.pin is not None and (key := figures.block_pin(devices, port.pin))
-                ]
-                return figure_ref(cite.glyph, glyph, on(pins), style)
+                said = figures_of(part_pins(grid, glyph, devices))
+                return figure_ref(cite.glyph, glyph, said, style)
             case "arrow":
                 own = end(grid, cite.glyph)
                 assert own is not None
@@ -651,7 +667,7 @@ def _refer(
                 key = figures.block_pin(devices, cite.pin) if cite.pin is not None else None
                 if key is None or key not in on_figure:
                     return None
-                return Entry("references", at, on([key]))
+                return Entry("references", at, terminal_of(grid.label, key))
             case "pin":
                 tag = glyph.device or ""
                 spot = earthed.get(tag) or firsts.get(tag)
@@ -705,7 +721,7 @@ def _refer(
         )
         note = figure.note
         if note is not None:
-            runs = [(run, on([(figure.device, run.first)])) for run in figure.rest]
+            runs = [(run, terminal_of(label, (figure.device, run.first))) for run in figure.rest]
             note = replace(note, text=figures.note_text(runs))
         return replace(figure, terminals=terminals, note=note)
 

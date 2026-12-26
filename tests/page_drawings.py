@@ -138,7 +138,7 @@ def outputs(count: int, description: str = "") -> str:
     """Return a drawing of a block K1 with *count* outputs and a row from each to a pilot light.
 
     With vertical circuits, each page draws the figure of K1, and the
-    reference beside it names every page.
+    reference beside each box names the figure of its own page.
     """
     text = _blocks(1, count, description)
     text += "".join(f'    PL{n} = PilotLight("PL{n}")\n' for n in range(1, count + 1))

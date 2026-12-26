@@ -152,7 +152,7 @@ class Labels:
       page.
     - `arrow_over_text` is True when an arrow to another sheet stands over
       its text, which is centered on the line of the arrow. The text ends
-      before the loads start, and its references break into lines. On a
+      before the loads start. On a
       level page it is False, and the text follows the arrow on one line.
     """
 

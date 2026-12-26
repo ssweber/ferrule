@@ -651,6 +651,24 @@ def test_a_contact_on_two_rows_names_both(way: str) -> None:
     assert room_faults(pages, style) == []
 
 
+@pytest.mark.parametrize("way", WAYS)
+def test_the_references_of_a_contact_on_many_rows_take_more_lines(way: str) -> None:
+    count, style = 24, WAYS[way]
+    text = TWICE.split('with Sheet("Two")')[0]
+    lamps = "".join(f'    L{n} = PilotLight("L{n}")\n' for n in range(count))
+    text = text.replace('    R3 = ControlRelay("R3")\n', lamps)
+    text += 'with Sheet("Two"):\n    with power(P, ret=N):\n'
+    text += "".join(f"        with wire(R1.contact): load(L{n})\n" for n in range(count))
+    found = package(build(HEAD + text), style)
+    page = found.pages[0].placed
+    (put,) = (put for put in page.puts if len(cites(page.entries[put.entry].text)) == count + 1)
+    lines = [each.text for each in put.texts if each.role == "xref"]
+    assert len(lines) > 1
+    assert " ".join(lines) == page.entries[put.entry].text
+    assert all(fonts.text_width(line, "xref", style) <= style.comment_width for line in lines)
+    assert room_faults(found, style) == []
+
+
 def test_the_picture_is_the_symbol_of_the_contact() -> None:
     """A timed contact has its timed mark, so its picture has more ink than an instant one."""
     pages = package(build(LISTS["a timer with instant contacts"]), WAYS["us"])

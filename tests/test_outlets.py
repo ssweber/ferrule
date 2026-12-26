@@ -22,7 +22,6 @@ from ways import WAYS
 import ferrule
 from ferrule import xref
 from ferrule.built import BuiltProject, BuiltSheet, source_pins
-from ferrule.flow import LEVEL
 from ferrule.grid import nets
 from ferrule.grid.cells import Glyph, Grid, cells_of
 from ferrule.grid.grounds import on_their_lines
@@ -100,7 +99,7 @@ DEVICES = {
     "M2": 'Two("M2")',
     "TB": 'Strip("TB", T=Terminals(2))',
     "TC": 'Strip("TC", A=Bank(4), B=Bank(4))',
-} | {f"LT{n}": f'PilotLight("LT{n}")' for n in range(1, 17)}
+} | {f"LT{n}": f'PilotLight("LT{n}")' for n in range(1, 101)}
 ONE = 'Transformer("T1", primary="480vac", secondary="120vac")'
 X1, X2 = PinId("T1", "X1"), PinId("T1", "X2")
 DRAWN = 'with Sheet("A"):\n    with power(L1, L2): load(T1)\n'
@@ -560,15 +559,18 @@ def test_a_terminal_of_an_output_can_be_on_the_sheet_of_the_symbol_too(
     assert_cited(found, style)
 
 
-@pytest.mark.parametrize("style", WAYS.values(), ids=WAYS)
-def test_an_arrow_cites_fifteen_blocks_and_warns_of_more_on_a_level_page(style: Style) -> None:
-    """The references after an arrow stand on one line, so sixteen of them are too wide for the page."""
+# With 100 blocks, the loops of T1 grow with the gap between its lines and reach the name H2 in the
+# us-upright way. `ferrule.symbols._windings` draws them.
+@pytest.mark.parametrize(
+    ("way", "count"),
+    [*((way, count) for way in WAYS for count in (16, 40)), ("us", 100), ("iec", 100)],
+)
+def test_an_arrow_cites_every_block_and_each_reference_has_room(way: str, count: int) -> None:
+    """The references after an arrow go on to more lines (#513)."""
+    style = WAYS[way]
     rows = 'A, B = T1.x1("120V"), T1.x2("0V")\n' + DRAWN + 'with Sheet("B"):\n'
-    blocks = [f"    with power(A, ret=B): load(LT{n})\n" for n in range(1, 17)]
-    assert_cited(pages(ONE, rows + "".join(blocks[:15]), style), style)
-    found = package(build(drawing(ONE, rows + "".join(blocks))), style)
-    wide = ["row-too-wide"] if style.circuits == LEVEL else []
-    assert [finding.code for finding in found.findings] == wide
+    blocks = [f"    with power(A, ret=B): load(LT{n})\n" for n in range(1, count + 1)]
+    assert_cited(pages(ONE, rows + "".join(blocks), style), style)
 
 
 PLAIN = {

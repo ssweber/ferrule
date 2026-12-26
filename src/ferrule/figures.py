@@ -67,6 +67,9 @@ if TYPE_CHECKING:
     from ferrule.project import Side
 
 SPARE = xref.SPARE
+# The width that a note gets past its widest line, in points. Without it, a rounding error could
+# break that line.
+_SLACK = 0.01
 REST = "rest: "
 
 # The way out of the body through each face, as (dx, dy).
@@ -183,7 +186,8 @@ class FigurePlace:
     "spare" outside it. `rest` lists the runs of terminals that other
     figures of the device draw. `note` is the place of the line that names
     them, or None for a figure of the whole device. Its text is empty
-    until `ferrule.grid.page` fills it in. `ink` holds everything that the
+    until `ferrule.grid.page` fills it in, and `noted()` breaks the text into
+    lines no wider than `note_width`. `ink` holds everything that the
     figure prints, with the room for each zone.
     """
 
@@ -194,11 +198,22 @@ class FigurePlace:
     jumpers: tuple[JumperPlace, ...] = ()
     rest: tuple[RestRun, ...] = ()
     note: TextPlace | None = None
+    note_width: float = 0.0
     ink: Box = Box(0, 0, 0, 0)
 
     def terminal(self, pin: str) -> TerminalPlace | None:
         """Return the terminal of *pin*, or None when the figure does not draw it."""
         return next((t for t in self.terminals if t.pin == pin), None)
+
+    def noted(self, style: Style = STYLE) -> tuple[TextPlace, ...]:
+        """Return each line of the note, at its place."""
+        if self.note is None or not self.note.text:
+            return ()
+        step = style.types["xref"].size + style.text_gap
+        lines = fonts.wrapped(self.note.text, "xref", self.note_width, style)
+        return tuple(
+            replace(self.note, text=line, y=self.note.y + k * step) for k, line in enumerate(lines)
+        )
 
 
 def blocks(built: BuiltProject) -> dict[str, BuiltDevice]:
@@ -374,7 +389,7 @@ def place(
     numbered: Mapping[str, Sequence[NodeId]],
     goes: Mapping[NodeId, str],
     arrows: Collection[NodeId],
-    wide: float,
+    widest: str,
     origin: tuple[float, float],
     style: Style = STYLE,
 ) -> dict[str, tuple[FigurePlace, ...]]:
@@ -384,8 +399,8 @@ def place(
     *numbered* those of the outputs that its names give by a number.
     *arrows* holds each pin that an arrow names. The stub of each pin that a
     row or an arrow draws has a reference to that place.
-    *wide* is the width of the widest reference to a page. Every zone gets
-    that room, so no place depends on a reference's text. *origin* is a
+    *widest* is the widest reference to a page. Every zone gets the width of
+    that reference, so no place depends on a reference's text. *origin* is a
     place on the grid of the page: the x of the left rail and the y of the
     top rail. The top left corner of each body stands a whole number of
     grid units from it, so every line and every terminal of a figure is on
@@ -400,13 +415,6 @@ def place(
     bottom = st.page_height - inner - st.title_height - st.row_clear
     edge = st.page_width - inner - st.figure_edge
     assigned = _with_numbers(built, pages, drawn, numbered)
-    # How many figures draw each pin, by its id, such as PLC1:X1.
-    count: dict[PinId, int] = {}
-    for figures in assigned.values():
-        for tag, pins in figures.items():
-            for pin in pins:
-                key = PinId(tag, pin)
-                count[key] = count.get(key, 0) + 1
     marks = {pin: text for pin, (text, _) in pin_marks(built).items()}
     out: dict[str, tuple[FigurePlace, ...]] = {}
     for label, figures in assigned.items():
@@ -414,7 +422,7 @@ def place(
         left = right
         placed: list[FigurePlace] = []
         for tag, pins in figures.items():
-            figure = _figure(built, devices[tag], pins, named, goes, count, marks, wide, st)
+            figure = _figure(built, devices[tag], pins, named, goes, marks, widest, st)
             ink = figure.ink
             dy = origin[1] + _grid(y - ink.y - origin[1], st)
             if placed and y > top and dy + ink.y + ink.h > bottom:
@@ -448,22 +456,16 @@ def spot(label: str, terminal: TerminalPlace) -> xref.Spot:
 
 
 def note_text(runs: Sequence[tuple[RestRun, str]]) -> str:
-    """Return the line that names the terminals that other figures draw, each run with its zones.
+    """Return the text that names the terminals that other figures draw, each run with its zone.
 
-    It reads "rest: C2..Y6 (4.1-B-12)", or "rest: C2..Y6 (4.1-B-12)
-    (6-A-13)" when two figures draw C2. Each of *runs* comes with the
-    references to its first terminal on each figure that draws it.
+    It reads "rest: C2..Y6 (4.1-B-12)". Each of *runs* comes with the
+    reference to its first terminal on another figure.
     """
     said = [
         f"{run.first} {zone}" if run.first == run.last else f"{run.first}..{run.last} {zone}"
         for run, zone in runs
     ]
     return REST + ", ".join(said)
-
-
-def _zone_room(wide: float, style: Style) -> float:
-    """Return the width that one zone on a figure gets: a reference, or "(not drawn)"."""
-    return xref.room(1, wide, style)
 
 
 def _ascent(role: Font, style: Style) -> float:
@@ -476,17 +478,15 @@ def _figure(
     pins: Sequence[str],
     named: set[NodeId],
     goes: Mapping[NodeId, str],
-    count: Mapping[PinId, int],
     marks: Mapping[PinId, str],
-    wide: float,
+    widest: str,
     style: Style,
 ) -> FigurePlace:
     """Return the figure of *device* with the terminals *pins*, its body's top left corner at (0, 0).
 
-    *count* holds how many figures draw each pin, by its id, and *marks* the
+    *marks* holds the
     text of the mark on the stub of a pin (`pin_marks`). The note that
-    names the other terminals leaves room for a reference to each figure
-    that draws the first terminal of each run.
+    names the other terminals leaves room for one reference for each run.
     """
     st = style
     points = {point.id: point for point in built.points}
@@ -502,7 +502,8 @@ def _figure(
         sides = {"west": list(pins)}
     west, east = sides.get("west", []), sides.get("east", [])
     north, south = sides.get("north", []), sides.get("south", [])
-    zone_w = _zone_room(wide, st)
+    one = xref.stand_in(1, widest, st)
+    zone_w = fonts.text_width(one, "xref", st)
 
     def name_of(pin: str) -> str | None:
         """Return the text at the end of the stub of *pin*, or None for a pin with no name there.
@@ -728,18 +729,8 @@ def _figure(
     if rest:
         low = max(ink.y + ink.h for ink in inks)
         note = TextPlace("", "xref", 0.0, low + st.label_gap + _ascent("xref", st))
-        # With no references, the text ends in a space, and the width of a text leaves that out.
-        room = fonts.text_width(note_text([(run, "") for run in rest]), "xref", st)
-        room += fonts.space("xref", st)
-        room += sum(xref.room(count.get(PinId(device.tag, run.first), 1), wide, st) for run in rest)
-        inks.append(replace(note, text="").box(st))
-        inks.append(Box(0.0, note.y - _ascent("xref", st), room, st.types["xref"].size))
-
-    x0 = min(ink.x for ink in inks)
-    y0 = min(ink.y for ink in inks)
-    x1 = max(ink.x + ink.w for ink in inks)
-    y1 = max(ink.y + ink.h for ink in inks)
-    return FigurePlace(
+    lines: tuple[TextPlace, ...] = ()
+    figure = FigurePlace(
         device.tag,
         box,
         tuple(terminals),
@@ -747,8 +738,20 @@ def _figure(
         _jumpers(built, device.tag, terminals, st),
         tuple(rest),
         note,
-        Box(x0, y0, x1 - x0, y1 - y0),
+        st.comment_width,
     )
+    if note is not None:
+        # The note gets the lines that the widest references need. The narrower references of the
+        # page then break at the widest of these lines, so they take no more room.
+        text = note_text([(run, one) for run in rest])
+        lines = replace(figure, note=replace(note, text=text)).noted(st)
+        inks += [replace(line.box(st), h=st.types["xref"].size) for line in lines]
+    x0 = min(ink.x for ink in inks)
+    y0 = min(ink.y for ink in inks)
+    x1 = max(ink.x + ink.w for ink in inks)
+    y1 = max(ink.y + ink.h for ink in inks)
+    wide = max((line.box(st).w for line in lines), default=0.0)
+    return replace(figure, note_width=wide + _SLACK, ink=Box(x0, y0, x1 - x0, y1 - y0))
 
 
 def _rest(order: Sequence[str], drawn: set[str]) -> list[RestRun]:
@@ -861,9 +864,7 @@ def draw(figure: FigurePlace, style: Style = STYLE) -> Group:
     for jumper in figure.jumpers:
         on = (("point", str(jumper.point)),) if jumper.point is not None else ()
         items.append(Group(("jumper",), tuple(_jumper_shapes(jumper, st)), on))
-    note = figure.note
-    if note is not None and note.text:
-        items.append(Text(note.x, note.y, note.text, note.role, note.anchor))
+    items += [Text(line.x, line.y, line.text, line.role) for line in figure.noted(st)]
     ink = figure.ink
     return Group(
         ("figure",),

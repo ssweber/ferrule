@@ -762,19 +762,14 @@ def errors_of(pages: Package) -> list[Finding]:
 
 @pytest.mark.parametrize("name", LETTER)
 def test_a_comment_beside_a_plc_figure_adds_no_page(name: str) -> None:
-    """The room for a figure follows the rows that draw the PLC, whatever numbers their pages get.
-
-    On an upright page one row of the drawing is too long for a sheet, with a
-    comment and without one.
-    """
+    """The room for a figure follows the rows that draw the PLC, whatever numbers their pages get."""
     bare = package(build(beside_a_card()), LETTER[name])
-    assert len(bare.pages) == {"us": 9, "iec": 5}[name]
-    own = [(f.where.line, f.problem) for f in errors_of(bare)]
-    assert [("comment()" in problem) for _, problem in own] == {"us": [], "iec": [False]}[name]
+    assert len(bare.pages) == {"us": 9, "iec": 4}[name]
+    assert errors_of(bare) == []
     for first, last in (("", "PLC1|50"), ("the guards", "PLC1|50"), ("", THREE_LINES)):
         pages = package(build(beside_a_card(first, last)), LETTER[name])
         assert len(pages.pages) == len(bare.pages)
-        assert [(f.where.line, f.problem) for f in errors_of(pages)] == own
+        assert errors_of(pages) == []
         texts = [each.text for page in pages.pages for each in printed(page)]
         assert texts == [text for text in (first, last) if text]
 

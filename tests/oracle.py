@@ -266,8 +266,9 @@ class DrawnJumper:
 class DrawnFigure:
     """One figure, read from its group in the scene.
 
-    `box` holds every shape of the group. `note` is the line that names
-    the terminals on the device's other figures, or None.
+    `box` holds every shape of the group. `note` is the text that names
+    the terminals on the device's other figures, with a space between two
+    of its lines, or None.
     """
 
     device: str
@@ -290,8 +291,9 @@ def drawn_figures(scene: Scene, style: Style = STYLE) -> list[DrawnFigure]:
         jumpers: list[DrawnJumper] = []
         note: str | None = None
         for child in item.items:
-            if isinstance(child, Text) and child.text.startswith("rest: "):
-                note = child.text
+            if isinstance(child, Text) and (note or child.text.startswith("rest: ")):
+                # The lines of the note are the last texts of the figure.
+                note = f"{note} {child.text}" if note else child.text
             if not isinstance(child, Group):
                 continue
             data = dict(child.data)
