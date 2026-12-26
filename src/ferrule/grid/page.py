@@ -215,7 +215,7 @@ def package(built: BuiltProject, style: Style = STYLE) -> Package:
     settled = False
     for _ in range(_PASSES):
         held = room(built, list(grids.values()), labels, style, figured)
-        # Each line keeps the pitch that it has on the whole sheet.
+        # No page has a smaller pitch than the whole sheet.
         spaced = {
             number: pitched(grid, entries(grid, built, held, style)[0], style)
             for number, grid in grids.items()

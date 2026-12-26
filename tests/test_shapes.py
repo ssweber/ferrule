@@ -1436,7 +1436,7 @@ def check_grid(text: str, style: Style = STYLE) -> None:
         # Where a reference stands on a drawing that the build rejects needs no rule.
         if not rejected:
             assert astray(page.placed) == [], page.label
-        assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
+        assert overlaps(page.placed) == [], page.label
         assert slanted(page.placed) == [], page.label
         scene = draw(built, page)
         assert scene.items, page.label

@@ -67,7 +67,7 @@ import ferrule
 from ferrule.built import BuiltProject, BuiltSheet
 from ferrule.flow import LEVEL, UPRIGHT, Flow
 from ferrule.grid.cells import CAPSULES, CUT_KINDS, Cell, Glyph, Grid, Port, Range, cells_of
-from ferrule.grid.compose import grid
+from ferrule.grid.compose import _Composer, grid
 from ferrule.grid.cut import (
     Cut,
     Edge,
@@ -984,8 +984,7 @@ def test_the_check_reports_a_span_split_on_its_page(tumbler) -> None:
 
 
 # Hypothesis found a drawing like this one. The row of CB2 has one line, so the build reports
-# a line-count error, and the grid still draws the breaker on three. The feed to TB:2 starts on
-# the second line of the breaker, because a terminal can stand right under another there.
+# a line-count error, and the grid still draws the breaker on three.
 UNSPLIT = """\
 from ferrule import *
 from ferrule.hardware.generic import *
@@ -1006,7 +1005,12 @@ with Sheet("S"):
 """
 
 
-def test_the_cut_ends_no_page_inside_a_glyph_that_cannot_split() -> None:
+def test_the_cut_ends_no_page_inside_a_glyph_that_cannot_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The composer starts the feed to TB:2 after the last line of the breaker. The test turns that
+    # rule off, so that the feed starts on the second line.
+    monkeypatch.setattr(_Composer, "_free", lambda self, item, at, column: at)
     built, sheet = _text(UNSPLIT)
     assert "line-count" in {f.code for f in built.findings}
     whole = composed(built, sheet)

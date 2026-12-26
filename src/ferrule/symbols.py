@@ -1600,7 +1600,7 @@ def _cable(dashed: bool) -> Spread:
         w, cx, sx = _capsule_x(style)
         cores = len(ys) - len(spares)
         shapes: list[Shape] = []
-        for y in ys[:cores]:
+        for y in dict.fromkeys(ys[:cores]):
             shapes += [Line(0, y, w, y), _core_slash(sx, y, k)]
         pins = line_pins(ys[:cores], w)
         wide = max((fonts.text_width(s, "pin", style) for s in spares), default=0.0)

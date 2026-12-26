@@ -133,11 +133,10 @@ From their boxes it works out three sizes:
 - The gap between two lines (`_Placer._apart`). Two lines of one glyph
   stand `Style.line_gap` apart, and so do the tracks of kind "line". The
   gap grows on the grid when a text that names one of the lines would
-  reach the other line, or a name or a symbol there. The lines of one
+  reach the other line, or a name or a symbol there. A line that has no
+  cell in the column of the text does not count. The lines of one
   symbol stand evenly apart. Two other lines share no gap, so a long name
-  moves only the lines that it stands between. `pitched()` measures the
-  gaps once, on the whole sheet, and each page keeps them
-  (`Track.pitch`).
+  moves only the lines that it stands between.
 - The size of a box, which holds the names of its pins (`_Placer._look`).
 - The length of a stub, which ends past the name of its pin
   (`_Placer._look` too).
@@ -150,17 +149,14 @@ The gap before such a line grows for one other text: a name of several
 lines, such as an `as` name. It grows only when the name would come too close
 to something else at its place (`_Placer._apart_from_names`).
 A tag and a description belong to a whole symbol, and they get their room
-before the first of the lines or after the last. The composer moves a row or a
-branch further down when its symbol would meet another one between two
-such lines of a part (`ferrule.grid.compose`). Two terminals can still
-stand under each other there, and so can the parts of one row, such as a
-switch that a drawing puts in a group of terminals. The third case is a
-cable whose cores stand in the branches of an `Or`, when the same row
-feeds a part of several lines. An overlap is
-`tight` when it is between two such lines. `place()` records a "crowded"
-problem for every overlap that `overlaps()` finds, and for each glyph that
-starts on such a line under something else in its column. An overlap that
-is not `tight` is a bug in the placement, and the tests fail on it.
+before the first of the lines or after the last.
+
+`overlaps()` then checks the page. `_spaced()` places the page again with a
+wider gap between two such lines until `overlaps()` finds nothing that a
+wider gap can part. The cut measures each page the same way (`size`), so the
+printed page has the size that the cut found. `place()` records a "crowded"
+problem for every overlap that is left. Such an overlap is a bug in the
+placement, and the tests fail on it.
 
 The free pins of a ZIPLink cable stand close under each other, on tracks
 of kind "close". The row of a ground wire stands on such a track too, under
@@ -194,11 +190,11 @@ every part a listed symbol, so only a grid made by hand can hold one.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from itertools import accumulate, combinations, pairwise
-from typing import Literal, TypeVar, assert_never
+from itertools import accumulate, pairwise
+from typing import Literal, assert_never
 
 from ferrule import fonts, symbols
 from ferrule.flow import Flow
@@ -421,21 +417,22 @@ class Overlap:
     the text stands on a letter that the symbol draws, such as the "M" of a
     motor. `wire` is the track and the column of the cell whose line the
     text stands on, or None.
-    `tight` says that the two stand at lines a fixed space apart, which
-    grows only for the name of a line or of several. `entry` is the
-    index of the entry that prints `text`, and `other` the index of the
-    entry that prints `over`. `touches` is False when paper shows between the
-    two, but less of it than the clear gap (`ferrule.fonts.clear`).
+    `entry` is the index of the entry that prints `text`, and `other` the
+    index of the entry that prints `over`. `touches` is False when paper
+    shows between the two, but less of it than the clear gap
+    (`ferrule.fonts.clear`). `lacks` holds each track between the lines of the
+    two, with the points that the gap before it lacks. It is empty when no
+    wider gap parts the two (`_spaced`).
     """
 
     text: Text
     over: Text | None
     glyph: int | None
-    tight: bool
     entry: int
     other: int | None = None
     wire: tuple[int, int] | None = None
     touches: bool = True
+    lacks: Mapping[int, float] = field(default_factory=dict)
 
 
 def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None = None) -> Placed:
@@ -447,9 +444,10 @@ def place(grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None
     Raise `LookupError` when an entry names an anchor that the page does
     not have.
     """
-    return _fitting(
-        grid, tuple(entries), style, room, _Placer.run, lambda page: (page.width, page.height)
-    )
+    placer, page = _fitting(grid, tuple(entries), style, room)
+    assert page is not None
+    found = _linked(page)
+    return replace(found, problems=(*placer.problems, *_crowded(found)))
 
 
 def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
@@ -464,13 +462,7 @@ def pitched(grid: Grid, entries: tuple[Entry, ...], style: Style) -> Grid:
     placer = _Placer(grid, tuple(entries), style)
     if any(placer.close):
         placer.sized()
-    tracks = (
-        replace(track, pitch=gap if fixed else pitch)
-        for track, gap, fixed, pitch in zip(
-            grid.tracks, placer.gap, placer.fixed, placer.pitch, strict=True
-        )
-    )
-    return replace(grid, tracks=tuple(tracks))
+    return placer.pitched()
 
 
 def size(
@@ -482,9 +474,6 @@ def size(
 ) -> tuple[float, float]:
     """Return the width and the height of the page that `place()` returns for the same arguments.
 
-    The width and the height do not depend on the texts that stand too
-    close, so this function does not look for them.
-
     With *quick*, the placement stops as soon as the page reaches past
     *room* (`past`), and this function returns the size of the page for the
     bands as they stand. That size is past the room on one side and no
@@ -495,39 +484,70 @@ def size(
 
     The stop is exact because the bands only grow. After
     `_Placer.__init__` sets them, every write to the sizes of the columns
-    and the tracks is a `max()` or adds an amount that is not negative.
+    and the tracks is a `max()` or adds an amount that is not negative. Each
+    round of `_spaced()` starts with gaps that are no narrower.
     The loop over the free room sets them back only to the sizes that
     they have after the last check. The corner of the page sums the same
     sizes in the same order, and a sum of floats does not shrink when a
     term grows. The width and the height of the whole page are that
     corner, or a text past it, plus the same edge.
     """
-    return _fitting(
-        grid, tuple(entries), style, room, lambda placer: placer.size(quick), lambda size: size
-    )
+    return _Placer.extent(*_fitting(grid, tuple(entries), style, room, quick))
 
 
 def _fitting(
-    grid: Grid,
-    entries: tuple[Entry, ...],
-    style: Style,
-    room: Box | None,
-    draw: Callable[[_Placer], _Drawn],
-    size: Callable[[_Drawn], tuple[float, float]],
-) -> _Drawn:
-    """Return what *draw* makes of the page. *size* gives the width and the height of that page.
+    grid: Grid, entries: tuple[Entry, ...], style: Style, room: Box | None, quick: bool = False
+) -> tuple[_Placer, Placed | None]:
+    """Return the page and its placer, or None for a page that a *quick* placement found past its room.
 
     The text under each arrow stands before the loads. It stands beside the
     loads only when the page is too long with the text before them, and fits
     with the text beside them. The lines then stand further apart.
     """
-    placer = _Placer(grid, entries, style, room)
-    page = draw(placer)
-    if placer.raised and past(size(page), placer.room, style)[0]:
-        other = draw(_Placer(grid, entries, style, room, beside=True))
-        if not past(size(other), placer.room, style)[0]:
-            return other
-    return page
+    placer, page = _spaced(grid, entries, style, room, quick)
+    if placer.raised and past(placer.extent(page), placer.room, style)[0]:
+        other, beside = _spaced(grid, entries, style, room, quick, beside=True)
+        if not past(other.extent(beside), other.room, style)[0]:
+            return other, beside
+    return placer, page
+
+
+def _spaced(
+    grid: Grid,
+    entries: tuple[Entry, ...],
+    style: Style,
+    room: Box | None,
+    quick: bool,
+    beside: bool = False,
+) -> tuple[_Placer, Placed | None]:
+    """Place the page with a gap between two close lines that keeps apart what stands there.
+
+    Each round places the page and widens each gap by what `overlaps()`
+    says that it lacks. The last round finds nothing that a wider gap can
+    part. The rounds end, because no gap gets narrower, and a text or a
+    symbol reaches only so far from its line. Once the gap between two lines
+    is wider than that, nothing at one line meets anything at the other.
+
+    The composer starts each row after the part beside it, so on nearly
+    every page the first round finds nothing. The rounds are for the page
+    where that rule leaves something out.
+    """
+    while True:
+        placer = _Placer(grid, entries, style, room, beside)
+        try:
+            page = placer.sized(quick)
+        except _Past:
+            return placer, None
+        # A wider gap brings no page back inside its room, so a quick question needs no more rounds.
+        over = quick and any(past(placer.extent(page), placer.room, style))
+        lacks = {} if over else placer.lacks(page)
+        if not lacks:
+            return placer, page
+        tracks = enumerate(placer.pitched().tracks)
+        grid = replace(
+            grid,
+            tracks=tuple(replace(track, pitch=lacks.get(t, track.pitch)) for t, track in tracks),
+        )
 
 
 def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool]:
@@ -543,15 +563,15 @@ def past(size: tuple[float, float], room: Box, style: Style) -> tuple[bool, bool
     return flow.along(width, height) > along + edge, flow.across(width, height) > across + edge
 
 
-_Drawn = TypeVar("_Drawn")
-"""A placed page, or its size."""
-
-
 class _Past(Exception):
     """The page reaches past its room before the sizes of `size()` are done."""
 
 
-def overlaps(placed: Placed) -> list[Overlap]:
+_SHELF = 24.0
+"""The height of a shelf of `_shelved`, in points: about two lines of text."""
+
+
+def overlaps(placed: Placed, own_ink: bool = True) -> list[Overlap]:
     """Return each text of *placed* that stands on another text, on the ink of a symbol or on a line, or too close to it.
 
     A text needs the paper of `ferrule.fonts.clear()` to itself.
@@ -563,42 +583,61 @@ def overlaps(placed: Placed) -> list[Overlap]:
     letters in it count for the text. The lines are those of `wires()` and the
     sides of the boxes around locations. A text may stand on none of them, not
     even on a line of its own glyph.
+
+    A wider gap parts two things that stand at two lines when each track
+    between those lines is a fixed one or a close one. `Overlap.lacks`
+    says how much wider. Every other track has its room already. No gap
+    parts a text from the ink of its own symbol, and without *own_ink* the
+    function does not look there.
     """
     st = placed.style
     grid = placed.grid
-    fixed = fixed_tracks(grid)
+    tied = [a or b for a, b in zip(fixed_tracks(grid), close_tracks(grid), strict=True)]
 
-    def lines(index: int) -> tuple[int | None, frozenset[int], bool]:
-        """Return the glyph of entry *index*, the tracks of the lines that it stands at, and whether it names one line."""
+    def lines(index: int) -> tuple[int | None, range]:
+        """Return the glyph of entry *index* and the tracks of the lines that it stands at."""
         at = placed.entries[index].at
         if not isinstance(at, OnGlyph):
-            return None, frozenset(), False
+            return None, range(0)
         glyph = grid.glyphs[at.glyph]
-        if isinstance(at, AtLead | AtWire):
-            one = isinstance(at, AtLead) or at.pin in ("in", "out")
-        else:
-            one = (
-                isinstance(at, AtSlot)
-                and at.name in ("pin", "address")
-                and at.pin in ("in", "out", "spare", None)
-            )
-        if one and not glyph.across:
-            return at.glyph, frozenset({glyph.track + at.line}), True
-        return at.glyph, frozenset(_tracks_of(glyph)), False
+        rows, line = _tracks_of(glyph), _line_of(grid, at)
+        return at.glyph, rows if line is None else rows[line : line + 1]
 
-    def tight(a: frozenset[int], b: frozenset[int]) -> bool:
-        """Say whether only fixed tracks stand between a line of *a* and another line of *b*."""
-        return any(
-            one != two and all(fixed[t] for t in range(min(one, two) + 1, max(one, two) + 1))
-            for one in a
-            for two in b
-        )
+    def nearest(rows: range, box: Box) -> int:
+        """Return the track of *rows* whose line is nearest to the middle of *box*."""
+        _, _, over, under = placed.flow.spans(box)
+        return min(rows, key=lambda t: abs(2 * placed.tracks[t].at - over - under))
+
+    def lacks(
+        one: range, box: Box, two: range, other: Box, symbol: bool = False
+    ) -> dict[int, float]:
+        """Return `Overlap.lacks` for *box*, a text with the tracks *one*, and *other*, a thing with the tracks *two*.
+
+        A text stands at the nearest of its tracks. A *symbol* stands at all
+        of its tracks, so the one that counts is the nearest to the text. The
+        gaps between the two tracks share what the two things lack.
+        """
+        if not one or not two:
+            return {}
+        a = nearest(one, box)
+        b = min(max(a, two[0]), two[-1]) if symbol else nearest(two, other)
+        (_, _, a0, a1), (_, _, b0, b1) = placed.flow.spans(box), placed.flow.spans(other)
+        between = range(min(a, b) + 1, max(a, b) + 1)
+        if not all(tied[t] for t in between):
+            return {}
+        return dict.fromkeys(between, (a1 - b0 if a < b else b1 - a0) / max(len(between), 1))
 
     texts = [
         (text, fonts.ink(text, st), fonts.clear(text, st), put.entry)
         for put in placed.puts
         for text in put.texts
     ]
+    # The paper of all the lines of each entry, because they make room as one.
+    whole = {
+        put.entry: _whole([fonts.clear(text, st) for text in put.texts])
+        for put in placed.puts
+        if put.texts
+    }
     inks = [(sym.box, index) for index, sym in enumerate(placed.glyphs)]
     own = {index: list(sym.shapes) for index, sym in enumerate(placed.glyphs)}
     # The letters that a symbol draws in its ink, such as the "M" of a motor.
@@ -617,46 +656,65 @@ def overlaps(placed: Placed) -> list[Overlap]:
             inks.append((symbols.ink(list(put.shapes), st), entry.at.glyph))
             own[entry.at.glyph] += put.shapes
     found: list[Overlap] = []
-    for (a, box, room, first), (b, other, _, second) in combinations(texts, 2):
-        if room.meets(other):
+    beside = _shelved([box for _, box, _, _ in texts])
+    for k, (a, box, room, first) in enumerate(texts):
+        for b, other, _, second in (texts[i] for i in beside(room) if i > k):
             touches = box.meets(other)
-            (glyph, one, single), (same, two, alone) = lines(first), lines(second)
-            # Two texts of one glyph are apart only when each names a line of its own.
-            apart = tight(one, two) and (glyph != same or (single and alone))
-            found.append(Overlap(a, b, None, apart, first, second, touches=touches))
-    drawn = wires(placed)
+            lack = lacks(lines(first)[1], whole[first], lines(second)[1], whole[second])
+            found.append(Overlap(a, b, None, first, second, None, touches, lack))
+    drawn = [(line, at, range(at[0], at[0] + 1)) for line, _, at in wires(placed)]
     for put in placed.puts:
         if isinstance(at := placed.entries[put.entry].at, AtBox):
             first = grid.glyphs[at.glyphs[0]]
             for side in _sides(symbols.ink(list(put.shapes), st)):
-                drawn.append((side, None, (first.track, first.column)))
+                drawn.append((side, (first.track, first.column), range(0)))
+    inked, lined = _shelved([box for box, _ in inks]), _shelved([line for line, _, _ in drawn])
     for text, box, room, index in texts:
-        glyph, one, _ = lines(index)
+        glyph, one = lines(index)
         done: set[int] = set()
-        for other, owner in inks:
-            if not room.meets(other):
-                continue
+        for other, owner in (inks[i] for i in inked(room)):
             if owner != glyph:
-                apart = tight(one, frozenset(_tracks_of(grid.glyphs[owner])))
+                lack = lacks(one, whole[index], _tracks_of(grid.glyphs[owner]), other, symbol=True)
                 touches = box.meets(other)
                 letter = letter_in(owner, box if touches else room)
-                found.append(Overlap(text, letter, owner, apart, index, touches=touches))
-            elif owner not in done:
+                found.append(Overlap(text, letter, owner, index, None, None, touches, lack))
+            elif own_ink and owner not in done:
                 touches = letter_in(owner, box) is not None or struck(own[owner], box)
                 letter = letter_in(owner, box if touches else room)
                 if touches or letter or struck(own[owner], room):
                     done.add(owner)
-                    found.append(Overlap(text, letter, owner, False, index, touches=touches))
+                    found.append(Overlap(text, letter, owner, index, touches=touches))
         # One overlap for a text, whatever number of lines it stands on.
-        near = [(line, at) for line, _, at in drawn if room.meets(line)]
+        near = [drawn[i] for i in lined(room)]
         if near:
-            touches = any(box.meets(line) for line, _ in near)
-            at = near[0][1]
-            # A line of the text's own glyph is a fixed space from the line that the text names.
-            line = frozenset({at[0]})
-            apart = tight(one, line) or (line <= one and len(one) > 1)
-            found.append(Overlap(text, None, None, apart, index, wire=at, touches=touches))
+            touches = any(box.meets(line) for line, _, _ in near)
+            # A line across the rows can run past the text. No gap parts those two.
+            each = [lacks(one, whole[index], at, line) for line, _, at in near]
+            lack = max(each, key=lambda lack: sum(lack.values())) if all(each) else {}
+            found.append(Overlap(text, None, None, index, None, near[0][1], touches, lack))
     return found
+
+
+def _shelved(boxes: Sequence[Box]) -> Callable[[Box], list[int]]:
+    """Return a function that lists which of *boxes* a box meets, by index and in order.
+
+    Each box lies on the shelves of the page that it reaches over, so a
+    question looks at the few boxes that are near.
+    """
+    shelves: dict[int, list[int]] = {}
+
+    def reach(box: Box) -> range:
+        return range(math.floor(box.y / _SHELF), math.floor((box.y + box.h) / _SHELF) + 1)
+
+    for index, box in enumerate(boxes):
+        for shelf in reach(box):
+            shelves.setdefault(shelf, []).append(index)
+
+    def met(by: Box) -> list[int]:
+        near = {index for shelf in reach(by) for index in shelves.get(shelf, ())}
+        return sorted(index for index in near if by.meets(boxes[index]))
+
+    return met
 
 
 def _crowded(placed: Placed) -> list[Problem]:
@@ -671,8 +729,6 @@ def _crowded(placed: Placed) -> list[Problem]:
             parts.append(f"the symbol of {placed.grid.glyphs[each.glyph].text}")
         way = fonts.stands(each.touches)
         text = f'"{each.text.text}" {way} {" in ".join(parts) or "a line"}'
-        if each.tight:
-            text += ": their lines are a fixed space apart"
         found.append(Problem("crowded", *_cell(placed, each.entry), text))
     found += [
         _unshown(placed, placed.entries[put.entry])
@@ -889,6 +945,29 @@ def _columns_of(glyph: Glyph) -> range:
 
 def _tracks_of(glyph: Glyph) -> range:
     return range(glyph.track, glyph.track + (1 if glyph.across else glyph.lines))
+
+
+def _line_of(grid: Grid, at: Anchor) -> int | None:
+    """Return the line of its glyph that the text at *at* names, or None for a text of the whole glyph.
+
+    That is a wire number, the mark of a wire on a line, the name of a
+    pin on a line, the PLC address of a line or the marking of a core.
+    The marking of a terminal names its line, and so do the name of a
+    point on one line and its references. So do the references from a symbol
+    of one line to its output (`Glyph.outlets`).
+    """
+    if not isinstance(at, OnGlyph) or grid.glyphs[at.glyph].across:
+        return None
+    if isinstance(at, AtLead) or (isinstance(at, AtWire) and at.pin in ("in", "out")):
+        return at.line
+    if not isinstance(at, AtSlot):
+        return None
+    glyph = grid.glyphs[at.glyph]
+    if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
+        return at.line
+    own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
+    whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or own)
+    return 0 if whole else None
 
 
 def _slot(
@@ -1118,24 +1197,6 @@ class _Placer:
         for t, close in enumerate(self.close):
             if close:
                 self.below[t - 1] = self.above[t] = 0.0
-        for index, glyph in enumerate(grid.glyphs):
-            # A text that names its line has room (`_apart`), as each text of a terminal does.
-            whole = any(self._line_of(entries[i].at) is None for i in self.of.get(index, ()))
-            if glyph.kind not in NAME_KINDS and whole and self._under(glyph):
-                text = (
-                    f"{glyph.text} starts right under another line of its row, so its labels "
-                    "have no room of their own"
-                )
-                self.problems.append(Problem("crowded", glyph.track, glyph.column, text))
-
-    def _under(self, glyph: Glyph) -> bool:
-        """Say whether something stands over *glyph* in its column, with only gaps of a fixed space between."""
-        for track in range(glyph.track, 0, -1):
-            if not self.fixed[track]:
-                return False
-            if (track - 1, glyph.column) in self.grid.cells:
-                return True
-        return False
 
     # ── Symbols ────────────────────────────────────────────────────────
 
@@ -1145,9 +1206,9 @@ class _Placer:
         This comes before any band has a size, because the symbols size
         the bands. The gaps are worked out once, from the symbols with
         their lines as close as the style puts them. A wider gap moves no
-        name nearer to another line, so the gaps need no second look. The
-        slanted leads of a motor do move with the gap, and
-        `overlaps()` reports a text that such a lead then reaches.
+        name nearer to another line. The slanted leads of a motor do move with
+        the gap, and `_spaced()` makes room for a text that such a lead then
+        reaches.
         """
         self._center()
         for index in self.of:
@@ -1289,19 +1350,16 @@ class _Placer:
     def _gaps(self) -> list[float]:
         """Return the gap before each fixed track that the texts need, on the grid, and no less than it is.
 
-        A track that has a pitch keeps it (`pitched`). Only the names that
-        a page cut adds at such a track can need more. So a page measures
-        the tracks at those names, and the tracks that have no pitch.
+        No gap gets narrower than the pitch that its track has (`pitched`).
+        So a page measures only the tracks that have no pitch, and the
+        tracks at the names that a page cut adds.
 
         The lines of a symbol with several lines stand evenly apart, so
         they share the most that any two of them need. The rows of a span
         and the lines of a name each have a gap of their own.
 
-        Each word is a line here, also of a text in a box. On a level page,
-        a narrow text has the most lines, so the gap of a whole sheet is
-        enough for each page of it. On an upright page, a text in a box can
-        be wider than its longest word. The tests find no drawing where the
-        gap is too small for it.
+        Each word is a line here, also of a text in a box. A text can still
+        need more room on the page, and `_spaced()` then widens the gap.
         """
         glyphs = self.grid.glyphs
         cuts = {t for g in glyphs if g.kind in CUT_KINDS for t in _tracks_of(g)}
@@ -2431,7 +2489,9 @@ class _Placer:
         """Return the least space between the line of *track* and the line before it that the texts allow.
 
         `Style.line_clear` stands between a text and the line of the other
-        track, and between two texts that stand over each other.
+        track, and between two texts that stand over each other. A name
+        needs no space to a track that has no cell in its column, because
+        nothing of that track stands there.
         `Style.text_gap` stands between a text and a symbol there. Only the
         texts that name a line count, and the shapes of the symbols that
         they meet. With *every*, all that stands at the two tracks counts,
@@ -2448,12 +2508,17 @@ class _Placer:
         def counts(thing: _Thing) -> bool:
             return every or thing.kind not in ("names", "reference", "other")
 
+        def reaches(thing: _Thing, other: int) -> bool:
+            """Say whether *thing* needs space to the line of track *other*."""
+            passes = thing.kind != "name" or (other, thing.column) in self.grid.cells
+            return every or (thing.kind != "shape" and passes)
+
         over = [thing for thing in things.get(track - 1, []) if counts(thing)]
         under = [thing for thing in things.get(track, []) if counts(thing)]
         need = clear + max(
             [0.0]
-            + [a.down for a in over if every or a.kind != "shape"]
-            + [b.up for b in under if every or b.kind != "shape"]
+            + [a.down for a in over if reaches(a, track)]
+            + [b.up for b in under if reaches(b, track - 1)]
         )
         for a in over:
             for b in under:
@@ -2531,7 +2596,7 @@ class _Placer:
                 boxes.append((self.syms[index].box, 0, end, "shape"))
             for each in laid.get(index, ()):
                 at = self.entries[each.entry].at
-                line = self._line_of(at)
+                line = _line_of(self.grid, at)
                 kind: _Kind = "other" if line is None else "name"
                 if line is None and glyph.kind in NAME_KINDS and not glyph.across:
                     kind = "names"
@@ -2560,28 +2625,6 @@ class _Placer:
                 found.setdefault(rows[first], []).append(thing)
                 found.setdefault(rows[last], []).append(replace(thing, up=0.0, down=down))
         return found
-
-    def _line_of(self, at: Anchor) -> int | None:
-        """Return the line of its glyph that the text at *at* names, or None for a text of the whole glyph.
-
-        That is a wire number, the mark of a wire on a line, the name of a
-        pin on a line, the PLC address of a line or the marking of a core.
-        The marking of a terminal names its line, and so do the name of a
-        point on one line and its references. So do the references from a symbol
-        of one line to its output (`Glyph.outlets`).
-        """
-        if not isinstance(at, OnGlyph) or self.grid.glyphs[at.glyph].across:
-            return None
-        if isinstance(at, AtLead) or (isinstance(at, AtWire) and at.pin in ("in", "out")):
-            return at.line
-        if not isinstance(at, AtSlot):
-            return None
-        glyph = self.grid.glyphs[at.glyph]
-        if at.name in ("pin", "address") and at.pin not in ("earth", "return"):
-            return at.line
-        own = at.name in ("strip", "screw") or (at.name == "refs" and glyph.outlets)
-        whole = glyph.lines == 1 and (glyph.kind in NAME_KINDS or own)
-        return 0 if whole else None
 
     def _starts(self, sizes: list[float], kind: Literal["columns", "tracks"]) -> list[float]:
         """Return where each column, or each track, of *sizes* starts, from the corner of the room."""
@@ -2783,17 +2826,30 @@ class _Placer:
 
     # ── The page ───────────────────────────────────────────────────────
 
-    def run(self) -> Placed:
-        found = _linked(self.sized())
-        return replace(found, problems=(*self.problems, *_crowded(found)))
+    def extent(self, page: Placed | None) -> tuple[float, float]:
+        """Return the width and the height of *page*, or the least that they can be when it is None."""
+        return (page.width, page.height) if page else self.least()
 
-    def size(self, quick: bool = False) -> tuple[float, float]:
-        """Return the width and the height of the page, as the function `size()` does."""
-        try:
-            found = self.sized(quick)
-        except _Past:
-            return self.least()
-        return found.width, found.height
+    def pitched(self) -> Grid:
+        """Return the grid with the gap that each fixed track and each close track has (`Track.pitch`)."""
+        tracks = zip(self.grid.tracks, self.gap, self.fixed, self.pitch, strict=True)
+        return replace(
+            self.grid,
+            tracks=tuple(
+                replace(track, pitch=gap if fixed else pitch) for track, gap, fixed, pitch in tracks
+            ),
+        )
+
+    def lacks(self, page: Placed) -> dict[int, float]:
+        """Return the gap that each track of *page* needs, for the tracks where `overlaps()` finds it too narrow."""
+        found: dict[int, float] = {}
+        if any(self.fixed) or any(self.close):
+            for each in overlaps(page, own_ink=False):
+                for t, more in each.lacks.items():
+                    gap = self.gap[t] if self.fixed[t] else self.pitch[t]
+                    if (wide := self._snap(gap + more)) > gap:
+                        found[t] = max(found.get(t, 0.0), wide)
+        return found
 
     def sized(self, quick: bool = False) -> Placed:
         """Return the page with a place for everything, before the texts that stand too close are found.
@@ -2830,7 +2886,6 @@ class _Placer:
             bad = {
                 index
                 for each in overlaps(found)
-                if not each.tight
                 for index in (each.entry, each.other)
                 if index in self.wide
             }

@@ -22,12 +22,12 @@ The composer reads a row's header as series-parallel boxes
   item goes below, and its lines drop from lanes right of the header.
   Rows of a body that use different terminals of a jumper bar split before
   those terminals, as the branches of an `Or` do.
-- When one symbol ends at a line of a part beside it, no other symbol
-  starts under it at the next line of that part. The lines of one part
-  stand close together, so the texts of the two symbols have no room
-  there. The second symbol starts after the last line of the part
-  (`_Composer._meets`). What the page joins into one box or one capsule
-  counts as one symbol, and moves as a whole.
+- The lines of one part stand close together, and the texts of two symbols
+  under each other have no room there. So beside the lines of a part, a
+  column holds one symbol of any kind. The next row or branch starts after
+  the last line of the part (`_Composer._free`). The tracks between two such
+  rows are empty lines of a box or a capsule that joins them
+  (`_Composer._merged`).
 - Every load, sense, feed and arrow stands in one column, `Grid.end`.
 - What the line of a Return pin runs through stands right of the load, one
   column each: first the core of each pre-made cable under the pin and the
@@ -160,8 +160,7 @@ that the two rows share.
 
 A header can stand below a line that starts at one of its pins, so one
 walk over the sheet cannot know every cell. `grid()` walks the sheet
-again until every such line starts at the cell that the walk put. It also
-walks the sheet again for each symbol that has to start further down.
+again until every such line starts at the cell that the walk put.
 
 When the walk is done, `grid()` joins the parts of a block device on
 rows that follow each other into one span. It then
@@ -232,7 +231,6 @@ from ferrule.grid.cells import (
     Track,
     TrackKind,
     cells_of,
-    fixed_tracks,
     renumbered,
 )
 from ferrule.grid.claims import Claims, claims
@@ -265,9 +263,6 @@ _Shared: TypeAlias = "str | NodeId | None"
 _Where = tuple[int, int, Literal["W", "E"]]
 # A name that a block starts at: the `id()` of the block, and which of its sources the name is.
 _Head = tuple[int, object]
-# An item of a body, by the `id()` of it and 0, or a branch of an `Or`, by the `id()` of its row
-# and the number of the branch in the row.
-_Mover = tuple[int, int]
 Carries = Callable[[str, int], frozenset[str]]
 """A function that says which stubs a symbol has a pin for.
 
@@ -355,17 +350,7 @@ def grid(
     it put the cells, and the walks end when no cell that a line asked
     for has moved.
 
-    A part can also stand beside symbols that a walk puts first. So only
-    the finished walk shows that two symbols meet between two lines of the
-    part (`_Composer._meets`). The next walk starts the second symbol
-    further down. Each such round moves only the topmost of these symbols
-    in each block of the sheet, because the ones below can then stand
-    clear. The parts of one PLC and the cores of one cable that the page
-    joins move together. A round only adds free tracks above a symbol, and
-    a symbol that stands after the part needs no more of them. So the
-    rounds end.
-
-    A finished walk also shows which rows belong to the block above them
+    A finished walk shows which rows belong to the block above them
     (`_Composer.risen`). The next walk draws those close under it.
 
     The cells keep moving when a header stands right of a line that
@@ -385,7 +370,6 @@ def grid(
     ended: frozenset[BuiltPointRef] = frozenset()
     low: frozenset[tuple[int, Tap]] = frozenset()
     bare: frozenset[_Head] = frozenset()
-    pads: dict[_Mover, int] = {}
     close: frozenset[int] = frozenset()
     built = started(built)
     built = built if apart else rows_joined(built, sheet.number)
@@ -409,7 +393,6 @@ def grid(
             draw_spares,
             one_return,
             prints,
-            pads,
         )
         found = composer.compose()
         moved = {pin for pin in composer.asked if known.get(pin) != composer.places.get(pin)}
@@ -419,10 +402,6 @@ def grid(
             continue
         if not moved:
             # Every cell stands where the walk took it to be. So the lines are those of the page.
-            if composer.meeting:
-                pads |= {each: pads.get(each, 0) + n for each, n in composer.meeting.items()}
-                known = composer.places
-                continue
             if not composer.low <= low:
                 low |= composer.low
                 continue
@@ -643,34 +622,6 @@ class _Arrows:
         return sum(max(len(name.points), 1) for name in self.names)
 
 
-@dataclass(frozen=True)
-class _Place:
-    """Where the walk put an item of a body, or a branch of an `Or`, that can start further down.
-
-    `track` is its first track and `column` its first column. `right` is
-    the first column right of it, which is `inf` for an item. The walk had
-    put `drawn` glyphs before it.
-    """
-
-    mover: _Mover
-    track: int
-    column: int
-    right: float
-    drawn: int
-
-    def spans(self, column: int) -> bool:
-        """Say whether *column* is a column of the place."""
-        return self.column <= column < self.right
-
-    def leaves(self, index: int, glyph: Glyph) -> bool:
-        """Say whether *glyph*, at *index*, stays where it is when the place starts further down.
-
-        The walk puts the glyph of an end after every row, so only its
-        track says whether it stands above the place.
-        """
-        return glyph.track < self.track or index < self.drawn or glyph.column >= self.right
-
-
 @dataclass
 class _Composer:
     built: BuiltProject
@@ -700,8 +651,6 @@ class _Composer:
     one_return: bool = False
     # Where each symbol prints the names of its pins, or None when the grid draws no PLC card.
     prints: Prints | None = None
-    # How many tracks each item and each branch leaves free above it (`_meets`).
-    pads: Mapping[_Mover, int] = field(default_factory=dict)
     pen: Pen = field(default_factory=Pen)
     glyphs: list[Glyph] = field(default_factory=list)
     kinds: dict[int, TrackKind] = field(default_factory=dict)
@@ -759,14 +708,10 @@ class _Composer:
     unused: set[_Head] = field(default_factory=set)
     # The blocks whose line runs up to the earth pin of the symbol above, by their `id()`.
     risen: set[int] = field(default_factory=set)
-    # The row or the end that the walk is at, by its `id()`, and how many branches of an `Or` in
-    # its header the walk has met.
+    # The row or the end that the walk is at, by its `id()`.
     item: int = 0
-    branches: int = 0
-    # Each item and each branch that can start further down, an outer one before those in it.
-    # `meeting` holds those that have to start further down, with the number of tracks (`_meets`).
-    movers: list[_Place] = field(default_factory=list)
-    meeting: dict[_Mover, int] = field(default_factory=dict)
+    # The tracks of the parts beside each `Or` of the header that the walk is at (`_free`).
+    ahead: range = range(0)
     # The number of tracks of each `Or`, by the `id()` of its box, once the walk composed it.
     heights: dict[int, int] = field(default_factory=dict)
     # The cores of the pre-made cables that stand after the pin of their card (`_onto`).
@@ -1086,99 +1031,7 @@ class _Composer:
             ranges=tuple(sorted(self.ranges, key=lambda each: (each.track, each.depth))),
             runs=runs,
         )
-        self.meeting = self._meets(done, self._span_runs(found), self._core_runs(found))
         return self._noted(self._plugged(self._cabled(self._spanned(found))))
-
-    def _meets(
-        self, done: Finished, spans: list[list[int]], cores: list[list[int]]
-    ) -> dict[_Mover, int]:
-        """Return the topmost item or branch of each block of the sheet that has to start further down, and by how many tracks.
-
-        The lines of one part stand close together. So the texts of two
-        symbols under each other have no room when every gap between the
-        two is a gap between two lines of a part beside them. The second
-        symbol then starts after the last line of that part.
-
-        *spans* and *cores* are the runs of glyphs that `_spanned` and
-        `_cabled` join. The glyphs of a run are one symbol, so they never
-        meet each other. When a symbol that has to start further down would
-        take only some lines of a run along, the whole run starts further
-        down. When a run of cores starts between two lines of a part, its
-        cores count as separate symbols. The run then moves below the part.
-
-        A terminal needs no such room, because its texts name its line. The
-        parts of one row that stand on lines next to each other stay there.
-        """
-        # The part that reaches furthest down past each track where a part has a line that is not
-        # its first: the first track below the part, and the index of the part.
-        beside: dict[int, tuple[int, int]] = {}
-        for index, glyph in enumerate(self.glyphs):
-            stop = glyph.track + glyph.lines
-            for t in range(glyph.track + 1, stop if not glyph.across else 0):
-                beside[t] = max(beside.get(t, (0, 0)), (stop, index))
-        if not beside:
-            return {}
-        joined = [*spans, *(run for run in cores if self.glyphs[run[0]].track not in beside)]
-        one = {index: run[0] for run in joined for index in run}
-        # Two symbols that meet: the track of the second, the track of the first and their column.
-        met: list[tuple[int, int, int]] = []
-        for (column, over), (other, under) in pairwise(sorted((c, t) for t, c in done.cells)):
-            if column != other or not all(t in beside for t in range(over + 1, under + 1)):
-                continue
-            # One of the two can be a line, which has no glyph.
-            ends = [done.cells[t, column].glyph for t in (over, under)]
-            symbols = [self.glyphs[index] for index in ends if index is not None]
-            first, second = (index if index is None else one.get(index, index) for index in ends)
-            if first != second and any(
-                glyph.kind not in NAME_KINDS and glyph.symbol != "terminal" for glyph in symbols
-            ):
-                met.append((under, over, symbols[0].column))
-        found: dict[_Mover, int] = {}
-        for block in [range(each.track, each.stop) for each in self.ranges if each.depth == 0]:
-            for under, over, column in sorted(each for each in met if each[0] in block):
-                stop, part = beside[under]
-                if (moved := self._moved(over, under, column, part, [*spans, *cores])) is not None:
-                    found[moved[0]] = stop - moved[1]
-                    break
-        return found
-
-    def _moved(
-        self, over: int, under: int, column: int, part: int, runs: list[list[int]]
-    ) -> tuple[_Mover, int] | None:
-        """Return the item or the branch that has to start further down, and the track that moves past glyph *part*.
-
-        Moving it moves the symbol on track *under*, in *column*, and does
-        not move the symbol on track *over*. When several items or branches
-        do this, the value is the outermost. When it would move only some
-        lines of a run of *runs*, the value is the one that starts at the
-        run's first line.
-
-        The value is None when no item or branch can move, or when *part*
-        would move with the run. The two symbols then stay where they are,
-        and the page reports the texts that stand on each other. Moving
-        both would never end, because the run would meet the part again.
-        """
-        whole = False
-        while True:
-            place = next(
-                (
-                    each
-                    for each in self.movers
-                    if over < each.track <= under
-                    and each.spans(column)
-                    and (not whole or each.leaves(part, self.glyphs[part]))
-                ),
-                None,
-            )
-            if place is None:
-                return None
-            for run in runs:
-                first, last = self.glyphs[run[0]], self.glyphs[run[-1]]
-                if first.track < place.track <= last.track and place.spans(first.column):
-                    over, under, column, whole = first.track - 1, first.track, first.column, True
-                    break
-            else:
-                return place.mover, under
 
     def _drawn_yet(self) -> tuple[int, int, int]:
         """Return how many glyphs, waiting ends and waiting names the sheet has."""
@@ -1365,12 +1218,12 @@ class _Composer:
         symbol that can spread over the rows (`Spreads`), prints only the
         reference to its figure, and hangs no stub. Each of its tracks must
         reach the device once. A part of several lines, such as a channel
-        with two pins, joins as a whole. A part is a head when its row starts from it, and an
-        end when its row ends at it. A part in the middle of a row joins
-        no span. The parts of a run are of one device and one class, in
-        one column, on tracks that follow each other. No part appears
-        twice in a run. The cut splits a span that a page
-        ends in.
+        with two pins, joins as a whole. A part is a head when its row starts
+        from it, and an end when its row ends at it. A part in the middle of
+        a row joins no span. The parts of a run are of one device and one
+        class, in one column. Their tracks follow each other, but for the
+        tracks that `_free` left empty. No part appears twice in a run. The
+        cut splits a span that a page ends in.
         """
 
         def span(run: list[int]) -> Glyph:
@@ -1413,7 +1266,8 @@ class _Composer:
             for index in members[1:]:
                 before, glyph = found.glyphs[run[-1]], found.glyphs[index]
                 taken = {found.glyphs[i].part for i in run}
-                if glyph.track == before.track + before.lines and glyph.part not in taken:
+                between = range(before.track + before.lines, glyph.track)
+                if self._goes_over(found, between, glyph.column) and glyph.part not in taken:
                     run.append(index)
                     continue
                 merged.append(run)
@@ -1421,23 +1275,29 @@ class _Composer:
             merged.append(run)
         return [run for run in merged if len(run) > 1]
 
+    @staticmethod
+    def _goes_over(found: Grid, between: range, column: int) -> bool:
+        """Say whether a run of glyphs in *column* goes on over the tracks *between*, which `_free` left empty."""
+        return all(
+            found.tracks[t].kind == "line" and (t, column) not in found.cells for t in between
+        )
+
     # ── Cables ─────────────────────────────────────────────────────────
 
     def _cabled(self, found: Grid) -> Grid:
         """Return *found* with each run of cores of one cable as one capsule.
 
-        A run is the cores of one cable, of one kind, in one column, on
-        tracks that follow each other. A capsule reaches over its run only,
+        A run is the cores of one cable, of one kind, in one column. Their
+        tracks follow each other, but for the tracks that `_free` left
+        empty. A capsule reaches over its run only,
         so it never crosses a row whose line is not a core of its cable.
         A cable split over rows that do not follow each other has a capsule
         for each run, and each prints the tag. A run of one core is a
         capsule too. A core is a lone core, a slash and its marking such as
         "W1-BK" with no capsule, when it is the only core of its cable that
         the sheet draws and the sheet draws none of the cable's spares and
-        prints none of its notes. The
-        cores of a run that starts one line gap under the line above it,
-        such as on the second line of a row of several lines, are lone
-        cores too, because no tag has room over them.
+        prints none of its notes. The cores of a run that starts at the second
+        or a later line of a row are lone cores too.
         The first sheet whose rows draw a core of the cable draws its
         spares, on tracks of their own (`_spared`), and prints its notes
         over the cable's first capsule (`_capsule_notes`). A ZIPLink cable has no
@@ -1462,14 +1322,12 @@ class _Composer:
         drawn: dict[_Cable, int] = {}
         for run in runs:
             drawn[cable_of(run[0])] = drawn.get(cable_of(run[0]), 0) + len(run)
-        fixed = fixed_tracks(found)
         capsules: list[list[int]] = []
         for run in runs:
             key = cable_of(run[0])
             lone = drawn[key] == 1 and not (spares.get(key) or noted.get(key) or positions.get(key))
-            if lone or fixed[found.glyphs[run[0]].track]:
-                continue
-            capsules.append(run)
+            if not lone and found.tracks[found.glyphs[run[0]].track].kind != "line":
+                capsules.append(run)
 
         def capsule(run: list[int]) -> Glyph:
             symbol, description = looks[cable_of(run[0])]
@@ -1523,7 +1381,8 @@ class _Composer:
             members.sort(key=lambda index: found.glyphs[index].track)
             run = [members[0]]
             for index in members[1:]:
-                if found.glyphs[index].track == found.glyphs[run[-1]].track + 1:
+                between = range(found.glyphs[run[-1]].track + 1, found.glyphs[index].track)
+                if self._goes_over(found, between, found.glyphs[index].column):
                     run.append(index)
                     continue
                 runs.append(run)
@@ -1953,11 +1812,12 @@ class _Composer:
     def _merged(found: Grid, runs: list[list[int]], make: Callable[[list[int]], Glyph]) -> Grid:
         """Return *found* with the glyphs of each run of *runs* as one span, which *make* returns.
 
-        Each run lists glyphs, each on the tracks after the one before. The
+        Each run lists glyphs, each on tracks below the one before. The
         span takes the place of the run's first glyph and has each line of
         each glyph of the run, with its pins and its part. A part of
         several lines stands in `Glyph.parts` once for each. A glyph that is
-        a span already gives its parts.
+        a span already gives its parts. A track between two glyphs of the run
+        is a line of the span with no pin and no part.
         """
         if not runs:
             return found
@@ -1965,6 +1825,7 @@ class _Composer:
         # other glyph keeps the lines of its cells (`None`).
         where: dict[int, tuple[int, int | None]] = {}
         glyphs: list[Glyph] = []
+        cells = dict(found.cells)
         firsts = {run[0]: run for run in runs}
         joined = {index for run in runs for index in run[1:]}
         for index, glyph in enumerate(found.glyphs):
@@ -1975,24 +1836,19 @@ class _Composer:
                 where[index] = (len(glyphs), None)
                 glyphs.append(glyph)
                 continue
-            members = [found.glyphs[i] for i in run]
-            line = 0
-            for member in run:
-                where[member] = (len(glyphs), line)
-                line += found.glyphs[member].lines
-            glyphs.append(
-                replace(
-                    make(run),
-                    lines=line,
-                    pins=tuple(pin for member in members for pin in member.pins),
-                    parts=tuple(
-                        part
-                        for member in members
-                        for part in member.parts or (member.part or "",) * member.lines
-                    ),
-                )
-            )
-        cells = dict(found.cells)
+            pins: list[tuple[str | None, str | None]] = []
+            parts: list[str] = []
+            for i in run:
+                member = found.glyphs[i]
+                for line in range(len(pins), member.track - glyph.track):
+                    cells[glyph.track + line, glyph.column] = Cell("screw", "", len(glyphs), line)
+                    pins.append((None, None))
+                    parts.append("")
+                where[i] = (len(glyphs), len(pins))
+                pins += member.pins
+                parts += member.parts or (member.part or "",) * member.lines
+            made = make(run)
+            glyphs.append(replace(made, lines=len(pins), pins=tuple(pins), parts=tuple(parts)))
         for at, cell in found.cells.items():
             if cell.glyph is not None:
                 index, line = where[cell.glyph]
@@ -2347,7 +2203,7 @@ class _Composer:
         *taken* counts the tracks from *top* that the header outside the
         item takes, when the item stands beside that header.
         """
-        self.item, self.branches = id(item), 0
+        self.item = id(item)
         match item:
             case BuiltPower():
                 return self._power(item, feeds, top, column, ret, depth + 1)
@@ -2376,7 +2232,10 @@ class _Composer:
                 ats, column = self._enter(found, feeds, top, column)
                 column = self._beside(item, found, column)
                 first = len(self.glyphs)
+                lines = max((b.lines for b in found.boxes if b.kind != "parallel"), default=0)
+                self.ahead = range(top, top + lines)
                 outs, column = self._box(found, tuple(ats), top, column, "part")
+                self.ahead = range(0)
                 head = self._first(found)
                 if head is not None:
                     self.heads.update(
@@ -2732,10 +2591,7 @@ class _Composer:
             bank: at for at in feeds if at is not None for bank in self._banks(at)
         }
         for j, item in enumerate(items):
-            at = top if inline and j == 0 else below
-            mover = (id(item.names[0] if isinstance(item, _Arrows) else item), 0)
-            at += self.pads.get(mover, 0)
-            self.movers.append(_Place(mover, at, column, inf, len(self.glyphs)))
+            at = top if inline and tall and j == 0 else self._free(item, below, column)
             if isinstance(item, _Arrows):
                 self.kinds.setdefault(at, "row")
                 track = at
@@ -2761,6 +2617,62 @@ class _Composer:
         self.bank_lines = outer
         self.headers.pop()
         return below
+
+    def _free(self, item: _Body | _Arrows | Box, at: int, column: int) -> int:
+        """Return the first track from *at* down where *item* can start, with its first symbol in *column* or further right.
+
+        Beside the lines of a part, a column holds one symbol. The rule is
+        the same for every symbol: a terminal, a core and a name count as
+        a switch does. So *item* never starts at the second or a later line
+        of a part when another symbol stands beside that part, over the place
+        of *item*. When *item* has several lines itself, no two rows of
+        one column start beside them either.
+        """
+        lines = self._lines_of(item)
+        # The tracks and the column of each symbol. One that waits for its column stands at the end.
+        found: list[tuple[range, float]] = [(self.ahead, inf)]
+        found += [
+            (range(g.track, g.track + g.lines), g.column) for g in self.glyphs if not g.across
+        ]
+        for end in self.pending:
+            n = len(end.item.pins) if isinstance(end, _Ending) else len(end.ats)
+            found.append((range(end.track, end.track + max(n, 1)), inf))
+        while True:
+            past = [
+                part.stop
+                for part, _ in found
+                if at in part[1:]
+                and any(
+                    each != part and part.start < each.stop and each.start < at and where >= column
+                    for each, where in found
+                )
+            ]
+            # A line of a group of terminals is no row of its own, so it has no kind.
+            past += [
+                under.start
+                for under, where in found
+                if at < under.start < at + lines
+                and under.start in self.kinds
+                and any(
+                    over.start < under.start and at < over.stop and beside == where
+                    for over, beside in found
+                )
+            ]
+            if not past:
+                return at
+            at = max(past)
+
+    def _lines_of(self, item: _Body | _Arrows | Box) -> int:
+        """Return the number of lines that *item* draws from its first track down."""
+        match item:
+            case _Arrows() | Box():
+                return item.lines
+            case BuiltEnd():
+                return box(item.item, self.rails).lines
+            case BuiltRow() if (found := header(item.items, self.rails)).boxes:
+                return found.lines
+            case BuiltPower() | BuiltRow():
+                return self._lines_of(item.body[0]) if item.body else 1
 
     def _goes_on(self, name: BuiltPointRef, row: BuiltRow) -> bool:
         """Say whether *row* ends at *name*, because its line goes on somewhere else.
@@ -2984,16 +2896,11 @@ class _Composer:
         ends: list[list[_At | None]] = []
         right = column
         track = top
-        places: list[_Place] = []
-        inner = len(self.movers)
         drew: list[range] = []
         for k in found.stack:
-            self.branches += 1
-            mover = (self.item, self.branches)
-            track += self.pads.get(mover, 0)
-            places.append(_Place(mover, track, column, inf, len(self.glyphs)))
-            self.kinds.setdefault(track, "row")
             branch = found.boxes[k]
+            track = self._free(branch, track, column)
+            self.kinds.setdefault(track, "row")
             began = self._drawn_yet()
             come = [split[i] for i in into[k]]
             fed, after = self._enter(branch, come, track, column)
@@ -3016,9 +2923,6 @@ class _Composer:
         if meeting is not None:
             self._interlock(drew, n)
         self.heights[id(found)] = track - top or found.lines
-        # The first branch stands on the track of its row, so only the row can start further down.
-        # The places of the branches go before those of each `Or` inside them.
-        self.movers[inner:inner] = [replace(place, right=right) for place in places[1:]]
         base = self._lanes(right)
         order = straight if lowest is None else onto[lowest]
         left: list[_At | None] = []

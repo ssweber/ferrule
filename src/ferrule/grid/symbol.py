@@ -69,6 +69,10 @@ def spread(glyph: Glyph, ys: tuple[float, ...], style: Style) -> symbols.Symbol:
     lines, and a chevron at a pin for each plug of `Glyph.plugs`.
     """
     assert glyph.symbol is not None
+    # An empty line of the span stands on the last line before it that is not empty. So a capsule
+    # draws nothing for it, and a box that a page cut splits ends at its last pin.
+    full = [k for k, part in enumerate(glyph.parts) if part or any(glyph.pins[k])]
+    ys = tuple(ys[max((k for k in full if k <= line), default=line)] for line in range(len(ys)))
     return symbols.spread(
         glyph.symbol, ys, style, style.labels, glyph.spares, glyph.plugs, _terminals(glyph)
     )

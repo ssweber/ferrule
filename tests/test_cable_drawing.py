@@ -725,7 +725,7 @@ def test_the_check_asks_for_the_far_end_in_the_name_at_a_free_pin(tmp_path: Path
 
 
 def test_no_text_of_a_ziplink_stands_on_another_text(tmp_path: Path) -> None:
-    """The pitch of the free pins comes from their texts, so no text is crowded, and none is let off as `tight`."""
+    """The pitch of the free pins comes from their texts, so no text is crowded."""
     texts = {f"shape {name}": drawing(SHAPES[name]) for name in SHAPES if "ZIPLink" in name}
     assert len(texts) >= 4
     texts |= {name: PANEL + rows for name, rows in WIRED.items()}
@@ -802,6 +802,8 @@ def test_the_rules_of_a_run_fire_on_a_broken_page(
 
         with monkeypatch.context() as patch:
             patch.setattr(_Placer, "_fit_close", wrong)
+            # The rounds of the placement would widen a pitch that is too small.
+            patch.setattr(_Placer, "lacks", lambda *_: {})
             # Markings so close also stand on the slash or the terminal of the next pin, and the
             # page says so. With level lines, the iec preset still leaves a little room there.
             crowded = [f for f in package(built, style).findings if f.code == "page-crowded"]

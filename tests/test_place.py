@@ -24,7 +24,6 @@ from typing import Any, cast, get_args
 import pytest
 import test_shapes as shapes
 from crossed import cross
-from page_checks import crowds
 from terminal_faults import assert_pages
 from test_build import build_text
 from test_cables import MISTAKE_DRAWINGS
@@ -61,7 +60,7 @@ from ferrule.grid.layers import (
     layers,
 )
 from ferrule.grid.nets import check
-from ferrule.grid.place import Overlap, Placed, overlaps, place, reworded, wires
+from ferrule.grid.place import Placed, overlaps, place, reworded, wires
 from ferrule.grid.sheet import placed, scene
 from ferrule.grid.symbol import NAME_MARKS, name_mark
 from ferrule.scene import Arc, Box, Circle, Group, Line, Text
@@ -286,18 +285,7 @@ def sound(found: Placed) -> None:
             box = fonts.box(text, st)
             assert box.x >= 0 and box.y >= 0, text
             assert box.x + box.w <= found.width and box.y + box.h <= found.height, text
-    assert loose(found) == [], found.grid.label
-    crowded = [p for p in found.problems if p.kind == "crowded" and crowds(p.text)]
-    assert len(crowded) == len(overlaps(found))
-
-
-def loose(found: Placed) -> list[Overlap]:
-    """Return each text of *found* that stands on a text or on ink, where the page had room to keep them apart.
-
-    An overlap at lines a fixed space apart is left out. `sound()` counts
-    the "crowded" problems that `place()` records for it.
-    """
-    return [each for each in overlaps(found) if not each.tight]
+    assert overlaps(found) == [], found.grid.label
 
 
 @WAYS
@@ -492,7 +480,7 @@ def test_a_text_on_a_line_of_a_cell_is_an_overlap(tumbler) -> None:
     moved = replace(put, texts=(replace(put.texts[0], x=x, y=y + 1),))
     puts = (*found.puts[:index], moved, *found.puts[index + 1 :])
     hit = [each for each in overlaps(replace(found, puts=puts)) if each.wire is not None]
-    assert [(each.entry, each.tight) for each in hit] == [(put.entry, False)]
+    assert [(each.entry, each.lacks) for each in hit] == [(put.entry, {})]
     assert found.grid.cells[cast(tuple[int, int], hit[0].wire)].glyph is None
 
 
@@ -539,19 +527,11 @@ def test_a_branch_beside_a_part_of_three_lines_starts_after_its_last_line(flow: 
 
 
 @WAYS
-def test_a_part_right_under_another_of_its_group_is_a_problem(flow: Flow) -> None:
-    """The build rejects a switch in a group of terminals. The page draws it on the line of its place.
-
-    The parts of a group stand on lines next to each other, so the composer can't move the switch.
-    On an upright page, its tag then has less than the clear gap beside the terminals.
-    """
+def test_a_part_right_under_another_of_its_group_has_room(flow: Flow) -> None:
+    """The build rejects a switch in a group of terminals. The page draws it on the line of its place, with room for its tag."""
     built = ferrule.build(shapes._record(MISTAKE_DRAWINGS["group, a device"]))
     (found,) = pages(built, flow)
-    close = '"LS1" stands too close to the symbol of TB: their lines are a fixed space apart'
-    assert [p.text for p in found.problems if p.kind == "crowded"] == [
-        "LS1 starts right under another line of its row, so its labels have no room of their own",
-        *([close] if flow == UPRIGHT else []),
-    ]
+    assert found.problems == ()
 
 
 def test_what_hangs_under_lines_one_gap_apart_gets_its_room_after_the_last_of_them() -> None:
@@ -618,7 +598,10 @@ def test_a_level_sheet_and_an_upright_sheet_hold_the_same_texts(tumbler) -> None
 
     for number in (2, 6, 8):
         level, upright = sheet_of(tumbler, number), sheet_of(tumbler, number, UPRIGHT)
-        assert level.grid == upright.grid
+        # The gaps between the lines differ, because the texts reach other lines.
+        bare = [Track(track.kind) for track in level.grid.tracks]
+        assert [Track(track.kind) for track in upright.grid.tracks] == bare
+        assert replace(level.grid, tracks=()) == replace(upright.grid, tracks=())
         assert words(level) == words(upright)
 
 
@@ -806,7 +789,7 @@ def test_a_turned_number_is_measured_as_turned(tumbler) -> None:
         ]
         low, high = min(b.y for b in beside), max(b.y + b.h for b in beside)
         assert low <= box.y - st.label_gap + 1e-6 and box.y + box.h + st.label_gap <= high + 1e-6
-    assert loose(found) == []
+    assert overlaps(found) == []
     # The same text as a level box would stand on its own line.
     k, text = next((k, text) for k, text in turned if text.text == "24vdc")
     level = replace(found.puts[k], texts=(replace(text, angle=0),))

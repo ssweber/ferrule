@@ -896,7 +896,7 @@ def test_the_ground_line_of_an_upright_page_stands_just_right_of_the_last_phase(
 def test_a_ground_row_goes_along_when_its_motor_starts_further_down(
     tmp_path: Path, way: str
 ) -> None:
-    """A motor beside a breaker starts after the lines of the breaker (`_Composer._meets`)."""
+    """A motor beside a breaker starts after the lines of the breaker (`_Composer._free`)."""
     text = SPECIAL["a ground row under a motor that starts after the lines of a breaker"]
     (page,) = pages(tmp_path, text, way)
     (end,) = named(page, "pin")
