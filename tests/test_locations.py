@@ -25,6 +25,7 @@ from ways import STYLES, WAYS
 
 import ferrule
 import ferrule.grid.layers
+from ferrule import fonts, symbols
 from ferrule.built import BuiltProject
 from ferrule.grid import page as page_module
 from ferrule.grid.cells import Grid
@@ -246,20 +247,19 @@ def wraps(placed: Placed) -> dict[tuple[object, str], list[str]]:
 
 
 def narrowed(call: PlaceCall) -> list[str]:
-    """Return each text in a box of a page that prints more lines than on the same page without the boxes.
+    """Return each text of a page that prints more lines than on the same page without the boxes.
 
     *call* is the call that placed the page. Its references are stand-ins,
     which can be wider than the texts that the page prints in the end.
     """
     grid, given, style, room = call
     placed = place(grid, given, style, room)
-    held = {i for entry in placed.entries if isinstance(entry.at, AtBox) for i in entry.at.glyphs}
     entries = tuple(entry for entry in given if not isinstance(entry.at, AtBox))
     bare = wraps(place(grid, entries, style, room))
     return [
-        f"{text!r} prints {lines} in a box, and {bare[at, text]} without it"
+        f"{text!r} prints {lines} with boxes, and {bare[at, text]} without it"
         for (at, text), lines in wraps(placed).items()
-        if isinstance(at, OnGlyph) and at.glyph in held and len(lines) > len(bare[at, text])
+        if isinstance(at, OnGlyph) and len(lines) > len(bare[at, text])
     ]
 
 
@@ -305,6 +305,76 @@ def test_each_device_outside_the_panel_stands_in_the_box_of_its_own_location(
         assert [each for each in overlaps(page.placed) if not each.tight] == [], page.label
     assert len(calls) == len(found.pages)
     assert [each for call in calls for each in narrowed(call)] == []
+
+
+def test_a_box_ends_past_its_name_or_its_last_symbol() -> None:
+    built = build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+with Location("Panel"):
+    P, N = Rail.supply("24vdc", "0vdc")
+    R1 = ControlRelay("R1").spare("contact")
+with Location("Conveyor drive end"):
+    TB1 = Strip("TB1", T=Terminals(2))
+with Sheet("One"):
+    with power(P, ret=N), wire(TB1[1], TB1[2]): load(R1)
+""")
+    style = WAYS["us"]
+    found = package(built, style)
+    (page,) = found.pages
+    placed = page.placed
+    (put,) = [p for p in placed.puts if isinstance(placed.entries[p.entry].at, AtBox)]
+    at = placed.entries[put.entry].at
+    assert isinstance(at, AtBox)
+    frame = symbols.ink(list(put.shapes), style)
+    ink = [placed.glyphs[i].box for i in at.glyphs]
+    ink += [fonts.box(t, style) for t in put.texts]
+    for p in placed.puts:
+        anchor = placed.entries[p.entry].at
+        if isinstance(anchor, OnGlyph) and anchor.glyph in at.glyphs:
+            ink += [fonts.box(t, style) for t in p.texts]
+    right = max(box.x + box.w for box in ink)
+    assert frame.x + frame.w - right == pytest.approx(style.line_clear)
+    assert page_checks.package_faults(built, found, style) == []
+
+
+def test_a_box_does_not_narrow_a_description_outside_it(calls: list[PlaceCall]) -> None:
+    built = scattered(
+        build("""
+from ferrule import *
+from ferrule.hardware.generic import *
+P, N = Rail.supply("P", "N")
+with Location("Main"):
+    LS3 = LimitSwitch("LS3")
+    LS4 = LimitSwitch("LS4")
+    LS5 = LimitSwitch("LS5")
+    R5 = ControlRelay("R5").spare("contact")
+    R6 = ControlRelay("R6").spare("contact")
+with Sheet("S"):
+    with power(P):
+        with wire(LS3) as X1: ...
+    with power(X1, ret=N):
+        with wire(Or(LS4, LS5)): load(R5)
+        load(R6)
+"""),
+        "one inside",
+    )
+    style = WAYS["iec"]
+    found = package(built, style)
+    ((grid, given, _, room),) = calls
+    placed = found.pages[0].placed
+    bare = wraps(place(grid, tuple(e for e in given if not isinstance(e.at, AtBox)), style, room))
+    held = {i for e in placed.entries if isinstance(e.at, AtBox) for i in e.at.glyphs}
+    outside = [
+        (at, text, lines)
+        for (at, text), lines in wraps(placed).items()
+        if isinstance(at, OnGlyph) and at.glyph not in held and text == "Guard door closed"
+    ]
+    assert outside
+    for at, text, lines in outside:
+        assert bare[at, text] == ["Guard door closed"]
+        assert lines == bare[at, text]
+    assert page_checks.package_faults(built, found, style) == []
 
 
 @pytest.mark.parametrize(
