@@ -1051,6 +1051,16 @@ RIGHT: dict[str, tuple[list[str], list[str], list[str]]] = {
         ["with power(L1, L2, L3), wire(F.poles) as (X1, X2, X3), wire(B.poles): load(M1)"],
         [pin("H1", ("X1", "X1"), ("X2", "X2"))],
     ),
+    "two contactors onto an overload, and a bypass by hand behind it": (
+        ['OL1 = Overload("OL1").spare("trip")', 'DS = Disconnect("DS")', *contactors("K", "B")],
+        [
+            BY_LINES.format("K", "feed(OL1.poles)"),
+            BY_LINES.format("B", "feed(OL1.poles)"),
+            "with power(OL1.poles): load(M1)",
+            BY_LINES.format("DS", "load(M1)"),
+        ],
+        [],
+    ),
 }
 
 

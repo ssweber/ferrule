@@ -52,11 +52,10 @@ STATES = {
     "a short while both contactors are on": ("contactors-both-on", "contactors-both-on"),
     # No position of the switch or the relay closes both contacts, or a coil never has power.
     "never closed together": ("", ""),
-    # Whether rows of starters may meet at a terminal is an open question (#420).
     "two poles of one contactor": ("", "rows-joined!"),
-    # Whether two supplies may meet is a question for Sam.
-    "two supplies": ("", "rows-joined!"),
+    # Wires alone join them, or a part is on the way of one of them.
     "two supplies on one wire": ("two-sources!", "rows-joined!"),
+    "two supplies": ("", "supplies-meet"),
     "two loops": ("", "rows-joined!"),
 }
 CODES = {code.rstrip("!") for each in STATES.values() for code in each if code} | {"contact-twice"}
@@ -81,6 +80,8 @@ OUTPUTS = 'DO1 = TwoCommons("DO1")\n'
 SUPPLY = 'PS1 = PowerSupply("PS1", volts_out="24vdc").pin("L", L1).pin("N", L2).pin(Earth, PE)\n'
 TYPES = """\
 from ferrule.hardware.automationdirect import *
+X1, X2 = Rail.supply("X1", neutral="X2", volts="120vac")
+Y1, Y2 = Rail.supply("Y1", neutral="Y2", volts="120vac")
 @dataclass(kw_only=True)
 class TwoCommons(PlcModule):
     a = Through("C1", "1", symmetric=True)
@@ -283,8 +284,58 @@ PAIRS: dict[str, Pair] = {
     ),
     "two supplies": ("two supplies on one wire", "", ("P", ""), ("P2", "")),
     "two supplies, two switches": ("two supplies", LS, ("P", "LS1"), ("P2", "LS2")),
+    "two supplies, one switch": ("two supplies", LS, ("P", "LS1"), ("P2", "")),
     "two supplies, two fuses": ("two supplies", FUSES, ("P", "D1"), ("P2", "D2")),
-    "two supplies, a selector": ("two supplies", SELECTOR, ("P", "S1.hand"), ("P2", "S1.auto")),
+    "two supplies, a fuse and a switch": (
+        "two supplies",
+        FUSES + LS,
+        ("P", "D1"),
+        ("P2", "LS2"),
+    ),
+    "two supplies, two breakers": ("two supplies", BREAKERS, ("P", "CB1"), ("P2", "CB2")),
+    # The build can't tell a diode from any other part that only passes current.
+    "two supplies, two diodes": ("two supplies", DIODES, ("P", "D1"), ("P2", "D2")),
+    "two AC supplies": ("two supplies on one wire", "", ("X1", ""), ("Y1", "")),
+    "two AC supplies, two switches": ("two supplies", LS, ("X1", "LS1"), ("Y1", "LS2")),
+    "two AC supplies, one switch": ("two supplies", LS, ("X1", "LS1"), ("Y1", "")),
+    "two AC supplies, two fuses": ("two supplies", FUSES, ("X1", "D1"), ("Y1", "D2")),
+    "two AC supplies, a switch and then a fuse": (
+        "two supplies",
+        FUSES + LS,
+        ("X1", "LS1, D1"),
+        ("Y1", ""),
+    ),
+    "two AC supplies, a relay contact and then a breaker": (
+        "two supplies",
+        RELAYS + BREAKERS,
+        ("X1", "K1.contact[1], CB1"),
+        ("Y1", "CB2"),
+    ),
+    "two AC supplies, a power meter": ("two supplies", METERS, ("X1", "PM1.a"), ("Y1", "")),
+    "an AC and a DC supply, a power meter": (
+        "two supplies",
+        METERS,
+        ("X1", "PM1.a"),
+        ("P", ""),
+    ),
+    "two AC supplies, a selector": (
+        "never closed together",
+        SELECTOR,
+        ("X1", "S1.hand"),
+        ("Y1", "S1.auto"),
+    ),
+    "two supplies, a selector": (
+        "never closed together",
+        SELECTOR,
+        ("P", "S1.hand"),
+        ("P2", "S1.auto"),
+    ),
+    "two supplies, both sides of a relay": (
+        "never closed together",
+        RELAYS,
+        ("P", "K1.contact[1]"),
+        ("P2", "~K1.contact[2]"),
+    ),
     "two loop transmitters": ("two loops", LOOPS, ("P", "LT1"), ("P", "LT2")),
 }
 # How each of the two rows ends, and where the row to the load starts.
@@ -377,7 +428,8 @@ def test_a_pair_has_the_answer_of_its_state_in_every_spelling(tmp_path: Path, na
     for place, sheet in spellings(pair).items():
         found[place] = answer(build(tmp_path, r1 + devices, sheet))
         expected[place] = STATES[state][place.partition(", the other")[0] in AT_TERMINAL]
-        if state in ("two supplies", "two loops") and "in each branch" in place:
+        landed = ("two supplies on one wire", "two supplies", "two loops")
+        if state in landed and "in each branch" in place:
             # Both rows land on the terminal.
             expected[place] = STATES[state][1]
     assert found == expected

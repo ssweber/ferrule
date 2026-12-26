@@ -843,7 +843,7 @@ MISTAKES: dict[str, tuple[str, str, int, str, str]] = {
         "rows-joined",
         13,
         "",
-        "These lines come from different points, and TB:1 would connect them.",
+        "These lines come from N2 and P, and TB:1 would connect them.",
     ),
     "returns that name each other and two rails": (
         panel(
