@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from itertools import combinations
 
@@ -17,8 +17,11 @@ import pytest
 import test_shapes as shapes
 from bank_shapes import (
     BANKS,
+    CARDS,
+    CHASING,
     COMBS,
     SOURCES,
+    SWITCHES,
     WRONG,
     _drawing,
     _sheets,
@@ -38,16 +41,27 @@ from terminal_faults import (
     faults,
 )
 from test_grid import erased, holes, lost_lines, without
+from test_locations import boxes
 from test_resolve import reverse
-from ways import STYLES
+from ways import STYLES, WAYS
 
 import ferrule
-from ferrule.built import BuiltProject, BuiltSheet
+from ferrule.built import (
+    BuiltBankRef,
+    BuiltEnd,
+    BuiltPower,
+    BuiltProject,
+    BuiltRow,
+    BuiltSheet,
+    part_refs,
+)
+from ferrule.grid import compose
 from ferrule.grid.cells import Grid, Port
 from ferrule.grid.mismatch import mismatches
 from ferrule.grid.nets import check_pages, stretches
 from ferrule.grid.page import package
 from ferrule.grid.screws import Screws
+from ferrule.grid.sheet import composed
 from ferrule.grid.text import dump
 from ferrule.ids import BankId, NodeId, PinId, RailId, TerminalId, WireId
 from ferrule.style import PRESETS
@@ -398,7 +412,7 @@ def test_the_pages_of_random_rows_after_a_switch_match_the_wiring(first: int, st
 
 
 @pytest.mark.parametrize("style", ["us", "iec"])
-def test_a_name_stays_when_the_sheet_shows_nothing_that_it_gives(style: str) -> None:
+def test_the_name_of_a_bank_gives_no_terminal_that_the_sheet_does_not_show(style: str) -> None:
     """Sheet A brings the wire to TB:1, and sheet B draws only TB:2 and TB:3."""
     first = "P > N / with wire(LS9, TB[1]): load(R9)"
     bank = "TB.A > N / with wire(TB[3], LS1): load(R1)"
@@ -409,7 +423,7 @@ def test_a_name_stays_when_the_sheet_shows_nothing_that_it_gives(style: str) -> 
         )
     )
     *_, (_, page) = _pages(built, style)
-    assert [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text] == ["TB-1 / 1"]
+    assert [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text] == ["TB / 1"]
     assert faults(built, STYLES[style]) == []
 
 
@@ -670,21 +684,258 @@ def test_no_terminal_of_an_or_looks_fed_by_another_one(name: str, style: str) ->
     assert along == ({fed} if "one wire" in name else set())
 
 
+@pytest.mark.parametrize("way", sorted(WAYS))
+@pytest.mark.parametrize("name", sorted(SWITCHES))
+def test_each_row_from_a_bank_passes_its_own_terminal_wherever_the_feed_stands(
+    name: str, way: str
+) -> None:
+    """The switches stand under each other, so the box of the field around them is in one piece."""
+    text, symbols = SWITCHES[name]
+    # A page has boxes when the location of the supply says which one is the panel.
+    supply, panel = 'P, N = Rail.supply("P", "N")\n', 'with Location("Main"):\n'
+    assert text.count(supply + panel) == 1
+    built = _built(text.replace(supply + panel, f"{panel}    {supply}"))
+    (page,) = [
+        page
+        for page in package(built, WAYS[way]).pages
+        if any(glyph.text == "R1" for glyph in page.placed.grid.glyphs)
+    ]
+    glyphs = page.placed.grid.glyphs
+    (rail,) = [g for g in glyphs if g.kind == "rail" and g.text.startswith("TB")]
+    assert re.fullmatch("TB / [P1]", rail.text)
+    rows = [
+        {g.text: g.column for g in glyphs if g.track == rail.track + n and g.kind != "rail"}
+        for n in range(1, 5)
+    ]
+    assert [sorted(row, key=row.__getitem__) for row in rows] == [
+        [*filter(None, [symbol]), f"LS{n}", f"R{n}"] for n, symbol in enumerate(symbols, 1)
+    ]
+    columns = [row[f"LS{n}"] for n, row in enumerate(rows, 1)]
+    assert len(set(columns)) == 1
+    assert {row[symbol] for row, symbol in zip(rows, symbols, strict=True) if symbol} == {1}
+    assert ("Field", ["LS1", "LS2", "LS3", "LS4"]) in boxes(page)
+    assert faults(built, WAYS[way]) == []
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+@pytest.mark.parametrize("name", sorted(CARDS))
+def test_the_points_of_a_plc_on_a_bank_stand_in_one_column(name: str, way: str) -> None:
+    """The first output passes a terminal of the bank, and the others stand under it.
+
+    Those that follow each other share a box.
+    """
+    text, wanted = CARDS[name]
+    built = _built(text)
+    points = {part for box in wanted for part in box}
+    drawn = {
+        glyph.parts or (glyph.part,): glyph.column
+        for page in package(built, WAYS[way]).pages
+        for glyph in page.placed.grid.glyphs
+        if glyph.device == "PLC1" and points.intersection([*glyph.parts, glyph.part])
+    }
+    assert sorted(drawn, key=str) == sorted(wanted, key=str)
+    assert len({column for box, column in drawn.items() if str(box[0]).startswith("y")}) <= 1
+    assert faults(built, WAYS[way]) == []
+
+
+@pytest.mark.parametrize("way", sorted(WAYS))
+def test_a_page_ends_when_two_outputs_of_a_plc_can_not_stand_in_one_column(
+    way: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = ferrule.build(shapes._record(CHASING))
+    assert "rows-joined" in {finding.code for finding in built.errors}
+    walks = 0
+    walk = compose._Composer.compose
+
+    def counted(self: compose._Composer) -> Grid:
+        nonlocal walks
+        walks += 1
+        assert walks <= 20, "the composer walks over the sheet without end"
+        return walk(self)
+
+    monkeypatch.setattr(compose._Composer, "compose", counted)
+    (page,) = package(built, WAYS[way]).pages
+    drawn = {glyph.part: glyph.column for glyph in page.placed.grid.glyphs if glyph.part}
+    assert drawn["y[1]"] < drawn["y[5]"]
+
+
+def _unmarked(built: BuiltProject, style: str) -> set[str]:
+    """Return each terminal that a row from a bank leaves and that has no symbol under the bank's name.
+
+    Only the first wire of each row in the body of a block from a bank
+    counts. When rows of two blocks share that wire, as two outputs of a PLC
+    do, only the first block has to draw it. The terminals come from the
+    wires of the build. The symbols come from the tracks of the block, before
+    the sheet is cut into pages.
+    """
+    wires = {wire.id: wire for wire in built.wires}
+    banks: dict[NodeId, BankId] = {
+        TerminalId(strip.tag, each.marking): BankId(strip.tag, each.bank)
+        for strip in built.strips
+        for each in strip.terminals
+        if each.bank is not None
+    }
+    found: set[str] = set()
+    for sheet in built.sheets:
+        page = composed(built, sheet, STYLES[style])
+        above: set[WireId] = set()
+        for block in sheet.blocks:
+            (source, *others) = block.sources
+            if others or not isinstance(source, BuiltBankRef):
+                continue
+            bank = BankId(source.device, source.part)
+            heads = [
+                item.item if isinstance(item, BuiltEnd) else item.items[0]
+                for item in block.body
+                if isinstance(item, BuiltEnd) or (isinstance(item, BuiltRow) and item.items)
+            ]
+            into = {
+                at.wire: at.pin
+                for head in heads
+                for ref in part_refs(head)
+                for at in ref.pins[0][:1]
+                if at.wire is not None and at.wire not in above
+            }
+            above |= into.keys()
+            left = {
+                end
+                for each, pin in into.items()
+                if (wire := wires[each]).kind != "bar"
+                for end in wire.drawn or (wire.start, wire.end)
+                if end != pin and banks.get(end, end) == bank
+            }
+            (tracks,) = [
+                range(each.track, each.stop)
+                for each in page.ranges
+                if each.kind == "block" and not each.depth and each.line == block.line
+            ]
+            drawn = {
+                cell.w.pin
+                for (track, _), cell in page.cells.items()
+                if track in tracks and cell.token == "screw" and cell.w is not None
+            }
+            found |= {str(pin) for pin in left - drawn}
+    return found
+
+
 @pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize("name", [name for name in sorted(BANKS) if "power(TB." in BANKS[name]])
+def test_each_terminal_that_a_row_from_a_bank_leaves_has_a_symbol_under_the_name_of_the_bank(
+    name: str, style: str
+) -> None:
+    """The test reads the wires of the build. It doesn't ask `Screws.homes`, as the check of the pages does."""
+    assert _unmarked(_built(BANKS[name]), style) == set()
+
+
 @pytest.mark.parametrize(
     "name",
     [
-        "bank, a block from the bank whose rows all start at terminals drawn below",
-        "bank, a block from the bank whose only row starts at a terminal drawn below",
+        "two blocks that share its terminal",
+        "a row from the rail through the terminal that two rows of the bank share",
+        "a block from the bank whose rows all start at terminals drawn below",
     ],
 )
-def test_a_block_from_a_bank_prints_no_name_when_each_row_starts_elsewhere(
-    name: str, style: str
+def test_a_row_has_no_symbol_when_the_composer_knows_no_block_from_a_bank(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Screws, "homes", lambda self, blocks: {})
+    assert _unmarked(_built(BANKS[f"bank, {name}"]), "us") == {"TB:1"}
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_the_check_reports_a_row_that_the_composer_gives_a_wrong_block(
+    style: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The composer and the check both ask `Screws.homes`, so they share its mistakes.
+
+    Two rows from the rail P share TB:2. The mistake says that the second
+    one leaves the rail of a bank, so the page draws TB:2 again.
+    """
+    built = _built(BANKS["bank, two rows that name one terminal after the rail"])
+    assert faults(built, STYLES[style]) == []
+
+    def wrong(self: Screws, blocks: Sequence[BuiltPower]) -> dict[tuple[int, NodeId], int]:
+        return {(id(blocks[0].body[1]), self.one(BankId("TB", "A"))): 1}
+
+    monkeypatch.setattr(Screws, "homes", wrong)
+    assert ("twice", "TB:2 drawn 2 times") in faults(built, STYLES[style])
+
+
+def _terminals(page: Grid) -> list[str]:
+    """Return the marking of each terminal symbol of *page*, from the top down."""
+    return [
+        cell.w.pin.marking
+        for _, cell in sorted(page.cells.items())
+        if cell.token == "screw" and cell.w and isinstance(cell.w.pin, TerminalId)
+    ]
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize(
+    ("name", "drawn"),
+    [
+        (
+            "bank, a block from the bank whose rows all start at terminals drawn below",
+            ["1", "3", "3", "2", "1"],
+        ),
+        (
+            "bank, a block from the bank whose only row starts at a terminal drawn below",
+            ["3", "3"],
+        ),
+    ],
+)
+def test_a_block_from_a_bank_draws_a_terminal_that_a_row_of_the_rail_draws_too(
+    name: str, drawn: list[str], style: str
 ) -> None:
     *_, (_, page) = _pages(_built(BANKS[name]), style)
-    assert [
-        glyph.text for glyph in page.glyphs if glyph.kind == "rail" and "TB" in glyph.text
-    ] == []
+    assert _terminals(page) == drawn
+    assert [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text] == ["TB / P"]
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_the_rows_of_two_blocks_from_a_bank_each_draw_the_terminal_that_they_share(
+    style: str,
+) -> None:
+    """The feed draws TB:1, and so does each block. The two rows of the first block share it."""
+    built = _built(BANKS["bank, two blocks that share its terminal"])
+    ((_, page),) = _pages(built, style)
+    assert _terminals(page) == ["1", "1", "1"]
+    names = [g.text for g in page.glyphs if g.kind == "rail" and "TB" in g.text]
+    assert names == ["TB / P", "TB / P"]
+    assert faults(built, STYLES[style]) == []
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "P > N / with wire(TB[1], LS1): load(R1) / with wire(TB[3], TB[1], LS2): load(R2)"
+        " / TB.A > N / with wire(TB[1]): load(R3)",
+        "P > N / feed(TB[1]) / TB.A > N / with wire(TB[3], TB[1], LS1): load(R1)"
+        " / with wire(TB[4], TB[1], LS2): load(R2)",
+    ],
+    ids=["two rows of the rail", "two rows of the bank"],
+)
+def test_two_symbols_are_a_fault_when_no_block_from_the_bank_parts_them(
+    rows: str, style: str
+) -> None:
+    """Two rows of one block each bring TB:1 a wire. The feed or the other block draws it a third time."""
+    built = _built(_drawing("A=Bank(6)", _sheets(rows)))
+    assert faults(built, STYLES[style]) == [("twice", "TB:1 drawn 3 times")]
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_the_check_asks_for_the_name_of_the_bank_that_a_block_starts_at(style: str) -> None:
+    """The name "TB-1 / P" in its place gives one terminal, and the rows leave four of them."""
+    built = _built(BANKS["bank, four switches, the feed above"])
+    ((sheet, page),) = _pages(built, style)
+    bank = BankId("TB", "A")
+    ((at, cell),) = [(a, c) for a, c in page.cells.items() if c.w and bank in c.w.names]
+    assert cell.w is not None
+    names = tuple(TerminalId("TB", "1") if name == bank else name for name in cell.w.names)
+    cells = {**page.cells, at: replace(cell, w=replace(cell.w, names=names))}
+    (told,) = mismatches(built, sheet, [replace(page, cells=cells)])
+    assert "the name of rail TB:A is not drawn" in told.message
 
 
 @pytest.mark.parametrize("style", sorted(STYLES))

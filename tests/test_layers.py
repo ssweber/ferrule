@@ -137,7 +137,7 @@ LAYERS = {name: RECORDER for name in RECORDER} | {
     "grid": set(),
     "grid.cells": set(),
     "grid.pen": {"grid"},
-    "grid.screws": {"built"},
+    "grid.screws": {"boxes", "built"},
     "grid.branches": {"boxes", "built", "grid"},
     "grid.boxed": {"built", "grid"},
     "grid.stamp": {"built", "grid"},
@@ -288,8 +288,9 @@ def test_every_module_of_the_grid_package_is_layered() -> None:
 
 # Every ferrule module that each module of the grid package imports. The check reads the built
 # project and the cells, and nothing of the composer, so it cannot repeat a mistake of the
-# composer. It asks `grid.screws`, which reads only the built project, what a bank is, as the
-# composer does, so the two have one rule for it. The cells import nothing.
+# composer. It asks `grid.screws`, which reads only the built project, what a bank is and which
+# rows leave the rail of a bank, as the composer does, so the two have one rule for each. The
+# cells import nothing.
 # The check and the composer both ask `grid.grounds` on which line the wire of a bond is drawn,
 # because the build puts that wire on the point of the earth rail. Both also read the build
 # through `grid.started`, which takes the sources out of a block that starts no line, and through
@@ -304,7 +305,7 @@ GRID = {
     "grid": set(),
     "grid.cells": set(),
     "grid.pen": {"ferrule.grid.cells"},
-    "grid.screws": {"ferrule.built", "ferrule.ids"},
+    "grid.screws": {"ferrule.boxes", "ferrule.built", "ferrule.ids"},
     "grid.claims": {
         "ferrule.boxes",
         "ferrule.built",

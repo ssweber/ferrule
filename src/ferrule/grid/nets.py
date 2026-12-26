@@ -82,7 +82,8 @@ arrow that the sheet draws as one page. Each fault is one of these:
   One line comes to its earth pin, and a stub there is a line too.
 - "misplaced": a wire that passes through the window of a sensor and runs
   outside its loops, or a wire inside a loop that does not pass there.
-- "twice": a second symbol for one terminal on the sheet. The rules
+- "twice": a second symbol for one terminal on the sheet. A block that
+  starts at a bank can have a symbol of its own for the terminal. The rules
   for terminal symbols follow the rules for a page cut.
 
 A sheet asks its pages for each of these. It asks for no name and no pin
@@ -125,11 +126,13 @@ reads the build through `ferrule.grid.started`, and through
   name of its point on its net too. When only the free pin draws the
   wire, a name on the net lists the wire's far end, such as "LS2 14 / 3"
   (`Screws.lands`).
-- A cell for the pin that each line of a block starts at, or a name that
+- The name of the bank that a block starts at, such as "TB / P", when a row
+  leaves the rail of the bank (`users`). The name of a full bank
+  lists only the rail, so the check doesn't ask for it.
+- A cell for the pin that each other line of a block starts at, or a name that
   gives the pin. A block that starts at the output of a supply is the
   exception, because the name of the output's rail stands for it. The
-  sheet then asks for the pin or that name. A bank that
-  no wire ends at is an exception too. The wires that leave
+  sheet then asks for the pin or that name. The wires that leave
   the pin do not ask for it alone: a name of its point would hold them.
 - A name for each rail that a block starts from, when a row or an end
   starts there. The rail of a `ret=` needs a name only where a load
@@ -314,6 +317,9 @@ a sheet:
   feed. The sheet accepts one such symbol for each wire that lands there.
   No two symbols of a terminal draw the end of one wire.
   The check has these exceptions:
+  - Each block that starts at a bank can draw one symbol of the terminal
+    beside the one that the rest of the sheet draws, when a row of the block
+    names the terminal or takes a wire from it (`users`).
   - A ZIPLink module's terminal can stand both at the end of the cable's
     core and where a row names it (`_pieces_out`).
   - A symbol of a full bank stands for a terminal that the bank does not
@@ -389,7 +395,7 @@ from collections import Counter
 from collections.abc import Collection, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from itertools import product, zip_longest
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from ferrule.built import (
     BuiltBankRef,
@@ -771,7 +777,8 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     given = {name for p in ports for name in p.names}
     given |= {name for stub in stubs for name in stub.to.names}
     screws = Screws(built)
-    asked = _asked(built, sheet)
+    used = users(sheet, screws)
+    asked = _asked(built, sheet, used)
     # The symbol that a block starts at stands for no part of a header or an end.
     in_rows = {
         p.pin
@@ -969,7 +976,7 @@ def check_pages(pages: Sequence[Grid], built: BuiltProject, sheet: BuiltSheet) -
     found += _bare_names(pages)
     # A pin that a row names is "undrawn" already when no cell draws it.
     named = asked.named | asked.started
-    terminals = _terminals(pages, built, sheet, named, asked.by_name)
+    terminals = _terminals(pages, built, sheet, named, asked.by_name, used)
     found += [
         f
         for f in terminals
@@ -1309,8 +1316,8 @@ def _cores_undrawn(
     return found
 
 
-def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
-    """Return what *sheet* asks its page to draw."""
+def _asked(built: BuiltProject, sheet: BuiltSheet, used: Users) -> _Asked:
+    """Return what *sheet* asks its page to draw. *used* is what `users` returns for it."""
     screws = Screws(built)
     strips = screws.strips
     supplied = {p.id: p.rails for p in built.points if p.origin == "rail" and p.name}
@@ -1377,14 +1384,11 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
 
     def walk(
         item: BuiltPower | BuiltRow | BuiltEnd,
-        around: frozenset[NodeId],
         lines: list[set[NodeId]],
         ended: Mapping[NodeId, set[NodeId]],
     ) -> None:
-        # *around* holds the banks that the blocks around *item* start from, and *lines* the
-        # pins and the points that each line into *item* comes from. *ended* holds the pins that
-        # the rows around *item* end at, by the point of the row's `as` name.
-        banks = around
+        # *lines* holds the pins and the points that each line into *item* comes from, and *ended*
+        # the pins that the rows around *item* end at, by the point of the row's `as` name.
         if isinstance(item, BuiltPower) and idle(item):
             return
         match item:
@@ -1440,28 +1444,21 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                     if isinstance(source, BuiltRailRef)
                 )
                 # The pin that each line of the block starts at. The name of a supply output's
-                # rail stands for a one-pin start on it, and a bank that no wire ends at is
-                # never a cell. When a nested block starts from the same
-                # bank as a block around it, its line continues that block's line. So the bank's own
-                # pin is a cell there only where a wire that this sheet draws ends at it.
-                # A bank's line leaves the first terminal that the block or a block of the bank
-                # inside it picks, as the composer draws it (`Screws.leaves`).
+                # rail stands for a one-pin start on it. A bank is a rail too, and `screws` asks
+                # for the terminal that each of its rows passes.
                 for ref in (ref for source in item.sources for ref in _parts(source)):
-                    starts = [(len(line), line[-1]) for line in ref.pins if line]
-                    if isinstance(ref, BuiltBankRef) and all(ref.pins):
-                        starts = [(1, pin) for pin in screws.leaves(ref, item)]
-                    for long, leaves in starts:
-                        bare = isinstance(ref, BuiltBankRef) and (
-                            screws.bare(leaves.pin)
-                            or (leaves.pin in around and leaves.pin not in found.screws)
-                        )
-                        rails = supplied.get(leaves.point) if leaves.point else None
-                        if not bare and long == 1 and rails is not None:
-                            found.outputs[leaves.pin] = rails
-                        elif not bare:
-                            found.started.add(leaves.pin)
-                        if (bank := screws.bank_of.get(leaves.pin)) is not None:
-                            banks |= {bank}
+                    if isinstance(ref, BuiltBankRef):
+                        bank = BankId(ref.device, ref.part)
+                        # The name of a full bank lists only the rail.
+                        if (id(item), screws.one(bank)) in used.left and not screws.landed(bank):
+                            found.rails.add(bank)
+                        continue
+                    for line in ref.pins:
+                        rails = supplied.get(line[-1].point) if line and line[-1].point else None
+                        if len(line) == 1 and rails is not None:
+                            found.outputs[line[-1].pin] = rails
+                        elif line:
+                            found.started.add(line[-1].pin)
         for ref in (ref for head in heads for ref in _parts(head)):
             key = (ref.device, ref.part)
             if nowhere(ref):
@@ -1483,7 +1480,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
                 wires.update([line[0].wire] if line[0].wire is not None else [])
         if not isinstance(item, BuiltEnd):
             for each in item.body:
-                walk(each, banks, lines, ended)
+                walk(each, lines, ended)
 
     # Each end of a wire at a terminal or a core that a place of the sheet puts there.
     for wire in built.wires:
@@ -1494,7 +1491,7 @@ def _asked(built: BuiltProject, sheet: BuiltSheet) -> _Asked:
             if tag_of(end) in strips and any(p.sheet == sheet.number for p in places)
         )
     for block in sheet.blocks:
-        walk(block, frozenset(), [], {})
+        walk(block, [], {})
     for wire in built.wires:
         if wire.point in headed:
             found.by_name.update(wire.drawn or (wire.start, wire.end))
@@ -2277,14 +2274,15 @@ def _terminals(
     sheet: BuiltSheet,
     named: Collection[NodeId],
     by_name: Collection[NodeId],
+    used: Users,
 ) -> list[Fault]:
     """Return a fault for each terminal that *pages* draw and the build did not place on *sheet*.
 
     The list also holds a fault for each terminal that the build placed on
     *sheet* and the pages draw nowhere, and for each terminal that the
     pages draw more than once. *named* holds the pins that the sheet names,
-    and *by_name* the terminals that an `as` name stands for. The module
-    docstring states the rules.
+    and *by_name* the terminals that an `as` name stands for. *used* is what
+    `users` returns for *sheet*. The module docstring states the rules.
     """
     # A row of the sheet names a terminal, or a block starts at it. A bank stands for a terminal
     # only where a wire ends at it, because the bank was full (`Screws.text`).
@@ -2299,7 +2297,8 @@ def _terminals(
     drawing = drawing_sheets(built)
     # The wires that join two terminals of one bar, and the pins that each sheet names. A row that
     # runs along the bar can ask for such a wire and name neither of its ends.
-    tied = Screws(built).tied
+    screws = Screws(built)
+    tied = screws.tied
     names = {
         each.number: {at.pin for ref, _ in row_refs(each, {}) for line in ref.pins for at in line}
         for each in (built.sheets if tied else ())
@@ -2367,7 +2366,10 @@ def _terminals(
         # Each symbol of a full bank stands for another terminal that the bank does not have.
         if not again and isinstance(pin, BankId):
             continue
-        if not again and len(inside) < 2 and len({p.wire for p in ends} - {None}) == len(ends):
+        rails = [block for port in inside if (block := used.block(port))]
+        most = max(1, len(used.blocks.get(pin, ())))
+        apart = len(set(rails)) == len(rails) and len(inside) <= most
+        if not again and apart and len({p.wire for p in ends} - {None}) == len(ends):
             continue
         # A ZIPLink core draws its landing even when a row names the terminal too.
         if not again and len(cells) == 2 and pin in landings:
@@ -2378,7 +2380,7 @@ def _terminals(
             }
             if "derived" in kinds and kinds.intersection({"terminal", "source", "end"}):
                 continue
-        k, at = cells[1]
+        k, at = cells[-1]
         text = f"{pin} drawn {len(cells)} times"
         found += [
             Fault("twice", text, at, pages[k].label, wire=wire, ends=(pin,))
@@ -2390,6 +2392,72 @@ def _terminals(
         Fault("undrawn", f"{pin}, the end of {min(asking[pin], key=str)}", ends=(pin,))
         for pin in undrawn
     ]
+    return found
+
+
+class Users(NamedTuple):
+    """The blocks from a bank whose rows use each terminal of the bank, by the `id()` of the block (`Screws.homes`).
+
+    `blocks` holds the block of each row that names a terminal or takes a
+    wire from it. A row outside such a block counts as 0. `takers` holds the
+    block of the row that takes each wire, by the terminal and the wire. A
+    wire that a row outside such a block takes has no entry there. Rows of
+    two blocks can take one wire, as two outputs of a PLC at V1 do, and the
+    first row draws it. `left` holds each block whose rail a row leaves, with
+    the bar of the bank. A row whose first item only goes on from a terminal
+    that a row above draws leaves no rail.
+    """
+
+    blocks: dict[NodeId, set[int]]
+    takers: dict[tuple[NodeId, WireId], int]
+    left: set[tuple[int, NodeId]]
+
+    def block(self, port: Port) -> int:
+        """Return the block whose row takes a wire from the symbol at *port*, or 0."""
+        if port.pin is None:
+            return 0
+        found = (self.takers.get((port.pin, wire), 0) for wire in port.wires)
+        return next(filter(None, found), 0)
+
+
+def users(sheet: BuiltSheet, screws: Screws) -> Users:
+    """Return the blocks from a bank whose rows use each terminal of *sheet*."""
+    homes = screws.homes(sheet.blocks)
+    found = Users({}, {}, set())
+    drawn: set[WireId | None] = set()
+
+    def walk(item: BuiltPower | BuiltRow | BuiltEnd) -> None:
+        heads: tuple[BuiltItem, ...] = ()
+        if not isinstance(item, BuiltPower):
+            heads = (item.item,) if isinstance(item, BuiltEnd) else item.items
+        # The places that the line into the first item starts at or runs to.
+        first: set[NodeId | None] = set()
+        for k, into in (
+            (k, line[0])
+            for k, head in enumerate(heads)
+            for ref in _parts(head)
+            for line in ref.pins
+            if line
+        ):
+            far = screws.far(into.wire, into.pin)
+            if not k:
+                first.add(screws.one(into.pin))
+                first.add(screws.one(far) if far and into.wire not in drawn else None)
+            drawn.add(into.wire)
+            # No line leaves the terminal at the end of a row.
+            for pin in (far, None if isinstance(item, BuiltEnd) else into.pin):
+                if pin is not None:
+                    home = homes.get((id(item), screws.one(pin)), 0)
+                    found.blocks.setdefault(pin, set()).add(home)
+                    if pin == far and into.wire is not None and home:
+                        found.takers.setdefault((pin, into.wire), home)
+                        if screws.one(pin) in first:
+                            found.left.add((home, screws.one(pin)))
+        for each in () if isinstance(item, BuiltEnd) else item.body:
+            walk(each)
+
+    for block in sheet.blocks:
+        walk(block)
     return found
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from typing import TYPE_CHECKING, TypeAlias, TypeGuard, assert_never
 
+from ferrule.boxes import Box, box, header
 from ferrule.built import (
     BuiltBankRef,
     BuiltBranches,
@@ -19,13 +20,13 @@ from ferrule.built import (
     BuiltItem,
     BuiltLines,
     BuiltPartRef,
-    BuiltPick,
     BuiltPinAt,
     BuiltPower,
     BuiltProject,
     BuiltRef,
     BuiltRow,
-    BuiltWire,
+    cutting,
+    part_refs,
 )
 from ferrule.ids import (
     BankId,
@@ -44,6 +45,8 @@ if TYPE_CHECKING:
 Body = BuiltPower | BuiltRow | BuiltEnd
 StripEnd: TypeAlias = TerminalId | BankId | CoreId
 """An end of a wire on a strip or a cable: a terminal, a whole bank or a core."""
+Outs: TypeAlias = "tuple[NodeId | None, ...]"
+"""The point of each line that leaves an item."""
 
 
 def dashed(end: NodeId) -> str:
@@ -87,6 +90,8 @@ class Screws:
                         self.leads.setdefault(lead, f"{d.tag} {core}")
                         self.spare_leads.setdefault(lead, d.tag)
         self.wires = {w.id: w for w in built.wires}
+        # The point of each rail and supply, by the name that a row gives it.
+        self.rails = {rail.name: p.id for p in reversed(built.points) for rail in p.rails}
         self.cables = {c.tag for c in built.cables}
         self.strips = {s.tag for s in built.strips} | self.cables
         self.markings = {s.tag: {t.marking for t in s.terminals} for s in built.strips}
@@ -107,7 +112,8 @@ class Screws:
             for t in s.terminals:
                 if t.bank:
                     bank = BankId(s.tag, t.bank)
-                    self.bank_of[TerminalId(s.tag, t.marking)] = bank
+                    # When two banks have one marking, the build lands the wires on the first bank.
+                    self.bank_of.setdefault(TerminalId(s.tag, t.marking), bank)
                     self.bank_of[bank] = bank
         # One id for each place of a jumper bar: the terminals of a bank, the bank itself, and
         # the banks that a comb joins to it.
@@ -162,27 +168,60 @@ class Screws:
         """Say whether *pin* is a terminal of *bank*, such as TB:P, or the bank itself."""
         return self.bank_of.get(pin) == bank
 
-    def leaves(self, ref: BuiltPartRef | BuiltBankRef, block: BuiltPower) -> list[BuiltPinAt]:
-        """Return the pin that each line of *ref*, which starts *block*, leaves.
+    def homes(self, blocks: Sequence[BuiltPower]) -> dict[tuple[int, NodeId], int]:
+        """Return the block whose rail each item of *blocks* leaves, by the item and the jumper bar of the bank.
 
-        A bank's line leaves the first terminal, in the strip's order, that
-        *block* or a block of the bank inside it picks. The
-        composer draws the line from that pin, and the check asks for it.
+        A block that starts at a bank is a rail, and its rows pass their
+        own terminals of the bar. An item is told by its `id()`, a bar by
+        `one`, and the block by its `id()`. A block goes on from a line of
+        its bank that is around it. It also goes on from the line that it
+        hangs on, when that line is on its point and leaves no other bank.
+        Such a block is no rail of its own.
         """
-        leaves = [line[-1] for line in ref.pins]
-        if not isinstance(ref, BuiltBankRef):
-            return leaves
-        # A pick of the bank itself, when the bank is full, stands after the bank's last terminal.
-        picked = _picked(block.body, ref)
-        if picked:
-            first = min(picked, key=lambda pick: self.place(pick.terminal))
-            if first.terminal != leaves[0].pin:
-                leaves = [BuiltPinAt(first.terminal, leaves[0].point, None)]
-        return leaves
+        found: dict[tuple[int, NodeId], int] = {}
 
-    def bar_into(self, pin: NodeId) -> BuiltWire | None:
-        """Return the jumper bar from the terminal before *pin* in its bank, or None."""
-        return self.bars.get(pin)
+        def walk(item: Body, here: dict[NodeId, int], lines: dict[BankId, int], on: Outs) -> None:
+            # *here* holds the rails that a row can leave, by the bar. *lines* holds the banks whose
+            # lines are around *item*, each with its rail or 0. *on* holds the points of the line
+            # into *item*.
+            if isinstance(item, BuiltPower):
+                here, into = {}, on
+                for ref in (ref for source in item.sources for ref in part_refs(source)):
+                    if isinstance(ref, BuiltBankRef) and ref.pins:
+                        bank = BankId(ref.device, ref.part)
+                        home = lines.get(bank, 0 if ref.pins[0][0].point in into else id(item))
+                        lines = {**lines, bank: home}
+                        here |= {self.one(bank): home} if home else {}
+                leaving = [box(source, self.rails) for source in item.sources]
+            else:
+                leaving = [header(item.items, self.rails)] if isinstance(item, BuiltRow) else []
+            found.update({(id(item), bar): home for bar, home in here.items()})
+            if isinstance(item, BuiltEnd):
+                return
+            if isinstance(item, BuiltPower) or cutting(item.items):
+                left = {bank for each in leaving for bank in self._banks(each)}
+                lines = lines | {bank: here.get(self.one(bank), 0) for bank in left}
+                # A block from another bank doesn't go on from the line of a bank.
+                on = () if left else tuple(out for each in leaving for out in _outs(each))
+            for each in item.body:
+                walk(each, here, lines, on)
+
+        for block in blocks:
+            walk(block, {}, {}, ())
+        return found
+
+    def outs(self, items: Sequence[BuiltItem]) -> Outs:
+        """Return the points of the lines that leave the last of *items*."""
+        return _outs(header(items, self.rails))
+
+    def _banks(self, found: Box) -> set[BankId]:
+        """Return the bank of each terminal that a line leaves *found* from."""
+        if found.kind in ("series", "parallel"):
+            last = found.boxes[-1:] if found.kind == "series" else found.boxes
+            return {bank for each in last for bank in self._banks(each)}
+        refs = part_refs(found.item) if found.item is not None else []
+        pins_ = [line[-1].pin for ref in refs for line in ref.pins if line]
+        return {bank for pin in pins_ if (bank := self.bank_of.get(pin)) is not None}
 
     def ends_of(self, wire: WireId) -> tuple[NodeId, ...]:
         """Return both ends of *wire*, as the rows draw the wire, or none when the build has no such wire."""
@@ -333,9 +372,11 @@ class Screws:
         *name* is the name of the point, and *body* holds what hangs on
         the rail. The rail of a strip or a cable gives a screw only when
         every line of *body* that a wire joins to one of its screws uses
-        that one screw, as in "TB-8 / N1". The rail of a bank counts only
-        the screws on the bar of that bank. It counts the terminal of each
-        wire that *ref* asks for too (`BuiltBankRef.picks`), since a Return
+        that one screw, as in "TB-8 / N1". The rail of a bank is a right
+        rail here, because a block that starts at a bank has a name that
+        gives no terminal. It counts only the screws on the bar of that
+        bank, and the terminal of each wire that *ref* asks for
+        (`BuiltBankRef.picks`), since a Return
         stub can draw that wire. Otherwise it gives the tag alone,
         such as "TB / P". The rail of a device gives the pin that *ref*
         lists, when a wire lands on it and the device has more screws on
@@ -343,15 +384,12 @@ class Screws:
 
         A line that leaves a terminal which a load, a sense or a feed draws
         has to start at a name of the terminal (*ended* says which do). So
-        the rail of a bank gives the first terminal that its lines use, when
-        that is such a terminal. The rail of a terminal gives that terminal
-        then, when a line uses it.
+        the rail of a terminal gives that terminal then, when a line uses it.
 
         A bar of a bank says where the rail comes from.
         Take the first of the strip's screws, in the strip's order, that
         no cell draws yet (*drawn* says which do). For a bank, that is the
-        first that *ref* or a block of the bank in *body* picks, as a line
-        from the bank leaves it (`leaves`), and not a terminal that only
+        first that *ref* picks, and not a terminal that only
         the far end of another sheet's wire brings in. When a bar joins it
         to the terminal before, the rail is that terminal, as "TB-6 / 1"
         over a block whose first row takes TB-7.
@@ -362,21 +400,18 @@ class Screws:
             if isinstance(ref, BuiltBankRef):
                 # A wire that `ret=` asks for can end at a Return pin that no row draws, such
                 # as the 0 V lead of a sensor. Its stub joins the rail.
-                screws |= {pick.terminal for pick in ref.picks}
+                picked: set[NodeId] = {pick.terminal for pick in ref.picks}
                 # Only a screw on the bank's bar names its rail. A line can also pass through a
                 # terminal outside the bank.
                 places = {self.one(pin.pin) for line in ref.pins for pin in line}
-                screws = {screw for screw in screws if self.one(screw) in places}
-            firsts = screws
-            if isinstance(ref, BuiltBankRef):
-                picked: set[NodeId] = {pick.terminal for pick in _picked(body, ref)}
+                screws = {screw for screw in screws | picked if self.one(screw) in places}
                 firsts = picked & screws or screws
             else:
                 firsts = {pin.pin for line in ref.pins for pin in line} & screws
-            top = min(firsts, key=self.place, default=None)
-            if top is not None and ended(top):
-                return f"{self.text(top)} / {name}", frozenset({top})
-            firsts = firsts if isinstance(ref, BuiltBankRef) else screws
+                top = min(firsts, key=self.place, default=None)
+                if top is not None and ended(top):
+                    return f"{self.text(top)} / {name}", frozenset({top})
+                firsts = screws
             first = min((s for s in firsts if not drawn(s)), key=self.place, default=None)
             bar = self.bars.get(first) if first is not None else None
             if bar is not None:
@@ -425,25 +460,8 @@ class Screws:
         return sorted(found)
 
 
-def _picked(body: Sequence[Body], ref: BuiltBankRef) -> list[BuiltPick]:
-    """Return the picks of *ref*, and of each source on the same bank of a block in *body*.
-
-    A block in *body* at any depth counts, through a row or a block
-    from another bank between them, since it goes on from the bank's line
-    (`ferrule.grid.compose`).
-    """
-    found = list(ref.picks)
-
-    def walk(item: Body) -> None:
-        if isinstance(item, BuiltEnd):
-            return
-        if isinstance(item, BuiltPower):
-            for source in item.sources:
-                if isinstance(source, BuiltBankRef) and source.text == ref.text:
-                    found.extend(source.picks)
-        for each in item.body:
-            walk(each)
-
-    for item in body:
-        walk(item)
-    return found
+def _outs(found: Box) -> Outs:
+    """Return the points of the lines that leave *found*."""
+    while found.kind == "series" and found.boxes:
+        found = found.boxes[-1]
+    return tuple(found.outs)

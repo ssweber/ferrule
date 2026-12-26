@@ -11,6 +11,12 @@ A terminal here is a terminal of a strip, a core of a cable, or a bank
 that a wire ends at because the bank was full. A `Spot` is one place of
 the sheet that names a terminal.
 
+A block that starts at a bank is a rail, and each of its rows passes its
+own terminal of the bank. So the rules hold for the headers in each such
+block apart from the rest of the sheet (`Screws.homes`). A terminal that a
+feed lands on elsewhere on the sheet has a symbol there, and one more in
+the block.
+
 These rules pick the spots that draw a terminal. "First" is in the order
 that the page stacks the rows and the branches of each `Or`:
 
@@ -58,6 +64,7 @@ of the page:
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, NamedTuple, TypeAlias
@@ -156,6 +163,7 @@ def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
     found: list[tuple[tuple[int, bool], Spot, StripEnd, WireId | None, _Mention, bool]] = []
     lines: dict[tuple[int, int], Spot] = {}
     mentions = list(_mentions(sheet.blocks, (), odd_returns(built)))
+    homes = screws.homes(sheet.blocks)
     for k, each in enumerate(mentions):
         pin = each.line[0].pin if each.line else None
         if pin is None or not isinstance(pin, StripEnd):
@@ -173,32 +181,36 @@ def claims(built: BuiltProject, sheet: BuiltSheet) -> Claims:
             lines[id(each.ref), spot.place[-1]] = spot
     found.sort(key=lambda each: each[0])
     spots: dict[Spot, Claim] = {}
-    owner: dict[StripEnd, Spot] = {}
+    # The first spot that draws each terminal, for each block from a bank and, by 0, for the sheet.
+    owners: defaultdict[int, dict[StripEnd, Spot]] = defaultdict(dict)
     # The row and the `Or` of each header that starts a branch at a terminal, brings no wire, and
     # draws the terminal.
     forks: dict[Spot, tuple[Path, Path | None]] = {}
     # Each terminal with a symbol, and the wire that the symbol draws the end of.
-    symbols: set[tuple[StripEnd, WireId | None]] = set()
+    symbols: set[tuple[int, StripEnd, WireId | None]] = set()
     for (rank, _), spot, pin, wire, each, lost in found:
-        fork, first = (spot.node, each.fork), owner.get(pin)
+        # The symbols outside a block from a bank don't count for a row that leaves its rail.
+        home = homes.get((id(each.item), screws.one(pin)), 0) if spot.role == "header" else 0
+        fork, first = (spot.node, each.fork), owners[home].get(pin)
         # The place of a branch that is one part has 2 more levels than the `Or`, and the place of
         # the first part of an `And` has 3.
         deeper = 0 if each.fork is None else len(spot.place) - len(each.fork)
         # This branch goes on from another terminal, and the branch of `first` from this one.
         shared = rank == 1 and deeper == 3 and first is not None and forks.get(first) == fork
-        own = wire is not None and not shared and not (each.leads and (pin, wire) in symbols)
+        own = wire is not None and not shared and not (each.leads and (home, pin, wire) in symbols)
         full = wire is None and isinstance(pin, BankId)
         draws = lost or (
-            not screws.bare(pin) and (pin not in owner or own or full or spot.role == "contact")
+            not screws.bare(pin) and (first is None or own or full or spot.role == "contact")
         )
         spots[spot] = Claim(pin, draws)
         if draws:
-            owner.setdefault(pin, spot)
+            for place in {0, home}:
+                owners[place].setdefault(pin, spot)
             if deeper in (2, 3) and wire is None:
                 forks[spot] = fork
         if draws or shared:
-            symbols.add((pin, wire))
-    return Claims(spots, owner, lines)
+            symbols |= {(place, pin, wire) for place in (0, home)}
+    return Claims(spots, owners[0], lines)
 
 
 def _leaves(each: _Mention, pin: StripEnd, later: Sequence[_Mention], screws: Screws) -> bool:
